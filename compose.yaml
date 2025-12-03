@@ -1,0 +1,113 @@
+services:
+    # ----------------------------------------
+    # Traefik - Reverse Proxy
+    # ----------------------------------------
+    traefik:
+        image: traefik:v3.4
+        container_name: traefik
+        restart: unless-stopped
+        security_opt:
+            - no-new-privileges:true
+        networks:
+            - proxy
+        ports:
+            - "80:80"
+            - "443:443"
+        environment:
+            - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN}
+            - TRAEFIK_DASHBOARD_AUTH=${TRAEFIK_DASHBOARD_AUTH}
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+            - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+            - ./traefik/letsencrypt/acme.json:/letsencrypt/acme.json:rw
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAINNAME}`)"
+            - "traefik.http.routers.dashboard.service=api@internal"
+            - "traefik.http.routers.dashboard.entrypoints=websecure"
+            - "traefik.http.routers.dashboard.tls.certresolver=letsencrypt"
+            - "traefik.http.routers.dashboard.middlewares=auth,security-headers"
+    # ----------------------------------------
+    # Unbound - Recursive DNS Resolver
+    # ----------------------------------------
+    unbound:
+        image: mvance/unbound:latest
+        container_name: unbound
+        restart: unless-stopped
+        networks:
+            dns:
+                ipv4_address: 172.20.0.5
+        volumes:
+            - ./unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+
+    # ----------------------------------------
+    # Pi-hole - Ad Blocker
+    # ----------------------------------------
+    pihole:
+        image: pihole/pihole:latest
+        container_name: pihole
+        restart: unless-stopped
+        networks:
+            - dns
+            - proxy
+        ports:
+            - "53:53/tcp"
+            - "53:53/udp"
+            # We do NOT map port 80 here to avoid conflict with Traefik
+        environment:
+            - TZ=${TZ}
+            - FTLCONF_webserver_api_password=${PIHOLE_WEBPASSWORD}
+            - FTLCONF_webserver_interface_theme=${WEBTHEME:-default-light}
+            - FTLCONF_dns_revServers=${PIHOLE_REV_SERVER:-false},${PIHOLE_REV_SERVER_CIDR},${PIHOLE_REV_SERVER_TARGET},${PIHOLE_REV_SERVER_DOMAIN}
+            - FTLCONF_dns_upstreams=172.20.0.5#5335
+            - FTLCONF_dns_dnssec="true"
+            - FTLCONF_dns_listeningMode=single
+            - FTLCONF_webserver_port=${PIHOLE_WEBPORT}
+        volumes:
+            - ./pihole/etc-pihole:/etc/pihole:rw
+            - ./pihole/etc-dnsmasq.d:/etc/dnsmasq.d:rw
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.pihole.rule=Host(`pihole.${DOMAINNAME}`)"
+            - "traefik.http.routers.pihole.entrypoints=websecure"
+            - "traefik.http.routers.pihole.tls.certresolver=letsencrypt"
+            - "traefik.http.routers.pihole.service=pihole-svc"
+            - "traefik.http.services.pihole-svc.loadbalancer.server.port=80"
+            - "traefik.http.routers.pihole.middlewares=security-headers"
+        depends_on:
+            unbound:
+                condition: service_started
+        cap_add:
+            - SYS_NICE
+            - SYS_TIME
+
+    # ----------------------------------------
+    # Tailscale - VPN & Subnet Router
+    # ----------------------------------------
+    tailscale:
+        image: tailscale/tailscale:latest
+        container_name: tailscale
+        restart: unless-stopped
+        network_mode: host
+        cap_add:
+            - NET_ADMIN
+            - NET_RAW
+        environment:
+            - TS_AUTHKEY=${TS_AUTHKEY}
+            - TS_ROUTES=${TS_ROUTES}
+            - TS_STATE_DIR=/var/lib/tailscale
+            - TS_EXTRA_ARGS=--advertise-exit-node
+            - TS_HOSTNAME=pi-gateway
+        volumes:
+            - ./tailscale-state:/var/lib/tailscale:rw
+            - /dev/net/tun:/dev/net/tun:rw
+
+networks:
+    proxy:
+        driver: bridge
+    dns:
+        driver: bridge
+        ipam:
+            config:
+                - subnet: 172.20.0.0/24
