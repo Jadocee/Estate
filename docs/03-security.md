@@ -8,7 +8,14 @@ Three signal sources feed one agent:
 |---|---|---|
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
 | Authentik server log | docker, via socket proxy | failed logins against the IdP |
+| Host `auth.log` | file, read-only bind of `/var/log` | SSH brute force against the Pi itself |
 | AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
+
+The host log is mounted as a directory rather than a single file: bind-mounting
+`/var/log/auth.log` directly makes Docker create a *directory* of that name on a
+host where rsyslog is absent, which breaks SSH logging outright. `host-prep.sh`
+installs rsyslog if the file is missing, because a journald-only host gives
+CrowdSec nothing to parse and the firewall bouncer nothing to enforce.
 
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
@@ -56,24 +63,51 @@ so the two can never drift. Set `CROWDSEC_ENROLL_KEY` to attach the instance to
 a CrowdSec console account — optional, and the agent works fully offline
 without it, though it then loses the community blocklist.
 
-### Beyond HTTP
+### Beyond HTTP — the host bouncer
 
 The plugin only sees traffic that traverses Traefik. WireGuard (UDP 51820),
-DNS (53) and Squid (3128) do not. To have CrowdSec decisions enforced at the
-kernel, install the firewall bouncer on the host — it is a host concern, since
-a container cannot sensibly own the Pi's nftables ruleset:
+DNS (53), SSH (22) and Squid (3128) do not, so a decision used to mean "banned
+from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
+that: it runs on the host, because a container cannot sensibly own the Pi's
+ruleset, and drops banned sources before any gateway rule can accept them.
 
 ```bash
-curl -s https://install.crowdsec.net | sudo sh
-sudo apt install crowdsec-firewall-bouncer-nftables
+sudo ./scripts/bouncer-setup.sh
 ```
 
-Then point `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
-`http://127.0.0.1:8080` — which requires publishing LAPI on the loopback
-interface by adding `- "127.0.0.1:8080:8080"` to the CrowdSec service ports —
-and register it with `cscli bouncers add firewall`. Verify the package name for
-your OS release before running this; it is the one step here not pinned by the
-Compose files.
+The script adds the CrowdSec repository if the package is not already
+available, renders `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
+mode 0600 from `config/templates/bouncer/`, enables the service and prints the
+LAPI's view of its own bouncers. Re-run it after changing the key or upgrading
+the package. Three things make it work:
+
+- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:8080:8080`.
+  The bouncer is not a container and cannot use `gw_security`; loopback keeps
+  the decision API off every real interface, which matters because that API can
+  add and delete bans.
+- **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
+  plugin's, registered automatically from `BOUNCER_KEY_firewall`, so revoking
+  one bouncer does not disarm the other.
+- **Its own table, hooked first.** The bouncer owns `table crowdsec` at priority
+  −20; the gateway's own chains sit at 0 (input) and −10 (forward). A ban is
+  therefore evaluated before any accept rule. The corollary is invariant 9:
+  **never `nft flush ruleset`** to reload policy, or every active ban is
+  discarded until the next refresh. `gateway.nft` deletes and recreates only its
+  own tables, and `dmz-setup.sh`'s revert restores a full snapshot, so both
+  paths are safe.
+
+Verify enforcement rather than assuming it — a bouncer that registered but is
+not banning looks identical to one that works:
+
+```bash
+docker compose exec crowdsec cscli bouncers list
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
+sudo nft list set inet crowdsec crowdsec-blacklists | head
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+```
+
+The package name is the one part of this deployment not pinned by the
+repository; it varies between distributions and occasionally between releases.
 
 ## Authenticating services on the Proxmox host
 
@@ -172,6 +206,39 @@ details. It is read-only and reachable only from the `internal` socket network,
 which is an acceptable trade for having log access that does not involve
 `docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
 recorded here rather than buried.
+
+## Vector — the archive Dozzle is not
+
+Dozzle is a live view over the Docker API. It stores nothing, so a container
+recreated at 03:00 takes its history with it, and the Traefik access log grows
+until the disk objects. Vector fills both gaps and does nothing else:
+
+- it tails the same `/var/log/traefik/access.log` CrowdSec parses, read-only,
+  and collects container logs through the socket proxy (all `GET`, so `POST=0`
+  still holds);
+- it writes compressed, day-partitioned NDJSON to `gw_logs_archive`, one file
+  per stream;
+- with `LOG_REMOTE_URL` and `LOG_REMOTE_TOKEN` set it also ships off-box. That
+  sink is a guarded template: it is not rendered unless both are present, and
+  it is deleted from the config volume if they are cleared, so a disabled sink
+  cannot linger as stale configuration.
+
+Rotation of the live access log is a host job, installed by
+`scripts/log-retention.sh`, for a reason worth knowing: Traefik reopens its
+access log on `SIGUSR1`, and the only way to send that signal is
+`docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`) — as it
+should. `copytruncate` would avoid the host dependency and is the wrong answer:
+Traefik would keep writing at its old offset into a fresh file, producing a
+sparse file with a hole where the last hour of requests used to be. Both
+CrowdSec and Vector follow the new inode by themselves.
+
+The same script installs the archive prune timer (`LOG_RETENTION_DAYS`) and the
+weekly restore drill. Raising the retention means re-running it, because the
+value is baked into the unit.
+
+Do not change the access log's path or format without updating
+`config/static/crowdsec/acquis.yaml` and the Vector source — CrowdSec's
+detection depends on both.
 
 To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
 

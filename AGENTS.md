@@ -31,9 +31,12 @@ change that widens exposure *silently* is not.
 - [x] VLAN DMZ with enforced inter-segment policy
 - [x] Media stack with commercial-VPN-only egress
 - [x] Dozzle log aggregation
-- [ ] Firewall bouncer on the host (nftables), see §7
-- [ ] Automated restore drill, see §7
-- [ ] Log shipping / retention beyond Dozzle's live view, see §7
+- [x] Firewall bouncer on the host (nftables), enforcing decisions in the kernel
+- [x] Restore path, with an automated non-destructive drill on a weekly timer
+- [x] Durable log archive with retention, and an optional off-box sink
+
+Remaining work is in §7. None of it is a hole in what is built; it is the
+next layer.
 
 ---
 
@@ -47,14 +50,18 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
                 ├─ eth0.20 10.20.0.1    DMZ (VLAN 20)
                 └─ wg0     10.8.0.1     VPN
    │
+   ├── nftables ─ table inet gateway    default-drop input and forward
+   │            └ table crowdsec        firewall bouncer, hooked ahead of it
+   │
    ├── Traefik ──► local containers (gw_edge)
    │           ──► Proxmox VMs (file provider)
    │           ──► DMZ hosts (file provider)
    ├── AdGuard ──► Unbound ──► root servers
    ├── Authentik (forward auth for Traefik)
-   ├── CrowdSec (agent + LAPI + AppSec)
+   ├── CrowdSec (agent + LAPI + AppSec; LAPI also on 127.0.0.1:8080)
    ├── Squid (egress proxy)
-   ├── Dozzle (logs, via socket proxy)
+   ├── Dozzle (live logs, via socket proxy)
+   ├── Vector (durable log archive, optional remote sink)
    └── wg-easy (host netns)
 ```
 
@@ -63,8 +70,13 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
 | `gw_edge` | Traefik ↔ routed services | no |
 | `gw_dns` | AdGuard ↔ Unbound | no |
 | `gw_identity` | Authentik ↔ Postgres/Redis | yes |
-| `gw_socket` | Traefik/CrowdSec/Dozzle ↔ socket proxy | yes |
+| `gw_socket` | Traefik/CrowdSec/Dozzle/Vector ↔ socket proxy | yes |
 | `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
+
+Three things live outside Docker because they cannot live inside it: the
+nftables policy, the CrowdSec firewall bouncer, and the log rotation that has
+to signal Traefik with `USR1` — which the socket proxy refuses by design
+(`POST=0`). Each is installed by a script in `scripts/`, never by hand.
 
 ---
 
@@ -74,23 +86,40 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
    through `docker-socket-proxy` with `POST=0`. If a new service needs Docker
    access, add it to `gw_socket` and set `DOCKER_HOST`.
 2. **Every Traefik router has exactly one chain.** No router may be defined
-   without a `middlewares:` entry. See §4 for which.
+   without a `middlewares:` entry. See §4 for which. `validate.sh` enforces
+   this for both file-provider routers and Compose labels.
 3. **Anything on `chain-public` or `chain-authenticated` must have its backend
    in the DMZ.** A public chain pointing at a LAN host is a hole through the
-   segment boundary and defeats the DMZ entirely.
-4. **`config/templates/` is rendered; `config/static/` is not.** Adding a
-   `${VAR}` to a template *requires* adding it to `substitute()` in
-   `scripts/render.sh`. `validate.sh` enforces this — do not disable the check.
+   segment boundary and defeats the DMZ entirely. `chain-identity` is the one
+   recorded exception and is confined to Authentik's own two routes;
+   `validate.sh` enforces both halves.
+4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
+   holds the single list of substitutable variables, and every consumer — the
+   `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
+   `validate.sh` — goes through it. Adding a `${VAR}` to a template requires
+   adding it to `VARS` in `render.sh` *and* to the `config-render` environment
+   if a container-side tree uses it. An unset variable fails the render rather
+   than substituting empty; `validate.sh` proves both. Do not disable either
+   check.
 5. **Networks and volumes are external**, created by `host-prep.sh`. Never
    convert them to Compose-managed: `include:` merges unpredictably and shared
    state would then be owned by whichever stack started first.
 6. **`userland-proxy: false`** in `/etc/docker/daemon.json` on both the Pi and
    the media VM. Without it Docker may rewrite source addresses on published
    ports, which silently breaks `ipAllowList` and CrowdSec attribution.
-7. **`.env` is never committed or archived.** It holds the Cloudflare token,
-   Postgres password and Authentik secret key.
+7. **`.env` is never committed, and never archived in plaintext.** It holds the
+   Cloudflare token, Postgres password and Authentik secret key. `backup.sh`
+   encrypts it to `BACKUP_AGE_RECIPIENT` or records only the variable names and
+   says so loudly. A backup directory is a weaker place to keep secrets than
+   the gateway itself.
 8. **wg-easy runs `network_mode: host`.** Bridge mode masquerades peer traffic,
    so peers lose their `10.8.0.x` identity and are denied by `lan-only`.
+9. **Never `nft flush ruleset` to reload gateway policy.** The firewall bouncer
+   owns a separate `crowdsec` table holding every active ban. `gateway.nft`
+   replaces only its own tables; `dmz-setup.sh`'s revert path restores a full
+   snapshot, which is why that one is safe.
+10. **One CrowdSec key per bouncer.** The Traefik plugin and the host bouncer
+    have separate keys, so either can be revoked without disarming the other.
 
 ---
 
@@ -100,6 +129,7 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
 |---|---|---|
 | `chain-public` | headers, rate limit, compress, CrowdSec | internet-facing, DMZ backend |
 | `chain-authenticated` | above + Authentik forward auth | internet-facing, DMZ backend, browser clients |
+| `chain-identity` | headers, rate limit, compress, CrowdSec | **Authentik only** — see below |
 | `chain-internal` | headers, `lan-only`, compress | LAN/VPN only |
 | `chain-admin` | above + Authentik forward auth | LAN/VPN **and** a session |
 
@@ -110,6 +140,16 @@ anyway, and banning yourself out of the recovery tools is a bad failure mode.
 dashboard, AdGuard and wg-easy must remain reachable when Authentik is down —
 otherwise a DNS or identity outage prevents you logging in to fix the DNS or
 identity outage. Everything else administrative uses `chain-admin`.
+
+`chain-identity` exists because Authentik is the one service that is
+internet-facing without a DMZ backend, and it cannot be otherwise: it serves
+the login page every other public route redirects to, so it cannot sit behind
+its own forward auth, and moving it to the DMZ would put the identity database
+on a host the internet can reach. It carries everything `chain-public` does
+except the DMZ requirement. It applies to exactly two routes — `auth.${DOMAIN}`
+and the `/outpost.goauthentik.io/` prefix on every subdomain — and using it
+anywhere else fails validation. Before this existed, those two routers had no
+chain at all, which is how an invariant is broken quietly.
 
 ---
 
@@ -128,6 +168,13 @@ identity outage. Everything else administrative uses `chain-admin`.
 | gluetun outbound scoped to **two `/32`s** | A download client is the most likely to be exploited and least entitled to reach a NAS | Widening to the LAN `/24` gives a compromised client the whole network |
 | **Rejected: tunnel brokers** (e.g. Pangolin) | Requires a public VPS to be useful; on the Pi it is a second proxy behind the same port forwards | Adding one back reintroduces a dependency the user explicitly removed |
 | Jellyfin **not** publicly exposed | Forward auth breaks non-browser clients; VPN is stronger and simpler | Exposing it via `chain-authenticated` breaks every TV and mobile client |
+| LAPI published on **`127.0.0.1:8080` only** | The host bouncer is not a container and cannot use `gw_security`; loopback keeps the API off every real interface | Binding it to the LAN address hands anyone on the LAN the ability to add and delete decisions |
+| CrowdSec whitelist is **rendered from `.env`**, not static | It listed the subnets a second time; changing `LAN_SUBNET` used to leave the LAN un-whitelisted and CrowdSec then bans your own devices | Reverting to a static file recreates a drift that only shows up as a self-inflicted ban |
+| Whitelist rendered to `config/rendered/`, bind-mounted as **one file** | CrowdSec owns `/etc/crowdsec`; a volume mounted over `parsers/s02-enrich/` would hide every hub parser installed there | Mounting the directory instead disables `whitelist-good-actors` and the enrichment parsers without any error |
+| Host `/var/log` mounted **read-only as a directory** | CrowdSec needs `auth.log`; bind-mounting the file directly makes Docker create a *directory* in its place when rsyslog is absent | Mounting the file "more precisely" breaks SSH logging on a journald-only host |
+| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik | Adding Loki + an agent for a household-sized log volume trades real memory for a search box |
+| Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
+| Restore drill restores into a **throwaway Postgres** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week | A drill that touches the live database will not be run, and an untested backup is a belief |
 
 ---
 
@@ -144,46 +191,63 @@ identity outage. Everything else administrative uses `chain-admin`.
 - **Australian English** in all prose.
 - **Secrets** come from `.env` only. Never inline a credential in a stack file
   or template.
+- **Optional features** are guarded, not commented out. A template whose first
+  line is `# requires: VAR` is rendered only when every named variable is set,
+  and its output is deleted when they are cleared, so a disabled feature leaves
+  no stale configuration behind.
 
 ### Workflow for any change
 
 ```bash
-make validate          # variables, placeholders, Compose, nftables, template drift
+make validate          # variables, rendering, Compose, YAML, nftables, invariants
 make render            # re-render config after touching a template
 make up
 make logs
+make drill             # prove the newest backup still restores
 ```
+
+`make validate` is the gate. It renders every template with the real values,
+parses the result, and enforces invariants 2, 3, 4 and 5 mechanically. It is
+not a formality: the drift check it originally shipped with was broken, so the
+suite had never passed and `make up` was unreachable.
 
 Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the ruleset
 and **auto-reverts after 120 seconds** unless confirmed. Never apply nftables
 changes to this host by any other route; it is remote and headless.
 
+Host-side installers, each idempotent and safe to re-run:
+
+```bash
+sudo ./scripts/host-prep.sh      # networks, volumes, sysctls, Docker daemon
+sudo ./scripts/dmz-setup.sh      # VLAN and firewall policy
+sudo ./scripts/bouncer-setup.sh  # CrowdSec firewall bouncer
+sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
+```
+
 ---
 
 ## 7. Known gaps and the path to done
 
-1. **Host-level CrowdSec bouncer.** The Traefik plugin only sees HTTP. DNS,
-   WireGuard and Squid traffic is unprotected by decisions. Install
-   `crowdsec-firewall-bouncer-nftables` on the Pi, publish LAPI on loopback,
-   and register with `cscli bouncers add firewall`. Verify the package name for
-   the running OS release — this is the one step not pinned by the repo.
-2. **Restore drill.** `scripts/backup.sh` is untested against a real restore.
-   Write `scripts/restore.sh` and prove `gw_authentik_db` can be rebuilt from a
-   dump, since losing it means recreating every provider by hand.
-3. **Log retention.** Dozzle is a live view, not storage. If durable logs are
-   wanted, ship Traefik's JSON access log somewhere with retention. Note that
-   CrowdSec already parses it — do not change its format or path without
-   updating `config/static/crowdsec/acquis.yaml`.
-4. **`forward` chain hardening.** Already default-drop. The `br-*` wildcard
+1. **`forward` chain hardening.** Already default-drop. The `br-*` wildcard
    accepts are broad; narrowing them to specific bridge names would be stricter
    but must be re-derived whenever a network is added.
-5. **IPv6.** Currently disabled end to end (`do-ip6: no` in Unbound, no IPv6
-   rules in nftables). If the ISP provides it, the firewall needs an equivalent
-   ruleset before enabling — a v4-only policy on a dual-stack host is an open
-   door.
-6. **Second DNS resolver.** AdGuard is a single point of failure for the whole
+2. **IPv6.** Currently disabled end to end (`do-ip6: no` in Unbound, no IPv6
+   rules in nftables, `ipv6.enabled: false` in the bouncer). If the ISP
+   provides it, the firewall and the bouncer both need an equivalent ruleset
+   before enabling — a v4-only policy on a dual-stack host is an open door.
+3. **Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
    would remove it.
+4. **Backup destination is local.** `backup.sh` writes to `/srv/backup/gateway`
+   on the Pi, so it survives a bad upgrade but not the SD card. Copy the
+   directory off the device on a timer; the drill verifies what is there, not
+   where it is.
+5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
+   and in the drill's exit code, but nobody is told. A notification on a failed
+   drill or a failed rotation is the smallest useful addition.
+6. **Image tags are from May 2026.** Verify each against upstream before
+   deployment, particularly `traefik`, `crowdsecurity/crowdsec`, the bouncer
+   plugin version, `AUTHENTIK_TAG` and `timberio/vector`.
 
 ---
 
@@ -194,11 +258,18 @@ changes to this host by any other route; it is remote and headless.
 | VPN clients denied by `lan-only` | `userland-proxy` not `false`; peers appear as the bridge gateway |
 | Pages load but video stalls over VPN | MSS clamping missing or MTU mismatch; check the `maxseg` rule |
 | Traefik route returns 404 after a template edit | `render` not re-run, or the variable is missing from `render.sh` |
-| Config contains a literal `${VAR}` | Same cause; `validate.sh` catches this |
+| Config contains a literal `${VAR}` | Same cause; the render now fails outright rather than emitting it |
+| A subnet renders as empty rather than missing | The variable is set but blank, or absent from `config-render`'s environment; `validate.sh` catches the latter |
 | Certificates fail to issue | Cloudflare token scope; needs `Zone:DNS:Edit` + `Zone:Zone:Read` |
 | Everything on the VM breaks after adding gluetun | `FIREWALL_OUTBOUND_SUBNETS` missing the addresses it must reach |
 | Locked out after a firewall change | Wait 120 s; `dmz-setup.sh` reverts automatically |
-| CrowdSec bans a LAN device | Whitelist parser or `clientTrustedIPs` not covering the range |
+| CrowdSec bans a LAN device | `DOCKER_SUBNET`/`LAN_SUBNET` wrong, or `clientTrustedIPs` not covering the range |
+| Bans apply to HTTP but not DNS or SSH | The host bouncer is not running: `systemctl status crowdsec-firewall-bouncer` |
+| Every ban vanishes after a firewall reload | Someone flushed the whole ruleset — see invariant 9 |
+| Bouncer will not start | Nothing on `127.0.0.1:8080`; CrowdSec is down, or its loopback port binding was removed |
+| CrowdSec sees no SSH activity | Host is journald-only; `host-prep.sh` installs rsyslog for exactly this |
+| Access log grows without bound | `log-retention.sh` was never run, so nothing signals Traefik to rotate |
+| Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `log-retention.sh`, which bakes it into the timer |
 
 ---
 
@@ -207,6 +278,11 @@ changes to this host by any other route; it is remote and headless.
 - **`/opt/gateway`** on the Raspberry Pi — everything except `vms/`.
 - **`vms/media/`** is copied to the Proxmox media VM, not the Pi. It lives in
   this tree so the deployment is versioned as one thing. See its own README.
+
+The host units the scripts install (`gateway-log-prune.timer`,
+`gateway-restore-drill.timer`, `/etc/logrotate.d/gateway-traefik`,
+`crowdsec-firewall-bouncer`) reference `/opt/gateway` by absolute path. Moving
+the deployment means re-running the installers, not editing the units.
 
 Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
 and the Proxmox host. Without it the DMZ is not a boundary — any host can

@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "${ROOT}/scripts/lib.sh"
 
 require_root
+load_env "${ROOT}/.env"
 
 NETWORKS=(
   "gw_edge|172.28.0.0/24|false"
@@ -49,9 +50,12 @@ for vol in "${VOLUMES[@]}"; do
   docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
 done
 
-# CrowdSec bind-mounts its rendered whitelist as a single file. The directory
-# has to exist before the first 'up', or Docker invents a directory in its place.
+# CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
+# to exist before anything creates that container — 'docker compose create'
+# would otherwise have Docker invent a directory in its place, and config-render
+# only runs at start. It is re-rendered on every 'up' regardless.
 mkdir -p "${ROOT}/config/rendered/crowdsec"
+render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
 
 mkdir -p /etc/docker
 cat >/etc/docker/daemon.json <<'DAEMON'

@@ -121,6 +121,29 @@ else
   note "python3 absent — skipping the config-render variable coverage check"
 fi
 
+# Traefik ignores a dynamic file it cannot parse and logs it once, so a YAML
+# mistake reads as "the route disappeared" hours later.
+if python3 -c 'import yaml' 2>/dev/null; then
+  if find "${RENDERED}" -name '*.yaml' -not -path '*/scoped/*' -print0 |
+     xargs -0 -r python3 -c '
+import sys, yaml
+bad = 0
+for path in sys.argv[1:]:
+    try:
+        list(yaml.safe_load_all(open(path)))
+    except yaml.YAMLError as exc:
+        print("      %s: %s" % (path.rsplit("/", 2)[-1], str(exc).splitlines()[0]))
+        bad = 1
+sys.exit(bad)
+'; then
+    pass "every rendered YAML file parses"
+  else
+    bad "a rendered configuration file is not valid YAML"
+  fi
+else
+  note "PyYAML absent — skipping the rendered YAML syntax check"
+fi
+
 if command -v nft >/dev/null; then
   if nft -c -f "${RENDERED}/nftables/gateway.nft" 2>/dev/null; then
     pass "nftables ruleset parses"

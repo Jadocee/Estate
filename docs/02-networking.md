@@ -69,12 +69,19 @@ chain determines reachability:
 |---|---|---|
 | `chain-public` | the internet | DMZ |
 | `chain-authenticated` | the internet, after Authentik | DMZ |
+| `chain-identity` | the internet | the Pi — Authentik only |
 | `chain-internal` | LAN and WireGuard only (`ipAllowList`) | LAN or the Pi |
 
 Administrative interfaces are never on `chain-public` or
 `chain-authenticated`; authentication in front of an admin panel is a second
 line of defence, not a reason to publish it. Only Authentik itself stays
-publicly reachable, because it serves the login page.
+publicly reachable, because it serves the login page — and it does so on
+`chain-identity`, which carries the same protections as `chain-public` minus
+the DMZ requirement it cannot satisfy. That chain applies to exactly two routes,
+`auth.${DOMAIN}` and the `/outpost.goauthentik.io/` prefix that every
+forward-auth redirect lands on; using it anywhere else fails validation. Naming
+the exception is the point: those two routers previously carried no chain at
+all, which is how a rule gets broken without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:

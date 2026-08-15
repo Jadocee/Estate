@@ -16,6 +16,14 @@ load_env "${ROOT}/.env"
 
 : "${LOG_RETENTION_DAYS:=14}"
 
+command -v logrotate >/dev/null ||
+  { echo "Install logrotate first: apt install logrotate" >&2; exit 1; }
+
+for vol in gw_traefik_logs gw_logs_archive; do
+  docker volume inspect "${vol}" >/dev/null 2>&1 ||
+    { echo "Volume ${vol} does not exist — run scripts/host-prep.sh first." >&2; exit 1; }
+done
+
 TRAEFIK_LOGS="$(volume_path gw_traefik_logs)"
 ARCHIVE="$(volume_path gw_logs_archive)"
 
