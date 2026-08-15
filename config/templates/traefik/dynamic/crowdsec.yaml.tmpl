@@ -1,0 +1,25 @@
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: "true"
+          logLevel: INFO
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKey: "${CROWDSEC_BOUNCER_KEY}"
+          crowdsecAppsecEnabled: "true"
+          crowdsecAppsecHost: crowdsec:7422
+          crowdsecAppsecFailureBlock: "true"
+          crowdsecAppsecUnreachableBlock: "false"
+          crowdsecAppsecBodyLimit: "52428800"
+          updateIntervalSeconds: "15"
+          updateMaxFailure: "0"
+          defaultDecisionSeconds: "60"
+          httpTimeoutSeconds: "10"
+          forwardedHeadersTrustedIPs:
+            - "${LAN_SUBNET}"
+          clientTrustedIPs:
+            - "${LAN_SUBNET}"
+            - "${WG_SUBNET}"

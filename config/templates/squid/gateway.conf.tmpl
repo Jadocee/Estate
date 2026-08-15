@@ -1,0 +1,29 @@
+acl lan src ${LAN_SUBNET}
+acl wg src ${WG_SUBNET}
+acl containers src 172.28.0.0/16
+
+http_access allow lan
+http_access allow wg
+http_access allow containers
+
+dns_nameservers ${PI_LAN_IP}
+dns_v4_first on
+
+cache_dir ufs /var/spool/squid 4096 16 256
+cache_mem 128 MB
+maximum_object_size 256 MB
+maximum_object_size_in_memory 1 MB
+
+refresh_pattern -i \.(deb|udeb|rpm|apk)$ 129600 100% 129600 refresh-ims
+refresh_pattern -i \.(tar\.gz|tgz|zip|xz|zst)$ 10080 90% 43200
+refresh_pattern -i \.(jpg|jpeg|png|gif|ico|webp|svg)$ 10080 90% 43200
+refresh_pattern ^ftp: 1440 20% 10080
+refresh_pattern -i (/cgi-bin/|\?) 0 0% 0
+refresh_pattern . 0 20% 4320
+
+via off
+forwarded_for delete
+httpd_suppress_version_string on
+
+access_log stdio:/dev/stdout squid
+cache_log stdio:/dev/stderr

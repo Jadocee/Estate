@@ -1,0 +1,17 @@
+http:
+  routers:
+    authentik-outpost:
+      rule: 'HostRegexp(`^.+\.${DOMAIN}$`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      entryPoints:
+        - websecure
+      service: authentik-embedded
+      priority: 1000
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    authentik-embedded:
+      loadBalancer:
+        servers:
+          - url: http://authentik-server:9000
+        passHostHeader: true

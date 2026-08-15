@@ -1,0 +1,60 @@
+services:
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:14
+    container_name: gw-wg-easy
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+      WG_HOST: ${WG_HOST}
+      WG_PORT: ${WG_PORT}
+      PASSWORD_HASH: ${WG_PASSWORD_HASH}
+      PORT: "51821"
+      WG_DEFAULT_ADDRESS: 10.8.0.x
+      WG_DEFAULT_DNS: ${PI_LAN_IP}
+      WG_ALLOWED_IPS: 0.0.0.0/0
+      WG_PERSISTENT_KEEPALIVE: "25"
+      WG_MTU: "1420"
+      UI_TRAFFIC_STATS: "true"
+      UI_CHART_TYPE: "2"
+    volumes:
+      - wg-easy:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+
+  squid:
+    image: ubuntu/squid:6.10-24.04_beta
+    container_name: gw-squid
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${PI_LAN_IP}:3128:3128"
+    volumes:
+      - squid-conf:/etc/squid/conf.d:ro
+      - squid-cache:/var/spool/squid
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+
+volumes:
+  wg-easy:
+    external: true
+    name: gw_wg_easy
+  squid-conf:
+    external: true
+    name: gw_squid_conf
+  squid-cache:
+    external: true
+    name: gw_squid_cache

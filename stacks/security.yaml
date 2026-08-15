@@ -1,0 +1,60 @@
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.6.4
+    container_name: gw-crowdsec
+    restart: unless-stopped
+    depends_on:
+      docker-socket-proxy:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      COLLECTIONS: >-
+        crowdsecurity/traefik
+        crowdsecurity/http-cve
+        crowdsecurity/base-http-scenarios
+        crowdsecurity/whitelist-good-actors
+        crowdsecurity/appsec-virtual-patching
+        crowdsecurity/appsec-generic-rules
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY}
+      ENROLL_KEY: ${CROWDSEC_ENROLL_KEY:-}
+      ENROLL_INSTANCE_NAME: pi-gateway
+      ENROLL_TAGS: raspberry-pi gateway traefik
+      DISABLE_ONLINE_API: "false"
+      UNREGISTER_ON_STOP: "false"
+    volumes:
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - traefik-logs:/var/log/traefik:ro
+      - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
+      - ../config/static/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
+    networks:
+      - security
+      - socket
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  security:
+    external: true
+    name: gw_security
+  socket:
+    external: true
+    name: gw_socket
+
+volumes:
+  crowdsec-config:
+    external: true
+    name: gw_crowdsec_config
+  crowdsec-data:
+    external: true
+    name: gw_crowdsec_data
+  traefik-logs:
+    external: true
+    name: gw_traefik_logs

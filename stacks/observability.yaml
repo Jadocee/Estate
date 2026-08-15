@@ -1,0 +1,47 @@
+services:
+  dozzle:
+    image: amir20/dozzle:v8.11.5
+    container_name: gw-dozzle
+    restart: unless-stopped
+    depends_on:
+      docker-socket-proxy:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      DOZZLE_ADDR: ":8080"
+      DOZZLE_HOSTNAME: pi-gateway
+      DOZZLE_LEVEL: info
+      DOZZLE_NO_ANALYTICS: "true"
+      DOZZLE_ENABLE_ACTIONS: "false"
+      DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
+    networks:
+      - edge
+      - socket
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.dozzle.rule: Host(`logs.${DOMAIN}`)
+      traefik.http.routers.dozzle.entrypoints: websecure
+      traefik.http.routers.dozzle.middlewares: chain-admin@file
+      traefik.http.routers.dozzle.tls.certresolver: letsencrypt
+      traefik.http.services.dozzle.loadbalancer.server.port: "8080"
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  socket:
+    external: true
+    name: gw_socket

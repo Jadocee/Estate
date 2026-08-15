@@ -1,0 +1,185 @@
+# Detection, filtering and authentication
+
+## CrowdSec
+
+Three signal sources feed one agent:
+
+| Source | Acquisition | Detects |
+|---|---|---|
+| Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
+| Authentik server log | docker, via socket proxy | failed logins against the IdP |
+| AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
+
+The Traefik access log is switched from stdout to
+`/var/log/traefik/access.log` in JSON format on a shared volume, with header
+capture reduced to `User-Agent` only — enough for the parsers, without logging
+cookies or authorisation headers.
+
+The bouncer is the `crowdsec-bouncer-traefik-plugin`, loaded via
+`experimental.plugins` and mounted into `chain-public` and
+`chain-authenticated` as the **first** middleware, so a banned address is
+dropped before Authentik, rate limiting or any backend is touched.
+`chain-internal` deliberately omits it: LAN and VPN sources are already
+constrained by `ipAllowList`, and banning yourself from the Traefik dashboard
+is an unpleasant way to learn about `crowdsecMode`.
+
+`clientTrustedIPs` whitelists the LAN and VPN ranges at the bouncer so
+internal traffic is never evaluated against decisions.
+
+**Mode: `stream`, not `live`.** The bouncer holds a local copy of the decision
+list and refreshes it every 15 seconds, so a request never blocks on a LAPI
+round trip and a CrowdSec outage degrades to "decisions go stale" rather than
+"all ingress returns 403". Traefik therefore depends on CrowdSec only with
+`service_started` — protection and availability both hold, which is why this is
+preferred to picking a side between them.
+
+Internal sources are whitelisted twice over: at the bouncer via
+`clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
+misbehaving LAN device generates no decision at all rather than one that is
+merely ignored.
+
+### Operating it
+
+```bash
+docker compose exec crowdsec cscli metrics
+docker compose exec crowdsec cscli decisions list
+docker compose exec crowdsec cscli alerts list
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 24h
+docker compose exec crowdsec cscli bouncers list
+docker compose exec crowdsec cscli hub list
+```
+
+`BOUNCER_KEY_traefik` registers the bouncer automatically on first start from
+`CROWDSEC_BOUNCER_KEY`; the same value is rendered into the plugin middleware,
+so the two can never drift. Set `CROWDSEC_ENROLL_KEY` to attach the instance to
+a CrowdSec console account — optional, and the agent works fully offline
+without it, though it then loses the community blocklist.
+
+### Beyond HTTP
+
+The plugin only sees traffic that traverses Traefik. WireGuard (UDP 51820),
+DNS (53) and Squid (3128) do not. To have CrowdSec decisions enforced at the
+kernel, install the firewall bouncer on the host — it is a host concern, since
+a container cannot sensibly own the Pi's nftables ruleset:
+
+```bash
+curl -s https://install.crowdsec.net | sudo sh
+sudo apt install crowdsec-firewall-bouncer-nftables
+```
+
+Then point `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
+`http://127.0.0.1:8080` — which requires publishing LAPI on the loopback
+interface by adding `- "127.0.0.1:8080:8080"` to the CrowdSec service ports —
+and register it with `cscli bouncers add firewall`. Verify the package name for
+your OS release before running this; it is the one step here not pinned by the
+Compose files.
+
+## Authenticating services on the Proxmox host
+
+Yes — forward auth works across machines, because it does not run where the
+service runs. When a request matches `chain-authenticated`, Traefik on the Pi
+calls Authentik locally and only proxies onward once it receives a 200. The VM
+never sees an unauthenticated request and needs no Authentik awareness of its
+own; `apps.${DOMAIN}` on a VM is protected identically to a container on the Pi.
+
+Two conditions make that true rather than merely intended:
+
+1. **The VM must not be directly reachable.** If `192.168.1.21:8080` answers
+   anyone on the LAN, the authentication is decorative — anybody simply skips
+   Traefik. `vms/media/nftables-vm.nft` shows the pattern: default-drop input,
+   accepting the service ports only from `${PI_LAN_IP}`, with SSH additionally
+   permitted from the WireGuard range. Apply the equivalent on every VM you
+   proxy.
+2. **Trust the proxy, not the client.** Authentik passes identity in
+   `X-authentik-*` headers. Those are only meaningful because Traefik is the
+   sole path in; a VM that also accepts direct traffic can be handed forged
+   headers. Condition 1 is what makes condition 2 safe.
+
+### Where forward auth does not fit
+
+Forward auth intercepts at the proxy, so it works for anything a browser drives
+and breaks anything a non-browser client drives. An API call, a mobile app, or a
+TV client cannot follow an interactive OIDC redirect — it receives a login page
+where it expected JSON, and fails without a useful error.
+
+For a media server this is the normal case rather than an edge case. Three
+workable answers, in order of preference:
+
+- **Native OIDC in the application.** Jellyfin's SSO plugin, and most modern
+  apps, authenticate against Authentik directly as an OIDC provider. Traefik
+  then applies `chain-internal` only, and the application enforces identity for
+  every client type. This is the correct answer where it is available.
+- **Reach it over WireGuard.** Clients on the VPN are already authenticated by
+  the tunnel, so no HTTP-layer auth is needed at all. Simplest and strongest.
+- **Split the router by path** — API and streaming prefixes on one chain, the
+  web UI on another. Available, but rejected in this build: every exempted
+  prefix is a prefix trusted to the application, and the list drifts as the
+  application is updated.
+
+### Reaching the media stack from outside
+
+Yes, over WireGuard, and the path is worth stating explicitly because several
+things have to line up:
+
+1. Peer connects to the Pi on UDP `${WG_PORT}`; `wg0` lives in the host
+   namespace, so the peer keeps its `10.8.0.x` address.
+2. Peer DNS is AdGuard, which rewrites `*.${DOMAIN}` to `${PI_LAN_IP}`, so
+   `media.${DOMAIN}` resolves to the Pi rather than to a public address.
+3. Traefik's `lan-only` allowlist sees the real `10.8.0.x` source and admits it.
+4. Traefik proxies to `${VM_MEDIA_HOST}`, whose firewall accepts those ports
+   only from `${PI_LAN_IP}`.
+
+Step 3 is the fragile one, and it has now been made deterministic:
+`userland-proxy` is set to `false` in `/etc/docker/daemon.json`. With the
+userland proxy enabled — the default on many installs — Docker can rewrite the
+source of traffic entering a published port to the bridge gateway, at which
+point every VPN peer looks like `172.28.0.1`, `lan-only` denies the request, and
+CrowdSec cannot distinguish one client from another. This is a quiet failure
+that only appears under specific kernel and Docker combinations, so it is
+pinned rather than hoped for.
+
+MSS clamping (`tcp option maxseg size set rt mtu`) is applied in the forward
+chain. Without it, a PPPoE or otherwise reduced-MTU uplink combined with the
+1420-byte tunnel MTU produces exactly the symptom people misdiagnose for hours:
+web pages load, small requests succeed, and video playback stalls.
+
+### Streaming through the Pi
+
+`responseForwarding.flushInterval: 100ms` is set on the media service so
+progressive playback is not buffered by the proxy. Bear in mind that every byte
+crosses the Pi's single gigabit interface twice — inbound from the VM, outbound
+to the client. Direct-play to two or three clients is comfortable; a household
+of remote transcodes is not, and in that case give Jellyfin its own path rather
+than proxying it.
+
+
+## Dozzle
+
+Live container logs at `logs.${DOMAIN}`, behind `chain-admin` — LAN or VPN
+*and* an Authentik session. Logs contain request paths, hostnames, error traces
+and occasionally tokens; the panel is treated as an admin surface, not a
+convenience.
+
+It reads through `docker-socket-proxy` like Traefik does, with
+`DOZZLE_ENABLE_ACTIONS: "false"` and `POST=0` on the proxy, so the viewer cannot
+start, stop or restart anything. The container itself runs `read_only` with a
+tmpfs for `/tmp`.
+
+Adding Dozzle required setting `INFO=1` on the socket proxy, which it uses to
+label the host. That endpoint returns Docker version, storage driver and plugin
+details. It is read-only and reachable only from the `internal` socket network,
+which is an acceptable trade for having log access that does not involve
+`docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
+recorded here rather than buried.
+
+To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
+
+```
+DOZZLE_REMOTE_HOSTS=tcp://192.168.1.21:2375|apps,tcp://192.168.1.22:2375|media
+```
+
+Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
+a full host compromise waiting to happen, so the VM-side proxy must be bound to
+the VM address and firewalled to the Pi exactly as the service ports already
+are.

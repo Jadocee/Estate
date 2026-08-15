@@ -1,0 +1,30 @@
+#!/usr/sbin/nft -f
+
+table inet vmguard
+delete table inet vmguard
+
+table inet vmguard {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    iifname "tun0" accept
+    iifname "br-*" accept comment "container bridges"
+    iifname "docker0" accept
+    iifname "wg0" accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+
+    ip saddr ${PI_LAN_IP} tcp dport { 8096, 8080, 9696, 8989, 7878 } accept comment "Traefik on the Pi only"
+    ip saddr ${PI_LAN_IP} tcp dport 22 accept
+    ip saddr ${WG_SUBNET} tcp dport 22 accept comment "administration over WireGuard"
+
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+  }
+}
