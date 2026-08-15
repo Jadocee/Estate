@@ -22,10 +22,18 @@ The Traefik access log is switched from stdout to
 capture reduced to `User-Agent` only — enough for the parsers, without logging
 cookies or authorisation headers.
 
-The bouncer is the `crowdsec-bouncer-traefik-plugin`, loaded via
-`experimental.plugins` and mounted into `chain-public` and
-`chain-authenticated` as the **first** middleware, so a banned address is
-dropped before Authentik, rate limiting or any backend is touched.
+The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
+loaded via `experimental.plugins` and mounted into `chain-public`,
+`chain-authenticated` and `chain-identity` as the **first** middleware, so a
+banned address is dropped before Authentik, rate limiting or any backend is
+touched.
+
+The module path is worth checking if you ever edit it. This repository
+previously named `maxlanternier/...`, which does not exist — it 404s on the Go
+module proxy and is absent from the Traefik plugin catalogue. Traefik treats an
+unresolvable plugin as a fatal startup error, so the gateway would not have
+come up at all; and had it been merely optional, every public route would have
+been serving without an IPS while appearing to be configured for one.
 `chain-internal` deliberately omits it: LAN and VPN sources are already
 constrained by `ipAllowList`, and banning yourself from the Traefik dashboard
 is an unpleasant way to learn about `crowdsecMode`.

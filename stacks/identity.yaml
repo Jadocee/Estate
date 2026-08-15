@@ -1,5 +1,7 @@
 services:
   authentik-postgres:
+    # Held at 16: a major is a pg_upgrade, not a tag, and restore.sh spins its
+    # drill instance from this same line so the two cannot diverge.
     image: postgres:16-alpine
     container_name: gw-authentik-postgres
     restart: unless-stopped
@@ -22,6 +24,8 @@ services:
       - no-new-privileges:true
 
   authentik-redis:
+    # Held at 7: Redis is only a cache here, and Authentik's own reference
+    # deployment tracks this line. No gain to weigh against an untested claim.
     image: redis:7-alpine
     container_name: gw-authentik-redis
     restart: unless-stopped

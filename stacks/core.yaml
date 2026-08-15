@@ -1,6 +1,6 @@
 services:
   config-render:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: gw-config-render
     command: ["sh", "/render.sh"]
     restart: "no"
@@ -61,7 +61,7 @@ services:
       - no-new-privileges:true
 
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.7
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:

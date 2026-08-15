@@ -175,6 +175,8 @@ chain at all, which is how an invariant is broken quietly.
 | **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik | Adding Loki + an agent for a household-sized log volume trades real memory for a search box |
 | Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
 | Restore drill restores into a **throwaway Postgres** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week | A drill that touches the live database will not be run, and an untested backup is a belief |
+| CrowdSec plugin is **`maxlerebourg/...`**, v1.7.1 | The previously pinned `maxlanternier/...` does not exist — 404 on the Go module proxy, absent from the Traefik catalogue. Traefik treats an unresolvable plugin as fatal, so the gateway could not start, and the `crowdsec` middleware every public chain references would not exist | "Correcting" the spelling back, or pinning a fork, silently removes the bouncer from every internet-facing route |
+| Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
 
@@ -184,8 +186,11 @@ chain at all, which is how an invariant is broken quietly.
   `compose.yaml`. Relative paths inside them resolve from `stacks/`, hence
   `../config/...`.
 - **Naming**: containers `gw-*`, networks and volumes `gw_*`.
-- **Pinning**: every image has an explicit tag. Tags reflect knowledge current
-  to May 2026 and should be verified against upstream before deployment.
+- **Pinning**: every image has an explicit tag, and `make check-tags` reports
+  drift against the registries. Pins held back on purpose are listed in the
+  script with their reason, next to the pin in the stack file, and in §5, so
+  the check reports "current or deliberately held" rather than a standing list
+  of things to ignore.
 - **Comments**: configuration files carry only comments that convey operator
   intent. No narration of what a line obviously does.
 - **Australian English** in all prose.
@@ -245,9 +250,11 @@ sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
 5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
    and in the drill's exit code, but nobody is told. A notification on a failed
    drill or a failed rotation is the smallest useful addition.
-6. **Image tags are from May 2026.** Verify each against upstream before
-   deployment, particularly `traefik`, `crowdsecurity/crowdsec`, the bouncer
-   plugin version, `AUTHENTIK_TAG` and `timberio/vector`.
+6. **Nothing verifies a running deployment.** Every check here is static:
+   configuration renders, parses and satisfies the invariants. Whether Traefik
+   actually loads the plugin, whether the bouncer actually drops a packet, and
+   whether Authentik accepts the outpost are all confirmed by hand, once, using
+   the procedures in docs/. A post-deployment smoke test would close that.
 
 ---
 

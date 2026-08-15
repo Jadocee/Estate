@@ -168,8 +168,8 @@ If genuinely constrained, drop the two AppSec collections and set
 of the memory cost. Vector can be scaled down by archiving only the Traefik
 access log — remove the `container_stream` input from the archive sink.
 
-Verify image tags and the plugin version before deployment (`AUTHENTIK_TAG`,
-`traefik:v3.3`, `crowdsecurity/crowdsec:v1.6.4`, plugin `v1.4.4`,
-`adguard/adguardhome`, `ubuntu/squid`, `timberio/vector`); all are arm64-capable,
-but pin to current releases. Unbound uses `mvance/unbound` for 64-bit Raspberry
-Pi OS — use `mvance/unbound-rpi` only on a 32-bit installation.
+Every image carries an explicit tag, and `make check-tags` reports which have
+moved on upstream — including deliberately held pins and their reasons, so the
+output stays actionable rather than perpetually noisy. All images are
+arm64-capable. Unbound uses `mvance/unbound` for 64-bit Raspberry Pi OS — use
+`mvance/unbound-rpi` only on a 32-bit installation.

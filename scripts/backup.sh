@@ -35,7 +35,7 @@ for vol in "${VOLUMES[@]}"; do
   docker run --rm \
     -v "${vol}:/data:ro" \
     -v "${OUT}:/backup" \
-    alpine:3.20 \
+    alpine:3.24 \
     tar czf "/backup/${vol}.tar.gz" -C /data .
 done
 

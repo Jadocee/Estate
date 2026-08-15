@@ -1,5 +1,7 @@
 services:
   wg-easy:
+    # Held at 14: v15 replaced environment configuration with an onboarding
+    # UI and dropped PASSWORD_HASH, which this deployment configures from .env.
     image: ghcr.io/wg-easy/wg-easy:14
     container_name: gw-wg-easy
     restart: unless-stopped
@@ -25,7 +27,7 @@ services:
       - SYS_MODULE
 
   squid:
-    image: ubuntu/squid:6.10-24.04_beta
+    image: ubuntu/squid:6.6-24.04_beta
     container_name: gw-squid
     restart: unless-stopped
     depends_on:

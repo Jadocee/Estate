@@ -1,6 +1,6 @@
 services:
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.6.4
+    image: crowdsecurity/crowdsec:v1.7.8
     container_name: gw-crowdsec
     restart: unless-stopped
     depends_on:

@@ -110,6 +110,21 @@ and `log-retention.sh` after rebuilding a Pi.
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
 application and flow by hand. That is the single artefact the drill exists for.
 
+## Keeping the pins honest
+
+```bash
+make check-tags
+```
+
+Every image in `stacks/` and `vms/media/` is looked up in its registry and
+compared with the pin, resolving `${AUTHENTIK_TAG}` from `.env`. Deliberate
+holds are reported as held, with the reason, so a clean run means "current or
+decided" rather than "nothing to see". It changes nothing on its own — bumping
+a tag is a decision, and the reason belongs in AGENTS.md §5.
+
+It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
+one, and would have failed at first pull.
+
 ## Post-install
 
 1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, set the admin

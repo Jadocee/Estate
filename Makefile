@@ -2,6 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help validate up down restart render logs ps pull update backup restore drill \
+        check-tags \
         ban unban decisions dmz bouncer log-retention clean
 
 help:
@@ -27,6 +28,9 @@ logs: ## Follow logs for all services
 
 ps: ## Show service status and health
 	$(COMPOSE) ps
+
+check-tags: ## Report which pinned images have moved on upstream
+	@./scripts/check-tags.sh
 
 pull: ## Fetch newer images without applying them
 	$(COMPOSE) pull

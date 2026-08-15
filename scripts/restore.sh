@@ -188,7 +188,7 @@ for vol in "${VOLUMES[@]}"; do
   docker run --rm \
     -v "${vol}:/data" \
     -v "${FROM}:/backup:ro" \
-    alpine:3.20 \
+    alpine:3.24 \
     sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; tar xzf "/backup/'"${vol}"'.tar.gz" -C /data'
   ok "${vol}"
 done
