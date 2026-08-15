@@ -1,10 +1,15 @@
 http:
   routers:
+    # Every forward-auth redirect lands here, on any subdomain, so this router
+    # is reachable from the internet by design. It carries chain-identity for
+    # the same reason the Authentik UI does — see middlewares.yaml.
     authentik-outpost:
       rule: 'HostRegexp(`^.+\.${DOMAIN}$`) && PathPrefix(`/outpost.goauthentik.io/`)'
       entryPoints:
         - websecure
       service: authentik-embedded
+      middlewares:
+        - chain-identity
       priority: 1000
       tls:
         certResolver: letsencrypt

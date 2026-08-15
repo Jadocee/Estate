@@ -1,33 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $EUID -ne 0 ]]; then
-  echo "Run as root." >&2
-  exit 1
-fi
-
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-set -a
-# shellcheck source=/dev/null
-source "${ROOT}/.env"
-set +a
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
 
 command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2; exit 1; }
-
-substitute() {
-  sed \
-    -e "s|\${LAN_IF}|${LAN_IF}|g" \
-    -e "s|\${LAN_SUBNET}|${LAN_SUBNET}|g" \
-    -e "s|\${PI_LAN_IP}|${PI_LAN_IP}|g" \
-    -e "s|\${ROUTER_IP}|${ROUTER_IP}|g" \
-    -e "s|\${WG_SUBNET}|${WG_SUBNET}|g" \
-    -e "s|\${WG_PORT}|${WG_PORT}|g" \
-    -e "s|\${DMZ_IF}|${DMZ_IF}|g" \
-    -e "s|\${DMZ_VLAN_ID}|${DMZ_VLAN_ID}|g" \
-    -e "s|\${DMZ_SUBNET}|${DMZ_SUBNET}|g" \
-    -e "s|\${DMZ_PI_IP}|${DMZ_PI_IP}|g" \
-    "$1"
-}
 
 echo "Current addressing on ${LAN_IF}:"
 ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
@@ -43,10 +24,12 @@ WARN
 read -r -p "Proceed? [y/N] " reply
 [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
 
-for tmpl in "${ROOT}"/config/templates/network/*.tmpl; do
-  dest="/etc/systemd/network/$(basename "${tmpl}" .tmpl)"
-  substitute "${tmpl}" > "${dest}"
-  chmod 0644 "${dest}"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "${STAGE}"' EXIT
+render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
+
+for unit in "${STAGE}"/network/*; do
+  install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
 systemctl enable --now systemd-networkd
 
@@ -54,7 +37,7 @@ ROLLBACK=/run/nft-rollback.rules
 nft list ruleset > "${ROLLBACK}"
 
 CANDIDATE=/run/gateway.nft
-substitute "${ROOT}/config/templates/nftables/gateway.nft.tmpl" > "${CANDIDATE}"
+install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
 nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
@@ -68,6 +51,8 @@ if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer && 
 else
   echo
   echo "Not confirmed — reverting."
+  # The snapshot is restored wholesale, which includes the firewall bouncer's
+  # own 'crowdsec' table, so active bans survive the revert.
   nft flush ruleset
   nft -f "${ROLLBACK}"
   rm -f "${CANDIDATE}" "${ROLLBACK}"

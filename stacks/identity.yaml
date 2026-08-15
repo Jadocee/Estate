@@ -72,7 +72,7 @@ services:
       traefik.docker.network: gw_edge
       traefik.http.routers.authentik.rule: Host(`auth.${DOMAIN}`)
       traefik.http.routers.authentik.entrypoints: websecure
-      traefik.http.routers.authentik.middlewares: security-headers@file
+      traefik.http.routers.authentik.middlewares: chain-identity@file
       traefik.http.routers.authentik.tls.certresolver: letsencrypt
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 

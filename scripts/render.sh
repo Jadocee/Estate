@@ -1,34 +1,103 @@
 #!/bin/sh
+# Renders config/templates/<tree>/**/*.tmpl into <OUT>/<tree>/...
+#
+# Runs unchanged inside the config-render container and on the host from
+# dmz-setup.sh, bouncer-setup.sh and validate.sh, so the list of substitutable
+# variables exists in exactly one place. Anything that reaches a config file
+# from .env passes through here.
 set -eu
 
-SRC=/templates
-OUT=/out
+SRC="${RENDER_SRC:-/templates}"
+OUT="${RENDER_OUT:-/out}"
+TREES="${RENDER_TREES:-traefik squid vector crowdsec}"
 
-substitute() {
-  sed \
-    -e "s|\${DOMAIN}|${DOMAIN}|g" \
-    -e "s|\${ACME_EMAIL}|${ACME_EMAIL}|g" \
-    -e "s|\${LAN_SUBNET}|${LAN_SUBNET}|g" \
-    -e "s|\${PI_LAN_IP}|${PI_LAN_IP}|g" \
-    -e "s|\${WG_SUBNET}|${WG_SUBNET}|g" \
-    -e "s|\${PROXMOX_HOST}|${PROXMOX_HOST}|g" \
-    -e "s|\${VM_APPS_HOST}|${VM_APPS_HOST}|g" \
-    -e "s|\${VM_MEDIA_HOST}|${VM_MEDIA_HOST}|g" \
-    -e "s|\${CROWDSEC_BOUNCER_KEY}|${CROWDSEC_BOUNCER_KEY}|g" \
-    -e "s|\${LAN_IF}|${LAN_IF}|g" \
-    -e "s|\${ROUTER_IP}|${ROUTER_IP}|g" \
-    -e "s|\${DMZ_IF}|${DMZ_IF}|g" \
-    -e "s|\${DMZ_SUBNET}|${DMZ_SUBNET}|g" \
-    -e "s|\${DMZ_PI_IP}|${DMZ_PI_IP}|g" \
-    -e "s|\${DMZ_WEB_HOST}|${DMZ_WEB_HOST}|g" \
-    -e "s|\${DMZ_API_HOST}|${DMZ_API_HOST}|g" \
-    "$1"
+# Adding a ${VAR} to a template requires adding it here. validate.sh fails the
+# build if the two drift apart.
+VARS='DOMAIN ACME_EMAIL
+LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP
+WG_SUBNET WG_PORT
+DMZ_IF DMZ_VLAN_ID DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
+DOCKER_SUBNET
+PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
+CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
+LOG_REMOTE_URL LOG_REMOTE_TOKEN'
+
+# Rendered output that carries a credential. Everything else stays readable
+# because Squid drops privileges and could not read a root-owned 0600 file.
+is_secret() {
+  case "$1" in
+    bouncer/*|traefik/dynamic/crowdsec.yaml|vector/remote.yaml) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
-find "$SRC" -type f -name '*.tmpl' | while IFS= read -r tmpl; do
-  rel="${tmpl#"$SRC"/}"
-  dest="$OUT/${rel%.tmpl}"
-  mkdir -p "$(dirname "$dest")"
-  substitute "$tmpl" > "$dest"
-  printf 'rendered %s\n' "$dest"
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+script="${work}/subst.sed"
+list="${work}/templates"
+
+# Only variables that are actually set are substituted. An unset one is left in
+# place as a literal ${VAR} and reported below, so a stack that forgets to pass
+# a variable fails the render instead of silently blanking a subnet.
+: > "${script}"
+for v in ${VARS}; do
+  eval "present=\${${v}+set}"
+  [ "${present:-}" = set ] || continue
+  eval "value=\${${v}}"
+  printf 's|${%s}|%s|g\n' "${v}" "$(printf '%s' "${value}" | sed 's/[\\&|]/\\&/g')" >> "${script}"
 done
+
+status=0
+
+for tree in ${TREES}; do
+  [ -d "${SRC}/${tree}" ] || continue
+  find "${SRC}/${tree}" -type f -name '*.tmpl' | sort > "${list}"
+
+  while IFS= read -r tmpl; do
+    rel="${tmpl#"${SRC}"/}"
+    out_rel="${rel%.tmpl}"
+    dest="${OUT}/${out_rel}"
+
+    # A template may declare `# requires: VAR [VAR...]` on its first line. If
+    # any named variable is empty the template is not rendered at all, and any
+    # previous output is removed so a disabled feature cannot linger.
+    guard="$(sed -n '1s/^#[[:space:]]*requires:[[:space:]]*//p' "${tmpl}")"
+    skip=0
+    for g in ${guard}; do
+      eval "gv=\${${g}-}"
+      [ -n "${gv}" ] || skip=1
+    done
+    if [ "${skip}" -eq 1 ]; then
+      rm -f "${dest}"
+      printf 'skipped  %s (requires %s)\n' "${out_rel}" "${guard}"
+      continue
+    fi
+
+    mkdir -p "$(dirname "${dest}")"
+    sed -f "${script}" "${tmpl}" > "${dest}"
+
+    leftover="$(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "${dest}" | sort -u || true)"
+    if [ -n "${leftover}" ]; then
+      for name in $(printf '%s\n' "${leftover}" | tr -d '${}'); do
+        if printf '%s\n' ${VARS} | grep -qx "${name}"; then
+          printf 'ERROR    %s uses ${%s}, which is not set in this environment\n' \
+            "${out_rel}" "${name}" >&2
+        else
+          printf 'ERROR    %s uses ${%s}, which is absent from VARS in render.sh\n' \
+            "${out_rel}" "${name}" >&2
+        fi
+      done
+      status=1
+      continue
+    fi
+
+    if is_secret "${out_rel}"; then
+      chmod 0600 "${dest}"
+    else
+      chmod 0644 "${dest}"
+    fi
+    printf 'rendered %s\n' "${dest}"
+  done < "${list}"
+done
+
+exit "${status}"

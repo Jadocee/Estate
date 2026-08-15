@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Installs the CrowdSec firewall bouncer on the Pi itself.
+#
+# The Traefik plugin only sees HTTP. Everything else the gateway offers — DNS,
+# WireGuard, SSH, Squid — is untouched by a decision until the ruleset enforces
+# it, which a container cannot do on the host's behalf. This closes that gap.
+#
+# Idempotent: safe to re-run after changing the key or upgrading the package.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+
+BOUNCER_CONF=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+SERVICE=crowdsec-firewall-bouncer
+
+[[ -n "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]] ||
+  { echo "CROWDSEC_FIREWALL_BOUNCER_KEY is unset in .env." >&2; exit 1; }
+
+command -v nft >/dev/null ||
+  { echo "Install nftables first: apt install nftables" >&2; exit 1; }
+
+# The bouncer talks to the LAPI published on loopback by stacks/security.yaml.
+# Without that binding it starts, fails to authenticate and enforces nothing.
+if ! timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null; then
+  cat >&2 <<'ERR'
+Nothing is listening on 127.0.0.1:8080.
+
+The CrowdSec LAPI must be published on loopback before the host bouncer can
+register. Bring the stack up first:
+
+  docker compose up -d crowdsec
+ERR
+  exit 1
+fi
+
+if ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
+  if ! apt-cache show crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
+    echo "Adding the CrowdSec package repository."
+    curl -fsSL https://install.crowdsec.net | bash
+  fi
+  # The package name is the one part of this deployment not pinned by the
+  # repository; it differs between distributions and occasionally releases.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y crowdsec-firewall-bouncer-nftables
+fi
+
+# The package's own registration attempt looks for a local cscli and fails,
+# because CrowdSec runs in a container. The key comes from .env instead, and
+# CrowdSec registers it on start from BOUNCER_KEY_firewall, so the two can
+# never drift.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "${STAGE}"' EXIT
+render_trees "${ROOT}" "${STAGE}" bouncer >/dev/null
+
+mkdir -p "$(dirname "${BOUNCER_CONF}")" /var/log/crowdsec
+install -m 0600 -o root -g root "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}"
+
+systemctl enable "${SERVICE}"
+systemctl restart "${SERVICE}"
+sleep 3
+
+if ! systemctl is-active --quiet "${SERVICE}"; then
+  echo "The bouncer did not start. Recent log:" >&2
+  journalctl -u "${SERVICE}" -n 30 --no-pager >&2
+  exit 1
+fi
+
+echo "Bouncer running. Registered bouncers according to the LAPI:"
+docker exec gw-crowdsec cscli bouncers list 2>/dev/null || {
+  echo "  (could not reach the container; check 'docker compose ps crowdsec')"
+}
+
+echo
+echo "Its table is separate from the gateway's and hooks ahead of it:"
+nft list tables | sed 's/^/  /'
+cat <<'NOTE'
+
+Verify enforcement end to end with a decision against a harmless address:
+
+  docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
+  sudo nft list set inet crowdsec crowdsec-blacklists | head
+  docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+
+Never flush the whole ruleset to reload the gateway policy — dmz-setup.sh
+replaces only the gateway tables, which leaves active bans in place.
+NOTE

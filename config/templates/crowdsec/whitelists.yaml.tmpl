@@ -3,7 +3,7 @@ description: "Never ban internal sources"
 whitelist:
   reason: "internal network"
   cidr:
-    - 192.168.1.0/24
-    - 10.8.0.0/24
-    - 10.20.0.0/24
-    - 172.28.0.0/16
+    - ${LAN_SUBNET}
+    - ${WG_SUBNET}
+    - ${DMZ_SUBNET}
+    - ${DOCKER_SUBNET}

@@ -1,12 +1,13 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help validate up down restart render logs ps pull update backup ban unban decisions dmz clean
+.PHONY: help validate up down restart render logs ps pull update backup restore drill \
+        ban unban decisions dmz bouncer log-retention clean
 
 help:
-	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-validate: ## Pre-flight checks: variables, Compose syntax, nftables syntax
+validate: ## Pre-flight checks: variables, rendering, Compose, nftables, invariants
 	@./scripts/validate.sh
 
 up: validate ## Start the full stack
@@ -19,7 +20,7 @@ restart: ## Recreate every service
 	$(COMPOSE) up -d --force-recreate
 
 render: ## Re-render configuration after editing a template
-	$(COMPOSE) up -d --force-recreate config-render traefik squid
+	$(COMPOSE) up -d --force-recreate config-render traefik squid vector
 
 logs: ## Follow logs for all services
 	$(COMPOSE) logs -f --tail=100
@@ -34,11 +35,23 @@ update: pull ## Pull and apply newer images, then prune
 	$(COMPOSE) up -d
 	docker image prune -f
 
-backup: ## Snapshot volumes, Postgres and .env
+backup: ## Snapshot volumes, Postgres and a checksummed manifest
 	@./scripts/backup.sh
+
+drill: ## Prove the newest backup restores, without touching the gateway
+	@./scripts/restore.sh --drill
+
+restore: ## Restore a backup: make restore FROM=/srv/backup/gateway/20260101-030000
+	@./scripts/restore.sh --from $(FROM)
 
 dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 	@sudo ./scripts/dmz-setup.sh
+
+bouncer: ## Install the host CrowdSec firewall bouncer (nftables)
+	@sudo ./scripts/bouncer-setup.sh
+
+log-retention: ## Install host log rotation, archive pruning and the weekly drill
+	@sudo ./scripts/log-retention.sh
 
 decisions: ## List active CrowdSec bans
 	$(COMPOSE) exec crowdsec cscli decisions list

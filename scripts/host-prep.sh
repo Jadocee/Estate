@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $EUID -ne 0 ]]; then
-  echo "Run as root." >&2
-  exit 1
-fi
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
 
 NETWORKS=(
   "gw_edge|172.28.0.0/24|false"
@@ -30,6 +31,9 @@ VOLUMES=(
   gw_authentik_media
   gw_authentik_templates
   gw_wg_easy
+  gw_vector_conf
+  gw_vector_data
+  gw_logs_archive
 )
 
 for entry in "${NETWORKS[@]}"; do
@@ -44,6 +48,10 @@ done
 for vol in "${VOLUMES[@]}"; do
   docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
 done
+
+# CrowdSec bind-mounts its rendered whitelist as a single file. The directory
+# has to exist before the first 'up', or Docker invents a directory in its place.
+mkdir -p "${ROOT}/config/rendered/crowdsec"
 
 mkdir -p /etc/docker
 cat >/etc/docker/daemon.json <<'DAEMON'
@@ -74,7 +82,7 @@ DNSStubListener=no
 RESOLVED
 systemctl restart systemd-resolved || true
 
-PI_LAN_IP="$(grep -E '^PI_LAN_IP=' "$(dirname "$0")/../.env" | cut -d= -f2)"
+PI_LAN_IP="$(sed -n 's/^PI_LAN_IP=//p' "${ROOT}/.env" | head -n1)"
 rm -f /etc/resolv.conf
 cat >/etc/resolv.conf <<RESOLV
 nameserver ${PI_LAN_IP}
@@ -84,5 +92,14 @@ RESOLV
 
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf
+
+# CrowdSec parses /var/log/auth.log for SSH brute force. A journald-only host
+# has nothing there to parse, and the firewall bouncer then has no host-side
+# decisions to enforce.
+if [[ ! -f /var/log/auth.log ]]; then
+  echo "No /var/log/auth.log — installing rsyslog so CrowdSec can see SSH activity."
+  apt-get update -qq && apt-get install -y -qq rsyslog
+  systemctl enable --now rsyslog
+fi
 
 echo "Host preparation complete."

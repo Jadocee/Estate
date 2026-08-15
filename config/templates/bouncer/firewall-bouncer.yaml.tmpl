@@ -1,0 +1,34 @@
+# Host bouncer: enforces CrowdSec decisions in nftables, so a banned address
+# loses DNS, WireGuard, SSH and Squid as well as HTTP. Installed by
+# scripts/bouncer-setup.sh; the LAPI is published on loopback only.
+mode: nftables
+update_frequency: 10s
+log_mode: file
+log_dir: /var/log/crowdsec/
+log_level: info
+log_compression: true
+log_max_size: 20
+log_max_backups: 3
+
+api_url: http://127.0.0.1:8080/
+api_key: ${CROWDSEC_FIREWALL_BOUNCER_KEY}
+insecure_skip_verify: false
+
+deny_action: DROP
+deny_log: false
+
+# Priority sits below the gateway table's own hooks (input 0, forward -10) so a
+# decision is enforced before any gateway rule can accept the packet.
+nftables:
+  ipv4:
+    enabled: true
+    set-only: false
+    table: crowdsec
+    chain: crowdsec-chain
+    priority: -20
+  ipv6:
+    enabled: false
+
+nftables_hooks:
+  - input
+  - forward

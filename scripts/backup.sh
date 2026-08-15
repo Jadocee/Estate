@@ -1,16 +1,31 @@
 #!/usr/bin/env bash
+# Snapshots the state that cannot be rebuilt from this repository.
+#
+# Losing gw_authentik_db means recreating every provider, application and flow
+# by hand, so the Postgres dump is the artefact that matters most. Everything
+# written here is verified by scripts/restore.sh --drill.
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
 DEST="${1:-/srv/backup/gateway}"
+[[ "${DEST}" == /* ]] || { echo "Destination must be an absolute path." >&2; exit 1; }
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="${DEST}/${STAMP}"
 mkdir -p "${OUT}"
+chmod 700 "${DEST}" "${OUT}"
 
 VOLUMES=(
   gw_traefik_acme
   gw_adguard_conf
+  gw_adguard_work
   gw_authentik_db
   gw_authentik_media
+  gw_authentik_templates
   gw_crowdsec_config
   gw_crowdsec_data
   gw_wg_easy
@@ -24,12 +39,38 @@ for vol in "${VOLUMES[@]}"; do
     tar czf "/backup/${vol}.tar.gz" -C /data .
 done
 
+# --clean --if-exists so the dump can be replayed over a populated database
+# without dropping it first, which is what makes the restore drill repeatable.
 docker exec gw-authentik-postgres \
-  pg_dump -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
+  pg_dump --clean --if-exists -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
 
-cp "$(dirname "$0")/../.env" "${OUT}/env.backup"
-chmod 600 "${OUT}/env.backup"
+# .env is never archived in plaintext: it holds the Cloudflare token, the
+# Postgres password and the Authentik secret key, and a backup directory is a
+# far weaker place to keep them than the gateway itself.
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && command -v age >/dev/null; then
+  age -r "${BACKUP_AGE_RECIPIENT}" -o "${OUT}/env.age" "${ROOT}/.env"
+  chmod 600 "${OUT}/env.age"
+  env_state="encrypted to ${BACKUP_AGE_RECIPIENT}"
+else
+  sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${ROOT}/.env" > "${OUT}/env.variables"
+  env_state="omitted — only variable names recorded"
+  echo "WARNING: .env was not archived. Set BACKUP_AGE_RECIPIENT (and install age)" >&2
+  echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
+fi
+
+( cd "${OUT}" && sha256sum ./*.tar.gz ./authentik.sql.gz > SHA256SUMS )
+
+cat > "${OUT}/MANIFEST" <<MANIFEST
+created=${STAMP}
+host=$(hostname)
+domain=${DOMAIN}
+authentik_tag=${AUTHENTIK_TAG}
+volumes=${VOLUMES[*]}
+postgres_dump=authentik.sql.gz
+env=${env_state}
+MANIFEST
 
 find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | tail -n +15 | xargs -r rm -rf
 
 echo "Backup written to ${OUT}"
+echo "Verify it with: ./scripts/restore.sh --drill --from ${OUT}"

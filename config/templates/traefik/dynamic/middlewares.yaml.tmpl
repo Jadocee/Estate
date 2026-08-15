@@ -65,6 +65,18 @@ http:
           - compress
           - authentik
 
+    # The one chain that is internet-facing without a DMZ backend. Authentik
+    # serves the login page for every other public route, so it cannot sit
+    # behind the authentication it provides, and it cannot move to the DMZ
+    # without handing a DMZ host the identity database. Nothing else may use it.
+    chain-identity:
+      chain:
+        middlewares:
+          - crowdsec
+          - security-headers
+          - rate-limit
+          - compress
+
     chain-internal:
       chain:
         middlewares:

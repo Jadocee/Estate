@@ -38,6 +38,39 @@ services:
       traefik.http.routers.dozzle.tls.certresolver: letsencrypt
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
+  vector:
+    image: timberio/vector:0.44.0-alpine
+    container_name: gw-vector
+    restart: unless-stopped
+    command: ["--config-dir", "/etc/vector"]
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      docker-socket-proxy:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      VECTOR_LOG: warn
+    volumes:
+      - vector-conf:/etc/vector:ro
+      - vector-data:/var/lib/vector
+      - traefik-logs:/var/log/traefik:ro
+      - logs-archive:/archive
+    networks:
+      # gw_socket for container logs; gw_edge only because the optional remote
+      # sink needs egress. Vector publishes no port and carries no Traefik
+      # label, so being on gw_edge does not make it reachable.
+      - socket
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8686/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   edge:
     external: true
@@ -45,3 +78,17 @@ networks:
   socket:
     external: true
     name: gw_socket
+
+volumes:
+  vector-conf:
+    external: true
+    name: gw_vector_conf
+  vector-data:
+    external: true
+    name: gw_vector_data
+  logs-archive:
+    external: true
+    name: gw_logs_archive
+  traefik-logs:
+    external: true
+    name: gw_traefik_logs

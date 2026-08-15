@@ -4,6 +4,8 @@ services:
     container_name: gw-crowdsec
     restart: unless-stopped
     depends_on:
+      config-render:
+        condition: service_completed_successfully
       docker-socket-proxy:
         condition: service_started
     environment:
@@ -16,18 +18,28 @@ services:
         crowdsecurity/whitelist-good-actors
         crowdsecurity/appsec-virtual-patching
         crowdsecurity/appsec-generic-rules
+        crowdsecurity/linux
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY}
+      BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY}
       ENROLL_KEY: ${CROWDSEC_ENROLL_KEY:-}
       ENROLL_INSTANCE_NAME: pi-gateway
       ENROLL_TAGS: raspberry-pi gateway traefik
       DISABLE_ONLINE_API: "false"
       UNREGISTER_ON_STOP: "false"
+    ports:
+      # LAPI on loopback only, for the host firewall bouncer. Containers reach
+      # it over gw_security by service name and never through this binding.
+      - "127.0.0.1:8080:8080"
     volumes:
       - crowdsec-config:/etc/crowdsec
       - crowdsec-data:/var/lib/crowdsec/data
       - traefik-logs:/var/log/traefik:ro
+      # The host's own logs, so SSH brute force produces decisions the firewall
+      # bouncer can enforce. Read-only, and a directory rather than a file so
+      # Docker cannot invent one if rsyslog is absent.
+      - /var/log:/var/log/host:ro
       - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
-      - ../config/static/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
+      - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
     networks:
       - security
       - socket

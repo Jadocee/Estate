@@ -1,79 +1,219 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Pre-flight checks. Run before every change, not just the first.
+#
+# Everything here has either caught a real failure or enforces an invariant
+# recorded in AGENTS.md. Do not disable a check to make a change pass; change
+# the check, and say why in AGENTS.md.
+set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
 fail=0
 
-[[ -f .env ]] || { echo "FAIL  .env missing — copy .env.example"; exit 1; }
+pass() { printf 'OK    %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+note() { printf 'note  %s\n' "$1"; }
+
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
 
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
-  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET
-  DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP
-  PROXMOX_HOST WG_HOST WG_PORT WG_PASSWORD_HASH
-  CROWDSEC_BOUNCER_KEY AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS
+  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET
+  DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
+  PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
+  WG_HOST WG_PORT WG_PASSWORD_HASH
+  CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
+  LOG_RETENTION_DAYS
+  AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS
 )
 
-set -a
-# shellcheck source=/dev/null
-source .env
-set +a
-
 for var in "${required[@]}"; do
-  if [[ -z "${!var:-}" ]]; then
-    echo "FAIL  ${var} is unset"
-    fail=1
-  fi
+  [[ -n "${!var:-}" ]] || bad "${var} is unset"
 done
 
-for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY; do
+for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_PASSWORD_HASH \
+           AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY; do
   case "${!var:-}" in
     *example.com*|*generate-with*|*replace-with*|*cloudflare-scoped-token*)
-      echo "FAIL  ${var} still holds a placeholder"
-      fail=1
-      ;;
+      bad "${var} still holds a placeholder" ;;
   esac
 done
 
-if [[ "${WG_PASSWORD_HASH:-}" == *'$'* && "${WG_PASSWORD_HASH}" != *'$$'* ]]; then
-  echo "FAIL  WG_PASSWORD_HASH needs every '\$' doubled to '\$\$'"
-  fail=1
+if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" &&
+      "${CROWDSEC_BOUNCER_KEY:-}" == "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]]; then
+  bad "CROWDSEC_BOUNCER_KEY and CROWDSEC_FIREWALL_BOUNCER_KEY must differ — one key per bouncer"
 fi
 
-if docker compose config >/dev/null 2>&1; then
-  echo "OK    compose configuration parses"
+# Compose reads '$$' as an escaped '$'. A raw bcrypt hash is interpolated away
+# and wg-easy then rejects every login with no useful message.
+if [[ "${WG_PASSWORD_HASH:-}" == *'$'* && "${WG_PASSWORD_HASH}" != *'$$'* ]]; then
+  bad "WG_PASSWORD_HASH needs every '\$' doubled to '\$\$'"
+fi
+
+if [[ -n "${LOG_REMOTE_URL:-}" && -z "${LOG_REMOTE_TOKEN:-}" ]] ||
+   [[ -z "${LOG_REMOTE_URL:-}" && -n "${LOG_REMOTE_TOKEN:-}" ]]; then
+  bad "LOG_REMOTE_URL and LOG_REMOTE_TOKEN must be set together or not at all"
+fi
+
+if [[ ! "${LOG_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]]; then
+  bad "LOG_RETENTION_DAYS must be a whole number of days"
+fi
+
+# Compose inherits the shell environment, and load_env exported values that
+# Compose would otherwise read and unescape itself. Give it a clean one.
+compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
+
+if compose config >/dev/null 2>&1; then
+  pass "compose configuration parses"
 else
-  echo "FAIL  compose configuration invalid:"
-  docker compose config 2>&1 | sed 's/^/      /' | head -n 20
-  fail=1
+  bad "compose configuration invalid:"
+  compose config 2>&1 | sed 's/^/      /' | head -n 20
+fi
+
+# ---------------------------------------------------------------------------
+# Rendering. Every template is rendered to a scratch directory with the real
+# values, which catches a ${VAR} that render.sh does not know about, a variable
+# missing from .env, and any template that stopped producing valid output.
+# ---------------------------------------------------------------------------
+RENDERED="$(mktemp -d)"
+trap 'rm -rf "${RENDERED}"' EXIT
+
+if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
+   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer" \
+   sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.err"; then
+  pass "every template renders with no unsubstituted variables"
+else
+  bad "template rendering failed:"
+  sed 's/^/      /' "${RENDERED}/.err"
+fi
+
+# config-render passes an explicit subset of variables. Rendering the
+# container-side trees with exactly that subset means a template that starts
+# using a new variable fails here, rather than silently blanking it in
+# production — an empty ipAllowList or ACL is not a visible failure.
+if command -v python3 >/dev/null; then
+  mapfile -t render_env < <(
+    compose config --format json 2>/dev/null |
+    python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+env = doc.get("services", {}).get("config-render", {}).get("environment", {}) or {}
+for k, v in env.items():
+    print("%s=%s" % (k, "" if v is None else v))
+'
+  )
+  if [[ ${#render_env[@]} -gt 0 ]]; then
+    if env -i PATH="${PATH}" "${render_env[@]}" \
+         RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}/scoped" \
+         sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.scoped-err"; then
+      pass "config-render passes every variable its templates use"
+    else
+      bad "config-render is missing a variable used by a container-side template:"
+      sed 's/^/      /' "${RENDERED}/.scoped-err"
+    fi
+  fi
+else
+  note "python3 absent — skipping the config-render variable coverage check"
 fi
 
 if command -v nft >/dev/null; then
-  tmp="$(mktemp)"
-  sed -e "s|\${LAN_IF}|${LAN_IF}|g" -e "s|\${LAN_SUBNET}|${LAN_SUBNET}|g" \
-      -e "s|\${ROUTER_IP}|${ROUTER_IP}|g" -e "s|\${WG_SUBNET}|${WG_SUBNET}|g" \
-      -e "s|\${WG_PORT}|${WG_PORT}|g" -e "s|\${DMZ_IF}|${DMZ_IF}|g" \
-      -e "s|\${DMZ_SUBNET}|${DMZ_SUBNET}|g" -e "s|\${DMZ_PI_IP}|${DMZ_PI_IP}|g" \
-      config/templates/nftables/gateway.nft.tmpl > "${tmp}"
-  if nft -c -f "${tmp}" 2>/dev/null; then
-    echo "OK    nftables ruleset parses"
+  if nft -c -f "${RENDERED}/nftables/gateway.nft" 2>/dev/null; then
+    pass "nftables ruleset parses"
   else
-    echo "FAIL  nftables ruleset invalid:"
-    nft -c -f "${tmp}" 2>&1 | sed 's/^/      /'
-    fail=1
+    bad "nftables ruleset invalid:"
+    nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1 | sed 's/^/      /'
   fi
-  rm -f "${tmp}"
+else
+  note "nft absent — skipping the firewall syntax check"
 fi
 
-for tmpl in config/templates/traefik/*.tmpl config/templates/traefik/dynamic/*.tmpl; do
-  while read -r var; do
-    grep -q -- "\${var}" scripts/render.sh || {
-      echo "FAIL  ${var} used in $(basename "${tmpl}") but absent from render.sh"
-      fail=1
+# ---------------------------------------------------------------------------
+# Invariant 2: every router carries exactly one chain. A router with no
+# middlewares is an unprotected route, whatever it points at.
+# ---------------------------------------------------------------------------
+: > "${RENDERED}/.routers"
+for f in "${RENDERED}"/traefik/dynamic/*.yaml; do
+  [[ -f "${f}" ]] || continue
+  grep -q '^  routers:' "${f}" || continue
+  awk -v file="$(basename "${f}")" '
+    function flush() {
+      if (cur != "" && !mw) { printf "      %s: router %s has no middlewares\n", file, cur }
+      cur=""; mw=0
     }
-  done < <(grep -o '\${[A-Z_]*}' "${tmpl}" | sort -u | tr -d '${}')
+    /^[^ ]/              { flush(); inr=0; next }
+    /^  routers:[ \t]*$/ { flush(); inr=1; next }
+    /^  [^ ]/            { flush(); inr=0; next }
+    !inr                 { next }
+    /^    [A-Za-z0-9_.-]+:[ \t]*$/ {
+      flush(); cur=$0; sub(/^ +/, "", cur); sub(/:.*/, "", cur); next
+    }
+    /^      middlewares:/ { mw=1 }
+    END { flush() }
+  ' "${f}" >> "${RENDERED}/.routers"
 done
 
-[[ ${fail} -eq 0 ]] && echo "All checks passed." || echo "Validation failed."
+# The same rule for routers declared as Compose labels.
+for f in stacks/*.yaml; do
+  while read -r name; do
+    [[ -n "${name}" ]] || continue
+    grep -q "traefik\.http\.routers\.${name}\.middlewares" "${f}" ||
+      printf '      %s: router %s has no middlewares\n' "$(basename "${f}")" "${name}"
+  done < <(grep -o 'traefik\.http\.routers\.[A-Za-z0-9_-]*\.rule' "${f}" | cut -d. -f4 | sort -u)
+done >> "${RENDERED}/.routers"
+
+if [[ -s "${RENDERED}/.routers" ]]; then
+  bad "a router is defined without a chain (AGENTS.md invariant 2):"
+  cat "${RENDERED}/.routers"
+else
+  pass "every router carries a middleware chain"
+fi
+
+# ---------------------------------------------------------------------------
+# Invariant 3: an internet-facing chain must have its backend in the DMZ, so
+# the public chains may appear only where the DMZ backends are declared.
+# chain-identity is the recorded exception, and is confined to Authentik.
+# ---------------------------------------------------------------------------
+stray="$( { grep -l 'chain-public\|chain-authenticated' "${RENDERED}"/traefik/dynamic/*.yaml 2>/dev/null |
+            grep -v -e 'dmz\.yaml$' -e 'middlewares\.yaml$'
+           grep -l 'chain-public@file\|chain-authenticated@file' stacks/*.yaml 2>/dev/null; } || true)"
+if [[ -z "${stray//[[:space:]]/}" ]]; then
+  pass "public chains appear only where DMZ backends are declared"
+else
+  bad "a public chain is used outside dmz.yaml (AGENTS.md invariant 3):"
+  printf '%s\n' "${stray}" | sed '/^$/d;s/^/      /'
+fi
+
+strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/*.yaml 2>/dev/null |
+           grep -v -e 'middlewares\.yaml$' -e 'authentik\.yaml$' -e 'identity\.yaml$' || true)"
+if [[ -n "${strayid}" ]]; then
+  bad "chain-identity is reserved for Authentik's own routes:"
+  printf '%s\n' "${strayid}" | sed 's/^/      /'
+fi
+
+# ---------------------------------------------------------------------------
+# Invariant 5: networks and volumes are external, so host-prep.sh must create
+# everything the stacks expect. A missing one fails at 'up', not here, unless
+# this check exists.
+# ---------------------------------------------------------------------------
+missing=""
+while read -r resource; do
+  [[ -n "${resource}" ]] || continue
+  grep -qE "(^|[^a-z_])${resource}([^a-z_]|$)" scripts/host-prep.sh || missing+="${resource} "
+done < <(grep -h -A1 'external: true' stacks/*.yaml | grep -o 'gw_[a-z_]*' | sort -u)
+if [[ -z "${missing}" ]]; then
+  pass "host-prep.sh creates every external network and volume"
+else
+  bad "host-prep.sh does not create: ${missing}"
+fi
+
+if [[ ${fail} -eq 0 ]]; then
+  echo "All checks passed."
+else
+  echo "Validation failed."
+fi
 exit "${fail}"

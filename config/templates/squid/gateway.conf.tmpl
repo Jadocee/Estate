@@ -1,6 +1,6 @@
 acl lan src ${LAN_SUBNET}
 acl wg src ${WG_SUBNET}
-acl containers src 172.28.0.0/16
+acl containers src ${DOCKER_SUBNET}
 
 http_access allow lan
 http_access allow wg
