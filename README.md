@@ -106,6 +106,7 @@ Internet
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
 │   ├── log-retention.sh      rotation, archive pruning, weekly drill timer
 │   ├── validate.sh           pre-flight checks — run before every change
+│   ├── check-tags.sh         registry drift for every pinned image
 │   ├── backup.sh             volumes, Postgres dump, checksums, manifest
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
