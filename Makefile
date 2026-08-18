@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help validate up down restart render logs ps pull update backup restore drill \
-        check-tags \
+        check-tags cache-report \
         ban unban decisions dmz bouncer log-retention clean
 
 help:
@@ -28,6 +28,9 @@ logs: ## Follow logs for all services
 
 ps: ## Show service status and health
 	$(COMPOSE) ps
+
+cache-report: ## Show who is using Squid and what the cache is actually saving
+	@./scripts/cache-report.sh
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

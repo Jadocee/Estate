@@ -23,6 +23,7 @@ required=(
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
+  SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
   WG_HOST WG_PORT WG_PASSWORD_HASH
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
@@ -59,6 +60,16 @@ fi
 
 if [[ ! "${LOG_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]]; then
   bad "LOG_RETENTION_DAYS must be a whole number of days"
+fi
+
+# Squid evicts an object it cannot fit, so a limit at or above the cache size
+# means the largest downloads are fetched every time and never stored.
+if [[ "${SQUID_CACHE_MB:-}" =~ ^[0-9]+$ && "${SQUID_MAX_OBJECT_MB:-}" =~ ^[0-9]+$ ]]; then
+  if (( SQUID_MAX_OBJECT_MB * 4 > SQUID_CACHE_MB )); then
+    bad "SQUID_MAX_OBJECT_MB (${SQUID_MAX_OBJECT_MB}) should be at most a quarter of SQUID_CACHE_MB (${SQUID_CACHE_MB})"
+  fi
+else
+  bad "SQUID_CACHE_MB and SQUID_MAX_OBJECT_MB must be whole numbers of megabytes"
 fi
 
 # Compose inherits the shell environment, and load_env exported values that

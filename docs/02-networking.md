@@ -218,7 +218,75 @@ rather than a suggestion.
 
 ## Squid
 
-Listens on `<PI_LAN_IP>:3128` for LAN, VPN and container sources; anonymises
-`Via`/`X-Forwarded-For`; caches package artefacts, which materially reduces WAN
-usage when Proxmox VMs are rebuilt. Point VM `apt`/`docker` clients at it via
-`http_proxy=http://<PI_LAN_IP>:3128`.
+Listens on `<PI_LAN_IP>:3128` for LAN, VPN and container sources, anonymises
+`Via`/`X-Forwarded-For`, and caches package artefacts, which materially reduces
+WAN usage when Proxmox VMs are rebuilt.
+
+### What it can and cannot do
+
+It is worth being blunt about this, because the obvious expectation — "a cache
+makes the internet faster" — is wrong here, and the obvious fix for that is
+dangerous.
+
+| Traffic | Cacheable | Why |
+|---|---|---|
+| Debian, Ubuntu, Proxmox repositories | **yes** | still plain HTTP by default; packages are signed, so transport encryption buys little |
+| HTTP ISO and image downloads | **yes** | plain HTTP |
+| Container image pulls | no | HTTPS; Squid sees `CONNECT registry-1.docker.io:443` and can only relay the tunnel |
+| Alpine `apk`, most language package managers | no | HTTPS by default |
+| Ordinary web browsing | no | HTTPS, and much of it is already personalised or edge-cached |
+
+Three things follow, and none of them are faults to be fixed:
+
+1. **This does not speed up browsing.** LAN clients use the router as their
+   default gateway, so their traffic never reaches the Pi at all — only DMZ,
+   VPN and explicitly-configured clients pass through Squid.
+2. **A transparent cache would require intercepting TLS.** SSL-bump means a
+   private CA on every device, broken certificate pinning, and a gateway able
+   to read every session. It is rejected; see AGENTS.md §5.
+3. **A low hit rate is the expected reading**, not a problem. The number that
+   matters is the hit rate on plain HTTP, which `make cache-report` separates
+   from tunnelled bytes for exactly this reason.
+
+### Pointing clients at it
+
+Squid is opt-in, so a client nobody configured contributes nothing:
+
+```bash
+# On each Debian/Ubuntu VM
+echo 'Acquire::http::Proxy "http://<PI_LAN_IP>:3128";' | sudo tee /etc/apt/apt.conf.d/01proxy
+
+# For shell tools
+export http_proxy=http://<PI_LAN_IP>:3128
+```
+
+Do not set `Acquire::https::Proxy` expecting cache hits — HTTPS repositories
+tunnel through and are only proxied, never stored.
+
+### Tuning, and why
+
+- **`cache_dir aufs`**, not `ufs`. `ufs` performs cache I/O on Squid's main
+  thread, so on SD-card storage one slow read stalls every other client. `aufs`
+  uses the same on-disk format, so an existing cache survives the change with no
+  re-initialisation.
+- **`SQUID_CACHE_MB` and `SQUID_MAX_OBJECT_MB`** are in `.env`, because the
+  right size depends on storage you have and this repository does not.
+  Validation keeps the object limit at or below a quarter of the cache; a limit
+  near the cache size means the largest downloads evict everything else.
+- **Package indexes revalidate on every request.** `InRelease`, `Release`,
+  `Packages*` and `Translation-*` are pinned to `0 0% 0 refresh-ims`. Serving a
+  stale index against a fresh signed `Release` is what produces apt's
+  `Hash Sum mismatch`, and the catch-all pattern would otherwise allow it.
+- **`quick_abort_min -1 KB`** finishes a download the client abandoned, so the
+  next VM to request the same package gets a hit rather than paying again.
+
+### Checking it earns its place
+
+```bash
+make cache-report
+```
+
+It reports tunnelled versus plain-HTTP bytes, the plain-HTTP hit rate, which
+client addresses are actually using the proxy, and the busiest cacheable
+origins. An empty client list is the answer to "is this doing anything" — and
+it prints the configuration needed to fix that.

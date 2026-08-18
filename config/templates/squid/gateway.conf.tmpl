@@ -9,10 +9,20 @@ http_access allow containers
 dns_nameservers ${PI_LAN_IP}
 dns_v4_first on
 
-cache_dir ufs /var/spool/squid 4096 16 256
+# aufs, not ufs: ufs does cache I/O on the main thread, so every read from the
+# Pi's SD card stalls every other client. aufs uses the same on-disk format, so
+# an existing cache carries over without re-initialising.
+cache_dir aufs /var/spool/squid ${SQUID_CACHE_MB} 16 256
 cache_mem 128 MB
-maximum_object_size 256 MB
+maximum_object_size ${SQUID_MAX_OBJECT_MB} MB
 maximum_object_size_in_memory 1 MB
+
+# Package indexes must never be served stale: apt validates them against the
+# signed Release file and reports "Hash Sum mismatch" rather than refetching.
+# These patterns come first because Squid takes the first match.
+refresh_pattern /(InRelease|Release|Release\.gpg)$ 0 0% 0 refresh-ims
+refresh_pattern /(Packages|Sources)(\.(gz|bz2|xz|zst))?$ 0 0% 0 refresh-ims
+refresh_pattern /Translation-.*$ 0 0% 0 refresh-ims
 
 refresh_pattern -i \.(deb|udeb|rpm|apk)$ 129600 100% 129600 refresh-ims
 refresh_pattern -i \.(tar\.gz|tgz|zip|xz|zst)$ 10080 90% 43200
@@ -20,6 +30,10 @@ refresh_pattern -i \.(jpg|jpeg|png|gif|ico|webp|svg)$ 10080 90% 43200
 refresh_pattern ^ftp: 1440 20% 10080
 refresh_pattern -i (/cgi-bin/|\?) 0 0% 0
 refresh_pattern . 0 20% 4320
+
+# A client that aborts mid-download otherwise leaves nothing cached, so the next
+# VM to ask for the same package pays for it again.
+quick_abort_min -1 KB
 
 via off
 forwarded_for delete

@@ -73,6 +73,14 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
 | `gw_socket` | Traefik/CrowdSec/Dozzle/Vector ↔ socket proxy | yes |
 | `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
 
+**The Pi is not the LAN's default gateway.** LAN clients route to the router;
+the Pi's only NAT rule is DMZ→internet. It therefore sees DMZ traffic, VPN
+traffic, and anything explicitly addressed to it — ingress on 80/443, DNS on
+53, Squid on 3128. Anything premised on the Pi observing ordinary LAN egress —
+a transparent proxy, traffic shaping, per-client accounting — does not work
+without making the Pi the router, which puts every LAN↔WAN packet through one
+1 GbE interface twice.
+
 Three things live outside Docker because they cannot live inside it: the
 nftables policy, the CrowdSec firewall bouncer, and the log rotation that has
 to signal Traefik with `USR1` — which the socket proxy refuses by design
@@ -176,6 +184,10 @@ chain at all, which is how an invariant is broken quietly.
 | Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
 | Restore drill restores into a **throwaway Postgres** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week | A drill that touches the live database will not be run, and an untested backup is a belief |
 | CrowdSec plugin is **`maxlerebourg/...`**, v1.7.1 | The previously pinned `maxlanternier/...` does not exist — 404 on the Go module proxy, absent from the Traefik catalogue. Traefik treats an unresolvable plugin as fatal, so the gateway could not start, and the `crowdsec` middleware every public chain references would not exist | "Correcting" the spelling back, or pinning a fork, silently removes the bouncer from every internet-facing route |
+| Squid caches **plain HTTP only**; no TLS interception | Repositories that still serve plain HTTP — Debian, Ubuntu, Proxmox — are the traffic worth caching, and their packages are signed. Caching HTTPS needs SSL-bump: a private CA on every device, broken pinning, and a gateway that can read every session | Enabling `ssl_bump` to "improve the hit rate" converts the proxy into an interception device and silently widens exposure further than any other change in this repository |
+| **Rejected: a transparent or LAN-wide cache** | LAN traffic does not traverse the Pi, and redirecting it there to enable caching would make the Pi the router for the whole network to accelerate the small fraction of traffic that is still cacheable | Adding a WCCP/DNAT redirect makes the Pi a single point of failure for all internet access, on hardware sized for ingress rather than routing |
+| `cache_dir` is **aufs**, not ufs | `ufs` does cache I/O on the main thread, so one slow SD-card read stalls every client. The on-disk format is identical, so the change costs nothing | Reverting to `ufs` reintroduces head-of-line blocking that presents as "the proxy is slow" under concurrent VM updates |
+| apt indexes pinned to **`0 0% 0 refresh-ims`** | A stale `Packages` file checked against a fresh signed `Release` is what produces apt's `Hash Sum mismatch`. The catch-all `refresh_pattern .` would otherwise allow it | Removing these patterns breaks apt intermittently on every VM, in a way that looks like a mirror problem rather than a proxy one |
 | Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
@@ -277,6 +289,10 @@ sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
 | CrowdSec sees no SSH activity | Host is journald-only; `host-prep.sh` installs rsyslog for exactly this |
 | Access log grows without bound | `log-retention.sh` was never run, so nothing signals Traefik to rotate |
 | Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `log-retention.sh`, which bakes it into the timer |
+| Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
+| Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
+| apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
+| The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
 
 ---
 

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Answers one question: is anything actually using the proxy, and is the cache
+# earning its disk?
+#
+# Squid is opt-in — a client that was never pointed at it simply does not
+# appear here. A report showing no clients means the cache is doing nothing,
+# which is indistinguishable from a working cache until you look.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
+LINES="${1:-20000}"
+CONTAINER=gw-squid
+
+docker inspect "${CONTAINER}" >/dev/null 2>&1 ||
+  { echo "${CONTAINER} is not running. Start it with: docker compose up -d squid" >&2; exit 1; }
+
+log="$(mktemp)"
+trap 'rm -f "${log}"' EXIT
+
+# Squid's native format: time elapsed client code/status bytes method url ...
+# The cache log shares the stream, so keep only lines shaped like a request.
+docker logs --tail "${LINES}" "${CONTAINER}" 2>&1 |
+  awk '$4 ~ /^[A-Z_]+\/[0-9]{3}$/ && NF >= 7' > "${log}"
+
+total="$(wc -l < "${log}")"
+if [[ "${total}" -eq 0 ]]; then
+  cat <<'EMPTY'
+No requests in the retained log.
+
+Nothing has used the proxy, or the container was recently recreated. Squid is
+opt-in: point a client at it and check again.
+
+  Debian/Ubuntu VMs   /etc/apt/apt.conf.d/01proxy:
+                      Acquire::http::Proxy "http://PI_LAN_IP:3128";
+  Shell               export http_proxy=http://PI_LAN_IP:3128
+EMPTY
+  exit 0
+fi
+
+echo "Squid activity over the last ${total} logged requests"
+echo
+
+awk '
+  { code = $4; sub("/.*", "", code); bytes = $5 + 0; method = $6
+    if (method == "CONNECT") { tunnel++; tunnel_bytes += bytes; next }
+    plain++; plain_bytes += bytes
+    if (code ~ /HIT|UNMODIFIED/) { hit++; hit_bytes += bytes }
+  }
+  END {
+    printf "  HTTPS tunnels (CONNECT)   %8d requests, %9.1f MB — never cacheable\n",
+           tunnel, tunnel_bytes / 1048576
+    printf "  Plain HTTP                %8d requests, %9.1f MB\n",
+           plain, plain_bytes / 1048576
+    if (plain > 0) {
+      printf "    served from cache       %8d requests (%.1f%%), %9.1f MB (%.1f%% of bytes)\n",
+             hit, 100 * hit / plain, hit_bytes / 1048576,
+             (plain_bytes > 0 ? 100 * hit_bytes / plain_bytes : 0)
+      printf "    fetched from upstream   %8d requests\n", plain - hit
+    }
+  }
+' "${log}"
+
+echo
+echo "Clients using the proxy:"
+awk '{ req[$3]++; bytes[$3] += $5 }
+     END { for (c in req) printf "  %-18s %7d requests, %8.1f MB\n", c, req[c], bytes[c] / 1048576 }' \
+  "${log}" | sort -k2 -rn
+
+echo
+echo "Most-requested plain-HTTP origins (the only traffic a cache can help):"
+awk '$6 != "CONNECT" { split($7, u, "/"); host = u[3]; req[host]++; bytes[host] += $5 }
+     END { for (h in req) printf "  %-44s %6d requests, %8.1f MB\n", h, req[h], bytes[h] / 1048576 }' \
+  "${log}" | sort -k2 -rn | head -n 12
+
+echo
+echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
+docker exec "${CONTAINER}" du -sh /var/spool/squid 2>/dev/null | sed 's/^/  /' ||
+  echo "  (could not read the cache directory)"
+
+cat <<'NOTE'
+
+Reading this: a low hit rate with mostly CONNECT traffic is the expected
+result, not a fault. HTTPS cannot be cached without intercepting TLS, which
+this deployment deliberately does not do. The cache earns its place on plain
+HTTP — Debian, Ubuntu and Proxmox repositories — so the number that matters is
+the plain-HTTP hit rate, and whether your VMs appear in the client list at all.
+NOTE
