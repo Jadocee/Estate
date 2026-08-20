@@ -79,7 +79,9 @@ traffic, and anything explicitly addressed to it — ingress on 80/443, DNS on
 53, Squid on 3128. Anything premised on the Pi observing ordinary LAN egress —
 a transparent proxy, traffic shaping, per-client accounting — does not work
 without making the Pi the router, which puts every LAN↔WAN packet through one
-1 GbE interface twice.
+1 GbE interface twice. The router's own required configuration is in
+docs/05-router.md; three of this design's properties depend on settings that
+exist only there.
 
 Three things live outside Docker because they cannot live inside it: the
 nftables policy, the CrowdSec firewall bouncer, and the log rotation that has
@@ -188,6 +190,9 @@ chain at all, which is how an invariant is broken quietly.
 | **Rejected: a transparent or LAN-wide cache** | LAN traffic does not traverse the Pi, and redirecting it there to enable caching would make the Pi the router for the whole network to accelerate the small fraction of traffic that is still cacheable | Adding a WCCP/DNAT redirect makes the Pi a single point of failure for all internet access, on hardware sized for ingress rather than routing |
 | `cache_dir` is **aufs**, not ufs | `ufs` does cache I/O on the main thread, so one slow SD-card read stalls every client. The on-disk format is identical, so the change costs nothing | Reverting to `ufs` reintroduces head-of-line blocking that presents as "the proxy is slow" under concurrent VM updates |
 | apt indexes pinned to **`0 0% 0 refresh-ims`** | A stale `Packages` file checked against a fresh signed `Release` is what produces apt's `Hash Sum mismatch`. The catch-all `refresh_pattern .` would otherwise allow it | Removing these patterns breaks apt intermittently on every VM, in a way that looks like a mirror problem rather than a proxy one |
+| The router carries VLAN 20 but holds **no address in it** | A router with an interface in `${DMZ_SUBNET}` routes DMZ↔LAN itself, around the Pi. The DMZ keeps working and stops isolating, with nothing to indicate the difference | Creating a VLAN interface on the router "so the DMZ has DHCP" silently voids every DMZ rule in `gateway.nft` |
+| DHCP advertises **only** `${PI_LAN_IP}` as DNS | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern |
+| **Rejected: the router's own VPN**, though the ER7206 has one | Peers must keep their `${WG_SUBNET}` addresses for `lan-only` and CrowdSec attribution, and a router-terminated tunnel lands on the LAN without traversing the firewall, the bouncer or any chain | Enabling it creates a second remote-access path governed by a policy this repository does not describe or validate |
 | Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
@@ -292,6 +297,11 @@ sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
 | apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
+| DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
+| LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
+| Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside the Pi |
+| HTTP/3 never negotiates from outside | Only TCP 443 was forwarded; Traefik also publishes `443/udp` |
+| CrowdSec bans the router's address | Something between the WAN and the Pi is rewriting source addresses; destination NAT alone preserves them |
 | The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
 
 ---
@@ -306,6 +316,12 @@ The host units the scripts install (`gateway-log-prune.timer`,
 `gateway-restore-drill.timer`, `/etc/logrotate.d/gateway-traefik`,
 `crowdsec-firewall-bouncer`) reference `/opt/gateway` by absolute path. Moving
 the deployment means re-running the installers, not editing the units.
+
+- **The edge router** holds configuration this repository cannot render or
+  validate: the port forwards, the advertised resolver, VLAN 20's port
+  membership and the static route to the DMZ. It is documented in
+  docs/05-router.md and re-verified by hand, particularly after a firmware
+  update or an Omada re-adoption, either of which can re-push defaults.
 
 Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
 and the Proxmox host. Without it the DMZ is not a boundary — any host can

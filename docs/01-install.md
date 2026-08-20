@@ -130,8 +130,10 @@ one, and would have failed at first pull.
 1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, set the admin
    interface to port **3000** (Traefik routes to 3000), upstream DNS to
    `unbound:53`, then add the DNS rewrite `*.<domain>` -> `<PI_LAN_IP>`.
-2. **Router** — forward TCP 80/443 and UDP 51820 to the Pi; set the Pi as the
-   only DHCP-advertised DNS server; give the Pi a static lease.
+2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
+   advertise the Pi as the *only* DNS server, reserve its address, and add a
+   static route to the DMZ. Full procedure, with the traps that silently
+   disable the DMZ, in [05-router.md](05-router.md).
 3. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded

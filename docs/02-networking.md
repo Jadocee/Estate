@@ -170,6 +170,10 @@ proxying path is unaffected.
   device. Without VLAN capability in the switch, the DMZ collapses to a routed
   subnet on the same broadcast domain and any host can simply set a static IP to
   join it. This is the one component you cannot substitute in software.
+  An 802.1Q-capable router such as the ER7206 can fill this role for a small
+  deployment, but only as a layer-2 participant: if it holds an address in
+  `${DMZ_SUBNET}` it will route DMZ↔LAN itself and bypass every rule in
+  `gateway.nft`. See [05-router.md](05-router.md) §4.
 - `nftables` and `systemd-networkd` on the Pi.
 - On Proxmox: make `vmbr0` VLAN-aware, then set VLAN tag 20 on the network
   device of each DMZ VM. The DMZ VM's gateway is `${DMZ_PI_IP}`, its DNS is
