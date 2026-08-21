@@ -6,25 +6,46 @@
 sudo mkdir -p /opt/gateway && sudo chown $USER: /opt/gateway
 # copy this tree to /opt/gateway
 cd /opt/gateway
-cp .env.example .env && ${EDITOR:-nano} .env
-sudo ./scripts/host-prep.sh
-./scripts/validate.sh
-docker compose up -d
+make setup
 ```
 
-Then the three host-side installers, in this order. Each is idempotent, and
-each does something Docker cannot do on the host's behalf:
+`scripts/setup.sh` runs the whole install in the order the pieces require, and
+every step is idempotent, so re-running it is how you resume rather than how
+you start again. Run it as the user who owns the checkout; the steps that need
+root escalate individually, which keeps `docker compose` out of root's hands.
+
+| Step | Root | What it does |
+|---|---|---|
+| `env` | no | creates `.env` at mode 600 and generates the four secrets |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3 |
+| `validate` | no | every pre-flight check below |
+| `host` | yes | networks, volumes, sysctls, Docker daemon |
+| `stack` | no | `docker compose up -d` |
+| `firewall` | yes | VLAN and default-drop policy, auto-reverting |
+| `bouncer` | yes | CrowdSec decisions enforced in nftables |
+| `schedule` | yes | rotation, pruning, nightly backup, weekly drill |
+
+The first run stops after `env`, because the values only you know — domain,
+addresses, Cloudflare token, WireGuard password — cannot be generated. Fill
+them in and resume:
 
 ```bash
-sudo ./scripts/dmz-setup.sh       # VLAN and default-drop firewall
-sudo ./scripts/bouncer-setup.sh   # CrowdSec decisions enforced in nftables
-sudo ./scripts/log-retention.sh   # log rotation, archive pruning, weekly drill
+${EDITOR:-nano} .env
+./scripts/setup.sh --from preflight
 ```
 
-`bouncer-setup.sh` needs the stack already running, because it registers
-against the LAPI that `stacks/security.yaml` publishes on `127.0.0.1:8080`. It
-refuses to proceed rather than installing a bouncer that silently enforces
-nothing.
+The order is not arbitrary. `bouncer` registers against the LAPI that
+`stacks/security.yaml` publishes on `127.0.0.1:8080`, so the stack has to be up
+first; it refuses to proceed rather than installing a bouncer that silently
+enforces nothing. `schedule` needs the volumes `host` creates.
+
+Individual steps, when something needs redoing:
+
+```bash
+./scripts/setup.sh --list
+./scripts/setup.sh --only firewall
+./scripts/setup.sh --dry-run
+```
 
 ## Validation
 
@@ -64,9 +85,14 @@ without disarming the other.
 ## Backup and restore
 
 ```bash
-sudo ./scripts/backup.sh /srv/backup/gateway   # or: make backup
-./scripts/restore.sh --drill                   # or: make drill
+sudo ./scripts/backup.sh          # or: make backup
+./scripts/restore.sh --drill      # or: make drill
 ```
+
+Both run on their own once `scripts/setup.sh` has installed the schedule:
+`gateway-backup.timer` nightly at 03:00 and `gateway-restore-drill.timer` on
+Sundays at 04:00. Both read `BACKUP_DEST` from `.env`, so the backup and the
+drill cannot end up pointing at different directories.
 
 The backup archives the ACME store, AdGuard config, CrowdSec state, WireGuard
 peers and Authentik media, dumps Postgres with `--clean --if-exists`, writes
@@ -89,7 +115,8 @@ volume archive is readable, then replays the Authentik dump into a throwaway
 Postgres on a `none` network and asserts the schema and `authentik_core_user`,
 `authentik_core_application` and `authentik_flows_flow` came back populated.
 Nothing running is touched, so it runs unattended every Sunday via the timer
-`log-retention.sh` installs. Check it with:
+`schedule.sh` installs — an hour after the nightly backup the same script
+schedules, which is what gives the drill something to verify. Check both with:
 
 ```bash
 systemctl list-timers 'gateway-*'
@@ -105,7 +132,7 @@ make restore FROM=/srv/backup/gateway/20260101-030000
 
 Two things are outside the backup by design: `.env` unless you encrypted it,
 and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`
-and `log-retention.sh` after rebuilding a Pi.
+and `schedule.sh` after rebuilding a Pi.
 
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
 application and flow by hand. That is the single artefact the drill exists for.

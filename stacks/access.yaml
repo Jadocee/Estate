@@ -8,12 +8,12 @@ services:
     network_mode: host
     environment:
       TZ: ${TZ}
-      WG_HOST: ${WG_HOST}
+      WG_HOST: ${WG_HOST:?WG_HOST must be set in .env}
       WG_PORT: ${WG_PORT}
-      PASSWORD_HASH: ${WG_PASSWORD_HASH}
+      PASSWORD_HASH: ${WG_PASSWORD_HASH:?WG_PASSWORD_HASH must be set in .env}
       PORT: "51821"
       WG_DEFAULT_ADDRESS: 10.8.0.x
-      WG_DEFAULT_DNS: ${PI_LAN_IP}
+      WG_DEFAULT_DNS: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
       WG_ALLOWED_IPS: 0.0.0.0/0
       WG_PERSISTENT_KEEPALIVE: "25"
       WG_MTU: "1420"
@@ -36,7 +36,7 @@ services:
     environment:
       TZ: ${TZ}
     ports:
-      - "${PI_LAN_IP}:3128:3128"
+      - "${PI_LAN_IP:?PI_LAN_IP must be set in .env}:3128:3128"
     volumes:
       - squid-conf:/etc/squid/conf.d:ro
       - squid-cache:/var/spool/squid

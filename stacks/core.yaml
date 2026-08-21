@@ -9,21 +9,21 @@ services:
       # bouncer templates are rendered on the host, by the scripts that own
       # those concerns.
       RENDER_TREES: traefik squid vector crowdsec
-      DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL}
-      LAN_SUBNET: ${LAN_SUBNET}
-      PI_LAN_IP: ${PI_LAN_IP}
-      WG_SUBNET: ${WG_SUBNET}
-      DMZ_SUBNET: ${DMZ_SUBNET}
-      DMZ_WEB_HOST: ${DMZ_WEB_HOST}
-      DMZ_API_HOST: ${DMZ_API_HOST}
-      DOCKER_SUBNET: ${DOCKER_SUBNET}
-      SQUID_CACHE_MB: ${SQUID_CACHE_MB}
-      SQUID_MAX_OBJECT_MB: ${SQUID_MAX_OBJECT_MB}
-      PROXMOX_HOST: ${PROXMOX_HOST}
-      VM_APPS_HOST: ${VM_APPS_HOST}
-      VM_MEDIA_HOST: ${VM_MEDIA_HOST}
-      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY}
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+      LAN_SUBNET: ${LAN_SUBNET:?LAN_SUBNET must be set in .env}
+      PI_LAN_IP: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
+      WG_SUBNET: ${WG_SUBNET:?WG_SUBNET must be set in .env}
+      DMZ_SUBNET: ${DMZ_SUBNET:?DMZ_SUBNET must be set in .env}
+      DMZ_WEB_HOST: ${DMZ_WEB_HOST:?DMZ_WEB_HOST must be set in .env}
+      DMZ_API_HOST: ${DMZ_API_HOST:?DMZ_API_HOST must be set in .env}
+      DOCKER_SUBNET: ${DOCKER_SUBNET:?DOCKER_SUBNET must be set in .env}
+      SQUID_CACHE_MB: ${SQUID_CACHE_MB:?SQUID_CACHE_MB must be set in .env}
+      SQUID_MAX_OBJECT_MB: ${SQUID_MAX_OBJECT_MB:?SQUID_MAX_OBJECT_MB must be set in .env}
+      PROXMOX_HOST: ${PROXMOX_HOST:?PROXMOX_HOST must be set in .env}
+      VM_APPS_HOST: ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}
+      VM_MEDIA_HOST: ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       LOG_REMOTE_URL: ${LOG_REMOTE_URL:-}
       LOG_REMOTE_TOKEN: ${LOG_REMOTE_TOKEN:-}
     volumes:
@@ -48,8 +48,6 @@ services:
       VERSION: 1
       CONTAINERS: 1
       NETWORKS: 1
-      SERVICES: 1
-      TASKS: 1
       INFO: 1
       IMAGES: 0
       VOLUMES: 0
@@ -75,7 +73,7 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ}
-      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?CF_DNS_API_TOKEN must be set in .env}
     ports:
       - "80:80"
       - "443:443"

@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
-DEST="/srv/backup/gateway"
+DEST="${BACKUP_DEST:-/srv/backup/gateway}"
 FROM=""
 DRILL=0
 ASSUME_YES=0

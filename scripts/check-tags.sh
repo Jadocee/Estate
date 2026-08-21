@@ -12,7 +12,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "${ROOT}"
+cd "${ROOT}" || exit 1
 
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
@@ -48,7 +48,7 @@ def hub_has_tag(repo, tag):
 
 def hub_tags(repo, needle):
     """Docker Hub orders by upload time, and a repository publishing nightlies
-    buries its releases. Filtering by the pin’s literal fragment is what makes
+    buries its releases. Filtering by the literal fragment of the pin is what makes
     the answer trustworthy rather than merely fast."""
     out = []
     for page in range(1, PAGES + 1):
@@ -154,7 +154,7 @@ for line in sys.stdin:
 
 print()
 if behind:
-    print("%d image(s) behind or missing. A version-line change is marked ‘!’ — read" % behind)
+    print("%d image(s) behind or missing. A version-line change is marked with ! - read" % behind)
     print("the upstream release notes before moving it, and record it in AGENTS.md.")
 else:
     print("Every pin is current or deliberately held.")

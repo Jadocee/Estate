@@ -25,16 +25,45 @@ read -r -p "Proceed? [y/N] " reply
 [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
 
 STAGE="$(mktemp -d)"
+BACKUP="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
+
+# Snapshot BEFORE touching anything. The auto-revert used to cover only the
+# ruleset, but switching ${LAN_IF} from DHCP to static is the likelier way to
+# lose the box, and enabling systemd-networkd can drop the link on its own.
+ROLLBACK="${BACKUP}/nft-rollback.rules"
+nft list ruleset > "${ROLLBACK}"
+mkdir -p "${BACKUP}/network"
+cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
+NETWORKD_WAS_ENABLED=0
+systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
+
+revert() {
+  echo
+  echo "Not confirmed — reverting."
+  # The ruleset is restored wholesale, which includes the firewall bouncer's
+  # own 'crowdsec' table, so active bans survive the revert.
+  nft flush ruleset
+  nft -f "${ROLLBACK}"
+
+  rm -f /etc/systemd/network/*.netdev /etc/systemd/network/*.network
+  cp -a "${BACKUP}/network/." /etc/systemd/network/ 2>/dev/null || true
+  if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
+    systemctl restart systemd-networkd || true
+  else
+    systemctl disable --now systemd-networkd || true
+  fi
+
+  rm -rf "${BACKUP}"
+  echo "Ruleset, network units and systemd-networkd restored to their previous state."
+  echo "Review .env — particularly LAN_IF, PI_LAN_IP and ROUTER_IP — and retry."
+}
 
 for unit in "${STAGE}"/network/*; do
   install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
 systemctl enable --now systemd-networkd
-
-ROLLBACK=/run/nft-rollback.rules
-nft list ruleset > "${ROLLBACK}"
 
 CANDIDATE=/run/gateway.nft
 install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
@@ -42,21 +71,18 @@ nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
 echo
-echo "Ruleset applied. Verify connectivity from another terminal NOW."
-if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer && [[ "${answer}" == "keep" ]]; then
+echo "Ruleset and addressing applied. Verify from another terminal NOW —"
+echo "check both connectivity and that ${PI_LAN_IP} still answers."
+if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
+   [[ "${answer}" == "keep" ]]; then
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
   systemctl enable nftables
-  rm -f "${CANDIDATE}" "${ROLLBACK}"
-  echo "Ruleset persisted to /etc/nftables.conf."
+  rm -f "${CANDIDATE}"
+  rm -rf "${BACKUP}"
+  echo "Ruleset persisted to /etc/nftables.conf; network units kept."
 else
-  echo
-  echo "Not confirmed — reverting."
-  # The snapshot is restored wholesale, which includes the firewall bouncer's
-  # own 'crowdsec' table, so active bans survive the revert.
-  nft flush ruleset
-  nft -f "${ROLLBACK}"
-  rm -f "${CANDIDATE}" "${ROLLBACK}"
-  echo "Previous ruleset restored. Network units remain installed; review .env and retry."
+  revert
+  rm -f "${CANDIDATE}"
   exit 1
 fi
 

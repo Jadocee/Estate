@@ -19,8 +19,8 @@ services:
         crowdsecurity/appsec-virtual-patching
         crowdsecurity/appsec-generic-rules
         crowdsecurity/linux
-      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY}
-      BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY}
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
+      BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
       ENROLL_KEY: ${CROWDSEC_ENROLL_KEY:-}
       ENROLL_INSTANCE_NAME: pi-gateway
       ENROLL_TAGS: raspberry-pi gateway traefik

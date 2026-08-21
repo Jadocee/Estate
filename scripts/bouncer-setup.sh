@@ -40,7 +40,23 @@ fi
 
 if ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
   if ! apt-cache show crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
-    echo "Adding the CrowdSec package repository."
+    # Upstream's documented method is to pipe a script from the network into a
+    # root shell. That is a real supply-chain step, so it is never taken
+    # silently: confirm it, or add the repository yourself and re-run.
+    cat <<'ASK'
+
+The CrowdSec package repository is not configured on this host.
+
+Adding it upstream's way runs a remote script as root:
+
+    curl -fsSL https://install.crowdsec.net | bash
+
+If you would rather not, add the repository by hand and re-run this script.
+ASK
+    if [[ "${BOUNCER_ASSUME_YES:-}" != "1" ]]; then
+      read -r -p "Run it now? [y/N] " reply
+      [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
+    fi
     curl -fsSL https://install.crowdsec.net | bash
   fi
   # The package name is the one part of this deployment not pinned by the

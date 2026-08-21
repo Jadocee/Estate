@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for the host-side scripts. Sourced, never executed.
 
 # .env is a Compose env file, not a shell script. Sourcing it would execute

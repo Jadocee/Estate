@@ -11,7 +11,7 @@ Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
 ```
 Internet
    |
- Router  --- 80/443/TCP + 51820/UDP forwarded --> Pi 4 (192.168.1.2)
+ Router  --- 80/TCP + 443/TCP+UDP + 51820/UDP forwarded --> Pi 4 (192.168.1.2)
    |                                                |
    |                                    nftables ---+--> table inet gateway  (default-drop)
    |                                                +--> table crowdsec      (bans, hooked first)
@@ -99,14 +99,16 @@ Internet
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
+│   ├── setup.sh              the install order — start here
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
-│   ├── log-retention.sh      rotation, archive pruning, weekly drill timer
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── check-tags.sh         registry drift for every pinned image
+│   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── backup.sh             volumes, Postgres dump, checksums, manifest
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
@@ -146,14 +148,19 @@ make backup       # snapshot volumes and Postgres
 make drill        # prove the newest backup restores
 ```
 
-Once, at install time:
+Installing, or resuming an install:
 
 ```bash
-sudo ./scripts/host-prep.sh
-sudo ./scripts/dmz-setup.sh
-sudo ./scripts/bouncer-setup.sh
-sudo ./scripts/log-retention.sh
+make setup                          # every step, in order, idempotent
+./scripts/setup.sh --list           # what the steps are
+./scripts/setup.sh --from bouncer   # resume after fixing something
+./scripts/setup.sh --dry-run        # print what would run, change nothing
 ```
+
+The order matters — the bouncer cannot register before the LAPI is published,
+and the schedule needs the volumes to exist — so it lives in one script rather
+than in prose. Validation fails if a script is added without being wired into
+it.
 
 ## Sizing and alternatives
 

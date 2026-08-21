@@ -45,6 +45,7 @@ for v in ${VARS}; do
   eval "present=\${${v}+set}"
   [ "${present:-}" = set ] || continue
   eval "value=\${${v}}"
+  # shellcheck disable=SC2154  # value is assigned by the eval above
   printf 's|${%s}|%s|g\n' "${v}" "$(printf '%s' "${value}" | sed 's/[\\&|]/\\&/g')" >> "${script}"
 done
 
@@ -80,6 +81,7 @@ for tree in ${TREES}; do
     leftover="$(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "${dest}" | sort -u || true)"
     if [ -n "${leftover}" ]; then
       for name in $(printf '%s\n' "${leftover}" | tr -d '${}'); do
+        # shellcheck disable=SC2086  # deliberate word splitting over the list
         if printf '%s\n' ${VARS} | grep -qx "${name}"; then
           printf 'ERROR    %s uses ${%s}, which is not set in this environment\n' \
             "${out_rel}" "${name}" >&2

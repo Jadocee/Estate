@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Installs the host side of log retention.
+# Installs the gateway's scheduled host maintenance: log rotation, archive
+# pruning, the nightly backup and the weekly restore drill.
 #
-# Two jobs, both of which have to run outside Docker. Rotating Traefik's access
-# log needs a USR1 signal to the container, which the socket proxy refuses by
-# design (POST=0); pruning the archive needs the volume's real path. Vector
-# handles collection and shipping — see stacks/observability.yaml.
+# All of it runs outside Docker because it has to. Rotating Traefik's access log
+# needs a USR1 signal to the container, which the socket proxy refuses by design
+# (POST=0); pruning the archive needs the volume's real path; and a backup that
+# depends on the stack being healthy is no use when it is not.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,6 +16,7 @@ require_root
 load_env "${ROOT}/.env"
 
 : "${LOG_RETENTION_DAYS:=14}"
+: "${BACKUP_DEST:=/srv/backup/gateway}"
 
 command -v logrotate >/dev/null ||
   { echo "Install logrotate first: apt install logrotate" >&2; exit 1; }
@@ -73,6 +75,36 @@ TIMER
 systemctl daemon-reload
 systemctl enable --now gateway-log-prune.timer
 
+# Nothing scheduled a backup, so the drill below had nothing to verify and
+# exited "No backup found" every Sunday. Nightly, an hour before the drill.
+cat >/etc/systemd/system/gateway-backup.service <<BACKUP
+[Unit]
+Description=Snapshot gateway volumes and the Authentik database
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/backup.sh ${BACKUP_DEST}
+BACKUP
+
+cat >/etc/systemd/system/gateway-backup.timer <<'BACKUPTIMER'
+[Unit]
+Description=Nightly gateway backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target
+BACKUPTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-backup.timer
+
 # The drill is only worth having if it runs unattended. Weekly is enough to
 # catch a dump that stopped replaying without waiting for a real outage.
 cat >/etc/systemd/system/gateway-restore-drill.service <<DRILL
@@ -101,15 +133,21 @@ DRILLTIMER
 systemctl daemon-reload
 systemctl enable --now gateway-restore-drill.timer
 
-logrotate -d /etc/logrotate.d/gateway-traefik >/dev/null && echo "logrotate configuration parses."
+if logrotate -d /etc/logrotate.d/gateway-traefik >/dev/null 2>&1; then
+  echo "logrotate configuration parses."
+else
+  echo "WARNING: logrotate rejected the generated configuration." >&2
+fi
 
 cat <<SUMMARY
 
 Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations, 64M cap
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
-  gateway-restore-drill.timer           weekly, Sundays
+  gateway-backup.timer                  nightly at 03:00
+  gateway-restore-drill.timer           weekly, Sundays at 04:00
 
 Archive:  ${ARCHIVE}
+Backups:  ${BACKUP_DEST}
 Failures surface with: systemctl list-timers 'gateway-*'
 SUMMARY

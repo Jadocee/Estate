@@ -193,6 +193,11 @@ chain at all, which is how an invariant is broken quietly.
 | The router carries VLAN 20 but holds **no address in it** | A router with an interface in `${DMZ_SUBNET}` routes DMZ↔LAN itself, around the Pi. The DMZ keeps working and stops isolating, with nothing to indicate the difference | Creating a VLAN interface on the router "so the DMZ has DHCP" silently voids every DMZ rule in `gateway.nft` |
 | DHCP advertises **only** `${PI_LAN_IP}` as DNS | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern |
 | **Rejected: the router's own VPN**, though the ER7206 has one | Peers must keep their `${WG_SUBNET}` addresses for `lan-only` and CrowdSec attribution, and a router-terminated tunnel lands on the LAN without traversing the firewall, the bouncer or any chain | Enabling it creates a second remote-access path governed by a policy this repository does not describe or validate |
+| `setup.sh` owns the **install order** | The bouncer cannot register before the LAPI is published and the schedule needs the volumes to exist. That order lived only in prose, where it drifted from the scripts it described | Documenting the order again somewhere else creates a second source of truth, and the one people follow will be the stale one |
+| Required variables carry `:?` in Compose | An unset variable interpolates to an empty string, so a bare `docker compose up` produced blank subnets and empty ACLs that look like working configuration | Removing the guards restores a failure mode where the gateway starts and quietly protects nothing |
+| The nightly **backup is scheduled**, not manual | The weekly drill was verifying a backup nothing produced, so it exited "No backup found" every Sunday and the whole arrangement proved nothing | Removing the timer leaves a drill that passes vacuously or fails permanently, both of which get ignored |
+| `dmz-setup.sh` reverts **addressing too**, not just the ruleset | Switching `${LAN_IF}` from DHCP to static is the likelier way to lose a headless box, and enabling systemd-networkd can drop the link by itself. The auto-revert covered only nftables | Narrowing the revert back to the ruleset leaves the more dangerous half of the change one-way |
+| `bouncer-setup.sh` **asks** before `curl … \| bash` | Piping a remote script into a root shell is a real supply-chain step; upstream documents it, this repository does not take it silently | Making it unconditional buries a network-fetched root execution inside an install script |
 | Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
@@ -237,14 +242,20 @@ Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the ruleset
 and **auto-reverts after 120 seconds** unless confirmed. Never apply nftables
 changes to this host by any other route; it is remote and headless.
 
-Host-side installers, each idempotent and safe to re-run:
+Installing, or resuming an install:
 
 ```bash
-sudo ./scripts/host-prep.sh      # networks, volumes, sysctls, Docker daemon
-sudo ./scripts/dmz-setup.sh      # VLAN and firewall policy
-sudo ./scripts/bouncer-setup.sh  # CrowdSec firewall bouncer
-sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
+make setup                          # every step, in order
+./scripts/setup.sh --list           # what they are
+./scripts/setup.sh --from bouncer   # resume after fixing something
+./scripts/setup.sh --dry-run        # print what would run
 ```
+
+`scripts/setup.sh` is the install order, and the only place it exists. Steps
+that need root escalate individually, so `docker compose` never runs as root.
+Adding a script under `scripts/` without either wiring it into setup.sh or
+listing it in validate.sh's `outside` array fails validation — a step nobody
+runs is worse than no step.
 
 ---
 
@@ -267,7 +278,12 @@ sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
 5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
    and in the drill's exit code, but nobody is told. A notification on a failed
    drill or a failed rotation is the smallest useful addition.
-6. **Nothing verifies a running deployment.** Every check here is static:
+6. **The rendered Squid, Vector and CrowdSec plugin options are unverified
+   against their current versions.** The images were moved to current releases
+   without a running deployment to test them, and the CrowdSec plugin's option
+   names in `crowdsec.yaml.tmpl` were written for an earlier version. First
+   bring-up should read the logs of Traefik, Squid and Vector specifically.
+7. **Nothing verifies a running deployment.** Every check here is static:
    configuration renders, parses and satisfies the invariants. Whether Traefik
    actually loads the plugin, whether the bouncer actually drops a packet, and
    whether Authentik accepts the outpost are all confirmed by hand, once, using
@@ -292,8 +308,11 @@ sudo ./scripts/log-retention.sh  # rotation, archive pruning, weekly drill
 | Every ban vanishes after a firewall reload | Someone flushed the whole ruleset — see invariant 9 |
 | Bouncer will not start | Nothing on `127.0.0.1:8080`; CrowdSec is down, or its loopback port binding was removed |
 | CrowdSec sees no SSH activity | Host is journald-only; `host-prep.sh` installs rsyslog for exactly this |
-| Access log grows without bound | `log-retention.sh` was never run, so nothing signals Traefik to rotate |
-| Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `log-retention.sh`, which bakes it into the timer |
+| Access log grows without bound | `schedule.sh` was never run, so nothing signals Traefik to rotate |
+| The drill fails with "No backup found" | `schedule.sh` was never run, so the nightly backup timer is not installed |
+| The drill verifies a stale backup | `BACKUP_DEST` was changed in `.env` but `schedule.sh` was not re-run, so the unit still names the old path |
+| A container starts with an empty subnet or ACL | Only possible by bypassing both `make up` and the `:?` guards — check the variable is in `config-render`'s environment |
+| Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `schedule.sh`, which bakes it into the timer |
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
 | apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |

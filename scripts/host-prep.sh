@@ -57,8 +57,12 @@ done
 mkdir -p "${ROOT}/config/rendered/crowdsec"
 render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
 
+# Restarting Docker takes the whole gateway down, so it happens only when the
+# configuration actually changes. This script is meant to be safe to re-run,
+# including while the gateway is serving traffic.
 mkdir -p /etc/docker
-cat >/etc/docker/daemon.json <<'DAEMON'
+candidate="$(mktemp)"
+cat >"${candidate}" <<'DAEMON'
 {
   "userland-proxy": false,
   "live-restore": true,
@@ -69,7 +73,14 @@ cat >/etc/docker/daemon.json <<'DAEMON'
   }
 }
 DAEMON
-systemctl restart docker
+if cmp -s "${candidate}" /etc/docker/daemon.json; then
+  echo "Docker daemon configuration already correct — not restarting."
+else
+  install -m 0644 "${candidate}" /etc/docker/daemon.json
+  echo "Docker daemon configuration updated; restarting docker."
+  systemctl restart docker
+fi
+rm -f "${candidate}"
 
 cat >/etc/sysctl.d/99-gateway.conf <<'SYSCTL'
 net.ipv4.ip_forward=1
@@ -86,12 +97,18 @@ DNSStubListener=no
 RESOLVED
 systemctl restart systemd-resolved || true
 
-PI_LAN_IP="$(sed -n 's/^PI_LAN_IP=//p' "${ROOT}/.env" | head -n1)"
+# The Pi resolves through AdGuard like everything else. The public fallback is
+# deliberate and is the one place this deployment accepts a second resolver:
+# before the stack exists the Pi cannot pull the images that would answer it,
+# and a gateway that cannot resolve anything cannot be repaired remotely.
+# 'timeout:1' keeps the fallback from being reached in normal operation, where
+# it would resolve internal names to public addresses. Drop the second line
+# once the stack is running if you would rather fail closed.
 rm -f /etc/resolv.conf
 cat >/etc/resolv.conf <<RESOLV
 nameserver ${PI_LAN_IP}
 nameserver 1.1.1.1
-options edns0 trust-ad
+options edns0 trust-ad timeout:1 attempts:1
 RESOLV
 
 modprobe wireguard || true
@@ -101,9 +118,14 @@ echo wireguard >/etc/modules-load.d/wireguard.conf
 # has nothing there to parse, and the firewall bouncer then has no host-side
 # decisions to enforce.
 if [[ ! -f /var/log/auth.log ]]; then
-  echo "No /var/log/auth.log — installing rsyslog so CrowdSec can see SSH activity."
-  apt-get update -qq && apt-get install -y -qq rsyslog
-  systemctl enable --now rsyslog
+  if command -v apt-get >/dev/null; then
+    echo "No /var/log/auth.log — installing rsyslog so CrowdSec can see SSH activity."
+    apt-get update -qq && apt-get install -y -qq rsyslog
+    systemctl enable --now rsyslog
+  else
+    echo "WARNING: no /var/log/auth.log and no apt-get. CrowdSec will not see SSH" >&2
+    echo "         activity, so the firewall bouncer has no host-side decisions." >&2
+  fi
 fi
 
 echo "Host preparation complete."

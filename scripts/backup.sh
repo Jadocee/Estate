@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
-DEST="${1:-/srv/backup/gateway}"
+DEST="${1:-${BACKUP_DEST:-/srv/backup/gateway}}"
 [[ "${DEST}" == /* ]] || { echo "Destination must be an absolute path." >&2; exit 1; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"

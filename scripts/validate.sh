@@ -7,7 +7,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "${ROOT}"
+cd "${ROOT}" || exit 1
 fail=0
 
 pass() { printf 'OK    %s\n' "$1"; }
@@ -71,6 +71,21 @@ if [[ "${SQUID_CACHE_MB:-}" =~ ^[0-9]+$ && "${SQUID_MAX_OBJECT_MB:-}" =~ ^[0-9]+
 else
   bad "SQUID_CACHE_MB and SQUID_MAX_OBJECT_MB must be whole numbers of megabytes"
 fi
+
+# Compose strips a trailing ' # comment' and surrounding quotes from an
+# unquoted value; load_env deliberately does not, so that secrets survive
+# intact. A value where the two would disagree is rejected rather than
+# silently meaning different things to the validator and to the containers.
+while IFS= read -r line; do
+  [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+  [[ "${line}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || continue
+  value="${line#*=}"
+  case "${value}" in
+    *' #'*)  bad "${line%%=*} contains ' #': Compose would truncate it there" ;;
+    '"'*'"') bad "${line%%=*} is double-quoted: Compose strips the quotes, this repo does not" ;;
+    "'"*"'") bad "${line%%=*} is single-quoted: Compose strips the quotes, this repo does not" ;;
+  esac
+done < .env
 
 # Compose inherits the shell environment, and load_env exported values that
 # Compose would otherwise read and unescape itself. Give it a clean one.
@@ -244,6 +259,33 @@ if [[ -z "${missing}" ]]; then
 else
   bad "host-prep.sh does not create: ${missing}"
 fi
+
+# ---------------------------------------------------------------------------
+# scripts/setup.sh is the install order. A script that is not part of it, and
+# not deliberately outside it, is a step someone will forget to run.
+# ---------------------------------------------------------------------------
+# Deliberately not setup steps: sourced libraries, things other scripts call,
+# work the schedule timers run, and operator tools.
+outside=(lib.sh render.sh setup.sh backup.sh restore.sh cache-report.sh check-tags.sh)
+uncovered=""
+for script in scripts/*.sh; do
+  base="$(basename "${script}")"
+  [[ " ${outside[*]} " == *" ${base} "* ]] && continue
+  grep -q "scripts/${base}" scripts/setup.sh || uncovered+="${base} "
+done
+if [[ -z "${uncovered}" ]]; then
+  pass "setup.sh covers every installer script"
+else
+  bad "not referenced by setup.sh, and not listed as outside it: ${uncovered}"
+fi
+
+# And every script it does name has to exist and be runnable.
+while read -r referenced; do
+  [[ -n "${referenced}" ]] || continue
+  if [[ ! -x "${referenced}" ]]; then
+    bad "setup.sh runs ${referenced}, which is missing or not executable"
+  fi
+done < <(grep -o 'scripts/[a-z-]*\.sh' scripts/setup.sh | sort -u)
 
 if [[ ${fail} -eq 0 ]]; then
   echo "All checks passed."

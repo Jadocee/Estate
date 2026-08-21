@@ -232,7 +232,7 @@ until the disk objects. Vector fills both gaps and does nothing else:
   cannot linger as stale configuration.
 
 Rotation of the live access log is a host job, installed by
-`scripts/log-retention.sh`, for a reason worth knowing: Traefik reopens its
+`scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
 access log on `SIGUSR1`, and the only way to send that signal is
 `docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`) — as it
 should. `copytruncate` would avoid the host dependency and is the wrong answer:

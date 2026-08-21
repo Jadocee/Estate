@@ -1,12 +1,15 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help validate up down restart render logs ps pull update backup restore drill \
-        check-tags cache-report \
-        ban unban decisions dmz bouncer log-retention clean
+.PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
+        check-tags cache-report schedule \
+        ban unban decisions dmz bouncer clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+setup: ## Install or resume the whole gateway (scripts/setup.sh --list for steps)
+	@./scripts/setup.sh
 
 validate: ## Pre-flight checks: variables, rendering, Compose, nftables, invariants
 	@./scripts/validate.sh
@@ -57,8 +60,8 @@ dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 bouncer: ## Install the host CrowdSec firewall bouncer (nftables)
 	@sudo ./scripts/bouncer-setup.sh
 
-log-retention: ## Install host log rotation, archive pruning and the weekly drill
-	@sudo ./scripts/log-retention.sh
+schedule: ## Install log rotation, pruning, the nightly backup and weekly drill
+	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans
 	$(COMPOSE) exec crowdsec cscli decisions list
