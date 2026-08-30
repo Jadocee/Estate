@@ -359,6 +359,24 @@ else
   bad "host-prep.sh does not create: ${missing}"
 fi
 
+# A malformed line in the blocklist file drops that list silently - the applier
+# skips it and AdGuard simply never blocks what it would have blocked.
+FILTERS=config/static/adguard/filters.tsv
+if [[ -f "${FILTERS}" ]]; then
+  filter_problems="$(awk -F'\t' '
+    /^[[:space:]]*(#|$)/ { next }
+    NF != 2       { printf "      not exactly one tab: %s\n", substr($0, 1, 60); next }
+    $2 !~ /^https:\/\// { printf "      not an https URL: %s\n", $1 }
+    { if (seen[$2]++) printf "      duplicate URL: %s\n", $1 }
+  ' "${FILTERS}")"
+  if [[ -z "${filter_problems}" ]]; then
+    pass "$(grep -cvE '^[[:space:]]*(#|$)' "${FILTERS}") AdGuard blocklists are well formed"
+  else
+    bad "config/static/adguard/filters.tsv has malformed entries:"
+    printf '%s\n' "${filter_problems}"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # scripts/setup.sh is the install order. A script that is not part of it, and
 # not deliberately outside it, is a step someone will forget to run.

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
-        check-tags cache-report schedule \
+        check-tags cache-report schedule adguard-filters \
         ban unban decisions dmz bouncer clean
 
 help:
@@ -31,6 +31,9 @@ logs: ## Follow logs for all services
 
 ps: ## Show service status and health
 	$(COMPOSE) ps
+
+adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent)
+	@./scripts/adguard-filters.sh
 
 cache-report: ## Show who is using Squid and what the cache is actually saving
 	@./scripts/cache-report.sh

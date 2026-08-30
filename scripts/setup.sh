@@ -34,6 +34,7 @@ STEPS=(
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "schedule|yes|Log rotation, pruning, nightly backup, weekly drill (scripts/schedule.sh)"
+  "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
 )
 
 DRY_RUN=0
@@ -168,6 +169,23 @@ step_firewall() { run as_root ./scripts/dmz-setup.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
 
+# Blocklists need AdGuard's admin account, which only exists once the setup
+# wizard has been run - and that is a browser step this script cannot do. So
+# this never fails the install; it either applies them or explains when to.
+step_filters() {
+  if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
+    skip "AdGuard credentials not in .env — run 'make adguard-filters' after the wizard"
+    return 0
+  fi
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: ./scripts/adguard-filters.sh\n'
+    return 0
+  fi
+  ./scripts/adguard-filters.sh ||
+    echo "    blocklists not applied — run 'make adguard-filters' once AdGuard's wizard is done"
+  return 0
+}
+
 # --- driver -----------------------------------------------------------------
 
 started=0
@@ -210,6 +228,7 @@ Setup complete. What is not automated, because it needs a browser or a router:
 
   1. AdGuard   https://dns.<domain>  — wizard, admin port 3000, upstream
                unbound:53, DNS rewrite *.<domain> -> <PI_LAN_IP>
+               then: make adguard-filters   (applies the default blocklists)
   2. Router    docs/05-router.md — port forwards, DNS, VLAN 20, static route
   3. Authentik https://auth.<domain>/if/flow/initial-setup/
 

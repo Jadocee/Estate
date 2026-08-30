@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v10.7.2
+    image: amir20/dozzle:v10.7.5
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -39,7 +39,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: timberio/vector:0.57.0-alpine
+    image: timberio/vector:0.58.0-alpine
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]
