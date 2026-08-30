@@ -1,0 +1,131 @@
+services:
+  authentik-postgres:
+    # Held at 16: a major is a pg_upgrade, not a tag, and restore.sh spins its
+    # drill instance from this same line so the two cannot diverge.
+    image: postgres:16-alpine
+    container_name: gw-authentik-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      TZ: ${TZ}
+    volumes:
+      - authentik-db:/var/lib/postgresql/data
+    networks:
+      - identity
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  authentik-redis:
+    # Held at 7: Redis is only a cache here, and Authentik's own reference
+    # deployment tracks this line. No gain to weigh against an untested claim.
+    image: redis:7-alpine
+    container_name: gw-authentik-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - authentik-redis:/data
+    networks:
+      - identity
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:?AUTHENTIK_TAG must be set in .env}
+    container_name: gw-authentik-server
+    restart: unless-stopped
+    command: server
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+      authentik-redis:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      AUTHENTIK_REDIS__HOST: authentik-redis
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_LOG_LEVEL: info
+    volumes:
+      - authentik-media:/media
+      - authentik-templates:/templates
+    networks:
+      - edge
+      - identity
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.authentik.rule: Host(`auth.${DOMAIN}`)
+      traefik.http.routers.authentik.entrypoints: websecure
+      traefik.http.routers.authentik.middlewares: chain-identity@file
+      traefik.http.routers.authentik.tls.certresolver: letsencrypt
+      traefik.http.services.authentik.loadbalancer.server.port: "9000"
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:?AUTHENTIK_TAG must be set in .env}
+    container_name: gw-authentik-worker
+    restart: unless-stopped
+    command: worker
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+      authentik-redis:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      AUTHENTIK_REDIS__HOST: authentik-redis
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    volumes:
+      - authentik-media:/media
+      - authentik-templates:/templates
+    networks:
+      - identity
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  identity:
+    external: true
+    name: gw_identity
+
+volumes:
+  authentik-db:
+    external: true
+    name: gw_authentik_db
+  authentik-redis:
+    external: true
+    name: gw_authentik_redis
+  authentik-media:
+    external: true
+    name: gw_authentik_media
+  authentik-templates:
+    external: true
+    name: gw_authentik_templates

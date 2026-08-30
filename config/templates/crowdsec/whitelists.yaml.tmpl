@@ -1,0 +1,9 @@
+name: gateway/trusted-networks
+description: "Never ban internal sources"
+whitelist:
+  reason: "internal network"
+  cidr:
+    - ${LAN_SUBNET}
+    - ${WG_SUBNET}
+    - ${DMZ_SUBNET}
+    - ${DOCKER_SUBNET}

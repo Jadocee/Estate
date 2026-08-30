@@ -1,0 +1,88 @@
+http:
+  routers:
+    jellyfin:
+      rule: 'Host(`media.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: jellyfin
+      middlewares:
+        - chain-internal
+      tls:
+        certResolver: letsencrypt
+
+    qbittorrent:
+      rule: 'Host(`qbit.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: qbittorrent
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+
+    prowlarr:
+      rule: 'Host(`prowlarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: prowlarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+
+    sonarr:
+      rule: 'Host(`sonarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: sonarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+
+    radarr:
+      rule: 'Host(`radarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: radarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    jellyfin:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8096'
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s
+        responseForwarding:
+          flushInterval: 100ms
+
+    qbittorrent:
+      loadBalancer:
+        passHostHeader: false
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8080'
+
+    prowlarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:9696'
+
+    sonarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8989'
+
+    radarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:7878'

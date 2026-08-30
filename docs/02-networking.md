@@ -1,0 +1,316 @@
+# Networking, VPN and the DMZ
+
+## WireGuard in and out — reachability
+
+**wg-easy runs in the host network namespace** (`network_mode: host`). This is a
+correction to the original bridge-networked definition, which had a defect:
+wg-easy masquerades peer traffic on its way out of the container, so requests
+reaching Traefik appeared to originate from the container's `gw_edge` address
+(`172.28.0.x`) rather than `10.8.0.x`. The `lan-only` middleware and CrowdSec's
+`clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would have been
+**denied** access to internal routes, and every peer would have been
+indistinguishable to CrowdSec. Host networking puts `wg0` in the host namespace,
+so Docker's DNAT preserves the peer address end to end.
+
+Consequences of the change: the UI is routed by the file provider to
+`http://<PI_LAN_IP>:51821` rather than by Docker labels, and port 51821 is now
+open on the Pi's LAN interface directly. It remains protected by
+`chain-internal` when accessed through Traefik; add a host firewall rule if you
+want the raw port closed to the LAN as well.
+
+### What VPN clients can reach
+
+| Target | Works | Why |
+|---|---|---|
+| Pi services (Traefik, AdGuard, Squid) | yes | local delivery on the Pi |
+| Proxmox host at `${PROXMOX_HOST}` | yes | wg-easy SNATs to the Pi's LAN IP |
+| VMs bridged to the LAN (`vmbr0`) | yes | they are ordinary LAN hosts |
+| Any other LAN device | yes | same SNAT path |
+| VMs on a Proxmox-internal bridge (`vmbr1`, NAT'd) | **no** | needs a route |
+| Internet (full tunnel) | yes | `WG_ALLOWED_IPS=0.0.0.0/0` |
+
+No static route is required on the router or on any LAN device, because peer
+traffic is source-NAT'd to `${PI_LAN_IP}` before it leaves the Pi. LAN devices
+simply see traffic from the Pi.
+
+For VMs behind a Proxmox-internal bridge, add a route on the Pi so return
+traffic knows its way back:
+
+```bash
+sudo ip route add 10.10.10.0/24 via ${PROXMOX_HOST}
+```
+
+Persist it via `/etc/systemd/network/` or your netplan configuration, and add
+`10.10.10.0/24` to `WG_ALLOWED_IPS` if you use a split tunnel.
+
+**If you prefer to preserve the peer address without host networking**, keep
+bridge mode, disable wg-easy's masquerade, and add a static route
+`10.8.0.0/24 via ${PI_LAN_IP}` on the router *and* a host route into the
+container's bridge address. It is more moving parts for the same outcome, and
+it fails silently if the router forgets the route after a firmware update.
+
+## WireGuard configuration
+
+- **In**: peers created in `https://vpn.<domain>` (LAN/VPN-restricted UI) reach
+  the whole LAN, including Proxmox, over 10.8.0.0/24.
+- **Out**: `WG_ALLOWED_IPS=0.0.0.0/0` gives a full tunnel — roaming clients
+  egress via the home connection with `WG_DEFAULT_DNS` pointing at AdGuard, so
+  filtering and split DNS follow the device.
+- For split tunnel, set `WG_ALLOWED_IPS=192.168.1.0/24,10.8.0.0/24`.
+- For site-to-site to a remote location, create a peer with the remote LAN in
+  its allowed IPs and add the matching route on the Pi.
+
+## Exposure model
+
+Nothing is public by accident. Every router picks exactly one chain, and the
+chain determines reachability:
+
+| Chain | Reachable from | Backend must live in |
+|---|---|---|
+| `chain-public` | the internet | DMZ |
+| `chain-authenticated` | the internet, after Authentik | DMZ |
+| `chain-identity` | the internet | the Pi — Authentik only |
+| `chain-internal` | LAN and WireGuard only (`ipAllowList`) | LAN or the Pi |
+
+Administrative interfaces are never on `chain-public` or
+`chain-authenticated`; authentication in front of an admin panel is a second
+line of defence, not a reason to publish it. Only Authentik itself stays
+publicly reachable, because it serves the login page — and it does so on
+`chain-identity`, which carries the same protections as `chain-public` minus
+the DMZ requirement it cannot satisfy. That chain applies to exactly two routes,
+`auth.${DOMAIN}` and the `/outpost.goauthentik.io/` prefix that every
+forward-auth redirect lands on; using it anywhere else fails validation. Naming
+the exception is the point: those two routers previously carried no chain at
+all, which is how a rule gets broken without anyone deciding to break it.
+
+Among internal-only surfaces there is a further split, and it exists to avoid a
+circular dependency:
+
+| Surface | Chain | Reason |
+|---|---|---|
+| Traefik dashboard, AdGuard, wg-easy | `chain-internal` | recovery tools — must work when Authentik is down |
+| Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
+| Proxmox, \*arr stack, application UIs | `chain-admin` | LAN/VPN **and** Authentik |
+
+`chain-admin` is `chain-internal` plus forward auth. Putting the \*arr stack
+behind it matters: those panels hold indexer credentials, API keys and a file
+manager pointed at your storage, and network position alone is a weak claim once
+any device on the LAN is compromised. Putting AdGuard behind it would mean that
+a DNS outage prevents you resolving `auth.${DOMAIN}` to log in and fix the DNS
+outage.
+
+The rule that makes this coherent: **anything reachable from the internet must
+have its backend in the DMZ.** The Proxmox routes were originally written with
+`apps` on `chain-authenticated` and `media` on `chain-public`, both pointing at
+LAN-resident VMs — that is a publicly reachable path into the trusted segment,
+and it is now corrected to `chain-internal`. If you want those services public,
+move the VM into the DMZ rather than loosening the chain.
+
+Publicly exposed services are declared in
+`config/templates/traefik/dynamic/dmz.yaml.tmpl` and nowhere else, so the
+answer to "what can the internet reach?" is one file.
+
+The router forwards exactly three things: TCP 80, TCP/UDP 443, UDP
+`${WG_PORT}`. Nothing else, ever — and 80 only because ACME and HTTP-to-HTTPS
+redirection want it. Certificates use DNS-01, so you may close 80 entirely if
+you accept that plain-HTTP visitors get a connection error rather than a
+redirect.
+
+### Why this is already a secure external access path
+
+No tunnel broker is required to expose specific services safely. The controls
+in place are: a single TLS-terminating ingress with modern
+cipher policy; CrowdSec IPS plus AppSec WAF ahead of every public router;
+Authentik forward auth on anything non-trivial; per-router rate limiting; and
+now a DMZ so a compromised public service has nowhere useful to go. A tunnel
+broker would change *where* the boundary sits, not how strong it is; its only
+real advantage — no inbound ports — matters under CGNAT or when you cannot
+control the router. Neither applies here.
+
+## DMZ
+
+A single-NIC Pi can still run a genuine three-legged firewall, using an
+802.1Q VLAN sub-interface as the third leg.
+
+```
+          ┌───────────── Pi 4 (gateway) ─────────────┐
+ WAN ───► │  eth0        192.168.1.2   LAN           │ ◄─── LAN clients
+ (router) │  eth0.20     10.20.0.1     DMZ (VLAN 20) │ ───► DMZ hosts
+          │  wg0         10.8.0.1      VPN           │
+          └──────────────────────────────────────────┘
+```
+
+**What a DMZ is not.** Your router almost certainly has a setting called "DMZ
+host" that forwards all unsolicited inbound traffic to one address. That is the
+opposite of a DMZ — it removes a boundary rather than adding one. Leave it
+disabled. A DMZ is a segment with *enforced policy*, and the policy is the
+entire point:
+
+| Direction | Policy | Rationale |
+|---|---|---|
+| LAN → DMZ | allow | administration, Traefik reaching backends |
+| VPN → DMZ | allow | same, remotely |
+| DMZ → LAN | **drop** | the rule the whole design exists for |
+| DMZ → VPN | **drop** | as above |
+| DMZ → router | **drop** | no management plane access |
+| DMZ → internet | allow, masqueraded | updates, outbound API calls |
+| DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
+| DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
+| any → established | allow | replies to permitted flows |
+
+Because `${DMZ_SUBNET}` traffic can never initiate a connection into
+`${LAN_SUBNET}`, a compromised public web service can be used to attack — at
+most — other DMZ hosts. It cannot pivot to Proxmox, the NAS, or your laptop.
+`ct state established,related accept` still lets it answer Traefik, so the
+proxying path is unaffected.
+
+### Requirements
+
+- A **managed switch** carrying VLAN 20 as a tagged member on the ports serving
+  the Pi and the Proxmox host, untagged on any port hosting a physical DMZ
+  device. Without VLAN capability in the switch, the DMZ collapses to a routed
+  subnet on the same broadcast domain and any host can simply set a static IP to
+  join it. This is the one component you cannot substitute in software.
+  An 802.1Q-capable router such as the ER7206 can fill this role for a small
+  deployment, but only as a layer-2 participant: if it holds an address in
+  `${DMZ_SUBNET}` it will route DMZ↔LAN itself and bypass every rule in
+  `gateway.nft`. See [05-router.md](05-router.md) §4.
+- `nftables` and `systemd-networkd` on the Pi.
+- On Proxmox: make `vmbr0` VLAN-aware, then set VLAN tag 20 on the network
+  device of each DMZ VM. The DMZ VM's gateway is `${DMZ_PI_IP}`, its DNS is
+  `${PI_LAN_IP}`. Use static addressing — no DHCP is provided on the DMZ by
+  design, so an attacker gains nothing from a rogue DHCP request.
+
+### Applying it safely
+
+```bash
+sudo apt install nftables
+sudo ./scripts/dmz-setup.sh
+sudo nft list ruleset
+```
+
+`dmz-setup.sh` snapshots the running ruleset, applies the new one, then waits
+120 seconds for you to type `keep`. If you do not — because you have just locked
+yourself out — it restores the snapshot automatically. Firewall changes on a
+headless remote gateway should never be one-way.
+
+Both `input` and `forward` are default-drop. The `forward` chain enumerates
+a short list of permitted flows: established/related; the DMZ to AdGuard and
+Traefik on their published ports; DMZ egress to the internet, with every private
+range dropped first so the accept cannot pick up anything but the internet; VPN
+peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
+directions (the last is required because published ports are DNAT'd into
+container addresses). Anything not listed is dropped and rate-limit logged.
+
+### Interaction with Docker
+
+Docker manages its own `iptables` rules. The `inet gateway` table hooks
+`forward` at priority `filter - 10`, so it is evaluated before Docker's chains;
+a drop there is final, and an accept still leaves Docker's own policy to apply.
+
+**A published container port is filtered in `forward`, not in `input`.** This is
+the single most important thing to understand about this ruleset, and an earlier
+version of this document had it backwards. Docker publishes a port by installing
+a DNAT rule in `nat/PREROUTING`, which rewrites the destination *before* the
+routing decision. By the time the packet is evaluated, its destination is the
+container's address on a `gw_*` bridge — not a local address — so the kernel
+forwards it. It never reaches `input` at all.
+
+The consequences are worth stating plainly:
+
+| Service | Namespace | Filtered in |
+|---|---|---|
+| Traefik, AdGuard, Squid, CrowdSec LAPI | container, published port | `forward` |
+| wg-easy UI (51821), sshd (22) | host | `input` |
+
+So the DMZ's permitted destinations — DNS and Traefik — are granted in the
+`forward` chain, against `@docker_nets`, and the `input` chain's job for the DMZ
+is the single blanket drop that keeps it away from the host's own services. The
+container-source rules in `input` remain meaningful in the other direction: a
+container reaching a service the *host* offers does terminate on the host.
+
+If you add a published port and cannot reach it, the `forward` chain is the
+first place to look. If you add a host-namespace service and cannot reach it,
+the `input` chain is.
+
+### Remaining limitation
+
+A VLAN DMZ trusts the switch. Anyone with physical access to it, or to a port
+misconfigured as a VLAN 20 member, is inside the segment. There is no software
+mitigation for this — it is the reason the managed switch is a requirement
+rather than a suggestion.
+
+## Squid
+
+Listens on `<PI_LAN_IP>:3128` for LAN, VPN and container sources, anonymises
+`Via`/`X-Forwarded-For`, and caches package artefacts, which materially reduces
+WAN usage when Proxmox VMs are rebuilt.
+
+### What it can and cannot do
+
+It is worth being blunt about this, because the obvious expectation — "a cache
+makes the internet faster" — is wrong here, and the obvious fix for that is
+dangerous.
+
+| Traffic | Cacheable | Why |
+|---|---|---|
+| Debian, Ubuntu, Proxmox repositories | **yes** | still plain HTTP by default; packages are signed, so transport encryption buys little |
+| HTTP ISO and image downloads | **yes** | plain HTTP |
+| Container image pulls | no | HTTPS; Squid sees `CONNECT registry-1.docker.io:443` and can only relay the tunnel |
+| Alpine `apk`, most language package managers | no | HTTPS by default |
+| Ordinary web browsing | no | HTTPS, and much of it is already personalised or edge-cached |
+
+Three things follow, and none of them are faults to be fixed:
+
+1. **This does not speed up browsing.** LAN clients use the router as their
+   default gateway, so their traffic never reaches the Pi at all — only DMZ,
+   VPN and explicitly-configured clients pass through Squid.
+2. **A transparent cache would require intercepting TLS.** SSL-bump means a
+   private CA on every device, broken certificate pinning, and a gateway able
+   to read every session. It is rejected; see AGENTS.md §5.
+3. **A low hit rate is the expected reading**, not a problem. The number that
+   matters is the hit rate on plain HTTP, which `make cache-report` separates
+   from tunnelled bytes for exactly this reason.
+
+### Pointing clients at it
+
+Squid is opt-in, so a client nobody configured contributes nothing:
+
+```bash
+# On each Debian/Ubuntu VM
+echo 'Acquire::http::Proxy "http://<PI_LAN_IP>:3128";' | sudo tee /etc/apt/apt.conf.d/01proxy
+
+# For shell tools
+export http_proxy=http://<PI_LAN_IP>:3128
+```
+
+Do not set `Acquire::https::Proxy` expecting cache hits — HTTPS repositories
+tunnel through and are only proxied, never stored.
+
+### Tuning, and why
+
+- **`cache_dir aufs`**, not `ufs`. `ufs` performs cache I/O on Squid's main
+  thread, so on SD-card storage one slow read stalls every other client. `aufs`
+  uses the same on-disk format, so an existing cache survives the change with no
+  re-initialisation.
+- **`SQUID_CACHE_MB` and `SQUID_MAX_OBJECT_MB`** are in `.env`, because the
+  right size depends on storage you have and this repository does not.
+  Validation keeps the object limit at or below a quarter of the cache; a limit
+  near the cache size means the largest downloads evict everything else.
+- **Package indexes revalidate on every request.** `InRelease`, `Release`,
+  `Packages*` and `Translation-*` are pinned to `0 0% 0 refresh-ims`. Serving a
+  stale index against a fresh signed `Release` is what produces apt's
+  `Hash Sum mismatch`, and the catch-all pattern would otherwise allow it.
+- **`quick_abort_min -1 KB`** finishes a download the client abandoned, so the
+  next VM to request the same package gets a hit rather than paying again.
+
+### Checking it earns its place
+
+```bash
+make cache-report
+```
+
+It reports tunnelled versus plain-HTTP bytes, the plain-HTTP hit rate, which
+client addresses are actually using the proxy, and the busiest cacheable
+origins. An empty client list is the answer to "is this doing anything" — and
+it prints the configuration needed to fix that.

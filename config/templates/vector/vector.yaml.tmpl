@@ -1,0 +1,53 @@
+# Durable log archive. Dozzle is a live view and keeps nothing; this writes a
+# compressed, day-partitioned copy that survives a container being recreated.
+#
+# The Traefik access log is read from the same file CrowdSec parses. Do not
+# change its path or format without updating config/static/crowdsec/acquis.yaml.
+data_dir: /var/lib/vector
+
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+sources:
+  traefik_access:
+    type: file
+    include:
+      - /var/log/traefik/access.log
+    read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
+
+  containers:
+    type: docker_logs
+    docker_host: tcp://docker-socket-proxy:2375
+    exclude_containers:
+      - gw-vector
+
+transforms:
+  traefik_stream:
+    type: remap
+    inputs:
+      - traefik_access
+    source: |
+      .gw_stream = "traefik-access"
+      .gw_host = "pi-gateway"
+
+  container_stream:
+    type: remap
+    inputs:
+      - containers
+    source: |
+      .gw_stream = string!(.container_name)
+      .gw_host = "pi-gateway"
+
+sinks:
+  archive:
+    type: file
+    inputs:
+      - traefik_stream
+      - container_stream
+    path: "/archive/%Y-%m-%d/{{ gw_stream }}.ndjson.gz"
+    compression: gzip
+    encoding:
+      codec: json

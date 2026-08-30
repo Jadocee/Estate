@@ -1,0 +1,46 @@
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: "true"
+          logLevel: INFO
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKey: "${CROWDSEC_BOUNCER_KEY}"
+          crowdsecAppsecEnabled: "true"
+          crowdsecAppsecHost: crowdsec:7422
+          crowdsecAppsecFailureBlock: "true"
+          crowdsecAppsecUnreachableBlock: "false"
+          updateIntervalSeconds: "15"
+          # -1 is the plugin's documented "never block" sentinel. The default,
+          # 0, means the FIRST failed LAPI poll marks the stream unhealthy and
+          # every request on a chain carrying this middleware gets a 403 -
+          # within ~15s of CrowdSec becoming unreachable, and again at every
+          # boot before the agent is ready. That is precisely the failure
+          # AGENTS.md §5 says stream mode was chosen to avoid, so the value has
+          # to be stated rather than inherited.
+          #
+          # The trade-off is deliberate and matches crowdsecAppsecUnreachableBlock
+          # above: when CrowdSec is down this gateway keeps serving on stale
+          # decisions rather than refusing everything. Both halves of the
+          # middleware now fail the same way. Availability is the priority
+          # because LAPI and AppSec are the same container, so one outage takes
+          # out both, and because banning yourself out of your own ingress is a
+          # worse day than serving a few minutes on a stale blocklist.
+          updateMaxFailure: "-1"
+          # crowdsecAppsecBodyLimit is deliberately absent. The plugin defaults
+          # to 10485760, which is exactly CrowdSec's own AppSec body limit; the
+          # engine's over-limit action is `drop`, so setting a larger value here
+          # does not inspect bigger bodies - it buffers them twice in Traefik's
+          # memory on a Pi 4 and then has the engine reject them anyway.
+          # live-mode only; it does not bound the stream-mode cache, and is kept
+          # explicit so a future reader does not assume it does.
+          defaultDecisionSeconds: "60"
+          httpTimeoutSeconds: "10"
+          forwardedHeadersTrustedIPs:
+            - "${LAN_SUBNET}"
+          clientTrustedIPs:
+            - "${LAN_SUBNET}"
+            - "${WG_SUBNET}"

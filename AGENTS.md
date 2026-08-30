@@ -1,0 +1,399 @@
+# AGENTS.md
+
+Briefing for any LLM or engineer picking this project up. Read this before
+changing anything. It records not just what exists, but **why**, so that
+decisions already argued through are not silently reverted by a later agent
+optimising for a different objective.
+
+---
+
+## 1. The goal
+
+A Raspberry Pi 4 acting as the single security boundary for a home network:
+all ingress, all egress, DNS, identity, intrusion prevention and VPN. A
+separate Proxmox host runs application workloads in VMs; the Pi routes to them
+and authenticates on their behalf. A VLAN DMZ isolates anything the internet can
+reach.
+
+The design objective is **default-deny at every layer**, with each exception
+written down and justified. A change that widens exposure is acceptable; a
+change that widens exposure *silently* is not.
+
+### Definition of done
+
+- [x] Traefik ingress with wildcard TLS via DNS-01
+- [x] AdGuard + Unbound recursive DNS with split horizon
+- [x] Authentik SSO with forward auth across hosts
+- [x] CrowdSec IPS + AppSec WAF
+- [x] WireGuard remote access reaching the whole LAN
+- [x] Squid forward proxy
+- [x] Docker socket never exposed directly
+- [x] VLAN DMZ with enforced inter-segment policy
+- [x] Media stack with commercial-VPN-only egress
+- [x] Dozzle log aggregation
+- [x] Firewall bouncer on the host (nftables), enforcing decisions in the kernel
+- [x] Restore path, with an automated non-destructive drill on a weekly timer
+- [x] Durable log archive with retention, and an optional off-box sink
+
+Remaining work is in §7. None of it is a hole in what is built; it is the
+next layer.
+
+---
+
+## 2. Architecture
+
+```
+Internet
+   │  router forwards ONLY 80/tcp, 443/tcp+udp, 51820/udp
+   ▼
+Raspberry Pi 4 ── eth0    192.168.1.2   LAN
+                ├─ eth0.20 10.20.0.1    DMZ (VLAN 20)
+                └─ wg0     10.8.0.1     VPN
+   │
+   ├── nftables ─ table inet gateway    default-drop input and forward
+   │            └ table crowdsec        firewall bouncer, hooked ahead of it
+   │
+   ├── Traefik ──► local containers (gw_edge)
+   │           ──► Proxmox VMs (file provider)
+   │           ──► DMZ hosts (file provider)
+   ├── AdGuard ──► Unbound ──► root servers
+   ├── Authentik (forward auth for Traefik)
+   ├── CrowdSec (agent + LAPI + AppSec; LAPI also on 127.0.0.1:8080)
+   ├── Squid (egress proxy)
+   ├── Dozzle (live logs, via socket proxy)
+   ├── Vector (durable log archive, optional remote sink)
+   └── wg-easy (host netns)
+```
+
+| Network | Purpose | Internal |
+|---|---|---|
+| `gw_edge` | Traefik ↔ routed services | no |
+| `gw_dns` | AdGuard ↔ Unbound | no |
+| `gw_identity` | Authentik ↔ Postgres/Redis | yes |
+| `gw_socket` | Traefik/CrowdSec/Dozzle/Vector ↔ socket proxy | yes |
+| `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
+
+**The Pi is not the LAN's default gateway.** LAN clients route to the router;
+the Pi's only NAT rule is DMZ→internet. It therefore sees DMZ traffic, VPN
+traffic, and anything explicitly addressed to it — ingress on 80/443, DNS on
+53, Squid on 3128. Anything premised on the Pi observing ordinary LAN egress —
+a transparent proxy, traffic shaping, per-client accounting — does not work
+without making the Pi the router, which puts every LAN↔WAN packet through one
+1 GbE interface twice. The router's own required configuration is in
+docs/05-router.md; three of this design's properties depend on settings that
+exist only there.
+
+Three things live outside Docker because they cannot live inside it: the
+nftables policy, the CrowdSec firewall bouncer, and the log rotation that has
+to signal Traefik with `USR1` — which the socket proxy refuses by design
+(`POST=0`). Each is installed by a script in `scripts/`, never by hand.
+
+---
+
+## 3. Invariants — do not break these
+
+1. **No container gets `/var/run/docker.sock` directly.** Everything goes
+   through `docker-socket-proxy` with `POST=0`. If a new service needs Docker
+   access, add it to `gw_socket` and set `DOCKER_HOST`.
+2. **Every Traefik router has exactly one chain.** No router may be defined
+   without a `middlewares:` entry. See §4 for which. `validate.sh` enforces
+   this for both file-provider routers and Compose labels.
+3. **Anything on `chain-public` or `chain-authenticated` must have its backend
+   in the DMZ.** A public chain pointing at a LAN host is a hole through the
+   segment boundary and defeats the DMZ entirely. `chain-identity` is the one
+   recorded exception and is confined to Authentik's own two routes;
+   `validate.sh` enforces both halves.
+4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
+   holds the single list of substitutable variables, and every consumer — the
+   `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
+   `validate.sh` — goes through it. Adding a `${VAR}` to a template requires
+   adding it to `VARS` in `render.sh` *and* to the `config-render` environment
+   if a container-side tree uses it. An unset variable fails the render rather
+   than substituting empty; `validate.sh` proves both. Do not disable either
+   check.
+5. **Networks and volumes are external**, created by `host-prep.sh`. Never
+   convert them to Compose-managed: `include:` merges unpredictably and shared
+   state would then be owned by whichever stack started first.
+6. **`userland-proxy: false`** in `/etc/docker/daemon.json` on both the Pi and
+   the media VM. Without it Docker may rewrite source addresses on published
+   ports, which silently breaks `ipAllowList` and CrowdSec attribution.
+7. **`.env` is never committed, and never archived in plaintext.** It holds the
+   Cloudflare token, Postgres password and Authentik secret key. `backup.sh`
+   encrypts it to `BACKUP_AGE_RECIPIENT` or records only the variable names and
+   says so loudly. A backup directory is a weaker place to keep secrets than
+   the gateway itself.
+8. **wg-easy runs `network_mode: host`.** Bridge mode masquerades peer traffic,
+   so peers lose their `10.8.0.x` identity and are denied by `lan-only`.
+9. **Never `nft flush ruleset` to reload gateway policy.** The firewall bouncer
+   owns a separate `crowdsec` table holding every active ban. `gateway.nft`
+   replaces only its own tables; `dmz-setup.sh`'s revert path restores a full
+   snapshot, which is why that one is safe.
+10. **One CrowdSec key per bouncer.** The Traefik plugin and the host bouncer
+    have separate keys, so either can be revoked without disarming the other.
+11. **A published container port is filtered in `forward`, never in `input`.**
+    Docker DNATs it in prerouting, before the routing decision, so the packet is
+    forwarded to the container and never terminates on the host. Only
+    host-namespace services — wg-easy's UI, sshd — reach `input`. An access rule
+    for a containerised service written in `input` reads as correct and enforces
+    absolutely nothing; `validate.sh` asserts the DMZ's grants are in `forward`
+    for exactly this reason. The same trap applies on every VM this gateway
+    proxies to.
+
+---
+
+## 4. Middleware chains
+
+| Chain | Composition | Use for |
+|---|---|---|
+| `chain-public` | headers, rate limit, compress, CrowdSec | internet-facing, DMZ backend |
+| `chain-authenticated` | above + Authentik forward auth | internet-facing, DMZ backend, browser clients |
+| `chain-identity` | headers, rate limit, compress, CrowdSec | **Authentik only** — see below |
+| `chain-internal` | headers, `lan-only`, compress | LAN/VPN only |
+| `chain-admin` | above + Authentik forward auth | LAN/VPN **and** a session |
+
+`chain-internal` deliberately omits CrowdSec: internal ranges are whitelisted
+anyway, and banning yourself out of the recovery tools is a bad failure mode.
+
+**Recovery tools stay on `chain-internal`, not `chain-admin`.** Traefik's
+dashboard, AdGuard and wg-easy must remain reachable when Authentik is down —
+otherwise a DNS or identity outage prevents you logging in to fix the DNS or
+identity outage. Everything else administrative uses `chain-admin`.
+
+`chain-identity` exists because Authentik is the one service that is
+internet-facing without a DMZ backend, and it cannot be otherwise: it serves
+the login page every other public route redirects to, so it cannot sit behind
+its own forward auth, and moving it to the DMZ would put the identity database
+on a host the internet can reach. It carries everything `chain-public` does
+except the DMZ requirement. It applies to exactly two routes — `auth.${DOMAIN}`
+and the `/outpost.goauthentik.io/` prefix on every subdomain — and using it
+anywhere else fails validation. Before this existed, those two routers had no
+chain at all, which is how an invariant is broken quietly.
+
+---
+
+## 5. Decisions already made — do not silently revert
+
+| Decision | Rationale | What a naive change would break |
+|---|---|---|
+| CrowdSec bouncer in **`stream`** mode | Caches decisions locally; a LAPI outage degrades to stale data, not blanket 403s | Switching to `live` makes CrowdSec a hard availability dependency for all ingress |
+| Traefik depends on CrowdSec with `service_started`, not `service_healthy` | Follows from stream mode | Reintroduces a 30–60 s boot stall and a single point of failure |
+| Authentik runs **on the Pi**, not a VM | The gateway must not depend on the thing it is a gateway to | Moving it means Proxmox downtime breaks authentication, including the route used to fix Proxmox |
+| Media VM is on the **LAN** with `chain-internal`, reached over WireGuard | DMZ policy drops DMZ→LAN, so a DMZ media VM cannot mount LAN storage | "Fixing" this by allowing SMB/NFS through the DMZ boundary removes most of the DMZ's value |
+| **No path-split auth exemptions** for media APIs | Every exempted prefix is trusted to the application and drifts between releases | Reintroducing it creates an unauthenticated surface that grows silently |
+| Configuration is **templated** from one `.env` | Traefik static config and Squid cannot interpolate env vars | Hardcoding values scatters the domain and IPs across a dozen files |
+| DMZ is a **VLAN sub-interface**, not macvlan | macvlan containers cannot reach the host; the VLAN is switch-enforced | A macvlan "DMZ" is not a security boundary |
+| Media stack DNS resolves **through the commercial tunnel** (`DOT: "on"`) | Resolving via AdGuard would leak every tracker hostname from the home address while traffic left via VPN | Pointing it at AdGuard for "consistent filtering" reconstructs exactly what the tunnel hides |
+| gluetun outbound scoped to **two `/32`s** | A download client is the most likely to be exploited and least entitled to reach a NAS | Widening to the LAN `/24` gives a compromised client the whole network |
+| **Rejected: tunnel brokers** (e.g. Pangolin) | Requires a public VPS to be useful; on the Pi it is a second proxy behind the same port forwards | Adding one back reintroduces a dependency the user explicitly removed |
+| Jellyfin **not** publicly exposed | Forward auth breaks non-browser clients; VPN is stronger and simpler | Exposing it via `chain-authenticated` breaks every TV and mobile client |
+| LAPI published on **`127.0.0.1:8080` only** | The host bouncer is not a container and cannot use `gw_security`; loopback keeps the API off every real interface | Binding it to the LAN address hands anyone on the LAN the ability to add and delete decisions |
+| CrowdSec whitelist is **rendered from `.env`**, not static | It listed the subnets a second time; changing `LAN_SUBNET` used to leave the LAN un-whitelisted and CrowdSec then bans your own devices | Reverting to a static file recreates a drift that only shows up as a self-inflicted ban |
+| Whitelist rendered to `config/rendered/`, bind-mounted as **one file** | CrowdSec owns `/etc/crowdsec`; a volume mounted over `parsers/s02-enrich/` would hide every hub parser installed there | Mounting the directory instead disables `whitelist-good-actors` and the enrichment parsers without any error |
+| Host `/var/log` mounted **read-only as a directory** | CrowdSec needs `auth.log`; bind-mounting the file directly makes Docker create a *directory* in its place when rsyslog is absent | Mounting the file "more precisely" breaks SSH logging on a journald-only host |
+| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik | Adding Loki + an agent for a household-sized log volume trades real memory for a search box |
+| Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
+| Restore drill restores into a **throwaway Postgres** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week | A drill that touches the live database will not be run, and an untested backup is a belief |
+| CrowdSec plugin is **`maxlerebourg/...`**, v1.7.1 | The previously pinned `maxlanternier/...` does not exist — 404 on the Go module proxy, absent from the Traefik catalogue. Traefik treats an unresolvable plugin as fatal, so the gateway could not start, and the `crowdsec` middleware every public chain references would not exist | "Correcting" the spelling back, or pinning a fork, silently removes the bouncer from every internet-facing route |
+| Squid caches **plain HTTP only**; no TLS interception | Repositories that still serve plain HTTP — Debian, Ubuntu, Proxmox — are the traffic worth caching, and their packages are signed. Caching HTTPS needs SSL-bump: a private CA on every device, broken pinning, and a gateway that can read every session | Enabling `ssl_bump` to "improve the hit rate" converts the proxy into an interception device and silently widens exposure further than any other change in this repository |
+| **Rejected: a transparent or LAN-wide cache** | LAN traffic does not traverse the Pi, and redirecting it there to enable caching would make the Pi the router for the whole network to accelerate the small fraction of traffic that is still cacheable | Adding a WCCP/DNAT redirect makes the Pi a single point of failure for all internet access, on hardware sized for ingress rather than routing |
+| `cache_dir` is **aufs**, not ufs | `ufs` does cache I/O on the main thread, so one slow SD-card read stalls every client. The on-disk format is identical, so the change costs nothing | Reverting to `ufs` reintroduces head-of-line blocking that presents as "the proxy is slow" under concurrent VM updates |
+| apt indexes pinned to **`0 0% 0 refresh-ims`** | A stale `Packages` file checked against a fresh signed `Release` is what produces apt's `Hash Sum mismatch`. The catch-all `refresh_pattern .` would otherwise allow it | Removing these patterns breaks apt intermittently on every VM, in a way that looks like a mirror problem rather than a proxy one |
+| The router carries VLAN 20 but holds **no address in it** | A router with an interface in `${DMZ_SUBNET}` routes DMZ↔LAN itself, around the Pi. The DMZ keeps working and stops isolating, with nothing to indicate the difference | Creating a VLAN interface on the router "so the DMZ has DHCP" silently voids every DMZ rule in `gateway.nft` |
+| DHCP advertises **only** `${PI_LAN_IP}` as DNS | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern |
+| **Rejected: the router's own VPN**, though the ER7206 has one | Peers must keep their `${WG_SUBNET}` addresses for `lan-only` and CrowdSec attribution, and a router-terminated tunnel lands on the LAN without traversing the firewall, the bouncer or any chain | Enabling it creates a second remote-access path governed by a policy this repository does not describe or validate |
+| `setup.sh` owns the **install order** | The bouncer cannot register before the LAPI is published and the schedule needs the volumes to exist. That order lived only in prose, where it drifted from the scripts it described | Documenting the order again somewhere else creates a second source of truth, and the one people follow will be the stale one |
+| Required variables carry `:?` in Compose | An unset variable interpolates to an empty string, so a bare `docker compose up` produced blank subnets and empty ACLs that look like working configuration | Removing the guards restores a failure mode where the gateway starts and quietly protects nothing |
+| The nightly **backup is scheduled**, not manual | The weekly drill was verifying a backup nothing produced, so it exited "No backup found" every Sunday and the whole arrangement proved nothing | Removing the timer leaves a drill that passes vacuously or fails permanently, both of which get ignored |
+| `dmz-setup.sh` reverts **addressing too**, not just the ruleset | Switching `${LAN_IF}` from DHCP to static is the likelier way to lose a headless box, and enabling systemd-networkd can drop the link by itself. The auto-revert covered only nftables | Narrowing the revert back to the ruleset leaves the more dangerous half of the change one-way |
+| `bouncer-setup.sh` **asks** before `curl … \| bash` | Piping a remote script into a root shell is a real supply-chain step; upstream documents it, this repository does not take it silently | Making it unconditional buries a network-fetched root execution inside an install script |
+| The DMZ's DNS and Traefik access lives in **`forward`**, against `@docker_nets` | Those services are containers with published ports, so their traffic is DNAT'd and forwarded. The `input` rules that used to grant them could never match, while `iifname DMZ ip daddr @docker_nets drop` in `forward` silently denied all three — the comment on that rule said "DMZ reaches containers only via published ports" and it did the exact opposite | Moving the grants back to `input` leaves a DMZ with no DNS and no route to Traefik, and a ruleset that reads as though it has both |
+| Squid **denies private destinations** | It sits on `gw_edge`, so it can resolve and reach every routed container by name. Source-only ACLs let any LAN client proxy to `gw-dozzle` or `authentik-server` and arrive behind the Traefik chain meant to authenticate them | Removing the deny restores an unauthenticated path to every admin UI, reachable with one `curl -x` |
+| wg-easy has **`NET_ADMIN` only** | `SYS_MODULE` in the host network namespace is host root by another name — it can load an arbitrary kernel module. `host-prep.sh` inserts the wireguard module and pins it in `/etc/modules-load.d`, so the capability bought nothing | Re-adding it to "fix" a module-loading error hands a container the kernel; load the module on the host instead |
+| The Postgres **data volume is never restored** from the archive | A tar of a live data directory is torn. Restoring it and then replaying the dump over it is the worst of both; the dump is authoritative, and an empty volume lets the image initdb cleanly | Re-adding `gw_authentik_db` to the restore path boots Postgres from an inconsistent copy, which may refuse to start at all |
+| `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box | Removing the `ERR INT TERM` trap restores a window in which the box is unreachable and nothing puts it back |
+| Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
+| CrowdSec plugin `updateMaxFailure: "-1"` | The plugin's default, 0, marks the stream unhealthy on the FIRST failed LAPI poll and 403s every request on a chain carrying the middleware — verified in the plugin's own source, where `updateFailure >= updateMaxFailure` is true immediately. That is exactly the outcome the stream-mode row above says was chosen to avoid, and it also fires at every boot before CrowdSec is ready | Removing the line restores the default, and the recorded reason for choosing stream mode stops being true of the configuration |
+| `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
+| Both halves of the CrowdSec middleware **fail open** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split |
+| The Traefik API **exposes the bouncer key**, and that is accepted | api@internal serves plugin option values, and the dashboard is on chain-internal so any LAN or VPN client can read them. The plugin has no key-file option — checked against its v1.7.1 README, which documents `CrowdsecLapiKey` and no file variant — so the only alternatives are putting the dashboard behind Authentik, which breaks the recovery property §4 exists to protect, or accepting it. A bouncer key can read decisions, not write them | "Fixing" this by moving the dashboard to chain-admin makes a DNS or identity outage unrecoverable through the web |
+| Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
+| Images pinned to **current releases**, four held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
+
+---
+
+## 6. Conventions
+
+- **Stacks**: one file per concern in `stacks/`, merged by `include:` in
+  `compose.yaml`. Relative paths inside them resolve from `stacks/`, hence
+  `../config/...`.
+- **Naming**: containers `gw-*`, networks and volumes `gw_*`.
+- **Third-party option names** are verified against the pinned version's own
+  documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
+  checked against the plugin's v1.7.1 README, and every Vector and Dozzle key
+  against their 0.57 and v10 documentation; an option the software silently
+  ignores is indistinguishable from one that works.
+- **Pinning**: every image has an explicit tag, and `make check-tags` reports
+  drift against the registries. Pins held back on purpose are listed in the
+  script with their reason, next to the pin in the stack file, and in §5, so
+  the check reports "current or deliberately held" rather than a standing list
+  of things to ignore.
+- **Comments**: configuration files carry only comments that convey operator
+  intent. No narration of what a line obviously does.
+- **Australian English** in all prose.
+- **Secrets** come from `.env` only. Never inline a credential in a stack file
+  or template.
+- **Optional features** are guarded, not commented out. A template whose first
+  line is `# requires: VAR` is rendered only when every named variable is set,
+  and its output is deleted when they are cleared, so a disabled feature leaves
+  no stale configuration behind.
+
+### Workflow for any change
+
+```bash
+make validate          # variables, rendering, Compose, YAML, nftables, invariants
+make render            # re-render config after touching a template
+make up
+make logs
+make drill             # prove the newest backup still restores
+```
+
+`make validate` is the gate. It renders every template with the real values,
+parses the result, and enforces invariants 2, 3, 4 and 5 mechanically. It is
+not a formality: the drift check it originally shipped with was broken, so the
+suite had never passed and `make up` was unreachable.
+
+Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the ruleset
+and **auto-reverts after 120 seconds** unless confirmed. Never apply nftables
+changes to this host by any other route; it is remote and headless.
+
+Installing, or resuming an install:
+
+```bash
+make setup                          # every step, in order
+./scripts/setup.sh --list           # what they are
+./scripts/setup.sh --from bouncer   # resume after fixing something
+./scripts/setup.sh --dry-run        # print what would run
+```
+
+`scripts/setup.sh` is the install order, and the only place it exists. Steps
+that need root escalate individually, so `docker compose` never runs as root.
+Adding a script under `scripts/` without either wiring it into setup.sh or
+listing it in validate.sh's `outside` array fails validation — a step nobody
+runs is worse than no step.
+
+---
+
+## 7. Known gaps and the path to done
+
+1. **`forward` chain hardening.** Already default-drop. The `br-*` wildcard
+   accepts are broad; narrowing them to specific bridge names would be stricter
+   but must be re-derived whenever a network is added.
+2. **IPv6.** Currently disabled end to end (`do-ip6: no` in Unbound, no IPv6
+   rules in nftables, `ipv6.enabled: false` in the bouncer). If the ISP
+   provides it, the firewall and the bouncer both need an equivalent ruleset
+   before enabling — a v4-only policy on a dual-stack host is an open door.
+3. **Second DNS resolver.** AdGuard is a single point of failure for the whole
+   LAN. A secondary on the Proxmox host, with the router advertising both,
+   would remove it.
+4. **Backup destination is local.** `backup.sh` writes to `/srv/backup/gateway`
+   on the Pi, so it survives a bad upgrade but not the SD card. Copy the
+   directory off the device on a timer; the drill verifies what is there, not
+   where it is.
+5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
+   and in the drill's exit code, but nobody is told. A notification on a failed
+   drill or a failed rotation is the smallest useful addition.
+6. **Open, deliberately not taken:** (a) the Authentik container log has no
+   CrowdSec parser in the official hub, so IdP brute force produces no
+   decisions — a third-party hub author would fix it, which is a supply-chain
+   choice for the operator to make; (b) CrowdSec's own SQLite database is
+   archived hot with no quiescing, so a torn copy would pass the drill, unlike
+   Postgres which is dumped; (c) every Traefik router declares its own `tls`
+   block, which may request per-host certificates instead of the entrypoint
+   wildcard and publish the internal service map to Certificate Transparency —
+   plausible but unverified, and removing the blocks risks serving no TLS at
+   all, so check `acme.json` after first issuance before changing it.
+7. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
+   confirmed 14 defects (all fixed) and refuted 3, but its verification stage
+   was cut short by a session limit, so 34 candidate findings have no verdict
+   either way. They cluster on the CrowdSec plugin options
+   (`updateMaxFailure: "0"` possibly failing closed, the AppSec body limit,
+   `crowdsecAppsecUnreachableBlock`), the Authentik acquisition having no
+   parser, logrotate's `size` overriding `daily`, Vector's fingerprinting
+   against a rotated file, and several documentation claims. Each is a specific,
+   checkable assertion — work through them rather than re-running a broad audit.
+8. **The rendered Squid, Vector and CrowdSec plugin options are unverified
+   against their current versions.** The images were moved to current releases
+   without a running deployment to test them, and the CrowdSec plugin's option
+   names in `crowdsec.yaml.tmpl` were written for an earlier version. First
+   bring-up should read the logs of Traefik, Squid and Vector specifically.
+9. **Nothing verifies a running deployment.** Every check here is static:
+   configuration renders, parses and satisfies the invariants. Whether Traefik
+   actually loads the plugin, whether the bouncer actually drops a packet, and
+   whether Authentik accepts the outpost are all confirmed by hand, once, using
+   the procedures in docs/. A post-deployment smoke test would close that.
+
+---
+
+## 8. Failure modes worth knowing
+
+| Symptom | Likely cause |
+|---|---|
+| VPN clients denied by `lan-only` | `userland-proxy` not `false`; peers appear as the bridge gateway |
+| Pages load but video stalls over VPN | MSS clamping missing or MTU mismatch; check the `maxseg` rule |
+| Traefik route returns 404 after a template edit | `render` not re-run, or the variable is missing from `render.sh` |
+| Config contains a literal `${VAR}` | Same cause; the render now fails outright rather than emitting it |
+| A subnet renders as empty rather than missing | The variable is set but blank, or absent from `config-render`'s environment; `validate.sh` catches the latter |
+| Certificates fail to issue | Cloudflare token scope; needs `Zone:DNS:Edit` + `Zone:Zone:Read` |
+| Everything on the VM breaks after adding gluetun | `FIREWALL_OUTBOUND_SUBNETS` missing the addresses it must reach |
+| Locked out after a firewall change | Wait 120 s; `dmz-setup.sh` reverts automatically |
+| CrowdSec bans a LAN device | `DOCKER_SUBNET`/`LAN_SUBNET` wrong, or `clientTrustedIPs` not covering the range |
+| Bans apply to HTTP but not DNS or SSH | The host bouncer is not running: `systemctl status crowdsec-firewall-bouncer` |
+| Every ban vanishes after a firewall reload | Someone flushed the whole ruleset — see invariant 9 |
+| Bouncer will not start | Nothing on `127.0.0.1:8080`; CrowdSec is down, or its loopback port binding was removed |
+| CrowdSec sees no SSH activity | Host is journald-only; `host-prep.sh` installs rsyslog for exactly this |
+| Access log grows without bound | `schedule.sh` was never run, so nothing signals Traefik to rotate |
+| The drill fails with "No backup found" | `schedule.sh` was never run, so the nightly backup timer is not installed |
+| The drill verifies a stale backup | `BACKUP_DEST` was changed in `.env` but `schedule.sh` was not re-run, so the unit still names the old path |
+| A container starts with an empty subnet or ACL | Only possible by bypassing both `make up` and the `:?` guards — check the variable is in `config-render`'s environment |
+| Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `schedule.sh`, which bakes it into the timer |
+| Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
+| Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
+| apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
+| DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
+| LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
+| Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside the Pi |
+| HTTP/3 never negotiates from outside | Only TCP 443 was forwarded; Traefik also publishes `443/udp` |
+| CrowdSec bans the router's address | Something between the WAN and the Pi is rewriting source addresses; destination NAT alone preserves them |
+| DMZ hosts have no DNS and cannot reach Traefik | The `forward` grants against `@docker_nets` were removed or reordered after the drop — invariant 11 |
+| A LAN host reaches the \*arr UIs directly | The media VM's `forward` chain is missing or its policy went back to bare `accept`; filtering those ports in `input` does nothing |
+| An admin UI is reachable without Authentik | Someone removed Squid's `internal_dst` deny, or added a service to `gw_edge` reachable by name |
+| `make drill` exits with no message at all | Run without sudo against a root-owned backup tree, before the readability check existed |
+| A restore finishes but Authentik is broken | Postgres never became ready and the dump was piped at it anyway — fixed, but check `docker compose logs authentik-postgres` |
+| All public routes 403 while the LAN works | `updateMaxFailure` back at 0 and CrowdSec unreachable — the plugin is failing closed |
+| `make setup` aborts at the validate step | `nft -c` needs root; validate now notes rather than fails, so an older copy of the script is in play |
+| The drill fails on a fresh install | An empty volume used to be treated as a damaged archive; also check no aborted `.partial-*` directory is being picked |
+| The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
+
+---
+
+## 9. Deployment targets
+
+- **`/opt/gateway`** on the Raspberry Pi — everything except `vms/`.
+- **`vms/media/`** is copied to the Proxmox media VM, not the Pi. It lives in
+  this tree so the deployment is versioned as one thing. See its own README.
+
+The host units the scripts install (`gateway-backup.timer`,
+`gateway-log-prune.timer`, `gateway-restore-drill.timer`,
+`/etc/logrotate.d/gateway-traefik`, `crowdsec-firewall-bouncer`) reference the
+deployment root and the Docker volume mountpoints by absolute path. Moving
+the deployment means re-running the installers, not editing the units.
+
+- **The edge router** holds configuration this repository cannot render or
+  validate: the port forwards, the advertised resolver, VLAN 20's port
+  membership and the static route to the DMZ. It is documented in
+  docs/05-router.md and re-verified by hand, particularly after a firmware
+  update or an Omada re-adoption, either of which can re-push defaults.
+
+Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
+and the Proxmox host. Without it the DMZ is not a boundary — any host can
+assign itself a DMZ address. There is no software substitute.

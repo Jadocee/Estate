@@ -1,0 +1,42 @@
+http:
+  routers:
+    web-public:
+      rule: 'Host(`www.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: dmz-web
+      middlewares:
+        - chain-public
+      tls:
+        certResolver: letsencrypt
+
+    api-public:
+      rule: 'Host(`api.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: dmz-api
+      middlewares:
+        - chain-authenticated
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    dmz-web:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${DMZ_WEB_HOST}:8080'
+        healthCheck:
+          path: /
+          interval: 30s
+          timeout: 5s
+
+    dmz-api:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${DMZ_API_HOST}:8080'
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          timeout: 5s

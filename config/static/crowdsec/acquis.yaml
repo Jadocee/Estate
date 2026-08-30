@@ -1,0 +1,26 @@
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik
+---
+# The Authentik container log is deliberately NOT acquired. There is no parser
+# in the CrowdSec hub for a 'type: authentik' stream, so the acquisition that
+# used to sit here produced no alert and no decision while reading as a
+# detection source. Adding one means adopting a third-party hub author, which
+# is a supply-chain decision recorded as open in AGENTS.md §7 rather than made
+# silently. Failed logins against the IdP remain visible in Dozzle and in the
+# Vector archive; they simply do not produce bans.
+#
+# Host authentication log, mounted read-only. Feeds crowdsecurity/linux so SSH
+# brute force produces a decision, which only the host firewall bouncer can
+# enforce - the Traefik plugin never sees this traffic.
+filenames:
+  - /var/log/host/auth.log
+labels:
+  type: syslog
+---
+source: appsec
+listen_addr: 0.0.0.0:7422
+appsec_config: crowdsecurity/appsec-default
+labels:
+  type: appsec

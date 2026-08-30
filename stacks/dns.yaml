@@ -1,0 +1,70 @@
+services:
+  unbound:
+    image: mvance/unbound:1.22.0
+    container_name: gw-unbound
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ../config/static/unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+    networks:
+      - dns
+    healthcheck:
+      test: ["CMD", "drill", "@127.0.0.1", "-p", "53", "cloudflare.com"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  adguardhome:
+    image: adguard/adguardhome:v0.107.78
+    container_name: gw-adguardhome
+    restart: unless-stopped
+    depends_on:
+      unbound:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${PI_LAN_IP}:53:53/udp"
+      - "${PI_LAN_IP}:53:53/tcp"
+    volumes:
+      - adguard-work:/opt/adguardhome/work
+      - adguard-conf:/opt/adguardhome/conf
+    networks:
+      - edge
+      - dns
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/control/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.adguard.rule: Host(`dns.${DOMAIN}`)
+      traefik.http.routers.adguard.entrypoints: websecure
+      traefik.http.routers.adguard.middlewares: chain-internal@file
+      traefik.http.routers.adguard.tls.certresolver: letsencrypt
+      traefik.http.services.adguard.loadbalancer.server.port: "3000"
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  dns:
+    external: true
+    name: gw_dns
+
+volumes:
+  adguard-work:
+    external: true
+    name: gw_adguard_work
+  adguard-conf:
+    external: true
+    name: gw_adguard_conf

@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# Restores a backup, or proves one can be restored without touching the running
+# gateway.
+#
+#   ./scripts/restore.sh --drill              verify the newest backup
+#   ./scripts/restore.sh --drill --from DIR   verify a specific one
+#   ./scripts/restore.sh --from DIR --yes     actually restore it
+#
+# The drill is the point. An untested backup is a belief, not a recovery plan,
+# and the failure it hides — an Authentik dump that cannot be replayed — is
+# only discovered on the day it is needed. Run it from a timer, weekly.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
+DEST="${BACKUP_DEST:-/srv/backup/gateway}"
+FROM=""
+DRILL=0
+ASSUME_YES=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --drill) DRILL=1 ;;
+    --yes|-y) ASSUME_YES=1 ;;
+    --from) FROM="${2:?--from needs a directory}"; shift ;;
+    --dest) DEST="${2:?--dest needs a directory}"; shift ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+# backup.sh creates this tree as root at mode 0700, so an operator running the
+# drill unprivileged cannot read it. Say that, rather than reporting no backup:
+# under pipefail a denied find used to kill the script before any message.
+[[ -d "${DEST}" ]] || { echo "No backup directory at ${DEST}." >&2; exit 1; }
+if [[ ! -r "${DEST}" || ! -x "${DEST}" ]]; then
+  echo "Cannot read ${DEST} as $(id -un) — the backup tree is root-owned." >&2
+  echo "Run this with sudo (make backup, make drill and make restore all do)." >&2
+  exit 1
+fi
+
+if [[ -z "${FROM}" ]]; then
+  FROM="$(find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | head -n1)"
+  [[ -n "${FROM}" ]] || { echo "No backup found under ${DEST}." >&2; exit 1; }
+fi
+if [[ ! -r "${FROM}" ]]; then
+  echo "Cannot read ${FROM} as $(id -un) — run with sudo." >&2
+  exit 1
+fi
+[[ -f "${FROM}/MANIFEST" ]] || { echo "${FROM} has no MANIFEST — not a backup." >&2; exit 1; }
+
+# shellcheck disable=SC1091
+mapfile -t VOLUMES < <(sed -n 's/^volumes=//p' "${FROM}/MANIFEST" | tr ' ' '\n' | sed '/^$/d')
+PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\)$/\1/p' \
+            "${ROOT}/stacks/identity.yaml" | head -n1)"
+: "${PG_IMAGE:=postgres:16-alpine}"
+
+fail=0
+step() { printf '\n==> %s\n' "$1"; }
+ok()   { printf '    ok    %s\n' "$1"; }
+err()  { printf '    FAIL  %s\n' "$1"; fail=1; }
+
+echo "Backup:   ${FROM}"
+sed 's/^/          /' "${FROM}/MANIFEST"
+
+step "Verifying checksums"
+if (cd "${FROM}" && sha256sum --quiet -c SHA256SUMS); then
+  ok "every artefact matches SHA256SUMS"
+else
+  err "checksum mismatch — the backup is damaged"
+  exit 1
+fi
+
+step "Checking each volume archive is readable and non-empty"
+for vol in "${VOLUMES[@]}"; do
+  archive="${FROM}/${vol}.tar.gz"
+  if [[ ! -f "${archive}" ]]; then
+    err "${vol}: archive missing"
+    continue
+  fi
+  entries="$(tar tzf "${archive}" | wc -l)"
+  if [[ "${entries}" -lt 2 ]]; then
+    err "${vol}: archive contains ${entries} entries"
+  else
+    ok "${vol}: ${entries}+ entries"
+  fi
+done
+
+# ---------------------------------------------------------------------------
+# Drill: replay the Postgres dump into a throwaway instance and assert that
+# Authentik's own tables come back populated. Nothing running is touched.
+# ---------------------------------------------------------------------------
+if [[ ${DRILL} -eq 1 ]]; then
+  DRILL_CONTAINER=gw-restore-drill-postgres
+  DRILL_VOLUME=gw_restore_drill_db
+
+  cleanup_drill() {
+    docker rm -f "${DRILL_CONTAINER}" >/dev/null 2>&1 || true
+    docker volume rm -f "${DRILL_VOLUME}" >/dev/null 2>&1 || true
+  }
+  trap cleanup_drill EXIT
+  cleanup_drill
+
+  step "Replaying the Authentik dump into a throwaway ${PG_IMAGE}"
+  docker volume create "${DRILL_VOLUME}" >/dev/null
+  docker run -d --name "${DRILL_CONTAINER}" \
+    --network none \
+    -e POSTGRES_DB=authentik \
+    -e POSTGRES_USER=authentik \
+    -e POSTGRES_PASSWORD=drill \
+    -v "${DRILL_VOLUME}:/var/lib/postgresql/data" \
+    "${PG_IMAGE}" >/dev/null
+
+  for _ in $(seq 1 60); do
+    docker exec "${DRILL_CONTAINER}" pg_isready -U authentik -d authentik >/dev/null 2>&1 && break
+    sleep 1
+  done
+  if ! docker exec "${DRILL_CONTAINER}" pg_isready -U authentik -d authentik >/dev/null 2>&1; then
+    err "the throwaway database never became ready"
+    exit 1
+  fi
+
+  if gzip -dc "${FROM}/authentik.sql.gz" |
+     docker exec -i "${DRILL_CONTAINER}" \
+       psql -v ON_ERROR_STOP=1 -q -U authentik -d authentik >/dev/null; then
+    ok "dump replayed without error"
+  else
+    err "the dump could not be replayed — this backup would not restore"
+    exit 1
+  fi
+
+  step "Asserting the restored database is actually usable"
+  query() {
+    docker exec "${DRILL_CONTAINER}" psql -tAX -U authentik -d authentik -c "$1" 2>/dev/null | tr -d ' '
+  }
+
+  tables="$(query "select count(*) from information_schema.tables where table_schema='public'")"
+  if [[ "${tables:-0}" -gt 50 ]]; then
+    ok "${tables} tables present"
+  else
+    err "only ${tables:-0} tables restored — expected the full Authentik schema"
+  fi
+
+  for check in \
+      "authentik_core_user:select count(*) from authentik_core_user" \
+      "authentik_core_application:select count(*) from authentik_core_application" \
+      "authentik_flows_flow:select count(*) from authentik_flows_flow"; do
+    name="${check%%:*}"
+    count="$(query "${check#*:}")"
+    if [[ -z "${count}" ]]; then
+      err "${name}: table absent"
+    elif [[ "${count}" -eq 0 ]]; then
+      err "${name}: restored but empty"
+    else
+      ok "${name}: ${count} rows"
+    fi
+  done
+
+  cleanup_drill
+  trap - EXIT
+
+  if [[ ${fail} -eq 0 ]]; then
+    echo
+    echo "Drill passed: ${FROM} can be restored."
+  else
+    echo
+    echo "Drill FAILED: ${FROM} would not restore cleanly."
+  fi
+  exit "${fail}"
+fi
+
+# ---------------------------------------------------------------------------
+# Real restore. Destructive, and stops the gateway while it runs.
+# ---------------------------------------------------------------------------
+[[ ${fail} -eq 0 ]] || { echo "Refusing to restore from a backup that failed verification."; exit 1; }
+
+cat <<WARN
+
+This will REPLACE the contents of these volumes with the backup:
+
+  ${VOLUMES[*]}
+
+and replay the Authentik database over the live one. The gateway will be down
+for the duration, and any change made since ${FROM##*/} is lost.
+WARN
+
+if [[ ${ASSUME_YES} -ne 1 ]]; then
+  read -r -p "Type 'restore' to proceed: " answer
+  [[ "${answer}" == "restore" ]] || { echo "Aborted."; exit 1; }
+fi
+
+step "Stopping the stack"
+(cd "${ROOT}" && docker compose down)
+
+step "Restoring volumes"
+for vol in "${VOLUMES[@]}"; do
+  docker volume inspect "${vol}" >/dev/null 2>&1 || docker volume create "${vol}" >/dev/null
+
+  # The Postgres data directory is never restored from the archive. Any copy of
+  # it was taken while Postgres was writing, so it is torn; the dump replayed
+  # below is the authoritative artefact. Emptying the volume lets the image
+  # initdb cleanly, which is exactly the state the dump expects.
+  if [[ "${vol}" == gw_authentik_db ]]; then
+    docker run --rm -v "${vol}:/data" alpine:3.24 \
+      sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; true'
+    ok "${vol}: emptied for a clean initdb (the dump is the source of truth)"
+    continue
+  fi
+
+  docker run --rm \
+    -v "${vol}:/data" \
+    -v "${FROM}:/backup:ro" \
+    alpine:3.24 \
+    sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; tar xzf "/backup/'"${vol}"'.tar.gz" -C /data'
+  ok "${vol}"
+done
+
+step "Restoring the Authentik database"
+(cd "${ROOT}" && docker compose up -d authentik-postgres)
+ready=0
+for _ in $(seq 1 120); do
+  if docker exec gw-authentik-postgres pg_isready -U authentik -d authentik >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "${ready}" -ne 1 ]]; then
+  err "Postgres never became ready — the volumes are restored but the database is not."
+  echo "      Investigate with: docker compose logs authentik-postgres" >&2
+  echo "      Then re-run:      ./scripts/restore.sh --from ${FROM} --yes" >&2
+  exit 1
+fi
+gzip -dc "${FROM}/authentik.sql.gz" |
+  docker exec -i gw-authentik-postgres psql -v ON_ERROR_STOP=1 -q -U authentik -d authentik >/dev/null
+ok "database replayed"
+
+step "Bringing the gateway back up"
+(cd "${ROOT}" && docker compose up -d)
+
+cat <<'DONE'
+
+Restored. Two things are not in the backup and may need attention:
+
+  - .env, unless BACKUP_AGE_RECIPIENT was set when the backup was taken
+    (decrypt with: age -d -i <key> env.age > .env)
+  - the host firewall and bouncer, which live outside Docker:
+    sudo ./scripts/dmz-setup.sh && sudo ./scripts/bouncer-setup.sh
+DONE

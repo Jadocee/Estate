@@ -1,0 +1,184 @@
+# Raspberry Pi 4 Gateway Stack
+
+Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
+both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS),
+Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (VPN in/out),
+Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
+(no raw socket exposure).
+
+## Topology
+
+```
+Internet
+   |
+ Router  --- 80/TCP + 443/TCP+UDP + 51820/UDP forwarded --> Pi 4 (192.168.1.2)
+   |                                                |
+   |                                    nftables ---+--> table inet gateway  (default-drop)
+   |                                                +--> table crowdsec      (bans, hooked first)
+   |                                                |
+   |                                    Traefik ----+--> local containers (gw_edge)
+   |                                                +--> Proxmox VMs (file provider)
+   |                                                +--> DMZ hosts (file provider)
+   |
+ LAN clients -- DNS 53 --> AdGuard --> Unbound --> root servers
+             -- 3128 ---> Squid
+```
+
+| Network | Purpose | Internal |
+|---|---|---|
+| `gw_edge` | Traefik to any routed service | no |
+| `gw_dns` | AdGuard to Unbound | no |
+| `gw_identity` | Authentik to Postgres/Redis | yes |
+| `gw_socket` | Traefik/CrowdSec/Dozzle/Vector to docker-socket-proxy | yes |
+| `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
+
+## Design decisions
+
+1. **No raw Docker socket.** Traefik reaches `tcp://docker-socket-proxy:2375`
+   with `POST=0`, so a Traefik compromise cannot create containers.
+2. **Templated configuration.** Traefik static/dynamic config and Squid config
+   cannot interpolate environment variables natively, so a throwaway
+   `config-render` init container renders `config/templates/**/*.tmpl` into
+   named volumes before the services start. One `.env` drives everything, and
+   `scripts/render.sh` is the only place that knows how — the host scripts use
+   the same renderer, so the firewall and the proxy cannot disagree about what
+   `LAN_SUBNET` means.
+3. **Split DNS.** AdGuard is authoritative for the LAN, forwards to a private
+   recursive Unbound (no third-party resolver sees your queries), and holds a
+   DNS rewrite `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services
+   directly rather than hairpinning through the router.
+4. **Five middleware chains, one per router.** `chain-public`,
+   `chain-authenticated` (both require a DMZ backend), `chain-identity`
+   (Authentik's own routes, the single recorded exception), `chain-internal`
+   (LAN/VPN source ranges) and `chain-admin` (internal plus forward auth).
+   Every router picks exactly one, and validation fails if any router has none.
+5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
+   inside Traefik rather than as a separate container, which removes a network
+   hop on every request — material on a Pi 4. CrowdSec itself only needs to be
+   reachable on `gw_security`, which is why that network is not `internal`:
+   the agent requires egress for hub updates and the community blocklist.
+6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
+   HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
+   the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
+   Squid as well. The LAPI is published on loopback for it and nowhere else.
+7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
+   Traefik exposes nothing without an explicit router; admin interfaces are
+   `chain-internal` regardless of whether authentication also protects them.
+8. **Modular Compose.** `compose.yaml` uses `include:` so stacks can be reasoned
+   about separately while remaining a single project. Networks and volumes are
+   external, created once by `host-prep.sh`, so no stack owns shared state.
+9. **Backups are verified, not assumed.** `restore.sh --drill` replays the
+   Authentik dump into a throwaway Postgres and asserts the tables come back
+   populated, weekly, without touching the running gateway.
+
+## Repository layout
+
+```
+.
+├── compose.yaml              project root; includes the six stacks
+├── .env.example              single source of truth for all substitution
+├── Makefile                  common operations
+├── stacks/                   one Compose file per concern
+│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
+│   ├── security.yaml         CrowdSec agent, AppSec, LAPI
+│   ├── dns.yaml              AdGuard Home, Unbound
+│   ├── identity.yaml         Authentik server, worker, Postgres, Redis
+│   ├── access.yaml           wg-easy, Squid
+│   └── observability.yaml    Dozzle (live), Vector (archive)
+├── config/
+│   ├── templates/            rendered from .env — never edit the output
+│   │   ├── traefik/          static config plus dynamic/ routers
+│   │   ├── nftables/         host firewall policy
+│   │   ├── network/          systemd-networkd VLAN units
+│   │   ├── squid/            forward proxy policy
+│   │   ├── crowdsec/         whitelist, derived from the real subnets
+│   │   ├── vector/           log archive and the optional remote sink
+│   │   └── bouncer/          host firewall bouncer configuration
+│   ├── static/               bind-mounted verbatim, no substitution
+│   │   ├── unbound/
+│   │   └── crowdsec/         acquisition
+│   └── rendered/             gitignored; output that must be bind-mounted
+├── scripts/
+│   ├── setup.sh              the install order — start here
+│   ├── lib.sh                shared .env parsing and rendering helpers
+│   ├── render.sh             the one substitution list, host and container
+│   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
+│   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
+│   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
+│   ├── validate.sh           pre-flight checks — run before every change
+│   ├── check-tags.sh         registry drift for every pinned image
+│   ├── cache-report.sh       who uses Squid, and what the cache saves
+│   ├── backup.sh             volumes, Postgres dump, checksums, manifest
+│   └── restore.sh            restore, and --drill to prove one works
+├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
+├── docs/                     detailed reference, see index below
+└── vms/media/                NOT for the Pi — copy to the Proxmox VM
+```
+
+The distinction that matters: **`config/templates/` is rendered, `config/static/`
+is not.** Anything needing a value from `.env` belongs in the former, and its
+variable must be added to `VARS` in `scripts/render.sh`. A variable that is used
+but not set fails the render rather than substituting an empty string, because
+an empty `ipAllowList` or ACL does not look like a failure until it is one.
+
+`vms/media/` is deliberately inside this tree so the whole deployment is
+versioned together, but it is deployed to the media VM rather than the Pi.
+
+## Documentation
+
+| Document | Covers |
+|---|---|
+| [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps — read before changing anything |
+| [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
+| [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
+| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
+| [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
+| [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
+
+## Common operations
+
+```bash
+make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
+make up           # start everything
+make render       # re-render config after editing a template
+make logs         # follow all logs
+make ban IP=x     # add a CrowdSec decision
+make backup       # snapshot volumes and Postgres
+make drill        # prove the newest backup restores
+```
+
+Installing, or resuming an install:
+
+```bash
+make setup                          # every step, in order, idempotent
+./scripts/setup.sh --list           # what the steps are
+./scripts/setup.sh --from bouncer   # resume after fixing something
+./scripts/setup.sh --dry-run        # print what would run, change nothing
+```
+
+The order matters — the bouncer cannot register before the LAPI is published,
+and the schedule needs the volumes to exist — so it lives in one script rather
+than in prose. Validation fails if a script is added without being wired into
+it.
+
+## Sizing and alternatives
+
+Authentik (server + worker + Postgres + Redis) wants ~2 GB RAM, CrowdSec a
+further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
+is comfortable, 4 GB is tight, 2 GB is not viable.
+**Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
+makes authentication depend on Proxmox being up — including the route you use
+to reach Proxmox when it is misbehaving. The gateway should not require the
+thing it is a gateway to. Budget for the 8 GB board.
+
+If genuinely constrained, drop the two AppSec collections and set
+`crowdsecAppsecEnabled: "false"`; IP-based detection is retained at a fraction
+of the memory cost. Vector can be scaled down by archiving only the Traefik
+access log — remove the `container_stream` input from the archive sink.
+
+Every image carries an explicit tag, and `make check-tags` reports which have
+moved on upstream — including deliberately held pins and their reasons, so the
+output stays actionable rather than perpetually noisy. All images are
+arm64-capable. Unbound uses `mvance/unbound` for 64-bit Raspberry Pi OS — use
+`mvance/unbound-rpi` only on a 32-bit installation.

@@ -1,0 +1,25 @@
+# requires: LOG_REMOTE_URL LOG_REMOTE_TOKEN
+#
+# Optional off-box shipping. Rendered only when both variables are set, and
+# deleted from the config volume when they are cleared, so a disabled sink
+# cannot linger as stale configuration.
+sinks:
+  remote:
+    type: http
+    inputs:
+      - traefik_stream
+      - container_stream
+    uri: "${LOG_REMOTE_URL}"
+    method: post
+    compression: gzip
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Authorization: "${LOG_REMOTE_TOKEN}"
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest
