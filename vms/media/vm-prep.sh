@@ -7,10 +7,19 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-set -a
-# shellcheck source=/dev/null
-source "${ROOT}/.env"
-set +a
+
+# .env is a Compose env file, not a shell script. Sourcing it would execute
+# whatever it contains and mangle any value with a '$' or a space. This mirrors
+# load_env() in the gateway's scripts/lib.sh, which this tree cannot source
+# because it is deployed to the VM on its own.
+[[ -f "${ROOT}/.env" ]] || { echo "Missing ${ROOT}/.env — copy .env.example" >&2; exit 1; }
+while IFS= read -r line || [[ -n "${line}" ]]; do
+  [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+  key="${line%%=*}"
+  value="${line#*=}"
+  [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  export "${key}=${value}"
+done < "${ROOT}/.env"
 
 command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2; exit 1; }
 

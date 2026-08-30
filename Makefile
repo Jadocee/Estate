@@ -24,7 +24,7 @@ restart: ## Recreate every service
 	$(COMPOSE) up -d --force-recreate
 
 render: ## Re-render configuration after editing a template
-	$(COMPOSE) up -d --force-recreate config-render traefik squid vector
+	$(COMPOSE) up -d --force-recreate config-render traefik squid vector crowdsec
 
 logs: ## Follow logs for all services
 	$(COMPOSE) logs -f --tail=100
@@ -46,13 +46,13 @@ update: pull ## Pull and apply newer images, then prune
 	docker image prune -f
 
 backup: ## Snapshot volumes, Postgres and a checksummed manifest
-	@./scripts/backup.sh
+	@sudo ./scripts/backup.sh
 
 drill: ## Prove the newest backup restores, without touching the gateway
-	@./scripts/restore.sh --drill
+	@sudo ./scripts/restore.sh --drill
 
 restore: ## Restore a backup: make restore FROM=/srv/backup/gateway/20260101-030000
-	@./scripts/restore.sh --from $(FROM)
+	@sudo ./scripts/restore.sh --from $(FROM)
 
 dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 	@sudo ./scripts/dmz-setup.sh

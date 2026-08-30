@@ -197,17 +197,24 @@ curl -I https://traefik.${DOMAIN}   # -> 200/302, not a router login page
 
 # From a DMZ host
 ip route                            # default via ${DMZ_PI_IP}
+dig @${PI_LAN_IP} example.com       # -> answers: DNS is the DMZ's one allowed service
+curl -sI https://www.${DOMAIN}      # -> answers: Traefik is the other
 ping -c1 ${ROUTER_IP}               # -> no reply: DMZ->router is dropped
 ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
-nc -vz ${PI_LAN_IP} 22              # -> refused: the Pi offers the DMZ 53/80/443 only
+nc -vz ${PI_LAN_IP} 22              # -> refused: sshd is a host service, dropped in input
+nc -vz ${PI_LAN_IP} 3128            # -> refused: Squid is not offered to the DMZ
 
 # From outside (mobile data)
 nc -vz <public-ip> 443              # open
 nc -vz <public-ip> 22               # refused — SSH is never forwarded
 ```
 
-Those three failures are the DMZ working. If any succeeds, the router is
-routing VLAN `${DMZ_VLAN_ID}` and §4 has not been applied.
+The failures are the DMZ working; the two successes prove it is not merely
+unplugged. If a failure turns into a success, the router is routing VLAN
+`${DMZ_VLAN_ID}` and §4 has not been applied. If the two successes fail, the
+problem is the gateway rather than the router — the DMZ's DNS and Traefik
+access is granted in the firewall's `forward` chain, because published
+container ports are DNAT'd and never reach `input`.
 
 **Pinging the Pi itself from the DMZ is not a test.** The `input` chain accepts
 `echo-request` on every interface, above the DMZ rules, so the Pi answers on

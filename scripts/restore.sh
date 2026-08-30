@@ -33,9 +33,23 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# backup.sh creates this tree as root at mode 0700, so an operator running the
+# drill unprivileged cannot read it. Say that, rather than reporting no backup:
+# under pipefail a denied find used to kill the script before any message.
+[[ -d "${DEST}" ]] || { echo "No backup directory at ${DEST}." >&2; exit 1; }
+if [[ ! -r "${DEST}" || ! -x "${DEST}" ]]; then
+  echo "Cannot read ${DEST} as $(id -un) — the backup tree is root-owned." >&2
+  echo "Run this with sudo (make backup, make drill and make restore all do)." >&2
+  exit 1
+fi
+
 if [[ -z "${FROM}" ]]; then
-  FROM="$(find "${DEST}" -maxdepth 1 -type d -name '20*' 2>/dev/null | sort -r | head -n1)"
+  FROM="$(find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | head -n1)"
   [[ -n "${FROM}" ]] || { echo "No backup found under ${DEST}." >&2; exit 1; }
+fi
+if [[ ! -r "${FROM}" ]]; then
+  echo "Cannot read ${FROM} as $(id -un) — run with sudo." >&2
+  exit 1
 fi
 [[ -f "${FROM}/MANIFEST" ]] || { echo "${FROM} has no MANIFEST — not a backup." >&2; exit 1; }
 
@@ -68,7 +82,7 @@ for vol in "${VOLUMES[@]}"; do
     err "${vol}: archive missing"
     continue
   fi
-  entries="$(tar tzf "${archive}" | head -n 5000 | wc -l)"
+  entries="$(tar tzf "${archive}" | wc -l)"
   if [[ "${entries}" -lt 2 ]]; then
     err "${vol}: archive contains ${entries} entries"
   else
@@ -185,6 +199,18 @@ step "Stopping the stack"
 step "Restoring volumes"
 for vol in "${VOLUMES[@]}"; do
   docker volume inspect "${vol}" >/dev/null 2>&1 || docker volume create "${vol}" >/dev/null
+
+  # The Postgres data directory is never restored from the archive. Any copy of
+  # it was taken while Postgres was writing, so it is torn; the dump replayed
+  # below is the authoritative artefact. Emptying the volume lets the image
+  # initdb cleanly, which is exactly the state the dump expects.
+  if [[ "${vol}" == gw_authentik_db ]]; then
+    docker run --rm -v "${vol}:/data" alpine:3.24 \
+      sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; true'
+    ok "${vol}: emptied for a clean initdb (the dump is the source of truth)"
+    continue
+  fi
+
   docker run --rm \
     -v "${vol}:/data" \
     -v "${FROM}:/backup:ro" \
@@ -195,10 +221,20 @@ done
 
 step "Restoring the Authentik database"
 (cd "${ROOT}" && docker compose up -d authentik-postgres)
-for _ in $(seq 1 60); do
-  docker exec gw-authentik-postgres pg_isready -U authentik -d authentik >/dev/null 2>&1 && break
+ready=0
+for _ in $(seq 1 120); do
+  if docker exec gw-authentik-postgres pg_isready -U authentik -d authentik >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
   sleep 1
 done
+if [[ "${ready}" -ne 1 ]]; then
+  err "Postgres never became ready — the volumes are restored but the database is not."
+  echo "      Investigate with: docker compose logs authentik-postgres" >&2
+  echo "      Then re-run:      ./scripts/restore.sh --from ${FROM} --yes" >&2
+  exit 1
+fi
 gzip -dc "${FROM}/authentik.sql.gz" |
   docker exec -i gw-authentik-postgres psql -v ON_ERROR_STOP=1 -q -U authentik -d authentik >/dev/null
 ok "database replayed"

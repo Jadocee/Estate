@@ -49,11 +49,11 @@ table inet gateway {
 
     ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
 
-    iifname "${DMZ_IF}" udp dport 53 accept comment "DMZ resolves via AdGuard"
-    iifname "${DMZ_IF}" tcp dport 53 accept
-    iifname "${DMZ_IF}" tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
-    iifname "${DMZ_IF}" udp dport 443 accept
-    iifname "${DMZ_IF}" drop comment "no other Pi service is offered to the DMZ"
+    # Only traffic terminating ON the Pi reaches this chain. Published container
+    # ports do not - see the forward chain, which is where the DMZ is actually
+    # granted DNS and Traefik. This drop is what keeps the DMZ away from
+    # host-namespace services: wg-easy's UI on 51821, and sshd.
+    iifname "${DMZ_IF}" drop comment "no host service is offered to the DMZ"
 
     udp dport ${WG_PORT} accept comment "WireGuard, from anywhere"
     tcp dport { 80, 443 } accept comment "public ingress via Traefik"
@@ -80,10 +80,26 @@ table inet gateway {
 
     tcp flags syn tcp option maxseg size set rt mtu comment "clamp MSS, prevents VPN stalls on PPPoE links"
 
+    # AdGuard, Traefik and Squid are containers with published ports, so Docker
+    # DNATs their traffic in prerouting. By the time a packet arrives here its
+    # destination is the container address and it is being FORWARDED - it never
+    # reaches the input chain. The DMZ's three permitted services are therefore
+    # granted here; the input chain's DMZ rules cover only host-namespace
+    # services, of which wg-easy's UI is the one that matters.
+    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 53 accept comment "DMZ resolves via AdGuard"
+    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport 53 accept
+    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
+    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 443 accept comment "HTTP/3"
+
     iifname "${DMZ_IF}" ip daddr @lan_nets drop comment "DMZ must not initiate into the LAN"
     iifname "${DMZ_IF}" ip daddr @vpn_nets drop comment "DMZ must not initiate into the VPN"
-    iifname "${DMZ_IF}" ip daddr @docker_nets drop comment "DMZ reaches containers only via published ports"
+    iifname "${DMZ_IF}" ip daddr @docker_nets drop comment "no other container is offered to the DMZ"
     iifname "${DMZ_IF}" ip daddr ${ROUTER_IP} drop comment "DMZ must not reach the router"
+
+    # Egress is an allowlist by exclusion: everything private is dropped first,
+    # so a private range that is not one of the sets above cannot slip through
+    # the accept below.
+    iifname "${DMZ_IF}" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "DMZ egress is internet-only"
     iifname "${DMZ_IF}" oifname "${LAN_IF}" accept comment "DMZ egress to the internet"
 
     iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"

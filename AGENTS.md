@@ -130,6 +130,14 @@ to signal Traefik with `USR1` — which the socket proxy refuses by design
    snapshot, which is why that one is safe.
 10. **One CrowdSec key per bouncer.** The Traefik plugin and the host bouncer
     have separate keys, so either can be revoked without disarming the other.
+11. **A published container port is filtered in `forward`, never in `input`.**
+    Docker DNATs it in prerouting, before the routing decision, so the packet is
+    forwarded to the container and never terminates on the host. Only
+    host-namespace services — wg-easy's UI, sshd — reach `input`. An access rule
+    for a containerised service written in `input` reads as correct and enforces
+    absolutely nothing; `validate.sh` asserts the DMZ's grants are in `forward`
+    for exactly this reason. The same trap applies on every VM this gateway
+    proxies to.
 
 ---
 
@@ -198,6 +206,12 @@ chain at all, which is how an invariant is broken quietly.
 | The nightly **backup is scheduled**, not manual | The weekly drill was verifying a backup nothing produced, so it exited "No backup found" every Sunday and the whole arrangement proved nothing | Removing the timer leaves a drill that passes vacuously or fails permanently, both of which get ignored |
 | `dmz-setup.sh` reverts **addressing too**, not just the ruleset | Switching `${LAN_IF}` from DHCP to static is the likelier way to lose a headless box, and enabling systemd-networkd can drop the link by itself. The auto-revert covered only nftables | Narrowing the revert back to the ruleset leaves the more dangerous half of the change one-way |
 | `bouncer-setup.sh` **asks** before `curl … \| bash` | Piping a remote script into a root shell is a real supply-chain step; upstream documents it, this repository does not take it silently | Making it unconditional buries a network-fetched root execution inside an install script |
+| The DMZ's DNS and Traefik access lives in **`forward`**, against `@docker_nets` | Those services are containers with published ports, so their traffic is DNAT'd and forwarded. The `input` rules that used to grant them could never match, while `iifname DMZ ip daddr @docker_nets drop` in `forward` silently denied all three — the comment on that rule said "DMZ reaches containers only via published ports" and it did the exact opposite | Moving the grants back to `input` leaves a DMZ with no DNS and no route to Traefik, and a ruleset that reads as though it has both |
+| Squid **denies private destinations** | It sits on `gw_edge`, so it can resolve and reach every routed container by name. Source-only ACLs let any LAN client proxy to `gw-dozzle` or `authentik-server` and arrive behind the Traefik chain meant to authenticate them | Removing the deny restores an unauthenticated path to every admin UI, reachable with one `curl -x` |
+| wg-easy has **`NET_ADMIN` only** | `SYS_MODULE` in the host network namespace is host root by another name — it can load an arbitrary kernel module. `host-prep.sh` inserts the wireguard module and pins it in `/etc/modules-load.d`, so the capability bought nothing | Re-adding it to "fix" a module-loading error hands a container the kernel; load the module on the host instead |
+| The Postgres **data volume is never restored** from the archive | A tar of a live data directory is torn. Restoring it and then replaying the dump over it is the worst of both; the dump is authoritative, and an empty volume lets the image initdb cleanly | Re-adding `gw_authentik_db` to the restore path boots Postgres from an inconsistent copy, which may refuse to start at all |
+| `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box | Removing the `ERR INT TERM` trap restores a window in which the box is unreachable and nothing puts it back |
+| Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
 | Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
@@ -278,12 +292,21 @@ runs is worse than no step.
 5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
    and in the drill's exit code, but nobody is told. A notification on a failed
    drill or a failed rotation is the smallest useful addition.
-6. **The rendered Squid, Vector and CrowdSec plugin options are unverified
+6. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
+   confirmed 14 defects (all fixed) and refuted 3, but its verification stage
+   was cut short by a session limit, so 34 candidate findings have no verdict
+   either way. They cluster on the CrowdSec plugin options
+   (`updateMaxFailure: "0"` possibly failing closed, the AppSec body limit,
+   `crowdsecAppsecUnreachableBlock`), the Authentik acquisition having no
+   parser, logrotate's `size` overriding `daily`, Vector's fingerprinting
+   against a rotated file, and several documentation claims. Each is a specific,
+   checkable assertion — work through them rather than re-running a broad audit.
+7. **The rendered Squid, Vector and CrowdSec plugin options are unverified
    against their current versions.** The images were moved to current releases
    without a running deployment to test them, and the CrowdSec plugin's option
    names in `crowdsec.yaml.tmpl` were written for an earlier version. First
    bring-up should read the logs of Traefik, Squid and Vector specifically.
-7. **Nothing verifies a running deployment.** Every check here is static:
+8. **Nothing verifies a running deployment.** Every check here is static:
    configuration renders, parses and satisfies the invariants. Whether Traefik
    actually loads the plugin, whether the bouncer actually drops a packet, and
    whether Authentik accepts the outpost are all confirmed by hand, once, using
@@ -321,6 +344,11 @@ runs is worse than no step.
 | Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside the Pi |
 | HTTP/3 never negotiates from outside | Only TCP 443 was forwarded; Traefik also publishes `443/udp` |
 | CrowdSec bans the router's address | Something between the WAN and the Pi is rewriting source addresses; destination NAT alone preserves them |
+| DMZ hosts have no DNS and cannot reach Traefik | The `forward` grants against `@docker_nets` were removed or reordered after the drop — invariant 11 |
+| A LAN host reaches the \*arr UIs directly | The media VM's `forward` chain is missing or its policy went back to bare `accept`; filtering those ports in `input` does nothing |
+| An admin UI is reachable without Authentik | Someone removed Squid's `internal_dst` deny, or added a service to `gw_edge` reachable by name |
+| `make drill` exits with no message at all | Run without sudo against a root-owned backup tree, before the readability check existed |
+| A restore finishes but Authentik is broken | Postgres never became ready and the dump was piped at it anyway — fixed, but check `docker compose logs authentik-postgres` |
 | The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
 
 ---

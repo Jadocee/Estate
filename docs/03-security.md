@@ -129,10 +129,14 @@ Two conditions make that true rather than merely intended:
 
 1. **The VM must not be directly reachable.** If `192.168.1.21:8080` answers
    anyone on the LAN, the authentication is decorative — anybody simply skips
-   Traefik. `vms/media/nftables-vm.nft` shows the pattern: default-drop input,
-   accepting the service ports only from `${PI_LAN_IP}`, with SSH additionally
-   permitted from the WireGuard range. Apply the equivalent on every VM you
-   proxy.
+   Traefik. `vms/media/nftables-vm.nft` shows the pattern, and the chain it uses
+   matters: the *arr and Jellyfin ports belong to containers, so their traffic is
+   DNAT'd and **forwarded**, never reaching `input`. Filtering them in `input`
+   looks right and enforces nothing. The VM ruleset therefore drops non-Pi
+   traffic to those ports in `forward`, hooked ahead of Docker's own rules, and
+   uses `input` only for the host services — SSH — that genuinely terminate
+   there. Apply the equivalent on every VM you proxy, and verify it from a LAN
+   host that is not the Pi rather than assuming it.
 2. **Trust the proxy, not the client.** Authentik passes identity in
    `X-authentik-*` headers. Those are only meaningful because Traefik is the
    sole path in; a VM that also accepts direct traffic can be handed forged

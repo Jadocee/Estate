@@ -19,11 +19,14 @@ OUT="${DEST}/${STAMP}"
 mkdir -p "${OUT}"
 chmod 700 "${DEST}" "${OUT}"
 
+# gw_authentik_db is deliberately absent: tarring a live Postgres data directory
+# produces a torn copy that is worse than useless, because it looks restorable.
+# The pg_dump below is the artefact that matters, and restore.sh empties the
+# volume so the image initdbs before replaying it.
 VOLUMES=(
   gw_traefik_acme
   gw_adguard_conf
   gw_adguard_work
-  gw_authentik_db
   gw_authentik_media
   gw_authentik_templates
   gw_crowdsec_config
@@ -70,7 +73,9 @@ postgres_dump=authentik.sql.gz
 env=${env_state}
 MANIFEST
 
-find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | tail -n +15 | xargs -r rm -rf
+# Keep 15: tail -n +N starts printing at the Nth line, so deleting from +16
+# leaves fifteen. The documented count and this number must agree.
+find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | tail -n +16 | xargs -r rm -rf
 
 echo "Backup written to ${OUT}"
 echo "Verify it with: ./scripts/restore.sh --drill --from ${OUT}"

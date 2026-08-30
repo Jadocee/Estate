@@ -85,9 +85,15 @@ without disarming the other.
 ## Backup and restore
 
 ```bash
-sudo ./scripts/backup.sh          # or: make backup
-./scripts/restore.sh --drill      # or: make drill
+sudo ./scripts/backup.sh              # or: make backup
+sudo ./scripts/restore.sh --drill     # or: make drill
 ```
+
+All three backup targets need root, and `make backup`, `make drill` and
+`make restore` all use `sudo` for that reason: the backup tree is created
+root-owned at mode 0700, so an unprivileged drill cannot read the very backups
+the nightly timer writes. `restore.sh` says so explicitly rather than reporting
+that no backup exists.
 
 Both run on their own once `scripts/setup.sh` has installed the schedule:
 `gateway-backup.timer` nightly at 03:00 and `gateway-restore-drill.timer` on

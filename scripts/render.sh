@@ -101,6 +101,20 @@ for tree in ${TREES}; do
     fi
     printf 'rendered %s\n' "${dest}"
   done < "${list}"
+
+  # Anything left in the output tree with no template behind it is stale.
+  # Without this, deleting a router template leaves the rendered file in the
+  # volume and Traefik keeps serving the route it was supposed to remove.
+  # Dotfiles are left alone: config/rendered/crowdsec/.gitkeep is tracked.
+  if [ -d "${OUT}/${tree}" ]; then
+    find "${OUT}/${tree}" -type f ! -name '.*' | sort | while IFS= read -r existing; do
+      rel_out="${existing#"${OUT}"/}"
+      if [ ! -f "${SRC}/${rel_out}.tmpl" ]; then
+        rm -f "${existing}"
+        printf 'pruned   %s\n' "${rel_out}"
+      fi
+    done
+  fi
 done
 
 exit "${status}"

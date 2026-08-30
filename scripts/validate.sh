@@ -182,6 +182,25 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Published container ports are DNAT'd before the routing decision, so they are
+# filtered in `forward`. Granting them in `input` instead reads as correct and
+# enforces nothing - which is exactly how the DMZ lost its DNS and Traefik
+# access while appearing to have it. Assert the grants are where they work.
+# ---------------------------------------------------------------------------
+if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
+  fwd="$(sed -n '/chain forward/,/^  }/p' "${RENDERED}/nftables/gateway.nft")"
+  dmz_fwd=0
+  grep -q 'daddr @docker_nets udp dport 53 accept' <<<"${fwd}" || dmz_fwd=1
+  grep -q 'daddr @docker_nets tcp dport { 80, 443 } accept' <<<"${fwd}" || dmz_fwd=1
+  if [[ ${dmz_fwd} -eq 0 ]]; then
+    pass "the DMZ's container services are granted in the forward chain"
+  else
+    bad "the DMZ's DNS/Traefik grants are missing from the forward chain — published"
+    printf '      ports never reach input, so granting them there enforces nothing\n'
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Invariant 2: every router carries exactly one chain. A router with no
 # middlewares is an unprotected route, whatever it points at.
 # ---------------------------------------------------------------------------

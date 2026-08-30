@@ -40,8 +40,9 @@ NETWORKD_WAS_ENABLED=0
 systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
 
 revert() {
+  trap - ERR INT TERM   # never let the revert re-enter itself
   echo
-  echo "Not confirmed — reverting."
+  echo "Reverting."
   # The ruleset is restored wholesale, which includes the firewall bouncer's
   # own 'crowdsec' table, so active bans survive the revert.
   nft flush ruleset
@@ -60,6 +61,11 @@ revert() {
   echo "Review .env — particularly LAN_IF, PI_LAN_IP and ROUTER_IP — and retry."
 }
 
+# From here on, ANY failure or interruption reverts. Previously revert() was
+# reachable only if the operator declined at the prompt, so a failing nft load -
+# or a Ctrl-C - left the addressing switched with no ruleset at all.
+trap 'revert; exit 1' ERR INT TERM
+
 for unit in "${STAGE}"/network/*; do
   install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
@@ -75,12 +81,14 @@ echo "Ruleset and addressing applied. Verify from another terminal NOW —"
 echo "check both connectivity and that ${PI_LAN_IP} still answers."
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
+  trap - ERR INT TERM
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
   systemctl enable nftables
   rm -f "${CANDIDATE}"
   rm -rf "${BACKUP}"
   echo "Ruleset persisted to /etc/nftables.conf; network units kept."
 else
+  trap - ERR INT TERM
   revert
   rm -f "${CANDIDATE}"
   exit 1

@@ -194,9 +194,11 @@ yourself out — it restores the snapshot automatically. Firewall changes on a
 headless remote gateway should never be one-way.
 
 Both `input` and `forward` are default-drop. The `forward` chain enumerates
-exactly five permitted flows: established/related, DMZ egress to the internet,
-VPN peers to anywhere, LAN into the DMZ, and Docker bridge traffic in both
-directions (the latter is required because published ports are DNAT'd into
+a short list of permitted flows: established/related; the DMZ to AdGuard and
+Traefik on their published ports; DMZ egress to the internet, with every private
+range dropped first so the accept cannot pick up anything but the internet; VPN
+peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
+directions (the last is required because published ports are DNAT'd into
 container addresses). Anything not listed is dropped and rate-limit logged.
 
 ### Interaction with Docker
@@ -204,14 +206,31 @@ container addresses). Anything not listed is dropped and rate-limit logged.
 Docker manages its own `iptables` rules. The `inet gateway` table hooks
 `forward` at priority `filter - 10`, so it is evaluated before Docker's chains;
 a drop there is final, and an accept still leaves Docker's own policy to apply.
-The two coexist rather than compete, but the consequence is that **Docker's
-`-p` publishing bypasses nothing in the `input` chain** — a container publishing
-a port is still subject to the rules above, which is why `input` enumerates
-Squid, the wg-easy UI and DNS explicitly against `trusted_admin` rather than
-trusting Docker to restrict them.
 
-If you add a published port and cannot reach it, the `input` chain is the first
-place to look, not Docker.
+**A published container port is filtered in `forward`, not in `input`.** This is
+the single most important thing to understand about this ruleset, and an earlier
+version of this document had it backwards. Docker publishes a port by installing
+a DNAT rule in `nat/PREROUTING`, which rewrites the destination *before* the
+routing decision. By the time the packet is evaluated, its destination is the
+container's address on a `gw_*` bridge — not a local address — so the kernel
+forwards it. It never reaches `input` at all.
+
+The consequences are worth stating plainly:
+
+| Service | Namespace | Filtered in |
+|---|---|---|
+| Traefik, AdGuard, Squid, CrowdSec LAPI | container, published port | `forward` |
+| wg-easy UI (51821), sshd (22) | host | `input` |
+
+So the DMZ's permitted destinations — DNS and Traefik — are granted in the
+`forward` chain, against `@docker_nets`, and the `input` chain's job for the DMZ
+is the single blanket drop that keeps it away from the host's own services. The
+container-source rules in `input` remain meaningful in the other direction: a
+container reaching a service the *host* offers does terminate on the host.
+
+If you add a published port and cannot reach it, the `forward` chain is the
+first place to look. If you add a host-namespace service and cannot reach it,
+the `input` chain is.
 
 ### Remaining limitation
 
