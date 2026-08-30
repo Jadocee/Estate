@@ -55,6 +55,9 @@ services:
     environment:
       TZ: ${TZ}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
+      # so it is set now rather than discovered during a later upgrade.
+      AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -93,6 +96,9 @@ services:
     environment:
       TZ: ${TZ}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
+      # so it is set now rather than discovered during a later upgrade.
+      AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik

@@ -96,6 +96,7 @@ Internet
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted verbatim, no substitution
 │   │   ├── unbound/
+│   │   ├── adguard/          default DNS blocklists, one per line
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
@@ -109,6 +110,7 @@ Internet
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
+│   ├── adguard-filters.sh    apply the default blocklists, idempotently
 │   ├── backup.sh             volumes, Postgres dump, checksums, manifest
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap

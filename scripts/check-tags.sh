@@ -16,8 +16,11 @@ cd "${ROOT}" || exit 1
 
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
-grep -rhoE '^[[:space:]]+image:[[:space:]]*\S+' stacks/*.yaml vms/media/*.yaml |
-  sed -E 's/^[[:space:]]*image:[[:space:]]*//' |
+# The whole value, not \S+: a guarded tag like ${VAR:?message with spaces}
+# would otherwise be truncated at the first space, losing its closing brace and
+# becoming permanently unresolvable - and therefore permanently unchecked.
+grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml vms/media/*.yaml |
+  sed -E 's/^[[:space:]]*image:[[:space:]]*//; s/[[:space:]]+$//' |
   sort -u |
 python3 -c '
 import json, os, re, sys, urllib.error, urllib.request
@@ -114,10 +117,16 @@ for line in sys.stdin:
     image = line.strip()
     if not image:
         continue
-    image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+    image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[?+-][^}]*)?\}",
                    lambda m: env.get(m.group(1), m.group(0)), image)
+    if "${" in image:
+        # Never skip in silence: an image this cannot resolve is an image whose
+        # pin nobody is checking, which is indistinguishable from a current one.
+        print("  ?  %-46s unresolved variable - not checked" % image)
+        behind += 1
+        continue
     repo, _, tag = image.rpartition(":")
-    if not repo or "${" in image:
+    if not repo:
         continue
 
     ghcr = repo.startswith("ghcr.io/")

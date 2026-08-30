@@ -168,6 +168,23 @@ one, and would have failed at first pull.
 1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, set the admin
    interface to port **3000** (Traefik routes to 3000), upstream DNS to
    `unbound:53`, then add the DNS rewrite `*.<domain>` -> `<PI_LAN_IP>`.
+   Then apply the default blocklists:
+
+   ```bash
+   make adguard-filters
+   ```
+
+   The set lives in `config/static/adguard/filters.tsv`. The script is
+   additive and idempotent: it adds what is missing, leaves what is already
+   there, and does not reinstate a list you removed in the UI — so the file is
+   the default set rather than an enforced one. Put `ADGUARD_USER` and
+   `ADGUARD_PASSWORD` in `.env` and `scripts/setup.sh` applies them for you on
+   a rebuild; without them the script prompts.
+
+   AdGuard holds its rules in memory, and these fourteen lists total roughly
+   61 MB of rule text — 43 MB of which is HaGeZi's Threat Intelligence Feeds.
+   On an 8 GB Pi alongside Authentik that is comfortable; on 4 GB, comment out
+   TIF first and watch the container's memory before adding it back.
 2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
    advertise the Pi as the *only* DNS server, reserve its address, and add a
    static route to the DMZ. Full procedure, with the traps that silently

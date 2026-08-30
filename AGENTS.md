@@ -217,6 +217,8 @@ chain at all, which is how an invariant is broken quietly.
 | Both halves of the CrowdSec middleware **fail open** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split |
 | The Traefik API **exposes the bouncer key**, and that is accepted | api@internal serves plugin option values, and the dashboard is on chain-internal so any LAN or VPN client can read them. The plugin has no key-file option — checked against its v1.7.1 README, which documents `CrowdsecLapiKey` and no file variant — so the only alternatives are putting the dashboard behind Authentik, which breaks the recovery property §4 exists to protect, or accepting it. A bouncer key can read decisions, not write them | "Fixing" this by moving the dashboard to chain-admin makes a DNS or identity outage unrecoverable through the web |
 | Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
+| AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
+| The blocklist file is the **default set, not an enforced one** | The script adds what is missing and never removes anything, so a list the operator deleted in the UI stays deleted. An enforcing sync would silently undo a deliberate change on the next run | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery |
 | Images pinned to **current releases**, four held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
@@ -372,6 +374,9 @@ runs is worse than no step.
 | All public routes 403 while the LAN works | `updateMaxFailure` back at 0 and CrowdSec unreachable — the plugin is failing closed |
 | `make setup` aborts at the validate step | `nft -c` needs root; validate now notes rather than fails, so an older copy of the script is in play |
 | The drill fails on a fresh install | An empty volume used to be treated as a damaged archive; also check no aborted `.partial-*` directory is being picked |
+| AdGuard's memory climbs after a rebuild | The default blocklists total ~61 MB of rules; HaGeZi TIF is 43 MB of that. Comment it out in `config/static/adguard/filters.tsv` |
+| A blocklist shows 0 rules in AdGuard | It was added but did not download — check the URL is still live; `make adguard-filters` is safe to re-run |
+| An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
 | The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
 
 ---
