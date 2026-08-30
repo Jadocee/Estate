@@ -36,7 +36,7 @@ cat >/etc/logrotate.d/gateway-traefik <<ROTATE
 ${TRAEFIK_LOGS}/access.log {
     daily
     rotate 7
-    size 64M
+    maxsize 64M
     missingok
     notifempty
     compress
@@ -44,7 +44,15 @@ ${TRAEFIK_LOGS}/access.log {
     create 0644 root root
     sharedscripts
     postrotate
-        /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 || true
+        # Traefik reopens its access log on USR1. If the signal fails while the
+        # container IS running, Traefik keeps writing to the rotated inode and
+        # every HTTP detection stops - so that case is logged rather than
+        # discarded. A container that is simply absent is not an error.
+        if /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null | grep -q true; then
+            /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
+                logger -t gateway-logrotate -p daemon.err \
+                    "USR1 to gw-traefik failed; Traefik is still writing to the rotated file"
+        fi
     endscript
 }
 ROTATE
@@ -86,7 +94,7 @@ After=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=${ROOT}
-ExecStart=${ROOT}/scripts/backup.sh ${BACKUP_DEST}
+ExecStart=${ROOT}/scripts/backup.sh
 BACKUP
 
 cat >/etc/systemd/system/gateway-backup.timer <<'BACKUPTIMER'
@@ -149,5 +157,6 @@ Installed:
 
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}
-Failures surface with: systemctl list-timers 'gateway-*'
+Schedules:  systemctl list-timers 'gateway-*'
+Failures:   systemctl list-units --failed 'gateway-*'
 SUMMARY

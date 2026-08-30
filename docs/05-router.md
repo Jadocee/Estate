@@ -201,12 +201,12 @@ dig @${PI_LAN_IP} example.com       # -> answers: DNS is the DMZ's one allowed s
 curl -sI https://www.${DOMAIN}      # -> answers: Traefik is the other
 ping -c1 ${ROUTER_IP}               # -> no reply: DMZ->router is dropped
 ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
-nc -vz ${PI_LAN_IP} 22              # -> refused: sshd is a host service, dropped in input
-nc -vz ${PI_LAN_IP} 3128            # -> refused: Squid is not offered to the DMZ
+nc -vz -w3 ${PI_LAN_IP} 22          # -> times out: dropped, not rejected
+nc -vz -w3 ${PI_LAN_IP} 3128        # -> times out: Squid is not offered to the DMZ
 
 # From outside (mobile data)
 nc -vz <public-ip> 443              # open
-nc -vz <public-ip> 22               # refused — SSH is never forwarded
+nc -vz -w3 <public-ip> 22           # times out — SSH is never forwarded
 ```
 
 The failures are the DMZ working; the two successes prove it is not merely

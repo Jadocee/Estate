@@ -30,8 +30,12 @@ required=(
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS
 )
 
+# Tested against the FILE, not the environment: an exported value would
+# otherwise satisfy this check while .env - the thing Compose reads - lacks it.
 for var in "${required[@]}"; do
-  [[ -n "${!var:-}" ]] || bad "${var} is unset"
+  if ! grep -qE "^[[:space:]]*${var}=." .env; then
+    bad "${var} is missing or empty in .env"
+  fi
 done
 
 for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_PASSWORD_HASH \
@@ -103,7 +107,8 @@ fi
 # values, which catches a ${VAR} that render.sh does not know about, a variable
 # missing from .env, and any template that stopped producing valid output.
 # ---------------------------------------------------------------------------
-RENDERED="$(mktemp -d)"
+RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2; exit 1; }
+[[ -d "${RENDERED}" ]] || { echo "FAIL  scratch directory missing" >&2; exit 1; }
 trap 'rm -rf "${RENDERED}"' EXIT
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
@@ -133,6 +138,10 @@ for k, v in env.items():
     print("%s=%s" % (k, "" if v is None else v))
 '
   )
+  if [[ ${#render_env[@]} -eq 0 ]]; then
+    bad "could not read config-render's environment from 'docker compose config' —"
+    printf '      invariant 4 is unverified; do not treat this run as a pass\n'
+  fi
   if [[ ${#render_env[@]} -gt 0 ]]; then
     if env -i PATH="${PATH}" "${render_env[@]}" \
          RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}/scoped" \
@@ -170,13 +179,24 @@ else
   note "PyYAML absent — skipping the rendered YAML syntax check"
 fi
 
+# `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
+# runs this script as the checkout owner, so treating "could not check" as
+# "invalid" failed the documented install on a permission error. Three
+# outcomes, not two - and "not checked" must never masquerade as "checked".
 if command -v nft >/dev/null; then
-  if nft -c -f "${RENDERED}/nftables/gateway.nft" 2>/dev/null; then
-    pass "nftables ruleset parses"
+  nft_out=""
+  if [[ $EUID -eq 0 ]]; then
+    nft_out="$(nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1)"; nft_rc=$?
+  elif sudo -n true 2>/dev/null; then
+    nft_out="$(sudo -n nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1)"; nft_rc=$?
   else
-    bad "nftables ruleset invalid:"
-    nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1 | sed 's/^/      /'
+    nft_rc=200
   fi
+  case "${nft_rc}" in
+    0)   pass "nftables ruleset parses" ;;
+    200) note "nftables syntax NOT checked — nft -c needs root and passwordless sudo is unavailable; run 'sudo ./scripts/validate.sh' to include it" ;;
+    *)   bad "nftables ruleset invalid:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
+  esac
 else
   note "nft absent — skipping the firewall syntax check"
 fi
@@ -234,26 +254,77 @@ for f in stacks/*.yaml; do
   done < <(grep -o 'traefik\.http\.routers\.[A-Za-z0-9_-]*\.rule' "${f}" | cut -d. -f4 | sort -u)
 done >> "${RENDERED}/.routers"
 
+router_count="$(grep -ohE '^    [A-Za-z0-9_.-]+:[[:space:]]*$' "${RENDERED}"/traefik/dynamic/*.yaml 2>/dev/null | wc -l)"
 if [[ -s "${RENDERED}/.routers" ]]; then
   bad "a router is defined without a chain (AGENTS.md invariant 2):"
   cat "${RENDERED}/.routers"
+elif [[ "${router_count}" -eq 0 ]]; then
+  bad "invariant 2 matched no routers at all — the scan is broken, not the configuration"
 else
   pass "every router carries a middleware chain"
 fi
 
 # ---------------------------------------------------------------------------
-# Invariant 3: an internet-facing chain must have its backend in the DMZ, so
-# the public chains may appear only where the DMZ backends are declared.
-# chain-identity is the recorded exception, and is confined to Authentik.
+# Invariant 3: an internet-facing chain must have its backend in the DMZ.
+#
+# This used to be a filename check - "chain-public appears only in dmz.yaml" -
+# which a router pointing at a LAN host passed simply by being declared in the
+# right file. It now resolves each public router to its service, and each
+# service to the addresses it actually proxies to, and requires those to be
+# inside ${DMZ_SUBNET}. chain-identity is the recorded exception and is
+# confined to Authentik's own routes.
 # ---------------------------------------------------------------------------
-stray="$( { grep -l 'chain-public\|chain-authenticated' "${RENDERED}"/traefik/dynamic/*.yaml 2>/dev/null |
-            grep -v -e 'dmz\.yaml$' -e 'middlewares\.yaml$'
-           grep -l 'chain-public@file\|chain-authenticated@file' stacks/*.yaml 2>/dev/null; } || true)"
-if [[ -z "${stray//[[:space:]]/}" ]]; then
-  pass "public chains appear only where DMZ backends are declared"
+if python3 -c 'import yaml' 2>/dev/null; then
+  inv3="$(DMZ_SUBNET="${DMZ_SUBNET}" python3 - "${RENDERED}/traefik/dynamic" <<'PY'
+import glob, ipaddress, os, sys, yaml
+from urllib.parse import urlparse
+
+PUBLIC = {"chain-public", "chain-authenticated"}
+dmz = ipaddress.ip_network(os.environ["DMZ_SUBNET"])
+routers, services, problems = {}, {}, []
+
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
+    doc = yaml.safe_load(open(path)) or {}
+    http = doc.get("http") or {}
+    for name, r in (http.get("routers") or {}).items():
+        routers[name] = (os.path.basename(path), r)
+    services.update(http.get("services") or {})
+
+for name, (fname, r) in sorted(routers.items()):
+    chains = {str(m).split("@")[0] for m in (r.get("middlewares") or [])}
+    if not (chains & PUBLIC):
+        continue
+    svc = r.get("service")
+    definition = services.get(svc)
+    if definition is None:
+        problems.append("%s: on a public chain but service %r is not defined anywhere" % (name, svc))
+        continue
+    servers = ((definition.get("loadBalancer") or {}).get("servers") or [])
+    if not servers:
+        problems.append("%s: service %r declares no servers" % (name, svc))
+    for entry in servers:
+        host = urlparse(entry.get("url", "")).hostname
+        try:
+            addr = ipaddress.ip_address(host)
+        except (ValueError, TypeError):
+            problems.append("%s: backend %r is not a literal address, so it cannot be proved to be in the DMZ" % (name, host))
+            continue
+        if addr not in dmz:
+            problems.append("%s: on a public chain but its backend %s is outside the DMZ (%s)" % (name, addr, dmz))
+
+if not routers:
+    problems.append("no routers were parsed at all - the check is broken, not the configuration")
+print("\n".join(problems))
+PY
+)"
+  if [[ -z "${inv3//[[:space:]]/}" ]]; then
+    pass "every public-chain router resolves to a DMZ backend"
+  else
+    bad "a public chain has a backend outside the DMZ (AGENTS.md invariant 3):"
+    printf '%s\n' "${inv3}" | sed '/^$/d;s/^/      /'
+  fi
 else
-  bad "a public chain is used outside dmz.yaml (AGENTS.md invariant 3):"
-  printf '%s\n' "${stray}" | sed '/^$/d;s/^/      /'
+  note "PyYAML absent — invariant 3 NOT verified"
 fi
 
 strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/*.yaml 2>/dev/null |
@@ -261,6 +332,15 @@ strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/
 if [[ -n "${strayid}" ]]; then
   bad "chain-identity is reserved for Authentik's own routes:"
   printf '%s\n' "${strayid}" | sed 's/^/      /'
+fi
+
+# Traefik's file provider also loads .yml and .toml. Every check above globs
+# *.yaml only, so anything else in that directory would be served without ever
+# being examined. Assert the assumption rather than relying on it.
+other="$(find "${RENDERED}/traefik/dynamic" -maxdepth 1 -type f ! -name '*.yaml' 2>/dev/null || true)"
+if [[ -n "${other}" ]]; then
+  bad "the dynamic directory holds files these checks do not read (.yml/.toml are loaded by Traefik too):"
+  printf '%s\n' "${other}" | sed 's/^/      /'
 fi
 
 # ---------------------------------------------------------------------------
@@ -304,7 +384,7 @@ while read -r referenced; do
   if [[ ! -x "${referenced}" ]]; then
     bad "setup.sh runs ${referenced}, which is missing or not executable"
   fi
-done < <(grep -o 'scripts/[a-z-]*\.sh' scripts/setup.sh | sort -u)
+done < <(grep -o 'scripts/[A-Za-z0-9_.-]*\.sh' scripts/setup.sh | sort -u)
 
 if [[ ${fail} -eq 0 ]]; then
   echo "All checks passed."

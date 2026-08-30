@@ -110,9 +110,19 @@ not banning looks identical to one that works:
 ```bash
 docker compose exec crowdsec cscli bouncers list
 docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
-sudo nft list set inet crowdsec crowdsec-blacklists | head
+
+# The bouncer creates its own table. Ask nftables what exists rather than
+# assuming a family: it is not in the `inet` family the gateway's own table
+# uses, and the set names differ between IPv4 and IPv6.
+sudo nft list tables                 # expect a 'crowdsec' table alongside 'gateway'
+sudo nft list table ip crowdsec | head -20
+
 docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
 ```
+
+If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
+enforcing regardless of what `cscli bouncers list` reports — registration and
+enforcement are different things.
 
 The package name is the one part of this deployment not pinned by the
 repository; it varies between distributions and occasionally between releases.
@@ -129,7 +139,7 @@ Two conditions make that true rather than merely intended:
 
 1. **The VM must not be directly reachable.** If `192.168.1.21:8080` answers
    anyone on the LAN, the authentication is decorative — anybody simply skips
-   Traefik. `vms/media/nftables-vm.nft` shows the pattern, and the chain it uses
+   Traefik. `vms/media/nftables-vm.nft.tmpl` shows the pattern, and the chain it uses
    matters: the *arr and Jellyfin ports belong to containers, so their traffic is
    DNAT'd and **forwarded**, never reaching `input`. Filtering them in `input`
    looks right and enforces nothing. The VM ruleset therefore drops non-Pi

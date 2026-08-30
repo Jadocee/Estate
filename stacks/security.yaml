@@ -25,7 +25,6 @@ services:
       ENROLL_INSTANCE_NAME: pi-gateway
       ENROLL_TAGS: raspberry-pi gateway traefik
       DISABLE_ONLINE_API: "false"
-      UNREGISTER_ON_STOP: "false"
     ports:
       # LAPI on loopback only, for the host firewall bouncer. Containers reach
       # it over gw_security by service name and never through this binding.

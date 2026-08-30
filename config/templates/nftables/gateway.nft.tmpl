@@ -59,14 +59,16 @@ table inet gateway {
     tcp dport { 80, 443 } accept comment "public ingress via Traefik"
     udp dport 443 accept comment "HTTP/3"
 
-    ip saddr @docker_nets tcp dport { 53, 3128, 51821 } accept comment "containers reach host services"
-    ip saddr @docker_nets udp dport 53 accept
+    # Only services in the HOST namespace can be restricted here. wg-easy runs
+    # with network_mode: host, so its UI genuinely terminates on the Pi; sshd
+    # likewise. AdGuard (53) and Squid (3128) are containers, so their traffic
+    # is DNAT'd and forwarded - rules for them here never matched, and reading
+    # them implied a source restriction that did not exist. Their access is
+    # governed by the forward chain and by the addresses they publish on.
+    ip saddr @docker_nets tcp dport 51821 accept comment "containers reach the wg-easy API"
 
-    ip saddr @trusted_admin tcp dport 22 accept
-    ip saddr @trusted_admin tcp dport 3128 accept comment "Squid"
-    ip saddr @trusted_admin tcp dport 51821 accept comment "wg-easy UI"
-    ip saddr @trusted_admin tcp dport 53 accept
-    ip saddr @trusted_admin udp dport 53 accept
+    ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"
+    ip saddr @trusted_admin tcp dport 51821 accept comment "wg-easy UI, host namespace"
 
     limit rate 5/minute log prefix "nft-input-drop " level info
     counter comment "dropped-input"

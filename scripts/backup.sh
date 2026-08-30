@@ -15,9 +15,14 @@ DEST="${1:-${BACKUP_DEST:-/srv/backup/gateway}}"
 [[ "${DEST}" == /* ]] || { echo "Destination must be an absolute path." >&2; exit 1; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT="${DEST}/${STAMP}"
+# Staged under a name the drill's '20*' glob cannot match, and renamed into
+# place only once the manifest and checksums are written. An interrupted run
+# used to leave a half-finished directory that looked like the newest backup.
+OUT="${DEST}/.partial-${STAMP}"
+FINAL="${DEST}/${STAMP}"
 mkdir -p "${OUT}"
 chmod 700 "${DEST}" "${OUT}"
+trap 'rm -rf "${OUT}"' ERR INT TERM
 
 # gw_authentik_db is deliberately absent: tarring a live Postgres data directory
 # produces a torn copy that is worse than useless, because it looks restorable.
@@ -61,8 +66,6 @@ else
   echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
 fi
 
-( cd "${OUT}" && sha256sum ./*.tar.gz ./authentik.sql.gz > SHA256SUMS )
-
 cat > "${OUT}/MANIFEST" <<MANIFEST
 created=${STAMP}
 host=$(hostname)
@@ -72,6 +75,16 @@ volumes=${VOLUMES[*]}
 postgres_dump=authentik.sql.gz
 env=${env_state}
 MANIFEST
+
+# Checksums cover the manifest too: a truncated volume list would otherwise let
+# the drill verify fewer archives than the backup actually contains and still
+# report a pass.
+( cd "${OUT}" && sha256sum ./*.tar.gz ./authentik.sql.gz MANIFEST > SHA256SUMS )
+
+# Only now does it become a backup, as far as the drill is concerned.
+mv "${OUT}" "${FINAL}"
+OUT="${FINAL}"
+trap - ERR INT TERM
 
 # Keep 15: tail -n +N starts printing at the Nth line, so deleting from +16
 # leaves fifteen. The documented count and this number must agree.

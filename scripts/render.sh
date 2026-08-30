@@ -75,10 +75,15 @@ for tree in ${TREES}; do
       continue
     fi
 
+    # Rendered to a sibling and renamed only once it passes. Writing straight
+    # to ${dest} meant a template that failed the check below had already
+    # replaced the live configuration with the broken output, and Traefik
+    # watches its dynamic directory.
     mkdir -p "$(dirname "${dest}")"
-    sed -f "${script}" "${tmpl}" > "${dest}"
+    staged="${dest}.rendering"
+    sed -f "${script}" "${tmpl}" > "${staged}"
 
-    leftover="$(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "${dest}" | sort -u || true)"
+    leftover="$(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "${staged}" | sort -u || true)"
     if [ -n "${leftover}" ]; then
       for name in $(printf '%s\n' "${leftover}" | tr -d '${}'); do
         # shellcheck disable=SC2086  # deliberate word splitting over the list
@@ -90,15 +95,17 @@ for tree in ${TREES}; do
             "${out_rel}" "${name}" >&2
         fi
       done
+      rm -f "${staged}"
       status=1
       continue
     fi
 
     if is_secret "${out_rel}"; then
-      chmod 0600 "${dest}"
+      chmod 0600 "${staged}"
     else
-      chmod 0644 "${dest}"
+      chmod 0644 "${staged}"
     fi
+    mv -f "${staged}" "${dest}"
     printf 'rendered %s\n' "${dest}"
   done < "${list}"
 
@@ -107,7 +114,8 @@ for tree in ${TREES}; do
   # volume and Traefik keeps serving the route it was supposed to remove.
   # Dotfiles are left alone: config/rendered/crowdsec/.gitkeep is tracked.
   if [ -d "${OUT}/${tree}" ]; then
-    find "${OUT}/${tree}" -type f ! -name '.*' | sort | while IFS= read -r existing; do
+    find "${OUT}/${tree}" -type f ! -name '.*' ! -name '*.rendering' | sort |
+      while IFS= read -r existing; do
       rel_out="${existing#"${OUT}"/}"
       if [ ! -f "${SRC}/${rel_out}.tmpl" ]; then
         rm -f "${existing}"

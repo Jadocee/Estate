@@ -212,7 +212,12 @@ chain at all, which is how an invariant is broken quietly.
 | The Postgres **data volume is never restored** from the archive | A tar of a live data directory is torn. Restoring it and then replaying the dump over it is the worst of both; the dump is authoritative, and an empty volume lets the image initdb cleanly | Re-adding `gw_authentik_db` to the restore path boots Postgres from an inconsistent copy, which may refuse to start at all |
 | `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box | Removing the `ERR INT TERM` trap restores a window in which the box is unreachable and nothing puts it back |
 | Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
-| Images pinned to **current releases**, three held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
+| CrowdSec plugin `updateMaxFailure: "-1"` | The plugin's default, 0, marks the stream unhealthy on the FIRST failed LAPI poll and 403s every request on a chain carrying the middleware — verified in the plugin's own source, where `updateFailure >= updateMaxFailure` is true immediately. That is exactly the outcome the stream-mode row above says was chosen to avoid, and it also fires at every boot before CrowdSec is ready | Removing the line restores the default, and the recorded reason for choosing stream mode stops being true of the configuration |
+| `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
+| Both halves of the CrowdSec middleware **fail open** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split |
+| The Traefik API **exposes the bouncer key**, and that is accepted | api@internal serves plugin option values, and the dashboard is on chain-internal so any LAN or VPN client can read them. The plugin has no key-file option — checked against its v1.7.1 README, which documents `CrowdsecLapiKey` and no file variant — so the only alternatives are putting the dashboard behind Authentik, which breaks the recovery property §4 exists to protect, or accepting it. A bouncer key can read decisions, not write them | "Fixing" this by moving the dashboard to chain-admin makes a DNS or identity outage unrecoverable through the web |
+| Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
+| Images pinned to **current releases**, four held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
 
 ---
 
@@ -222,6 +227,11 @@ chain at all, which is how an invariant is broken quietly.
   `compose.yaml`. Relative paths inside them resolve from `stacks/`, hence
   `../config/...`.
 - **Naming**: containers `gw-*`, networks and volumes `gw_*`.
+- **Third-party option names** are verified against the pinned version's own
+  documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
+  checked against the plugin's v1.7.1 README, and every Vector and Dozzle key
+  against their 0.57 and v10 documentation; an option the software silently
+  ignores is indistinguishable from one that works.
 - **Pinning**: every image has an explicit tag, and `make check-tags` reports
   drift against the registries. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
@@ -292,7 +302,17 @@ runs is worse than no step.
 5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
    and in the drill's exit code, but nobody is told. A notification on a failed
    drill or a failed rotation is the smallest useful addition.
-6. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
+6. **Open, deliberately not taken:** (a) the Authentik container log has no
+   CrowdSec parser in the official hub, so IdP brute force produces no
+   decisions — a third-party hub author would fix it, which is a supply-chain
+   choice for the operator to make; (b) CrowdSec's own SQLite database is
+   archived hot with no quiescing, so a torn copy would pass the drill, unlike
+   Postgres which is dumped; (c) every Traefik router declares its own `tls`
+   block, which may request per-host certificates instead of the entrypoint
+   wildcard and publish the internal service map to Certificate Transparency —
+   plausible but unverified, and removing the blocks risks serving no TLS at
+   all, so check `acme.json` after first issuance before changing it.
+7. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
    confirmed 14 defects (all fixed) and refuted 3, but its verification stage
    was cut short by a session limit, so 34 candidate findings have no verdict
    either way. They cluster on the CrowdSec plugin options
@@ -301,12 +321,12 @@ runs is worse than no step.
    parser, logrotate's `size` overriding `daily`, Vector's fingerprinting
    against a rotated file, and several documentation claims. Each is a specific,
    checkable assertion — work through them rather than re-running a broad audit.
-7. **The rendered Squid, Vector and CrowdSec plugin options are unverified
+8. **The rendered Squid, Vector and CrowdSec plugin options are unverified
    against their current versions.** The images were moved to current releases
    without a running deployment to test them, and the CrowdSec plugin's option
    names in `crowdsec.yaml.tmpl` were written for an earlier version. First
    bring-up should read the logs of Traefik, Squid and Vector specifically.
-8. **Nothing verifies a running deployment.** Every check here is static:
+9. **Nothing verifies a running deployment.** Every check here is static:
    configuration renders, parses and satisfies the invariants. Whether Traefik
    actually loads the plugin, whether the bouncer actually drops a packet, and
    whether Authentik accepts the outpost are all confirmed by hand, once, using
@@ -349,6 +369,9 @@ runs is worse than no step.
 | An admin UI is reachable without Authentik | Someone removed Squid's `internal_dst` deny, or added a service to `gw_edge` reachable by name |
 | `make drill` exits with no message at all | Run without sudo against a root-owned backup tree, before the readability check existed |
 | A restore finishes but Authentik is broken | Postgres never became ready and the dump was piped at it anyway — fixed, but check `docker compose logs authentik-postgres` |
+| All public routes 403 while the LAN works | `updateMaxFailure` back at 0 and CrowdSec unreachable — the plugin is failing closed |
+| `make setup` aborts at the validate step | `nft -c` needs root; validate now notes rather than fails, so an older copy of the script is in play |
+| The drill fails on a fresh install | An empty volume used to be treated as a damaged archive; also check no aborted `.partial-*` directory is being picked |
 | The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
 
 ---
@@ -359,9 +382,10 @@ runs is worse than no step.
 - **`vms/media/`** is copied to the Proxmox media VM, not the Pi. It lives in
   this tree so the deployment is versioned as one thing. See its own README.
 
-The host units the scripts install (`gateway-log-prune.timer`,
-`gateway-restore-drill.timer`, `/etc/logrotate.d/gateway-traefik`,
-`crowdsec-firewall-bouncer`) reference `/opt/gateway` by absolute path. Moving
+The host units the scripts install (`gateway-backup.timer`,
+`gateway-log-prune.timer`, `gateway-restore-drill.timer`,
+`/etc/logrotate.d/gateway-traefik`, `crowdsec-firewall-bouncer`) reference the
+deployment root and the Docker volume mountpoints by absolute path. Moving
 the deployment means re-running the installers, not editing the units.
 
 - **The edge router** holds configuration this repository cannot render or

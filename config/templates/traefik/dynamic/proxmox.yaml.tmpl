@@ -6,7 +6,11 @@ http:
         - websecure
       service: pve
       middlewares:
-        - chain-internal
+        # chain-admin, not chain-internal: Authentik runs on the Pi, so a
+        # Proxmox outage never blocks logging in, which means Proxmox is not a
+        # recovery tool and does not qualify for the exemption in AGENTS.md §4.
+        # It manages the whole virtualisation estate, so it gets forward auth.
+        - chain-admin
       tls:
         certResolver: letsencrypt
 

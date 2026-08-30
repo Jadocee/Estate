@@ -154,7 +154,8 @@ entire point:
 | DMZ → VPN | **drop** | as above |
 | DMZ → router | **drop** | no management plane access |
 | DMZ → internet | allow, masqueraded | updates, outbound API calls |
-| DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else |
+| DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
+| DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
 | any → established | allow | replies to permitted flows |
 
 Because `${DMZ_SUBNET}` traffic can never initiate a connection into
