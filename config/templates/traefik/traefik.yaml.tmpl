@@ -16,6 +16,10 @@ accessLog:
         User-Agent: keep
 
 experimental:
+  # The public chains reference the crowdsec middleware by name. If the plugin
+  # fails to load, Traefik would otherwise carry on with those routers broken
+  # or unprotected; this makes a load failure stop the proxy instead.
+  abortOnPluginFailure: true
   plugins:
     crowdsec:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin

@@ -58,9 +58,14 @@ Individual steps, when something needs redoing:
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
   variable left behind and none silently blanked;
-- the rendered YAML parses, and the rendered nftables ruleset parses;
-- every router carries a middleware chain, public chains appear only where the
-  DMZ backends are declared, and `host-prep.sh` creates every external volume.
+- the rendered YAML parses, and the rendered nftables ruleset parses — the
+  latter needs root, so run under `sudo` to include it; unprivileged runs say
+  the check was skipped rather than reporting the ruleset invalid;
+- every router carries a middleware chain, and every router on a public chain
+  is resolved through its service to the addresses it proxies, which must be
+  inside `DMZ_SUBNET` — being declared in the right file is not enough;
+- `host-prep.sh` creates every external network and volume, and `setup.sh`
+  references every installer script.
 
 The last group enforces the invariants in AGENTS.md mechanically. If a check
 fails, the fix is the configuration, not the check.

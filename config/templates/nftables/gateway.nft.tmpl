@@ -15,12 +15,6 @@ table inet gateway {
     elements = { ${LAN_SUBNET} }
   }
 
-  set dmz_nets {
-    type ipv4_addr
-    flags interval
-    elements = { ${DMZ_SUBNET} }
-  }
-
   set vpn_nets {
     type ipv4_addr
     flags interval
