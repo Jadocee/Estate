@@ -79,14 +79,16 @@ serves the CrowdSec bouncer key (AGENTS.md §5). It is that a VLAN is an
 expensive way to buy that particular containment when a cheaper control sits
 inside this repository, where it can be rendered, validated and reverted:
 
-> **The cheapest real control is to split `lan-only` in two.** It is used in
-> exactly two places, `chain-internal` and `chain-admin`. Define a second
-> `ipAllowList` — named admin hosts plus `${WG_SUBNET}` — and use it in
-> `chain-admin`. Proxmox, Dozzle and the \*arr UIs stop being reachable by the
-> TV, the vacuum, every guest phone and every bridged wireless device. One
-> middleware definition, one substituted line, one variable through invariant
-> 4's three-place chain, no VLAN, no hardware, no `nft` change, no loss of
-> casting.
+> **The cheapest real control is to split `lan-only` in two — and it is now
+> applied.** It was used in exactly two places, `chain-internal` and
+> `chain-admin`. A second `ipAllowList`, `admin-only` (`${ADMIN_SUBNET}` plus
+> `${WG_SUBNET}`), is used by `chain-admin`, so Proxmox, Dozzle and the \*arr
+> UIs are no longer reachable by the TV, the vacuum, a guest's phone or any
+> bridged wireless device. One middleware definition, one substituted line, one
+> variable through invariant 4's three-place chain, no VLAN, no hardware, no
+> `nft` change, no loss of casting. `validate.sh` asserts the split and rejects
+> an `admin-only` range that covers `${LAN_SUBNET}`, which would read as
+> correct and enforce nothing.
 >
 > Price it honestly in the same breath. It leaves `chain-internal` alone, so
 > the Traefik dashboard, AdGuard and wg-easy stay open to the LAN — that is
@@ -323,8 +325,9 @@ changes which parts of §2.5 matter.
    here would notice it being restored.
 3. **Reserve its address on the router** and make the AdGuard measurement in
    §2.2.
-4. **Split `lan-only`** (§2.1). This is the one repository change worth making
-   for this problem.
+4. **Set `${ADMIN_SUBNET}`** to the range you administer from, and reserve
+   your admin machines into it on the router. The `lan-only` split in §2.1 is
+   already applied; the variable is what makes it mean anything.
 5. **Confirm nothing is forwarded to it** — 05-router.md §3's table is still
    the whole NAT list, with UPnP and "DMZ host" off.
 6. **Consider not networking it at all.** The cheapest and most effective
@@ -560,8 +563,9 @@ translating or still relaying DNS.
   curl -sI https://traefik.${DOMAIN}
   ```
 
-  If the `lan-only` split in §2.1 is applied, `curl -sI https://proxmox.${DOMAIN}`
-  must then return 403 — that is the change's proof.
+  But `curl -sI https://proxmox.${DOMAIN}` from a client outside
+  `${ADMIN_SUBNET}` must return 403 — that is the §2.1 split's proof, and the
+  one line in this block that distinguishes it from the previous arrangement.
 
 **Do not use `ping <another wireless client>` to test client isolation.**
 Windows blocks inbound ICMP echo by default, so the ping fails whether

@@ -20,7 +20,7 @@ load_env "${ROOT}/.env"
 
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
-  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET
+  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
@@ -332,6 +332,91 @@ strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/
 if [[ -n "${strayid}" ]]; then
   bad "chain-identity is reserved for Authentik's own routes:"
   printf '%s\n' "${strayid}" | sed 's/^/      /'
+fi
+
+# ---------------------------------------------------------------------------
+# chain-admin is narrower than chain-internal, and must stay that way. Every
+# consumer device on the LAN is trusted by position in five other places; the
+# administrative surfaces do not have to accept it. The vacuity test is the
+# point of the check - an admin-only range covering ${LAN_SUBNET} passes a
+# name-only check while enforcing nothing.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" python3 - "${RENDERED}/traefik/dynamic/middlewares.yaml" <<'CHAINPY'
+import ipaddress, os, sys, yaml
+
+mw = ((yaml.safe_load(open(sys.argv[1])) or {}).get("http") or {}).get("middlewares") or {}
+out = []
+
+def chain(name):
+    return [str(m).split("@")[0] for m in ((mw.get(name) or {}).get("chain") or {}).get("middlewares", [])]
+
+ranges = ((mw.get("admin-only") or {}).get("ipAllowList") or {}).get("sourceRange") or []
+if not ranges:
+    out.append("FAIL admin-only is not defined, or declares no sourceRange")
+
+admin, internal = chain("chain-admin"), chain("chain-internal")
+if not admin or not internal:
+    out.append("FAIL chain-admin or chain-internal is missing - the check is broken, not the configuration")
+if "admin-only" not in admin:
+    out.append("FAIL chain-admin does not use admin-only")
+if "lan-only" in admin:
+    out.append("FAIL chain-admin still carries lan-only, so it is no narrower than chain-internal")
+if "lan-only" not in internal:
+    out.append("FAIL chain-internal no longer uses lan-only - the recovery tools need the whole LAN")
+if "admin-only" in internal:
+    out.append("FAIL chain-internal uses admin-only, which locks the LAN out of the recovery tools")
+
+lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
+nets = []
+for r in ranges:
+    try:
+        nets.append(ipaddress.ip_network(r))
+    except ValueError as exc:
+        out.append("FAIL admin-only range %r is not a valid network: %s" % (r, exc))
+
+# Exact coverage, not a per-range test: two halves of the LAN cover it while
+# neither is a supernet of it, and a per-range check would pass. CIDR networks
+# are either disjoint or nested, so subtracting each one is exact.
+def uncovered(target, ranges):
+    remaining = [target]
+    for net in ranges:
+        keep = []
+        for part in remaining:
+            if net.version != part.version:
+                keep.append(part)
+            elif part.subnet_of(net):
+                pass
+            elif net.subnet_of(part):
+                keep.extend(part.address_exclude(net))
+            else:
+                keep.append(part)
+        remaining = keep
+    return remaining
+
+if nets and not uncovered(lan, nets):
+    out.append("FAIL admin-only covers the whole of %s, so chain-admin enforces nothing beyond chain-internal" % lan)
+elif nets and not any(n.version == lan.version and n.subnet_of(lan) for n in nets):
+    out.append("NOTE no admin-only range is inside %s - chain-admin is reachable over WireGuard only" % lan)
+
+print("\n".join(out))
+CHAINPY
+  )"; then
+    chains="FAIL the chain-admin check did not run to completion - unverified, not passed"
+  fi
+  if [[ -z "${chains//[[:space:]]/}" ]]; then
+    pass "chain-admin is narrower than chain-internal, and not vacuously so"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] || continue
+      case "${line}" in
+        FAIL*) bad "${line#FAIL }" ;;
+        NOTE*) note "${line#NOTE }" ;;
+      esac
+    done <<<"${chains}"
+  fi
+else
+  note "PyYAML absent - the chain-admin narrowing was NOT verified"
 fi
 
 # Traefik's file provider also loads .yml and .toml. Every check above globs

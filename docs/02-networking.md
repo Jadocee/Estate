@@ -71,6 +71,7 @@ chain determines reachability:
 | `chain-authenticated` | the internet, after Authentik | DMZ |
 | `chain-identity` | the internet | the Pi — Authentik only |
 | `chain-internal` | LAN and WireGuard only (`ipAllowList`) | LAN or the Pi |
+| `chain-admin` | `${ADMIN_SUBNET}` and WireGuard, after Authentik | LAN or the Pi |
 
 Administrative interfaces are never on `chain-public` or
 `chain-authenticated`; authentication in front of an admin panel is a second
@@ -92,7 +93,11 @@ circular dependency:
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | LAN/VPN **and** Authentik |
 
-`chain-admin` is `chain-internal` plus forward auth. Putting the \*arr stack
+`chain-admin` is forward auth **and** a narrower source range: it uses
+`admin-only` (`${ADMIN_SUBNET}` plus `${WG_SUBNET}`) where `chain-internal`
+uses `lan-only`. The whole LAN includes every consumer appliance in the house,
+and the administrative surfaces do not have to accept it; the recovery tools on
+`chain-internal` do, for the reason above. Putting the \*arr stack
 behind it matters: those panels hold indexer credentials, API keys and a file
 manager pointed at your storage, and network position alone is a weak claim once
 any device on the LAN is compromised. Putting AdGuard behind it would mean that
@@ -124,7 +129,7 @@ and six rendered enumerations treat that as a credential:
 | Where | What membership grants |
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
-| `lan-only` | every `chain-internal` **and** `chain-admin` route — one middleware, two chains |
+| `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
 | CrowdSec whitelist | decisions are never raised against the address |
 | `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
 | `forwardedHeadersTrustedIPs` | the source may declare its own client address |

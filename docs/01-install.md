@@ -27,7 +27,14 @@ root escalate individually, which keeps `docker compose` out of root's hands.
 
 The first run stops after `env`, because the values only you know — domain,
 addresses, Cloudflare token, WireGuard password — cannot be generated. Fill
-them in and resume:
+them in and resume.
+
+**`ADMIN_SUBNET` is the one people miss.** It is the range you administer
+from, and `chain-admin` accepts nothing else on the LAN: leave it at the
+example and Proxmox, Dozzle and the \*arr UIs answer 403 from your laptop.
+Reserve your admin machines into a contiguous range on the router and put that
+range here. Setting it to `LAN_SUBNET` is rejected, because a range covering
+the whole LAN reads as a restriction and is not one.
 
 ```bash
 ${EDITOR:-nano} .env
@@ -61,6 +68,9 @@ Individual steps, when something needs redoing:
 - the rendered YAML parses, and the rendered nftables ruleset parses — the
   latter needs root, so run under `sudo` to include it; unprivileged runs say
   the check was skipped rather than reporting the ruleset invalid;
+- `chain-admin` is genuinely narrower than `chain-internal` — it uses
+  `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
+  not cover `${LAN_SUBNET}`;
 - every router carries a middleware chain, and every router on a public chain
   is resolved through its service to the addresses it proxies, which must be
   inside `DMZ_SUBNET` — being declared in the right file is not enough;

@@ -14,7 +14,7 @@ TREES="${RENDER_TREES:-traefik squid vector crowdsec}"
 # Adding a ${VAR} to a template requires adding it here. validate.sh fails the
 # build if the two drift apart.
 VARS='DOMAIN ACME_EMAIL
-LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP
+LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP ADMIN_SUBNET
 WG_SUBNET WG_PORT
 DMZ_IF DMZ_VLAN_ID DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
 DOCKER_SUBNET
