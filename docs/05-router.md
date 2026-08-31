@@ -49,6 +49,8 @@ nslookup traefik.${DOMAIN}      # must answer ${PI_LAN_IP}, not a public address
 
 ## 3. Port forwarding — exactly three things
 
+Three things, four rows: 443 is forwarded as both TCP and UDP.
+
 Under the router's NAT / Virtual Server configuration, forward to
 `${PI_LAN_IP}`:
 
@@ -97,6 +99,15 @@ around the Pi. Nothing warns you — the DMZ keeps working, and stops isolating.
 So: create VLAN `${DMZ_VLAN_ID}` as port membership only. Do not create a LAN
 interface, IP address, or DHCP scope for it. DMZ hosts are statically addressed
 with `${DMZ_PI_IP}` as their gateway, which is the Pi.
+
+**This prohibition is specific to VLAN 20.** Creating a *network* — a VLAN ID
+with its own subnet, gateway address and DHCP scope — is the ordinary way to
+add a segment on this router, and it is what a segment for a television or for
+IoT devices would require. Same screen, same fields, opposite requirement: for
+those it is mandatory, for VLAN `${DMZ_VLAN_ID}` it silently voids every DMZ
+rule in `gateway.nft`. Check which VLAN ID is in the field before saving. The
+segmentation questions themselves are worked through in
+[06-segments.md](06-segments.md).
 
 Verify from a DMZ host:
 
@@ -222,3 +233,37 @@ any of its addresses — including `${PI_LAN_IP}`. That is deliberate, and it is
 not the DMZ leaking: those packets terminate on the Pi rather than crossing it.
 What must fail is traffic *through* the Pi to another LAN host, which the
 `forward` chain drops. Test with a LAN device, not the gateway.
+
+---
+
+## 10. What else the router holds, and when to re-check it
+
+Three of this deployment's properties depend on §2, §4 and §5. Anything you
+attach to the LAN adds settings here that nothing in this repository can render
+or validate either — and their failure mode is the same one §4 describes: it
+keeps working and stops enforcing.
+
+| Setting | Where | Re-check after |
+|---|---|---|
+| Address reservations for the Pi, the TV and any access point | DHCP | a firmware update or an Omada re-adoption |
+| DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
+| Advertised DNS, still `${PI_LAN_IP}` alone | DHCP | any adoption; controllers default to advertising the gateway |
+| An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |
+| The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
+| Bandwidth Control, if set | §6 | a change of line rate |
+
+**Nothing here is backed up.** `backup.sh` archives Docker volumes, the
+Authentik dump and `.env`; it holds nothing router-side. Export the router's
+configuration into `${BACKUP_DEST}` by hand after any change, or this checklist
+is the only record of what the correct state was.
+
+**The console trap.** A games console on the LAN will report a strict or
+moderate NAT type and degrade party chat, and the household fix everyone
+reaches for is turning UPnP on — which silently undoes §3's enumeration and is
+exactly the kind of decision AGENTS.md §5 exists to record. The alternative is
+a scoped static forward for that console, priced against §3's "nothing else,
+ever".
+
+Consumer devices — the television, a downstream Wi-Fi router, IoT — are worked
+through in [06-segments.md](06-segments.md), including what LAN membership
+grants and why a segment is not the first control to reach for.

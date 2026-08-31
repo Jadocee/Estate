@@ -137,6 +137,7 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
+| [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 
 ## Common operations
 

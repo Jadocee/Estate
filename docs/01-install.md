@@ -188,7 +188,10 @@ one, and would have failed at first pull.
 2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
    advertise the Pi as the *only* DNS server, reserve its address, and add a
    static route to the DMZ. Full procedure, with the traps that silently
-   disable the DMZ, in [05-router.md](05-router.md).
+   disable the DMZ, in [05-router.md](05-router.md). If a television, a
+   downstream Wi-Fi router or other consumer devices are attached, read
+   [06-segments.md](06-segments.md) as well — it covers what LAN membership
+   grants them and which controls are actually available.
 3. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded

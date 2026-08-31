@@ -116,6 +116,31 @@ redirection want it. Certificates use DNS-01, so you may close 80 entirely if
 you accept that plain-HTTP visitors get a connection error rather than a
 redirect.
 
+### What LAN membership grants
+
+The tables above say what a chain reaches. They do not say who is on the LAN,
+and six rendered enumerations treat that as a credential:
+
+| Where | What membership grants |
+|---|---|
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
+| `lan-only` | every `chain-internal` **and** `chain-admin` route — one middleware, two chains |
+| CrowdSec whitelist | decisions are never raised against the address |
+| `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
+| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
+| Squid `http_access allow lan` | the forward proxy is offered |
+
+Nothing in this repository decides membership, records it, or can detect a new
+member. A television, a bridged access point and a shared Wi-Fi passphrase all
+add to that set, and `make validate` passes identically either way. Note also
+what is not in the Pi's path at all: a LAN device reaching
+`${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
+here can see.
+
+[06-segments.md](06-segments.md) works through the consumer devices this
+applies to — a wired TV and a downstream Wi-Fi router carrying IoT and phones —
+and the controls that are actually available.
+
 ### Why this is already a secure external access path
 
 No tunnel broker is required to expose specific services safely. The controls
