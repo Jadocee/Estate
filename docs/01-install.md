@@ -27,7 +27,17 @@ root escalate individually, which keeps `docker compose` out of root's hands.
 
 The first run stops after `env`, because the values only you know — domain,
 addresses, Cloudflare token, WireGuard password — cannot be generated. Fill
-them in and resume:
+them in and resume.
+
+**`ADMIN_SUBNET` is the one people miss.** It is the range you administer
+from, and `chain-admin` accepts nothing else on the LAN: leave it at the
+example and Proxmox, Dozzle and the \*arr UIs answer 403 from your laptop.
+Reserve your admin machines into a contiguous range on the router, exclude that
+range from the DHCP pool, and put it here — a reservation puts your machines
+inside the range but keeps nothing else out. Validation rejects a range
+covering `LAN_SUBNET`, which reads as a restriction and is not one, and a range
+containing `PROXMOX_HOST` or either VM, which are hosts `chain-admin`
+protects.
 
 ```bash
 ${EDITOR:-nano} .env
@@ -61,6 +71,9 @@ Individual steps, when something needs redoing:
 - the rendered YAML parses, and the rendered nftables ruleset parses — the
   latter needs root, so run under `sudo` to include it; unprivileged runs say
   the check was skipped rather than reporting the ruleset invalid;
+- `chain-admin` is genuinely narrower than `chain-internal` — it uses
+  `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
+  not cover `${LAN_SUBNET}`;
 - every router carries a middleware chain, and every router on a public chain
   is resolved through its service to the addresses it proxies, which must be
   inside `DMZ_SUBNET` — being declared in the right file is not enough;
@@ -188,7 +201,10 @@ one, and would have failed at first pull.
 2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
    advertise the Pi as the *only* DNS server, reserve its address, and add a
    static route to the DMZ. Full procedure, with the traps that silently
-   disable the DMZ, in [05-router.md](05-router.md).
+   disable the DMZ, in [05-router.md](05-router.md). If a television, a
+   downstream Wi-Fi router or other consumer devices are attached, read
+   [06-segments.md](06-segments.md) as well — it covers what LAN membership
+   grants them and which controls are actually available.
 3. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded

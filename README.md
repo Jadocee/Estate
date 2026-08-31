@@ -50,7 +50,10 @@ Internet
 4. **Five middleware chains, one per router.** `chain-public`,
    `chain-authenticated` (both require a DMZ backend), `chain-identity`
    (Authentik's own routes, the single recorded exception), `chain-internal`
-   (LAN/VPN source ranges) and `chain-admin` (internal plus forward auth).
+   (LAN/VPN source ranges) and `chain-admin` (a narrower admin range, plus
+   forward auth — a television on the LAN is not in the admin range, so
+   `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a direct connection to
+   `${PROXMOX_HOST}:8006` is switched LAN traffic and unaffected).
    Every router picks exactly one, and validation fails if any router has none.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
@@ -62,8 +65,9 @@ Internet
    the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
    Squid as well. The LAPI is published on loopback for it and nowhere else.
 7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
-   Traefik exposes nothing without an explicit router; admin interfaces are
-   `chain-internal` regardless of whether authentication also protects them.
+   Traefik exposes nothing without an explicit router; admin interfaces carry a
+   source restriction regardless of whether authentication also protects them,
+   and `chain-admin`'s is narrower than the LAN.
 8. **Modular Compose.** `compose.yaml` uses `include:` so stacks can be reasoned
    about separately while remaining a single project. Networks and volumes are
    external, created once by `host-prep.sh`, so no stack owns shared state.
@@ -137,6 +141,7 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
+| [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 
 ## Common operations
 

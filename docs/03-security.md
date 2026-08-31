@@ -212,8 +212,8 @@ than proxying it.
 
 ## Dozzle
 
-Live container logs at `logs.${DOMAIN}`, behind `chain-admin` — LAN or VPN
-*and* an Authentik session. Logs contain request paths, hostnames, error traces
+Live container logs at `logs.${DOMAIN}`, behind `chain-admin` — the admin
+range or VPN, *and* an Authentik session. Logs contain request paths, hostnames, error traces
 and occasionally tokens; the panel is treated as an admin surface, not a
 convenience.
 

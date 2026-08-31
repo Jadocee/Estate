@@ -71,6 +71,7 @@ chain determines reachability:
 | `chain-authenticated` | the internet, after Authentik | DMZ |
 | `chain-identity` | the internet | the Pi — Authentik only |
 | `chain-internal` | LAN and WireGuard only (`ipAllowList`) | LAN or the Pi |
+| `chain-admin` | `${ADMIN_SUBNET}` and WireGuard, after Authentik | LAN or the Pi |
 
 Administrative interfaces are never on `chain-public` or
 `chain-authenticated`; authentication in front of an admin panel is a second
@@ -90,9 +91,13 @@ circular dependency:
 |---|---|---|
 | Traefik dashboard, AdGuard, wg-easy | `chain-internal` | recovery tools — must work when Authentik is down |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
-| Proxmox, \*arr stack, application UIs | `chain-admin` | LAN/VPN **and** Authentik |
+| Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}`/VPN **and** Authentik |
 
-`chain-admin` is `chain-internal` plus forward auth. Putting the \*arr stack
+`chain-admin` is forward auth **and** a narrower source range: it uses
+`admin-only` (`${ADMIN_SUBNET}` plus `${WG_SUBNET}`) where `chain-internal`
+uses `lan-only`. The whole LAN includes every consumer appliance in the house,
+and the administrative surfaces do not have to accept it; the recovery tools on
+`chain-internal` do, for the reason above. Putting the \*arr stack
 behind it matters: those panels hold indexer credentials, API keys and a file
 manager pointed at your storage, and network position alone is a weak claim once
 any device on the LAN is compromised. Putting AdGuard behind it would mean that
@@ -115,6 +120,31 @@ The router forwards exactly three things: TCP 80, TCP/UDP 443, UDP
 redirection want it. Certificates use DNS-01, so you may close 80 entirely if
 you accept that plain-HTTP visitors get a connection error rather than a
 redirect.
+
+### What LAN membership grants
+
+The tables above say what a chain reaches. They do not say who is on the LAN,
+and six rendered enumerations treat that as a credential:
+
+| Where | What membership grants |
+|---|---|
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
+| `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
+| CrowdSec whitelist | decisions are never raised against the address |
+| `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
+| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
+| Squid `http_access allow lan` | the forward proxy is offered |
+
+Nothing in this repository decides membership, records it, or can detect a new
+member. A television, a bridged access point and a shared Wi-Fi passphrase all
+add to that set, and `make validate` passes identically either way. Note also
+what is not in the Pi's path at all: a LAN device reaching
+`${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
+here can see.
+
+[06-segments.md](06-segments.md) works through the consumer devices this
+applies to — a wired TV and a downstream Wi-Fi router carrying IoT and phones —
+and the controls that are actually available.
 
 ### Why this is already a secure external access path
 

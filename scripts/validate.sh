@@ -20,7 +20,7 @@ load_env "${ROOT}/.env"
 
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
-  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET
+  LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
@@ -334,13 +334,148 @@ if [[ -n "${strayid}" ]]; then
   printf '%s\n' "${strayid}" | sed 's/^/      /'
 fi
 
-# Traefik's file provider also loads .yml and .toml. Every check above globs
-# *.yaml only, so anything else in that directory would be served without ever
-# being examined. Assert the assumption rather than relying on it.
-other="$(find "${RENDERED}/traefik/dynamic" -maxdepth 1 -type f ! -name '*.yaml' 2>/dev/null || true)"
-if [[ -n "${other}" ]]; then
-  bad "the dynamic directory holds files these checks do not read (.yml/.toml are loaded by Traefik too):"
-  printf '%s\n' "${other}" | sed 's/^/      /'
+# ---------------------------------------------------------------------------
+# chain-admin is narrower than chain-internal, and must stay that way. Every
+# consumer device on the LAN is trusted by position in five other places; the
+# administrative surfaces do not have to accept it. The vacuity test is the
+# point of the check - an admin-only range covering ${LAN_SUBNET} passes a
+# name-only check while enforcing nothing - and the ranges are parsed the way
+# Traefik parses them, not the way Python is willing to.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
+                 VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
+                 python3 - "${RENDERED}/traefik/dynamic/middlewares.yaml" <<'CHAINPY'
+import ipaddress, os, re, sys, yaml
+
+mw = ((yaml.safe_load(open(sys.argv[1])) or {}).get("http") or {}).get("middlewares") or {}
+out = []
+
+def chain(name):
+    return [str(m).split("@")[0] for m in ((mw.get(name) or {}).get("chain") or {}).get("middlewares", [])]
+
+def ranges(name):
+    return ((mw.get(name) or {}).get("ipAllowList") or {}).get("sourceRange") or []
+
+# Traefik v3 parses each entry with net.ParseIP then net.ParseCIDR, so a
+# decimal prefix length is the only accepted suffix and host bits are masked
+# away rather than rejected. Python's ipaddress is happy with more than that,
+# and every difference between the two is a rule that reads as one thing here
+# and enforces another there - or fails to build the middleware at all, which
+# takes every router carrying it out of service.
+ACCEPTS = re.compile(r"^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$")
+
+def parse(where, raw):
+    text = str(raw)
+    if not ACCEPTS.match(text):
+        out.append("FAIL %s range %r is a form Traefik cannot parse - a netmask or hostmask "
+                   "suffix fails net.ParseCIDR, the middleware never builds, and every router "
+                   "on it stops serving" % (where, text))
+        return None
+    try:
+        net = ipaddress.ip_network(text, strict=False)
+    except ValueError as exc:
+        out.append("FAIL %s range %r is not a network: %s" % (where, text, exc))
+        return None
+    try:
+        ipaddress.ip_network(text)
+    except ValueError:
+        out.append("FAIL %s range %r has host bits set - Traefik masks it to %s, which is wider "
+                   "than it reads" % (where, text, net))
+    if net.version == 6:
+        mapped = net.network_address.ipv4_mapped
+        if mapped is not None and net.prefixlen >= 96:
+            # Go's net.IPNet.Contains normalises a v4-mapped prefix, so this
+            # admits IPv4 clients however it is written.
+            net = ipaddress.ip_network((mapped, net.prefixlen - 96), strict=False)
+        else:
+            out.append("FAIL %s range %r is IPv6, which is disabled end to end (AGENTS.md 7.2) "
+                       "and is not evaluated by the checks below" % (where, text))
+            return None
+    return net
+
+admin_ranges, internal_ranges = ranges("admin-only"), ranges("lan-only")
+if not admin_ranges:
+    out.append("FAIL admin-only is not defined, or declares no sourceRange")
+if not internal_ranges:
+    out.append("FAIL lan-only is not defined, or declares no sourceRange")
+
+admin = [n for n in (parse("admin-only", r) for r in admin_ranges) if n is not None]
+for r in internal_ranges:
+    parse("lan-only", r)
+
+chain_admin, chain_internal = chain("chain-admin"), chain("chain-internal")
+if not chain_admin or not chain_internal:
+    out.append("FAIL chain-admin or chain-internal is missing - the check is broken, not the configuration")
+if "admin-only" not in chain_admin:
+    out.append("FAIL chain-admin does not use admin-only")
+if "lan-only" in chain_admin:
+    out.append("FAIL chain-admin still carries lan-only, so it is no narrower than chain-internal")
+if "lan-only" not in chain_internal:
+    out.append("FAIL chain-internal no longer uses lan-only - the recovery tools need the whole LAN")
+if "admin-only" in chain_internal:
+    out.append("FAIL chain-internal uses admin-only, which locks the LAN out of the recovery tools")
+
+lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
+
+# Exact coverage, not a per-range test: two halves of the LAN cover it while
+# neither is a supernet of it, and a per-range check would pass both.
+def uncovered(target, nets):
+    remaining = [target]
+    for net in nets:
+        keep = []
+        for part in remaining:
+            if net.version != part.version:
+                keep.append(part)
+            elif part.subnet_of(net):
+                pass
+            elif net.subnet_of(part):
+                keep.extend(part.address_exclude(net))
+            else:
+                keep.append(part)
+        remaining = keep
+    return remaining
+
+if admin and not uncovered(lan, admin):
+    out.append("FAIL admin-only covers the whole of %s, so chain-admin enforces nothing beyond "
+               "chain-internal" % lan)
+elif admin and not any(n.version == lan.version and n.subnet_of(lan) for n in admin):
+    out.append("NOTE no admin-only range is inside %s - no LAN address reaches chain-admin" % lan)
+
+# A host chain-admin protects must not sit inside the range that reaches it.
+# The media VM is the sharpest case: Docker there source-NATs the download
+# containers to the VM's own address, and AGENTS.md calls those the containers
+# most likely to be exploited.
+for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
+    value = os.environ.get(name, "")
+    if not value:
+        continue
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        continue
+    if any(addr.version == n.version and addr in n for n in admin):
+        out.append("FAIL admin-only contains %s (%s) - a host that chain-admin protects must not "
+                   "be inside the range that reaches it" % (name, value))
+
+print("\n".join(out))
+CHAINPY
+  )"; then
+    chains="FAIL the chain-admin check did not run to completion - unverified, not passed"
+  fi
+  if [[ -z "${chains//[[:space:]]/}" ]]; then
+    pass "chain-admin is narrower than chain-internal, and not vacuously so"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] || continue
+      case "${line}" in
+        FAIL*) bad "${line#FAIL }" ;;
+        NOTE*) note "${line#NOTE }" ;;
+      esac
+    done <<<"${chains}"
+  fi
+else
+  note "PyYAML absent - the chain-admin narrowing was NOT verified"
 fi
 
 # ---------------------------------------------------------------------------

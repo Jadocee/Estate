@@ -149,7 +149,7 @@ to signal Traefik with `USR1` — which the socket proxy refuses by design
 | `chain-authenticated` | above + Authentik forward auth | internet-facing, DMZ backend, browser clients |
 | `chain-identity` | headers, rate limit, compress, CrowdSec | **Authentik only** — see below |
 | `chain-internal` | headers, `lan-only`, compress | LAN/VPN only |
-| `chain-admin` | above + Authentik forward auth | LAN/VPN **and** a session |
+| `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or VPN, **and** a session |
 
 `chain-internal` deliberately omits CrowdSec: internal ranges are whitelisted
 anyway, and banning yourself out of the recovery tools is a bad failure mode.
@@ -158,6 +158,18 @@ anyway, and banning yourself out of the recovery tools is a bad failure mode.
 dashboard, AdGuard and wg-easy must remain reachable when Authentik is down —
 otherwise a DNS or identity outage prevents you logging in to fix the DNS or
 identity outage. Everything else administrative uses `chain-admin`.
+
+**`chain-admin` uses `admin-only`, not `lan-only`.** The two chains shared one
+`ipAllowList` until the segmentation questions in docs/06-segments.md made the
+consequence explicit: every consumer appliance on the LAN — a television, a
+robot vacuum, a guest's phone, everything behind a bridged access point — was
+inside the source range for Proxmox, Dozzle and the \*arr UIs, needing only an
+Authentik session to go further. `admin-only` is `${ADMIN_SUBNET}` plus
+`${WG_SUBNET}`. `chain-internal` deliberately keeps `lan-only`, because §4's
+recovery property requires the whole LAN to reach the recovery tools, and
+because Jellyfin is on that chain for the television. `validate.sh` asserts
+both halves and rejects an `admin-only` range that covers `${LAN_SUBNET}`,
+which would pass a name-only check while enforcing nothing.
 
 `chain-identity` exists because Authentik is the one service that is
 internet-facing without a DMZ backend, and it cannot be otherwise: it serves
@@ -220,6 +232,12 @@ chain at all, which is how an invariant is broken quietly.
 | AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
 | The blocklist file is the **default set, not an enforced one** | The script adds what is missing and never removes anything, so a list the operator deleted in the UI stays deleted. An enforcing sync would silently undo a deliberate change on the next run | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery |
 | Images pinned to **current releases**, four held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
+| The wired **TV stays on the LAN**, unsegmented, recorded rather than left unwritten | Nothing is forwarded to it, it resolves through AdGuard with its real source address preserved, and its Jellyfin path works only because it is a LAN client. A VLAN buys containment of lateral movement and nothing else — telemetry and ACR are egress and leave the house identically on any VLAN. §1 requires every exception to be written down, and a consumer appliance inside the source-address trust class that gates `chain-internal` and `trusted_admin` was an unwritten one | Moving it to a new subnet returns 403 on `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every `chain-internal` route at once — the dashboard that serves the bouncer key, AdGuard, wg-easy and Jellyfin. `chain-admin` is no longer among them; see the `admin-only` row below |
+| **Rejected: commercial-VPN egress for the TV**, on every mechanism | wg0 has no upstream, so a peer's full-tunnel traffic exits by the same address the TV already uses. gluetun's guarantee is namespace sharing, which physical hardware cannot join, and this tree contains no `ip rule`, no fwmark and no secondary routing table. The router's own VPN is already rejected. docs/04-services.md decided the same question one layer down: Jellyfin egresses direct because playback through a commercial VPN is "pointless and slow" | A VPN client on the TV breaks its primary function — the major streaming services block commercial exit addresses — and collides with the AdGuard half of the same question: resolving at home while egressing through a provider is the leak pattern the media stack's `DOT: "on"` row exists to prevent, and resolving through the tunnel loses the `*.${DOMAIN}` rewrite that is the TV's only route to Jellyfin |
+| If the TV is ever segmented, the **ER7206 routes that VLAN**, and never VLAN 20 | VLAN 20 is one flat layer-2 segment: intra-subnet traffic is switched and never enters the `forward` chain, so nothing in `gateway.nft` can keep a TV away from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}` — it would reach them plaintext, behind Traefik, CrowdSec, AppSec and Authentik. A Pi-routed leg is defensible but costs DHCP (nothing here serves it), throughput and availability; the router-routed one costs auditability | A router-routed segment still needs Pi rules: its traffic arrives on `${LAN_IF}`, matches no `iifname "${DMZ_IF}"` rule, and is accepted by `oifname "br-*" accept` — so it reaches every published container port. And omitting an explicit deny for `${DMZ_SUBNET}` lets it into the whole DMZ through `iifname "${LAN_IF}" oifname "${DMZ_IF}" accept` |
+| A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all six `${LAN_SUBNET}` enumerations |
+| `chain-admin` uses **`admin-only`**, a narrower range than `chain-internal`'s | The two chains shared `lan-only`, so every consumer device on the LAN was inside the source range for the Proxmox, Dozzle and \*arr routes. It is one middleware, one substituted line and one variable, it cannot lock anyone out of SSH, and it is recoverable by editing `.env` and re-rendering | Putting `lan-only` back, or widening `${ADMIN_SUBNET}` to the LAN, restores a position-only claim on the administrative surfaces — `validate.sh` fails both. Applying it to `chain-internal` instead is the opposite error: it locks the LAN out of the recovery tools and puts Jellyfin behind an admin range |
+| **Rejected: a guest SSID, or a downstream NAT, as the IoT boundary** | Where a guest bridge does isolate it blocks private-to-private traffic, which includes `${PI_LAN_IP}:53` — so the device trusted least loses AdGuard, the only control that touches its dominant risk. A downstream NAT isolates in the wrong direction: it filters WAN→LAN and passes LAN→WAN, and its WAN address sits inside `${LAN_SUBNET}` | Recording "the vacuum is isolated" on the strength of a checkbox label is §6's failure — an option the software silently ignores is indistinguishable from one that works — and §1's rule that a change widening exposure silently is not acceptable |
 
 ---
 
@@ -333,6 +351,49 @@ runs is worse than no step.
    actually loads the plugin, whether the bouncer actually drops a packet, and
    whether Authentik accepts the outpost are all confirmed by hand, once, using
    the procedures in docs/. A post-deployment smoke test would close that.
+10. **`trusted_admin` still covers the whole LAN.** `chain-admin` has been
+    narrowed to `${ADMIN_SUBNET}`, but every consumer device on
+    `${LAN_SUBNET}` remains inside sshd's and wg-easy's source allowlist,
+    inside `chain-internal`, inside the CrowdSec whitelist and
+    `clientTrustedIPs`, and inside Squid's `allow lan`. Narrowing
+    `trusted_admin` is the more dangerous half and is deliberately not done
+    here: `ct state established,related accept` means the operator's own
+    session survives the reload, so `dmz-setup.sh`'s 120-second auto-revert
+    does not catch a lockout that only appears at the next login. Prove a
+    second admin path first — a physical console, or a VPN peer — and apply it
+    through `dmz-setup.sh` with the admin address already in the set.
+    `chain-internal` cannot be narrowed at all while Jellyfin is on it and the
+    recovery property stands. See docs/06-segments.md §2.1.
+11. **There is no inventory of what is on the LAN, and membership is the
+    credential.** Six rendered enumerations key on `${LAN_SUBNET}`; nothing
+    records who is in it and nothing can detect a new member.
+12. **Router-side DNS enforcement is unconfirmed on this unit.** Whether the
+    ER7206 can express an outbound ACL on destination ports 53 and 853 in this
+    mode and firmware, and whether "DNS Override" exists at all — it is gated
+    on Omada Controller v5.15.20+ with matching gateway firmware — decides
+    whether the only available enforcement point exists. Neither has been seen
+    on the device. Note also that any such rule must exempt `${PI_LAN_IP}` as a
+    source, or Unbound's recursion dies and the household loses DNS while the
+    change reads as hardening.
+13. **No mDNS or SSDP reflector, and no decision about one.** There is no
+    Avahi, no reflector and no IGMP proxy here, so any routed boundary
+    permanently ends casting, AirPlay, AirPrint, DLNA, Wake-on-LAN and
+    Jellyfin's UDP 7359 client discovery across it. This is what makes every
+    segmentation option cost something the household notices.
+14. **The router's and any access point's configuration is not backed up.**
+    `backup.sh` archives Docker volumes, the Authentik dump and `.env` and
+    nothing else. §9 already says both are re-verified by hand after a firmware
+    update or an Omada re-adoption; there is currently nothing to compare
+    against. Sits beside §7.4.
+15. **No guest access policy.** The only honest current answer is that handing
+    out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan-only`,
+    the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and nothing here
+    mitigates it.
+16. **AdGuard's per-client capability is unverified against v0.107.79.**
+    Whether per-client filtering assignment exists in this version decides
+    whether a DHCP reservation buys a policy lever or only a stable query-log
+    label — and that is the cheapest per-device control available. Check the
+    pinned version's own documentation before writing it into docs (§6).
 
 ---
 
@@ -377,7 +438,18 @@ runs is worse than no step.
 | AdGuard's memory climbs after a rebuild | The default blocklists total ~61 MB of rules; HaGeZi TIF is 43 MB of that. Comment it out in `config/static/adguard/filters.tsv` |
 | A blocklist shows 0 rules in AdGuard | It was added but did not download — check the URL is still live; `make adguard-filters` is safe to re-run |
 | An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
+| `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
+| A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |
+| Proxmox, Dozzle or an \*arr UI returns 403 from a machine that used to reach it | Its address is outside `${ADMIN_SUBNET}`. Reserve it into that range on the router, or widen the range — but not to `${LAN_SUBNET}`, which `validate.sh` rejects as vacuous |
 | The largest downloads are never cached | `SQUID_MAX_OBJECT_MB` is below the object size, or so close to `SQUID_CACHE_MB` that one object evicts the cache |
+| A device stops appearing in AdGuard's query log | It has a hardcoded resolver or a DoH endpoint. The advertised resolver is compliance, not enforcement, and the Pi cannot enforce it for a LAN client — LAN egress never crosses the Pi |
+| Every wireless device shows one address in AdGuard's Top clients | A downstream Wi-Fi router is still NATting, or still running a DNS relay in bridge mode. Confirm with `tcpdump -ni ${LAN_IF} icmp` on the Pi while a wireless client pings it |
+| Random devices lose internal name resolution after a reboot | Two DHCP servers on `${LAN_SUBNET}` answering first-response — a downstream router bridged with its DHCP server left on |
+| Wireless clients can reach DMZ hosts | The access point's uplink port is a tagged member of VLAN `${DMZ_VLAN_ID}`. A consumer AP is a transparent bridge; the passphrase is then the only barrier |
+| A segmented device gets 403 on `media.${DOMAIN}` | `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. Do not widen it — the recovery tools are on it, including the dashboard that serves the bouncer key. Give the `jellyfin` router its own chain |
+| A segmented device loses DNS and Jellyfin at the same moment | It earned a CrowdSec decision: its subnet is outside `whitelists.yaml.tmpl` and `clientTrustedIPs`, and the host bouncer drops in the kernel |
+| A TV or IoT device declares the network broken and disables its apps | A blocklist covers its vendor connectivity-check hostname. Indistinguishable from a dead network from the device's side |
+| Casting, AirPlay or Wake-on-LAN stops after a segmentation change | Expected and permanent: nothing here reflects mDNS or SSDP, and a unicast permit does not restore discovery |
 
 ---
 
@@ -398,6 +470,10 @@ the deployment means re-running the installers, not editing the units.
   membership and the static route to the DMZ. It is documented in
   docs/05-router.md and re-verified by hand, particularly after a firmware
   update or an Omada re-adoption, either of which can re-push defaults.
+- **Any downstream access point** becomes the second such device: its mode, its
+  DHCP and DNS settings and its uplink VLAN membership are all outside this
+  repository, and none of them is backed up. docs/06-segments.md §3 is the
+  procedure and the re-verification block.
 
 Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
 and the Proxmox host. Without it the DMZ is not a boundary — any host can

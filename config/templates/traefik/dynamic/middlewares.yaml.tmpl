@@ -21,6 +21,18 @@ http:
           - "${LAN_SUBNET}"
           - "${WG_SUBNET}"
 
+    # Narrower than lan-only, and used only by chain-admin. Everything on the
+    # LAN is trusted by position in five other places, and that set includes
+    # every consumer appliance in the house; the administrative surfaces do not
+    # have to accept it. chain-internal keeps lan-only deliberately, because
+    # the recovery tools must stay reachable when Authentik is down and
+    # Jellyfin is on that chain for the television.
+    admin-only:
+      ipAllowList:
+        sourceRange:
+          - "${ADMIN_SUBNET}"
+          - "${WG_SUBNET}"
+
     rate-limit:
       rateLimit:
         average: 100
@@ -88,7 +100,7 @@ http:
       chain:
         middlewares:
           - security-headers
-          - lan-only
+          - admin-only
           - compress
           - authentik
 
