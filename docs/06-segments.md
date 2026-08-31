@@ -41,7 +41,8 @@ rendered enumerations key on LAN membership:
 | Where | What LAN membership grants |
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace |
-| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` **and** `chain-admin` route — the two chains share the middleware |
+| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
+| `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | decisions are never raised against the address |
 | `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
 | `forwardedHeadersTrustedIPs` | the source may declare its own client address |
@@ -82,9 +83,9 @@ inside this repository, where it can be rendered, validated and reverted:
 > **The cheapest real control is to split `lan-only` in two — and it is now
 > applied.** It was used in exactly two places, `chain-internal` and
 > `chain-admin`. A second `ipAllowList`, `admin-only` (`${ADMIN_SUBNET}` plus
-> `${WG_SUBNET}`), is used by `chain-admin`, so Proxmox, Dozzle and the \*arr
-> UIs are no longer reachable by the TV, the vacuum, a guest's phone or any
-> bridged wireless device. One middleware definition, one substituted line, one
+> `${WG_SUBNET}`), is used by `chain-admin`, so the Proxmox, Dozzle and \*arr
+> *routes* are no longer reachable by the TV, the vacuum, a guest's phone or
+> any bridged wireless device. One middleware definition, one substituted line, one
 > variable through invariant 4's three-place chain, no VLAN, no hardware, no
 > `nft` change, no loss of casting. `validate.sh` asserts the split and rejects
 > an `admin-only` range that covers `${LAN_SUBNET}`, which would read as
@@ -201,9 +202,11 @@ None of them is hypothetical.
 
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
    `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`.
-   **Do not fix this by adding the segment to `lan-only`** — `chain-internal`
-   and `chain-admin` share it, so that one line hands the TV the Traefik
-   dashboard, AdGuard, wg-easy, Dozzle, Proxmox and the \*arr UIs at once. The
+   **Do not fix this by adding the segment to `lan-only`** — that one line
+   hands the TV every `chain-internal` route: the Traefik dashboard, which
+   serves the CrowdSec bouncer key, plus AdGuard and wg-easy. Since §2.1's
+   split, Dozzle, Proxmox and the \*arr UIs are no longer among them, which
+   narrows the blast radius without removing the objection. The
    correct fix is a separate `ipAllowList` and a separate chain applied to the
    `jellyfin` router alone; `chain-identity` is the precedent for adding a
    chain rather than widening a shared one. Note what that drags with it:
@@ -325,9 +328,13 @@ changes which parts of §2.5 matter.
    here would notice it being restored.
 3. **Reserve its address on the router** and make the AdGuard measurement in
    §2.2.
-4. **Set `${ADMIN_SUBNET}`** to the range you administer from, and reserve
-   your admin machines into it on the router. The `lan-only` split in §2.1 is
-   already applied; the variable is what makes it mean anything.
+4. **Set `${ADMIN_SUBNET}`** to the range you administer from. The `lan-only`
+   split in §2.1 is already applied; the variable is what makes it mean
+   anything. Reserving your machines into the range is not enough on its own —
+   a reservation puts *your* devices inside it and keeps nothing else out, so
+   the range must also be excluded from the router's DHCP pool
+   (05-router.md §1). Otherwise the next device to take a lease is an
+   administrator.
 5. **Confirm nothing is forwarded to it** — 05-router.md §3's table is still
    the whole NAT list, with UPnP and "DMZ host" off.
 6. **Consider not networking it at all.** The cheapest and most effective
@@ -563,9 +570,12 @@ translating or still relaying DNS.
   curl -sI https://traefik.${DOMAIN}
   ```
 
-  But `curl -sI https://proxmox.${DOMAIN}` from a client outside
-  `${ADMIN_SUBNET}` must return 403 — that is the §2.1 split's proof, and the
-  one line in this block that distinguishes it from the previous arrangement.
+  But `curl -sI https://pve.${DOMAIN}` and `curl -sI https://logs.${DOMAIN}`
+  from a client outside `${ADMIN_SUBNET}` must return 403, and the same two
+  from a machine inside it must not — that pair is the §2.1 split's proof, and
+  the only thing in this block that distinguishes it from the previous
+  arrangement. Both halves are needed: a one-sided check cannot tell an
+  allowlist from a missing route, and the router is `pve`, not `proxmox`.
 
 **Do not use `ping <another wireless client>` to test client isolation.**
 Windows blocks inbound ICMP echo by default, so the ping fails whether

@@ -51,7 +51,9 @@ Internet
    `chain-authenticated` (both require a DMZ backend), `chain-identity`
    (Authentik's own routes, the single recorded exception), `chain-internal`
    (LAN/VPN source ranges) and `chain-admin` (a narrower admin range, plus
-   forward auth — a television on the LAN cannot reach the hypervisor).
+   forward auth — a television on the LAN is not in the admin range, so
+   `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a direct connection to
+   `${PROXMOX_HOST}:8006` is switched LAN traffic and unaffected).
    Every router picks exactly one, and validation fails if any router has none.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network

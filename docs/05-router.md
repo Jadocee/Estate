@@ -18,7 +18,7 @@ vocabulary. If a click path has drifted, the verification still holds.
 | Setting | Value | Why |
 |---|---|---|
 | LAN interface | `${ROUTER_IP}` on `${LAN_SUBNET}` | the Pi's `12-lan.network` sets this as its gateway |
-| DHCP pool | anything excluding `${PI_LAN_IP}` | the Pi is statically addressed; a lease for the same address is a slow-motion outage |
+| DHCP pool | excluding `${PI_LAN_IP}` **and all of `${ADMIN_SUBNET}`** | the Pi is statically addressed, and a lease for the same address is a slow-motion outage. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
 | Address reservation | reserve `${PI_LAN_IP}` to the Pi's MAC | belt and braces, and it documents the address in the router's own UI |
 
 The Pi does not use DHCP. Reserving its address does not configure it — it
@@ -246,6 +246,7 @@ keeps working and stops enforcing.
 | Setting | Where | Re-check after |
 |---|---|---|
 | Address reservations for the Pi, the TV and any access point | DHCP | a firmware update or an Omada re-adoption |
+| The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
 | Advertised DNS, still `${PI_LAN_IP}` alone | DHCP | any adoption; controllers default to advertising the gateway |
 | An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |

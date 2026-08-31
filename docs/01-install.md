@@ -32,9 +32,12 @@ them in and resume.
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
 from, and `chain-admin` accepts nothing else on the LAN: leave it at the
 example and Proxmox, Dozzle and the \*arr UIs answer 403 from your laptop.
-Reserve your admin machines into a contiguous range on the router and put that
-range here. Setting it to `LAN_SUBNET` is rejected, because a range covering
-the whole LAN reads as a restriction and is not one.
+Reserve your admin machines into a contiguous range on the router, exclude that
+range from the DHCP pool, and put it here — a reservation puts your machines
+inside the range but keeps nothing else out. Validation rejects a range
+covering `LAN_SUBNET`, which reads as a restriction and is not one, and a range
+containing `PROXMOX_HOST` or either VM, which are hosts `chain-admin`
+protects.
 
 ```bash
 ${EDITOR:-nano} .env

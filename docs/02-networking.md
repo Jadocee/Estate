@@ -91,7 +91,7 @@ circular dependency:
 |---|---|---|
 | Traefik dashboard, AdGuard, wg-easy | `chain-internal` | recovery tools — must work when Authentik is down |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
-| Proxmox, \*arr stack, application UIs | `chain-admin` | LAN/VPN **and** Authentik |
+| Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}`/VPN **and** Authentik |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses
 `admin-only` (`${ADMIN_SUBNET}` plus `${WG_SUBNET}`) where `chain-internal`
