@@ -6,11 +6,12 @@ services:
     depends_on:
       config-render:
         condition: service_completed_successfully
-      docker-socket-proxy:
-        condition: service_started
     environment:
       TZ: ${TZ}
-      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      # No DOCKER_HOST and no gw_socket: acquis.yaml declares only file sources
+      # and the AppSec listener, so the docker datasource is never instantiated
+      # and the socket proxy was reachable for nothing. Re-add both together
+      # with any docker acquisition, per invariant 1.
       COLLECTIONS: >-
         crowdsecurity/traefik
         crowdsecurity/http-cve
@@ -41,7 +42,6 @@ services:
       - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
     networks:
       - security
-      - socket
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
       interval: 30s
@@ -55,9 +55,6 @@ networks:
   security:
     external: true
     name: gw_security
-  socket:
-    external: true
-    name: gw_socket
 
 volumes:
   crowdsec-config:

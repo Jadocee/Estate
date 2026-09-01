@@ -454,10 +454,14 @@ is wrong either. Ordered by what it would cost if true.
    it wrong serves no TLS at all.
 5. **`HostRegexp(`^.+\.${DOMAIN}$`)` leaves the domain's dots unescaped**, so
    the outpost router also matches `a.exampleXcom`.
-6. **`clientTrustedIPs` bypasses AppSec entirely**, not just the IP bouncer:
-   the plugin returns before the AppSec branch. If so, the WAF is disabled for
-   `${LAN_SUBNET}` and `${WG_SUBNET}` on every chain carrying the middleware,
-   which belongs in §7.11's account of what LAN membership grants.
+6. ~~**`clientTrustedIPs` bypasses AppSec entirely.**~~ Confirmed in the
+   plugin's `bouncer.go` at v1.7.1: `ServeHTTP` returns at
+   `if isTrusted { bouncer.next.ServeHTTP(rw, req); return }`, which precedes
+   both the AppSec branch and the decision cache. The WAF therefore never
+   inspects `${LAN_SUBNET}` or `${WG_SUBNET}` on any chain carrying the
+   middleware. No behaviour changed — that is what a trusted list is for — but
+   it is now stated at the option, and in both "what LAN membership grants"
+   tables, which described it only as "treated as trusted".
 7. **`crowdsecAppsecFailureBlock: "true"` does not fail open** on an AppSec
    *error* (engine up, returning 500) — only on an outage. §5's row claims both
    halves fail the same way; that is true for unreachability and not for
@@ -477,9 +481,11 @@ is wrong either. Ordered by what it would cost if true.
     yet.** Without `force_inotify: true`, a literal path matching nothing at
     startup is warned about and dropped, and `traefik` starts *after*
     `crowdsec`, so on a first bring-up the access log may never be read.
-12. **`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
-    unused** since the Authentik acquisition was removed — an undeliberate
-    socket-proxy surface, which is what invariant 1 exists to prevent.
+12. ~~**`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
+    unused.**~~ Confirmed by reading `acquis.yaml`, which declares only file
+    sources and the AppSec listener, so the docker datasource is never
+    instantiated. Removed, along with the socket-proxy dependency. Re-add all
+    three together with any docker acquisition.
 
 ## 8. Failure modes worth knowing
 

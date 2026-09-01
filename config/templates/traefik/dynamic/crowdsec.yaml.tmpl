@@ -48,6 +48,10 @@ http:
           httpTimeoutSeconds: "10"
           forwardedHeadersTrustedIPs:
             - "${LAN_SUBNET}"
+          # A trusted client is not inspected AT ALL, not merely exempt from
+          # bans: ServeHTTP returns at `if isTrusted` before the AppSec branch,
+          # so the WAF never sees these ranges on any chain carrying this
+          # middleware. Verified in the plugin's bouncer.go at v1.7.1.
           clientTrustedIPs:
             - "${LAN_SUBNET}"
             - "${WG_SUBNET}"

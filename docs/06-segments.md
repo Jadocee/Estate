@@ -44,7 +44,7 @@ rendered enumerations key on LAN membership:
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | decisions are never raised against the address |
-| `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
+| `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
 | `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 

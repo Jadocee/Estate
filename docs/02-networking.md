@@ -131,7 +131,7 @@ and six rendered enumerations treat that as a credential:
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
 | `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
 | CrowdSec whitelist | decisions are never raised against the address |
-| `clientTrustedIPs` | the CrowdSec plugin treats the source as trusted |
+| `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
 | `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
