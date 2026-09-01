@@ -228,6 +228,7 @@ chain at all, which is how an invariant is broken quietly.
 | `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
 | Both halves of the CrowdSec middleware **fail open** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split |
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
+| Squid logs to the **package default path**, not `/dev/stdout` | Squid drops to `cache_effective_user proxy` before it opens its log files — `setEffectiveUser()` at main.cc:1110 precedes `accessLogInit()` at 1171 — and `/dev/stdout` in a container is a root-owned pipe. `logfile_mod_stdio_open()` turns the resulting EACCES into `fatalf()`, so the container exits 1 on every start and `restart: unless-stopped` makes that a crash loop. The image's entrypoint tails access.log and cache.log to stdout itself, so nothing is lost | "Containerising" the logging again by pointing `access_log` at `/dev/stdout` stops the proxy starting at all, and the symptom — nothing on `${PI_LAN_IP}:3128`, an empty `make cache-report` — reads as a network problem rather than a permissions one |
 | Vector's file fingerprinting is left at the **0.58 default** | `checksum` over the first line. `device_and_inode` was set explicitly; against logrotate's rename-and-create it resumes at the stale checkpoint offset whenever the new file gets a recycled inode, dropping everything written until the next restart. Verified against `impl Default for FingerprintConfig` in the pinned source | Re-adding `strategy: device_and_inode` for "stability" reintroduces silent, intermittent loss of the access log — the one stream §5 says the archive exists to keep |
 | Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
 | AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
@@ -417,14 +418,17 @@ made by one agent against a pinned version's source, with no second opinion and
 no running deployment. Do not act on one without checking it; do not assume it
 is wrong either. Ordered by what it would cost if true.
 
-1. **Squid may never start.** `access_log stdio:/dev/stdout` and
-   `cache_log stdio:/dev/stderr` are claimed fatal at run time: Squid drops to
-   `cache_effective_user proxy` before opening log files, and `/dev/stdout` in
-   a container is a root-owned 0600 pipe, so the open fails and `ModStdio`
-   calls `fatalf()`. With `restart: unless-stopped` that is a crash loop and
-   there is no egress proxy at all. The claim came with a reproduction, but
-   Docker was not available to confirm it independently. **Check first at
-   bring-up**, before anything else in this list.
+1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
+   against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
+   precedes `accessLogInit()` at 1171, and `logfile_mod_stdio_open()` calls
+   `fatalf()` on EACCES when the log's fatal flag is set, which `access_log`
+   passes. Both directives are removed and the package default is used; see §5.
+   One link is still unconfirmed: that the *pinned* image's entrypoint tails
+   the log files. The canonical build repository's entrypoint does exactly
+   that, but its `6.6-24.04` directory no longer exists upstream, so only the
+   7.2 line's copy could be read. If `docker logs gw-squid` is empty at first
+   bring-up while the proxy works, that is the reason, and `cache-report.sh`
+   needs to read the file inside the container instead.
 2. **`max_filedescriptors` is lost.** `squid-conf:/etc/squid/conf.d` mounts
    *over* the directory, so the image's own snippets are replaced rather than
    added to, and Squid then sizes its fd table from the container's
@@ -518,6 +522,7 @@ is wrong either. Ordered by what it would cost if true.
 | AdGuard's memory climbs after a rebuild | The default blocklists total ~61 MB of rules; HaGeZi TIF is 43 MB of that. Comment it out in `config/static/adguard/filters.tsv` |
 | A blocklist shows 0 rules in AdGuard | It was added but did not download — check the URL is still live; `make adguard-filters` is safe to re-run |
 | An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
+| `gw-squid` restarts continuously and nothing answers on `${PI_LAN_IP}:3128` | A log directive points at `/dev/stdout` or `/dev/stderr`. Squid opens its logs after dropping to `proxy` and aborts on EACCES — see §5. The container log shows `FATAL: Cannot open '/dev/stdout' for writing` |
 | DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
 | A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |
