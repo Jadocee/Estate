@@ -20,7 +20,6 @@ http_access allow wg
 http_access allow containers
 
 dns_nameservers ${PI_LAN_IP}
-dns_v4_first on
 
 # aufs, not ufs: ufs does cache I/O on the main thread, so every read from the
 # Pi's SD card stalls every other client. aufs uses the same on-disk format, so

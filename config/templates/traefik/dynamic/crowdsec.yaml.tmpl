@@ -8,7 +8,12 @@ http:
           crowdsecMode: stream
           crowdsecLapiScheme: http
           crowdsecLapiHost: crowdsec:8080
-          crowdsecLapiKey: "${CROWDSEC_BOUNCER_KEY}"
+          # Read from a file, not inlined. api@internal serves plugin option
+          # values, and the dashboard is on chain-internal, so an inlined key is
+          # readable by every LAN and WireGuard client. GetVariable() in the
+          # plugin's configuration.go checks <option>File first and reads it, so
+          # the value never enters the dynamic configuration Traefik publishes.
+          crowdsecLapiKeyFile: /etc/traefik/crowdsec-lapi-key
           crowdsecAppsecEnabled: "true"
           crowdsecAppsecHost: crowdsec:7422
           crowdsecAppsecFailureBlock: "true"
@@ -35,8 +40,10 @@ http:
           # engine's over-limit action is `drop`, so setting a larger value here
           # does not inspect bigger bodies - it buffers them twice in Traefik's
           # memory on a Pi 4 and then has the engine reject them anyway.
-          # live-mode only; it does not bound the stream-mode cache, and is kept
-          # explicit so a future reader does not assume it does.
+          #
+          # defaultDecisionSeconds is live-mode only; it does not bound the
+          # stream-mode cache, and is kept explicit so a reader does not assume
+          # it does.
           defaultDecisionSeconds: "60"
           httpTimeoutSeconds: "10"
           forwardedHeadersTrustedIPs:

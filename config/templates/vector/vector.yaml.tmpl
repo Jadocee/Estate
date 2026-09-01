@@ -15,8 +15,10 @@ sources:
     include:
       - /var/log/traefik/access.log
     read_from: beginning
-    fingerprint:
-      strategy: device_and_inode
+    # Fingerprinting is left at the 0.58 default (checksum over the first line).
+    # device_and_inode resumes at the stale checkpoint offset when logrotate's
+    # create hands the new file a recycled inode, silently dropping everything
+    # written before the next restart.
 
   containers:
     type: docker_logs
