@@ -389,11 +389,15 @@ runs is worse than no step.
     out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan-only`,
     the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and nothing here
     mitigates it.
-16. **AdGuard's per-client capability is unverified against v0.107.79.**
-    Whether per-client filtering assignment exists in this version decides
-    whether a DHCP reservation buys a policy lever or only a stable query-log
-    label — and that is the cheapest per-device control available. Check the
-    pinned version's own documentation before writing it into docs (§6).
+16. ~~**AdGuard's per-client capability is unverified against v0.107.79.**~~
+    Answered against the pinned version's own documentation and its
+    `openapi.yaml`: a persistent client carries filtering, parental,
+    safe-browsing and safe-search toggles, blocked services, upstreams and
+    tags, and **Custom filtering rules** accepts `$client` and `$ctag`
+    modifiers — so a per-device exception is a rule, and filtering can be
+    turned off for one client. There is no per-client filter-list field: lists
+    are global. A reservation therefore buys a rule-level lever, not a
+    per-device list. Recorded in docs/06-segments.md §3.5.
 
 ---
 
@@ -438,6 +442,7 @@ runs is worse than no step.
 | AdGuard's memory climbs after a rebuild | The default blocklists total ~61 MB of rules; HaGeZi TIF is 43 MB of that. Comment it out in `config/static/adguard/filters.tsv` |
 | A blocklist shows 0 rules in AdGuard | It was added but did not download — check the URL is still live; `make adguard-filters` is safe to re-run |
 | An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
+| DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
 | A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |
 | Proxmox, Dozzle or an \*arr UI returns 403 from a machine that used to reach it | Its address is outside `${ADMIN_SUBNET}`. Reserve it into that range on the router, or widen the range — but not to `${LAN_SUBNET}`, which `validate.sh` rejects as vacuous |

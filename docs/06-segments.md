@@ -57,12 +57,15 @@ identically either way.
 ### The direction nobody argues
 
 A television is not only a client. It runs a casting receiver, a vendor control
-API and an embedded web server that is patched on the vendor's schedule — the
-LG webOS flaws of 2023 (CVE-2023-6317 through -6320) were exactly that
-listening surface. A segment therefore protects the LAN from the TV *and* the
-TV from every guest phone; it also breaks every phone-to-TV feature the
-household uses daily. Both halves are real and only one of them usually gets
-written down.
+API and an embedded web server, all patched on the vendor's schedule.
+CVE-2023-6317 through -6320, disclosed in April 2024, were the middle one: LG's
+remote-control service on TCP 3000/3001, which LG intended for LAN access only.
+An unauthenticated bypass of its PIN prompt minted a privileged account, and
+three command injections behind it reached root.
+
+A segment therefore protects the LAN from the TV *and* the TV from every guest
+phone; it also breaks every phone-to-TV feature the household uses daily. Both
+halves are real and only one of them usually gets written down.
 
 ---
 
@@ -126,11 +129,15 @@ goes LAN → router → WAN and never crosses the Pi (AGENTS.md §2), so no rule
 advertised resolver is configuration compliance from a cooperative client.
 
 **What the blocklists do and do not cover.** HaGeZi's DoH/VPN/Proxy bypass list
-in `config/static/adguard/filters.tsv` catches the *bootstrap lookup* of a
-public resolver's hostname, and only from a device that asks AdGuard at all.
-Its own header says so and prescribes redirecting UDP 53 and blocking 853 as
-the controls it cannot itself provide. A device using DNS-over-HTTPS to an IP
-literal makes no lookup, so no blocklist can fire.
+in `config/static/adguard/filters.tsv` is a list of hostnames, so it can only
+fire on a lookup — the *bootstrap* resolution of a public resolver's name, and
+only from a device that asks AdGuard at all. The list does not describe itself
+that narrowly; that limit is this repository's reading of what a hostname list
+can do. What its header does concede is the enforcement it cannot provide,
+addressed to the operator: redirect outbound UDP 53 to an internal server, and
+block DoT and DoQ on 853. Neither control exists here, for the reason above. A
+device using DNS-over-HTTPS to an IP literal makes no lookup, so no blocklist
+can fire.
 
 The measurement, which takes five minutes and has never been made:
 
@@ -172,7 +179,7 @@ The media stack's VPN covers four containers on a different machine.
 | wg-easy on the Pi | wg0 is *inbound* remote access with no upstream tunnel. A peer's full-tunnel traffic exits via the home connection through the router — the same exit address the TV already uses. Routing the TV into it would change its exit address by exactly nothing |
 | gluetun on the media VM | its guarantee is namespace sharing (`network_mode: service:gluetun`), which is why it is a structural kill switch rather than a firewall rule. Physical hardware cannot join a container's namespace. Reproducing it means a tunnel container, a kill switch and policy routing — and this tree contains no `ip rule`, no fwmark and no secondary routing table |
 | the router's own VPN | already rejected: 05-router.md §7, AGENTS.md §5 |
-| a VPN app on the TV | breaks the TV's primary function. Commercial VPN endpoints live in hosting ranges and the major streaming services detect and block them by address reputation; an Australian exit does not help |
+| a VPN app on the TV | breaks the TV's primary function, and an Australian exit does not help. Netflix documents that a VPN connection is served only the titles it holds worldwide rights to, and refuses outright with "You seem to be using a VPN or proxy" (E106); ABC iview documents that a VPN prevents it establishing your location, and that one set to Australia may still fail. None of them publishes the detection mechanism, so this repository does not assert one |
 | **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. `iifname "wg0" accept` gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
 
 A VPN app on the TV also collides with the AdGuard half of the same question.
@@ -394,8 +401,17 @@ Bridging buys **attribution**. In router/NAT mode every device behind the box
 collapses to one source address in AdGuard's query log, in Traefik's access log
 and in Vector's archive — and that address is inside `${LAN_SUBNET}`, so
 `lan-only` passes and the CrowdSec whitelist covers it. Nothing fails; you
-simply stop being able to tell which device did anything. AdGuard's per-client
-rate limit is then shared by the entire wireless population.
+simply stop being able to tell which device did anything.
+
+One thing bridging does **not** recover, contrary to the obvious guess:
+AdGuard's rate limit. `ratelimit` (20 queries per second by default) buckets
+clients by masked prefix rather than by address, and
+`ratelimit_subnet_len_ipv4` defaults to 24 — so every device in
+`${LAN_SUBNET}` already shares one budget whether the downstream box NATs or
+not. It also applies to UDP only, so a client that falls back to TCP is not
+limited at all. Set `ratelimit_subnet_len_ipv4: 32` if you want it per device,
+and do not rely on `ratelimit_whitelist`, which v0.107.79 does not wire
+through.
 
 It may also be advertising itself as resolver to its clients. Whether that
 bypasses split horizon depends on the model: a box that forwards to the
@@ -430,7 +446,10 @@ mode rather than a different NAT arrangement.
 **A guest SSID as the IoT boundary — rejected.** Both of its plausible shapes
 are bad, and which one you have is unverifiable from here. If the guest bridge
 blocks private-to-private traffic — which TP-Link documents verbatim for its
-own guest networks — the vacuum cannot reach `${PI_LAN_IP}:53` and loses
+Omada access points, naming all three RFC1918 ranges, but nowhere for its
+consumer routers, whose manuals say only whether guests may "access your local
+network" and never state the mechanism — the vacuum cannot reach
+`${PI_LAN_IP}:53` and loses
 AdGuard, stripping filtering from the device trusted least. If it is station
 isolation only, there is no boundary against the wired LAN at all. Vendor
 documentation for several likely vendors also says guest isolation loses effect
@@ -459,8 +478,13 @@ Two things to know before writing policy for it:
 
 - **Its control path is the cloud.** Blocking its telemetry often breaks the
   app, and the realistic outcome of that is somebody disabling filtering for
-  the whole house on a Sunday. If it needs an exception, make it a per-client
-  one rather than a global one.
+  the whole house on a Sunday. Make the exception per client instead: AdGuard
+  v0.107.79 takes a `$client` or `$ctag` modifier in **Custom filtering
+  rules**, and a persistent client can have filtering turned off entirely.
+  What it cannot do is enable one blocklist for one client — filter lists are
+  global, and the per-client fields are the filtering, parental, safe-browsing
+  and safe-search toggles, blocked services, upstreams and tags. So the
+  reservation buys a rule-level lever, not a per-device list.
 - **Onboarding needs layer 2.** Setting up a new device generally requires the
   phone on the same segment, over SoftAP or Bluetooth. Any future IoT segment
   needs an onboarding procedure written next to it, or the segment gets
@@ -554,9 +578,13 @@ translating or still relaying DNS.
 
 - In AdGuard, **Top clients** must list wireless devices separately. One
   address accounting for the whole house means NAT or a DNS relay is still in
-  play. Note the limit: iOS and Android randomise MAC addresses per SSID by
-  default, so reservations identify the vacuum and the TV but fewer phones than
-  you expect.
+  play. Note the wrinkle: iOS 14+ and Android 10+ use a randomised per-SSID MAC
+  address by default, so a phone's address is not the one on any label and has
+  to be read off the device or its current lease. On WPA2 or WPA3 it is stable
+  — Apple defaults to Fixed, Android's randomisation is persistent and survives
+  forgetting the network — so a reservation holds once made. It breaks on a
+  factory reset, on "reset network settings", and on open or weak SSIDs, where
+  Apple rotates the address every two weeks.
 - On the router — and on the managed switch if the AP hangs off it — read the
   uplink port's VLAN membership: untagged VLAN 1, not a member of VLAN
   `${DMZ_VLAN_ID}`. This is the one failure with no software mitigation.
@@ -578,9 +606,13 @@ translating or still relaying DNS.
   allowlist from a missing route, and the router is `pve`, not `proxmox`.
 
 **Do not use `ping <another wireless client>` to test client isolation.**
-Windows blocks inbound ICMP echo by default, so the ping fails whether
-isolation is on, off, or absent from the firmware — the same vacuous-test
-pattern 05-router.md §9 closes with. Bind a listener
+Windows ships with inbound ICMP echo blocked on all three firewall profiles, so
+a Windows target may not answer whether isolation is on, off, or absent from
+the firmware. The result is uninterpretable in the other direction too:
+non-Windows clients answer, and Windows answers once File and Printer Sharing
+is enabled, which is normally the default on a Private network — and home
+Wi-Fi is a Private network. That is the same vacuous-test pattern 05-router.md
+§9 closes with. Bind a listener
 (`python3 -m http.server 8080`) on a second client and probe that port instead.
 
 ### If a TV segment is ever built
