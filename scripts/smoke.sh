@@ -3,25 +3,34 @@
 #
 # validate.sh proves the configuration is coherent. This proves the deployment
 # is alive: that the containers stayed up rather than crash-looping, that DNS
-# resolves and filters, that Traefik holds one wildcard rather than a
-# certificate per hostname, that the chains admit and refuse what they should,
-# and that the host bouncer is enforcing. AGENTS.md §7.9 records why this
-# exists — every other check in the repository is static.
+# resolves and rewrites, that Traefik holds one wildcard rather than a
+# certificate per hostname, that Squid denies private destinations, that the
+# host bouncer is enforcing, and that the public record points where it should.
+# AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only and safe to re-run. Every check is written to distinguish working
-# from broken: this repository has twice shipped a check that could not fail
-# (a `nft list set` naming a table that never existed, and a certificate check
-# blind to Compose labels), so a check here that cannot detect its own failure
-# is a defect, not a formality.
+# Read-only apart from one cached fetch through Squid, and safe to re-run.
+#
+# Every check must be able to fail. This repository has shipped three checks
+# that could not: a `nft list set` naming a table that never existed, a
+# certificate check blind to Compose labels, and — in the first version of this
+# very file — `curl -w '%{http_code}' ... || echo 000`, which captures "000000"
+# because curl writes its own "000" AND exits non-zero, leaving every
+# `== "000"` branch unreachable and a dead Traefik reported as healthy. A check
+# that cannot detect its own failure is worse than no check, because it is
+# quoted as evidence. Anything that could not be run is counted and named at the
+# end rather than passing quietly.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 fail=0
+skipped=()
 
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
+# A check that did not run is not a check that passed.
+skip() { printf 'SKIP  %s\n' "$1"; skipped+=("$1"); }
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
@@ -29,55 +38,66 @@ load_env "${ROOT}/.env"
 
 need() { command -v "$1" >/dev/null 2>&1; }
 
-if ! need docker; then
-  echo "docker is not installed — run this on the Pi, after 'make up'." >&2
-  exit 1
-fi
+# curl writes the status itself, including "000" on a failed transfer, so there
+# must be no `|| echo` fallback here — that was the defect described above.
+http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
+
+need docker || { echo "docker is not installed — run this on the Pi, after 'make up'." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# The containers are up, and stayed up. A crash loop presents as a running
+# The containers are up and stayed up. A crash loop presents as a running
 # container to anything that only asks "is it there" — both bring-up failures
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
-# healthy to `docker compose ps` for the moment between restarts, so the
-# restart COUNT is the thing that distinguishes them.
+# healthy between restarts. Health status is read as well as RestartCount,
+# because the count resets on every `docker compose up` and the restart backoff
+# resets after ten minutes of uptime, so `make up && make smoke` is precisely
+# the window in which a slow crash loop shows a low count.
 # ---------------------------------------------------------------------------
-if ! docker compose ps --format '{{.Name}}' >/dev/null 2>&1; then
-  bad "the Compose project is not running — start it with 'make up' first"
-  exit 1
+names="$(docker compose ps -a --format '{{.Name}}' 2>/dev/null)"
+if [[ -z "${names//[[:space:]]/}" ]]; then
+  bad "the Compose project has no containers — start it with 'make up' first"
+  echo; echo "Nothing else can be checked."; exit 1
 fi
 
-restarting=""
-notrunning=""
+restarting=""; notrunning=""; unhealthy=""; total=0
 while read -r name; do
   [[ -n "${name}" ]] || continue
+  total=$((total + 1))
   state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || echo unknown)"
   count="$(docker inspect -f '{{.RestartCount}}' "${name}" 2>/dev/null || echo 0)"
+  health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${name}" 2>/dev/null)"
   case "${state}" in
-    running) [[ "${count}" -gt 3 ]] && restarting+="${name}(${count} restarts) " ;;
+    running)
+      [[ "${count}" -gt 0 ]] && restarting+="${name}(${count}) "
+      [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
+      ;;
     exited)
-      # config-render is a one-shot: exiting 0 is success, not a failure.
       rc="$(docker inspect -f '{{.State.ExitCode}}' "${name}" 2>/dev/null || echo 1)"
-      [[ "${rc}" -eq 0 ]] || notrunning+="${name}(exit ${rc}) "
+      # gw-config-render is the only one-shot: exiting 0 is its success.
+      if [[ "${name}" == *config-render* && "${rc}" -eq 0 ]]; then :; else
+        notrunning+="${name}(exited ${rc}) "
+      fi
       ;;
     *) notrunning+="${name}(${state}) " ;;
   esac
-done < <(docker compose ps -a --format '{{.Name}}' 2>/dev/null)
+done <<<"${names}"
 
 if [[ -n "${notrunning}" ]]; then
-  bad "containers not healthy: ${notrunning}"
+  bad "containers not running: ${notrunning}"
+elif [[ -n "${unhealthy}" ]]; then
+  bad "containers running but unhealthy: ${unhealthy}"
 elif [[ -n "${restarting}" ]]; then
-  bad "containers are restarting, which reads as running: ${restarting}"
-  printf '      check their logs — a crash loop is the failure mode this catches\n'
+  bad "containers have restarted, which reads as running: ${restarting}"
+  printf '      a crash loop is the failure this catches — check their logs\n'
 else
-  pass "every container is up, and none is restarting"
+  pass "${total} containers up, none restarted, none unhealthy"
 fi
 
 # ---------------------------------------------------------------------------
-# DNS end to end. Resolving proves AdGuard answered; the split-horizon rewrite
-# proves the wizard step nothing in this repository renders was actually done.
-# Six rows of docs/02-networking.md's coverage matrix depend on that rewrite,
-# and without it a fresh install resolves every internal name publicly and
-# looks entirely healthy.
+# DNS end to end. Resolving proves AdGuard answered; the rewrite proves the
+# wizard step nothing here renders was actually done. Six rows of
+# docs/02-networking.md's coverage matrix depend on that rewrite, and without it
+# a fresh install resolves every internal name publicly and looks healthy.
 # ---------------------------------------------------------------------------
 if need dig; then
   if [[ -n "$(dig +short +time=3 +tries=1 example.com "@${PI_LAN_IP}" 2>/dev/null)" ]]; then
@@ -90,186 +110,220 @@ if need dig; then
   if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
     pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
   elif [[ -z "${rewrite}" ]]; then
-    bad "media.${DOMAIN} does not resolve — the *.${DOMAIN} DNS rewrite is missing from AdGuard"
+    bad "media.${DOMAIN} does not resolve — the *.${DOMAIN} rewrite is missing from AdGuard"
   else
-    bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP} — internal names are"
-    printf '      going out to the public record; add the rewrite in AdGuard (docs/01-install.md)\n'
+    bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP} — internal names are going"
+    printf '      out to the public record; add the rewrite in AdGuard (docs/01-install.md)\n'
   fi
 else
-  note "dig absent — DNS checks NOT run (apt install dnsutils)"
+  skip "DNS checks — dig is not installed (apt install dnsutils)"
 fi
 
 # ---------------------------------------------------------------------------
-# One wildcard, not a certificate per hostname. This is the confirmation
-# AGENTS.md §7.6(c) asks for and that only a running deployment can give.
+# Traefik is serving, and holds one wildcard rather than a certificate per
+# hostname. The second is the confirmation AGENTS.md §7.6(c) asks for and that
+# only first issuance can give.
 # ---------------------------------------------------------------------------
-acme="$(docker compose exec -T traefik cat /var/lib/traefik/acme.json 2>/dev/null)"
-if [[ -z "${acme}" ]] || [[ "${acme}" == "null" ]]; then
-  note "acme.json is empty — no certificate has been issued yet"
-elif need python3; then
-  certs="$(printf '%s' "${acme}" | python3 -c '
+if need curl; then
+  code="$(http 8 -k --resolve "traefik.${DOMAIN}:443:${PI_LAN_IP}" "https://traefik.${DOMAIN}/")"
+  if [[ "${code}" == "000" ]]; then
+    bad "nothing answered on ${PI_LAN_IP}:443 — Traefik is not serving HTTPS"
+  else
+    pass "Traefik answers on 443 (traefik.${DOMAIN} -> ${code})"
+
+    # -k above only proves something is listening. This proves what it served,
+    # and matches it against the domain: "not the Traefik default" is too weak,
+    # because anything terminating TLS in the path would satisfy it.
+    if ! need openssl; then
+      skip "served-certificate check — openssl is not installed"
+    else
+      served="$(echo | openssl s_client -connect "${PI_LAN_IP}:443" \
+                  -servername "traefik.${DOMAIN}" 2>/dev/null |
+                openssl x509 -noout -subject -ext subjectAltName 2>/dev/null)"
+      if [[ -z "${served}" ]]; then
+        bad "could not read the certificate served on ${PI_LAN_IP}:443"
+      elif [[ "${served}" == *"TRAEFIK DEFAULT CERT"* ]]; then
+        bad "Traefik is serving its self-signed default certificate, not the wildcard —"
+        printf '      ACME has not issued; check the Cloudflare token and the traefik log\n'
+      elif [[ "${served}" == *"*.${DOMAIN}"* || "${served}" == *"traefik.${DOMAIN}"* ]]; then
+        pass "the certificate served on 443 covers ${DOMAIN}"
+      else
+        bad "the certificate served on 443 does not name ${DOMAIN} — something else is"
+        printf '      terminating TLS in front of Traefik:\n'
+        printf '%s\n' "${served}" | sed 's/^/        /'
+      fi
+    fi
+  fi
+else
+  skip "HTTPS checks — curl is not installed"
+fi
+
+if docker compose ps --format '{{.Name}}' 2>/dev/null | grep -q traefik; then
+  acme="$(docker compose exec -T traefik cat /var/lib/traefik/acme.json 2>/dev/null)"
+  if [[ -z "${acme}" ]]; then
+    bad "could not read acme.json from the traefik container — the volume is missing,"
+    printf '      or Traefik is not running well enough to exec into\n'
+  elif ! need python3; then
+    skip "acme.json contents — python3 is not installed"
+  else
+    certs="$(printf '%s' "${acme}" | python3 -c '
 import json, sys
 try:
-    d = json.load(sys.stdin)
-except Exception as exc:
-    print("UNREADABLE %s" % exc); raise SystemExit
-for resolver, body in (d or {}).items():
+    d = json.load(sys.stdin) or {}
+except Exception:
+    raise SystemExit
+for body in d.values():
     for c in (body or {}).get("Certificates") or []:
         dom = c.get("domain") or {}
         print("%s|%s" % (dom.get("main", "?"), ",".join(dom.get("sans") or [])))
 ' 2>/dev/null)"
-  count="$(printf '%s' "${certs}" | grep -c . || true)"
-  if printf '%s' "${certs}" | grep -q "\*\.${DOMAIN}"; then
-    if [[ "${count}" -eq 1 ]]; then
+    count="$(printf '%s' "${certs}" | grep -c . || true)"
+    if [[ "${count}" -eq 0 ]]; then
+      note "acme.json holds no certificate yet — ACME has not completed a first issuance"
+    elif ! printf '%s' "${certs}" | grep -q "\*\.${DOMAIN}"; then
+      bad "no wildcard in acme.json — every router ordered its own hostname:"
+      printf '%s\n' "${certs}" | sed 's/^/        /'
+    elif [[ "${count}" -eq 1 ]]; then
       pass "acme.json holds exactly one certificate, and it is the wildcard"
     else
-      bad "acme.json holds ${count} certificates — a router is asking for its own hostname,"
-      printf '      which publishes the internal service map to Certificate Transparency:\n'
+      bad "acme.json holds ${count} certificates — a router is asking for its own"
+      printf '      hostname, publishing the internal service map to Certificate Transparency:\n'
       printf '%s\n' "${certs}" | sed 's/^/        /'
     fi
-  else
-    bad "no wildcard in acme.json — every router ordered its own hostname:"
-    printf '%s\n' "${certs}" | sed 's/^/        /'
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# The chain split, proved from the Pi itself. The Pi's own address is inside
-# ${LAN_SUBNET} and outside ${ADMIN_SUBNET}, which makes it exactly the vantage
-# point that tells the two chains apart: chain-internal must admit it and
-# chain-admin must refuse it. If ${ADMIN_SUBNET} contains ${PI_LAN_IP} the
-# distinction collapses and the check says so rather than passing.
-# ---------------------------------------------------------------------------
-if need curl && need python3; then
-  inadmin="$(python3 -c '
-import ipaddress, sys
-try:
-    print("yes" if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2]) else "no")
-except Exception:
-    print("error")
-' "${PI_LAN_IP}" "${ADMIN_SUBNET}" 2>/dev/null)"
-
-  probe() { curl -sS -o /dev/null -w '%{http_code}' --max-time 8 -k \
-              --resolve "$1:443:${PI_LAN_IP}" "https://$1/" 2>/dev/null || echo 000; }
-
-  internal="$(probe "traefik.${DOMAIN}")"
-  admin="$(probe "pve.${DOMAIN}")"
-
-  if [[ "${internal}" == "000" ]]; then
-    bad "traefik.${DOMAIN} did not answer at all — Traefik is not serving on 443"
-  elif [[ "${internal}" == "403" ]]; then
-    bad "traefik.${DOMAIN} returns 403 from the Pi — lan-only does not include ${PI_LAN_IP};"
-    printf '      the recovery tools are unreachable from the gateway itself\n'
-  else
-    pass "chain-internal admits the Pi (traefik.${DOMAIN} -> ${internal})"
-  fi
-
-  if [[ "${inadmin}" == "yes" ]]; then
-    note "ADMIN_SUBNET contains ${PI_LAN_IP}, so the chain-admin refusal cannot be tested here"
-  elif [[ "${admin}" == "403" ]]; then
-    pass "chain-admin refuses an address outside ADMIN_SUBNET (pve.${DOMAIN} -> 403)"
-  elif [[ "${admin}" == "000" ]]; then
-    note "pve.${DOMAIN} did not answer — Proxmox may be down; the chain was not exercised"
-  else
-    bad "pve.${DOMAIN} returned ${admin} from ${PI_LAN_IP}, which is outside ADMIN_SUBNET —"
-    printf '      chain-admin is not narrowing anything\n'
-  fi
-fi
+# The chain split is deliberately NOT tested from here. Docker source-NATs a
+# locally-originated connection to the bridge address before it reaches
+# Traefik, so a probe from the Pi does not arrive as ${PI_LAN_IP} and neither
+# lan-only nor admin-only is exercised as intended — a 403 would be reported
+# whether admin-only were narrow or reverted to the whole LAN. It has to be run
+# from a real LAN client; docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
-# Squid. Its startup failure mode is a crash loop, caught above; what this adds
-# is that the internal_dst deny actually denies, which is the control standing
-# between any LAN client and an unauthenticated admin UI.
+# Squid. Its startup failure is a crash loop, caught above; what this adds is
+# that the internal_dst deny actually denies — the control standing between any
+# LAN client and an unauthenticated admin UI.
 # ---------------------------------------------------------------------------
 if need curl; then
-  ext="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
-         -x "http://${PI_LAN_IP}:3128" http://deb.debian.org/ 2>/dev/null || echo 000)"
-  int="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 \
-         -x "http://${PI_LAN_IP}:3128" "http://${PROXMOX_HOST}:8006/" 2>/dev/null || echo 000)"
+  ext="$(http 10 -x "http://${PI_LAN_IP}:3128" http://deb.debian.org/)"
   if [[ "${ext}" == "000" ]]; then
-    bad "Squid did not proxy an external request — it is not listening on ${PI_LAN_IP}:3128"
-  elif [[ "${int}" == "403" ]]; then
-    pass "Squid proxies outward and denies private destinations"
+    bad "Squid is not listening on ${PI_LAN_IP}:3128"
+  elif [[ "${ext}" == "403" ]]; then
+    bad "Squid refused an external request (403) — this host is not in its allow list"
+  elif [[ "${ext}" =~ ^[23] ]]; then
+    int="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${PROXMOX_HOST}:8006/")"
+    if [[ "${int}" == "403" ]]; then
+      pass "Squid proxies outward and denies private destinations"
+    else
+      bad "Squid returned ${int} for an internal destination, not 403 — the internal_dst"
+      printf '      deny is gone, and any LAN client can reach admin UIs behind the chains\n'
+    fi
   else
-    bad "Squid returned ${int} for an internal destination, not 403 — the internal_dst"
-    printf '      deny is missing, and any LAN client can reach admin UIs behind the chains\n'
+    bad "Squid returned ${ext} for an external request — the proxy is not working"
   fi
 fi
 
 # ---------------------------------------------------------------------------
 # CrowdSec, and the host bouncer that enforces its decisions in the kernel.
 # The bouncer's table is `ip crowdsec`, not `inet`, and with set-only false it
-# holds one set per decision origin — a detail that made the procedure this
-# repository shipped for two rounds return "No such file or directory" against
-# a bouncer that was working.
+# holds one set per decision origin — the detail that made this repository's
+# own procedure return "No such file or directory" against a working bouncer.
 # ---------------------------------------------------------------------------
 if docker compose exec -T crowdsec cscli lapi status >/dev/null 2>&1; then
   pass "CrowdSec LAPI is answering"
 else
-  bad "cscli lapi status failed — the Traefik plugin and the host bouncer both depend on it"
+  bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
 fi
 
-if need systemctl; then
-  if systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
-    if need nft && nft list table ip crowdsec >/dev/null 2>&1; then
-      pass "the host bouncer is running and owns table ip crowdsec"
-    elif [[ "${EUID}" -ne 0 ]]; then
-      note "nft needs root — re-run under sudo to confirm the bouncer's table exists"
-    else
-      bad "the bouncer is running but table ip crowdsec does not exist — it registered"
-      printf '      and is enforcing nothing, which is indistinguishable from working\n'
-    fi
+if ! need systemctl; then
+  skip "host bouncer — systemctl is not available"
+elif ! systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
+  bad "crowdsec-firewall-bouncer is not active — bans apply to HTTP but not DNS, SSH or Squid"
+elif ! need nft; then
+  skip "the bouncer's nftables table — nft is not installed"
+else
+  # nft needs root to read. Both documented invocations run unprivileged, so
+  # try sudo -n and report NOT CHECKED rather than letting it pass by default.
+  if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
+  if "${nftq[@]}" list table ip crowdsec >/dev/null 2>&1; then
+    pass "the host bouncer is running and owns table ip crowdsec"
+  elif [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+    skip "the bouncer's table — nft needs root; re-run with sudo to check it"
   else
-    bad "crowdsec-firewall-bouncer is not active — bans apply to HTTP but not to DNS, SSH or Squid"
+    bad "the bouncer is active but table ip crowdsec does not exist — it registered"
+    printf '      and is enforcing nothing, which is indistinguishable from working\n'
   fi
 fi
 
 # ---------------------------------------------------------------------------
-# The public record. Nothing in this repository creates it, every other check
-# passes without it, and only someone away from the house can see it fail —
-# which is exactly why it belongs in a check that runs at home.
+# The public record. Nothing here creates it, every other check passes without
+# it, and only someone away from the house can see it fail — which is exactly
+# why it belongs in a check that runs at home. Comparing against the WAN
+# address as seen from outside is what catches the stale record; comparing
+# against Cloudflare's ranges is what catches the proxied one.
 # ---------------------------------------------------------------------------
-if need dig; then
+if ! need dig || ! need curl; then
+  skip "public DNS record — dig and curl are both needed"
+else
+  wan=""
+  for svc in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
+    wan="$(curl -sS --max-time 8 "${svc}" 2>/dev/null | tr -d '[:space:]')"
+    [[ "${wan}" =~ ^[0-9.]+$ ]] && break || wan=""
+  done
   public="$(dig +short +time=3 +tries=1 "${WG_HOST}" @1.1.1.1 2>/dev/null | tail -n1)"
+
   if [[ -z "${public}" ]]; then
     bad "${WG_HOST} does not resolve publicly — WireGuard works at home and nowhere else"
     printf '      (AdGuard rewrites it locally, so this is invisible from the LAN)\n'
-  elif need curl && need python3; then
-    cfranges="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
-    if [[ -n "${cfranges}" ]]; then
-      verdict="$(printf '%s' "${cfranges}" | python3 -c '
+  elif [[ -z "${wan}" ]]; then
+    skip "public record comparison — could not determine this connection's WAN address"
+  elif [[ "${public}" == "${wan}" ]]; then
+    pass "${WG_HOST} resolves to ${public}, which is this connection's WAN address"
+  else
+    bad "${WG_HOST} resolves to ${public}, but this connection's WAN address is ${wan}."
+    if need python3; then
+      cf="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
+      if [[ -n "${cf}" ]] && printf '%s' "${cf}" | python3 -c '
 import ipaddress, sys
-addr = ipaddress.ip_address(sys.argv[1])
+a = ipaddress.ip_address(sys.argv[1])
 for line in sys.stdin:
     line = line.strip()
     if not line:
         continue
     try:
-        if addr in ipaddress.ip_network(line):
-            print("proxied"); raise SystemExit
+        if a in ipaddress.ip_network(line):
+            raise SystemExit(0)
     except ValueError:
         continue
-print("direct")
-' "${public}" 2>/dev/null)"
-      if [[ "${verdict}" == "proxied" ]]; then
-        bad "${WG_HOST} resolves to ${public}, a Cloudflare address — the record is proxied."
-        printf '      WireGuard cannot work through it, CrowdSec will ban the edge, and HTTP/3\n'
-        printf '      is inert. Set the record to DNS-only (grey cloud).\n'
+raise SystemExit(1)
+' "${public}" 2>/dev/null; then
+        printf '      That is a Cloudflare address: the record is proxied. WireGuard cannot\n'
+        printf '      work through it, CrowdSec will ban the edge, and HTTP/3 is inert.\n'
+        printf '      Set the record to DNS-only (grey cloud).\n'
       else
-        pass "${WG_HOST} resolves to ${public}, which is not a Cloudflare proxy address"
+        printf '      The record is stale — it points at a WAN address you no longer have.\n'
       fi
-    else
-      note "could not fetch Cloudflare's ranges; ${WG_HOST} resolves to ${public} — confirm that is your WAN address"
     fi
   fi
 fi
 
 echo
-if [[ "${fail}" -eq 0 ]]; then
-  echo "Smoke test passed. Note what it cannot see: whether a device honours the"
-  echo "advertised resolver, and anything resolving over DoH. See docs/02-networking.md."
-else
+if [[ "${#skipped[@]}" -gt 0 ]]; then
+  printf '%s check(s) did not run:\n' "${#skipped[@]}"
+  printf '  - %s\n' "${skipped[@]}"
+  echo
+fi
+if [[ "${fail}" -ne 0 ]]; then
   echo "Smoke test FAILED. Work top down — a crash-looping container invalidates"
   echo "everything below it."
+elif [[ "${#skipped[@]}" -gt 0 ]]; then
+  echo "No failures, but the run was incomplete — see the skipped checks above."
+else
+  echo "Smoke test passed."
 fi
+echo
+echo "What it cannot see: whether any device honours the advertised resolver,"
+echo "anything resolving over DoH, and the chain split (test that from a LAN"
+echo "client, not from here — docs/02-networking.md explains why)."
 exit "${fail}"

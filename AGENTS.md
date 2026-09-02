@@ -254,6 +254,16 @@ chain at all, which is how an invariant is broken quietly.
   `compose.yaml`. Relative paths inside them resolve from `stacks/`, hence
   `../config/...`.
 - **Naming**: containers `gw-*`, networks and volumes `gw_*`.
+- **A check must be able to fail.** Before adding one, state what would make it
+  report a failure and confirm that situation is reachable. Three have shipped
+  here that could not: `nft list set inet crowdsec …` naming a table family that
+  never existed; a certificate check that globbed only the rendered directory
+  and was blind to Compose labels; and `curl -w '%{http_code}' … || echo 000`,
+  which captures `000000`, because curl writes its own `000` *and* exits
+  non-zero — leaving every `== "000"` branch unreachable and a dead Traefik
+  reported as healthy. A check quoted as evidence that cannot detect its own
+  failure is worse than no check. A check that could not run must say so and
+  must not count as a pass.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.7.1 README, and every Vector and Dozzle key
@@ -603,6 +613,7 @@ nothing below was confirmed by running it.
 | Everything works at home and from the LAN, but nothing answers from mobile data — and certificates are fine | The public A record is missing, stale after a WAN address change, or proxied. Certificates renew regardless, and AdGuard's rewrite answers `*.${DOMAIN}` locally, so no check inside the house can see it |
 | CrowdSec bans Cloudflare's addresses, or every client looks like one address | A record is proxied (orange cloud). Set it to DNS-only — do not "fix" it by trusting forwarded headers |
 | WireGuard peers connect at home and never from outside | The same proxied or stale record: `${WG_HOST}` must resolve publicly to the WAN address, and UDP cannot traverse Cloudflare's proxy at all |
+| `make smoke` says a check "did not run" | It means what it says — the tool was missing or root was needed. A skipped check is not a passed one, and the summary refuses to report success while any remain |
 | DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
 | A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |

@@ -183,6 +183,24 @@ rather than advertised. `gateway.nft` now drops DMZ traffic to 53 and 853
 anywhere but AdGuard. Nothing equivalent is possible for the LAN, because the
 LAN's packets never cross the Pi.
 
+**Proving the chain split — from a LAN client, not from the Pi.** Docker
+source-NATs a locally-originated connection to the bridge address before it
+reaches Traefik, so a probe run on the gateway does not arrive as
+`${PI_LAN_IP}` and exercises neither `lan-only` nor `admin-only`. It would
+return 403 whether `admin-only` were narrow or reverted to the whole LAN —
+a pass that means nothing. From an ordinary LAN machine outside
+`${ADMIN_SUBNET}`:
+
+```bash
+curl -sI https://traefik.${DOMAIN}   # 200 or 302 — chain-internal admits the LAN
+curl -sI https://pve.${DOMAIN}       # 403       — chain-admin does not
+```
+
+Both halves are needed: the first alone cannot tell a working allowlist from a
+missing route, and the second alone cannot tell a narrow `admin-only` from a
+broken one. `scripts/smoke.sh` deliberately omits this check rather than
+shipping a version of it that cannot fail.
+
 **What no cell in that table covers is DNS-over-HTTPS.** A device resolving over
 443 to an IP literal makes no lookup any blocklist can see and takes no path any
 rule here can observe. That is not a gap to be closed; it is the boundary of
