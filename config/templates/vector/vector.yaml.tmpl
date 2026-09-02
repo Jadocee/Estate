@@ -50,6 +50,9 @@ sinks:
       - traefik_stream
       - container_stream
     path: "/archive/%Y-%m-%d/{{ gw_stream }}.ndjson.gz"
+    # Without this the day directories are cut on UTC days, ten hours out from
+    # the container's own TZ and from logrotate's daily boundary.
+    timezone: local
     compression: gzip
     encoding:
       codec: json

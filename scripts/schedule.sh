@@ -36,7 +36,6 @@ cat >/etc/logrotate.d/gateway-traefik <<ROTATE
 ${TRAEFIK_LOGS}/access.log {
     daily
     rotate 7
-    maxsize 64M
     missingok
     notifempty
     compress
@@ -118,6 +117,8 @@ systemctl enable --now gateway-backup.timer
 cat >/etc/systemd/system/gateway-restore-drill.service <<DRILL
 [Unit]
 Description=Verify the newest gateway backup can be restored
+Requires=docker.service
+After=docker.service gateway-backup.service
 
 [Service]
 Type=oneshot
@@ -150,7 +151,7 @@ fi
 cat <<SUMMARY
 
 Installed:
-  /etc/logrotate.d/gateway-traefik      daily, 7 generations, 64M cap
+  /etc/logrotate.d/gateway-traefik      daily, 7 generations
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00

@@ -18,6 +18,11 @@ http:
           crowdsecAppsecHost: crowdsec:7422
           crowdsecAppsecFailureBlock: "true"
           crowdsecAppsecUnreachableBlock: "false"
+          # Default is true, and stated because it is a posture rather than a
+          # tuning knob. An h2/h3 POST/PUT/PATCH/DELETE whose body carries no
+          # Content-Length cannot be buffered for AppSec, so it is refused
+          # rather than passed uninspected.
+          crowdsecAppsecUnreadableBodyBlock: "true"
           updateIntervalSeconds: "15"
           # -1 is the plugin's documented "never block" sentinel. The default,
           # 0, means the FIRST failed LAPI poll marks the stream unhealthy and
