@@ -29,6 +29,20 @@ done
 TRAEFIK_LOGS="$(volume_path gw_traefik_logs)"
 ARCHIVE="$(volume_path gw_logs_archive)"
 
+# Alerting is an optional feature, so it is guarded rather than commented out
+# (AGENTS.md §6): with ALERT_URL unset, neither the handler nor the OnFailure=
+# lines are installed, and both are removed if they were there before. Leaving
+# a stale OnFailure= pointing at a script that now sends nothing is exactly the
+# half that gets forgotten.
+if [[ -n "${ALERT_URL:-}" ]]; then
+  ONFAILURE="OnFailure=gateway-alert@%n.service"
+else
+  ONFAILURE=""
+fi
+# Clearing the consecutive-failure counter belongs on success. For Type=oneshot
+# ExecStartPost only runs once ExecStart has succeeded, so this is the reset.
+CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures"
+
 # Rotation, not truncation: copytruncate would leave Traefik writing at its old
 # offset into a fresh file. Traefik reopens its access log on USR1, and both
 # CrowdSec and Vector follow the new inode of their own accord.
@@ -64,6 +78,11 @@ Description=Prune the gateway log archive beyond ${LOG_RETENTION_DAYS} days
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/find ${ARCHIVE} -mindepth 1 -maxdepth 1 -type d -mtime +${LOG_RETENTION_DAYS} -exec rm -rf {} +
+# Type=oneshot disables TimeoutStartSec= by default, so without this a unit that
+# hangs never reaches the failed state - it sits in "activating" forever, the
+# timer shows as running, and no OnFailure= can fire. Deliberately no alert on
+# this one: a failed prune costs disk, slowly, and is visible in the archive.
+TimeoutStartSec=10min
 PRUNE
 
 cat >/etc/systemd/system/gateway-log-prune.timer <<'TIMER'
@@ -89,11 +108,16 @@ cat >/etc/systemd/system/gateway-backup.service <<BACKUP
 Description=Snapshot gateway volumes and the Authentik database
 Requires=docker.service
 After=docker.service
+${ONFAILURE}
 
 [Service]
 Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup.sh
+${CLEARCOUNT}
+# A wedged pg_dump or an SD card that stopped answering would otherwise hang
+# here indefinitely without ever failing. See the prune unit above.
+TimeoutStartSec=45min
 BACKUP
 
 cat >/etc/systemd/system/gateway-backup.timer <<'BACKUPTIMER'
@@ -119,11 +143,14 @@ cat >/etc/systemd/system/gateway-restore-drill.service <<DRILL
 Description=Verify the newest gateway backup can be restored
 Requires=docker.service
 After=docker.service gateway-backup.service
+${ONFAILURE}
 
 [Service]
 Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/restore.sh --drill
+${CLEARCOUNT}
+TimeoutStartSec=45min
 DRILL
 
 cat >/etc/systemd/system/gateway-restore-drill.timer <<'DRILLTIMER'
@@ -142,6 +169,73 @@ DRILLTIMER
 systemctl daemon-reload
 systemctl enable --now gateway-restore-drill.timer
 
+# Daily, because it is the only thing that can see a stale public DNS record
+# from inside the house (AGENTS.md §7.17) - certificates keep renewing and
+# AdGuard answers *.${DOMAIN} locally, so nothing else here notices.
+# Persistent=false on purpose: a catch-up run at boot would fire into a
+# half-started stack, fail the crash-loop check and report the operator's own
+# reboot as an outage. --strict makes a check that could not run a failure
+# rather than a silent pass, which matters far more unattended than by hand.
+cat >/etc/systemd/system/gateway-smoke.service <<SMOKE
+[Unit]
+Description=Prove the running gateway deployment still works
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/smoke.sh --strict
+${CLEARCOUNT}
+TimeoutStartSec=15min
+SMOKE
+
+cat >/etc/systemd/system/gateway-smoke.timer <<'SMOKETIMER'
+[Unit]
+Description=Daily gateway smoke test
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+Persistent=false
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target
+SMOKETIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-smoke.timer
+
+# The handler is a template so each failing unit gets its own instance. A single
+# shared handler named by several units makes systemd drop every MONITOR_*
+# variable - it cannot say which unit it is reporting on - which systemd's own
+# documentation calls out and prescribes this exact pattern for.
+if [[ -n "${ALERT_URL:-}" ]]; then
+  cat >/etc/systemd/system/gateway-alert@.service <<ALERT
+[Unit]
+Description=Report that %i failed
+# No Requires=docker.service: the most common thing this has to report is that
+# Docker is broken, and an alert that depends on its own subject cannot report
+# on it.
+Wants=network-online.target
+After=network-online.target
+# The handler is the one unit whose own start limit could silence this path.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/alert.sh %i
+TimeoutStartSec=90s
+ALERT
+  chmod 0644 /etc/systemd/system/gateway-alert@.service
+else
+  rm -f /etc/systemd/system/gateway-alert@.service
+fi
+systemctl daemon-reload
+
 if logrotate -d /etc/logrotate.d/gateway-traefik >/dev/null 2>&1; then
   echo "logrotate configuration parses."
 else
@@ -152,6 +246,7 @@ cat <<SUMMARY
 
 Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations
+  gateway-smoke.timer                   daily at 07:30, --strict
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00

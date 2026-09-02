@@ -25,12 +25,22 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 fail=0
 skipped=()
+# Unattended, a check that could not run is a failure: scheduled on a host
+# without dig or openssl, a lenient run would succeed forever while checking a
+# fraction of what it claims. By hand, a skip is just a skip.
+STRICT=0
+[[ "${1:-}" == "--strict" ]] && STRICT=1
 
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 # A check that did not run is not a check that passed.
-skip() { printf 'SKIP  %s\n' "$1"; skipped+=("$1"); }
+skip() {
+  printf 'SKIP  %s\n' "$1"
+  skipped+=("$1")
+  [[ "${STRICT}" -eq 1 ]] && fail=1
+  return 0
+}
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
@@ -310,7 +320,8 @@ fi
 
 echo
 if [[ "${#skipped[@]}" -gt 0 ]]; then
-  printf '%s check(s) did not run:\n' "${#skipped[@]}"
+  printf '%s check(s) did not run%s:\n' "${#skipped[@]}" \
+    "$( ((STRICT)) && printf ' (--strict: counted as failures)')"
   printf '  - %s\n' "${skipped[@]}"
   echo
 fi

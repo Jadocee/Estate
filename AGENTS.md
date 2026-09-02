@@ -228,6 +228,8 @@ chain at all, which is how an invariant is broken quietly.
 | `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
 | Both halves of the CrowdSec middleware **fail open on an outage** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split. Note the limit, verified in bouncer.go at v1.7.1: unreachability (refused, DNS, TLS, timeout, 502/503/504) is governed by `crowdsecAppsecUnreachableBlock` and fails open; a 500 from an engine that is up is governed by `crowdsecAppsecFailureBlock` and fails closed. That is deliberate — an engine answering with an error has inspected nothing — but it is a second posture, not the same one |
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
+| Failures are reported by **`OnFailure=` on the units**, not by anything inside the stack | An alert that depends on the thing it reports on is no alert. Vector's off-box sink, CrowdSec's notification plugins and Authentik's mailer are all containers, so they are down in exactly the failure classes worth hearing about — the same argument `schedule.sh` already makes about the backup not depending on the stack. The handler is a *template*, `gateway-alert@%n.service`: systemd drops every `MONITOR_*` variable when several units name one shared handler, so a single handler could not say which unit it was reporting | Consolidating the four instances into one `gateway-alert.service` looks tidier and silently produces alerts that do not name the unit. Putting `OnFailure=` on the `.timer` instead of the `.service` is worse: a failing service sends the timer back to waiting, so the timer never fails and the alert never fires |
+| Every scheduled oneshot sets **`TimeoutStartSec=`** | `Type=oneshot` disables the start timeout by default, so a wedged `docker`, a hung `pg_dump` or an SD card that stopped answering leaves the unit in `activating` forever. It never reaches `failed`, so no `OnFailure=` can fire and `systemctl list-timers` shows the timer as running. That is the most likely real failure of a headless Pi, and it was the one the alerting could not have seen | Removing the timeouts restores a class of failure that alerts about nothing and looks, from every command in the documentation, like work in progress |
 | Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
 | The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
 | Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
@@ -336,9 +338,17 @@ runs is worse than no step.
    on the Pi, so it survives a bad upgrade but not the SD card. Copy the
    directory off the device on a timer; the drill verifies what is there, not
    where it is.
-5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
-   and in the drill's exit code, but nobody is told. A notification on a failed
-   drill or a failed rotation is the smallest useful addition.
+5. **Partly closed: set `ALERT_URL` and failures are reported.**
+   `scripts/alert.sh`, wired by `OnFailure=` onto the backup, the drill and the
+   new daily smoke test, sends the unit name, its result and the age of the
+   newest backup — never log output, which carries tokens and addresses. The
+   drill alerts on the first failure because the next signal is a week away;
+   the smoke test holds one failure and reports the second, because it
+   legitimately fails until the post-install wizards are done and a check that
+   cries wolf on every fresh install gets ignored. The log prune deliberately
+   does not alert: a failed prune costs disk slowly and shows in the archive.
+   Unset `ALERT_URL` is a valid state and `make validate` says so rather than
+   staying quiet about it.
 6. **Open, deliberately not taken:** (a) the Authentik container log has no
    CrowdSec parser in the official hub, so IdP brute force produces no
    decisions — a third-party hub author would fix it, which is a supply-chain
@@ -437,6 +447,16 @@ runs is worse than no step.
     whether a Cloudflare DDNS updater is a component of this deployment; note
     that the ACME token already carries `Zone:DNS:Edit`, so a DDNS updater
     reusing it shares the blast radius, and a separately scoped token is safer.
+19. **Nothing catches a gateway that is off, wedged or cut off from the
+    internet.** `OnFailure=` reports a unit that ran and failed; it cannot
+    report a unit that never ran, a Pi that is powered down, or a WAN outage —
+    and those are silence, which is indistinguishable from everything being
+    well. The construct that covers it is the inverse: an off-box service
+    expecting a periodic check-in and complaining when it stops arriving
+    (`healthchecks.io` and equivalents, or a cron on another machine). It needs
+    a third party this deployment does not have, so it is recorded rather than
+    built. Until it exists, "no alerts" means "no alerts were delivered", not
+    "nothing failed".
 18. **IPv6 is a hole in this analysis as well as in the deployment.** AdGuard
     publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so AdGuard
     cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
@@ -613,6 +633,10 @@ nothing below was confirmed by running it.
 | Everything works at home and from the LAN, but nothing answers from mobile data — and certificates are fine | The public A record is missing, stale after a WAN address change, or proxied. Certificates renew regardless, and AdGuard's rewrite answers `*.${DOMAIN}` locally, so no check inside the house can see it |
 | CrowdSec bans Cloudflare's addresses, or every client looks like one address | A record is proxied (orange cloud). Set it to DNS-only — do not "fix" it by trusting forwarded headers |
 | WireGuard peers connect at home and never from outside | The same proxied or stale record: `${WG_HOST}` must resolve publicly to the WAN address, and UDP cannot traverse Cloudflare's proxy at all |
+| A unit sits in `activating` for hours and nothing alerts | It has no `TimeoutStartSec=`, so it can never reach `failed`. Every scheduled oneshot here sets one; a hand-written unit that does not is invisible to the alerting |
+| Alerts stopped arriving and nothing looks wrong | `systemctl list-units --failed 'gateway-*'` — `alert.sh` exits non-zero when it cannot reach `ALERT_URL`, so the handler instance itself shows as failed. Nothing watches the watcher; putting `OnFailure=` on it would recurse |
+| An `OnFailure=` was added and nothing alerts | It is in `[Service]`. systemd warns once and carries on — `systemd-analyze verify` exits 0 on it — so it reads as installed. `make validate` now asserts the placement |
+| An alert names no unit | The four `OnFailure=` lines were consolidated onto one shared handler, so systemd dropped the `MONITOR_*` variables. It must stay a template |
 | `make smoke` says a check "did not run" | It means what it says — the tool was missing or root was needed. A skipped check is not a passed one, and the summary refuses to report success while any remain |
 | DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |

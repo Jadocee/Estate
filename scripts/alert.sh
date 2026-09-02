@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Reports a failed gateway unit to ALERT_URL. Invoked by systemd, never by hand:
+# scripts/schedule.sh writes gateway-alert@.service and puts
+# OnFailure=gateway-alert@%n.service on the units worth hearing about.
+#
+# Guarded, per AGENTS.md §6: with ALERT_URL unset, schedule.sh installs neither
+# the template unit nor the OnFailure lines, and removes both if they are
+# already there. This script still refuses to run silently in that case — an
+# alerting path that exits 0 having sent nothing is indistinguishable from one
+# that works, which is the failure §6 now names explicitly.
+#
+# It deliberately does NOT send the failed unit's log output. Traefik,
+# Authentik and CrowdSec logs carry tokens, hostnames and addresses, and a
+# third-party notification service is a weaker place to keep those than the
+# gateway — the same argument invariant 7 makes about .env in a backup
+# directory. The alert says what failed and how to look; you look on the Pi.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
+UNIT="${1:?usage: alert.sh <failed-unit-name>}"
+STATE_DIR=/var/lib/gateway-alert
+
+if [[ -z "${ALERT_URL:-}" ]]; then
+  logger -t gateway-alert "unit ${UNIT} failed but ALERT_URL is unset — nothing sent"
+  echo "ALERT_URL is unset; ${UNIT} failed and nobody was told." >&2
+  exit 1
+fi
+
+# systemd sets these on an OnFailure= handler, but only when a main process
+# actually ran: a start-limit or condition failure leaves them absent, so they
+# are read defensively rather than required.
+result="${MONITOR_SERVICE_RESULT:-$(systemctl show -p Result --value "${UNIT}" 2>/dev/null)}"
+status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNIT}" 2>/dev/null)}"
+
+# The smoke test runs daily and legitimately fails until the post-install
+# wizards are done, so a first failure is noted and a second consecutive one is
+# reported. Everything else alerts immediately: the drill is weekly, so the
+# next signal would otherwise be seven days away.
+threshold=1
+[[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
+
+mkdir -p "${STATE_DIR}" 2>/dev/null || true
+counter="${STATE_DIR}/${UNIT}.failures"
+count=$(( $(cat "${counter}" 2>/dev/null || echo 0) + 1 ))
+echo "${count}" > "${counter}" 2>/dev/null || true
+
+if [[ "${count}" -lt "${threshold}" ]]; then
+  logger -t gateway-alert "${UNIT} failed (${count}/${threshold}) — holding"
+  exit 0
+fi
+
+# How stale the backups are is the number that decides how alarming a backup or
+# drill failure is: last night's failure with a good archive behind it is a
+# smaller thing than four days of silence.
+age="unknown"
+newest="$(find "${BACKUP_DEST:-/srv/backup/gateway}" -maxdepth 1 -type d -name '20*' 2>/dev/null |
+          sort -r | head -n1)"
+if [[ -n "${newest}" ]]; then
+  secs=$(( $(date +%s) - $(stat -c %Y "${newest}" 2>/dev/null || echo 0) ))
+  age="$(( secs / 3600 ))h"
+fi
+
+priority=default
+[[ "${UNIT}" == gateway-restore-drill.service ]] && priority=high
+[[ -z "${newest}" ]] && priority=high
+
+body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s\n\nLook with: journalctl -u %s -n 40' \
+  "${UNIT}" "$(hostname)" "${result:-unknown}" "${status:-unknown}" "${count}" \
+  "${newest:+${age} old}${newest:-NONE}" "${UNIT}")"
+
+# The URL goes in on stdin rather than argv: a topic or token in a URL is
+# readable from /proc/<pid>/cmdline by any local user while curl runs.
+if printf 'url = "%s"\n' "${ALERT_URL}" |
+   curl -K - --silent --show-error --fail \
+        --max-time 20 --retry 3 --retry-connrefused \
+        -H "Title: gateway: ${UNIT} failed" \
+        -H "Priority: ${priority}" \
+        -H "Tags: warning" \
+        -d "${body}" >/dev/null; then
+  logger -t gateway-alert "reported ${UNIT} failure to ALERT_URL"
+else
+  # Nothing watches the watcher — putting OnFailure= on this unit would recurse.
+  # Exiting non-zero at least leaves gateway-alert@<unit>.service in the failed
+  # state, so `systemctl list-units --failed 'gateway-*'` shows the alert path
+  # broke rather than showing nothing at all.
+  logger -t gateway-alert "FAILED to report ${UNIT} failure — check ALERT_URL"
+  echo "could not reach ALERT_URL; ${UNIT} failed and the alert did not send." >&2
+  exit 1
+fi

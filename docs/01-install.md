@@ -109,6 +109,38 @@ advertised resolver, and anything resolving over DNS-over-HTTPS. Those are
 outside what a gateway that is not the default route can observe — see
 [02-networking.md](02-networking.md).
 
+## Being told when something fails
+
+Set `ALERT_URL` in `.env` and re-run `sudo ./scripts/schedule.sh`. An ntfy
+topic works as a bare URL:
+
+```bash
+# the topic IS the credential — generate one, do not name it after the house
+printf 'ALERT_URL=https://ntfy.sh/%s\n' "$(openssl rand -hex 12)" >> .env
+sudo ./scripts/schedule.sh
+```
+
+That installs `gateway-alert@.service` and puts `OnFailure=` on the nightly
+backup, the weekly restore drill and the daily smoke test. The alert carries
+the unit name, its result and how old the newest backup is — deliberately not
+the failing unit's log output, which holds tokens and addresses that a
+notification service is a weaker place to keep than the gateway.
+
+Leave `ALERT_URL` empty and none of it is installed; clearing it and re-running
+`schedule.sh` removes it again. `make validate` reports the unset case rather
+than passing silently over it.
+
+Prove the path works, because an alerting path nobody has tested is a belief:
+
+```bash
+sudo systemctl start gateway-alert@gateway-backup.service   # should notify
+```
+
+**What it cannot tell you** is that the Pi is off, or that its internet is
+down: a failure notification needs the failing host well enough to send it.
+Those failures are silence, and silence looks like success. Covering them needs
+an off-box service expecting a periodic check-in — AGENTS.md §7.19.
+
 ## Generating secrets
 
 ```bash

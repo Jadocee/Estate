@@ -335,6 +335,54 @@ if [[ -n "${strayid}" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# OnFailure= belongs in [Unit]. Placed in [Service] systemd warns once and
+# carries on — `systemd-analyze verify` prints "Unknown key name 'OnFailure' in
+# section 'Service', ignoring." and still exits 0 — so a misplaced line looks
+# installed and alerts about nothing. systemd will not catch this; this does.
+# ---------------------------------------------------------------------------
+onfail="$(python3 - scripts/schedule.sh <<'ONFAILPY'
+import re, sys
+
+text = open(sys.argv[1]).read()
+problems = []
+# Each unit is written by a heredoc; walk them and track the current section.
+for body in re.findall(r"<<'?[A-Z]+'?\n(.*?)\n[A-Z]+\n", text, re.S):
+    if "OnFailure" not in body and "${ONFAILURE}" not in body:
+        continue
+    section = None
+    for line in body.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line
+        elif (line.startswith("OnFailure=") or line == "${ONFAILURE}") and section != "[Unit]":
+            problems.append("OnFailure appears in %s, where systemd ignores it" % (section or "no section"))
+print("\n".join(problems))
+ONFAILPY
+)"
+if [[ -z "${onfail//[[:space:]]/}" ]]; then
+  pass "every OnFailure= schedule.sh writes is in [Unit]"
+else
+  bad "an OnFailure= would be silently ignored:"
+  printf '%s\n' "${onfail}" | sed 's/^/      /'
+fi
+
+# ---------------------------------------------------------------------------
+# ALERT_URL usually carries its own credential — an ntfy topic is the password,
+# and a token in a query string is one too. Over http that is readable by
+# anything on the path, and the alert exists precisely for moments when the
+# network is not behaving.
+# ---------------------------------------------------------------------------
+if [[ -n "${ALERT_URL:-}" ]]; then
+  case "${ALERT_URL}" in
+    https://*) pass "ALERT_URL is https" ;;
+    *) bad "ALERT_URL is not https — it usually carries a topic or token, which"
+       printf '      would be sent in clear\n' ;;
+  esac
+else
+  note "ALERT_URL unset — a failed backup, drill or smoke test tells nobody"
+fi
+
+# ---------------------------------------------------------------------------
 # chain-admin is narrower than chain-internal, and must stay that way. Every
 # consumer device on the LAN is trusted by position in five other places; the
 # administrative surfaces do not have to accept it. The vacuity test is the
@@ -573,7 +621,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh restore.sh cache-report.sh check-tags.sh)
+outside=(lib.sh render.sh setup.sh backup.sh restore.sh cache-report.sh check-tags.sh alert.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"
