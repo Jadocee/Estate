@@ -490,8 +490,8 @@ fi
 # entrypoint model is ever renamed or misrendered.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
-  certs="$(python3 - "${RENDERED}/traefik/dynamic" <<'CERTPY'
-import glob, os, sys, yaml
+  certs="$(python3 - "${RENDERED}/traefik/dynamic" stacks <<'CERTPY'
+import glob, os, re, sys, yaml
 
 out, seen = [], 0
 for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
@@ -505,6 +505,21 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
         if not domains:
             out.append("%s: router %r names a certResolver but no domains, so ACME "
                        "orders a certificate for its own hostname" % (os.path.basename(path), name))
+# Compose labels declare routers too, and the first version of this check read
+# only the rendered directory - so it printed a pass while three label routers
+# were ordering per-hostname certificates. A check that vouches for what it
+# cannot see is worse than no check.
+label_resolver = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.certresolver")
+label_domain = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.domains\[0\]\.main")
+for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
+    text = open(path).read()
+    resolvers = set(label_resolver.findall(text))
+    domains = set(label_domain.findall(text))
+    seen += len(resolvers)
+    for name in sorted(resolvers - domains):
+        out.append("%s: label router %r names a certResolver but no domains, so ACME "
+                   "orders a certificate for its own hostname" % (os.path.basename(path), name))
+
 if not seen:
     out.append("no router names a certResolver at all - the check is broken, not the configuration")
 print("\n".join(out))

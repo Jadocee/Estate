@@ -2,7 +2,9 @@
 
 Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
 both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS),
-Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (VPN in/out),
+Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
+access — it does nothing for a device that stays at home; see
+[docs/02-networking.md](docs/02-networking.md)),
 Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
 (no raw socket exposure).
 

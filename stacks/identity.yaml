@@ -81,6 +81,8 @@ services:
       traefik.http.routers.authentik.entrypoints: websecure
       traefik.http.routers.authentik.middlewares: chain-identity@file
       traefik.http.routers.authentik.tls.certresolver: letsencrypt
+      traefik.http.routers.authentik.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.authentik.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 
   authentik-worker:

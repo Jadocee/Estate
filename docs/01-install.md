@@ -213,6 +213,33 @@ one, and would have failed at first pull.
    zone only. DNS-01 is used so no port needs opening for certificate issuance
    and a wildcard is obtained.
 
+   Two traps. Cloudflare's own **"Edit zone DNS" template is not sufficient**:
+   it grants DNS write with no zone read, and lego resolves the zone with
+   `GET /zones?name=`, which needs `Zone:Zone:Read`. And **never set
+   `CF_API_EMAIL` or `CF_API_KEY`** alongside the token — lego reads the global
+   key pair first and ignores the token silently.
+
+5. **Public DNS records** — nothing else in this repository creates them, and
+   the install completes without them, because DNS-01 only ever writes a
+   `_acme-challenge` TXT record. Create A records for `${DOMAIN}`,
+   `*.${DOMAIN}` and `${WG_HOST}` pointing at the WAN address, and set every
+   one to **DNS-only (grey cloud)**.
+
+   Proxying is Cloudflare's dashboard default, so the wrong setting is the one
+   you land on by doing nothing. A proxied record breaks three things at once
+   and none of them at install time: WireGuard peers dial an anycast address
+   that does not listen; every request reaches Traefik from a Cloudflare
+   address, so CrowdSec bans Cloudflare and the host bouncer drops it in the
+   kernel; and HTTP/3 to the origin is unsupported, so the `http3` entrypoint
+   goes quietly inert. Certificates keep renewing throughout.
+
+   If the WAN address is not static the records go stale at the next lease, and
+   **every check in this repository still passes** — certificates renew, and at
+   home AdGuard's rewrite answers `*.${DOMAIN}` locally. Only someone away from
+   the house can see the failure. Decide now whether the address is static or
+   whether a Cloudflare DDNS updater is needed; the ER7206's own DDNS provider
+   list does not include Cloudflare.
+
    **Check `acme.json` after first issuance.** Every router asks for the same
    `${DOMAIN}` + `*.${DOMAIN}` pair, so ACME should deduplicate them into a
    single wildcard certificate:
@@ -226,6 +253,6 @@ one, and would have failed at first pull.
    One entry with `{"main": "<domain>", "sans": ["*.<domain>"]}` is correct. A
    list with one entry per hostname means a router lost its `domains` block —
    `make validate` fails on that now, so it should not be reachable.
-5. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
+6. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
    that registered but is not banning is indistinguishable from one that works
    until the day it matters.

@@ -146,6 +146,48 @@ here can see.
 applies to — a wired TV and a downstream Wi-Fi router carrying IoT and phones —
 and the controls that are actually available.
 
+
+### What every device actually gets
+
+Two things are commonly assumed about this deployment and only one of them is
+true. **AdGuard is offered to every device on the main network and enforced for
+none of them.** **WireGuard does nothing at all for a device that stays at
+home** — it is an inbound tunnel with no upstream, and `WG_ALLOWED_IPS` and
+`WG_DEFAULT_DNS` are values wg-easy writes into a *peer's* configuration file,
+not settings on the server. A television, a vacuum or a laptop that never
+imports a peer configuration is untouched by it.
+
+The class that does benefit is the one that leaves: a roaming peer resolves
+through AdGuard, gets the `*.${DOMAIN}` rewrite, reaches the LAN and the DMZ,
+and egresses on the household's own address. Filtering follows the phone out of
+the house. That is the only true reading of "devices benefit from WireGuard",
+and it is a per-device setup step rather than a gateway setting.
+
+| Device class | AdGuard | Seen individually | WireGuard | Decided by |
+|---|---|---|---|---|
+| Wired LAN client | offered, not enforced | yes | none | the device |
+| Wireless client behind a bridged AP | offered; lost if the AP relays DNS or NATs | only in bridge mode | none | the access point |
+| Television | offered, not enforced | yes, if it asks | none outbound | the device |
+| IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device |
+| **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` |
+| Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository |
+| Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository |
+| Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository |
+| Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | `vms/media/compose.yaml` |
+| DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` |
+| The Pi's own containers | yes | container attribution unverified | terminates it | `host-prep.sh` |
+
+The DMZ is the exception that proves the rule: it is the one segment the Pi
+genuinely routes, so it is the only place a rule can make AdGuard mandatory
+rather than advertised. `gateway.nft` now drops DMZ traffic to 53 and 853
+anywhere but AdGuard. Nothing equivalent is possible for the LAN, because the
+LAN's packets never cross the Pi.
+
+**What no cell in that table covers is DNS-over-HTTPS.** A device resolving over
+443 to an IP literal makes no lookup any blocklist can see and takes no path any
+rule here can observe. That is not a gap to be closed; it is the boundary of
+what a gateway that is not the default route can do.
+
 ### Why this is already a secure external access path
 
 No tunnel broker is required to expose specific services safely. The controls
