@@ -215,10 +215,17 @@ ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
 nc -vz -w3 ${PI_LAN_IP} 22          # -> times out: dropped, not rejected
 nc -vz -w3 ${PI_LAN_IP} 3128        # -> times out: Squid is not offered to the DMZ
 
-# From outside (mobile data)
-nc -vz <public-ip> 443              # open
-nc -vz -w3 <public-ip> 22           # times out — SSH is never forwarded
+# From outside (mobile data) — resolve the NAME, not a remembered address.
+# The record going stale is the failure this catches, and a correct port
+# forward is not the same thing as a correct record.
+dig +short vpn.${DOMAIN} @1.1.1.1     # must equal the current WAN address
+nc -vz "$(dig +short vpn.${DOMAIN} @1.1.1.1)" 443     # open
+nc -vz -w3 "$(dig +short vpn.${DOMAIN} @1.1.1.1)" 22  # times out — SSH is never forwarded
 ```
+
+A Cloudflare anycast address in that first answer rather than your own means
+the record is proxied, which breaks WireGuard entirely and makes CrowdSec ban
+the edge — see docs/01-install.md's post-install DNS step.
 
 The failures are the DMZ working; the two successes prove it is not merely
 unplugged. If a failure turns into a success, the router is routing VLAN
@@ -252,6 +259,7 @@ keeps working and stops enforcing.
 | An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
 | Bandwidth Control, if set | §6 | a change of line rate |
+| The public A records still point at the current WAN address, DNS-only | the DNS provider, not the router | any WAN address change — nothing in this deployment notices |
 
 **Nothing here is backed up.** `backup.sh` archives Docker volumes, the
 Authentik dump and `.env`; it holds nothing router-side. Export the router's

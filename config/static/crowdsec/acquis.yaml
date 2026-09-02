@@ -1,5 +1,10 @@
 filenames:
   - /var/log/traefik/access.log
+# The file datasource globs once at configuration time: a literal path that
+# matches nothing is warned about and dropped, and the parent directory is
+# watched only under this option. traefik starts after crowdsec, so on a first
+# bring-up the access log may not exist yet.
+force_inotify: true
 labels:
   type: traefik
 ---

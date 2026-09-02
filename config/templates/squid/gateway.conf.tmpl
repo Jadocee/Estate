@@ -20,7 +20,18 @@ http_access allow wg
 http_access allow containers
 
 dns_nameservers ${PI_LAN_IP}
-dns_v4_first on
+
+# The image sets this in /etc/squid/conf.d/rock.conf, which stacks/access.yaml
+# hides by mounting squid-conf OVER /etc/squid/conf.d rather than into it, so it
+# is restated here. Without it Squid sizes its descriptor table from the
+# container's RLIMIT_NOFILE soft limit, which Docker commonly sets to 1048576,
+# and allocates a callback table entry for every one of them on a 4 GB Pi.
+#
+# The directory-level mount is deliberate and load-bearing: mounting a single
+# file instead would restore the image's own debian.conf, whose
+# `http_access allow localnet` is enabled and loads before this file, which
+# would silently undo the internal_dst deny above.
+max_filedescriptors 1024
 
 # aufs, not ufs: ufs does cache I/O on the main thread, so every read from the
 # Pi's SD card stalls every other client. aufs uses the same on-disk format, so
@@ -52,5 +63,12 @@ via off
 forwarded_for delete
 httpd_suppress_version_string on
 
-access_log stdio:/dev/stdout squid
-cache_log stdio:/dev/stderr
+# Logging is left at the package default, which writes to /var/log/squid/.
+# Pointing it at /dev/stdout looks right for a container and is fatal here:
+# main.cc calls setEffectiveUser() (line 1110) before accessLogInit() (1171),
+# so the log is opened as cache_effective_user `proxy`, and /dev/stdout is a
+# root-owned pipe. logfile_mod_stdio_open() turns that EACCES into fatalf(),
+# so squid exits 1 on every start and `restart: unless-stopped` makes it a
+# crash loop with nothing listening on ${PI_LAN_IP}:3128. The image's
+# entrypoint already tails access.log and cache.log to stdout as root, so
+# `docker logs` and cache-report.sh see the same lines either way.

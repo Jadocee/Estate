@@ -2,7 +2,9 @@
 
 Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
 both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS),
-Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (VPN in/out),
+Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
+access — it does nothing for a device that stays at home; see
+[docs/02-networking.md](docs/02-networking.md)),
 Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
 (no raw socket exposure).
 
@@ -112,6 +114,7 @@ Internet
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
 │   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
 │   ├── validate.sh           pre-flight checks — run before every change
+│   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently
@@ -147,6 +150,7 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 
 ```bash
 make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
+make smoke        # post-deployment: containers, DNS, certificates, chains, bouncer
 make up           # start everything
 make render       # re-render config after editing a template
 make logs         # follow all logs

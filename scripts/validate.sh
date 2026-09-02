@@ -479,6 +479,61 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# A router that names a certResolver but no domains does not inherit the
+# entrypoint's wildcard: applyModel copies entryPoints.<name>.http.tls onto a
+# router only when the router has none at all, and ACME then derives the
+# domains from the router's Host() rule. Every such router orders its own
+# single-hostname certificate, and each one is published to Certificate
+# Transparency, so the internal service map becomes publicly searchable. The
+# blocks are kept and filled in rather than removed, because a router with no
+# tls at all falls off the TLS mux and serves cleartext on :443 if the
+# entrypoint model is ever renamed or misrendered.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  certs="$(python3 - "${RENDERED}/traefik/dynamic" stacks <<'CERTPY'
+import glob, os, re, sys, yaml
+
+out, seen = [], 0
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
+    http = ((yaml.safe_load(open(path)) or {}).get("http") or {})
+    for name, router in (http.get("routers") or {}).items():
+        tls = router.get("tls")
+        if not isinstance(tls, dict) or not tls.get("certResolver"):
+            continue
+        seen += 1
+        domains = tls.get("domains") or []
+        if not domains:
+            out.append("%s: router %r names a certResolver but no domains, so ACME "
+                       "orders a certificate for its own hostname" % (os.path.basename(path), name))
+# Compose labels declare routers too, and the first version of this check read
+# only the rendered directory - so it printed a pass while three label routers
+# were ordering per-hostname certificates. A check that vouches for what it
+# cannot see is worse than no check.
+label_resolver = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.certresolver")
+label_domain = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.domains\[0\]\.main")
+for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
+    text = open(path).read()
+    resolvers = set(label_resolver.findall(text))
+    domains = set(label_domain.findall(text))
+    seen += len(resolvers)
+    for name in sorted(resolvers - domains):
+        out.append("%s: label router %r names a certResolver but no domains, so ACME "
+                   "orders a certificate for its own hostname" % (os.path.basename(path), name))
+
+if not seen:
+    out.append("no router names a certResolver at all - the check is broken, not the configuration")
+print("\n".join(out))
+CERTPY
+)"
+  if [[ -z "${certs//[[:space:]]/}" ]]; then
+    pass "every certResolver router asks for the wildcard, not its own hostname"
+  else
+    bad "a router would order a per-hostname certificate:"
+    printf '%s\n' "${certs}" | sed '/^$/d;s/^/      /'
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Invariant 5: networks and volumes are external, so host-prep.sh must create
 # everything the stacks expect. A missing one fails at 'up', not here, unless
 # this check exists.

@@ -9,6 +9,10 @@ http:
         - chain-public
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     api-public:
       rule: 'Host(`api.${DOMAIN}`)'
@@ -19,6 +23,10 @@ http:
         - chain-authenticated
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
   services:
     dmz-web:

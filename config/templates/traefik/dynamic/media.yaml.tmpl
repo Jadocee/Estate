@@ -9,6 +9,10 @@ http:
         - chain-internal
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     qbittorrent:
       rule: 'Host(`qbit.${DOMAIN}`)'
@@ -19,6 +23,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     prowlarr:
       rule: 'Host(`prowlarr.${DOMAIN}`)'
@@ -29,6 +37,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     sonarr:
       rule: 'Host(`sonarr.${DOMAIN}`)'
@@ -39,6 +51,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     radarr:
       rule: 'Host(`radarr.${DOMAIN}`)'
@@ -49,6 +65,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
   services:
     jellyfin:

@@ -96,6 +96,14 @@ table inet gateway {
     # so a private range that is not one of the sets above cannot slip through
     # the accept below.
     iifname "${DMZ_IF}" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "DMZ egress is internet-only"
+    # The DMZ is the one segment the Pi actually routes, so it is the only place
+    # AdGuard can be enforced rather than merely advertised. The accepts above
+    # already permit it to AdGuard; these deny every other resolver before the
+    # blanket egress accept below, which has no port match and is terminal.
+    # DoH on 443 is out of reach here as everywhere else.
+    iifname "${DMZ_IF}" oifname "${LAN_IF}" udp dport { 53, 853 } drop comment "DMZ resolves via AdGuard or not at all"
+    iifname "${DMZ_IF}" oifname "${LAN_IF}" tcp dport { 53, 853 } drop
+
     iifname "${DMZ_IF}" oifname "${LAN_IF}" accept comment "DMZ egress to the internet"
 
     iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"

@@ -6,9 +6,9 @@ update_frequency: 10s
 log_mode: file
 log_dir: /var/log/crowdsec/
 log_level: info
-log_compression: true
+compress_logs: true
 log_max_size: 20
-log_max_backups: 3
+log_max_files: 3
 
 api_url: http://127.0.0.1:8080/
 api_key: ${CROWDSEC_FIREWALL_BOUNCER_KEY}

@@ -27,7 +27,7 @@ LOG_REMOTE_URL LOG_REMOTE_TOKEN'
 # because Squid drops privileges and could not read a root-owned 0600 file.
 is_secret() {
   case "$1" in
-    bouncer/*|traefik/dynamic/crowdsec.yaml|vector/remote.yaml) return 0 ;;
+    bouncer/*|traefik/crowdsec-lapi-key|vector/remote.yaml) return 0 ;;
     *) return 1 ;;
   esac
 }

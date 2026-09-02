@@ -98,7 +98,7 @@ cat <<'NOTE'
 Verify enforcement end to end with a decision against a harmless address:
 
   docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
-  sudo nft list set inet crowdsec crowdsec-blacklists | head
+  sudo nft list table ip crowdsec | head -40
   docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
 
 Never flush the whole ruleset to reload the gateway policy — dmz-setup.sh

@@ -12,6 +12,11 @@ services:
       WG_PORT: ${WG_PORT}
       PASSWORD_HASH: ${WG_PASSWORD_HASH:?WG_PASSWORD_HASH must be set in .env}
       PORT: "51821"
+      # Pinned rather than inherited: wg-easy v14 falls back to a compiled-in
+      # 'eth0' for its masquerade interface, so every claim in
+      # docs/02-networking.md about peers reaching the LAN silently depends
+      # on LAN_IF happening to be eth0.
+      WG_DEVICE: ${LAN_IF:?LAN_IF must be set in .env}
       WG_DEFAULT_ADDRESS: 10.8.0.x
       WG_DEFAULT_DNS: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
       WG_ALLOWED_IPS: 0.0.0.0/0

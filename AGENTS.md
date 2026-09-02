@@ -202,7 +202,7 @@ chain at all, which is how an invariant is broken quietly.
 | CrowdSec whitelist is **rendered from `.env`**, not static | It listed the subnets a second time; changing `LAN_SUBNET` used to leave the LAN un-whitelisted and CrowdSec then bans your own devices | Reverting to a static file recreates a drift that only shows up as a self-inflicted ban |
 | Whitelist rendered to `config/rendered/`, bind-mounted as **one file** | CrowdSec owns `/etc/crowdsec`; a volume mounted over `parsers/s02-enrich/` would hide every hub parser installed there | Mounting the directory instead disables `whitelist-good-actors` and the enrichment parsers without any error |
 | Host `/var/log` mounted **read-only as a directory** | CrowdSec needs `auth.log`; bind-mounting the file directly makes Docker create a *directory* in its place when rsyslog is absent | Mounting the file "more precisely" breaks SSH logging on a journald-only host |
-| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik | Adding Loki + an agent for a household-sized log volume trades real memory for a search box |
+| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik | Adding Loki + an agent for a household-sized log volume trades real memory for a search box. The durability claim is per-source: the Traefik access log is a `file` source and is checkpointed, but `docker_logs` stamps `now_timestamp` at start and writes no checkpoint, so container logs produced while Vector is down are lost and no option changes that |
 | Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
 | Restore drill restores into a **throwaway Postgres** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week | A drill that touches the live database will not be run, and an untested backup is a belief |
 | CrowdSec plugin is **`maxlerebourg/...`**, v1.7.1 | The previously pinned `maxlanternier/...` does not exist — 404 on the Go module proxy, absent from the Traefik catalogue. Traefik treats an unresolvable plugin as fatal, so the gateway could not start, and the `crowdsec` middleware every public chain references would not exist | "Correcting" the spelling back, or pinning a fork, silently removes the bouncer from every internet-facing route |
@@ -226,8 +226,15 @@ chain at all, which is how an invariant is broken quietly.
 | Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
 | CrowdSec plugin `updateMaxFailure: "-1"` | The plugin's default, 0, marks the stream unhealthy on the FIRST failed LAPI poll and 403s every request on a chain carrying the middleware — verified in the plugin's own source, where `updateFailure >= updateMaxFailure` is true immediately. That is exactly the outcome the stream-mode row above says was chosen to avoid, and it also fires at every boot before CrowdSec is ready | Removing the line restores the default, and the recorded reason for choosing stream mode stops being true of the configuration |
 | `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
-| Both halves of the CrowdSec middleware **fail open** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split |
-| The Traefik API **exposes the bouncer key**, and that is accepted | api@internal serves plugin option values, and the dashboard is on chain-internal so any LAN or VPN client can read them. The plugin has no key-file option — checked against its v1.7.1 README, which documents `CrowdsecLapiKey` and no file variant — so the only alternatives are putting the dashboard behind Authentik, which breaks the recovery property §4 exists to protect, or accepting it. A bouncer key can read decisions, not write them | "Fixing" this by moving the dashboard to chain-admin makes a DNS or identity outage unrecoverable through the web |
+| Both halves of the CrowdSec middleware **fail open on an outage** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split. Note the limit, verified in bouncer.go at v1.7.1: unreachability (refused, DNS, TLS, timeout, 502/503/504) is governed by `crowdsecAppsecUnreachableBlock` and fails open; a 500 from an engine that is up is governed by `crowdsecAppsecFailureBlock` and fails closed. That is deliberate — an engine answering with an error has inspected nothing — but it is a second posture, not the same one |
+| The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
+| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
+| The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
+| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
+| The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
+| Every router's `tls` block names the **wildcard explicitly** | Traefik v3.7's `applyModel` copies `entryPoints.websecure.http.tls` onto a router only `if cp.TLS == nil`, and it is a whole-struct default rather than a field-wise merge — so a router setting only `certResolver` inherited no `domains`, and ACME fell through to `ParseDomains(rule)`, ordering one certificate per `Host()`. Each is published to Certificate Transparency, which makes the internal service map publicly searchable. The blocks are filled in rather than deleted: a router with no `tls` at all falls off the TLS mux and serves cleartext on :443 if the entrypoint model is ever renamed or misrendered, which is the failure §7.6(c) was afraid of. `validate.sh` now fails any router that names a certResolver without domains | Deleting the `domains` to "let the entrypoint handle it" restores per-hostname certificates silently — the routes keep working, and the leak is in a public log rather than in the gateway. Deleting the whole `tls` block risks the worse failure: no TLS at all |
+| Squid logs to the **package default path**, not `/dev/stdout` | Squid drops to `cache_effective_user proxy` before it opens its log files — `setEffectiveUser()` at main.cc:1110 precedes `accessLogInit()` at 1171 — and `/dev/stdout` in a container is a root-owned pipe. `logfile_mod_stdio_open()` turns the resulting EACCES into `fatalf()`, so the container exits 1 on every start and `restart: unless-stopped` makes that a crash loop. The image's entrypoint tails access.log and cache.log to stdout itself, so nothing is lost | "Containerising" the logging again by pointing `access_log` at `/dev/stdout` stops the proxy starting at all, and the symptom — nothing on `${PI_LAN_IP}:3128`, an empty `make cache-report` — reads as a network problem rather than a permissions one |
+| Vector's file fingerprinting is left at the **0.58 default** | `checksum` over the first line. `device_and_inode` was set explicitly; against logrotate's rename-and-create it resumes at the stale checkpoint offset whenever the new file gets a recycled inode, dropping everything written until the next restart. Verified against `impl Default for FingerprintConfig` in the pinned source | Re-adding `strategy: device_and_inode` for "stability" reintroduces silent, intermittent loss of the access log — the one stream §5 says the archive exists to keep |
 | Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
 | AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
 | The blocklist file is the **default set, not an enforced one** | The script adds what is missing and never removes anything, so a list the operator deleted in the UI stays deleted. An enforcing sync would silently undo a deliberate change on the next run | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery |
@@ -247,6 +254,16 @@ chain at all, which is how an invariant is broken quietly.
   `compose.yaml`. Relative paths inside them resolve from `stacks/`, hence
   `../config/...`.
 - **Naming**: containers `gw-*`, networks and volumes `gw_*`.
+- **A check must be able to fail.** Before adding one, state what would make it
+  report a failure and confirm that situation is reachable. Three have shipped
+  here that could not: `nft list set inet crowdsec …` naming a table family that
+  never existed; a certificate check that globbed only the rendered directory
+  and was blind to Compose labels; and `curl -w '%{http_code}' … || echo 000`,
+  which captures `000000`, because curl writes its own `000` *and* exits
+  non-zero — leaving every `== "000"` branch unreachable and a dead Traefik
+  reported as healthy. A check quoted as evidence that cannot detect its own
+  failure is worse than no check. A check that could not run must say so and
+  must not count as a pass.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.7.1 README, and every Vector and Dozzle key
@@ -327,30 +344,44 @@ runs is worse than no step.
    decisions — a third-party hub author would fix it, which is a supply-chain
    choice for the operator to make; (b) CrowdSec's own SQLite database is
    archived hot with no quiescing, so a torn copy would pass the drill, unlike
-   Postgres which is dumped; (c) every Traefik router declares its own `tls`
-   block, which may request per-host certificates instead of the entrypoint
-   wildcard and publish the internal service map to Certificate Transparency —
-   plausible but unverified, and removing the blocks risks serving no TLS at
-   all, so check `acme.json` after first issuance before changing it.
+   Postgres which is dumped; (c) ~~every Traefik router declares its own `tls`
+   block, which may request per-host certificates.~~ **Answered and fixed** —
+   see §5. It was true: `applyModel` copies an entrypoint's `http.tls` onto a
+   router only when the router has none, so each router's own block discarded
+   the entrypoint's `domains` and ACME derived the domain from the `Host()`
+   rule. Still verify `acme.json` after first issuance, and see §5 for what to
+   expect in it.
 7. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
    confirmed 14 defects (all fixed) and refuted 3, but its verification stage
    was cut short by a session limit, so 34 candidate findings have no verdict
    either way. They cluster on the CrowdSec plugin options
    (`updateMaxFailure: "0"` possibly failing closed, the AppSec body limit,
    `crowdsecAppsecUnreachableBlock`), the Authentik acquisition having no
-   parser, logrotate's `size` overriding `daily`, Vector's fingerprinting
-   against a rotated file, and several documentation claims. Each is a specific,
+   parser and several documentation claims. Two are struck: the logrotate
+   item does not describe this stanza, which uses `maxsize`, not `size`, and
+   Vector's fingerprinting was confirmed and fixed (see §5). Each is a specific,
    checkable assertion — work through them rather than re-running a broad audit.
-8. **The rendered Squid, Vector and CrowdSec plugin options are unverified
-   against their current versions.** The images were moved to current releases
-   without a running deployment to test them, and the CrowdSec plugin's option
-   names in `crowdsec.yaml.tmpl` were written for an earlier version. First
-   bring-up should read the logs of Traefik, Squid and Vector specifically.
-9. **Nothing verifies a running deployment.** Every check here is static:
-   configuration renders, parses and satisfies the invariants. Whether Traefik
-   actually loads the plugin, whether the bouncer actually drops a packet, and
-   whether Authentik accepts the outpost are all confirmed by hand, once, using
-   the procedures in docs/. A post-deployment smoke test would close that.
+8. **The rendered options have been audited against the pinned versions, and
+   the audit is only half-verified.** Five surfaces were checked against each
+   project's own source at its pinned tag — Squid, Vector, the CrowdSec plugin,
+   Traefik and the CrowdSec agent. Three findings were confirmed against
+   primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
+   `dns_v4_first` is `TYPE: obsolete` in Squid 6.6, and Vector's default
+   fingerprinting is `checksum`. The host surface — bouncer, logrotate,
+   unbound — was never audited, and the independent re-check of every other
+   finding did not run, so the items in §7a are reported rather than
+   established. First bring-up should still read the logs of Traefik, Squid and
+   Vector specifically.
+9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
+   asserts what only a live system can show — no container crash-looping, DNS
+   answering with the split-horizon rewrite in place, one wildcard in
+   `acme.json` rather than a certificate per hostname, `chain-internal`
+   admitting the Pi while `chain-admin` refuses it, Squid denying private
+   destinations, the host bouncer owning `table ip crowdsec`, and `${WG_HOST}`
+   resolving publicly to something that is not a Cloudflare proxy address.
+   What remains uncovered: whether Traefik actually loaded the CrowdSec plugin,
+   whether the bouncer drops a real packet end to end, and whether Authentik
+   accepts the outpost. Those still need the procedures in docs/.
 10. **`trusted_admin` still covers the whole LAN.** `chain-admin` has been
     narrowed to `${ADMIN_SUBNET}`, but every consumer device on
     `${LAN_SUBNET}` remains inside sshd's and wg-easy's source allowlist,
@@ -389,13 +420,153 @@ runs is worse than no step.
     out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan-only`,
     the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and nothing here
     mitigates it.
-16. **AdGuard's per-client capability is unverified against v0.107.79.**
-    Whether per-client filtering assignment exists in this version decides
-    whether a DHCP reservation buys a policy lever or only a stable query-log
-    label — and that is the cheapest per-device control available. Check the
-    pinned version's own documentation before writing it into docs (§6).
+16. ~~**AdGuard's per-client capability is unverified against v0.107.79.**~~
+    Answered against the pinned version's own documentation and its
+    `openapi.yaml`: a persistent client carries filtering, parental,
+    safe-browsing and safe-search toggles, blocked services, upstreams and
+    tags, and **Custom filtering rules** accepts `$client` and `$ctag`
+    modifiers — so a per-device exception is a rule, and filtering can be
+    turned off for one client. There is no per-client filter-list field: lists
+    are global. A reservation therefore buys a rule-level lever, not a
+    per-device list. Recorded in docs/06-segments.md §3.5.
+17. **The public DNS records are unowned.** Nothing in this tree creates
+    `${DOMAIN}`, `*.${DOMAIN}` or `${WG_HOST}`, records their proxy status, or
+    notices when they go stale — and every check here passes without them,
+    because DNS-01 writes only TXT and AdGuard answers `*.${DOMAIN}` locally.
+    A record is state, not a step. Decide whether the WAN address is static or
+    whether a Cloudflare DDNS updater is a component of this deployment; note
+    that the ACME token already carries `Zone:DNS:Edit`, so a DDNS updater
+    reusing it shares the blast radius, and a separately scoped token is safer.
+18. **IPv6 is a hole in this analysis as well as in the deployment.** AdGuard
+    publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so AdGuard
+    cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
+    If the ISP or the router ever enables it on the LAN, devices acquire a
+    resolver this deployment does not filter and a path its firewall does not
+    police — see §7.2.
 
 ---
+
+---
+
+## 7a. Audit findings reported but not verified
+
+From the configuration audit in §7.8. Each is a specific, checkable assertion
+made by one agent against a pinned version's source, with no second opinion and
+no running deployment. Do not act on one without checking it; do not assume it
+is wrong either. Ordered by what it would cost if true.
+
+1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
+   against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
+   precedes `accessLogInit()` at 1171, and `logfile_mod_stdio_open()` calls
+   `fatalf()` on EACCES when the log's fatal flag is set, which `access_log`
+   passes. Both directives are removed and the package default is used; see §5.
+   One link is still unconfirmed: that the *pinned* image's entrypoint tails
+   the log files. The canonical build repository's entrypoint does exactly
+   that, but its `6.6-24.04` directory no longer exists upstream, so only the
+   7.2 line's copy could be read. If `docker logs gw-squid` is empty at first
+   bring-up while the proxy works, that is the reason, and `cache-report.sh`
+   needs to read the file inside the container instead.
+2. **`max_filedescriptors` is lost.** `squid-conf:/etc/squid/conf.d` mounts
+   *over* the directory, so the image's own snippets are replaced rather than
+   added to, and Squid then sizes its fd table from the container's
+   `RLIMIT_NOFILE` (commonly 1048576) instead of the 1024 the image chose.
+   Note the trap recorded with it: narrowing that mount to a single file, the
+   way §5 requires for the CrowdSec whitelist, would restore the image's
+   `debian.conf` and its `http_access allow localnet`, which loads *before*
+   ours and would silently reopen every `gw_edge` admin UI to any RFC1918
+   client. The directory-level mount is load-bearing and was not written down.
+3. **`ubuntu/squid:6.6-24.04_beta` is a channel, not a pin.** The tag is
+   claimed to track the 24.04 archive, currently carrying Squid 6.13. If so,
+   `check-tags.sh` reports no drift because the tag never moves, while the
+   software under it does.
+4. ~~**The per-router `tls:` blocks answer §7.6(c) — badly.**~~ Confirmed by
+   three independent readings of Traefik v3.7's source, one of them trying to
+   refute it, and fixed by the safe direction — see §5. Original text: Each of the eleven
+   file-provider routers declares `tls: certResolver: letsencrypt` with no
+   `domains`, which is claimed to discard the entrypoint's wildcard and order a
+   separate single-hostname certificate per router, publishing the internal
+   service map to Certificate Transparency. The entrypoint's
+   `http.tls.domains` block would become live only once they are removed. The
+   `authentik-outpost` router is worse: its rule is `HostRegexp`, from which
+   `ParseDomains` extracts nothing, so its resolver is inert. **This is the one
+   to check against `acme.json` after first issuance**, per §7.6(c) — getting
+   it wrong serves no TLS at all.
+5. **`HostRegexp(`^.+\.${DOMAIN}$`)` leaves the domain's dots unescaped**, so
+   the outpost router also matches `a.exampleXcom`.
+6. ~~**`clientTrustedIPs` bypasses AppSec entirely.**~~ Confirmed in the
+   plugin's `bouncer.go` at v1.7.1: `ServeHTTP` returns at
+   `if isTrusted { bouncer.next.ServeHTTP(rw, req); return }`, which precedes
+   both the AppSec branch and the decision cache. The WAF therefore never
+   inspects `${LAN_SUBNET}` or `${WG_SUBNET}` on any chain carrying the
+   middleware. No behaviour changed — that is what a trusted list is for — but
+   it is now stated at the option, and in both "what LAN membership grants"
+   tables, which described it only as "treated as trusted".
+7. **`crowdsecAppsecFailureBlock: "true"` does not fail open** on an AppSec
+   *error* (engine up, returning 500) — only on an outage. §5's row claims both
+   halves fail the same way; that is true for unreachability and not for
+   failure.
+8. **`crowdsecAppsecUnreadableBodyBlock` defaults to true**, refusing h2/h3
+   bodies without a `Content-Length` on public routes, as a 403 that reads like
+   a ban.
+9. **Vector's archive partitions by UTC day**, not `${TZ}`, because no
+   `timezone` option is set — 10–11 hours out in Australia, against a header
+   comment that says "day-partitioned". Separately, records are filed by the
+   day Vector *read* them, not the day in the record, so a restart across
+   midnight files the backlog into the wrong day.
+10. **`docker_logs` has no checkpoint**, so container logs written while Vector
+    is down are lost. The Traefik access log is unaffected — it is a file
+    source — but §5's durability claim is broader than that.
+11. **CrowdSec's file acquisition may not watch for a file that does not exist
+    yet.** Without `force_inotify: true`, a literal path matching nothing at
+    startup is warned about and dropped, and `traefik` starts *after*
+    `crowdsec`, so on a first bring-up the access log may never be read.
+12. ~~**`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
+    unused.**~~ Confirmed by reading `acquis.yaml`, which declares only file
+    sources and the AppSec listener, so the docker datasource is never
+    instantiated. Removed, along with the socket-proxy dependency. Re-add all
+    three together with any docker acquisition.
+
+### Second pass — resolved
+
+Items 1, 6 and 12 were settled earlier. This pass settled the rest, each
+against the pinned project's own source. Docker was unavailable throughout, so
+nothing below was confirmed by running it.
+
+- **2 (`max_filedescriptors`) — confirmed and fixed.** The image ships
+  `max_filedescriptors 1024` in `/etc/squid/conf.d/rock.conf`, which the
+  directory-level mount hides. Restated in `gateway.conf.tmpl`, along with why
+  the mount must stay a directory: mounting a single file instead restores the
+  image's `debian.conf` and its enabled `http_access allow localnet`, which
+  loads first and would undo the `internal_dst` deny.
+- **3 (the Squid tag) — confirmed, not acted on.** `6.6-24.04_beta` is a track
+  label, not a version: it currently carries Squid 6.13, and the same track's
+  `_edge` tag carries 6.14. The live risk is the inverse of the one reported —
+  the tag has not been re-pushed in nine months while the archive moved on.
+  Pinning by digest would fix it and would also freeze security updates, which
+  is an update-policy decision rather than a defect fix.
+- **5 (`HostRegexp` dots) — confirmed, not acted on.** The substituted domain's
+  dots are unescaped, so the outpost router also matches `a.exampleXcom`. The
+  impact is nil: the Host header is attacker-supplied on a route that is
+  internet-facing anyway. The proposed fix rewrites the rule as
+  `Host(\`*.${DOMAIN}\`)`, and whether v3.7's `Host` matcher accepts a
+  wildcard label could not be confirmed from the source reachable here.
+  Breaking every forward-auth redirect to fix a cosmetic over-match is the
+  wrong trade, so this waits for a deployment to test against.
+- **7 (`crowdsecAppsecFailureBlock`) — confirmed; the claim was wrong, not the
+  value.** See the §5 row above.
+- **8 (`crowdsecAppsecUnreadableBodyBlock`) — partly true, now stated.** The
+  default is true, but the trigger is narrower than reported: it needs a body,
+  HTTP/2 or 3, no `Content-Length`, *and* a POST/PUT/PATCH/DELETE. Written out
+  explicitly at its existing value.
+- **9 (Vector's UTC partitions) — confirmed, half fixed.** `timezone: local`
+  now cuts the day directories on the container's own TZ. The second half —
+  that records are filed by the day Vector *read* them, so a restart across
+  midnight files the backlog into the wrong day — is not fixed: it needs the
+  access log parsed in the remap so the record's own time becomes the event
+  timestamp, which is a larger change than this pass.
+- **10 (`docker_logs` has no checkpoint) — confirmed.** §5's Vector row now
+  carries the limit.
+- **11 (`force_inotify`) — confirmed and fixed.** Added to `acquis.yaml`.
 
 ## 8. Failure modes worth knowing
 
@@ -416,7 +587,7 @@ runs is worse than no step.
 | CrowdSec sees no SSH activity | Host is journald-only; `host-prep.sh` installs rsyslog for exactly this |
 | Access log grows without bound | `schedule.sh` was never run, so nothing signals Traefik to rotate |
 | The drill fails with "No backup found" | `schedule.sh` was never run, so the nightly backup timer is not installed |
-| The drill verifies a stale backup | `BACKUP_DEST` was changed in `.env` but `schedule.sh` was not re-run, so the unit still names the old path |
+| The drill verifies a stale backup | The nightly timer has been failing. No unit names `BACKUP_DEST` — both scripts resolve it from `.env` at run time — so the drill simply picks the newest directory it can find. Check `systemctl list-units --failed 'gateway-*'` |
 | A container starts with an empty subnet or ACL | Only possible by bypassing both `make up` and the `:?` guards — check the variable is in `config-render`'s environment |
 | Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `schedule.sh`, which bakes it into the timer |
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
@@ -438,6 +609,12 @@ runs is worse than no step.
 | AdGuard's memory climbs after a rebuild | The default blocklists total ~61 MB of rules; HaGeZi TIF is 43 MB of that. Comment it out in `config/static/adguard/filters.tsv` |
 | A blocklist shows 0 rules in AdGuard | It was added but did not download — check the URL is still live; `make adguard-filters` is safe to re-run |
 | An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
+| `gw-squid` restarts continuously and nothing answers on `${PI_LAN_IP}:3128` | A log directive points at `/dev/stdout` or `/dev/stderr`. Squid opens its logs after dropping to `proxy` and aborts on EACCES — see §5. The container log shows `FATAL: Cannot open '/dev/stdout' for writing` |
+| Everything works at home and from the LAN, but nothing answers from mobile data — and certificates are fine | The public A record is missing, stale after a WAN address change, or proxied. Certificates renew regardless, and AdGuard's rewrite answers `*.${DOMAIN}` locally, so no check inside the house can see it |
+| CrowdSec bans Cloudflare's addresses, or every client looks like one address | A record is proxied (orange cloud). Set it to DNS-only — do not "fix" it by trusting forwarded headers |
+| WireGuard peers connect at home and never from outside | The same proxied or stale record: `${WG_HOST}` must resolve publicly to the WAN address, and UDP cannot traverse Cloudflare's proxy at all |
+| `make smoke` says a check "did not run" | It means what it says — the tool was missing or root was needed. A skipped check is not a passed one, and the summary refuses to report success while any remain |
+| DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
 | A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |
 | Proxmox, Dozzle or an \*arr UI returns 403 from a machine that used to reach it | Its address is outside `${ADMIN_SUBNET}`. Reserve it into that range on the router, or widen the range — but not to `${LAN_SUBNET}`, which `validate.sh` rejects as vacuous |
