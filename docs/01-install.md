@@ -83,6 +83,32 @@ Individual steps, when something needs redoing:
 The last group enforces the invariants in AGENTS.md mechanically. If a check
 fails, the fix is the configuration, not the check.
 
+## Verification, after it is running
+
+```bash
+make smoke
+```
+
+`validate.sh` proves the configuration is coherent; `smoke.sh` proves the
+deployment is alive. It asserts what only a running system can show: that no
+container is crash-looping (the failure mode that presents as "running"), that
+AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
+holds one wildcard rather than a certificate per hostname, that `chain-internal`
+admits the Pi while `chain-admin` refuses it, that Squid denies private
+destinations, that the host bouncer owns its nftables table, and that
+`${WG_HOST}` resolves publicly to something that is not a Cloudflare proxy
+address.
+
+A first run legitimately fails on the split-horizon rewrite and on `acme.json`,
+because both depend on the post-install steps below. Run it again once those
+are done. `make setup` runs it last and treats the result as advisory for the
+same reason.
+
+It cannot see two things, and says so: whether any given device honours the
+advertised resolver, and anything resolving over DNS-over-HTTPS. Those are
+outside what a gateway that is not the default route can observe — see
+[02-networking.md](02-networking.md).
+
 ## Generating secrets
 
 ```bash

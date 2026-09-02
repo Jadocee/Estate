@@ -35,6 +35,7 @@ STEPS=(
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "schedule|yes|Log rotation, pruning, nightly backup, weekly drill (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
+  "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
 DRY_RUN=0
@@ -186,6 +187,20 @@ step_filters() {
   return 0
 }
 
+step_smoke() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: ./scripts/smoke.sh\n'
+    return 0
+  fi
+  # Advisory, not fatal: several of its checks depend on the post-install
+  # wizards in docs/01-install.md, which cannot be automated, so a first run
+  # legitimately fails on the split-horizon rewrite and on acme.json. The
+  # install has already happened by this point either way.
+  ./scripts/smoke.sh ||
+    echo "    smoke test not clean — finish the post-install steps in docs/01-install.md, then 'make smoke'"
+  return 0
+}
+
 # --- driver -----------------------------------------------------------------
 
 started=0
@@ -234,6 +249,7 @@ Setup complete. What is not automated, because it needs a browser or a router:
 
 Then confirm the parts that fail silently:
 
+  make smoke            does the running deployment actually work
   make cache-report     is anything using the proxy
   make drill            does the newest backup actually restore
   systemctl list-timers 'gateway-*'

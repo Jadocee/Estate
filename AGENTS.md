@@ -362,11 +362,16 @@ runs is worse than no step.
    finding did not run, so the items in §7a are reported rather than
    established. First bring-up should still read the logs of Traefik, Squid and
    Vector specifically.
-9. **Nothing verifies a running deployment.** Every check here is static:
-   configuration renders, parses and satisfies the invariants. Whether Traefik
-   actually loads the plugin, whether the bouncer actually drops a packet, and
-   whether Authentik accepts the outpost are all confirmed by hand, once, using
-   the procedures in docs/. A post-deployment smoke test would close that.
+9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
+   asserts what only a live system can show — no container crash-looping, DNS
+   answering with the split-horizon rewrite in place, one wildcard in
+   `acme.json` rather than a certificate per hostname, `chain-internal`
+   admitting the Pi while `chain-admin` refuses it, Squid denying private
+   destinations, the host bouncer owning `table ip crowdsec`, and `${WG_HOST}`
+   resolving publicly to something that is not a Cloudflare proxy address.
+   What remains uncovered: whether Traefik actually loaded the CrowdSec plugin,
+   whether the bouncer drops a real packet end to end, and whether Authentik
+   accepts the outpost. Those still need the procedures in docs/.
 10. **`trusted_admin` still covers the whole LAN.** `chain-admin` has been
     narrowed to `${ADMIN_SUBNET}`, but every consumer device on
     `${LAN_SUBNET}` remains inside sshd's and wg-easy's source allowlist,
