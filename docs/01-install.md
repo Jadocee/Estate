@@ -212,6 +212,20 @@ one, and would have failed at first pull.
 4. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
    zone only. DNS-01 is used so no port needs opening for certificate issuance
    and a wildcard is obtained.
+
+   **Check `acme.json` after first issuance.** Every router asks for the same
+   `${DOMAIN}` + `*.${DOMAIN}` pair, so ACME should deduplicate them into a
+   single wildcard certificate:
+
+   ```bash
+   docker compose exec traefik sh -c 'cat /var/lib/traefik/acme.json' |
+     python3 -c 'import json,sys; d=json.load(sys.stdin);
+     print([c["domain"] for c in d["letsencrypt"]["Certificates"]])'
+   ```
+
+   One entry with `{"main": "<domain>", "sans": ["*.<domain>"]}` is correct. A
+   list with one entry per hostname means a router lost its `domains` block —
+   `make validate` fails on that now, so it should not be reachable.
 5. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
    that registered but is not banning is indistinguishable from one that works
    until the day it matters.

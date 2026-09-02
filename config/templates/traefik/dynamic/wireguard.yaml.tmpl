@@ -9,6 +9,10 @@ http:
         - chain-internal
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
   services:
     wireguard:

@@ -13,6 +13,10 @@ http:
       priority: 1000
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
   services:
     authentik-embedded:

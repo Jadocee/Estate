@@ -13,6 +13,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
     apps:
       rule: 'Host(`apps.${DOMAIN}`)'
@@ -23,6 +27,10 @@ http:
         - chain-admin
       tls:
         certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
 
   services:
     pve:

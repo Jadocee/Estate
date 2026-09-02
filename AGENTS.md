@@ -228,6 +228,7 @@ chain at all, which is how an invariant is broken quietly.
 | `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
 | Both halves of the CrowdSec middleware **fail open on an outage** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split. Note the limit, verified in bouncer.go at v1.7.1: unreachability (refused, DNS, TLS, timeout, 502/503/504) is governed by `crowdsecAppsecUnreachableBlock` and fails open; a 500 from an engine that is up is governed by `crowdsecAppsecFailureBlock` and fails closed. That is deliberate — an engine answering with an error has inspected nothing — but it is a second posture, not the same one |
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
+| Every router's `tls` block names the **wildcard explicitly** | Traefik v3.7's `applyModel` copies `entryPoints.websecure.http.tls` onto a router only `if cp.TLS == nil`, and it is a whole-struct default rather than a field-wise merge — so a router setting only `certResolver` inherited no `domains`, and ACME fell through to `ParseDomains(rule)`, ordering one certificate per `Host()`. Each is published to Certificate Transparency, which makes the internal service map publicly searchable. The blocks are filled in rather than deleted: a router with no `tls` at all falls off the TLS mux and serves cleartext on :443 if the entrypoint model is ever renamed or misrendered, which is the failure §7.6(c) was afraid of. `validate.sh` now fails any router that names a certResolver without domains | Deleting the `domains` to "let the entrypoint handle it" restores per-hostname certificates silently — the routes keep working, and the leak is in a public log rather than in the gateway. Deleting the whole `tls` block risks the worse failure: no TLS at all |
 | Squid logs to the **package default path**, not `/dev/stdout` | Squid drops to `cache_effective_user proxy` before it opens its log files — `setEffectiveUser()` at main.cc:1110 precedes `accessLogInit()` at 1171 — and `/dev/stdout` in a container is a root-owned pipe. `logfile_mod_stdio_open()` turns the resulting EACCES into `fatalf()`, so the container exits 1 on every start and `restart: unless-stopped` makes that a crash loop. The image's entrypoint tails access.log and cache.log to stdout itself, so nothing is lost | "Containerising" the logging again by pointing `access_log` at `/dev/stdout` stops the proxy starting at all, and the symptom — nothing on `${PI_LAN_IP}:3128`, an empty `make cache-report` — reads as a network problem rather than a permissions one |
 | Vector's file fingerprinting is left at the **0.58 default** | `checksum` over the first line. `device_and_inode` was set explicitly; against logrotate's rename-and-create it resumes at the stale checkpoint offset whenever the new file gets a recycled inode, dropping everything written until the next restart. Verified against `impl Default for FingerprintConfig` in the pinned source | Re-adding `strategy: device_and_inode` for "stability" reintroduces silent, intermittent loss of the access log — the one stream §5 says the archive exists to keep |
 | Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
@@ -329,11 +330,13 @@ runs is worse than no step.
    decisions — a third-party hub author would fix it, which is a supply-chain
    choice for the operator to make; (b) CrowdSec's own SQLite database is
    archived hot with no quiescing, so a torn copy would pass the drill, unlike
-   Postgres which is dumped; (c) every Traefik router declares its own `tls`
-   block, which may request per-host certificates instead of the entrypoint
-   wildcard and publish the internal service map to Certificate Transparency —
-   plausible but unverified, and removing the blocks risks serving no TLS at
-   all, so check `acme.json` after first issuance before changing it.
+   Postgres which is dumped; (c) ~~every Traefik router declares its own `tls`
+   block, which may request per-host certificates.~~ **Answered and fixed** —
+   see §5. It was true: `applyModel` copies an entrypoint's `http.tls` onto a
+   router only when the router has none, so each router's own block discarded
+   the entrypoint's `domains` and ACME derived the domain from the `Host()`
+   rule. Still verify `acme.json` after first issuance, and see §5 for what to
+   expect in it.
 7. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
    confirmed 14 defects (all fixed) and refuted 3, but its verification stage
    was cut short by a session limit, so 34 candidate findings have no verdict
@@ -443,7 +446,9 @@ is wrong either. Ordered by what it would cost if true.
    claimed to track the 24.04 archive, currently carrying Squid 6.13. If so,
    `check-tags.sh` reports no drift because the tag never moves, while the
    software under it does.
-4. **The per-router `tls:` blocks answer §7.6(c) — badly.** Each of the eleven
+4. ~~**The per-router `tls:` blocks answer §7.6(c) — badly.**~~ Confirmed by
+   three independent readings of Traefik v3.7's source, one of them trying to
+   refute it, and fixed by the safe direction — see §5. Original text: Each of the eleven
    file-provider routers declares `tls: certResolver: letsencrypt` with no
    `domains`, which is claimed to discard the entrypoint's wildcard and order a
    separate single-hostname certificate per router, publishing the internal
@@ -487,6 +492,48 @@ is wrong either. Ordered by what it would cost if true.
     sources and the AppSec listener, so the docker datasource is never
     instantiated. Removed, along with the socket-proxy dependency. Re-add all
     three together with any docker acquisition.
+
+### Second pass — resolved
+
+Items 1, 6 and 12 were settled earlier. This pass settled the rest, each
+against the pinned project's own source. Docker was unavailable throughout, so
+nothing below was confirmed by running it.
+
+- **2 (`max_filedescriptors`) — confirmed and fixed.** The image ships
+  `max_filedescriptors 1024` in `/etc/squid/conf.d/rock.conf`, which the
+  directory-level mount hides. Restated in `gateway.conf.tmpl`, along with why
+  the mount must stay a directory: mounting a single file instead restores the
+  image's `debian.conf` and its enabled `http_access allow localnet`, which
+  loads first and would undo the `internal_dst` deny.
+- **3 (the Squid tag) — confirmed, not acted on.** `6.6-24.04_beta` is a track
+  label, not a version: it currently carries Squid 6.13, and the same track's
+  `_edge` tag carries 6.14. The live risk is the inverse of the one reported —
+  the tag has not been re-pushed in nine months while the archive moved on.
+  Pinning by digest would fix it and would also freeze security updates, which
+  is an update-policy decision rather than a defect fix.
+- **5 (`HostRegexp` dots) — confirmed, not acted on.** The substituted domain's
+  dots are unescaped, so the outpost router also matches `a.exampleXcom`. The
+  impact is nil: the Host header is attacker-supplied on a route that is
+  internet-facing anyway. The proposed fix rewrites the rule as
+  `Host(\`*.${DOMAIN}\`)`, and whether v3.7's `Host` matcher accepts a
+  wildcard label could not be confirmed from the source reachable here.
+  Breaking every forward-auth redirect to fix a cosmetic over-match is the
+  wrong trade, so this waits for a deployment to test against.
+- **7 (`crowdsecAppsecFailureBlock`) — confirmed; the claim was wrong, not the
+  value.** See the §5 row above.
+- **8 (`crowdsecAppsecUnreadableBodyBlock`) — partly true, now stated.** The
+  default is true, but the trigger is narrower than reported: it needs a body,
+  HTTP/2 or 3, no `Content-Length`, *and* a POST/PUT/PATCH/DELETE. Written out
+  explicitly at its existing value.
+- **9 (Vector's UTC partitions) — confirmed, half fixed.** `timezone: local`
+  now cuts the day directories on the container's own TZ. The second half —
+  that records are filed by the day Vector *read* them, so a restart across
+  midnight files the backlog into the wrong day — is not fixed: it needs the
+  access log parsed in the remap so the record's own time becomes the event
+  timestamp, which is a larger change than this pass.
+- **10 (`docker_logs` has no checkpoint) — confirmed.** §5's Vector row now
+  carries the limit.
+- **11 (`force_inotify`) — confirmed and fixed.** Added to `acquis.yaml`.
 
 ## 8. Failure modes worth knowing
 
