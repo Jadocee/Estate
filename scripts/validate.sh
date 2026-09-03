@@ -383,6 +383,28 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# The off-box copy is guarded on two variables, and half-configured is the
+# dangerous state: schedule.sh installs nothing, so the operator believes there
+# is a copy off the device and there is not. §7.4 is only closed when both are
+# set, so this check exists to say which half is missing.
+# ---------------------------------------------------------------------------
+if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+  if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+    bad "BACKUP_OFFBOX_REMOTE is set but BACKUP_AGE_RECIPIENT is not — schedule.sh"
+    printf '      installs no off-box timer, so nothing is being copied off the Pi.\n'
+    printf '      A backup is entirely credentials and is never pushed in the clear.\n'
+  elif [[ "${BACKUP_OFFBOX_REMOTE}" != *:* ]]; then
+    bad "BACKUP_OFFBOX_REMOTE is '${BACKUP_OFFBOX_REMOTE}', which has no remote name."
+    printf '      rclone wants remote:path — a bare path is a directory on this Pi,\n'
+    printf '      which is the one place an off-box copy must not be.\n'
+  else
+    pass "off-box backup configured: ${BACKUP_OFFBOX_REMOTE} (age-encrypted)"
+  fi
+else
+  note "BACKUP_OFFBOX_REMOTE unset — backups survive a bad upgrade, not the SD card"
+fi
+
+# ---------------------------------------------------------------------------
 # chain-admin is narrower than chain-internal, and must stay that way. Every
 # consumer device on the LAN is trusted by position in five other places; the
 # administrative surfaces do not have to accept it. The vacuity test is the
@@ -621,7 +643,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh restore.sh cache-report.sh check-tags.sh alert.sh)
+outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

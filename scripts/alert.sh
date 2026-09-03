@@ -40,8 +40,12 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # wizards are done, so a first failure is noted and a second consecutive one is
 # reported. Everything else alerts immediately: the drill is weekly, so the
 # next signal would otherwise be seven days away.
+# The off-box push is bounded by a home upstream rather than by anything on the
+# Pi, so one failed night is a network blip; two in a row is the off-box copy
+# having stopped, which is worth waking up for.
 threshold=1
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
+[[ "${UNIT}" == gateway-backup-push.service ]] && threshold=2
 
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 counter="${STATE_DIR}/${UNIT}.failures"

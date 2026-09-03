@@ -208,6 +208,61 @@ SMOKETIMER
 systemctl daemon-reload
 systemctl enable --now gateway-smoke.timer
 
+# The off-box copy, guarded on both variables it needs. §7.4: the local backup
+# survives a bad upgrade but not the SD card, and the drill verifies what is
+# there rather than where it is. Its own unit rather than a step inside
+# backup.sh - see the header of backup-push.sh for why that distinction is not
+# cosmetic. 03:45 leaves the 03:00 backup (plus its 15m jitter) time to finish,
+# and After= holds the order if a catch-up run ever queues both at once.
+if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  cat >/etc/systemd/system/gateway-backup-push.service <<PUSH
+[Unit]
+Description=Copy the newest gateway backup off the device, encrypted
+Wants=network-online.target
+After=network-online.target gateway-backup.service
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/backup-push.sh
+${CLEARCOUNT}
+# Generous, because this one is bounded by an upstream home connection rather
+# than by anything on the Pi. Still finite: see the prune unit above for why a
+# Type=oneshot without this never reaches the failed state at all.
+TimeoutStartSec=2h
+PUSH
+
+  cat >/etc/systemd/system/gateway-backup-push.timer <<'PUSHTIMER'
+[Unit]
+Description=Nightly off-box copy of the gateway backup
+
+[Timer]
+OnCalendar=*-*-* 03:45:00
+Persistent=true
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target
+PUSHTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now gateway-backup-push.timer
+  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${BACKUP_OFFBOX_REMOTE}"
+else
+  # Removed rather than left behind: a timer still firing at a remote the
+  # operator has since removed from .env fails every night for a reason that is
+  # nowhere in the configuration.
+  systemctl disable --now gateway-backup-push.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-backup-push.{service,timer}
+  systemctl daemon-reload
+  if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+    OFFBOX="off-box copy NOT installed         BACKUP_OFFBOX_REMOTE is set but BACKUP_AGE_RECIPIENT is not"
+  else
+    OFFBOX="off-box copy not configured        set BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT (AGENTS.md §7.4)"
+  fi
+fi
+
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
 # variable - it cannot say which unit it is reporting on - which systemd's own
@@ -250,6 +305,7 @@ Installed:
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00
+  ${OFFBOX}
 
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}

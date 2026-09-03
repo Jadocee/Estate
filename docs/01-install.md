@@ -180,6 +180,31 @@ The backup archives the ACME store, AdGuard config, CrowdSec state, WireGuard
 peers and Authentik media, dumps Postgres with `--clean --if-exists`, writes
 `SHA256SUMS` and a `MANIFEST`, and keeps fifteen generations.
 
+**Neither database is tarred.** Postgres is dumped, for the reason the script
+says: a tar of a live data directory is torn, and the torn copy is worse than
+no copy because it restores. CrowdSec's SQLite database has exactly the same
+problem and it is easy to miss, because a single file looks copyable. The
+pinned agent ships `db_config.use_wal: false`, so it runs in rollback-journal
+mode and the writer edits the main file in place; a reader going through it
+once picks up pages from two different transactions. Measured on a stand-in
+database under a write load, five of six plain copies would not open at all,
+while six of six SQLite online-backup snapshots were clean.
+
+So `crowdsec.db*` is excluded from the `gw_crowdsec_data` archive and taken
+separately through SQLite's own backup API, which holds one read lock for the
+whole copy. It lands beside the archives as `crowdsec.db`, is checksummed with
+them, and the `MANIFEST` records it:
+
+```
+crowdsec_db=crowdsec.db (SQLite online backup, integrity_check ok)
+```
+
+The drill asserts both halves — that the snapshot passes `integrity_check` and
+`foreign_key_check` and still has `alerts`, `decisions`, `machines` and
+`bouncers` in it, and that the volume archive is *not* carrying a hot copy. A
+backup written before this change has no `crowdsec_db=` line, and the drill
+fails it by name rather than quietly verifying less than it used to.
+
 **`.env` is not archived in plaintext.** It holds the Cloudflare token, the
 Postgres password and the Authentik secret key, and a backup directory is a
 weaker place to keep those than the gateway. Set `BACKUP_AGE_RECIPIENT` to a
@@ -212,12 +237,68 @@ database and brings everything back up:
 make restore FROM=/srv/backup/gateway/20260101-030000
 ```
 
+A real restore also puts `crowdsec.db` back into `gw_crowdsec_data` from the
+snapshot, because the archive deliberately does not carry it. Without that step
+the agent would come up on an empty database: every ban gone, and both bouncers
+— the Traefik plugin and the host firewall bouncer — needing to be registered
+again before anything is enforced.
+
 Two things are outside the backup by design: `.env` unless you encrypted it,
 and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`
 and `schedule.sh` after rebuilding a Pi.
 
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
 application and flow by hand. That is the single artefact the drill exists for.
+
+### Copying it off the device
+
+`BACKUP_DEST` is on the Pi, so the backups survive a bad upgrade but not the SD
+card. Set both of these and `schedule.sh` installs `gateway-backup-push.timer`,
+which encrypts each night's backup and copies it off at 03:45:
+
+```bash
+# .env
+BACKUP_AGE_RECIPIENT=age1...              # the public half; see above
+BACKUP_OFFBOX_REMOTE=b2:house/gateway     # any rclone remote and path
+```
+
+```bash
+sudo apt install rclone age
+sudo rclone config                        # as root: the timer runs as root
+sudo ./scripts/schedule.sh                # installs the timer
+make backup-push                          # send the newest one now
+```
+
+Four things about it are deliberate:
+
+- **Its own unit, not a step inside `backup.sh`.** A failed push there would
+  fail `gateway-backup.service`, and the alert would read "gateway-backup.service
+  failed / newest backup: 0h old" — a contradiction to untangle before you can
+  act. It would also sit inside that script's `ERR` trap, which deletes the
+  staging directory, so a network blip would throw away a good backup.
+- **Encrypted, always.** A backup is entirely credentials: the wildcard's
+  private key, every WireGuard peer key, the CrowdSec LAPI credentials and
+  AdGuard's admin password hash. `backup-push.sh` refuses to run without
+  `BACKUP_AGE_RECIPIENT`, and `make validate` fails if you set one variable and
+  not the other, because that combination silently installs no timer at all.
+- **`copyto`, never `sync`.** A sync makes the far side mirror this host, so a
+  compromised Pi could erase the one copy meant to survive it. Nothing here
+  ever deletes remotely; retention off-box belongs to the provider's lifecycle
+  rules or object versioning, where the Pi's credential cannot reach it.
+- **`BACKUP_DEST` is never the remote.** Pointing it at a mounted share means a
+  link that drops mid-run leaves no local copy, and the drill has nothing to
+  verify.
+
+Each pushed generation records what went where in `.pushed-offbox` inside it,
+so `ls -a` over the tree shows which ones made it off the device, and the
+retention prune removes that record with its own generation rather than leaving
+state behind. Getting one back:
+
+```bash
+rclone copyto b2:house/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
+age -d -i ~/.age/gateway.key 20260101-030000.tar.age | tar xf -
+sudo ./scripts/restore.sh --drill --from ./20260101-030000
+```
 
 ## Keeping the pins honest
 

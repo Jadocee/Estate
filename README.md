@@ -75,7 +75,13 @@ Internet
    external, created once by `host-prep.sh`, so no stack owns shared state.
 9. **Backups are verified, not assumed.** `restore.sh --drill` replays the
    Authentik dump into a throwaway Postgres and asserts the tables come back
-   populated, weekly, without touching the running gateway.
+   populated, weekly, without touching the running gateway. Neither database is
+   tarred: Postgres is dumped and CrowdSec's SQLite is taken through its own
+   online-backup API, because the pinned agent runs in rollback-journal mode and
+   a plain copy of it restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
+   an age recipient and each night's backup is encrypted and copied off the
+   device too — `copyto`, never `sync`, so this host cannot erase the copy that
+   is meant to outlive it.
 
 ## Repository layout
 
@@ -119,7 +125,8 @@ Internet
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently
-│   ├── backup.sh             volumes, Postgres dump, checksums, manifest
+│   ├── backup.sh             volumes, Postgres dump, SQLite snapshot, manifest
+│   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
 ├── docs/                     detailed reference, see index below
@@ -157,7 +164,8 @@ make up           # start everything
 make render       # re-render config after editing a template
 make logs         # follow all logs
 make ban IP=x     # add a CrowdSec decision
-make backup       # snapshot volumes and Postgres
+make backup       # snapshot volumes, Postgres and CrowdSec's SQLite
+make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores
 ```
 

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
-        check-tags cache-report schedule adguard-filters smoke \
+        backup-push check-tags cache-report schedule adguard-filters smoke \
         ban unban decisions dmz bouncer clean
 
 help:
@@ -53,6 +53,9 @@ update: pull ## Pull and apply newer images, then prune
 
 backup: ## Snapshot volumes, Postgres and a checksummed manifest
 	@sudo ./scripts/backup.sh
+
+backup-push: ## Copy the newest backup off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
+	@sudo ./scripts/backup-push.sh
 
 drill: ## Prove the newest backup restores, without touching the gateway
 	@sudo ./scripts/restore.sh --drill
