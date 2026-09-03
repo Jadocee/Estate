@@ -471,9 +471,14 @@ runs is worse than no step.
 ## 7a. Audit findings reported but not verified
 
 From the configuration audit in §7.8. Each is a specific, checkable assertion
-made by one agent against a pinned version's source, with no second opinion and
-no running deployment. Do not act on one without checking it; do not assume it
-is wrong either. Ordered by what it would cost if true.
+made by one agent against a pinned version's source. Ordered by what it would
+cost if true.
+
+**Ten of the twelve are now settled** — struck through below, with the outcome
+under "Second pass" at the end of this section. **Two remain open, both
+confirmed and deliberately not acted on:** item 3 (the Squid tag is a channel,
+not a pin) and item 5 (the outpost `HostRegexp` over-matches harmlessly). Do
+not act on a struck item again; do not assume an unstruck one is wrong.
 
 1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
    against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
@@ -486,7 +491,7 @@ is wrong either. Ordered by what it would cost if true.
    7.2 line's copy could be read. If `docker logs gw-squid` is empty at first
    bring-up while the proxy works, that is the reason, and `cache-report.sh`
    needs to read the file inside the container instead.
-2. **`max_filedescriptors` is lost.** `squid-conf:/etc/squid/conf.d` mounts
+2. ~~**`max_filedescriptors` is lost.**~~ Confirmed and fixed — see below. `squid-conf:/etc/squid/conf.d` mounts
    *over* the directory, so the image's own snippets are replaced rather than
    added to, and Squid then sizes its fd table from the container's
    `RLIMIT_NOFILE` (commonly 1048576) instead of the 1024 the image chose.
@@ -521,23 +526,23 @@ is wrong either. Ordered by what it would cost if true.
    middleware. No behaviour changed — that is what a trusted list is for — but
    it is now stated at the option, and in both "what LAN membership grants"
    tables, which described it only as "treated as trusted".
-7. **`crowdsecAppsecFailureBlock: "true"` does not fail open** on an AppSec
+7. ~~**`crowdsecAppsecFailureBlock: "true"` does not fail open**~~ Confirmed; the claim was wrong, not the value — on an AppSec
    *error* (engine up, returning 500) — only on an outage. §5's row claims both
    halves fail the same way; that is true for unreachability and not for
    failure.
-8. **`crowdsecAppsecUnreadableBodyBlock` defaults to true**, refusing h2/h3
+8. ~~**`crowdsecAppsecUnreadableBodyBlock` defaults to true**~~ Partly true, now stated explicitly —, refusing h2/h3
    bodies without a `Content-Length` on public routes, as a 403 that reads like
    a ban.
-9. **Vector's archive partitions by UTC day**, not `${TZ}`, because no
-   `timezone` option is set — 10–11 hours out in Australia, against a header
+9. ~~**Vector's archive partitions by UTC day, not `${TZ}`.**~~ Confirmed, half
+   fixed — see below. It happened because no `timezone` option was set — 10–11 hours out in Australia, against a header
    comment that says "day-partitioned". Separately, records are filed by the
    day Vector *read* them, not the day in the record, so a restart across
    midnight files the backlog into the wrong day.
-10. **`docker_logs` has no checkpoint**, so container logs written while Vector
-    is down are lost. The Traefik access log is unaffected — it is a file
+10. ~~**`docker_logs` has no checkpoint.**~~ Confirmed, and §5 now carries the
+    limit — container logs written while Vector is down are lost. The Traefik access log is unaffected — it is a file
     source — but §5's durability claim is broader than that.
-11. **CrowdSec's file acquisition may not watch for a file that does not exist
-    yet.** Without `force_inotify: true`, a literal path matching nothing at
+11. ~~**CrowdSec's file acquisition may not watch for a file that does not exist
+    yet.**~~ Confirmed and fixed — Without `force_inotify: true`, a literal path matching nothing at
     startup is warned about and dropped, and `traefik` starts *after*
     `crowdsec`, so on a first bring-up the access log may never be read.
 12. ~~**`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
