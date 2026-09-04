@@ -14,6 +14,15 @@ load_env "${ROOT}/.env"
 DEST="${1:-${BACKUP_DEST:-/srv/backup/gateway}}"
 [[ "${DEST}" == /* ]] || { echo "Destination must be an absolute path." >&2; exit 1; }
 
+# Checked before anything is written. The CrowdSec snapshot below needs it, and
+# discovering a missing interpreter after ten minutes of tarring means the ERR
+# trap deletes the whole run for a reason that was knowable at the start.
+python3 -c 'import sqlite3' 2>/dev/null || {
+  echo "python3 with the sqlite3 module is required — apt install python3" >&2
+  echo "It takes the CrowdSec database snapshot; a tar of it is not restorable." >&2
+  exit 1
+}
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
 # Staged under a name the drill's '20*' glob cannot match, and renamed into
 # place only once the manifest and checksums are written. An interrupted run
@@ -39,13 +48,71 @@ VOLUMES=(
   gw_wg_easy
 )
 
+# What tar must not pick up, per volume. gw_crowdsec_data holds a live SQLite
+# database; see the snapshot below for why copying it here is worse than not
+# copying it at all. The pattern is unanchored so both busybox tar (which walks
+# every path component) and GNU tar match it, and the '*' covers the journal and
+# any -wal/-shm alongside it: restoring a journal without its database, or a
+# database without its journal, is its own corruption.
+declare -A VOL_EXCLUDE=(
+  [gw_crowdsec_data]='crowdsec.db*'
+)
+
 for vol in "${VOLUMES[@]}"; do
+  exclude=()
+  [[ -n "${VOL_EXCLUDE[${vol}]:-}" ]] && exclude=( --exclude="${VOL_EXCLUDE[${vol}]}" )
   docker run --rm \
     -v "${vol}:/data:ro" \
     -v "${OUT}:/backup" \
     alpine:3.24 \
-    tar czf "/backup/${vol}.tar.gz" -C /data .
+    tar czf "/backup/${vol}.tar.gz" -C /data "${exclude[@]}" .
 done
+
+# CrowdSec's SQLite database is the one artefact here that a tar cannot copy
+# safely, and the reason is specific to how it is configured: the pinned agent
+# ships db_config.use_wal: false, so it runs in rollback-journal mode and the
+# writer edits the main file in place. A tar reading it while the LAPI writes
+# catches pages from two different transactions. That was measured rather than
+# assumed — five of six hot copies of a live database were unopenable, while
+# every online-backup snapshot was clean.
+#
+# The failure this closes is not "the database is lost", it is worse: a torn
+# copy is a file that exists, has the right size, and restores. §7.6(b).
+#
+# There is no sqlite3 binary in the CrowdSec image and cscli has no export, so
+# this runs on the host against the volume's real path. The agent's DSN carries
+# _busy_timeout=100000, so a writer arriving mid-copy waits rather than erroring.
+CROWDSEC_DB_STATE='absent — no database in gw_crowdsec_data at backup time'
+EXTRA_ARTEFACTS=()
+CROWDSEC_DATA="$(volume_path gw_crowdsec_data)"
+if [[ -f "${CROWDSEC_DATA}/crowdsec.db" ]]; then
+  python3 - "${CROWDSEC_DATA}/crowdsec.db" "${OUT}/crowdsec.db" <<'SNAPSHOT'
+import sqlite3, sys
+
+src_path, dst_path = sys.argv[1], sys.argv[2]
+
+# mode=rw, not sqlite3.connect(path). The plain form CREATES a missing file, so
+# a wrong path would produce a valid, empty database that passes every check the
+# drill makes — the exact class of silent pass this snapshot exists to remove.
+# rw rather than ro because only a writable open may replay a hot journal.
+src = sqlite3.connect(f"file:{src_path}?mode=rw", uri=True, timeout=180)
+dst = sqlite3.connect(dst_path)
+
+# pages=-1 copies the whole database under a single read lock. Copying it in
+# increments releases the lock between steps and any write in the gap restarts
+# the copy from the beginning, which on a busy LAPI can loop until the timeout.
+src.backup(dst, pages=-1)
+
+verdict = dst.execute("PRAGMA integrity_check").fetchone()[0]
+src.close()
+dst.close()
+if verdict != "ok":
+    sys.exit(f"the snapshot failed integrity_check: {verdict}")
+SNAPSHOT
+  chmod 600 "${OUT}/crowdsec.db"
+  CROWDSEC_DB_STATE='crowdsec.db (SQLite online backup, integrity_check ok)'
+  EXTRA_ARTEFACTS=(./crowdsec.db)
+fi
 
 # --clean --if-exists so the dump can be replayed over a populated database
 # without dropping it first, which is what makes the restore drill repeatable.
@@ -73,13 +140,14 @@ domain=${DOMAIN}
 authentik_tag=${AUTHENTIK_TAG}
 volumes=${VOLUMES[*]}
 postgres_dump=authentik.sql.gz
+crowdsec_db=${CROWDSEC_DB_STATE}
 env=${env_state}
 MANIFEST
 
 # Checksums cover the manifest too: a truncated volume list would otherwise let
 # the drill verify fewer archives than the backup actually contains and still
 # report a pass.
-( cd "${OUT}" && sha256sum ./*.tar.gz ./authentik.sql.gz MANIFEST > SHA256SUMS )
+( cd "${OUT}" && sha256sum ./*.tar.gz ./authentik.sql.gz "${EXTRA_ARTEFACTS[@]}" MANIFEST > SHA256SUMS )
 
 # Only now does it become a backup, as far as the drill is concerned.
 mv "${OUT}" "${FINAL}"

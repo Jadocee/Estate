@@ -82,13 +82,95 @@ for vol in "${VOLUMES[@]}"; do
     err "${vol}: archive missing"
     continue
   fi
-  entries="$(tar tzf "${archive}" | wc -l)"
+  # The listing is captured rather than piped. `tar tzf ... | grep -q PATTERN`
+  # inverts under pipefail: grep exits at the first match, tar takes SIGPIPE and
+  # exits 141, and the pipeline reports failure - so an archive that DOES carry
+  # the thing being looked for reads as clean. That is the wrong way round for
+  # every assertion below.
+  mapfile -t members < <(tar tzf "${archive}")
+  entries=${#members[@]}
   if [[ "${entries}" -lt 2 ]]; then
     err "${vol}: archive contains ${entries} entries"
   else
     ok "${vol}: ${entries}+ entries"
   fi
+
+  # backup.sh excludes the live SQLite database from this archive and snapshots
+  # it separately. If that exclusion is ever dropped, the archive silently goes
+  # back to carrying a torn copy that restores and is wrong - so the absence is
+  # asserted here rather than trusted.
+  if [[ "${vol}" == gw_crowdsec_data ]]; then
+    hot=0
+    for member in "${members[@]}"; do
+      if [[ "${member}" == *crowdsec.db* ]]; then hot=1; break; fi
+    done
+    if [[ "${hot}" -eq 1 ]]; then
+      err "${vol}: archive carries a hot copy of crowdsec.db — see backup.sh"
+    else
+      ok "${vol}: no hot copy of crowdsec.db in the archive"
+    fi
+  fi
 done
+
+# ---------------------------------------------------------------------------
+# The CrowdSec database is beside the archives, not inside one: a rollback-
+# journal SQLite database copied while the LAPI writes produces a file that
+# opens and is wrong. Checked in both modes, because a real restore should
+# refuse a damaged snapshot as readily as a drill should report one.
+# ---------------------------------------------------------------------------
+step "Checking the CrowdSec database snapshot"
+manifest_db="$(sed -n 's/^crowdsec_db=//p' "${FROM}/MANIFEST")"
+if [[ -z "${manifest_db}" ]]; then
+  err "MANIFEST has no crowdsec_db line — this backup predates the snapshot and"
+  printf '      its gw_crowdsec_data archive contains an unverifiable hot copy\n'
+elif [[ "${manifest_db}" == absent* ]]; then
+  ok "no CrowdSec database existed when this backup was taken"
+elif [[ ! -f "${FROM}/crowdsec.db" ]]; then
+  err "MANIFEST records '${manifest_db}' but crowdsec.db is not in the backup"
+# 2>&1 because every verdict below is reported through sys.exit(), which writes
+# to stderr - without it a failing check would set fail=1 and print no reason.
+elif ! summary="$(python3 - "${FROM}/crowdsec.db" 2>&1 <<'VERIFY'
+import sqlite3, sys
+
+# mode=ro: a snapshot has no journal to replay, and a verification step has no
+# business being able to write to the thing it is verifying. It also cannot
+# create a missing file, so a wrong path fails here instead of reporting an
+# empty database as sound.
+try:
+    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+
+    verdict = con.execute("PRAGMA integrity_check").fetchone()[0]
+    if verdict != "ok":
+        sys.exit(f"integrity_check: {verdict}")
+
+    violations = con.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        sys.exit(f"foreign_key_check: {len(violations)} violations")
+
+    present = {r[0] for r in con.execute(
+        "select name from sqlite_master where type = 'table'")}
+    # The four the gateway cannot be rebuilt without: who is banned, why, which
+    # agent reported it, and which bouncers are registered to enforce it.
+    missing = {"alerts", "decisions", "machines", "bouncers"} - present
+    if missing:
+        sys.exit("tables missing: " + ", ".join(sorted(missing)))
+
+    counts = {t: con.execute(f"select count(*) from {t}").fetchone()[0]
+              for t in ("decisions", "machines", "bouncers")}
+except sqlite3.Error as exc:
+    # A torn copy usually fails here rather than at integrity_check: it does not
+    # open at all. Reported as one line, because a traceback in the drill output
+    # buries the six other checks around it.
+    sys.exit(f"{type(exc).__name__}: {exc}")
+
+print("%d tables; %d decisions, %d machines, %d bouncers" % (
+    len(present), counts["decisions"], counts["machines"], counts["bouncers"]))
+VERIFY
+)"; then
+  err "crowdsec.db is not restorable: ${summary}"
+else
+  ok "crowdsec.db: ${summary}"
+fi
 
 # ---------------------------------------------------------------------------
 # Drill: replay the Postgres dump into a throwaway instance and assert that
@@ -217,6 +299,20 @@ for vol in "${VOLUMES[@]}"; do
     alpine:3.24 \
     sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; tar xzf "/backup/'"${vol}"'.tar.gz" -C /data'
   ok "${vol}"
+
+  # The archive above deliberately has no crowdsec.db in it, so putting the
+  # snapshot back is part of restoring this volume rather than an extra. Without
+  # it the agent starts on an empty database: every ban is gone and every
+  # bouncer - the Traefik plugin and the host firewall bouncer both - has to be
+  # re-registered by hand before anything is enforced again.
+  if [[ "${vol}" == gw_crowdsec_data && -f "${FROM}/crowdsec.db" ]]; then
+    docker run --rm \
+      -v "${vol}:/data" \
+      -v "${FROM}:/backup:ro" \
+      alpine:3.24 \
+      sh -c 'cp /backup/crowdsec.db /data/crowdsec.db && chmod 600 /data/crowdsec.db'
+    ok "${vol}: crowdsec.db restored from the SQLite snapshot"
+  fi
 done
 
 step "Restoring the Authentik database"

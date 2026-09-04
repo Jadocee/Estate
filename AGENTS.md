@@ -34,6 +34,8 @@ change that widens exposure *silently* is not.
 - [x] Firewall bouncer on the host (nftables), enforcing decisions in the kernel
 - [x] Restore path, with an automated non-destructive drill on a weekly timer
 - [x] Durable log archive with retention, and an optional off-box sink
+- [x] Both databases backed up consistently, and an optional encrypted off-box
+      copy of the whole backup
 
 Remaining work is in §7. None of it is a hole in what is built; it is the
 next layer.
@@ -224,12 +226,14 @@ chain at all, which is how an invariant is broken quietly.
 | The Postgres **data volume is never restored** from the archive | A tar of a live data directory is torn. Restoring it and then replaying the dump over it is the worst of both; the dump is authoritative, and an empty volume lets the image initdb cleanly | Re-adding `gw_authentik_db` to the restore path boots Postgres from an inconsistent copy, which may refuse to start at all |
 | `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box | Removing the `ERR INT TERM` trap restores a window in which the box is unreachable and nothing puts it back |
 | Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
+| CrowdSec's SQLite is taken with the **online backup API**, not tarred | The pinned agent ships `db_config.use_wal: false`, so it runs in rollback-journal mode: the writer edits the main file in place and a reader passing through it once collects pages from two different transactions. This is the same argument the script already makes for not tarring the Postgres data directory, and it is easier to miss because a single file looks copyable. Measured on a stand-in database under a write load — five of six plain copies would not open, six of six online-backup snapshots were sound. `crowdsec.db*` is excluded from the volume archive; `pages=-1` copies it under one read lock, and the agent's DSN carries `_busy_timeout=100000` so a writer arriving mid-copy waits rather than erroring | Putting the file back in the tar produces a backup that is the wrong kind of broken: it restores. The drill asserts both halves, so reverting one without the other fails loudly. Note also `sqlite3.connect(path)` versus `mode=rw` — the plain form CREATES a missing file, so a wrong path yields an empty database that passes every check |
+| The off-box copy is a **separate unit**, and refuses to run unencrypted | A push inside `backup.sh` fails `gateway-backup.service`, and `alert.sh` then reports "gateway-backup.service failed / newest backup: 0h old" — a contradiction to untangle before acting. It would also sit inside that script's `ERR` trap, which deletes the staging directory, so a network blip would discard a good backup, and it would run before the retention prune or skip it. `copyto`, never `sync`: a sync makes the far side mirror this host, so a compromised Pi could erase the copy meant to outlive it. Retention off-box belongs to the provider's lifecycle rules, out of this host's reach | Folding it back into `backup.sh` reintroduces all three. Dropping the `BACKUP_AGE_RECIPIENT` requirement sends the wildcard's private key, every WireGuard peer key, the LAPI credentials and AdGuard's admin hash to third-party storage in the clear — invariant 7 refuses `.env` in a *local* backup directory for a weaker reason. Setting `BACKUP_DEST` to a mounted remote instead means a dropped link leaves no local copy and the drill nothing to verify |
 | CrowdSec plugin `updateMaxFailure: "-1"` | The plugin's default, 0, marks the stream unhealthy on the FIRST failed LAPI poll and 403s every request on a chain carrying the middleware — verified in the plugin's own source, where `updateFailure >= updateMaxFailure` is true immediately. That is exactly the outcome the stream-mode row above says was chosen to avoid, and it also fires at every boot before CrowdSec is ready | Removing the line restores the default, and the recorded reason for choosing stream mode stops being true of the configuration |
 | `crowdsecAppsecBodyLimit` deliberately **unset** | The plugin default (10 MB) is exactly CrowdSec's own AppSec body limit, whose over-limit action is `drop`. A larger value does not inspect bigger bodies — it buffers them twice in Traefik's memory on a Pi 4 and has the engine reject them anyway | Raising it to "allow big uploads" spends RAM to produce a 403 |
 | Both halves of the CrowdSec middleware **fail open on an outage** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split. Note the limit, verified in bouncer.go at v1.7.1: unreachability (refused, DNS, TLS, timeout, 502/503/504) is governed by `crowdsecAppsecUnreachableBlock` and fails open; a 500 from an engine that is up is governed by `crowdsecAppsecFailureBlock` and fails closed. That is deliberate — an engine answering with an error has inspected nothing — but it is a second posture, not the same one |
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
-| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
-| The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
+| Failures are reported by **`OnFailure=` on the units**, not by anything inside the stack | An alert that depends on the thing it reports on is no alert. Vector's off-box sink, CrowdSec's notification plugins and Authentik's mailer are all containers, so they are down in exactly the failure classes worth hearing about — the same argument `schedule.sh` already makes about the backup not depending on the stack. The handler is a *template*, `gateway-alert@%n.service`: systemd drops every `MONITOR_*` variable when several units name one shared handler, so a single handler could not say which unit it was reporting | Consolidating the four instances into one `gateway-alert.service` looks tidier and silently produces alerts that do not name the unit. Putting `OnFailure=` on the `.timer` instead of the `.service` is worse: a failing service sends the timer back to waiting, so the timer never fails and the alert never fires |
+| Every scheduled oneshot sets **`TimeoutStartSec=`** | `Type=oneshot` disables the start timeout by default, so a wedged `docker`, a hung `pg_dump` or an SD card that stopped answering leaves the unit in `activating` forever. It never reaches `failed`, so no `OnFailure=` can fire and `systemctl list-timers` shows the timer as running. That is the most likely real failure of a headless Pi, and it was the one the alerting could not have seen | Removing the timeouts restores a class of failure that alerts about nothing and looks, from every command in the documentation, like work in progress |
 | Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
 | The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
 | Every router's `tls` block names the **wildcard explicitly** | Traefik v3.7's `applyModel` copies `entryPoints.websecure.http.tls` onto a router only `if cp.TLS == nil`, and it is a whole-struct default rather than a field-wise merge — so a router setting only `certResolver` inherited no `domains`, and ACME fell through to `ParseDomains(rule)`, ordering one certificate per `Host()`. Each is published to Certificate Transparency, which makes the internal service map publicly searchable. The blocks are filled in rather than deleted: a router with no `tls` at all falls off the TLS mux and serves cleartext on :443 if the entrypoint model is ever renamed or misrendered, which is the failure §7.6(c) was afraid of. `validate.sh` now fails any router that names a certResolver without domains | Deleting the `domains` to "let the entrypoint handle it" restores per-hostname certificates silently — the routes keep working, and the leak is in a public log rather than in the gateway. Deleting the whole `tls` block risks the worse failure: no TLS at all |
@@ -332,19 +336,43 @@ runs is worse than no step.
 3. **Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
    would remove it.
-4. **Backup destination is local.** `backup.sh` writes to `/srv/backup/gateway`
-   on the Pi, so it survives a bad upgrade but not the SD card. Copy the
-   directory off the device on a timer; the drill verifies what is there, not
-   where it is.
-5. **Nothing alerts.** Failures surface in `systemctl list-timers 'gateway-*'`
-   and in the drill's exit code, but nobody is told. A notification on a failed
-   drill or a failed rotation is the smallest useful addition.
+4. **Closed, if configured: the backup can now leave the device.**
+   `scripts/backup-push.sh` and `gateway-backup-push.timer` encrypt each
+   night's backup to `BACKUP_AGE_RECIPIENT` and `rclone copyto` it to
+   `BACKUP_OFFBOX_REMOTE` at 03:45. Guarded per §6: with either variable unset
+   the timer is not installed and is removed if it was, and `make validate`
+   fails the half-configured state rather than letting the operator believe
+   there is a copy off the device. What is still open: the *remote* copy is
+   never verified end to end. The drill verifies the local generation, and the
+   push checks the uploaded object's size, but nothing decrypts and replays
+   what is actually on the far side — that needs somewhere to do it, and doing
+   it on the Pi would put the private key back on the machine the copy exists
+   to survive. Nothing here backs up the router or the access point either;
+   that is §7.14.
+5. **Partly closed: set `ALERT_URL` and failures are reported.**
+   `scripts/alert.sh`, wired by `OnFailure=` onto the backup, the drill and the
+   new daily smoke test, sends the unit name, its result and the age of the
+   newest backup — never log output, which carries tokens and addresses. The
+   drill alerts on the first failure because the next signal is a week away;
+   the smoke test holds one failure and reports the second, because it
+   legitimately fails until the post-install wizards are done and a check that
+   cries wolf on every fresh install gets ignored. The log prune deliberately
+   does not alert: a failed prune costs disk slowly and shows in the archive.
+   Unset `ALERT_URL` is a valid state and `make validate` says so rather than
+   staying quiet about it.
 6. **Open, deliberately not taken:** (a) the Authentik container log has no
    CrowdSec parser in the official hub, so IdP brute force produces no
    decisions — a third-party hub author would fix it, which is a supply-chain
-   choice for the operator to make; (b) CrowdSec's own SQLite database is
+   choice for the operator to make; (b) ~~CrowdSec's own SQLite database is
    archived hot with no quiescing, so a torn copy would pass the drill, unlike
-   Postgres which is dumped; (c) ~~every Traefik router declares its own `tls`
+   Postgres which is dumped.~~ **Answered and fixed** — see §5. It was true and
+   worse than stated: the database is in rollback-journal mode, and five of six
+   plain copies taken under a write load would not open at all. `crowdsec.db*`
+   is now excluded from the tar and snapshotted through SQLite's backup API,
+   the `MANIFEST` records it, the drill asserts `integrity_check`,
+   `foreign_key_check` and the four tables, and it separately asserts the
+   archive has *stopped* carrying a hot copy. A backup taken before this has no
+   `crowdsec_db=` line and the drill now fails it by name; (c) ~~every Traefik router declares its own `tls`
    block, which may request per-host certificates.~~ **Answered and fixed** —
    see §5. It was true: `applyModel` copies an entrypoint's `http.tls` onto a
    router only when the router has none, so each router's own block discarded
@@ -437,6 +465,16 @@ runs is worse than no step.
     whether a Cloudflare DDNS updater is a component of this deployment; note
     that the ACME token already carries `Zone:DNS:Edit`, so a DDNS updater
     reusing it shares the blast radius, and a separately scoped token is safer.
+19. **Nothing catches a gateway that is off, wedged or cut off from the
+    internet.** `OnFailure=` reports a unit that ran and failed; it cannot
+    report a unit that never ran, a Pi that is powered down, or a WAN outage —
+    and those are silence, which is indistinguishable from everything being
+    well. The construct that covers it is the inverse: an off-box service
+    expecting a periodic check-in and complaining when it stops arriving
+    (`healthchecks.io` and equivalents, or a cron on another machine). It needs
+    a third party this deployment does not have, so it is recorded rather than
+    built. Until it exists, "no alerts" means "no alerts were delivered", not
+    "nothing failed".
 18. **IPv6 is a hole in this analysis as well as in the deployment.** AdGuard
     publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so AdGuard
     cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
@@ -451,9 +489,14 @@ runs is worse than no step.
 ## 7a. Audit findings reported but not verified
 
 From the configuration audit in §7.8. Each is a specific, checkable assertion
-made by one agent against a pinned version's source, with no second opinion and
-no running deployment. Do not act on one without checking it; do not assume it
-is wrong either. Ordered by what it would cost if true.
+made by one agent against a pinned version's source. Ordered by what it would
+cost if true.
+
+**Ten of the twelve are now settled** — struck through below, with the outcome
+under "Second pass" at the end of this section. **Two remain open, both
+confirmed and deliberately not acted on:** item 3 (the Squid tag is a channel,
+not a pin) and item 5 (the outpost `HostRegexp` over-matches harmlessly). Do
+not act on a struck item again; do not assume an unstruck one is wrong.
 
 1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
    against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
@@ -466,7 +509,7 @@ is wrong either. Ordered by what it would cost if true.
    7.2 line's copy could be read. If `docker logs gw-squid` is empty at first
    bring-up while the proxy works, that is the reason, and `cache-report.sh`
    needs to read the file inside the container instead.
-2. **`max_filedescriptors` is lost.** `squid-conf:/etc/squid/conf.d` mounts
+2. ~~**`max_filedescriptors` is lost.**~~ Confirmed and fixed — see below. `squid-conf:/etc/squid/conf.d` mounts
    *over* the directory, so the image's own snippets are replaced rather than
    added to, and Squid then sizes its fd table from the container's
    `RLIMIT_NOFILE` (commonly 1048576) instead of the 1024 the image chose.
@@ -501,23 +544,23 @@ is wrong either. Ordered by what it would cost if true.
    middleware. No behaviour changed — that is what a trusted list is for — but
    it is now stated at the option, and in both "what LAN membership grants"
    tables, which described it only as "treated as trusted".
-7. **`crowdsecAppsecFailureBlock: "true"` does not fail open** on an AppSec
+7. ~~**`crowdsecAppsecFailureBlock: "true"` does not fail open**~~ Confirmed; the claim was wrong, not the value — on an AppSec
    *error* (engine up, returning 500) — only on an outage. §5's row claims both
    halves fail the same way; that is true for unreachability and not for
    failure.
-8. **`crowdsecAppsecUnreadableBodyBlock` defaults to true**, refusing h2/h3
+8. ~~**`crowdsecAppsecUnreadableBodyBlock` defaults to true**~~ Partly true, now stated explicitly —, refusing h2/h3
    bodies without a `Content-Length` on public routes, as a 403 that reads like
    a ban.
-9. **Vector's archive partitions by UTC day**, not `${TZ}`, because no
-   `timezone` option is set — 10–11 hours out in Australia, against a header
+9. ~~**Vector's archive partitions by UTC day, not `${TZ}`.**~~ Confirmed, half
+   fixed — see below. It happened because no `timezone` option was set — 10–11 hours out in Australia, against a header
    comment that says "day-partitioned". Separately, records are filed by the
    day Vector *read* them, not the day in the record, so a restart across
    midnight files the backlog into the wrong day.
-10. **`docker_logs` has no checkpoint**, so container logs written while Vector
-    is down are lost. The Traefik access log is unaffected — it is a file
+10. ~~**`docker_logs` has no checkpoint.**~~ Confirmed, and §5 now carries the
+    limit — container logs written while Vector is down are lost. The Traefik access log is unaffected — it is a file
     source — but §5's durability claim is broader than that.
-11. **CrowdSec's file acquisition may not watch for a file that does not exist
-    yet.** Without `force_inotify: true`, a literal path matching nothing at
+11. ~~**CrowdSec's file acquisition may not watch for a file that does not exist
+    yet.**~~ Confirmed and fixed — Without `force_inotify: true`, a literal path matching nothing at
     startup is warned about and dropped, and `traefik` starts *after*
     `crowdsec`, so on a first bring-up the access log may never be read.
 12. ~~**`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
@@ -613,6 +656,10 @@ nothing below was confirmed by running it.
 | Everything works at home and from the LAN, but nothing answers from mobile data — and certificates are fine | The public A record is missing, stale after a WAN address change, or proxied. Certificates renew regardless, and AdGuard's rewrite answers `*.${DOMAIN}` locally, so no check inside the house can see it |
 | CrowdSec bans Cloudflare's addresses, or every client looks like one address | A record is proxied (orange cloud). Set it to DNS-only — do not "fix" it by trusting forwarded headers |
 | WireGuard peers connect at home and never from outside | The same proxied or stale record: `${WG_HOST}` must resolve publicly to the WAN address, and UDP cannot traverse Cloudflare's proxy at all |
+| A unit sits in `activating` for hours and nothing alerts | It has no `TimeoutStartSec=`, so it can never reach `failed`. Every scheduled oneshot here sets one; a hand-written unit that does not is invisible to the alerting |
+| Alerts stopped arriving and nothing looks wrong | `systemctl list-units --failed 'gateway-*'` — `alert.sh` exits non-zero when it cannot reach `ALERT_URL`, so the handler instance itself shows as failed. Nothing watches the watcher; putting `OnFailure=` on it would recurse |
+| An `OnFailure=` was added and nothing alerts | It is in `[Service]`. systemd warns once and carries on — `systemd-analyze verify` exits 0 on it — so it reads as installed. `make validate` now asserts the placement |
+| An alert names no unit | The four `OnFailure=` lines were consolidated onto one shared handler, so systemd dropped the `MONITOR_*` variables. It must stay a template |
 | `make smoke` says a check "did not run" | It means what it says — the tool was missing or root was needed. A skipped check is not a passed one, and the summary refuses to report success while any remain |
 | DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
@@ -627,6 +674,13 @@ nothing below was confirmed by running it.
 | A segmented device loses DNS and Jellyfin at the same moment | It earned a CrowdSec decision: its subnet is outside `whitelists.yaml.tmpl` and `clientTrustedIPs`, and the host bouncer drops in the kernel |
 | A TV or IoT device declares the network broken and disables its apps | A blocklist covers its vendor connectivity-check hostname. Indistinguishable from a dead network from the device's side |
 | Casting, AirPlay or Wake-on-LAN stops after a segmentation change | Expected and permanent: nothing here reflects mDNS or SSDP, and a unicast permit does not restore discovery |
+| The drill fails with `MANIFEST has no crowdsec_db line` | The backup predates the SQLite snapshot, so its `gw_crowdsec_data` archive holds a hot copy that cannot be verified. Take a new backup; the old generations age out on their own |
+| The drill fails with `database disk image is malformed` | The snapshot itself is torn, which should not happen through the backup API — check whether something reverted `backup.sh` to tarring `crowdsec.db`, and whether the volume's real file is already damaged: `sqlite3` is absent from the image, so read it with `python3` from the host |
+| CrowdSec starts with no bans and every bouncer unregistered after a restore | The `crowdsec.db` snapshot was not put back. `restore.sh` does it after extracting `gw_crowdsec_data`, because the archive deliberately does not carry it — a hand-run `tar x` of the volume alone is not a restore |
+| `backup.sh` exits immediately with "python3 with the sqlite3 module is required" | Checked up front on purpose: it takes the CrowdSec snapshot, and finding it missing after ten minutes of tarring means the ERR trap deletes the run for a reason that was knowable at the start |
+| `make validate` fails on `BACKUP_OFFBOX_REMOTE` with no recipient | The half-configured state. `schedule.sh` installs no push timer without both, so nothing is leaving the device while the configuration suggests otherwise |
+| `gateway-backup-push.service` fails but the backup is fine | Read it that way: two units, two facts. The local backup exists and the copy off the device did not happen. `alert.sh` holds one failure and reports the second, because a home upstream drops occasionally |
+| Backups stop arriving off-box but nothing fails | `BACKUP_OFFBOX_REMOTE` or `BACKUP_AGE_RECIPIENT` was cleared from `.env` and `schedule.sh` re-run, which removes the timer by design. `make validate` notes the unset state; a removed timer alerts about nothing, since it is not running to fail |
 
 ---
 
