@@ -23,25 +23,6 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  authentik-redis:
-    # Held at 7: Redis is only a cache here, and Authentik's own reference
-    # deployment tracks this line. No gain to weigh against an untested claim.
-    image: redis:7-alpine
-    container_name: gw-authentik-redis
-    restart: unless-stopped
-    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
-    volumes:
-      - authentik-redis:/data
-    networks:
-      - identity
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
-      interval: 20s
-      timeout: 5s
-      retries: 5
-    security_opt:
-      - no-new-privileges:true
-
   authentik-server:
     image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:?AUTHENTIK_TAG must be set in .env}
     container_name: gw-authentik-server
@@ -50,15 +31,16 @@ services:
     depends_on:
       authentik-postgres:
         condition: service_healthy
-      authentik-redis:
-        condition: service_healthy
     environment:
       TZ: ${TZ}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
       # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
-      # so it is set now rather than discovered during a later upgrade.
+      # so it is set now rather than discovered during a later upgrade. From
+      # 2026.8.1 the value is validated and silently discarded (a warning in
+      # the log) if it fails, and the initial-setup wizard's own Base URL
+      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
-      AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
@@ -67,7 +49,7 @@ services:
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       AUTHENTIK_LOG_LEVEL: info
     volumes:
-      - authentik-media:/media
+      - authentik-media:/data
       - authentik-templates:/templates
     networks:
       - edge
@@ -93,15 +75,16 @@ services:
     depends_on:
       authentik-postgres:
         condition: service_healthy
-      authentik-redis:
-        condition: service_healthy
     environment:
       TZ: ${TZ}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
       # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
-      # so it is set now rather than discovered during a later upgrade.
+      # so it is set now rather than discovered during a later upgrade. From
+      # 2026.8.1 the value is validated and silently discarded (a warning in
+      # the log) if it fails, and the initial-setup wizard's own Base URL
+      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
-      AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
@@ -109,7 +92,7 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
     volumes:
-      - authentik-media:/media
+      - authentik-media:/data
       - authentik-templates:/templates
     networks:
       - identity
@@ -128,9 +111,6 @@ volumes:
   authentik-db:
     external: true
     name: gw_authentik_db
-  authentik-redis:
-    external: true
-    name: gw_authentik_redis
   authentik-media:
     external: true
     name: gw_authentik_media

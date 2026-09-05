@@ -268,8 +268,25 @@ convenience.
 
 It reads through `docker-socket-proxy` like Traefik does, with
 `DOZZLE_ENABLE_ACTIONS: "false"` and `POST=0` on the proxy, so the viewer cannot
-start, stop or restart anything. The container itself runs `read_only` with a
-tmpfs for `/tmp`.
+start, stop or restart anything. The container itself runs `read_only`, with a
+tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
+without it every settings change failed with EROFS at ERROR level, which Vector
+then archived.
+
+Two things it would do on its own are off. The image-update check that arrived
+in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
+`GET /images/{id}/json`, which the proxy denies (`IMAGES=0`), so at its default
+it fails on every container view. `DOZZLE_IMAGE_CHECK_MODE: "off"` removes the
+endpoint and the UI affordances; the repair is not `IMAGES=1`, which would
+widen the proxy and have an admin container send HEAD requests to public
+registries. And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
+the container fetches Dozzle's own GitHub releases from the Pi every hour —
+`make check-tags` does that on demand, for every pin, and this is the same
+choice already made for Authentik with `AUTHENTIK_DISABLE_UPDATE_CHECK`. It is
+`manual` rather than `off` because `off` is not a value that option accepts:
+Dozzle's `main.go` exits fatally on anything but `automatic` or `manual`, which
+would have turned a disabled feature into a crash loop. `manual` fetches only
+when someone clicks the announcements button.
 
 Adding Dozzle required setting `INFO=1` on the socket proxy, which it uses to
 label the host. That endpoint returns Docker version, storage driver and plugin

@@ -419,7 +419,19 @@ decided" rather than "nothing to see". It changes nothing on its own — bumping
 a tag is a decision, and the reason belongs in AGENTS.md §5.
 
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
-one, and would have failed at first pull.
+one, and would have failed at first pull. And it watches the one pin that is
+not an image — the CrowdSec Traefik plugin's `version:` in the static template
+— against `proxy.golang.org`, because a Go module tag the image loop never
+sees is a hold that goes stale in silence.
+
+**Before applying a CrowdSec bump, take a backup.** The first start of a new
+agent version migrates its SQLite schema in place, and the first stream pull
+afterwards re-sends every active decision to both bouncers (harmless, but
+visible). `make backup && make up` leaves a pre-migration snapshot for
+`make drill`. And a backup taken *after* an Authentik bump cannot be restored
+into the older Authentik: upstream supports no downgrade, and `restore.sh`
+refuses the attempt rather than replaying a dump that would leave the schema
+ahead of the code.
 
 ## Post-install
 

@@ -69,8 +69,11 @@ for vol in "${VOLUMES[@]}"; do
 done
 
 # CrowdSec's SQLite database is the one artefact here that a tar cannot copy
-# safely, and the reason is specific to how it is configured: the pinned agent
-# ships db_config.use_wal: false, so it runs in rollback-journal mode and the
+# safely, and the reason is specific to how it is configured: the agent IMAGE's
+# own config file (upstream build/docker/config.yaml, use_wal: false - not the
+# software default, which turns WAL on for a local filesystem) puts the
+# database in rollback-journal mode, that line is copied into
+# gw_crowdsec_config on first start and never overwritten after, and so the
 # writer edits the main file in place. A tar reading it while the LAPI writes
 # catches pages from two different transactions. That was measured rather than
 # assumed — five of six hot copies of a live database were unopenable, while

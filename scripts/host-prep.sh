@@ -28,7 +28,6 @@ VOLUMES=(
   gw_adguard_work
   gw_adguard_conf
   gw_authentik_db
-  gw_authentik_redis
   gw_authentik_media
   gw_authentik_templates
   gw_wg_easy

@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v10.7.5
+    image: amir20/dozzle:v10.9.2
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -14,6 +14,19 @@ services:
       DOZZLE_LEVEL: info
       DOZZLE_NO_ANALYTICS: "true"
       DOZZLE_ENABLE_ACTIONS: "false"
+      # v10.9's image-update check begins with GET /images/{id}/json, which the
+      # socket proxy denies (IMAGES=0): at its default it fails on every
+      # container view and logs at ERROR, into the archive. "off" is the only
+      # value that removes the endpoint and the UI affordances. IMAGES=1 would
+      # make it work by widening the proxy and adding registry HEADs from an
+      # admin container - the wrong repair.
+      DOZZLE_IMAGE_CHECK_MODE: "off"
+      # The release check fetched api.github.com hourly from the Pi; make
+      # check-tags does that on demand. "manual" is the only non-automatic
+      # value the binary accepts - main.go log.Fatals on anything else, so
+      # "off" here would be a crash loop, not a disabled feature - and it means
+      # the client fetches only when someone clicks the announcements button.
+      DOZZLE_RELEASE_CHECK_MODE: "manual"
       DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
     networks:
       - edge
@@ -29,6 +42,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      # Dozzle persists UI preferences server-side under /data. Read-only with
+      # no /data, every settings change failed with EROFS at ERROR level; a
+      # tmpfs here means preferences last until a restart and the archive is
+      # quiet, which is all a log viewer's preferences need.
+      - /data
     labels:
       traefik.enable: "true"
       traefik.docker.network: gw_edge

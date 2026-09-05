@@ -64,7 +64,7 @@ only on the DMZ, the one segment the Pi actually routes.
 |---|---|---|
 | `gw_edge` | Traefik to any routed service | no |
 | `gw_dns` | AdGuard to Unbound | no |
-| `gw_identity` | Authentik to Postgres/Redis | yes |
+| `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
 
@@ -150,7 +150,7 @@ that was supposed to authenticate them.
 │   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound
-│   ├── identity.yaml         Authentik server, worker, Postgres, Redis
+│   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid
 │   └── observability.yaml    Dozzle (live), Vector (archive)
 ├── config/
@@ -244,7 +244,7 @@ it.
 
 ## Sizing and alternatives
 
-Authentik (server + worker + Postgres + Redis) wants ~2 GB RAM, CrowdSec a
+Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
 further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
 is comfortable, 4 GB is tight, 2 GB is not viable.
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
