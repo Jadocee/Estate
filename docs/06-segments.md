@@ -78,8 +78,10 @@ write the exception down. Segmentation stays a costed escalation rather than a
 default.
 
 The reasoning is not that the risk is imaginary — network position alone is the
-authentication for `chain-internal`, and the Traefik dashboard on that chain
-serves the CrowdSec bouncer key (AGENTS.md §5). It is that a VLAN is an
+authentication for `chain-internal`, and Traefik's dashboard on that chain
+publishes the whole router, middleware and backend map to anyone who reaches it
+(the bouncer key itself no longer appears there: it is read from a file outside
+the served directory, AGENTS.md §5). It is that a VLAN is an
 expensive way to buy that particular containment when a cheaper control sits
 inside this repository, where it can be rendered, validated and reverted:
 
@@ -210,8 +212,8 @@ None of them is hypothetical.
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
    `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`.
    **Do not fix this by adding the segment to `lan-only`** — that one line
-   hands the TV every `chain-internal` route: the Traefik dashboard, which
-   serves the CrowdSec bouncer key, plus AdGuard and wg-easy. Since §2.1's
+   hands the TV every `chain-internal` route: Traefik's dashboard and the
+   service map it publishes, plus AdGuard and wg-easy. Since §2.1's
    split, Dozzle, Proxmox and the \*arr UIs are no longer among them, which
    narrows the blast radius without removing the objection. The
    correct fix is a separate `ipAllowList` and a separate chain applied to the
@@ -263,7 +265,31 @@ untagged to a living-room wall port, moving the DMZ's physical perimeter out of
 the cupboard. `validate.sh` cannot see any of this: invariant 3 checks that
 public-chain backends are *in* the DMZ, never what else is.
 
-That leaves a genuine trade, and it is a trade rather than a rule:
+That leaves a genuine trade, and it is a trade rather than a rule. The fork is
+not "segment or not" — that question is settled above, and the answer is not yet
+— but *who routes it* if one is ever built:
+
+```mermaid
+flowchart TB
+  SEG(["a TV segment, if one is ever built"]) --> Q{"which device routes it?"}
+
+  Q -->|"the ER7206"| RR["policy lives in ER7206 ACLs"]
+  Q -->|"the Pi, as a fourth leg"| PR["policy lives in gateway.nft.tmpl"]
+
+  RR --> RR1(["not in git, not rendered, not validated,<br/>not backed up; implicit-permit, so a<br/>mistake fails silent-OPEN"])
+  RR --> RR2(["re-pushed on an Omada re-adoption"])
+  RR --> RR3(["never touches the Pi:<br/>full throughput, and the TV survives a reboot"])
+
+  PR --> PR1(["in git, rendered from .env, applied by<br/>dmz-setup.sh with its 120-second auto-revert"])
+  PR --> PR2(["the Pi becomes a packet single point of failure<br/>for the household's most-used appliance"])
+  PR --> PR3(["internet video crosses one 1 GbE interface twice"])
+
+  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and is accepted by oifname br-*"| PR1
+```
+
+Neither column is the safe one, which is why the detail below is a table rather
+than a recommendation.
+
 
 | | Router-routed | Pi-routed (a fourth leg) |
 |---|---|---|
@@ -377,6 +403,26 @@ and the TV exhaust them before the managed switch that VLAN 20 requires.
 **Put it in access-point / bridge mode and manage it as a radio, not as a
 network.** One SSID. Every wireless device becomes an ordinary LAN client with
 a DHCP reservation. Leave the phones and the vacuum together.
+
+```mermaid
+flowchart TB
+  W(["a phone, the vacuum, a guest's laptop"]) --> BOX{"what is the box doing?"}
+
+  BOX -->|"routing and NATting<br/>(out of the carton)"| NAT["one source address for everything behind it:<br/>the box's own"]
+  BOX -->|"bridged, but the DNS relay<br/>was left on"| RLY["frames pass through untouched;<br/>QUERIES are re-sourced by the box"]
+  BOX -->|"bridged, relay and<br/>DHCP both off"| BR["every device is an ordinary<br/>${LAN_SUBNET} member"]
+
+  NAT --> N1(["AdGuard, Traefik, CrowdSec and Vector<br/>all see one client. Per-device filtering,<br/>per-device attribution and per-device<br/>banning collapse together"])
+  RLY --> R1(["AdGuard sees one client — Traefik and Vector<br/>still see the real address. Only the DNS half<br/>collapses, which is why this is the step<br/>most often skipped: nothing looks wrong"])
+  BR --> B1(["a reservation, a $client rule and a<br/>ban can each name one device"])
+
+  BR -.->|"but if its DHCP server is left on too"| DHCP(["two servers answer first-response;<br/>internal name resolution goes intermittent<br/>for whichever devices lease from the wrong one"])
+```
+
+The three states are not degrees of the same thing. Full NAT collapses
+everything the deployment attributes by source address; a leftover DNS relay
+collapses only AdGuard's view, and leaves every other log correct — which is
+precisely why it survives a bridge-mode conversion that otherwise went right.
 
 | Step | Why |
 |---|---|

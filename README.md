@@ -10,29 +10,85 @@ Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
 
 ## Topology
 
+```mermaid
+flowchart TB
+  NET(["Internet"])
+  RTR["Edge router<br/>forwards 80/tcp, 443/tcp, 443/udp, ${WG_PORT}/udp — nothing else"]
+  LANC(["LAN clients<br/>route to the router, not to the Pi"])
+
+  subgraph PI["Raspberry Pi 4 — ${PI_LAN_IP}"]
+    direction TB
+    PRE["netfilter prerouting<br/>Docker DNATs a published port here,<br/>which is why it is filtered in forward, never in input"]
+    CS{"table crowdsec — priority -20<br/>the host bouncer, hooked ahead of everything below"}
+    GW["table inet gateway<br/>input priority 0, forward priority -10, both policy drop"]
+    TFK["Traefik<br/>CrowdSec plugin in-process — sees HTTP, and only HTTP"]
+    WGE["wg-easy — host netns, so wg0 really terminates here"]
+    AG["AdGuard Home"]
+    UB["Unbound"]
+    SQ["Squid"]
+  end
+
+  DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
+  ROOT(["Root servers"])
+
+  NET --> RTR --> PRE
+  LANC -->|"only what is addressed to the Pi:<br/>DNS 53, Squid 3128, ingress 80/443,<br/>SSH and the wg-easy UI from @trusted_admin"| PRE
+  PRE --> CS
+  CS -->|"this source has a decision"| DROP
+  CS -->|"no decision"| GW
+  GW -->|"forward — oifname br-*"| TFK
+  GW -->|"forward — oifname br-*"| AG
+  GW -->|"forward — oifname br-*"| SQ
+  GW -->|"input — udp ${WG_PORT}"| WGE
+  AG -->|"upstream unbound:53"| UB --> ROOT
+  TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
 ```
-Internet
-   |
- Router  --- 80/TCP + 443/TCP+UDP + 51820/UDP forwarded --> Pi 4 (192.168.1.2)
-   |                                                |
-   |                                    nftables ---+--> table inet gateway  (default-drop)
-   |                                                +--> table crowdsec      (bans, hooked first)
-   |                                                |
-   |                                    Traefik ----+--> local containers (gw_edge)
-   |                                                +--> Proxmox VMs (file provider)
-   |                                                +--> DMZ hosts (file provider)
-   |
- LAN clients -- DNS 53 --> AdGuard --> Unbound --> root servers
-             -- 3128 ---> Squid
-```
+
+Order is the part the box diagram has to earn. The bouncer's `crowdsec` table
+hooks at priority `-20`, below the gateway table's own hooks, so a ban is
+enforced before any gateway rule can accept the packet — and because it hooks
+`forward` as well as `input`, one decision costs the source DNS and Squid too,
+not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
+time a packet for a published port reaches a filter hook its destination is
+already the container's address and it is being *forwarded*, which is why
+Traefik, AdGuard and Squid are granted in `forward` and a rule for them in
+`input` would never match (invariant 11).
+
+The Pi is not the LAN's default gateway. LAN clients route to the router, so
+the only LAN traffic in this picture is traffic addressed to the Pi on purpose
+— which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
+only on the DMZ, the one segment the Pi actually routes.
+
 
 | Network | Purpose | Internal |
 |---|---|---|
 | `gw_edge` | Traefik to any routed service | no |
 | `gw_dns` | AdGuard to Unbound | no |
 | `gw_identity` | Authentik to Postgres/Redis | yes |
-| `gw_socket` | Traefik/CrowdSec/Dozzle/Vector to docker-socket-proxy | yes |
+| `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
+
+The table gives membership. Three things it cannot show are worth a picture,
+and drawing the full membership graph on top of them only produces crossings:
+
+```mermaid
+flowchart LR
+  SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>the only container that mounts it, POST=0"]
+  DSP --- NS{{"gw_socket — internal"}}
+  NS --- USERS["traefik, dozzle, vector<br/>read Docker's API and cannot create a container"]
+
+  CS["crowdsec"] --- NSEC{{"gw_security — NOT internal"}}
+  NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
+
+  SQ["squid"] --- NEDGE{{"gw_edge"}}
+  NEDGE -.->|"so Squid can resolve and reach every other<br/>container by name — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
+```
+
+`gw_security` is deliberately not `internal`: sealing it would break detection
+rather than harden it. And Squid sitting on `gw_edge` is why its configuration
+has to deny `internal_dst` — without that deny a LAN client could proxy to
+`gw-dozzle` or `authentik-server` by name and arrive behind the Traefik chain
+that was supposed to authenticate them.
 
 ## Design decisions
 

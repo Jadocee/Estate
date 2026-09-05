@@ -80,6 +80,44 @@ interface reachable from the LAN only.
 
 This is the section that decides whether the DMZ means anything.
 
+```mermaid
+flowchart TB
+  NET(["Internet"]) --> WAN
+
+  subgraph RTR["TP-Link ER7206"]
+    direction TB
+    WAN["WAN — routes, NATs, and forwards exactly<br/>80/tcp, 443/tcp, 443/udp, ${WG_PORT}/udp"]
+    L3["layer 3 — the LAN's default gateway.<br/>Ordinary LAN traffic leaves through here"]
+    SW["layer 2 only for VLAN ${DMZ_VLAN_ID}:<br/>port membership, no IP address, no DHCP scope"]
+  end
+
+  LANC(["LAN clients"]) --> L3
+  L3 --> WAN
+  L3 -->|"only ${DMZ_SUBNET}, and only because of the<br/>static route: ${DMZ_SUBNET} via ${PI_LAN_IP}"| ETH0
+  WAN -->|"the four forwarded ports,<br/>which terminate ON the Pi"| ETH0
+
+  subgraph PI["Raspberry Pi 4 — the only layer-3 device on VLAN ${DMZ_VLAN_ID}"]
+    direction TB
+    ETH0["${LAN_IF} — untagged, ${PI_LAN_IP}"]
+    VLIF["${DMZ_IF} — tagged, ${DMZ_PI_IP}<br/>gateway.nft's forward chain runs here"]
+  end
+
+  ETH0 --- VLIF
+  SW -.->|"tagged frames, switched — never routed"| VLIF
+  DMZH(["DMZ hosts — static addresses,<br/>${DMZ_PI_IP} as their gateway"]) --- SW
+
+  SW -.->|"if the router is EVER given an address in<br/>${DMZ_SUBNET} it routes this itself,<br/>and every rule in gateway.nft is bypassed"| L3
+```
+
+The division of labour is the whole section: the router **switches** VLAN
+`${DMZ_VLAN_ID}` and the Pi **routes** it. Two edges carry the consequences. The
+static route is what makes LAN→DMZ work at all — without it, administering a DMZ
+host from a LAN machine fails while the same thing from the Pi succeeds, which
+reads as a firewall problem and is not one. And the dashed edge back into the
+router's layer 3 is the failure this section exists to prevent: it is not an
+error state the router reports, it is a working DMZ that has quietly stopped
+isolating.
+
 The ER7206 can carry VLAN 20 between the Pi and the Proxmox host, acting as the
 managed switch the design requires — but only as a **layer 2** participant. It
 must have no IP address in `${DMZ_SUBNET}` and no DHCP server on that VLAN.

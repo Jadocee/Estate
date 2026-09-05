@@ -638,6 +638,74 @@ if [[ -f "${FILTERS}" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# The diagrams are documentation that can break silently. A mermaid block that
+# does not parse renders as a red error box on GitHub, and a diagram naming a
+# variable this deployment does not have is the same defect as a check that
+# cannot fail: it looks like information. Full parsing needs the mermaid
+# library, which has no business on a Pi; these are the failures that can be
+# caught without it.
+# ---------------------------------------------------------------------------
+mermaid="$(python3 - README.md AGENTS.md docs/*.md <<'MERMAIDPY'
+import pathlib, re, sys
+
+# GitHub renders these. Anything else - a typo in the type, or a diagram kind
+# from a newer mermaid than GitHub ships - shows an error box, not a diagram.
+RENDERABLE = {
+    "flowchart", "graph", "sequenceDiagram", "stateDiagram", "stateDiagram-v2",
+    "classDiagram", "erDiagram", "journey", "gantt", "pie", "gitGraph",
+    "mindmap", "timeline", "quadrantChart", "requirementDiagram", "C4Context",
+    "sankey-beta", "block-beta", "xychart-beta",
+}
+known = set(re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=",
+                       pathlib.Path(".env.example").read_text()))
+problems, blocks = [], 0
+
+for path in sys.argv[1:]:
+    lines = pathlib.Path(path).read_text().splitlines()
+    inside, start, buf = False, 0, []
+    for n, line in enumerate(lines, 1):
+        if not inside and re.match(r"^\s*```mermaid\s*$", line):
+            inside, start, buf = True, n, []
+            continue
+        if inside and re.match(r"^\s*```\s*$", line):
+            inside, blocks = False, blocks + 1
+            body = [b for b in buf if b.strip() and not b.strip().startswith("%%")]
+            where = "%s:%d" % (path, start)
+            if not body:
+                problems.append("%s: empty mermaid block" % where)
+                continue
+            kind = body[0].strip().split()[0].rstrip(";")
+            if kind not in RENDERABLE:
+                problems.append("%s: '%s' is not a diagram type GitHub renders" % (where, kind))
+            for b in buf:
+                # A hardcoded colour is chosen while looking at one GitHub theme
+                # and is unreadable in the other, which nobody checks.
+                if re.search(r"(?:fill|stroke|color)\s*:\s*#", b):
+                    problems.append("%s: hardcoded colour, unreadable in one theme: %s"
+                                    % (where, b.strip()[:52]))
+                for var in re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", b):
+                    if var not in known:
+                        problems.append("%s: ${%s} is not in .env.example" % (where, var))
+            continue
+        if inside:
+            buf.append(line)
+    if inside:
+        problems.append("%s:%d: mermaid fence is never closed" % (path, start))
+
+print("\n".join("      " + p for p in sorted(set(problems))))
+print("COUNT=%d" % blocks)
+MERMAIDPY
+)"
+mermaid_count="${mermaid##*COUNT=}"
+mermaid_problems="$(printf '%s' "${mermaid%%COUNT=*}" | sed '/^[[:space:]]*$/d')"
+if [[ -z "${mermaid_problems}" ]]; then
+  pass "${mermaid_count} mermaid diagrams are well formed and name only real variables"
+else
+  bad "the documentation diagrams have problems:"
+  printf '%s\n' "${mermaid_problems}"
+fi
+
+# ---------------------------------------------------------------------------
 # scripts/setup.sh is the install order. A script that is not part of it, and
 # not deliberately outside it, is a step someone will forget to run.
 # ---------------------------------------------------------------------------
