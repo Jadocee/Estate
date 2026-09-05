@@ -28,6 +28,37 @@ loaded via `experimental.plugins` and mounted into `chain-public`,
 banned address is dropped before Authentik, rate limiting or any backend is
 touched.
 
+```mermaid
+flowchart TB
+  REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
+  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| BACK
+  CH -->|"chain-public, chain-authenticated<br/>or chain-identity"| TRUST
+
+  TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK
+  TRUST -->|"no"| DEC
+
+  DEC{"does the streamed decision<br/>cache hold this source?"}
+  DEC -->|"yes"| B403(["403"])
+  DEC -->|"no — or LAPI unreachable,<br/>which updateMaxFailure -1<br/>makes a non-event"| WAF
+
+  WAF{"AppSec verdict"}
+  WAF -->|"blocked, or an unreadable body"| B403
+  WAF -->|"500 — fail CLOSED"| B403
+  WAF -->|"unreachable — fail OPEN"| BACK
+  WAF -->|"clean"| BACK(["the backend"])
+```
+
+Two branches in that picture are easy to misread as exemptions and are not.
+`clientTrustedIPs` returns *before* the AppSec branch, so a LAN or VPN client is
+not merely un-bannable, it is never inspected by the WAF at all. And the two
+AppSec failure edges are deliberately different postures, set by
+`crowdsecAppsecUnreachableBlock: "false"` and `crowdsecAppsecFailureBlock:
+"true"`: an engine that is **unreachable** has inspected nothing through no
+fault of the request, so the request passes; an engine that is **up and
+answering 500** has also inspected nothing, but something is wrong that the
+operator should see, so the request is refused.
+
 The module path is worth checking if you ever edit it. This repository
 previously named `maxlanternier/...`, which does not exist — it 404s on the Go
 module proxy and is absent from the Traefik plugin catalogue. Traefik treats an
@@ -78,6 +109,24 @@ DNS (53), SSH (22) and Squid (3128) do not, so a decision used to mean "banned
 from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
 that: it runs on the host, because a container cannot sensibly own the Pi's
 ruleset, and drops banned sources before any gateway rule can accept them.
+
+```mermaid
+flowchart LR
+  LAPI[("CrowdSec LAPI<br/>127.0.0.1:8080, loopback only")]
+  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DMZ_SUBNET}, ${DOCKER_SUBNET}"]
+  BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
+  TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
+  DROP(["DROP — the source loses HTTP, DNS,<br/>WireGuard, SSH and Squid at once"])
+
+  WL -.->|"the engine never issues a decision for these,<br/>which is the ONLY thing sparing an internal source:<br/>the bouncer has no trusted-IP concept of its own"| LAPI
+  LAPI --> BNC --> TBL --> DROP
+```
+
+The two enforcement points do not fail alike, and that asymmetry is deliberate.
+When CrowdSec is unreachable the plugin keeps serving — `updateMaxFailure: "-1"`
+— while the host bouncer goes on enforcing the set it already holds, because a
+loaded nftables set needs nothing running to keep working. An outage therefore
+loosens the HTTP layer and leaves the kernel layer exactly as it was.
 
 ```bash
 sudo ./scripts/bouncer-setup.sh

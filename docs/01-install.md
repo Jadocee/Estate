@@ -83,6 +83,54 @@ Individual steps, when something needs redoing:
 The last group enforces the invariants in AGENTS.md mechanically. If a check
 fails, the fix is the configuration, not the check.
 
+### Where a value in `.env` ends up
+
+Four of the failure modes in AGENTS.md §8 are the same failure — a variable
+that did not arrive — and they are hard to recognise because the substitution
+has one choke point and five callers, whose outputs are owned by four different
+things.
+
+```mermaid
+flowchart TB
+  ENV[(".env")] --> RS
+
+  RS["scripts/render.sh<br/>the only substitution point<br/>VARS lists every variable it will expand"]
+
+  RS --> G1{"is the variable in VARS<br/>and set in this caller's environment?"}
+  G1 -->|"no"| FAILR(["render fails — an unsubstituted placeholder is never emitted,<br/>because an empty ipAllowList does not look like a failure"])
+  G1 -->|"yes"| G2{"does the template<br/>open with a # requires: line?"}
+  G2 -->|"named variable unset"| DEL(["previous output is DELETED,<br/>so a disabled feature leaves nothing stale"])
+  G2 -->|"otherwise"| OUT
+
+  OUT["rendered output<br/>0600 for bouncer/, traefik/crowdsec-lapi-key<br/>and vector/remote.yaml; readable otherwise"]
+
+  subgraph CALLERS["five callers, four owners"]
+    direction TB
+    C1["config-render container<br/>traefik squid vector crowdsec"]
+    C2["host-prep.sh — crowdsec"]
+    C3["dmz-setup.sh — nftables network"]
+    C4["bouncer-setup.sh — bouncer"]
+    C5["validate.sh — everything, twice"]
+  end
+
+  OUT --> C1 --> V1["named volumes:<br/>traefik-conf, squid-conf, vector-conf"]
+  OUT --> C2 --> V2["config/rendered/crowdsec<br/>bind-mounted as ONE file, because<br/>CrowdSec owns /etc/crowdsec"]
+  OUT --> C3 --> V3["/etc/systemd/network/ and<br/>/etc/nftables.conf, installed as root"]
+  OUT --> C4 --> V4["/etc/crowdsec/bouncers/... at 0600"]
+  OUT --> C5 --> V5["a throwaway tree — the check, not the deployment"]
+```
+
+The two gates are the whole mechanism. A new variable has to be registered in
+**two independent places** — `VARS` in `render.sh`, *and* `config-render`'s
+environment in `stacks/core.yaml` — and only the second, scoped render inside
+`validate.sh` can catch the second omission, because it runs with `env -i` and
+exactly that environment. Miss it and the template renders blank in production
+while every other check passes, which is invariant 4's reason for existing.
+
+`validate.sh` renders twice for that reason: once with the real environment to
+prove the templates are coherent, and once with only what `config-render`
+actually passes, to prove the container can do it too.
+
 ## Verification, after it is running
 
 ```bash
@@ -179,6 +227,37 @@ drill cannot end up pointing at different directories.
 The backup archives the ACME store, AdGuard config, CrowdSec state, WireGuard
 peers and Authentik media, dumps Postgres with `--clean --if-exists`, writes
 `SHA256SUMS` and a `MANIFEST`, and keeps fifteen generations.
+
+```mermaid
+flowchart TB
+  subgraph STATE["state that cannot be rebuilt from this repository"]
+    direction TB
+    VOL["seven volumes: traefik acme, adguard conf and work,<br/>authentik media and templates, crowdsec config, wg-easy"]
+    CSV["gw_crowdsec_data"]
+    PGV["gw_authentik_db"]
+    ENVF[".env"]
+  end
+
+  VOL -->|"tar czf"| OUT
+  CSV -->|"tar czf, --exclude crowdsec.db*"| OUT
+  CSV -->|"SQLite online backup API — pages=-1,<br/>one read lock, then integrity_check"| OUT
+  PGV -.->|"never tarred: a copy of a live data<br/>directory restores, and is torn"| NEVER(["absent from the archive by design"])
+  PGV -->|"pg_dump --clean --if-exists"| OUT
+  ENVF --> Q{"BACKUP_AGE_RECIPIENT set<br/>AND age installed?"}
+  Q -->|"yes"| ENC["env.age — to a key that is not on the Pi"]
+  Q -->|"no"| NAMES["env.variables — the variable NAMES.<br/>.env itself stays out of the backup either way"]
+  ENC --> OUT
+  NAMES --> OUT
+
+  OUT[".partial-STAMP/ — MANIFEST,<br/>then SHA256SUMS over everything in it"]
+  OUT -->|"mv: only now does it match the<br/>drill's 20* glob and become a backup"| GEN["BACKUP_DEST/STAMP"]
+  GEN --> PRUNE["retention — the newest fifteen kept"]
+  GEN -.->|"only when BACKUP_OFFBOX_REMOTE and a<br/>recipient are both set; off by default"| PUSH["backup-push.sh<br/>tar, age, rclone copyto"]
+  GEN --> DRILL{{"restore.sh --drill, weekly:<br/>checksums, every archive, crowdsec.db integrity,<br/>and the dump replayed into a throwaway Postgres"}}
+```
+
+Three kinds of state, three treatments, and the reason each is different is the
+part worth carrying away.
 
 **Neither database is tarred.** Postgres is dumped, for the reason the script
 says: a tar of a live data directory is torn, and the torn copy is worse than

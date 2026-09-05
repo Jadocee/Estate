@@ -18,6 +18,41 @@ open on the Pi's LAN interface directly. It remains protected by
 `chain-internal` when accessed through Traefik; add a host firewall rule if you
 want the raw port closed to the LAN as well.
 
+```mermaid
+flowchart LR
+  PEER(["a roaming peer<br/>that imported a .conf"]) ==>|"udp ${WG_PORT} to ${WG_HOST}"| WG0
+  HOME(["a device that stays at home<br/>and never imports one"]) ==>|"ordinary LAN traffic"| EDGE
+
+  subgraph PI["Raspberry Pi 4"]
+    direction TB
+    WG0["wg0, 10.8.0.1 — host netns.<br/>An inbound server: nothing here dials out,<br/>so no LAN-originated packet ever enters it"]
+    EDGE["published ports on ${PI_LAN_IP}"]
+    TFK["Traefik — lan-only admits<br/>${LAN_SUBNET} and ${WG_SUBNET} alike"]
+    AGD["AdGuard Home"]
+    SNAT["wg-easy masquerade,<br/>bound to WG_DEVICE = ${LAN_IF}"]
+  end
+
+  WG0 --> TFK
+  EDGE --> TFK
+  WG0 --> AGD
+  EDGE --> AGD
+  WG0 --> SNAT
+  SNAT -->|"source becomes ${PI_LAN_IP}"| REST(["LAN hosts, Proxmox, the internet"])
+  WG0 -->|"out ${DMZ_IF}, which the masquerade<br/>does not match — DMZ hosts see 10.8.0.x"| DMZH(["DMZ hosts"])
+```
+
+Both devices reach Traefik and AdGuard; `lan-only` lists `${LAN_SUBNET}` and
+`${WG_SUBNET}` alike, which is how the television gets Jellyfin and how a peer
+gets it too. **What the peer gains is not access, it is that the configuration
+travels with it.** `WG_ALLOWED_IPS=0.0.0.0/0` and `WG_DEFAULT_DNS` are written
+into the `.conf` wg-easy generates, so the full tunnel and the split-horizon
+resolver follow the device out of the house. Neither is *enforced* — a peer
+owns its own `.conf` and can edit it — but the default is delivered, which is
+more than a LAN client gets.
+
+What the at-home device gains from WireGuard is nothing at all. It already
+reaches everything the peer reaches, by being on the LAN.
+
 ### What VPN clients can reach
 
 | Target | Works | Why |
@@ -247,6 +282,31 @@ entire point:
 | DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
 | DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
 | any → established | allow | replies to permitted flows |
+
+The table is a set of permissions; the ruleset is an ordered list, and the
+order is where the enforcement actually lives.
+
+```mermaid
+flowchart TB
+  P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R1
+  R1{"to @docker_nets on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
+  R1 -->|"no"| R2{"to @docker_nets on 80 or 443?"}
+  R2 -->|"yes"| A2(["accept — Traefik, and nothing else on that network"])
+  R2 -->|"no"| R3{"to @lan_nets, @vpn_nets,<br/>@docker_nets or ${ROUTER_IP}?"}
+  R3 -->|"yes"| D1(["drop"])
+  R3 -->|"no"| R4{"to 10/8, 172.16/12,<br/>192.168/16 or 169.254/16?"}
+  R4 -->|"yes"| D2(["drop — egress is internet-only"])
+  R4 -->|"no"| R5{"out ${LAN_IF}, to port 53 or 853?"}
+  R5 -->|"yes"| D3(["drop — AdGuard or no resolver at all"])
+  R5 -->|"no"| A3(["accept — DMZ egress.<br/>No port match, and terminal"])
+```
+
+Two things are only visible in the ordering. The accepts at the top are
+**permissions**; what *enforces* AdGuard is the pair of drops at `R5`, which sit
+above a terminal accept that has no port match at all. And that enforcement is
+exactly as wide as those two drops: `53` and `853`, out `${LAN_IF}`. DoH on 443
+is indistinguishable from any other HTTPS request and leaves through `A3`, here
+as everywhere else in this deployment.
 
 Because `${DMZ_SUBNET}` traffic can never initiate a connection into
 `${LAN_SUBNET}`, a compromised public web service can be used to attack — at

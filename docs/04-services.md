@@ -20,10 +20,39 @@ tunnel.
 
 `vms/media/compose.yaml` uses **gluetun** as a network namespace provider. The
 download clients declare `network_mode: service:gluetun` and therefore have no
-network interface of their own — if the tunnel drops, they have no route at all.
-This is a structural kill switch rather than a firewall rule, which is why it is
-preferred to running a VPN client alongside the containers: there is no
-misconfiguration that leaks, because there is no second path to leak through.
+network interface of their own — if the tunnel drops, they have no route to the
+internet. This is a structural kill switch rather than a firewall rule, which is
+why it is preferred to running a VPN client alongside the containers: there is
+no misconfiguration that leaks, because there is no second path to leak through.
+
+```mermaid
+flowchart TB
+  subgraph NS["one network namespace — gluetun owns the only interfaces in it"]
+    direction TB
+    GLU["gluetun<br/>publishes 8080, 9696, 8989 and 7878<br/>on the VM's bind address"]
+    QB["qbittorrent"]
+    PR["prowlarr"]
+    SN["sonarr"]
+    RA["radarr"]
+  end
+
+  JF["jellyfin — its own namespace, publishing 8096.<br/>Playback through a commercial VPN<br/>would be pointless and slow"]
+
+  GLU ==>|"wireguard to the provider.<br/>DOT on, so DNS resolves through the<br/>tunnel and never via AdGuard"| PROV(["commercial VPN provider"])
+  GLU -->|"FIREWALL_OUTBOUND_SUBNETS — clear-text exceptions,<br/>and NOT conditioned on tunnel state"| LOCAL(["the Pi, the VM's own address,<br/>plus EXTRA_OUTBOUND_SUBNETS"])
+  GLU -.->|"tunnel down"| DEAD(["no internet path at all —<br/>the local exceptions above keep working"])
+  LOCAL --> JF
+  PI(["Traefik on the Pi"]) -->|"${VM_MEDIA_HOST}:8096, chain-internal"| JF
+  PI -->|"${VM_MEDIA_HOST}, chain-admin"| GLU
+```
+
+The namespace is the guarantee, which is why it is drawn as a boundary: a
+container inside it cannot be misconfigured onto a second path, because there is
+no second interface to configure. Note what the kill switch does *not* cover —
+the `FIREWALL_OUTBOUND_SUBNETS` exceptions are plain accept rules that do not
+depend on the tunnel being up, which is exactly why the Pi keeps loading the
+qBittorrent UI, and the \*arr containers keep reaching Jellyfin, while the
+tunnel is down.
 
 | Container | Egress | Reasoning |
 |---|---|---|

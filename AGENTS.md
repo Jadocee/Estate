@@ -72,7 +72,7 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
 | `gw_edge` | Traefik ↔ routed services | no |
 | `gw_dns` | AdGuard ↔ Unbound | no |
 | `gw_identity` | Authentik ↔ Postgres/Redis | yes |
-| `gw_socket` | Traefik/CrowdSec/Dozzle/Vector ↔ socket proxy | yes |
+| `gw_socket` | Traefik/Dozzle/Vector ↔ socket proxy | yes |
 | `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
 
 **The Pi is not the LAN's default gateway.** LAN clients route to the router;
@@ -147,11 +147,46 @@ to signal Traefik with `USR1` — which the socket proxy refuses by design
 
 | Chain | Composition | Use for |
 |---|---|---|
-| `chain-public` | headers, rate limit, compress, CrowdSec | internet-facing, DMZ backend |
-| `chain-authenticated` | above + Authentik forward auth | internet-facing, DMZ backend, browser clients |
-| `chain-identity` | headers, rate limit, compress, CrowdSec | **Authentik only** — see below |
+| `chain-public` | CrowdSec, headers, rate limit, compress | internet-facing, DMZ backend |
+| `chain-authenticated` | above, then Authentik forward auth | internet-facing, DMZ backend, browser clients |
+| `chain-identity` | CrowdSec, headers, rate limit, compress | **Authentik only** — see below |
 | `chain-internal` | headers, `lan-only`, compress | LAN/VPN only |
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or VPN, **and** a session |
+
+```mermaid
+flowchart LR
+  REQ(["a request"]) --> R{"which router?"}
+
+  R -->|"web-public"| CPUB
+  R -->|"api-public"| CAUTH
+  R -->|"authentik,<br/>authentik-outpost"| CIDT
+  R -->|"dashboard, adguard,<br/>wireguard, jellyfin"| CINT
+  R -->|"pve, apps, dozzle,<br/>qbittorrent, prowlarr,<br/>sonarr, radarr"| CADM
+
+  subgraph PUB["internet-facing — crowdsec runs FIRST, before any work is done for the caller"]
+    direction TB
+    CPUB["chain-public<br/>crowdsec, security-headers, rate-limit, compress"]
+    CAUTH["chain-authenticated<br/>the same four, then authentik"]
+    CIDT["chain-identity<br/>the same four as chain-public"]
+  end
+
+  subgraph POS["position is the credential — no crowdsec, deliberately"]
+    direction TB
+    CINT["chain-internal<br/>security-headers, lan-only, compress"]
+    CADM["chain-admin<br/>security-headers, admin-only, compress, authentik"]
+  end
+
+  CINT --> LAN(["lan-only = ${LAN_SUBNET} + ${WG_SUBNET}"])
+  CADM --> ADM(["admin-only = ${ADMIN_SUBNET} + ${WG_SUBNET}"])
+```
+
+The order inside each chain is not presentation. `crowdsec` is the **first**
+middleware on all three internet-facing chains, so a source that already has a
+decision is refused before the rate limiter, the header middleware and the
+compressor have done any work on its behalf. `chain-internal` and `chain-admin`
+put the `ipAllowList` second, immediately after the headers, for the same
+reason. This table listed CrowdSec last for two of those chains until the
+diagram was drawn against `middlewares.yaml.tmpl` and disagreed with it.
 
 `chain-internal` deliberately omits CrowdSec: internal ranges are whitelisted
 anyway, and banning yourself out of the recovery tools is a bad failure mode.
@@ -234,7 +269,7 @@ chain at all, which is how an invariant is broken quietly.
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
 | Failures are reported by **`OnFailure=` on the units**, not by anything inside the stack | An alert that depends on the thing it reports on is no alert. Vector's off-box sink, CrowdSec's notification plugins and Authentik's mailer are all containers, so they are down in exactly the failure classes worth hearing about — the same argument `schedule.sh` already makes about the backup not depending on the stack. The handler is a *template*, `gateway-alert@%n.service`: systemd drops every `MONITOR_*` variable when several units name one shared handler, so a single handler could not say which unit it was reporting | Consolidating the four instances into one `gateway-alert.service` looks tidier and silently produces alerts that do not name the unit. Putting `OnFailure=` on the `.timer` instead of the `.service` is worse: a failing service sends the timer back to waiting, so the timer never fails and the alert never fires |
 | Every scheduled oneshot sets **`TimeoutStartSec=`** | `Type=oneshot` disables the start timeout by default, so a wedged `docker`, a hung `pg_dump` or an SD card that stopped answering leaves the unit in `activating` forever. It never reaches `failed`, so no `OnFailure=` can fire and `systemctl list-timers` shows the timer as running. That is the most likely real failure of a headless Pi, and it was the one the alerting could not have seen | Removing the timeouts restores a class of failure that alerts about nothing and looks, from every command in the documentation, like work in progress |
-| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim on the dashboard that serves the bouncer key |
+| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim — the whole of §4's source-range model, replaced by a header anyone can set |
 | The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
 | Every router's `tls` block names the **wildcard explicitly** | Traefik v3.7's `applyModel` copies `entryPoints.websecure.http.tls` onto a router only `if cp.TLS == nil`, and it is a whole-struct default rather than a field-wise merge — so a router setting only `certResolver` inherited no `domains`, and ACME fell through to `ParseDomains(rule)`, ordering one certificate per `Host()`. Each is published to Certificate Transparency, which makes the internal service map publicly searchable. The blocks are filled in rather than deleted: a router with no `tls` at all falls off the TLS mux and serves cleartext on :443 if the entrypoint model is ever renamed or misrendered, which is the failure §7.6(c) was afraid of. `validate.sh` now fails any router that names a certResolver without domains | Deleting the `domains` to "let the entrypoint handle it" restores per-hostname certificates silently — the routes keep working, and the leak is in a public log rather than in the gateway. Deleting the whole `tls` block risks the worse failure: no TLS at all |
 | Squid logs to the **package default path**, not `/dev/stdout` | Squid drops to `cache_effective_user proxy` before it opens its log files — `setEffectiveUser()` at main.cc:1110 precedes `accessLogInit()` at 1171 — and `/dev/stdout` in a container is a root-owned pipe. `logfile_mod_stdio_open()` turns the resulting EACCES into `fatalf()`, so the container exits 1 on every start and `restart: unless-stopped` makes that a crash loop. The image's entrypoint tails access.log and cache.log to stdout itself, so nothing is lost | "Containerising" the logging again by pointing `access_log` at `/dev/stdout` stops the proxy starting at all, and the symptom — nothing on `${PI_LAN_IP}:3128`, an empty `make cache-report` — reads as a network problem rather than a permissions one |
@@ -243,7 +278,7 @@ chain at all, which is how an invariant is broken quietly.
 | AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
 | The blocklist file is the **default set, not an enforced one** | The script adds what is missing and never removes anything, so a list the operator deleted in the UI stays deleted. An enforcing sync would silently undo a deliberate change on the next run | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery |
 | Images pinned to **current releases**, four held | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. wg-easy stays at 14 (v15 removed the environment configuration), Postgres at 16 (a major is a migration) and Squid on the 24.04 LTS base | Bumping wg-easy to 15 breaks `WG_PASSWORD_HASH` and locks you out of peer management |
-| The wired **TV stays on the LAN**, unsegmented, recorded rather than left unwritten | Nothing is forwarded to it, it resolves through AdGuard with its real source address preserved, and its Jellyfin path works only because it is a LAN client. A VLAN buys containment of lateral movement and nothing else — telemetry and ACR are egress and leave the house identically on any VLAN. §1 requires every exception to be written down, and a consumer appliance inside the source-address trust class that gates `chain-internal` and `trusted_admin` was an unwritten one | Moving it to a new subnet returns 403 on `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every `chain-internal` route at once — the dashboard that serves the bouncer key, AdGuard, wg-easy and Jellyfin. `chain-admin` is no longer among them; see the `admin-only` row below |
+| The wired **TV stays on the LAN**, unsegmented, recorded rather than left unwritten | Nothing is forwarded to it, it resolves through AdGuard with its real source address preserved, and its Jellyfin path works only because it is a LAN client. A VLAN buys containment of lateral movement and nothing else — telemetry and ACR are egress and leave the house identically on any VLAN. §1 requires every exception to be written down, and a consumer appliance inside the source-address trust class that gates `chain-internal` and `trusted_admin` was an unwritten one | Moving it to a new subnet returns 403 on `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every `chain-internal` route at once — Traefik's dashboard, AdGuard, wg-easy and Jellyfin. `chain-admin` is no longer among them; see the `admin-only` row below |
 | **Rejected: commercial-VPN egress for the TV**, on every mechanism | wg0 has no upstream, so a peer's full-tunnel traffic exits by the same address the TV already uses. gluetun's guarantee is namespace sharing, which physical hardware cannot join, and this tree contains no `ip rule`, no fwmark and no secondary routing table. The router's own VPN is already rejected. docs/04-services.md decided the same question one layer down: Jellyfin egresses direct because playback through a commercial VPN is "pointless and slow" | A VPN client on the TV breaks its primary function — the major streaming services block commercial exit addresses — and collides with the AdGuard half of the same question: resolving at home while egressing through a provider is the leak pattern the media stack's `DOT: "on"` row exists to prevent, and resolving through the tunnel loses the `*.${DOMAIN}` rewrite that is the TV's only route to Jellyfin |
 | If the TV is ever segmented, the **ER7206 routes that VLAN**, and never VLAN 20 | VLAN 20 is one flat layer-2 segment: intra-subnet traffic is switched and never enters the `forward` chain, so nothing in `gateway.nft` can keep a TV away from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}` — it would reach them plaintext, behind Traefik, CrowdSec, AppSec and Authentik. A Pi-routed leg is defensible but costs DHCP (nothing here serves it), throughput and availability; the router-routed one costs auditability | A router-routed segment still needs Pi rules: its traffic arrives on `${LAN_IF}`, matches no `iifname "${DMZ_IF}"` rule, and is accepted by `oifname "br-*" accept` — so it reaches every published container port. And omitting an explicit deny for `${DMZ_SUBNET}` lets it into the whole DMZ through `iifname "${LAN_IF}" oifname "${DMZ_IF}" accept` |
 | A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all six `${LAN_SUBNET}` enumerations |
@@ -268,6 +303,22 @@ chain at all, which is how an invariant is broken quietly.
   reported as healthy. A check quoted as evidence that cannot detect its own
   failure is worse than no check. A check that could not run must say so and
   must not count as a pass.
+- **A diagram is an artefact, held to the same standard as a check.** The
+  documentation's mermaid blocks are drawn from the configuration, not from
+  memory: every node and edge label names something that exists in this tree —
+  a container, network, chain, middleware, router, nftables table, systemd unit
+  or `.env` variable — spelled the way the file spells it. A diagram that shows
+  a plausible-but-absent name is the same defect as a check that cannot fail,
+  and worse, because a picture is believed faster than prose. Three rules
+  follow. Draw the *mechanism*, never a markdown table that already says it
+  better. Never blur ENFORCED into ADVERTISED — the deployment's most-corrected
+  misreadings (WireGuard as household-wide, AdGuard as enforced on the LAN) are
+  exactly the shapes a box-and-arrow drawing flattens into. And use no hardcoded
+  colours: GitHub renders in both themes, and a `fill:#fff` is chosen while
+  looking at one of them. `make validate` checks the diagram type, the variable
+  names and the colours; it cannot check that a diagram parses or is legible, so
+  render one before shipping it — several of these were redrawn only after a
+  render showed edges that read as a chain, or labels overlapping each other.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.7.1 README, and every Vector and Dozzle key
@@ -670,7 +721,7 @@ nothing below was confirmed by running it.
 | Every wireless device shows one address in AdGuard's Top clients | A downstream Wi-Fi router is still NATting, or still running a DNS relay in bridge mode. Confirm with `tcpdump -ni ${LAN_IF} icmp` on the Pi while a wireless client pings it |
 | Random devices lose internal name resolution after a reboot | Two DHCP servers on `${LAN_SUBNET}` answering first-response — a downstream router bridged with its DHCP server left on |
 | Wireless clients can reach DMZ hosts | The access point's uplink port is a tagged member of VLAN `${DMZ_VLAN_ID}`. A consumer AP is a transparent bridge; the passphrase is then the only barrier |
-| A segmented device gets 403 on `media.${DOMAIN}` | `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. Do not widen it — the recovery tools are on it, including the dashboard that serves the bouncer key. Give the `jellyfin` router its own chain |
+| A segmented device gets 403 on `media.${DOMAIN}` | `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. Do not widen it — the recovery tools are on it, and widening hands a device all of them at once. Give the `jellyfin` router its own chain |
 | A segmented device loses DNS and Jellyfin at the same moment | It earned a CrowdSec decision: its subnet is outside `whitelists.yaml.tmpl` and `clientTrustedIPs`, and the host bouncer drops in the kernel |
 | A TV or IoT device declares the network broken and disables its apps | A blocklist covers its vendor connectivity-check hostname. Indistinguishable from a dead network from the device's side |
 | Casting, AirPlay or Wake-on-LAN stops after a segmentation change | Expected and permanent: nothing here reflects mDNS or SSDP, and a unicast permit does not restore discovery |
