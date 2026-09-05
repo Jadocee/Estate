@@ -11,6 +11,62 @@ is applied only to Proxmox itself, which serves a self-signed certificate on
 Because Traefik terminates TLS at the Pi, VM services stay HTTP-only on the LAN
 and are never published by the Proxmox host.
 
+### What reaches Proxmox, and what Proxmox reaches
+
+`${PROXMOX_HOST}` is an ordinary LAN member: its default route is `${ROUTER_IP}`,
+not the Pi. The two directions have different answers, and the second is easy
+to assume from the first.
+
+**Inbound, from outside the house: only through the Pi.** The router forwards
+exactly three things, all to `${PI_LAN_IP}` (docs/05-router.md §3); nothing
+points at Proxmox. The internet sees `pve.${DOMAIN}` and `apps.${DOMAIN}` only
+as Traefik routes them, on `chain-admin` — whose `admin-only` range the internet
+is not in — so from outside they are 403 before Authentik is consulted. A
+WireGuard peer reaches `${PROXMOX_HOST}:8006` through `wg0` on the Pi,
+source-NATted to `${PI_LAN_IP}`. That is the tunnel, and it is the only path in.
+
+**Outbound, from Proxmox to the internet: via the router, not the Pi.** Its
+egress never crosses the Pi. That is AGENTS.md §2's design rather than an
+oversight — making the Pi the LAN's router puts every LAN↔WAN packet through one
+1 GbE interface twice — and three things follow from it. AdGuard is *advertised*
+to Proxmox and not enforced. CrowdSec never sees Proxmox's egress, and the host
+bouncer cannot police it. And pointing Proxmox's default route at the Pi would
+not route its traffic through the Pi, it would drop it: `gateway.nft`'s
+`forward` chain accepts no `${LAN_IF}` → `${LAN_IF}` traffic, and its policy is
+drop.
+
+The media VM's download clients are the exception in the other direction: they
+egress only through gluetun's tunnel to the commercial provider (below), which
+is not the Pi either. Jellyfin egresses via the router like its host. What "via
+the Pi" exists for egress today is Squid, opt-in, on `${PI_LAN_IP}:3128`, for
+package fetching (docs/02-networking.md) — a proxy a VM is pointed at, not a
+tunnel, and not enforced.
+
+**If Proxmox's egress should be forced through the Pi**, the design already
+holds the construct: the DMZ. A host on VLAN `${DMZ_VLAN_ID}` is routed by the
+Pi, masqueraded by it, and has AdGuard enforced by `gateway.nft`'s two DNS
+drops. Moving the Proxmox *host* there is a topology decision, not a setting.
+It carries the Pi-routed costs docs/06-segments.md §2.5 tabulates — the Pi
+becomes a packet single point of failure for the whole virtualisation estate,
+and every byte crosses one interface twice — plus three of its own: LAN→Proxmox
+management then crosses the Pi (permitted, "LAN administers the DMZ"); `DMZ →
+LAN drop` stops Proxmox reaching any LAN storage; and every VM bridged to
+`vmbr0` moves with the host unless re-bridged. It is recorded rather than done,
+because it has lockout potential and the trade is the operator's.
+
+Verify the direction that *is* enforced, from a phone on mobile data — by name,
+not a remembered address:
+
+```bash
+curl -sI https://pve.${DOMAIN}                          # 403: chain-admin, before Authentik
+nc -vz -w3 "$(dig +short ${WG_HOST} | tail -n1)" 8006   # must FAIL: nothing forwards to Proxmox
+```
+
+On the router, the NAT / Virtual Server list has exactly the three rows of
+docs/05-router.md §3, none naming `${PROXMOX_HOST}`. And on Proxmox itself,
+`ip route show default` names `${ROUTER_IP}` — the outbound premise confirmed
+false by reading it, rather than assumed either way.
+
 ## Media stack with VPN-only internet
 
 This is *outbound* VPN to a commercial provider, and it is unrelated to the

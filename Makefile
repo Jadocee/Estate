@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
-        backup-push check-tags cache-report schedule adguard-filters smoke \
+        backup-push check-tags cache-report schedule adguard-filters smoke client-env \
         ban unban decisions dmz bouncer clean
 
 help:
@@ -38,8 +38,11 @@ adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent)
 cache-report: ## Show who is using Squid and what the cache is actually saving
 	@./scripts/cache-report.sh
 
-smoke: ## Prove the running deployment works: containers, DNS, certs, chains, bouncer
+smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (not chains — see client-env)
 	@./scripts/smoke.sh
+
+client-env: ## Print the addressing a LAN client needs to run scripts/client-check.sh (nothing secret)
+	@./scripts/client-check.sh --print-env
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

@@ -454,13 +454,18 @@ runs is worse than no step.
 9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
    asserts what only a live system can show — no container crash-looping, DNS
    answering with the split-horizon rewrite in place, one wildcard in
-   `acme.json` rather than a certificate per hostname, `chain-internal`
-   admitting the Pi while `chain-admin` refuses it, Squid denying private
+   `acme.json` rather than a certificate per hostname, Squid denying private
    destinations, the host bouncer owning `table ip crowdsec`, and `${WG_HOST}`
    resolving publicly to something that is not a Cloudflare proxy address.
-   What remains uncovered: whether Traefik actually loaded the CrowdSec plugin,
-   whether the bouncer drops a real packet end to end, and whether Authentik
-   accepts the outpost. Those still need the procedures in docs/.
+   The chain split is deliberately *not* among them: from the Pi it cannot fail
+   (docs/02-networking.md), and this entry used to claim it anyway.
+   `scripts/client-check.sh` covers it from a LAN client, along with the
+   question the Pi can never answer — whether that client is using AdGuard at
+   all — and whether a wireless client is a real LAN member or sits behind a
+   box still NATting or relaying. What remains uncovered: whether Traefik
+   actually loaded the CrowdSec plugin, whether the bouncer drops a real packet
+   end to end, and whether Authentik accepts the outpost. Those still need the
+   procedures in docs/.
 10. **`trusted_admin` still covers the whole LAN.** `chain-admin` has been
     narrowed to `${ADMIN_SUBNET}`, but every consumer device on
     `${LAN_SUBNET}` remains inside sshd's and wg-easy's source allowlist,
@@ -732,6 +737,7 @@ nothing below was confirmed by running it.
 | `make validate` fails on `BACKUP_OFFBOX_REMOTE` with no recipient | The half-configured state. `schedule.sh` installs no push timer without both, so nothing is leaving the device while the configuration suggests otherwise |
 | `gateway-backup-push.service` fails but the backup is fine | Read it that way: two units, two facts. The local backup exists and the copy off the device did not happen. `alert.sh` holds one failure and reports the second, because a home upstream drops occasionally |
 | Backups stop arriving off-box but nothing fails | `BACKUP_OFFBOX_REMOTE` or `BACKUP_AGE_RECIPIENT` was cleared from `.env` and `schedule.sh` re-run, which removes the timer by design. `make validate` notes the unset state; a removed timer alerts about nothing, since it is not running to fail |
+| Proxmox's outbound traffic never appears in CrowdSec, and the Pi cannot ban or filter it | It egresses via the router; only *inbound* crosses the Pi, as a Traefik route or through `wg0`. The `forward` chain accepts no LAN→LAN traffic, so re-pointing Proxmox's default route at the Pi drops its traffic rather than routing it. The construct for Pi-enforced egress is the DMZ — docs/04-services.md |
 
 ---
 

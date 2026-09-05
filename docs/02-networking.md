@@ -234,7 +234,9 @@ curl -sI https://pve.${DOMAIN}       # 403       — chain-admin does not
 Both halves are needed: the first alone cannot tell a working allowlist from a
 missing route, and the second alone cannot tell a narrow `admin-only` from a
 broken one. `scripts/smoke.sh` deliberately omits this check rather than
-shipping a version of it that cannot fail.
+shipping a version of it that cannot fail; `scripts/client-check.sh` runs both
+halves from a client, works out which side of `${ADMIN_SUBNET}` that client is
+on, and expects the forward-auth redirect rather than a 403 when it is inside.
 
 **What no cell in that table covers is DNS-over-HTTPS.** A device resolving over
 443 to an IP literal makes no lookup any blocklist can see and takes no path any

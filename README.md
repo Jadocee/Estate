@@ -177,6 +177,7 @@ that was supposed to authenticate them.
 │   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
+│   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
@@ -214,8 +215,10 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 
 ```bash
 make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
-make smoke        # post-deployment: containers, DNS, certificates, chains, bouncer
+make smoke        # post-deployment: containers, DNS, certificates, bouncer
                   # set ALERT_URL in .env to be told when a scheduled one fails
+make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
+                  # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make up           # start everything
 make render       # re-render config after editing a template
 make logs         # follow all logs

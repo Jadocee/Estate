@@ -141,11 +141,38 @@ make smoke
 deployment is alive. It asserts what only a running system can show: that no
 container is crash-looping (the failure mode that presents as "running"), that
 AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
-holds one wildcard rather than a certificate per hostname, that `chain-internal`
-admits the Pi while `chain-admin` refuses it, that Squid denies private
-destinations, that the host bouncer owns its nftables table, and that
+holds one wildcard rather than a certificate per hostname, that Squid denies
+private destinations, that the host bouncer owns its nftables table, and that
 `${WG_HOST}` resolves publicly to something that is not a Cloudflare proxy
 address.
+
+Two things it deliberately does not assert, because from the Pi they cannot
+fail. Whether the chain split holds — `lan-only` admitting the LAN and
+`admin-only` refusing it — cannot be seen from the gateway: Docker source-NATs a
+local connection to the bridge address before Traefik sees it, so a probe there
+returns 403 whether `admin-only` is narrow or reverted to the whole LAN. And
+whether any given device is actually *using* AdGuard cannot be seen from the Pi
+at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
+Both are questions a client has to answer for itself:
+
+```bash
+make client-env                     # on the Pi: prints five addressing values, nothing secret
+eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"   # on a laptop, wired or wireless
+./scripts/client-check.sh           # from the same checkout on that laptop
+```
+
+It reports whether that device holds a `${LAN_SUBNET}` address with the router
+as its gateway (a Wi-Fi box still NATting fails this), whether the Pi is one
+layer-2 hop away (behind a box still routing there is no neighbour entry for
+it at all — the client never ARPs for an off-link address), which DHCP server
+issued the lease (a second one is the intermittent-DNS
+failure), whether the *only* advertised resolver is the Pi, whether the
+split-horizon rewrite reaches the device through its own resolver and also
+when AdGuard is asked directly (the pair says whether the device or the rewrite
+is at fault), whether known-listed names are blocked from there, and both
+halves of the chain split — expecting the forward-auth redirect rather than a
+403 when the client is inside `${ADMIN_SUBNET}`. Run it once wired and once
+wireless: the wireless run is the test of the access point's bridging.
 
 A first run legitimately fails on the split-horizon rewrite and on `acme.json`,
 because both depend on the post-install steps below. Run it again once those
