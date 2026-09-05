@@ -1,0 +1,532 @@
+#!/usr/bin/env bash
+# Verifies, FROM A LAN CLIENT, the things scripts/smoke.sh cannot verify from
+# the Pi. Run it on a laptop or desktop - wired, or wireless through the
+# downstream access point - not on the gateway.
+#
+#   on the Pi:      make client-env        # prints the addressing; nothing secret
+#   on the client:  eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"
+#                   ./scripts/client-check.sh [--strict]
+#
+# Why a second script exists at all: the Pi is not the LAN's default gateway
+# and cannot observe LAN traffic, so "is this device using AdGuard" is a
+# question only the device can answer. And Docker source-NATs a connection
+# made on the gateway to the bridge address before Traefik sees it, so the
+# chain split (lan-only admits the LAN, admin-only refuses it) returns the same
+# 403 from the Pi whether admin-only is narrow or reverted to the whole LAN -
+# a pass that means nothing. docs/02-networking.md records both limits; this is
+# where the checks they need actually live.
+#
+# Every check here can fail, and the conditions that make each one fail are the
+# failure modes docs/05-router.md and docs/06-segments.md describe: a second
+# resolver advertised, a second DHCP server answering, a Wi-Fi box still
+# NATting or still relaying DNS, a device with a hardcoded resolver.
+#
+# Needs bash, curl, and dig or host. Linux and macOS; other platforms skip the
+# platform-specific checks and say so rather than passing.
+set -uo pipefail
+
+STRICT=0
+MODE=check
+for arg in "$@"; do
+  case "${arg}" in
+    --strict) STRICT=1 ;;
+    --print-env) MODE=print-env ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# *//'; exit 0 ;;
+    *) echo "Unknown argument: ${arg}" >&2; exit 1 ;;
+  esac
+done
+
+# --print-env runs on the Pi and emits only addressing. .env itself holds the
+# Cloudflare token and every password and is never committed or archived in
+# plaintext (invariant 7); the five values a client needs are not secrets.
+if [[ "${MODE}" == print-env ]]; then
+  ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  # shellcheck source=scripts/lib.sh
+  source "${ROOT}/scripts/lib.sh"
+  load_env "${ROOT}/.env"
+  for var in DOMAIN PI_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET; do
+    [[ -n "${!var:-}" ]] || { echo "${var} is not set in .env" >&2; exit 1; }
+    printf 'export %s=%q\n' "${var}" "${!var}"
+  done
+  exit 0
+fi
+
+for var in DOMAIN PI_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET; do
+  if [[ -z "${!var:-}" ]]; then
+    echo "${var} is not set. On the Pi, run 'make client-env' and eval its output" >&2
+    echo "here first - it prints addressing, nothing secret." >&2
+    exit 1
+  fi
+done
+
+# Two names the AdGuard DNS filter AND HaGeZi Multi both carry as exact rules
+# (checked 2026-09-05: ||pagead2.googlesyndication.com^ and ||adnxs.com^ in
+# both). ad.doubleclick.net was the first choice and is NOT on HaGeZi Multi -
+# only the AdGuard DNS filter's ||doubleclick.net^ covers it - so one list
+# dropping it would have read as filtering being off. Override with
+# BLOCKED_PROBES="a.example b.example" if your lists differ.
+BLOCKED_PROBES="${BLOCKED_PROBES:-pagead2.googlesyndication.com ad.adnxs.com}"
+
+fail=0
+skipped=()
+pass() { printf 'OK    %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+note() { printf 'note  %s\n' "$1"; }
+skip() {
+  printf 'SKIP  %s\n' "$1"
+  skipped+=("$1")
+  [[ "${STRICT}" -eq 1 ]] && fail=1
+  return 0
+}
+need() { command -v "$1" >/dev/null 2>&1; }
+
+# ---------------------------------------------------------------------------
+# Small pure helpers, so the checks below read as checks.
+# ---------------------------------------------------------------------------
+ip2int() {
+  local IFS=. a b c d
+  read -r a b c d <<<"$1"
+  # Base 10 explicitly: a leading zero would otherwise be read as octal.
+  echo $(( (10#$a << 24) | (10#$b << 16) | (10#$c << 8) | 10#$d ))
+}
+# in_cidr ADDRESS RANGE. A bare address is a /32: validate.sh and Traefik's
+# ipAllowList both accept one, so a single admin workstation is a valid range.
+in_cidr() {
+  local ip="$1" net="${2%/*}" bits=32 mask
+  [[ "$2" == */* ]] && bits="${2#*/}"
+  [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  [[ "${net}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  [[ "${bits}" =~ ^[0-9]+$ && "${bits}" -le 32 ]] || return 1
+  mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
+  [[ $(( $(ip2int "${ip}") & mask )) -eq $(( $(ip2int "${net}") & mask )) ]]
+}
+# What AdGuard returns for a blocked name depends on its blocking_mode: default
+# and null_ip give 0.0.0.0/:: (a hosts-style rule gives the rule's address),
+# nxdomain and refused give an empty answer, custom_ip gives whatever
+# blocking_ipv4 holds. The first four read as blocked here. An EMPTY answer is
+# only "blocked" when the resolver is known to have answered - the callers
+# establish that first, because a timeout is also empty.
+looks_blocked() {
+  local answers="$1"
+  [[ -z "${answers//[[:space:]]/}" ]] && return 0
+  while read -r a; do
+    [[ -z "${a}" ]] && continue
+    case "${a}" in
+      0.0.0.0|::|127.0.0.1|::1) ;;
+      *) return 1 ;;
+    esac
+  done <<<"${answers}"
+  return 0
+}
+is_routable() { [[ -n "${1//[[:space:]]/}" ]] && ! looks_blocked "$1"; }
+# Addresses via the SYSTEM resolver - whatever DHCP or the operator configured,
+# which is the point: this is the path the device really uses. Prints answers;
+# returns 127 when the platform has no tool for it. An empty result is either
+# NXDOMAIN or no reply - the system path cannot tell them apart, so the callers
+# lean on the direct path for that.
+system_lookup() {
+  case "$(uname -s)" in
+    Linux)  need getent && need awk || return 127
+            getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u; return 0 ;;
+    Darwin) need dscacheutil || return 127
+            dscacheutil -q host -a name "$1" 2>/dev/null | awk '/^ip_address/ {print $2}' | sort -u; return 0 ;;
+    *)      return 127 ;;
+  esac
+}
+# direct_lookup NAME SERVER. Prints A answers. Returns 0 when the server
+# answered (possibly with nothing - NXDOMAIN), 9 when it did not reply at all,
+# 127 with no tool. dig prints nothing for both cases and only its exit status
+# separates them - and separating them is what decides between "AdGuard is
+# down" and "the rewrite is missing", two different repairs.
+direct_lookup() {
+  local out rc
+  if need dig; then
+    out="$(dig +short +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
+    grep -E '^[0-9.]+$' <<<"${out}"
+    [[ ${rc} -eq 9 ]] && return 9
+    return 0
+  elif need host; then
+    out="$(host -W 3 -t A "$1" "$2" 2>&1)"
+    awk '/has address/ {print $NF}' <<<"${out}"
+    grep -qi 'timed out\|no servers could be reached' <<<"${out}" && return 9
+    return 0
+  fi
+  return 127
+}
+# curl writes the status itself, including 000 on a failed transfer, so there
+# must be no `|| echo 000` fallback here (see smoke.sh for the history). The
+# redirect target rides along because a forward-auth redirect is the thing one
+# check has to see.
+http() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$@" 2>/dev/null; }
+
+# ---------------------------------------------------------------------------
+# Where am I, and how did I get here.
+# ---------------------------------------------------------------------------
+OS="$(uname -s)"
+IFACE=""; MYIP=""; GATEWAY=""
+case "${OS}" in
+  Linux)
+    # Scan for the keywords rather than counting fields: a gateway-less default
+    # ("default dev tun0 scope link") or a multipath one shifts every position.
+    IFS='|' read -r GATEWAY IFACE < <(ip -4 route show default 2>/dev/null |
+      awk '/^default/ {g="";d="";for(i=1;i<=NF;i++){if($i=="via")g=$(i+1);if($i=="dev")d=$(i+1)};print g "|" d;exit}')
+    [[ -n "${IFACE}" ]] && MYIP="$(ip -4 -o addr show dev "${IFACE}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+    ;;
+  Darwin)
+    GATEWAY="$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')"
+    IFACE="$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')"
+    [[ -n "${IFACE}" ]] && MYIP="$(ipconfig getifaddr "${IFACE}" 2>/dev/null)"
+    ;;
+esac
+
+echo "Client:   ${MYIP:-?} on ${IFACE:-?} via ${GATEWAY:-?} (${OS})"
+echo "Gateway:  Pi ${PI_LAN_IP}, router ${ROUTER_IP}, LAN ${LAN_SUBNET}, admin ${ADMIN_SUBNET}"
+
+# Wireless or wired decides which of the two questions this run answers, so it
+# is stated rather than left to the reader to know.
+link="unknown"
+if [[ "${OS}" == Linux && -n "${IFACE}" ]]; then
+  [[ -d "/sys/class/net/${IFACE}/wireless" ]] && link="wireless" || link="wired"
+elif [[ "${OS}" == Darwin && -n "${IFACE}" ]]; then
+  if networksetup -listallhardwareports 2>/dev/null | grep -B1 "Device: ${IFACE}$" | grep -q "Wi-Fi"; then
+    link="wireless"
+  else
+    link="wired"
+  fi
+fi
+note "this client is ${link}; a wireless run tests the access point's bridging, a wired run the router alone"
+
+on_lan=0
+[[ -n "${MYIP}" ]] && in_cidr "${MYIP}" "${LAN_SUBNET}" && on_lan=1
+
+# ---------------------------------------------------------------------------
+# 1. Membership. A device behind a Wi-Fi box that is still routing sits in the
+#    box's own subnet with the box as its gateway - and everything this
+#    deployment attributes by source address then sees the box, not the device.
+# ---------------------------------------------------------------------------
+if [[ -z "${MYIP}" || -z "${GATEWAY}" ]]; then
+  skip "membership — could not read this host's address and default route on ${OS}"
+else
+  if [[ ${on_lan} -eq 1 ]]; then
+    pass "this client holds a ${LAN_SUBNET} address: ${MYIP}"
+  else
+    bad "this client is ${MYIP}, outside ${LAN_SUBNET} — behind a box still NATting (docs/06 §3),"
+    printf '      or on a routed segment or the VPN. This script is for %s members; behind NAT,\n' "${LAN_SUBNET}"
+    printf '      AdGuard, Traefik and CrowdSec all see the box, not this device.\n'
+  fi
+  if [[ "${GATEWAY}" == "${ROUTER_IP}" ]]; then
+    pass "default gateway is the router, ${ROUTER_IP}"
+  elif [[ "${GATEWAY}" == "${PI_LAN_IP}" ]]; then
+    bad "default gateway is the Pi — the Pi is not the LAN's router and forwards no LAN→LAN traffic"
+  else
+    bad "default gateway is ${GATEWAY}, not ${ROUTER_IP} — a second router is in the path"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 2. One hop to the Pi. A bridged access point is transparent at layer 2, so
+#    the Pi's own MAC appears in this host's neighbour table after one ping.
+#    Behind a box still NATting the Pi is off-link: this host never ARPs for
+#    it and has no entry at all - that, with check 1, is the NAT signature.
+#    The Pi and the gateway sharing one MAC means something is proxy-ARPing
+#    for the Pi, which is its own kind of wrong.
+# ---------------------------------------------------------------------------
+pi_mac=""; gw_mac=""
+if [[ ${on_lan} -eq 0 ]]; then
+  skip "layer-2 adjacency — this client is not on ${LAN_SUBNET}, so it cannot ARP for the Pi at all"
+else
+  if [[ "${OS}" == Linux ]] && need ip && need ping; then
+    ping -c1 -W2 "${PI_LAN_IP}" >/dev/null 2>&1; ping -c1 -W2 "${GATEWAY}" >/dev/null 2>&1
+    pi_mac="$(ip neigh show to "${PI_LAN_IP}" 2>/dev/null | awk '/lladdr/ {print $5}' | head -n1)"
+    gw_mac="$(ip neigh show to "${GATEWAY}" 2>/dev/null | awk '/lladdr/ {print $5}' | head -n1)"
+  elif [[ "${OS}" == Darwin ]] && need arp && need ping; then
+    # macOS ping's -W is milliseconds; Linux's is seconds.
+    ping -c1 -W2000 "${PI_LAN_IP}" >/dev/null 2>&1; ping -c1 -W2000 "${GATEWAY}" >/dev/null 2>&1
+    pi_mac="$(arp -n "${PI_LAN_IP}" 2>/dev/null | awk '{print $4}' | grep -E '^([0-9a-f]{1,2}:){5}' | head -n1)"
+    gw_mac="$(arp -n "${GATEWAY}" 2>/dev/null | awk '{print $4}' | grep -E '^([0-9a-f]{1,2}:){5}' | head -n1)"
+  fi
+  if [[ -z "${pi_mac}" && -z "${gw_mac}" ]]; then
+    skip "layer-2 adjacency — no neighbour table available on ${OS}"
+  elif [[ -z "${pi_mac}" ]]; then
+    bad "no neighbour entry for the Pi ${PI_LAN_IP} although ${GATEWAY} answers ARP — the Pi is down,"
+    printf '      or a box using this LAN'"'"'s own addressing is translating between here and it\n'
+  elif [[ "${pi_mac}" == "${gw_mac}" ]]; then
+    bad "the Pi and the gateway answer from the same MAC (${pi_mac}) — something is proxy-ARPing"
+    printf '      for the Pi; this client is not seeing the Pi itself\n'
+  else
+    pass "the Pi is one layer-2 hop away (${pi_mac})"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Who handed out the lease. Exactly one DHCP server exists on the LAN and it
+#    is the router; a second one - a Wi-Fi box left in its factory mode - wins
+#    some leases and loses others, and name resolution goes intermittent per
+#    device, which reads as anything but what it is. Only THIS interface's
+#    lease counts: dhclient never prunes its files, so a laptop that once
+#    docked at work has a wired lease from another network on disk.
+# ---------------------------------------------------------------------------
+dhcp_server=""
+if [[ "${OS}" == Linux && -n "${IFACE}" ]]; then
+  if need nmcli; then
+    # Multiline mode prints one "DHCP4.OPTION[n]:key = value" per line. -g would
+    # join every option onto one line with " | ", and a greedy strip then keeps
+    # the rest of the line - which never equals an address.
+    dhcp_server="$(nmcli -t -m multiline -f DHCP4.OPTION dev show "${IFACE}" 2>/dev/null |
+                   sed -n 's/.*dhcp_server_identifier = \([0-9.]*\).*/\1/p' | head -n1)"
+  fi
+  if [[ -z "${dhcp_server}" ]]; then
+    for lease in "/var/lib/dhcp/dhclient.${IFACE}.leases" /var/lib/dhcp/dhclient.leases \
+                 /var/lib/NetworkManager/dhclient-*-"${IFACE}".lease /run/systemd/netif/leases/*; do
+      [[ -r "${lease}" ]] || continue
+      # dhclient: the LAST lease block naming this interface. networkd: a flat
+      # SERVER_ADDRESS= file, one per interface index.
+      dhcp_server="$(awk -v i="${IFACE}" '
+        /^lease \{/ {b=""; in1=1}
+        in1 {b=b $0 "\n"}
+        /^\}/ {if (b ~ "interface \"" i "\"") last=b; in1=0}
+        /^SERVER_ADDRESS=/ {last=$0 "\n"}
+        END {printf "%s", last}' "${lease}" |
+        grep -o 'dhcp-server-identifier [0-9.]*\|SERVER_ADDRESS=[0-9.]*' | tail -n1 | grep -o '[0-9.]*$')"
+      [[ -n "${dhcp_server}" ]] && break
+    done
+  fi
+  if [[ -z "${dhcp_server}" ]] && need dhcpcd; then
+    dhcp_server="$(dhcpcd -U "${IFACE}" 2>/dev/null | sed -n "s/^dhcp_server_identifier='\(.*\)'/\1/p")"
+  fi
+elif [[ "${OS}" == Darwin && -n "${IFACE}" ]]; then
+  dhcp_server="$(ipconfig getpacket "${IFACE}" 2>/dev/null | awk '/server_identifier/ {print $NF}')"
+fi
+if [[ -z "${dhcp_server}" ]]; then
+  skip "DHCP server identity — no lease information readable here (static address, or an unsupported client)"
+elif [[ "${dhcp_server}" == "${ROUTER_IP}" ]]; then
+  pass "the lease came from the router, ${ROUTER_IP}"
+else
+  bad "the lease came from ${dhcp_server}, not ${ROUTER_IP} — a second DHCP server is answering"
+  printf '      on this segment. docs/06-segments.md §3.2: turn the access point'"'"'s DHCP server off.\n'
+fi
+
+# ---------------------------------------------------------------------------
+# 4. The resolver this device was told to use. AdGuard is advertised, not
+#    enforced, for the LAN - so this is the check that decides whether the
+#    advertisement reached this device intact. A second address alongside the
+#    Pi is the failure docs/05-router.md §2 calls the worst kind: clients pick
+#    between advertised resolvers freely, and half of lookups bypass AdGuard.
+#    systemd-resolved queries every default-route link's servers AND its
+#    global DNS= list in parallel, so both are "this device's resolvers".
+# ---------------------------------------------------------------------------
+resolvers=""; forwarder=0
+if [[ "${OS}" == Linux ]]; then
+  if need nmcli && [[ -n "${IFACE}" ]]; then
+    resolvers="$(nmcli -g IP4.DNS dev show "${IFACE}" 2>/dev/null | tr '|' '\n' | tr -d ' ' | sed '/^$/d')"
+  fi
+  if need resolvectl; then
+    global="$(resolvectl dns 2>/dev/null | sed -n 's/^Global: *//p' | tr ' ' '\n')"
+    link_dns=""
+    [[ -n "${IFACE}" ]] && link_dns="$(resolvectl dns "${IFACE}" 2>/dev/null | sed 's/^[^:]*: *//' | tr ' ' '\n')"
+    resolvers="$(printf '%s\n%s\n%s\n' "${resolvers}" "${link_dns}" "${global}" | sed '/^$/d' | sort -u)"
+  fi
+  if [[ -z "${resolvers}" && -r /etc/resolv.conf ]]; then
+    if grep -q '^nameserver 127\.' /etc/resolv.conf; then
+      forwarder=1
+    else
+      resolvers="$(awk '/^nameserver/ {print $2}' /etc/resolv.conf)"
+    fi
+  fi
+elif [[ "${OS}" == Darwin ]]; then
+  resolvers="$(scutil --dns 2>/dev/null | awk '/^resolver #1/,/^resolver #2/' | awk '/nameserver\[/ {print $3}')"
+fi
+if [[ ${forwarder} -eq 1 ]]; then
+  skip "advertised resolver — a local forwarder (127.x) sits in front of the system resolver; check its upstream by hand"
+elif [[ -z "${resolvers//[[:space:]]/}" ]]; then
+  skip "advertised resolver — could not read the system resolver list on ${OS}"
+else
+  others="$(grep -Fvx "${PI_LAN_IP}" <<<"${resolvers}" | tr '\n' ' ')"
+  if ! grep -Fqx "${PI_LAN_IP}" <<<"${resolvers}"; then
+    bad "this device's resolver is ${resolvers//$'\n'/ } — not the Pi. AdGuard sees nothing from it"
+  elif [[ -n "${others// /}" ]]; then
+    bad "resolvers are ${PI_LAN_IP} AND ${others}— clients choose freely, so about half of"
+    printf '      lookups bypass AdGuard and miss the split-horizon rewrite. Advertise the Pi alone.\n'
+    case "${others}" in
+      *:*) printf '      An IPv6 address here came from the router'"'"'s RA (RDNSS) or DHCPv6, not the DHCPv4\n'
+           printf '      page docs/05-router.md §2 describes: turn that advertisement off, or point it at the Pi.\n' ;;
+    esac
+  else
+    pass "the only advertised resolver is the Pi, ${PI_LAN_IP}"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 5. Split horizon, both ways. A RANDOM name under the domain: only the
+#    *.${DOMAIN} rewrite can answer it, so an /etc/hosts line or a cached
+#    entry for a real host cannot satisfy this with no DNS query at all.
+#    Through the system resolver proves the device is really using AdGuard;
+#    directly at AdGuard proves the rewrite exists. One without the other
+#    cannot tell "AdGuard is fine and this device ignores it" from "AdGuard's
+#    wizard step was never done".
+# ---------------------------------------------------------------------------
+probe="cc-${RANDOM}${RANDOM}.${DOMAIN}"
+via_system="$(system_lookup "${probe}")"; sys_rc=$?
+via_direct="$(direct_lookup "${probe}" "${PI_LAN_IP}")"; dir_rc=$?
+if [[ ${sys_rc} -eq 127 ]]; then
+  skip "split horizon via the system resolver — no system lookup tool on ${OS}"
+elif grep -Fqx "${PI_LAN_IP}" <<<"${via_system}"; then
+  pass "a random *.${DOMAIN} name resolves to ${PI_LAN_IP} through this device's own resolver"
+elif [[ -z "${via_system//[[:space:]]/}" ]]; then
+  bad "a random *.${DOMAIN} name did not resolve through this device's resolver — it is not"
+  printf '      asking AdGuard (or the rewrite is missing; the next line says which)\n'
+else
+  bad "a random *.${DOMAIN} name resolved to ${via_system//$'\n'/ } through this device's resolver —"
+  printf '      a public answer, so this lookup did not go through AdGuard'"'"'s rewrite\n'
+fi
+if [[ ${dir_rc} -eq 127 ]]; then
+  skip "split horizon directly at AdGuard — neither dig nor host is installed"
+elif [[ ${dir_rc} -eq 9 ]]; then
+  bad "no reply from ${PI_LAN_IP}:53 — AdGuard is down, or 53 is not reachable from here"
+elif grep -Fqx "${PI_LAN_IP}" <<<"${via_direct}"; then
+  pass "AdGuard itself answers ${PI_LAN_IP} for that name — the *.${DOMAIN} rewrite is in place"
+elif [[ -z "${via_direct//[[:space:]]/}" ]]; then
+  bad "AdGuard answered, but has no record for a random *.${DOMAIN} name — the rewrite has not been added"
+else
+  bad "AdGuard answers ${via_direct//$'\n'/ } for a random *.${DOMAIN} name — the rewrite has not been added"
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Filtering reaches this device. "Blocked" is decided by AGREEMENT with
+#    AdGuard, never by an empty answer alone: AdGuard, asked directly, must
+#    both be up (a public name resolves) and block the probe - which proves
+#    the name is on the lists - and then the device's own answer must match.
+#    That is what separates "the device bypasses AdGuard" from "the lists do
+#    not carry this name" from "a probe timed out", which all look alike.
+# ---------------------------------------------------------------------------
+if [[ ${sys_rc} -eq 127 ]]; then
+  skip "filtering — no system lookup tool on ${OS}"
+elif [[ ${dir_rc} -eq 127 ]]; then
+  skip "filtering — cannot ask AdGuard directly (no dig or host), so a device answer cannot be judged"
+else
+  ctl_sys="$(system_lookup example.com)"
+  ctl_direct="$(direct_lookup example.com "${PI_LAN_IP}")"; ctl_rc=$?
+  if ! is_routable "${ctl_sys}"; then
+    bad "example.com does not resolve through this device's resolver — DNS is broken here, so nothing below can be judged"
+  elif [[ ${ctl_rc} -eq 9 ]] || ! is_routable "${ctl_direct}"; then
+    bad "AdGuard at ${PI_LAN_IP} does not resolve example.com — it is down or Unbound is not resolving for it"
+  else
+    pass "public names resolve, here and at AdGuard (example.com → ${ctl_sys//$'\n'/ })"
+    listed=0; agree=0; bypass=0; total=0
+    for d in ${BLOCKED_PROBES}; do
+      total=$((total + 1))
+      dir="$(direct_lookup "${d}" "${PI_LAN_IP}")"; drc=$?
+      # Counts only when AdGuard answered AND blocked: that proves the name is
+      # on the lists, which is what makes the device's own answer judgeable.
+      if [[ ${drc} -ne 0 ]] || ! looks_blocked "${dir}"; then continue; fi
+      listed=$((listed + 1))
+      sys="$(system_lookup "${d}")"
+      if looks_blocked "${sys}"; then agree=$((agree + 1)); else bypass=$((bypass + 1)); fi
+    done
+    if [[ ${listed} -eq 0 ]]; then
+      bad "AdGuard does not block any of: ${BLOCKED_PROBES} — filtering is off, the blocklists were"
+      printf '      never applied (make adguard-filters), blocking_mode is custom_ip, or these names are not\n'
+      printf '      on your lists: set BLOCKED_PROBES to names that are\n'
+    elif [[ ${bypass} -gt 0 ]]; then
+      bad "AdGuard blocks ${listed}/${total} probe names, but this device resolved ${bypass} of them — its"
+      printf '      lookups are not going through AdGuard, or AdGuard has filtering disabled for this client\n'
+    else
+      pass "AdGuard's filtering reaches this device (${agree}/${listed} listed names blocked here too)"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 7. The chain split. This is the check smoke.sh deliberately omits: from the
+#    Pi a probe never arrives as a LAN address, so both halves are only true
+#    from here. The names are PINNED to the Pi with --resolve: DNS is check
+#    5's job, and without the pin a missing rewrite sends the probe out to the
+#    WAN address, where a router doing NAT loopback delivers it to Traefik as
+#    ITS address - inside the LAN, outside the admin range - and both halves
+#    pass on an address that was never this client's. SNI and the certificate
+#    are still checked, so the pin proves nothing about DNS and everything
+#    about the chains.
+#    lan-only must admit this client. admin-only must refuse it - unless it is
+#    inside ${ADMIN_SUBNET}, in which case forward auth must REDIRECT it: a
+#    2xx there means authentik has gone from chain-admin, a 5xx that Traefik
+#    cannot reach Authentik, and a 404 that no router matched at all, so no
+#    middleware was consulted.
+# ---------------------------------------------------------------------------
+explain_curl() {  # explain_curl URL RC
+  case "$2" in
+    6)  bad "$1 — the name did not resolve for curl (exit 6)" ;;
+    7)  bad "$1 — connection refused (exit 7): nothing listening on ${PI_LAN_IP}:443" ;;
+    28) bad "$1 — timed out (exit 28): ${PI_LAN_IP}:443 does not answer from here" ;;
+    60) bad "$1 — certificate not trusted (exit 60): the wildcard has not issued, or this is not Traefik" ;;
+    *)  bad "$1 — no HTTPS answer (curl exit $2)" ;;
+  esac
+}
+if ! need curl; then
+  skip "chain split — curl is not installed"
+else
+  pin=(--resolve "traefik.${DOMAIN}:443:${PI_LAN_IP}" --resolve "pve.${DOMAIN}:443:${PI_LAN_IP}")
+
+  out="$(http "${pin[@]}" "https://traefik.${DOMAIN}/")"; rc=$?
+  read -r code _ <<<"${out}"
+  if [[ "${code}" == "000" ]]; then
+    explain_curl "https://traefik.${DOMAIN}" "${rc}"
+  elif [[ "${code}" == "404" ]]; then
+    bad "no router matched traefik.${DOMAIN} (404) — lan-only was never consulted; the dashboard router is missing"
+  elif [[ "${code}" == "403" ]]; then
+    bad "chain-internal refused this client (403) — lan-only no longer covers ${MYIP:-this address}"
+  elif [[ "${code}" =~ ^(200|30[1278])$ ]]; then
+    pass "chain-internal admits this client (traefik.${DOMAIN} → ${code})"
+  else
+    bad "traefik.${DOMAIN} → ${code}: not the 200 or 302 chain-internal gives an admitted client"
+  fi
+
+  out="$(http "${pin[@]}" "https://pve.${DOMAIN}/")"; rc=$?
+  read -r code loc <<<"${out}"
+  if [[ "${code}" == "000" ]]; then
+    explain_curl "https://pve.${DOMAIN}" "${rc}"
+  elif [[ "${code}" == "404" ]]; then
+    bad "no router matched pve.${DOMAIN} (404) — admin-only was never consulted"
+  elif [[ -z "${MYIP}" ]]; then
+    skip "chain-admin — cannot tell which side of ${ADMIN_SUBNET} this client is on (pve.${DOMAIN} → ${code})"
+  elif in_cidr "${MYIP}" "${ADMIN_SUBNET}"; then
+    case "${code}" in
+      403) bad "this client is inside ${ADMIN_SUBNET} but chain-admin refused it (403) — admin-only does not match .env" ;;
+      302) if [[ "${loc}" == *"/outpost.goauthentik.io/"* || "${loc}" == "https://auth.${DOMAIN}/"* ]]; then
+             pass "chain-admin admits this client (inside ${ADMIN_SUBNET}) and forward auth redirected it to Authentik"
+           else
+             bad "pve.${DOMAIN} redirected to ${loc:-nowhere} — not Authentik's login; forward auth is not in front of it"
+           fi ;;
+      2*)  bad "pve.${DOMAIN} answered ${code} with no login redirect — authentik is missing from chain-admin" ;;
+      5*)  bad "admin-only admitted this client but forward auth failed (${code}) — Traefik cannot reach Authentik" ;;
+      *)   bad "pve.${DOMAIN} → ${code}: expected the forward-auth redirect (302)" ;;
+    esac
+    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${ADMIN_SUBNET}; run once from an ordinary LAN address"
+  else
+    case "${code}" in
+      403) pass "chain-admin refuses this client, which is outside ${ADMIN_SUBNET} (pve.${DOMAIN} → 403)" ;;
+      *)   bad "chain-admin ADMITTED this client (pve.${DOMAIN} → ${code}) from ${MYIP}, outside ${ADMIN_SUBNET} —"
+           printf '      admin-only has been widened, or this address is inside a range it should not be\n' ;;
+    esac
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# What only the operator can see from here.
+# ---------------------------------------------------------------------------
+echo
+note "in AdGuard's query log, filter to ${MYIP:-this client}: the lookups this run just made must"
+note "appear under THAT address — not the router's, not the access point's"
+
+echo
+if [[ ${#skipped[@]} -gt 0 ]]; then
+  echo "${#skipped[@]} check(s) could not run on this client:"
+  printf '  - %s\n' "${skipped[@]}"
+fi
+if [[ ${fail} -eq 0 && ${#skipped[@]} -eq 0 ]]; then
+  echo "Client check passed: this ${link} device is a LAN member using AdGuard, and the chain split holds."
+elif [[ ${fail} -eq 0 ]]; then
+  echo "No failures, but not everything could be checked from here."
+else
+  echo "Client check FAILED."
+fi
+exit "${fail}"

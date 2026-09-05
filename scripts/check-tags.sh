@@ -108,7 +108,6 @@ for path in (".env.example", ".env"):
 HELD = {
     "ghcr.io/wg-easy/wg-easy": "v15 dropped the environment configuration this design uses",
     "postgres": "a major is a pg_upgrade, not a tag",
-    "redis": "cache only; no gain against an untested compatibility claim",
     "ubuntu/squid": "tracks the 24.04 LTS base; 25.04 and 26.04 are newer bases, not newer Squid",
 }
 
@@ -161,9 +160,35 @@ for line in sys.stdin:
         print(" %s-> %-46s newer: %s" % (major, image, newest))
         behind += 1
 
+# Plugin pins are not images. experimental.plugins.<name>.version in the Traefik
+# static template names a Go module tag that the loop above never sees, so a
+# newer plugin would otherwise never be reported and a hold on it would go
+# stale in silence. proxy.golang.org answers for any public module; upper-case
+# letters in a module path are escaped as !x there.
+template = os.path.join("config", "templates", "traefik", "traefik.yaml.tmpl")
+if os.path.exists(template):
+    text = open(template).read()
+    for module, pinned in re.findall(r"moduleName:\s*(\S+)\s*\n\s*version:\s*(\S+)", text):
+        escaped = re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), module)
+        label = "plugin %s" % module.rsplit("/", 1)[-1]
+        try:
+            latest = fetch("https://proxy.golang.org/%s/@latest" % escaped)["Version"]
+        except Exception as exc:                   # noqa: BLE001 - report, continue
+            print("  ?  %-46s could not query proxy.golang.org: %s" % (label, exc))
+            behind += 1
+            continue
+        if version(latest) <= version(pinned):
+            print("  ok %-46s current (%s)" % (label, pinned))
+        elif module in HELD:
+            print("  -- %-46s held at %s: %s" % (label, pinned, HELD[module]))
+        else:
+            major = "!" if version(latest)[:1] != version(pinned)[:1] else " "
+            print(" %s-> %-46s %s, newer: %s" % (major, label, pinned, latest))
+            behind += 1
+
 print()
 if behind:
-    print("%d image(s) behind or missing. A version-line change is marked with ! - read" % behind)
+    print("%d pin(s) behind or missing. A version-line change is marked with ! - read" % behind)
     print("the upstream release notes before moving it, and record it in AGENTS.md.")
 else:
     print("Every pin is current or deliberately held.")

@@ -64,7 +64,7 @@ only on the DMZ, the one segment the Pi actually routes.
 |---|---|---|
 | `gw_edge` | Traefik to any routed service | no |
 | `gw_dns` | AdGuard to Unbound | no |
-| `gw_identity` | Authentik to Postgres/Redis | yes |
+| `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
 
@@ -150,7 +150,7 @@ that was supposed to authenticate them.
 │   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound
-│   ├── identity.yaml         Authentik server, worker, Postgres, Redis
+│   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid
 │   └── observability.yaml    Dozzle (live), Vector (archive)
 ├── config/
@@ -177,6 +177,7 @@ that was supposed to authenticate them.
 │   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
+│   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
@@ -214,8 +215,10 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 
 ```bash
 make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
-make smoke        # post-deployment: containers, DNS, certificates, chains, bouncer
+make smoke        # post-deployment: containers, DNS, certificates, bouncer
                   # set ALERT_URL in .env to be told when a scheduled one fails
+make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
+                  # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make up           # start everything
 make render       # re-render config after editing a template
 make logs         # follow all logs
@@ -241,7 +244,7 @@ it.
 
 ## Sizing and alternatives
 
-Authentik (server + worker + Postgres + Redis) wants ~2 GB RAM, CrowdSec a
+Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
 further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
 is comfortable, 4 GB is tight, 2 GB is not viable.
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but

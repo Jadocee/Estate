@@ -608,7 +608,11 @@ LAN device is not also using a hardcoded DoH endpoint.**
 ### The Wi-Fi router
 
 ```bash
-# From a wireless client
+# From a wireless client, all of it at once: membership, one layer-2 hop, one
+# DHCP server, one resolver, the rewrite, filtering, and the chain split
+./scripts/client-check.sh                    # after: eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"
+
+# The same things by hand
 ip -4 addr                                   # an address inside ${LAN_SUBNET}
 nslookup traefik.${DOMAIN}                   # -> ${PI_LAN_IP}; read the Server: line
 sudo nmap --script broadcast-dhcp-discover -e <iface>   # one offer, from ${ROUTER_IP}

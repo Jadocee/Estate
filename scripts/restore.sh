@@ -275,6 +275,22 @@ if [[ ${ASSUME_YES} -ne 1 ]]; then
   [[ "${answer}" == "restore" ]] || { echo "Aborted."; exit 1; }
 fi
 
+# A dump taken from a newer Authentik than the one about to receive it is not
+# restorable: upstream supports no downgrade, and nothing else here would stop
+# it - the replay itself succeeds and leaves the schema ahead of the code.
+# Same or older is fine; the container migrates forward on start. The drill
+# replays into a throwaway Postgres and never meets this, so it gates only a
+# real restore.
+dump_tag="$(sed -n 's/^authentik_tag=//p' "${FROM}/MANIFEST")"
+if [[ -n "${dump_tag}" && "${dump_tag}" != "${AUTHENTIK_TAG}" ]]; then
+  if [[ "$(printf '%s\n%s\n' "${dump_tag}" "${AUTHENTIK_TAG}" | sort -V | tail -n1)" == "${dump_tag}" ]]; then
+    echo "This backup's Authentik dump is from ${dump_tag}; .env pins ${AUTHENTIK_TAG}, which is older." >&2
+    echo "Authentik does not support downgrading. Set AUTHENTIK_TAG=${dump_tag} (or newer) first." >&2
+    exit 1
+  fi
+  echo "Note: the dump is from Authentik ${dump_tag} and ${AUTHENTIK_TAG} will migrate it forward on start."
+fi
+
 step "Stopping the stack"
 (cd "${ROOT}" && docker compose down)
 
