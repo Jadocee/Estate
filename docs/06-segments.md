@@ -118,7 +118,8 @@ been run (AGENTS.md §7.9).
 **What is configured.** The router advertises `${PI_LAN_IP}` and only
 `${PI_LAN_IP}` (05-router.md §2). The TV's query is DNAT'd by Docker in
 prerouting into a `gw_*` bridge, so it is filtered in the `forward` chain by
-`oifname "br-*" accept` and never reaches `input` — invariant 11. Because
+the `oifname` accept for the container bridges and never reaches `input` —
+invariant 11. Because
 `userland-proxy` is `false` and the only masquerade in `table ip gateway_nat`
 matches `${DMZ_SUBNET}`, AdGuard records the TV's own address rather than the
 Pi's. Split horizon then rewrites `*.${DOMAIN}` to `${PI_LAN_IP}`, which is the
@@ -284,7 +285,7 @@ flowchart TB
   PR --> PR2(["the Pi becomes a packet single point of failure<br/>for the household's most-used appliance"])
   PR --> PR3(["internet video crosses one 1 GbE interface twice"])
 
-  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and is accepted by oifname br-*"| PR1
+  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and is accepted by the container-bridge oifname accepr-*"| PR1
 ```
 
 Neither column is the safe one, which is why the detail below is a table rather
@@ -297,7 +298,7 @@ than a recommendation.
 | DHCP | the router serves it | nothing does; hand-address the TV |
 | Throughput | never touches the Pi | internet video crosses the Pi's single 1 GbE interface twice. Jellyfin already does today, because Traefik proxies it |
 | Availability | TV keeps working when the Pi reboots (bar DNS) | the Pi becomes a packet single point of failure for the household's most-used appliance |
-| The ordering trap | — | a per-segment drop written below `oifname "br-*" accept` silently never matches, and `nft -c` cannot catch it because nftables accepts an `iifname` for an interface that does not exist |
+| The ordering trap | — | a per-segment drop written below the container-bridge `oifname` accept silently never matches, and `nft -c` cannot catch it because nftables accepts an `iifname` for an interface that does not exist |
 
 The router-routed option is the smaller change and the recommended one *if* a
 segment is built. But note that the Pi-routed option is the only one of the two
@@ -315,10 +316,11 @@ what a Pi-routed segment would have to follow.
 
 **The Pi still needs rules even when the router routes the segment.** Traffic
 from a router-routed VLAN arrives on `${LAN_IF}`, matches none of the
-`iifname "${DMZ_IF}"` rules, and is accepted by `oifname "br-*" accept` — so it
+`iifname "${DMZ_IF}"` rules, and is accepted by the container-bridge `oifname`
+accept — so it
 reaches *every* published container port. Squid's TCP handshake completes and
 `http_access allow lan` refuses at layer 7, which `nc -vz` never sees. Mirror
-the DMZ's shape, above the `br-*` accept:
+the DMZ's shape, above the container-bridge accept:
 
 ```
 iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 53 accept
