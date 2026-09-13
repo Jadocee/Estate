@@ -619,6 +619,56 @@ else
   bad "host-prep.sh does not create: ${missing}"
 fi
 
+# ---------------------------------------------------------------------------
+# gateway.nft accepts container traffic by interface NAME now, not by the
+# `br-*` wildcard, so the five bridge names have to be identical in two files
+# that nothing else connects. A name in one and not the other is not a syntax
+# error and `nft -c` cannot see it: the ruleset loads, and the containers on
+# the missing bridge lose every forwarded packet.
+# ---------------------------------------------------------------------------
+bridges="$(python3 - <<'BRIDGEPY'
+import pathlib, re
+
+prep = pathlib.Path("scripts/host-prep.sh").read_text()
+block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
+declared = set()
+if block:
+    for line in block.group(1).splitlines():
+        row = line.strip().strip('"')
+        if row.count("|") == 3:
+            declared.add(row.split("|")[3])
+
+nft = pathlib.Path("config/templates/nftables/gateway.nft.tmpl").read_text()
+accepted = set()
+for kind in ("iifname", "oifname"):
+    for m in re.finditer(kind + r'\s*\{([^}]*)\}', nft):
+        accepted |= set(re.findall(r'"([^"]+)"', m.group(1)))
+
+problems = []
+if not declared:
+    problems.append("no bridge names found in host-prep.sh's NETWORKS array")
+if not accepted:
+    problems.append("no interface-name set found in gateway.nft.tmpl")
+for name in sorted(declared - accepted):
+    problems.append("%s is created by host-prep.sh but never accepted in gateway.nft" % name)
+for name in sorted(accepted - declared):
+    problems.append("%s is accepted in gateway.nft but no network creates it" % name)
+for name in sorted(declared):
+    if len(name) > 15:
+        problems.append("%s is %d characters; the kernel caps an interface name at 15" % (name, len(name)))
+print("\n".join("      " + p for p in problems))
+print("COUNT=%d" % len(declared))
+BRIDGEPY
+)"
+bridge_count="${bridges##*COUNT=}"
+bridge_problems="$(printf '%s' "${bridges%%COUNT=*}" | sed '/^[[:space:]]*$/d')"
+if [[ -z "${bridge_problems}" ]]; then
+  pass "${bridge_count} container bridges are named identically in host-prep.sh and gateway.nft"
+else
+  bad "the container bridge names have drifted between host-prep.sh and gateway.nft:"
+  printf '%s\n' "${bridge_problems}"
+fi
+
 # A malformed line in the blocklist file drops that list silently - the applier
 # skips it and AdGuard simply never blocks what it would have blocked.
 FILTERS=config/static/adguard/filters.tsv

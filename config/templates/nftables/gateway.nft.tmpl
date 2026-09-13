@@ -111,8 +111,21 @@ table inet gateway {
 
     iifname "${LAN_IF}" oifname "${DMZ_IF}" accept comment "LAN administers the DMZ"
 
-    iifname "br-*" accept comment "container egress"
-    oifname "br-*" accept comment "published-port DNAT into containers"
+    # Named, not `br-*`. The wildcard also matched any bridge Docker happened to
+    # create - another Compose project's default network, a hand-made one - and
+    # handed its containers the same forwarded-traffic trust as the gateway's
+    # own. host-prep.sh pins these five names and validate.sh fails if the two
+    # lists drift apart. Adding a network is now a deliberate act in both places.
+    #
+    # All five, including the `internal` ones: container-to-container traffic on
+    # one bridge still traverses this chain with iifname == oifname, so leaving
+    # gw-identity out would cut Authentik off from its own database.
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "container egress and same-bridge traffic"
+    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "published-port DNAT into containers"
+    # docker0 stays: an ad-hoc `docker run` for troubleshooting lands there, and
+    # unlike `br-*` it is one named interface rather than a pattern. Nothing in
+    # this deployment uses it - backup.sh and restore.sh mount volumes and need
+    # no network - so it can be removed if that trade is ever worth making.
     iifname "docker0" accept
     oifname "docker0" accept
 

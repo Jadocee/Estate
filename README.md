@@ -36,9 +36,9 @@ flowchart TB
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
-  GW -->|"forward — oifname br-*"| TFK
-  GW -->|"forward — oifname br-*"| AG
-  GW -->|"forward — oifname br-*"| SQ
+  GW -->|"forward — oifname gw-*"| TFK
+  GW -->|"forward — oifname gw-*"| AG
+  GW -->|"forward — oifname gw-*"| SQ
   GW -->|"input — udp ${WG_PORT}"| WGE
   AG -->|"upstream unbound:53"| UB --> ROOT
   TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])

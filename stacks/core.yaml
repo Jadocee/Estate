@@ -4,6 +4,13 @@ services:
     container_name: gw-config-render
     command: ["sh", "/render.sh"]
     restart: "no"
+    # It substitutes variables into bind-mounted templates and writes the result
+    # to volumes; it never opens a socket. Without this Compose gives it the
+    # project's default network, and that network is a sixth Docker bridge -
+    # one host-prep.sh does not create, validate.sh cannot see (it checks only
+    # `external: true` networks) and the firewall used to accept blindly
+    # through `br-*`. Declaring none is what makes the bridge list closed.
+    network_mode: none
     environment:
       # Only what the container-side trees consume. The nftables, network and
       # bouncer templates are rendered on the host, by the scripts that own

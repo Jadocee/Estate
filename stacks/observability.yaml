@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v10.9.2
+    image: amir20/dozzle:v11.0.1
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -14,7 +14,8 @@ services:
       DOZZLE_LEVEL: info
       DOZZLE_NO_ANALYTICS: "true"
       DOZZLE_ENABLE_ACTIONS: "false"
-      # v10.9's image-update check begins with GET /images/{id}/json, which the
+      # The image-update check added in v10.9 begins with GET /images/{id}/json,
+      # which the
       # socket proxy denies (IMAGES=0): at its default it fails on every
       # container view and logs at ERROR, into the archive. "off" is the only
       # value that removes the endpoint and the UI affordances. IMAGES=1 would
@@ -27,6 +28,11 @@ services:
       # "off" here would be a crash loop, not a disabled feature - and it means
       # the client fetches only when someone clicks the announcements button.
       DOZZLE_RELEASE_CHECK_MODE: "manual"
+      # Deliberately NOT set, at v11: DOZZLE_HOST_ID (the derived id is already
+      # correct for a non-swarm Docker host, so pinning it would freeze a value
+      # that needs no freezing) and SERVICES=1 on the socket proxy (v11 calls
+      # ServiceList, which the proxy denies - but it returns early unless the
+      # host is a swarm manager, and logs at Debug, so it never fires here).
       DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
     networks:
       - edge
