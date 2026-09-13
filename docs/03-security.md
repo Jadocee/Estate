@@ -271,7 +271,9 @@ It reads through `docker-socket-proxy` like Traefik does, with
 start, stop or restart anything. The container itself runs `read_only`, with a
 tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
 without it every settings change failed with EROFS at ERROR level, which Vector
-then archived.
+then archived. From v11 that directory can also hold a session secret and a
+user reference, neither of which is written here: both belong to the `simple`
+auth provider, and this deployment leaves the provider unset.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
@@ -279,7 +281,13 @@ in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
 it fails on every container view. `DOZZLE_IMAGE_CHECK_MODE: "off"` removes the
 endpoint and the UI affordances; the repair is not `IMAGES=1`, which would
 widen the proxy and have an admin container send HEAD requests to public
-registries. And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
+registries. v11 added a second call the proxy denies — `ServiceList`, reached
+from the container list — and that one needs nothing done: it returns early
+unless the host is a swarm manager, and logs at Debug rather than ERROR, so it
+never fires here and never reaches the archive. `SERVICES=1` would be the same
+mistake as `IMAGES=1`, for a feature this host cannot use at all.
+
+And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
 the container fetches Dozzle's own GitHub releases from the Pi every hour —
 `make check-tags` does that on demand, for every pin, and this is the same
 choice already made for Authentik with `AUTHENTIK_DISABLE_UPDATE_CHECK`. It is
