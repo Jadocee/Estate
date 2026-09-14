@@ -761,7 +761,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh)
+outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

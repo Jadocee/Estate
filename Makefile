@@ -3,6 +3,7 @@ COMPOSE := docker compose
 
 .PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
         backup-push check-tags cache-report schedule adguard-filters smoke client-env \
+        inventory inventory-baseline \
         ban unban decisions dmz bouncer clean
 
 help:
@@ -43,6 +44,12 @@ smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (n
 
 client-env: ## Print the addressing a LAN client needs to run scripts/client-check.sh (nothing secret)
 	@./scripts/client-check.sh --print-env
+
+inventory: ## Who is on the LAN, what it grants them, and what has appeared since the baseline
+	@sudo ./scripts/lan-inventory.sh
+
+inventory-baseline: ## Record the current LAN membership as the baseline to compare against
+	@sudo ./scripts/lan-inventory.sh --baseline
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh
