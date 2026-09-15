@@ -1,0 +1,523 @@
+name: "media-stack"
+
+networks:
+  media_redis_net:
+    name: "media_redis_net"
+    driver: "bridge"
+    external: false
+  arr_net:
+    name: "arr_net"
+    driver: "bridge"
+    external: false
+  media_vpn:
+    name: "media_vpn"
+    driver: "bridge"
+    external: false
+    ipam:
+      config:
+        - subnet: "172.29.0.0/16"
+  media_database_net:
+    name: "media_database_net"
+    external: false
+    driver: "bridge"
+      
+services:
+  jellyfin:
+    image: "ghcr.io/linuxserver/jellyfin:latest"
+    container_name: "jellyfin"
+    environment:
+      - "JELLYFIN_PublishedServerUrl=${JELLYFIN_URL}"
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    ports:
+      - "${JELLYFIN_PORT:-8096}:8096"
+      - "${JELLYFIN_API_PORT:-8920}:8920"
+    devices:
+     - "/dev/dri:/dev/dri"
+    volumes:
+      - "${DATA_DIR}/jellyfin/config:/config:rw"
+      - "${MEDIA_DIR}:/media:z,rw"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    networks:
+      - "arr_net"
+
+  radarr:
+    image: "lscr.io/linuxserver/radarr:latest"
+    container_name: "radarr"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/radarr/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    ports:
+      - "${RADARR_PORT:-7878}:7878"
+    networks:
+      arr_net:
+      media_vpn:
+        ipv4_address: "${RADARR_IPV4:?Missing IPv4 address for Radarr}"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    
+  sonarr:
+    image: "lscr.io/linuxserver/sonarr:latest"
+    container_name: "sonarr"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/sonarr/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    ports:
+      - "${SONARR_PORT:-8989}:8989"
+    networks:
+      arr_net:
+      media_vpn:
+        ipv4_address: "${SONARR_IPV4:?Missing IPv4 address for Sonarr}"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+  
+  readarr:
+    image: "ghcr.io/pennydreadful/bookshelf:softcover"
+    container_name: "readarr"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/readarr/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    ports:
+      - "${READARR_PORT:-8787}:8787"
+    networks:
+      - "arr_net"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+
+  lidarr:
+    image: "lscr.io/linuxserver/lidarr:latest"
+    container_name: "lidarr"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/lidarr/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    ports:
+      - "${LIDARR_PORT:-8686}:8686"
+    networks:
+      - "arr_net"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    
+  prowlarr:
+    image: "lscr.io/linuxserver/prowlarr:latest"
+    container_name: "prowlarr"
+    network_mode: "service:gluetun"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/prowlarr/config:/config:rw"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      gluetun:
+        condition: "service_started"
+    
+  autobrr:
+    container_name: "autobrr"
+    image: "ghcr.io/autobrr/autobrr:latest"
+    restart: "unless-stopped"
+    network_mode: "service:gluetun"
+    environment:
+      - "TZ=${TZ:-UTC}"
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+    volumes:
+      - "${DATA_DIR}/autobrr/config:/config:rw"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      gluetun:
+        condition: "service_started"
+
+  jellyseerr:
+    image: "fallenbagel/jellyseerr:latest"
+    container_name: "jellyseerr"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/jellyseerr/config:/app/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    networks:
+      - "arr_net"
+    ports:
+      - "${JELLYSEERR_PORT:-5055}:5055"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+
+  flaresolverr:
+    image: "flaresolverr/flaresolverr:latest"
+    container_name: "flaresolverr"
+    network_mode: "service:gluetun"
+    environment:
+      - "LOG_LEVEL=info"
+      - "LOG_HTML=false"
+      - "CAPTCHA_SOLVER=none"
+      - "TZ=${TZ:-UTC}"
+      - "LANG=en_GB"
+      - "DRIVER=nodriver"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      gluetun:
+        condition: "service_started"
+
+  qbittorrent:
+    image: "lscr.io/linuxserver/qbittorrent:latest"
+    container_name: "qbittorrent"
+    network_mode: "service:gluetun"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+      - "WEBUI_PORT=${QBITTORRENT_PORT:-8080}"
+      - "TORRENTING_PORT=${QBITTORRENT_TORRENT_PORT:-8694}" #Make sure to port forward this port in your router so you can seed more effectively
+      - "UMASK=002"
+    volumes:
+      - "${DATA_DIR}/qbittorrent/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      gluetun:
+        condition: "service_started"
+
+  tdarr:
+    container_name: "tdarr"
+    image: "ghcr.io/haveagitgat/tdarr:latest"
+    restart: "unless-stopped"
+    ports:
+      - "${TDARR_PORT:-8265}:8265" # webUI port
+      - "${TDARR_NODE_PORT:-8266}:8266" # server port
+    environment:
+      - "TZ=${TZ:-UTC}"
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "UMASK_SET=002"
+      - "nodeName=ServerNode"
+      - "serverIP=0.0.0.0"
+      - "serverPort=${TDARR_NODE_PORT:-8266}"
+      - "webUIPort=${TDARR_PORT:-8265}"
+      - "internalNode=true"
+      - "inContainer=true"
+      - "ffmpegVersion=6"
+    volumes:
+      - "${DATA_DIR}/tdarr/server:/app/server:rw"
+      - "${DATA_DIR}/tdarr/configs:/app/configs:rw"
+      - "${DATA_DIR}/tdarr/logs:/app/logs:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+      - "${TRANSCODE_DIR:-/transcode_cache}:/temp:rw"
+    devices:
+     - "/dev/dri:/dev/dri"
+    security_opt:
+      - "no-new-privileges:true"
+      
+  bazarr:
+    container_name: "bazarr"
+    image: "lscr.io/linuxserver/bazarr:latest"
+    restart: "unless-stopped"
+    network_mode: "service:gluetun"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/bazarr/config:/config:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      gluetun:
+        condition: "service_started"
+
+  wizarr:
+    container_name: "wizarr"
+    image: "ghcr.io/wizarrrr/wizarr:latest"
+    restart: "unless-stopped"
+    ports:
+      - "${WIZARR_PORT:-5690}:5690"
+    volumes:
+      - "${DATA_DIR}/wizarr/data/database:/data/database:rw"
+      - "${DATA_DIR}/wizarr/cache:/.cache:rw"
+    networks:
+      - "arr_net"
+    environment:
+      - "APP_URL=${WIZARR_URL}"
+      - "DISABLE_BUILTIN_AUTH=${WIZARR_DISABLE_AUTH:-false}"
+      - "TZ=${TZ:-UTC}"
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+    security_opt:
+      - "no-new-privileges:true"
+    
+  unpackerr:
+    image: "ghcr.io/hotio/unpackerr:latest"
+    container_name: "unpackerr"
+    volumes:
+      - "${MEDIA_DIR}:/data:z,rw"
+      - "${DATA_DIR}/unpackerr/config:/config:rw"
+    restart: "unless-stopped"
+    environment:
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      - "UN_START_DELAY=1m"
+      - "UMASK=002"
+      - "TZ=${TZ:-UTC}"
+      #- "UN_DEBUG=true"
+      # Sonarr Config
+      - "UN_SONARR_0_URL=http://sonarr:${SONARR_PORT:-8989}"
+      - "UN_SONARR_0_API_KEY=${SONARR_API_KEY}"
+      #- "UN_SONARR_0_PATHS_0=/${BASE_PATH}/downloads/shows"
+      - "UN_SONARR_0_TIMEOUT=10s"
+      #- "UN_SONARR_0_PATHS_0=/${BASE_PATH}/downloads/shows"
+      # Radarr Config
+      - "UN_RADARR_0_URL=http://radarr:${RADARR_PORT:-7878}"
+      - "UN_RADARR_0_API_KEY=${RADARR_API_KEY}"
+      #- "UN_RADARR_0_PATHS_0=/${BASE_PATH}/downloads/movies"
+      - "UN_RADARR_0_TIMEOUT=10s"
+      #- "UN_RADARR_0_PATHS_0=/${BASE_PATH}/downloads/movies"
+    networks:
+      - "arr_net"
+    security_opt:
+      - "no-new-privileges:true"
+
+  dispatcharr:
+    image: "ghcr.io/dispatcharr/dispatcharr:latest"
+    container_name: "dispatcharr"
+    network_mode: "service:gluetun"
+    volumes:
+      - "${DATA_DIR}/dispatcharr/data:/data:rw"
+    environment:
+      - "DISPATCHARR_ENV=aio"
+      - "REDIS_HOST=${REDIS_HOST:-redis}"
+      - "CELERY_BROKER_URL=redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/0"
+      - "DISPATCHARR_LOG_LEVEL=info"
+    devices:
+      - "/dev/dri:/dev/dri"
+    deploy:
+     resources:
+         reservations:
+             devices:
+                 - driver: "nvidia"
+                   count: "all"
+                   capabilities: ["gpu"]
+    security_opt:
+      - "no-new-privileges:true"
+    restart: "unless-stopped"
+    depends_on:
+      redis:
+        condition: "service_healthy"
+      gluetun:
+        condition: "service_started"
+      
+  gluetun:
+    image: "qmcgaw/gluetun:latest"
+    container_name: "gluetun"
+    cap_add:
+      - "NET_ADMIN"
+    restart: "unless-stopped"
+    devices:
+      - "/dev/net/tun:/dev/net/tun"
+    environment:
+      - "VPN_SERVICE_PROVIDER=${GLUETUN_VPN_SERVICE_PROVIDER:-mullvad}"
+      - "VPN_TYPE=${GLUETUN_VPN_TYPE:-wireguard}"
+      - "WIREGUARD_PRIVATE_KEY=${GLUETUN_WIREGUARD_PRIVATE_KEY}"
+      - "WIREGUARD_ADDRESSES=${GLUETUN_WIREGUARD_ADDRESSES}"
+      - "SERVER_CITIES=${GLUETUN_VPN_SERVER_CITIES}"
+      - "UPDATER_PERIOD=24h"
+      - "UPDATER_VPN_SERVICE_PROVIDERS=${GLUETUN_VPN_SERVICE_PROVIDER:-mullvad}"
+      - "WIREGUARD_MTU=${GLUETUN_WIREGUARD_MTU:-1200}"
+    ports:
+      - "${QBITTORRENT_PORT:-8080}:${QBITTORRENT_PORT:-8080}/tcp" # qBit
+      - "${QBITTORRENT_TORRENT_PORT:-8694}:${QBITTORRENT_TORRENT_PORT:-8694}/tcp" # qBit
+      - "8191:8191/tcp" # flaresolverr
+      - "9696:9696/tcp" # prowlarr
+      - "7474:7474/tcp" # autobrr
+      - "9191:9191" # dispatcharr
+      - "6768:6767" # bazarr
+    networks:
+      - "arr_net"
+      - "media_vpn"
+      - "media_redis_net"
+    security_opt:
+      - "no-new-privileges:true"
+    # IF VPN CANNOT CONNECT, USE BELOW COMMAND TO UPDATE SERVERS.
+    # command: update -enduser -providers ${VPN_SERVICE_PROVIDER:-mullvad}
+
+  decluttarr:
+    image: "ghcr.io/manimatter/decluttarr:latest"
+    container_name: "decluttarr"
+    restart: "unless-stopped"
+    environment:
+      - "TZ=${TZ:-UTC}"
+      - "PUID=${PUID:-1000}"
+      - "PGID=${PGID:-1000}"
+      # - "TEST_RUN=True"
+      # - "SSL_VERIFICATION=False"
+      - "LOG_LEVEL=INFO"
+      - "TIMER=10"
+      - "REMOVE_FAILED_DOWNLOADS=True"
+      - "REMOVE_METADATA_MISSING=True"
+      - "REMOVE_MISSING_FILES=True"
+      - "REMOVE_ORPHANS=True"
+      - "REMOVE_SLOW=True"
+      - "REMOVE_STALLED=True"
+      - "REMOVE_UNMONITORED=True"
+      - "SEARCH_MISSING: |
+          min_days_between_searches: 7
+          max_concurrent_searches: 3"
+      - "MAX_STRIKES=3"
+      - "PROTECTED_TAG=Don't Kill"
+      - "MIN_SPEED=100"
+      - "REMOVE_FAILED_IMPORTS: |
+          message_patterns:
+           - \"Not a Custom Format upgrade for existing\"
+           - \"Not an upgrade for existing\""
+      - "RADARR: >
+          - base_url: \"http://radarr:$RADARR_PORT\"
+            api_key: \"$RADARR_API_KEY\""
+      - "SONARR: >
+          - base_url: \"http://sonarr:$SONARR_PORT\"
+            api_key: \"$SONARR_API_KEY\""
+      - "LIDARR: >
+          - base_url: \"http://lidarr:$LIDARR_PORT\"
+            api_key: \"$LIDARR_API_KEY\""
+      - "READARR: >
+          - base_url: \"http://readarr:$READARR_PORT\"
+            api_key: \"$READARR_API_KEY\""
+      - "QBITTORRENT: >
+          - base_url: \"http://gluetun:8080\"
+            username: \"$QBITTORRENT_USERNAME\"
+            password: \"$QBITTORRENT_PASSWORD\""
+    networks:
+      - "arr_net"
+    security_opt:
+      - "no-new-privileges:true"
+
+  jellystat:
+    image: "cyfershepard/jellystat:latest"
+    container_name: "jellystat"
+    environment:
+      - "POSTGRES_USER=${JELLYSTAT_PG_USER:-postgres}"
+      - "POSTGRES_PASSWORD=${JELLYSTAT_PG_PASSWORD:-password}"
+      - "POSTGRES_IP=${JELLYSTAT_PG_HOST:-database}"
+      - "POSTGRES_PORT=${JELLYSTAT_PG_PORT:-5432}"
+      - "JWT_SECRET=${JELLYSTAT_JWT_SECRET:?Missing JWT_SECRET}"
+      - "TZ=${TZ}"
+    ports:
+      - "${JELLYSTAT_PORT:-3000}:3000"
+    restart: "unless-stopped"
+    networks:
+      - "arr_net"
+      - "media_database_net"
+    security_opt:
+      - "no-new-privileges:true"
+    depends_on:
+      postgres:
+        condition: "service_healthy"
+  
+  janitorr:
+    container_name: "janitorr"
+    image: "ghcr.io/schaka/janitorr:stable"
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      - "${DATA_DIR:-./data}/janitorr/application.yml:/workspace/application.yml:rw"
+      - "${DATA_DIR:-./data}/janitorr/logs:/logs:rw"
+      - "${MEDIA_DIR}:/data:z,rw"
+    healthcheck:
+      test: ["CMD-SHELL", "wget", "-T5", "-qO-", "http://localhost:8081/health", "|", "grep", "UP", "||", "exit", "1"]
+      start_period: "30s"
+      interval: "5s"
+      retries: 3
+    networks:
+      - "arr_net"
+    security_opt:
+      - "no-new-privileges:true"
+
+  profilarr:
+    image: "santiagosayshey/profilarr:latest"
+    container_name: "profilarr"
+    ports:
+      - "6868:6868"
+    volumes:
+      - "${DATA_DIR}/profilarr/config:/config:rw"
+    environment:
+      - "TZ=${TZ:-UTC}"
+    restart: "unless-stopped"
+    networks:
+      - "arr_net"
+    security_opt:
+      - "no-new-privileges:true"
+
+  redis:
+    security_opt:
+      - no-new-privileges:true
+    restart: "unless-stopped"
+    container_name: "media_redis"
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly"
+    ulimits:
+      memlock: -1
+    ports:
+      - "${REDIS_PORT:-6378}:6379"
+    volumes:
+      - "${DATA_DIR}/redis:/data:rw"
+    networks:
+      - "media_redis_net"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli", "ping", "|", "grep", "PONG"]
+      interval: "3s"
+      timeout: "30s"
+      retries: 5
+      start_period: "20s"
+
+  postgres:
+    image: "postgres:alpine"
+    restart: "unless-stopped"
+    container_name: "media_database"
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      - "PGUSER=${POSTGRES_USER:-postgres}"
+      - "POSTGRES_USER=${POSTGRES_USER:-postgres}"
+      - "POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-password}"
+      - "TZ=${TZ:-UTC}"
+    volumes:
+      - "${DATA_DIR}/postgres:/var/lib/postgresql/data:rw"
+      - "${CONFIG_DIR:-./config}/postgres/init-db:/docker-entrypoint-initdb.d:ro"
+    networks:
+      - "media_database_net"
+    healthcheck: 
+      test: ["CMD-SHELL", "pg_isready", "-U", "$${POSTGRES_USER:-postgres}"]
+      interval: "1m"
+      timeout: "10s"
+      retries: 5
+      start_period: "20s"
