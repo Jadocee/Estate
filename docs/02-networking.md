@@ -170,8 +170,31 @@ and six rendered enumerations treat that as a credential:
 | `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
-Nothing in this repository decides membership, records it, or can detect a new
-member. A television, a bridged access point and a shared Wi-Fi passphrase all
+Nothing in this repository *decides* membership — the router's DHCP does that —
+but `make inventory` now records it:
+
+```bash
+make inventory-baseline    # once, when the set is known-good
+make inventory             # who is here, what it grants them, what is new since
+```
+
+It reports every address the Pi can see — AdGuard's persistent clients,
+auto-clients and query stats, its own neighbour table, and wg0's peers — and
+for each, the grants above that the address actually holds. Those grants are
+read out of the templates on every run rather than restated in the script, so
+widening `lan-only` shows up in the next report instead of silently making the
+tool wrong.
+
+Two limits, both structural. The Pi is not the LAN's default gateway, so every
+source is a device *volunteering* something: a device that never queries
+AdGuard and never addresses the Pi is absent from the inventory and present on
+the LAN, holding everything in the table above. And because the router serves
+DHCP, a renewed lease reads as one arrival plus one departure — which is why
+the address reservations in [05-router.md](05-router.md) §1 are what make the
+"what is new" half worth reading, and why this is deliberately not wired to
+`ALERT_URL`.
+
+A television, a bridged access point and a shared Wi-Fi passphrase all
 add to that set, and `make validate` passes identically either way. Note also
 what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule

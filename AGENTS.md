@@ -510,9 +510,29 @@ runs is worse than no step.
     through `dmz-setup.sh` with the admin address already in the set.
     `chain-internal` cannot be narrowed at all while Jellyfin is on it and the
     recovery property stands. See docs/06-segments.md §2.1.
-11. **There is no inventory of what is on the LAN, and membership is the
-    credential.** Six rendered enumerations key on `${LAN_SUBNET}`; nothing
-    records who is in it and nothing can detect a new member.
+11. **Partly closed: `scripts/lan-inventory.sh` records who is on the LAN and
+    what it grants them.** Seven rendered enumerations key on `${LAN_SUBNET}`
+    (the seventh, `admin-only`, arrived with §2.1's split), and nothing
+    recorded who held that credential. The script reports every address the Pi
+    can see, from AdGuard's persistent clients, auto-clients and query stats,
+    from its own neighbour table, and from wg0's peers — and for each one, the
+    grants it actually holds. Those grants are **parsed from the templates**,
+    not restated here: widen `lan-only` and the next run says so, because it
+    read the file rather than a copy of it. A template whose shape changed
+    enough to break the parse is a failure, since an empty grant list would
+    read as "entitled to nothing", the opposite of the truth. `--baseline`
+    records the set and later runs name what has appeared or gone, which is the
+    detection half of this gap.
+    **What is still open, and is not closable here:** the Pi is not the LAN's
+    default gateway, so every source is a device *volunteering* something — a
+    DNS query, a packet addressed to the Pi, a handshake. A device that does
+    none of those is absent from the inventory and present on the LAN, holding
+    every grant in it. Only the router sees the segment. And because the router
+    serves DHCP, a renewed lease reads as one arrival plus one departure, so
+    the NEW/GONE signal is only as trustworthy as the address reservations
+    docs/05-router.md §1 asks for — which is why it is deliberately **not**
+    wired to `ALERT_URL`: a check that cries wolf on every lease renewal is one
+    people learn to ignore, and §5 already says so about the smoke test.
 12. **Router-side DNS enforcement is unconfirmed on this unit.** Whether the
     ER7206 can express an outbound ACL on destination ports 53 and 853 in this
     mode and firmware, and whether "DNS Override" exists at all — it is gated
