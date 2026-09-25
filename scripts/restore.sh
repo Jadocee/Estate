@@ -211,7 +211,10 @@ try:
     users = con.execute("select count(*) from users_table").fetchone()[0]
     step = con.execute("select setup_step from general_table").fetchone()[0]
     clients = con.execute("select count(*) from clients_table").fetchone()[0]
-    keyed = con.execute("select count(*) from interfaces_table where private_key <> ''").fetchone()[0]
+    # The migration seeds '---default---'; Startup() replaces it with a real
+    # key only after setup has been marked done.
+    keyed = con.execute("select count(*) from interfaces_table where name = 'wg0' "
+                        "and private_key not in ('', '---default---') and length(private_key) = 44").fetchone()[0]
 except sqlite3.Error as exc:
     sys.exit(f"{type(exc).__name__}: {exc}")
 
@@ -356,6 +359,10 @@ fi
 wg_pin="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' \
           "${ROOT}/stacks/access.yaml" | head -n1)"
 wg_dump="$(sed -n 's/^wg_easy_tag=//p' "${FROM}/MANIFEST")"
+if [[ -f "${FROM}/wg-easy.db" && -z "${wg_pin}" ]]; then
+  echo "Cannot read the wg-easy tag from stacks/access.yaml; refusing rather than skipping the downgrade check." >&2
+  exit 1
+fi
 if [[ -n "${wg_dump}" && -n "${wg_pin}" && "${wg_dump}" != "${wg_pin}" &&
       "$(printf '%s\n%s\n' "${wg_dump}" "${wg_pin}" | sort -V | tail -n1)" == "${wg_dump}" ]]; then
   echo "This backup's wg-easy database is from ${wg_dump}; the stack pins ${wg_pin}, which is older." >&2

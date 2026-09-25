@@ -273,9 +273,9 @@ fi
 
 # ---------------------------------------------------------------------------
 # wg-easy. From 15 it is configured once, from INIT_* on its first start, and
-# .env stops being authoritative for it at that moment: edit WG_HOST, WG_PORT or
-# WG_SUBNET later and wg-easy carries on with the old values while everything
-# else follows .env. The database is the truth, so it is read and compared. Two
+# .env stops being authoritative for it at that moment: edit WG_HOST, WG_PORT,
+# WG_SUBNET or PI_LAN_IP later and wg-easy carries on with the old values while
+# everything else follows .env. The database is the truth, so it is read and compared. Two
 # of these are worse than drift: setup_step other than 0 means the wizard that
 # creates the administrator for any anonymous caller is open, and eth0 as the
 # device on a Pi whose LAN is not eth0 means peers reach nothing.

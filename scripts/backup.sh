@@ -4,7 +4,10 @@
 # Losing gw_authentik_db means recreating every provider, application and flow
 # by hand, so the Postgres dump is the artefact that matters most. Everything
 # written here is verified by scripts/restore.sh --drill.
-set -euo pipefail
+# -E: the ERR trap below must fire inside sqlite_snapshot() too, or a failed
+# snapshot leaves a .partial directory - every volume, the wildcard key
+# included - that no prune ever matches.
+set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
@@ -69,7 +72,7 @@ for vol in "${VOLUMES[@]}"; do
     tar czf "/backup/${vol}.tar.gz" -C /data "${exclude[@]}" .
 done
 
-# CrowdSec's SQLite database is the one artefact here that a tar cannot copy
+# CrowdSec's SQLite database is the first of two artefacts here that a tar cannot copy
 # safely, and the reason is specific to how it is configured: the agent IMAGE's
 # own config file (upstream build/docker/config.yaml, use_wal: false - not the
 # software default, which turns WAL on for a local filesystem) puts the
@@ -148,7 +151,12 @@ docker exec gw-authentik-postgres \
 # The major that wrote the dump. pg_dump output replays forward, never back -
 # 18's sets transaction_timeout, which 16 rejects - so restore.sh can refuse a
 # dump from a newer major before it stops anything.
-pg_major=$(( $(docker exec gw-authentik-postgres psql -tAX -U authentik -d authentik -c 'show server_version_num') / 10000 ))
+pg_version="$(docker exec gw-authentik-postgres psql -tAX -U authentik -d authentik -c 'show server_version_num')"
+if [[ ! "${pg_version}" =~ ^[0-9]+$ ]]; then
+  echo "Could not read the Postgres version from gw-authentik-postgres: '${pg_version}'" >&2
+  false
+fi
+pg_major=$(( pg_version / 10000 ))
 
 # .env is never archived in plaintext: it holds the Cloudflare token, the
 # Postgres password and the Authentik secret key, and a backup directory is a

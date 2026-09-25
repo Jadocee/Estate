@@ -57,6 +57,13 @@ fi
 if [[ -n "${WG_ADMIN_PASSWORD:-}" && ${#WG_ADMIN_PASSWORD} -lt 12 ]]; then
   bad "WG_ADMIN_PASSWORD is ${#WG_ADMIN_PASSWORD} characters; wg-easy's login requires at least 12"
 fi
+# Compose interpolates '$' in .env (and reads '$$' as '$'); load_env, which
+# feeds wg-easy-config.sh and the check above, does not. No spelling containing
+# '$' gives wg-easy and the script the same password, and the account is seeded
+# only once.
+if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
+  bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
+fi
 if grep -qE '^[[:space:]]*WG_PASSWORD_HASH=' .env; then
   note "WG_PASSWORD_HASH is still in .env — wg-easy 15 does not read it; WG_ADMIN_PASSWORD replaces it"
 fi
@@ -717,7 +724,8 @@ fi
 # fails loudly; the second is silent, which is why this exists. Both values are
 # read the way restore.sh reads them, so a shape this cannot parse is one the
 # drill cannot either.
-pg_major="$(sed -n 's/^[[:space:]]*image:[[:space:]]*postgres:\([0-9][0-9]*\).*$/\1/p' stacks/identity.yaml | head -n1)"
+pg_image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\)$/\1/p' stacks/identity.yaml | head -n1)"
+pg_major="$(sed -n 's/^postgres:\([0-9][0-9]*\).*/\1/p' <<<"${pg_image}")"
 pg_mount="$(sed -n 's/^[[:space:]]*-[[:space:]]*authentik-db:\(\/[^[:space:]:]*\).*$/\1/p' stacks/identity.yaml | head -n1)"
 if [[ -z "${pg_major}" || -z "${pg_mount}" ]]; then
   bad "could not read the Postgres major or the authentik-db mount from stacks/identity.yaml — restore.sh reads both the same way"
@@ -727,6 +735,17 @@ elif (( pg_major < 18 )) && [[ "${pg_mount}" != /var/lib/postgresql/data ]]; the
   bad "postgres:${pg_major} keeps PGDATA at /var/lib/postgresql/data; a mount on ${pg_mount} leaves the cluster on an anonymous volume"
 else
   pass "the Postgres image (${pg_major}) and the authentik-db mount (${pg_mount}) agree"
+fi
+
+# backup.sh records the wg-easy tag and restore.sh refuses a database from a
+# newer one, both reading the image line with this expression. A line it cannot
+# parse - quoted, or with a trailing comment - records an empty tag, and the
+# refusal would be skipped without a word.
+wg_tag="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' stacks/access.yaml | head -n1)"
+if [[ -z "${wg_tag}" ]]; then
+  bad "could not read the wg-easy tag from stacks/access.yaml the way backup.sh and restore.sh do — restore's downgrade refusal would be skipped"
+else
+  pass "the wg-easy tag (${wg_tag}) reads the same to validate, backup and restore"
 fi
 
 # ---------------------------------------------------------------------------

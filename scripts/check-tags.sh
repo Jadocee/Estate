@@ -95,7 +95,12 @@ def hub_tags(repo, needle):
             url += "&name=" + needle
         try:
             data = fetch(url)
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as exc:
+            # A 404 means no such tags, and hub_has_tag decides. Anything else,
+            # on any page, is a list this cannot trust - an empty or truncated
+            # one reads as "current" - so it goes to the caller, which counts it.
+            if exc.code != 404:
+                raise
             break
         out += [r["name"] for r in data.get("results", [])]
         if not data.get("next"):

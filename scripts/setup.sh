@@ -249,7 +249,9 @@ Setup complete. What is not automated, because it needs a browser or a router:
                unbound:53, DNS rewrite *.<domain> -> <PI_LAN_IP>
                then: make adguard-filters   (applies the default blocklists)
   2. Router    docs/05-router.md — port forwards, DNS, VLAN 20, static route
-  3. Authentik https://auth.<domain>/if/flow/initial-setup/
+  3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
+               that wg-easy-config.sh can no longer log in (docs/01-install.md)
+  4. Authentik https://auth.<domain>/if/flow/initial-setup/
 
 Then confirm the parts that fail silently:
 
