@@ -31,12 +31,22 @@ api:
 ping:
   entryPoint: ping
 
+# aliasHeadersStrategy: delete on every entry point. Go treats X-Auth-User,
+# X_Auth_User and X.Auth.User as three headers; CGI, WSGI and PHP
+# backends read all three as HTTP_X_AUTH_USER. ForwardAuth overwrites only the
+# dashed form of the X-authentik-* identity headers, so without this a client
+# could send X_authentik_username past forward auth and have such a backend
+# believe it. delete rather than reject: no registered header uses any other
+# character, and a stray one should cost a header, not the request.
 entryPoints:
   ping:
     address: ":8081"
+    http:
+      aliasHeadersStrategy: delete
   web:
     address: ":80"
     http:
+      aliasHeadersStrategy: delete
       redirections:
         entryPoint:
           to: websecure
@@ -45,6 +55,7 @@ entryPoints:
   websecure:
     address: ":443"
     http:
+      aliasHeadersStrategy: delete
       tls:
         certResolver: letsencrypt
         domains:

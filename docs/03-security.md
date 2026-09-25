@@ -201,6 +201,18 @@ Two conditions make that true rather than merely intended:
    sole path in; a VM that also accepts direct traffic can be handed forged
    headers. Condition 1 is what makes condition 2 safe.
 
+   Being the sole path in is necessary and not sufficient. ForwardAuth
+   overwrites only the dashed form of each `X-authentik-*` header, while Go
+   treats `X_authentik_username` and `X.authentik.username` as different
+   headers — and a Django, PHP or CGI backend reads all three as
+   `HTTP_X_AUTHENTIK_USERNAME`. Run against Traefik v3.7.13 with a stand-in
+   auth server asserting `alice`: at Traefik's default, a client sending
+   `X_authentik_username: admin` had it delivered beside the real header. So
+   every entry point sets `aliasHeadersStrategy: delete`, which strips any
+   request header whose name holds a character other than a letter, digit or
+   dash before routing; with it, only `alice` arrived. `validate.sh` fails an
+   entry point without it.
+
 ### Where forward auth does not fit
 
 Forward auth intercepts at the proxy, so it works for anything a browser drives

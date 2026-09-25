@@ -46,6 +46,12 @@ http:
       forwardAuth:
         address: http://authentik-server:9000/outpost.goauthentik.io/auth/traefik
         trustForwardHeader: true
+        # Authentik's largest answer here is its ~4 KiB error page; a redirect
+        # or a 200 has no body at all. Traefik allocates the whole cap on every
+        # forward-auth request, so it is sized to that, not generously. Unset,
+        # the read is uncapped and Traefik warns once per router on every
+        # reload. Over the cap it answers 401: closed, not open.
+        maxResponseBodySize: 65536
         authResponseHeaders:
           - X-authentik-username
           - X-authentik-groups

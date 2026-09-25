@@ -276,6 +276,37 @@ else
   note "PyYAML absent — skipping the rendered YAML syntax check"
 fi
 
+# ForwardAuth overwrites only the dashed form of X-authentik-*; at Traefik's
+# default a client's X_authentik_username reaches the backend beside it, and a
+# WSGI, PHP or CGI backend reads both as the same variable. Removing the option
+# "because it only silences a warning" reopens that, so every entry point must
+# carry delete or reject. CLEAN only when the check ran to the end.
+if python3 -c 'import yaml' 2>/dev/null; then
+  aliasing="$(python3 - "${RENDERED}/traefik/traefik.yaml" 2>&1 <<'ALIASPY'
+import sys, yaml
+try:
+    eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered traefik.yaml: {exc}")
+if not eps:
+    sys.exit("the rendered traefik.yaml declares no entry points")
+open_eps = [name for name, ep in eps.items()
+            if ((ep or {}).get("http") or {}).get("aliasHeadersStrategy") not in ("delete", "reject")]
+print(" ".join(open_eps) if open_eps else "CLEAN")
+ALIASPY
+)"
+  if [[ "${aliasing}" == CLEAN ]]; then
+    pass "every Traefik entry point strips header names that alias X-authentik-*"
+  elif [[ "${aliasing}" =~ ^[A-Za-z0-9_-]+( [A-Za-z0-9_-]+)*$ ]]; then
+    bad "entry points forwarding aliased header names (aliasHeadersStrategy not delete or reject): ${aliasing}"
+  else
+    bad "the Traefik aliasHeadersStrategy check itself failed:"
+    printf '%s\n' "${aliasing}" | sed 's/^/      /'
+  fi
+else
+  note "PyYAML absent — Traefik's aliasHeadersStrategy was not checked"
+fi
+
 # `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
 # runs this script as the checkout owner, so treating "could not check" as
 # "invalid" failed the documented install on a permission error. Three
