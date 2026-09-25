@@ -13,10 +13,15 @@ indistinguishable to CrowdSec. Host networking puts `wg0` in the host namespace,
 so Docker's DNAT preserves the peer address end to end.
 
 Consequences of the change: the UI is routed by the file provider to
-`http://<PI_LAN_IP>:51821` rather than by Docker labels, and port 51821 is now
-open on the Pi's LAN interface directly. It remains protected by
-`chain-internal` when accessed through Traefik; add a host firewall rule if you
-want the raw port closed to the LAN as well.
+`http://<PI_LAN_IP>:51821` rather than by Docker labels, and port 51821 is
+reachable on the Pi's LAN interface directly — `gateway.nft` admits it from
+`@trusted_admin` only. Since wg-easy 15 the raw port serves the page but cannot
+hold a login: the session cookie is `Secure`, as it must be for the
+`https://vpn.<domain>` route through `chain-internal`, and a browser discards
+it over plain HTTP. When Traefik itself is the thing that is down, the recovery
+paths are an SSH tunnel to `http://localhost:51821`, which browsers generally
+treat as a secure context, or the container's own CLI:
+`docker exec -it gw-wg-easy cli clients:list`.
 
 ```mermaid
 flowchart LR
@@ -29,7 +34,7 @@ flowchart LR
     EDGE["published ports on ${PI_LAN_IP}"]
     TFK["Traefik — lan-only admits<br/>${LAN_SUBNET} and ${WG_SUBNET} alike"]
     AGD["AdGuard Home"]
-    SNAT["wg-easy masquerade,<br/>bound to WG_DEVICE = ${LAN_IF}"]
+    SNAT["wg-easy PostUp masquerade,<br/>device set to ${LAN_IF} by wg-easy-config.sh"]
   end
 
   WG0 --> TFK
@@ -44,8 +49,9 @@ flowchart LR
 Both devices reach Traefik and AdGuard; `lan-only` lists `${LAN_SUBNET}` and
 `${WG_SUBNET}` alike, which is how the television gets Jellyfin and how a peer
 gets it too. **What the peer gains is not access, it is that the configuration
-travels with it.** `WG_ALLOWED_IPS=0.0.0.0/0` and `WG_DEFAULT_DNS` are written
-into the `.conf` wg-easy generates, so the full tunnel and the split-horizon
+travels with it.** An allowed-IPs default of `0.0.0.0/0` and a DNS default of
+`${PI_LAN_IP}` — seeded once from `INIT_ALLOWED_IPS` and `INIT_DNS`, then held
+in wg-easy's Admin → Config — are written into the `.conf` wg-easy generates, so the full tunnel and the split-horizon
 resolver follow the device out of the house. Neither is *enforced* — a peer
 owns its own `.conf` and can edit it — but the default is delivered, which is
 more than a LAN client gets.
@@ -62,7 +68,7 @@ reaches everything the peer reaches, by being on the LAN.
 | VMs bridged to the LAN (`vmbr0`) | yes | they are ordinary LAN hosts |
 | Any other LAN device | yes | same SNAT path |
 | VMs on a Proxmox-internal bridge (`vmbr1`, NAT'd) | **no** | needs a route |
-| Internet (full tunnel) | yes | `WG_ALLOWED_IPS=0.0.0.0/0` |
+| Internet (full tunnel) | yes | allowed IPs `0.0.0.0/0`, the seeded default |
 
 No static route is required on the router or on any LAN device, because peer
 traffic is source-NAT'd to `${PI_LAN_IP}` before it leaves the Pi. LAN devices
@@ -76,7 +82,7 @@ sudo ip route add 10.10.10.0/24 via ${PROXMOX_HOST}
 ```
 
 Persist it via `/etc/systemd/network/` or your netplan configuration, and add
-`10.10.10.0/24` to `WG_ALLOWED_IPS` if you use a split tunnel.
+`10.10.10.0/24` to the peer's allowed IPs if you use a split tunnel.
 
 **If you prefer to preserve the peer address without host networking**, keep
 bridge mode, disable wg-easy's masquerade, and add a static route
@@ -88,10 +94,13 @@ it fails silently if the router forgets the route after a firmware update.
 
 - **In**: peers created in `https://vpn.<domain>` (LAN/VPN-restricted UI) reach
   the whole LAN, including Proxmox, over 10.8.0.0/24.
-- **Out**: `WG_ALLOWED_IPS=0.0.0.0/0` gives a full tunnel — roaming clients
-  egress via the home connection with `WG_DEFAULT_DNS` pointing at AdGuard, so
-  filtering and split DNS follow the device.
-- For split tunnel, set `WG_ALLOWED_IPS=192.168.1.0/24,10.8.0.0/24`.
+- **Out**: allowed IPs `0.0.0.0/0` gives a full tunnel — roaming clients
+  egress via the home connection with DNS pointing at AdGuard, so filtering and
+  split DNS follow the device. Both defaults are seeded on wg-easy's first start
+  from `INIT_ALLOWED_IPS` and `INIT_DNS` and live in its database afterwards.
+- For split tunnel, set the allowed IPs to `192.168.1.0/24,10.8.0.0/24` in
+  Admin → Config (new peers) or on the peer itself — not in `.env`, which
+  wg-easy 15 reads once.
 - For site-to-site to a remote location, create a peer with the remote LAN in
   its allowed IPs and add the matching route on the Pi.
 
@@ -210,8 +219,8 @@ and the controls that are actually available.
 Two things are commonly assumed about this deployment and only one of them is
 true. **AdGuard is offered to every device on the main network and enforced for
 none of them.** **WireGuard does nothing at all for a device that stays at
-home** — it is an inbound tunnel with no upstream, and `WG_ALLOWED_IPS` and
-`WG_DEFAULT_DNS` are values wg-easy writes into a *peer's* configuration file,
+home** — it is an inbound tunnel with no upstream, and its allowed-IPs and DNS
+defaults are values wg-easy writes into a *peer's* configuration file,
 not settings on the server. A television, a vacuum or a laptop that never
 imports a peer configuration is untouched by it.
 

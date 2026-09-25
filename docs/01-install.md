@@ -16,17 +16,20 @@ root escalate individually, which keeps `docker compose` out of root's hands.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the four secrets |
+| `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3 |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d` |
+| `vpn` | no | wg-easy's masquerade device and peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill |
+| `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
+| `smoke` | no | proves the running deployment works — advisory on a first run |
 
 The first run stops after `env`, because the values only you know — domain,
-addresses, Cloudflare token, WireGuard password — cannot be generated. Fill
+addresses, Cloudflare token, WireGuard host — cannot be generated. Fill
 them in and resume.
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
@@ -62,8 +65,10 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives;
-- `WG_PASSWORD_HASH` has its `$` doubled, checked against the literal file
-  rather than a shell-expanded copy;
+- `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
+  seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
+  four of the `INIT_*` group that closes its setup wizard, the CIDR pair
+  together, and an exact image tag;
 - the Compose project parses, in a clean environment so the check matches what
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
@@ -223,11 +228,16 @@ openssl rand -base64 60          # AUTHENTIK_SECRET_KEY
 openssl rand -base64 36          # PG_PASS
 openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
-docker run --rm ghcr.io/wg-easy/wg-easy:14 wgpw 'your-password'   # WG_PASSWORD_HASH
+openssl rand -base64 24          # WG_ADMIN_PASSWORD
 ```
 
-`WG_PASSWORD_HASH` must have every `$` doubled to `$$` inside `.env`, because
-Compose treats a single `$` as the start of an interpolation and would strip it.
+`WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
+takes it once, on its first start, hashes it into its own database and never
+reads it again, so changing it in `.env` later changes nothing; reset it with
+`docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
+environment, which the socket proxy's `CONTAINERS=1` exposes to Traefik, Dozzle
+and Vector — the same class as `PG_PASS` today. Changing it in the UI after
+install leaves that copy inert.
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
@@ -259,8 +269,9 @@ peers and Authentik media, dumps Postgres with `--clean --if-exists`, writes
 flowchart TB
   subgraph STATE["state that cannot be rebuilt from this repository"]
     direction TB
-    VOL["seven volumes: traefik acme, adguard conf and work,<br/>authentik media and templates, crowdsec config, wg-easy"]
+    VOL["six volumes: traefik acme, adguard conf and work,<br/>authentik media and templates, crowdsec config"]
     CSV["gw_crowdsec_data"]
+    WGV["gw_wg_easy"]
     PGV["gw_authentik_db"]
     ENVF[".env"]
   end
@@ -268,6 +279,8 @@ flowchart TB
   VOL -->|"tar czf"| OUT
   CSV -->|"tar czf, --exclude crowdsec.db*"| OUT
   CSV -->|"SQLite online backup API — pages=-1,<br/>one read lock, then integrity_check"| OUT
+  WGV -->|"tar czf, --exclude wg-easy.db*"| OUT
+  WGV -->|"the same SQLite online backup"| OUT
   PGV -.->|"never tarred: a copy of a live data<br/>directory restores, and is torn"| NEVER(["absent from the archive by design"])
   PGV -->|"pg_dump --clean --if-exists"| OUT
   ENVF --> Q{"BACKUP_AGE_RECIPIENT set<br/>AND age installed?"}
@@ -280,13 +293,13 @@ flowchart TB
   OUT -->|"mv: only now does it match the<br/>drill's 20* glob and become a backup"| GEN["BACKUP_DEST/STAMP"]
   GEN --> PRUNE["retention — the newest fifteen kept"]
   GEN -.->|"only when BACKUP_OFFBOX_REMOTE and a<br/>recipient are both set; off by default"| PUSH["backup-push.sh<br/>tar, age, rclone copyto"]
-  GEN --> DRILL{{"restore.sh --drill, weekly:<br/>checksums, every archive, crowdsec.db integrity,<br/>and the dump replayed into a throwaway Postgres"}}
+  GEN --> DRILL{{"restore.sh --drill, weekly:<br/>checksums, every archive, crowdsec.db and wg-easy.db<br/>integrity, wg-easy setup closed, and the dump<br/>replayed into a throwaway Postgres"}}
 ```
 
 Three kinds of state, three treatments, and the reason each is different is the
 part worth carrying away.
 
-**Neither database is tarred.** Postgres is dumped, for the reason the script
+**No database is tarred.** Postgres is dumped, for the reason the script
 says: a tar of a live data directory is torn, and the torn copy is worse than
 no copy because it restores. CrowdSec's SQLite database has exactly the same
 problem and it is easy to miss, because a single file looks copyable. The
@@ -310,6 +323,14 @@ The drill asserts both halves — that the snapshot passes `integrity_check` and
 `bouncers` in it, and that the volume archive is *not* carrying a hot copy. A
 backup written before this change has no `crowdsec_db=` line, and the drill
 fails it by name rather than quietly verifying less than it used to.
+
+wg-easy 15's database gets the same treatment for the same reason: it holds the
+server's private key and every peer's, and it too runs in rollback-journal mode
+(observed at 15.4.0, despite a WAL pragma in its first migration). `wg-easy.db*`
+is excluded from the `gw_wg_easy` archive and snapshotted beside it, the
+`MANIFEST` records it as `wg_easy_db=` together with `wg_easy_tag=`, and the
+drill asserts its integrity, its tables, a closed setup wizard and a real
+server key.
 
 **`.env` is not archived in plaintext.** It holds the Cloudflare token, the
 Postgres password and the Authentik secret key, and a backup directory is a
@@ -347,7 +368,11 @@ A real restore also puts `crowdsec.db` back into `gw_crowdsec_data` from the
 snapshot, because the archive deliberately does not carry it. Without that step
 the agent would come up on an empty database: every ban gone, and both bouncers
 — the Traefik plugin and the host firewall bouncer — needing to be registered
-again before anything is enforced.
+again before anything is enforced. It puts `wg-easy.db` back into
+`gw_wg_easy` the same way; without it wg-easy would start over from `INIT_*`
+with new server keys, and every peer's configuration would be dead. It refuses
+a database from a newer wg-easy than the stack pins, because that schema
+migrates forward only.
 
 Two things are outside the backup by design: `.env` unless you encrypted it,
 and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`
@@ -462,11 +487,22 @@ ahead of the code.
    downstream Wi-Fi router or other consumer devices are attached, read
    [06-segments.md](06-segments.md) as well — it covers what LAN membership
    grants them and which controls are actually available.
-3. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
+3. **wg-easy** — `scripts/setup.sh` has already run `scripts/wg-easy-config.sh`,
+   which sets the two things wg-easy 15 cannot take from the environment: the
+   masquerade device (`${LAN_IF}`, where wg-easy's own default is `eth0`) and a
+   peer keepalive of 25. Both must be in place **before the first peer is
+   created** — a peer copies the keepalive when it is made. Then log in at
+   `https://vpn.<domain>` as `admin` and **enable TOTP**: v15's Hooks tab runs
+   arbitrary shell as root in the host network namespace, so this account can
+   rewrite the firewall. Run the config script again only before TOTP, since
+   wg-easy refuses Basic authentication for a TOTP account. `make smoke` reads
+   wg-easy's database from then on and names every value that no longer matches
+   `.env`, because `INIT_*` is applied once and never again.
+4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded
    outpost needs no Docker access, which is why the worker has none.
-4. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
+5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
    zone only. DNS-01 is used so no port needs opening for certificate issuance
    and a wildcard is obtained.
 
@@ -476,7 +512,7 @@ ahead of the code.
    `CF_API_EMAIL` or `CF_API_KEY`** alongside the token — lego reads the global
    key pair first and ignores the token silently.
 
-5. **Public DNS records** — nothing else in this repository creates them, and
+6. **Public DNS records** — nothing else in this repository creates them, and
    the install completes without them, because DNS-01 only ever writes a
    `_acme-challenge` TXT record. Create A records for `${DOMAIN}`,
    `*.${DOMAIN}` and `${WG_HOST}` pointing at the WAN address, and set every
@@ -510,6 +546,6 @@ ahead of the code.
    One entry with `{"main": "<domain>", "sans": ["*.<domain>"]}` is correct. A
    list with one entry per hostname means a router lost its `domains` block —
    `make validate` fails on that now, so it should not be reachable.
-6. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
+7. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
    that registered but is not banning is indistinguishable from one that works
    until the day it matters.

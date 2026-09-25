@@ -46,11 +46,19 @@ services:
       - ../config/rendered/crowdsec:/out/crowdsec
 
   docker-socket-proxy:
-    image: ghcr.io/tecnativa/docker-socket-proxy:0.3
+    # Upstream tags carry a v from v0.4.0 on; the unprefixed 0.3 line stopped
+    # at HAProxy 2.2, which docker-library no longer builds.
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0
     container_name: gw-docker-socket-proxy
     restart: unless-stopped
     environment:
+      # At warning the proxy records no denied request; raise this to info to
+      # see which call a client was refused.
       LOG_LEVEL: warning
+      # gw_socket is IPv4-only. Without this the listener is [::]:2375 v4v6,
+      # which fails to bind on a kernel booted without IPv6 and leaves Traefik,
+      # Dozzle and Vector with no Docker API at all.
+      DISABLE_IPV6: 1
       EVENTS: 1
       PING: 1
       VERSION: 1
@@ -69,7 +77,13 @@ services:
       - no-new-privileges:true
 
   traefik:
-    image: traefik:v3.7
+    # Exact, not the floating v3.7: a cached older 3.7 patch would keep running
+    # under it. v3.7.13 is the floor, not v3.7.12: aliasHeadersStrategy in
+    # traefik.yaml.tmpl arrived in 3.7.12, but until 3.7.13 request trailers
+    # skipped it (CVE-2026-88004), and the CrowdSec AppSec body read fills
+    # them in on every public chain. Older than 3.7.12 refuses the static
+    # configuration outright ("field not found"), which is the failure wanted.
+    image: traefik:v3.7.13
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:

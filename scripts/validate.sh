@@ -24,7 +24,7 @@ required=(
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
-  WG_HOST WG_PORT WG_PASSWORD_HASH
+  WG_HOST WG_PORT WG_ADMIN_PASSWORD
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS
@@ -38,7 +38,7 @@ for var in "${required[@]}"; do
   fi
 done
 
-for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_PASSWORD_HASH \
+for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD \
            AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY; do
   case "${!var:-}" in
     *example.com*|*generate-with*|*replace-with*|*cloudflare-scoped-token*)
@@ -51,10 +51,21 @@ if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" &&
   bad "CROWDSEC_BOUNCER_KEY and CROWDSEC_FIREWALL_BOUNCER_KEY must differ — one key per bouncer"
 fi
 
-# Compose reads '$$' as an escaped '$'. A raw bcrypt hash is interpolated away
-# and wg-easy then rejects every login with no useful message.
-if [[ "${WG_PASSWORD_HASH:-}" == *'$'* && "${WG_PASSWORD_HASH}" != *'$$'* ]]; then
-  bad "WG_PASSWORD_HASH needs every '\$' doubled to '\$\$'"
+# wg-easy takes the password once, on its first start, and INIT bypasses the
+# login form's own length rule - so a short one creates an account that can
+# never log in. The form requires 12.
+if [[ -n "${WG_ADMIN_PASSWORD:-}" && ${#WG_ADMIN_PASSWORD} -lt 12 ]]; then
+  bad "WG_ADMIN_PASSWORD is ${#WG_ADMIN_PASSWORD} characters; wg-easy's login requires at least 12"
+fi
+# Compose interpolates '$' in .env (and reads '$$' as '$'); load_env, which
+# feeds wg-easy-config.sh and the check above, does not. No spelling containing
+# '$' gives wg-easy and the script the same password, and the account is seeded
+# only once.
+if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
+  bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
+fi
+if grep -qE '^[[:space:]]*WG_PASSWORD_HASH=' .env; then
+  note "WG_PASSWORD_HASH is still in .env — wg-easy 15 does not read it; WG_ADMIN_PASSWORD replaces it"
 fi
 
 if [[ -n "${LOG_REMOTE_URL:-}" && -z "${LOG_REMOTE_TOKEN:-}" ]] ||
@@ -156,6 +167,92 @@ else
   note "python3 absent — skipping the config-render variable coverage check"
 fi
 
+# Dozzle's setup wizard may write any setting not fixed by environment, without
+# a login, for 15 minutes after every start - and /data is a tmpfs, so every
+# start is a fresh install. Each of these four restates a default, which is
+# exactly why one gets deleted in a tidy-up; the lock is the point.
+if command -v python3 >/dev/null; then
+  dozzle_unlocked="$(
+    compose config --format json 2>/dev/null |
+    python3 -c '
+import json, sys
+try:
+    env = json.load(sys.stdin)["services"]["dozzle"].get("environment") or {}
+except (ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+want = ("DOZZLE_AUTH_PROVIDER", "DOZZLE_ENABLE_ACTIONS", "DOZZLE_ENABLE_SHELL", "DOZZLE_AUTO_UPDATE")
+print(" ".join(k for k in want if k not in env) or "CLEAN")
+' 2>&1
+  )"
+  if [[ "${dozzle_unlocked}" == CLEAN ]]; then
+    pass "Dozzle's setup wizard has every setting locked by environment"
+  elif [[ "${dozzle_unlocked}" == UNREADABLE ]]; then
+    bad "could not read the dozzle service from 'docker compose config' — its setup locks are unverified"
+  elif [[ "${dozzle_unlocked}" =~ ^DOZZLE_[A-Z_]+( DOZZLE_[A-Z_]+)*$ ]]; then
+    bad "Dozzle's setup wizard can write, unauthenticated, what these would lock: ${dozzle_unlocked}"
+  else
+    bad "the Dozzle setup-lock check itself failed:"
+    printf '%s\n' "${dozzle_unlocked}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — Dozzle's setup locks were not checked"
+fi
+
+# wg-easy 15 is configured once, from INIT_*, and several ways of getting that
+# wrong fail silently or worse - each of these was observed against 15.4.0: an
+# incomplete group 1 leaves the setup wizard open, and an anonymous request to
+# it created the administrator; INIT_IPV4_CIDR without its IPv6 pair was
+# ignored and 10.8.0.0/24 kept; PASSWORD_HASH stops the container at start;
+# and the booleans count only as the exact string "true".
+if command -v python3 >/dev/null; then
+  wgeasy="$(
+    compose config --format json 2>/dev/null |
+    WG_SUBNET="${WG_SUBNET:-}" python3 -c '
+import json, os, re, sys
+try:
+    svc = json.load(sys.stdin)["services"]["wg-easy"]
+except (ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+env = svc.get("environment") or {}
+problems = []
+for key in ("PASSWORD", "PASSWORD_HASH"):
+    if key in env:
+        problems.append("%s is set - wg-easy 15 refuses to start with it" % key)
+if env.get("DISABLE_IPV6") != "true":
+    problems.append("DISABLE_IPV6 is not the string true - peers would get IPv6 and a v6 masquerade")
+if env.get("INSECURE") == "true":
+    problems.append("INSECURE is true - the session cookie on vpn.DOMAIN loses its Secure flag")
+if env.get("INIT_ENABLED") != "true":
+    problems.append("INIT_ENABLED is not the string true - the first start would open the setup wizard")
+missing = [k for k in ("INIT_USERNAME", "INIT_PASSWORD", "INIT_HOST", "INIT_PORT") if not env.get(k)]
+if missing:
+    problems.append("%s empty - setup is never marked done and the wizard stays open" % ", ".join(missing))
+if bool(env.get("INIT_IPV4_CIDR")) != bool(env.get("INIT_IPV6_CIDR")):
+    problems.append("INIT_IPV4_CIDR and INIT_IPV6_CIDR must be set together, or neither is applied")
+if env.get("INIT_IPV4_CIDR") and env.get("INIT_IPV4_CIDR") != os.environ["WG_SUBNET"]:
+    problems.append("INIT_IPV4_CIDR is not WG_SUBNET - lan-only, CrowdSec and the firewall would not match the tunnel")
+tag = (svc.get("image") or "").rpartition(":")[2]
+if not re.fullmatch(r"\d+\.\d+\.\d+", tag):
+    problems.append("image tag %r is not an exact x.y.z - the options here were verified against one release" % tag)
+print("\n".join(problems) if problems else "CLEAN")
+' 2>&1
+  )"
+  # CLEAN is printed only when the check ran to the end, so a crash in it - a
+  # syntax error, a changed schema - reads as a failure, never as a pass.
+  if [[ "${wgeasy}" == CLEAN ]]; then
+    pass "wg-easy seeds a complete, IPv4-only configuration on its first start"
+  elif [[ "${wgeasy}" == UNREADABLE ]]; then
+    bad "could not read the wg-easy service from 'docker compose config' — its first-start settings are unverified"
+  else
+    bad "wg-easy's first start would go wrong, or the check itself failed:"
+    printf '%s\n' "${wgeasy}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — wg-easy's first-start settings were not checked"
+fi
+
 # Traefik ignores a dynamic file it cannot parse and logs it once, so a YAML
 # mistake reads as "the route disappeared" hours later.
 if python3 -c 'import yaml' 2>/dev/null; then
@@ -177,6 +274,37 @@ sys.exit(bad)
   fi
 else
   note "PyYAML absent — skipping the rendered YAML syntax check"
+fi
+
+# ForwardAuth overwrites only the dashed form of X-authentik-*; at Traefik's
+# default a client's X_authentik_username reaches the backend beside it, and a
+# WSGI, PHP or CGI backend reads both as the same variable. Removing the option
+# "because it only silences a warning" reopens that, so every entry point must
+# carry delete or reject. CLEAN only when the check ran to the end.
+if python3 -c 'import yaml' 2>/dev/null; then
+  aliasing="$(python3 - "${RENDERED}/traefik/traefik.yaml" 2>&1 <<'ALIASPY'
+import sys, yaml
+try:
+    eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered traefik.yaml: {exc}")
+if not eps:
+    sys.exit("the rendered traefik.yaml declares no entry points")
+open_eps = [name for name, ep in eps.items()
+            if ((ep or {}).get("http") or {}).get("aliasHeadersStrategy") not in ("delete", "reject")]
+print(" ".join(open_eps) if open_eps else "CLEAN")
+ALIASPY
+)"
+  if [[ "${aliasing}" == CLEAN ]]; then
+    pass "every Traefik entry point strips header names that alias X-authentik-*"
+  elif [[ "${aliasing}" =~ ^[A-Za-z0-9_-]+( [A-Za-z0-9_-]+)*$ ]]; then
+    bad "entry points forwarding aliased header names (aliasHeadersStrategy not delete or reject): ${aliasing}"
+  else
+    bad "the Traefik aliasHeadersStrategy check itself failed:"
+    printf '%s\n' "${aliasing}" | sed 's/^/      /'
+  fi
+else
+  note "PyYAML absent — Traefik's aliasHeadersStrategy was not checked"
 fi
 
 # `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
@@ -617,6 +745,38 @@ if [[ -z "${missing}" ]]; then
   pass "host-prep.sh creates every external network and volume"
 else
   bad "host-prep.sh does not create: ${missing}"
+fi
+
+# The Postgres image and its volume mount move together. From 18 the image
+# keeps its cluster in /var/lib/postgresql/<major>/docker and refuses to start
+# with anything mounted at .../data. Before 18 PGDATA is .../data itself, and a
+# mount on the parent leaves it on an anonymous volume, where the image initdbs
+# an empty cluster that Authentik then migrates and runs on. The first pairing
+# fails loudly; the second is silent, which is why this exists. Both values are
+# read the way restore.sh reads them, so a shape this cannot parse is one the
+# drill cannot either.
+pg_image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\)$/\1/p' stacks/identity.yaml | head -n1)"
+pg_major="$(sed -n 's/^postgres:\([0-9][0-9]*\).*/\1/p' <<<"${pg_image}")"
+pg_mount="$(sed -n 's/^[[:space:]]*-[[:space:]]*authentik-db:\(\/[^[:space:]:]*\).*$/\1/p' stacks/identity.yaml | head -n1)"
+if [[ -z "${pg_major}" || -z "${pg_mount}" ]]; then
+  bad "could not read the Postgres major or the authentik-db mount from stacks/identity.yaml — restore.sh reads both the same way"
+elif (( pg_major >= 18 )) && [[ "${pg_mount}" != /var/lib/postgresql ]]; then
+  bad "postgres:${pg_major} needs authentik-db on /var/lib/postgresql, not ${pg_mount}: the image refuses to start"
+elif (( pg_major < 18 )) && [[ "${pg_mount}" != /var/lib/postgresql/data ]]; then
+  bad "postgres:${pg_major} keeps PGDATA at /var/lib/postgresql/data; a mount on ${pg_mount} leaves the cluster on an anonymous volume"
+else
+  pass "the Postgres image (${pg_major}) and the authentik-db mount (${pg_mount}) agree"
+fi
+
+# backup.sh records the wg-easy tag and restore.sh refuses a database from a
+# newer one, both reading the image line with this expression. A line it cannot
+# parse - quoted, or with a trailing comment - records an empty tag, and the
+# refusal would be skipped without a word.
+wg_tag="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' stacks/access.yaml | head -n1)"
+if [[ -z "${wg_tag}" ]]; then
+  bad "could not read the wg-easy tag from stacks/access.yaml the way backup.sh and restore.sh do — restore's downgrade refusal would be skipped"
+else
+  pass "the wg-easy tag (${wg_tag}) reads the same to validate, backup and restore"
 fi
 
 # ---------------------------------------------------------------------------

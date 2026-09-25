@@ -5,7 +5,8 @@
 # is alive: that the containers stayed up rather than crash-looping, that DNS
 # resolves and rewrites, that Traefik holds one wildcard rather than a
 # certificate per hostname, that Squid denies private destinations, that the
-# host bouncer is enforcing, and that the public record points where it should.
+# host bouncer is enforcing, that wg-easy's database still agrees with .env and
+# its setup wizard is closed, and that the public record points where it should.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -58,7 +59,9 @@ need docker || { echo "docker is not installed — run this on the Pi, after 'ma
 # The containers are up and stayed up. A crash loop presents as a running
 # container to anything that only asks "is it there" — both bring-up failures
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
-# healthy between restarts. Health status is read as well as RestartCount,
+# healthy between restarts. Squid now runs under Pebble, which restarts it
+# inside a container Docker still reports as running, so a Squid failure never
+# shows here at all; the :3128 check below is what catches it. Health status is read as well as RestartCount,
 # because the count resets on every `docker compose up` and the restart backoff
 # resets after ten minutes of uptime, so `make up && make smoke` is precisely
 # the window in which a slow crash loop shows a low count.
@@ -211,7 +214,8 @@ fi
 # from a real LAN client; docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
-# Squid. Its startup failure is a crash loop, caught above; what this adds is
+# Squid. A startup failure shows here as nothing on :3128 - Pebble restarts it
+# out of Docker's sight. What this adds beyond that is
 # that the internal_dst deny actually denies — the control standing between any
 # LAN client and an unauthenticated admin UI.
 # ---------------------------------------------------------------------------
@@ -219,6 +223,7 @@ if need curl; then
   ext="$(http 10 -x "http://${PI_LAN_IP}:3128" http://deb.debian.org/)"
   if [[ "${ext}" == "000" ]]; then
     bad "Squid is not listening on ${PI_LAN_IP}:3128"
+    printf '      its own FATAL line: docker exec gw-squid pebble logs squid\n'
   elif [[ "${ext}" == "403" ]]; then
     bad "Squid refused an external request (403) — this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
@@ -263,6 +268,68 @@ else
   else
     bad "the bouncer is active but table ip crowdsec does not exist — it registered"
     printf '      and is enforcing nothing, which is indistinguishable from working\n'
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# wg-easy. From 15 it is configured once, from INIT_* on its first start, and
+# .env stops being authoritative for it at that moment: edit WG_HOST, WG_PORT,
+# WG_SUBNET or PI_LAN_IP later and wg-easy carries on with the old values while
+# everything else follows .env. The database is the truth, so it is read and compared. Two
+# of these are worse than drift: setup_step other than 0 means the wizard that
+# creates the administrator for any anonymous caller is open, and eth0 as the
+# device on a Pi whose LAN is not eth0 means peers reach nothing.
+# ---------------------------------------------------------------------------
+if ! need python3; then
+  skip "wg-easy's database — python3 is not installed"
+else
+  wgdb="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
+  if [[ "${EUID}" -eq 0 ]]; then wgpy=(python3)
+  elif sudo -n true 2>/dev/null; then wgpy=(sudo -n python3)
+  else wgpy=()
+  fi
+  if [[ ${#wgpy[@]} -eq 0 ]]; then
+    skip "wg-easy's database — reading the volume needs root; re-run with sudo to check it"
+  else
+    wgcheck="$("${wgpy[@]}" - "${wgdb}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" 2>&1 <<'WGPY'
+import json, sqlite3, sys
+db, lan_if, subnet, port, host, dns = sys.argv[1:7]
+try:
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    step = con.execute("select setup_step from general_table").fetchone()[0]
+    users = con.execute("select count(*) from users_table").fetchone()[0]
+    dev, cidr, iport = con.execute("select device, ipv4_cidr, port from interfaces_table where name = 'wg0'").fetchone()
+    uhost, uport, udns, ka = con.execute(
+        "select host, port, default_dns, default_persistent_keepalive from user_configs_table where id = 'wg0'").fetchone()
+    post_up = con.execute("select post_up from hooks_table where id = 'wg0'").fetchone()[0]
+except (sqlite3.Error, TypeError) as exc:
+    sys.exit(f"could not read {db}: {exc}")
+out = []
+if step != 0 or users == 0:
+    out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
+if dev != lan_if:
+    out.append(f"the masquerade device is {dev}, not {lan_if} - run scripts/wg-easy-config.sh")
+if cidr != subnet:
+    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env")
+if str(iport) != port or str(uport) != port:
+    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port}")
+if uhost != host:
+    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host}")
+if json.loads(udns or "[]") != [dns]:
+    out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it")
+if ka != 25:
+    out.append(f"new peers get keepalive {ka}, not 25 - run scripts/wg-easy-config.sh")
+if "ip6tables" in (post_up or ""):
+    out.append("PostUp still carries an ip6tables masquerade - DISABLE_IPV6 was unset at some start")
+print("\n".join(out) if out else "CLEAN")
+WGPY
+)"
+    if [[ "${wgcheck}" == CLEAN ]]; then
+      pass "wg-easy's database agrees with .env, and its setup is closed"
+    else
+      bad "wg-easy's database disagrees with .env, or could not be read:"
+      printf '%s\n' "${wgcheck}" | sed 's/^/      /'
+    fi
   fi
 fi
 

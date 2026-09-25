@@ -131,10 +131,10 @@ that was supposed to authenticate them.
    external, created once by `host-prep.sh`, so no stack owns shared state.
 9. **Backups are verified, not assumed.** `restore.sh --drill` replays the
    Authentik dump into a throwaway Postgres and asserts the tables come back
-   populated, weekly, without touching the running gateway. Neither database is
-   tarred: Postgres is dumped and CrowdSec's SQLite is taken through its own
-   online-backup API, because the pinned agent runs in rollback-journal mode and
-   a plain copy of it restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
+   populated, weekly, without touching the running gateway. No database is
+   tarred: Postgres is dumped, and CrowdSec's and wg-easy's SQLite databases are
+   taken through the online-backup API, because both run in rollback-journal
+   mode and a plain copy of either restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
    an age recipient and each night's backup is encrypted and copied off the
    device too — `copyto`, never `sync`, so this host cannot erase the copy that
    is meant to outlive it.
@@ -169,6 +169,7 @@ that was supposed to authenticate them.
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
 │   ├── setup.sh              the install order — start here
+│   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
@@ -183,7 +184,7 @@ that was supposed to authenticate them.
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently
-│   ├── backup.sh             volumes, Postgres dump, SQLite snapshot, manifest
+│   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
@@ -225,7 +226,7 @@ make up           # start everything
 make render       # re-render config after editing a template
 make logs         # follow all logs
 make ban IP=x     # add a CrowdSec decision
-make backup       # snapshot volumes, Postgres and CrowdSec's SQLite
+make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores
 ```
@@ -261,6 +262,9 @@ access log — remove the `container_stream` input from the archive sink.
 
 Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the
-output stays actionable rather than perpetually noisy. All images are
-arm64-capable. Unbound uses `mvance/unbound` for 64-bit Raspberry Pi OS — use
-`mvance/unbound-rpi` only on a 32-bit installation.
+output stays actionable rather than perpetually noisy. Every image under
+`stacks/` publishes linux/arm64, and `make check-tags` reports any pin that
+does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
+NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
+amd64-only tags, so the resolver could not have run on the Pi. A 64-bit
+Raspberry Pi OS is required: wg-easy 15 publishes no 32-bit ARM image.

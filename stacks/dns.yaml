@@ -1,16 +1,21 @@
 services:
   unbound:
-    image: mvance/unbound:1.22.0
+    # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
+    # ever published amd64, so it could not run on the Pi at all. FROM scratch:
+    # no shell, and no zoneinfo, so TZ would do nothing here.
+    image: klutchell/unbound:1.26.1
     container_name: gw-unbound
     restart: unless-stopped
-    environment:
-      TZ: ${TZ}
     volumes:
-      - ../config/static/unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+      - ../config/static/unbound/unbound.conf:/etc/unbound/unbound.conf:ro
     networks:
       - dns
     healthcheck:
-      test: ["CMD", "drill", "@127.0.0.1", "-p", "53", "cloudflare.com"]
+      # Options before operands: this drill is built on musl, whose getopt
+      # stops at the first operand, so a trailing -p is read as a query name
+      # and dropped. Healthy means Unbound answered, SERVFAIL included;
+      # make smoke proves recursion.
+      test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
       interval: 60s
       timeout: 10s
       retries: 3

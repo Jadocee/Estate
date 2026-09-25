@@ -201,6 +201,18 @@ Two conditions make that true rather than merely intended:
    sole path in; a VM that also accepts direct traffic can be handed forged
    headers. Condition 1 is what makes condition 2 safe.
 
+   Being the sole path in is necessary and not sufficient. ForwardAuth
+   overwrites only the dashed form of each `X-authentik-*` header, while Go
+   treats `X_authentik_username` and `X.authentik.username` as different
+   headers — and a Django, PHP or CGI backend reads all three as
+   `HTTP_X_AUTHENTIK_USERNAME`. Run against Traefik v3.7.13 with a stand-in
+   auth server asserting `alice`: at Traefik's default, a client sending
+   `X_authentik_username: admin` had it delivered beside the real header. So
+   every entry point sets `aliasHeadersStrategy: delete`, which strips any
+   request header whose name holds a character other than a letter, digit or
+   dash before routing; with it, only `alice` arrived. `validate.sh` fails an
+   entry point without it.
+
 ### Where forward auth does not fit
 
 Forward auth intercepts at the proxy, so it works for anything a browser drives
@@ -272,8 +284,28 @@ start, stop or restart anything. The container itself runs `read_only`, with a
 tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
 without it every settings change failed with EROFS at ERROR level, which Vector
 then archived. From v11 that directory can also hold a session secret and a
-user reference, neither of which is written here: both belong to the `simple`
-auth provider, and this deployment leaves the provider unset.
+user reference, and from v11.1 `dozzle.yml`, `users.yml` and an auto-update
+marker. None is written here: the first two belong to the `simple` auth
+provider, which this deployment does not use, and the rest are written only by
+the setup wizard or by auto-update.
+
+The wizard is the part that needs deciding. From v11.1, a start whose `/data`
+is empty opens a 15-minute window in which anyone who reaches Dozzle may write
+`dozzle.yml` and `users.yml` through `/api/setup` — create an account, switch
+the auth provider, turn on the shell — and ask Dozzle to restart itself.
+Upstream's guarantee that "a reboot or an image update can't open it" assumes
+`/data` is a volume. Here it is a tmpfs, so every start is a fresh install, and
+Dozzle's persistence probe counts any mount at `/data`, tmpfs included, as
+persisted. Run against v11.1.1 with this stack's environment, an anonymous
+request created an account (201), wrote the shell setting (204) and had its
+restart accepted (202); only the proxy's `POST=0` stopped the restart. So
+`DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_SHELL` and `DOZZLE_AUTO_UPDATE` are set
+beside `DOZZLE_ENABLE_ACTIONS`: a key set by environment is locked, and with
+all four locked every write and the restart answer 409 — also run, not read.
+The values restate the defaults; the lock is the point, and `validate.sh`
+asserts all four. The wizard still opens once in each new browser after a
+restart, offering only what is left: Dozzle Cloud linking, which the `none`
+provider leaves to anyone past `chain-admin` exactly as v11.0 did.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
@@ -285,7 +317,16 @@ registries. v11 added a second call the proxy denies — `ServiceList`, reached
 from the container list — and that one needs nothing done: it returns early
 unless the host is a swarm manager, and logs at Debug rather than ERROR, so it
 never fires here and never reaches the archive. `SERVICES=1` would be the same
-mistake as `IMAGES=1`, for a feature this host cannot use at all.
+mistake as `IMAGES=1`, for a feature this host cannot use at all. v11.1 adds a
+third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
+inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
+denial without logging it. Nothing needs doing.
+
+v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
+a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
+any process able to write a container log forge Dozzle's URL markers around a
+`javascript:` URL, which the viewer rendered as a live link. Its release notes
+call the fix "URL marking improved in logs".
 
 And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
 the container fetches Dozzle's own GitHub releases from the Pi every hour —

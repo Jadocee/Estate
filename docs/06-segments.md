@@ -200,7 +200,8 @@ would be pointless and slow". A television is the client end of that stream.
 
 **The arrangement the question is reaching for does exist — for phones.** A
 roaming WireGuard peer egresses through a tunnel *and* resolves through AdGuard
-(`WG_ALLOWED_IPS=0.0.0.0/0` with `WG_DEFAULT_DNS`). It works because the peer
+(allowed IPs `0.0.0.0/0` with AdGuard as its DNS, the peer defaults wg-easy is
+seeded with). It works because the peer
 is a general-purpose computer that can run a WireGuard client and because it is
 *away* from the home network. A television inside the house has nothing to gain
 from a tunnel that terminates in the same house.
