@@ -619,6 +619,26 @@ else
   bad "host-prep.sh does not create: ${missing}"
 fi
 
+# The Postgres image and its volume mount move together. From 18 the image
+# keeps its cluster in /var/lib/postgresql/<major>/docker and refuses to start
+# with anything mounted at .../data. Before 18 PGDATA is .../data itself, and a
+# mount on the parent leaves it on an anonymous volume, where the image initdbs
+# an empty cluster that Authentik then migrates and runs on. The first pairing
+# fails loudly; the second is silent, which is why this exists. Both values are
+# read the way restore.sh reads them, so a shape this cannot parse is one the
+# drill cannot either.
+pg_major="$(sed -n 's/^[[:space:]]*image:[[:space:]]*postgres:\([0-9][0-9]*\).*$/\1/p' stacks/identity.yaml | head -n1)"
+pg_mount="$(sed -n 's/^[[:space:]]*-[[:space:]]*authentik-db:\(\/[^[:space:]:]*\).*$/\1/p' stacks/identity.yaml | head -n1)"
+if [[ -z "${pg_major}" || -z "${pg_mount}" ]]; then
+  bad "could not read the Postgres major or the authentik-db mount from stacks/identity.yaml — restore.sh reads both the same way"
+elif (( pg_major >= 18 )) && [[ "${pg_mount}" != /var/lib/postgresql ]]; then
+  bad "postgres:${pg_major} needs authentik-db on /var/lib/postgresql, not ${pg_mount}: the image refuses to start"
+elif (( pg_major < 18 )) && [[ "${pg_mount}" != /var/lib/postgresql/data ]]; then
+  bad "postgres:${pg_major} keeps PGDATA at /var/lib/postgresql/data; a mount on ${pg_mount} leaves the cluster on an anonymous volume"
+else
+  pass "the Postgres image (${pg_major}) and the authentik-db mount (${pg_mount}) agree"
+fi
+
 # ---------------------------------------------------------------------------
 # gateway.nft accepts container traffic by interface NAME now, not by the
 # `br-*` wildcard, so the five bridge names have to be identical in two files

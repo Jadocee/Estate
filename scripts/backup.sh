@@ -122,6 +122,11 @@ fi
 docker exec gw-authentik-postgres \
   pg_dump --clean --if-exists -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
 
+# The major that wrote the dump. pg_dump output replays forward, never back -
+# 18's sets transaction_timeout, which 16 rejects - so restore.sh can refuse a
+# dump from a newer major before it stops anything.
+pg_major=$(( $(docker exec gw-authentik-postgres psql -tAX -U authentik -d authentik -c 'show server_version_num') / 10000 ))
+
 # .env is never archived in plaintext: it holds the Cloudflare token, the
 # Postgres password and the Authentik secret key, and a backup directory is a
 # far weaker place to keep them than the gateway itself.
@@ -143,6 +148,7 @@ domain=${DOMAIN}
 authentik_tag=${AUTHENTIK_TAG}
 volumes=${VOLUMES[*]}
 postgres_dump=authentik.sql.gz
+postgres_major=${pg_major}
 crowdsec_db=${CROWDSEC_DB_STATE}
 env=${env_state}
 MANIFEST

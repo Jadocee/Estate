@@ -187,7 +187,9 @@ if [[ ${DRILL} -eq 1 ]]; then
   DRILL_VOLUME=gw_restore_drill_db
 
   cleanup_drill() {
-    docker rm -f "${DRILL_CONTAINER}" >/dev/null 2>&1 || true
+    # -v: when the image and the mount disagree, the image's own VOLUME lands
+    # on an anonymous volume, which would otherwise be left behind every week.
+    docker rm -f -v "${DRILL_CONTAINER}" >/dev/null 2>&1 || true
     docker volume rm -f "${DRILL_VOLUME}" >/dev/null 2>&1 || true
   }
   trap cleanup_drill EXIT
@@ -295,6 +297,18 @@ if [[ -n "${dump_tag}" && "${dump_tag}" != "${AUTHENTIK_TAG}" ]]; then
     exit 1
   fi
   echo "Note: the dump is from Authentik ${dump_tag} and ${AUTHENTIK_TAG} will migrate it forward on start."
+fi
+
+# pg_dump output replays into the same major or a newer one, never an older
+# one: 18's dump sets transaction_timeout, which 16 rejects. Refused here,
+# before the stack stops and gw_authentik_db is emptied, rather than at the
+# replay, which comes after both.
+dump_pg="$(sed -n 's/^postgres_major=//p' "${FROM}/MANIFEST")"
+image_pg="$(sed -n 's/^postgres:\([0-9][0-9]*\).*/\1/p' <<<"${PG_IMAGE}")"
+if [[ -n "${dump_pg}" && -n "${image_pg}" && "${dump_pg}" -gt "${image_pg}" ]]; then
+  echo "This backup's dump was written by PostgreSQL ${dump_pg}; the stack runs ${PG_IMAGE}." >&2
+  echo "A dump does not replay into an older major. Set the image to postgres:${dump_pg} or newer first." >&2
+  exit 1
 fi
 
 step "Stopping the stack"
