@@ -19,12 +19,22 @@ docker inspect "${CONTAINER}" >/dev/null 2>&1 ||
   { echo "${CONTAINER} is not running. Start it with: docker compose up -d squid" >&2; exit 1; }
 
 log="$(mktemp)"
-trap 'rm -f "${log}"' EXIT
+raw="$(mktemp)"
+trap 'rm -f "${log}" "${raw}"' EXIT
+
+# The file, not `docker logs`. The image's entrypoint tails it into Pebble,
+# which reaches `docker logs` only with PEBBLE_VERBOSE set and prefixes every
+# line with a timestamp and "[squid]" - shifting each field this report reads,
+# so a busy proxy would report no requests at all. A read that fails is said
+# so, rather than reported as "nothing used the proxy".
+if ! docker exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access.log > "${raw}" 2>&1; then
+  echo "Could not read /var/log/squid/access.log inside ${CONTAINER}:" >&2
+  sed 's/^/  /' "${raw}" >&2
+  exit 1
+fi
 
 # Squid's native format: time elapsed client code/status bytes method url ...
-# The cache log shares the stream, so keep only lines shaped like a request.
-docker logs --tail "${LINES}" "${CONTAINER}" 2>&1 |
-  awk '$4 ~ /^[A-Z_]+\/[0-9]{3}$/ && NF >= 7' > "${log}"
+awk '$4 ~ /^[A-Z_]+\/[0-9]{3}$/ && NF >= 7' "${raw}" > "${log}"
 
 total="$(wc -l < "${log}")"
 if [[ "${total}" -eq 0 ]]; then
@@ -78,8 +88,13 @@ awk '$6 != "CONNECT" { split($7, u, "/"); host = u[3]; req[host]++; bytes[host] 
 
 echo
 echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
-docker exec "${CONTAINER}" du -sh /var/spool/squid 2>/dev/null | sed 's/^/  /' ||
-  echo "  (could not read the cache directory)"
+# The image is chiselled and carries no du, so the volume is measured from a
+# throwaway container instead - read-only, and with no network.
+if usage="$(docker run --rm --network none -v gw_squid_cache:/cache:ro alpine:3.24 du -sh /cache 2>/dev/null)"; then
+  printf '  %s\n' "${usage}"
+else
+  echo "  (could not read the cache volume)"
+fi
 
 cat <<'NOTE'
 

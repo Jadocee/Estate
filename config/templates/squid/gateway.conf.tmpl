@@ -63,12 +63,22 @@ via off
 forwarded_for delete
 httpd_suppress_version_string on
 
+# The pinger feeds netdb, which only ranks cache_peer candidates, and there are
+# none. The image runs Squid unprivileged with no raw socket, so left on it
+# logs "pinger| FATAL: Unable to open any ICMP sockets" into the archive at
+# every start.
+pinger_enable off
+
+# Pebble, the image's entrypoint, sends SIGTERM and then SIGKILL five seconds
+# later. Squid's default is to wait 30 seconds for clients, so it was always
+# killed before it could close swap.state, and rebuilt the cache index at the
+# next start.
+shutdown_lifetime 3 seconds
+
 # Logging is left at the package default, which writes to /var/log/squid/.
-# Pointing it at /dev/stdout looks right for a container and is fatal here:
-# main.cc calls setEffectiveUser() (line 1110) before accessLogInit() (1171),
-# so the log is opened as cache_effective_user `proxy`, and /dev/stdout is a
-# root-owned pipe. logfile_mod_stdio_open() turns that EACCES into fatalf(),
-# so squid exits 1 on every start and `restart: unless-stopped` makes it a
-# crash loop with nothing listening on ${PI_LAN_IP}:3128. The image's
-# entrypoint already tails access.log and cache.log to stdout as root, so
-# `docker logs` and cache-report.sh see the same lines either way.
+# That file is what the image's entrypoint tails into Pebble - and on to
+# `docker logs`, with PEBBLE_VERBOSE set - and what cache-report.sh reads, so
+# pointing access_log at /dev/stdout would leave the report nothing to read. In the 26.04 rock Squid
+# starts as _daemon_ and never changes identity; in the 24.04 image it started
+# as root and dropped to `proxy` before opening its logs (main.cc:1110 before
+# 1171), so /dev/stdout, a root-owned pipe, was a fatalf() and a crash loop.

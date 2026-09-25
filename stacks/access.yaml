@@ -37,7 +37,11 @@ services:
       - no-new-privileges:true
 
   squid:
-    image: ubuntu/squid:6.6-24.04_beta
+    # Canonical's chiselled rock on the 26.04 LTS base, rebuilt every few days
+    # from a commit-pinned recipe; _edge is the only risk this track publishes.
+    # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
+    # written by the 24.04 image belongs to proxy (13) and must be recreated.
+    image: ubuntu/squid:7.2-26.04_edge
     container_name: gw-squid
     restart: unless-stopped
     depends_on:
@@ -45,6 +49,10 @@ services:
         condition: service_completed_successfully
     environment:
       TZ: ${TZ}
+      # Pebble keeps a service's output in its own buffer unless told
+      # otherwise; without this Squid is absent from docker logs, Dozzle and
+      # the Vector archive, with no error anywhere.
+      PEBBLE_VERBOSE: "1"
     ports:
       - "${PI_LAN_IP:?PI_LAN_IP must be set in .env}:3128:3128"
     volumes:

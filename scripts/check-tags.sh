@@ -108,7 +108,7 @@ for path in (".env.example", ".env"):
 HELD = {
     "ghcr.io/wg-easy/wg-easy": "v15 dropped the environment configuration this design uses",
     "postgres": "a major is a pg_upgrade once there is data, not a tag",
-    "ubuntu/squid": "tracks the 24.04 LTS base; 25.04 and 26.04 are newer bases, not newer Squid",
+    "ubuntu/squid": "tracks the 26.04 LTS rock; a 26.10 or 27.04 track is an interim base, not a supported upgrade",
 }
 
 behind = 0

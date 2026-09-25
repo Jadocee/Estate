@@ -58,7 +58,9 @@ need docker || { echo "docker is not installed — run this on the Pi, after 'ma
 # The containers are up and stayed up. A crash loop presents as a running
 # container to anything that only asks "is it there" — both bring-up failures
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
-# healthy between restarts. Health status is read as well as RestartCount,
+# healthy between restarts. Squid now runs under Pebble, which restarts it
+# inside a container Docker still reports as running, so a Squid failure never
+# shows here at all; the :3128 check below is what catches it. Health status is read as well as RestartCount,
 # because the count resets on every `docker compose up` and the restart backoff
 # resets after ten minutes of uptime, so `make up && make smoke` is precisely
 # the window in which a slow crash loop shows a low count.
@@ -211,7 +213,8 @@ fi
 # from a real LAN client; docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
-# Squid. Its startup failure is a crash loop, caught above; what this adds is
+# Squid. A startup failure shows here as nothing on :3128 - Pebble restarts it
+# out of Docker's sight. What this adds beyond that is
 # that the internal_dst deny actually denies — the control standing between any
 # LAN client and an unauthenticated admin UI.
 # ---------------------------------------------------------------------------
@@ -219,6 +222,7 @@ if need curl; then
   ext="$(http 10 -x "http://${PI_LAN_IP}:3128" http://deb.debian.org/)"
   if [[ "${ext}" == "000" ]]; then
     bad "Squid is not listening on ${PI_LAN_IP}:3128"
+    printf '      its own FATAL line: docker exec gw-squid pebble logs squid\n'
   elif [[ "${ext}" == "403" ]]; then
     bad "Squid refused an external request (403) — this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
