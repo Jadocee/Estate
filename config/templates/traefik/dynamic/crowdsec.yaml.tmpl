@@ -24,8 +24,9 @@ http:
           # rather than passed uninspected. That method list is v1.7.1's: at
           # this tag a bodyless DELETE over HTTP/3 is refused too (quic-go
           # reports no Content-Length for every request, AGENTS.md §8), which
-          # upstream #386 narrows to POST/PUT/PATCH - unreleased. Re-read the
-          # list at the next plugin bump before touching this value.
+          # upstream #386 narrows to POST/PUT/PATCH - carried, as of 2026-09-25,
+          # only by the v1.8.0-alpha pre-release. Re-read the list at the next
+          # plugin bump before touching this value.
           crowdsecAppsecUnreadableBodyBlock: "true"
           updateIntervalSeconds: "15"
           # -1 is the plugin's documented "never block" sentinel. The default,

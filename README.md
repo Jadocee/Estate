@@ -262,7 +262,7 @@ access log — remove the `container_stream` input from the archive sink.
 Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the
 output stays actionable rather than perpetually noisy. Every image under
-`stacks/` publishes linux/arm64, confirmed against each registry on
-2026-09-25. Unbound is `klutchell/unbound`, a multi-architecture build of each
+`stacks/` publishes linux/arm64, and `make check-tags` reports any pin that
+does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
 NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
 amd64-only tags, so the resolver could not have run on the Pi.

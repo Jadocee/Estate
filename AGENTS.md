@@ -345,7 +345,12 @@ chain at all, which is how an invariant is broken quietly.
   is how a Redis container ran here for a version of Authentik that had
   stopped using one.
 - **Pinning**: every image has an explicit tag, and `make check-tags` reports
-  drift against the registries. Pins held back on purpose are listed in the
+  drift against the registries — across tag shapes as well as within one, and
+  with every `stacks/` image required to publish linux/arm64, because two pins
+  read as current for a year while they were not: the socket proxy's `0.3`,
+  whose upstream had moved to `v`-prefixed tags, and `mvance/unbound`, which had
+  stopped publishing and had never published for the Pi. A registry that could
+  not be asked is counted, not passed over. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
   the check reports "current or deliberately held" rather than a standing list
   of things to ignore.
@@ -479,7 +484,8 @@ runs is worse than no step.
    project's own source at its pinned tag — Squid, Vector, the CrowdSec plugin,
    Traefik and the CrowdSec agent; the agent, Dozzle and Authentik were
    re-verified at v1.8.1, v11.1.1 and 2026.8.3 when those pins moved, and the
-   plugin's v1.7.1 is upstream's newest tag (`check-tags.sh` now watches it).
+   plugin's v1.7.1 is upstream's newest stable tag — `v1.8.0-alpha` is a
+   pre-release — which `check-tags.sh` now watches.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
    `dns_v4_first` is `TYPE: obsolete` in Squid 6.6, and Vector's default
@@ -718,8 +724,8 @@ nothing below was confirmed by running it.
   a defect rather than a posture: over HTTP/3 quic-go reports no
   `Content-Length` for *every* request, so a bodyless `DELETE` on
   `chain-public` or `chain-identity` is refused with 403 while the same call
-  over HTTP/2 succeeds. Upstream fixed it on main (#386, unreleased) by
-  dropping DELETE from the method list. Recorded in §8; the template comment
+  over HTTP/2 succeeds. Upstream fixed it in #386 by dropping DELETE from
+  the method list; as of 2026-09-25 only the `v1.8.0-alpha` pre-release carries it. Recorded in §8; the template comment
   says the list is tag-specific. Do not work around it with
   `crowdsecAppsecUnreadableBodyBlock: "false"` — at this tag that also forwards
   unreadable POST/PUT/PATCH bodies to AppSec headers-only, which is the gap the
@@ -810,7 +816,7 @@ nothing below was confirmed by running it.
 | `host-prep.sh` refuses with "Network gw_edge is on bridge '<Docker-generated>'" | The network predates the pinned bridge names. Docker cannot rename a bridge, so it has to be recreated: `docker compose down && docker network rm gw_edge && sudo ./scripts/host-prep.sh`. The script refuses rather than leaving a ruleset that loads and drops every container packet |
 | Every container loses connectivity after a firewall reload, but the ruleset loaded cleanly | A bridge name in `gateway.nft` no longer matches the real interface. `nft -c` cannot see this — the rule is valid, it just matches nothing. `make validate` compares the two lists; `ip -br link show type bridge` says what actually exists |
 | A second Compose project on the Pi has no network access | Expected since the `forward` chain stopped accepting `br-*`. Its bridge is not one of the five, and that is the point — §5. Give it a pinned bridge name and add it to both lists, or run it somewhere else |
-| `DELETE` returns 403 over HTTP/3 but works over HTTP/2; Traefik's log shows `appsecQuery:unreadableBody dropped` | Plugin v1.7.1 lists DELETE among the methods that must carry a readable body, and quic-go reports `ContentLength -1` for every HTTP/3 request without the header — so a bodyless DELETE looks unreadable. Fixed upstream by #386, unreleased; bump the plugin when a tag carries it. Not a reason to set `crowdsecAppsecUnreadableBodyBlock: "false"` — §7a item 8 |
+| `DELETE` returns 403 over HTTP/3 but works over HTTP/2; Traefik's log shows `appsecQuery:unreadableBody dropped` | Plugin v1.7.1 lists DELETE among the methods that must carry a readable body, and quic-go reports `ContentLength -1` for every HTTP/3 request without the header — so a bodyless DELETE looks unreadable. Fixed upstream by #386, which as of 2026-09-25 only the `v1.8.0-alpha` pre-release carries; that pre-release also brings bot detection (#343) and new live-mode outage behaviour (#373), so bump when a stable tag carries it and re-read the method list then. Not a reason to set `crowdsecAppsecUnreadableBodyBlock: "false"` — §7a item 8 |
 | Dozzle logs `Failed to update profile` at ERROR on every settings change | Its profile store is `/data`, on a read-only root. A tmpfs at `/data` is mounted now; an older copy of `stacks/observability.yaml` is in play |
 | Dozzle shows an image-update error on every container, or the socket proxy logs `GET /images` denials on every container view | `DOZZLE_IMAGE_CHECK_MODE` is not `off`. The check needs `IMAGES=1` on the proxy, which is the wrong repair — §5. The proxy logs denials only at `LOG_LEVEL: info`; at the stack's `warning` it logs none. From v11.1 one denial each time Settings or the setup wizard opens is expected and is not this: Dozzle inspecting its own image for the auto-update panel, which it discards silently |
 | Dozzle opens a setup wizard after every restart | Expected from v11.1: it opens when the server-side profile is empty, and `/data` is a tmpfs. Dismiss it once per browser. If it offers login, actions, shell or auto-update rather than only Cloud, one of `DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`, `DOZZLE_ENABLE_SHELL` or `DOZZLE_AUTO_UPDATE` is missing from `stacks/observability.yaml` — §5, and `make validate` says which |
@@ -819,7 +825,7 @@ nothing below was confirmed by running it.
 | `gw-unbound` crash-loops with `could not open autotrust file for writing` | Something is mounted over `/var/unbound` that UID 101 cannot write. The anchor is rewritten through a temp file beside it, and failure is fatal. Remove the mount; the image carries the anchor |
 | Unbound logs `so-rcvbuf ... was not granted` and `so-sndbuf 4194304 was not granted` at start | Expected: the container has no `CAP_NET_ADMIN`, and 1.24 raised the default send buffer to 4 MiB. Both are warnings. Do not add the capability |
 | A container fails with `exec format error`, or Docker warns that the image's platform does not match the host | The pin publishes no linux/arm64 image. This is how `mvance/unbound` was wrong for as long as it was pinned |
-| `bouncer-setup.sh` finds no `crowdsec-firewall-bouncer-nftables` package on Debian 13 | Observed 2026-09-05: packagecloud's `trixie` arm64 index is empty (it redirects to an empty Packages file) while `bookworm` serves 0.0.36. A pre-existing gap in the script, not a CrowdSec-version problem; point the repository line at bookworm until the index fills |
+| `bouncer-setup.sh` finds no `crowdsec-firewall-bouncer-nftables` package on Debian 13 | The apt source names `trixie`. Re-observed 2026-09-25: packagecloud's `trixie` index is still empty and its `InRelease` returns 404, so `apt-get update` errors on that source as well — which also breaks the `apt-get update` in `host-prep.sh` on a re-run. Both `bookworm` and the distribution-neutral `any/any` serve 0.0.36, the newest stable bouncer. `bouncer-setup.sh` now names the `any any main` line when it asks; use that rather than pointing the source at bookworm |
 | `restore.sh` refuses with "Authentik does not support downgrading" | The dump's `MANIFEST` names a newer `authentik_tag` than `.env` pins. Bump `AUTHENTIK_TAG` first; the container migrates forward on start, never backward |
 | `gw-authentik-postgres` exits at once with "in 18+, these Docker images are configured to store database data in a format which is compatible with \"pg_ctlcluster\"" | The volume is mounted at `/var/lib/postgresql/data`, or it still holds a pre-18 cluster; the message names the path. Mount it at `/var/lib/postgresql`, which `make validate` asserts. Migrate an old cluster with `make backup`, the bump, then `make restore FROM=…`. Do not set `PGDATA` to silence the message: the entrypoint only checks when `PGDATA` is its default, so that switches off the check that caught it |
 | Authentik presents first-run setup after a Postgres change, or `make drill` fails on `transaction_timeout` or an empty `authentik_core_application` | The image was set below 18 while the volume stayed on `/var/lib/postgresql`, so the old image initdb'd an empty cluster on an anonymous volume. The real data is intact under `18/docker` in `gw_authentik_db`. Put the tag back to 18. Every nightly backup taken in the meantime is a dump of the empty database, and fifteen of them rotate the last good one away |

@@ -52,6 +52,10 @@ Adding it upstream's way runs a remote script as root:
     curl -fsSL https://install.crowdsec.net | bash
 
 If you would rather not, add the repository by hand and re-run this script.
+On Debian 13 use the distribution-neutral line; packagecloud's trixie index
+is empty and its InRelease returns 404 (checked 2026-09-25):
+
+    deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main
 ASK
     if [[ "${BOUNCER_ASSUME_YES:-}" != "1" ]]; then
       read -r -p "Run it now? [y/N] " reply
