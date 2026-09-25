@@ -156,6 +156,35 @@ else
   note "python3 absent — skipping the config-render variable coverage check"
 fi
 
+# Dozzle's setup wizard may write any setting not fixed by environment, without
+# a login, for 15 minutes after every start - and /data is a tmpfs, so every
+# start is a fresh install. Each of these four restates a default, which is
+# exactly why one gets deleted in a tidy-up; the lock is the point.
+if command -v python3 >/dev/null; then
+  dozzle_unlocked="$(
+    compose config --format json 2>/dev/null |
+    python3 -c '
+import json, sys
+try:
+    env = json.load(sys.stdin)["services"]["dozzle"].get("environment") or {}
+except (ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+want = ("DOZZLE_AUTH_PROVIDER", "DOZZLE_ENABLE_ACTIONS", "DOZZLE_ENABLE_SHELL", "DOZZLE_AUTO_UPDATE")
+print(" ".join(k for k in want if k not in env))
+'
+  )"
+  if [[ "${dozzle_unlocked}" == UNREADABLE ]]; then
+    bad "could not read the dozzle service from 'docker compose config' — its setup locks are unverified"
+  elif [[ -n "${dozzle_unlocked}" ]]; then
+    bad "Dozzle's setup wizard can write, unauthenticated, what these would lock: ${dozzle_unlocked}"
+  else
+    pass "Dozzle's setup wizard has every setting locked by environment"
+  fi
+else
+  note "python3 absent — Dozzle's setup locks were not checked"
+fi
+
 # Traefik ignores a dynamic file it cannot parse and logs it once, so a YAML
 # mistake reads as "the route disappeared" hours later.
 if python3 -c 'import yaml' 2>/dev/null; then

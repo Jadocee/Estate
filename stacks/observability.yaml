@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.0.1
+    image: amir20/dozzle:v11.1.1
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -14,6 +14,16 @@ services:
       DOZZLE_LEVEL: info
       DOZZLE_NO_ANALYTICS: "true"
       DOZZLE_ENABLE_ACTIONS: "false"
+      # From v11.1 a start with an empty /data opens a 15-minute window in which
+      # anyone who reaches Dozzle may write dozzle.yml and users.yml through
+      # /api/setup, and ask it to restart. /data is a tmpfs, so every start
+      # qualifies. A key set here is locked and the wizard answers 409 for it;
+      # with these three and ENABLE_ACTIONS all set it has nothing to write. The
+      # values are the defaults - the lock is the point, and validate.sh
+      # asserts all four.
+      DOZZLE_AUTH_PROVIDER: "none"
+      DOZZLE_ENABLE_SHELL: "false"
+      DOZZLE_AUTO_UPDATE: "off"
       # The image-update check added in v10.9 begins with GET /images/{id}/json,
       # which the
       # socket proxy denies (IMAGES=0): at its default it fails on every
@@ -51,7 +61,9 @@ services:
       # Dozzle persists UI preferences server-side under /data. Read-only with
       # no /data, every settings change failed with EROFS at ERROR level; a
       # tmpfs here means preferences last until a restart and the archive is
-      # quiet, which is all a log viewer's preferences need.
+      # quiet, which is all a log viewer's preferences need. Dozzle counts any
+      # mount here as persisted and every empty start as a fresh install, which
+      # is why the setup keys above are locked.
       - /data
     labels:
       traefik.enable: "true"
