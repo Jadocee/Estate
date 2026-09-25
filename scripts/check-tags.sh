@@ -107,7 +107,7 @@ for path in (".env.example", ".env"):
 # in AGENTS.md §5; this list only stops a decided question being re-asked daily.
 HELD = {
     "ghcr.io/wg-easy/wg-easy": "v15 dropped the environment configuration this design uses",
-    "postgres": "a major is a pg_upgrade, not a tag",
+    "postgres": "a major is a pg_upgrade once there is data, not a tag",
     "ubuntu/squid": "tracks the 24.04 LTS base; 25.04 and 26.04 are newer bases, not newer Squid",
 }
 

@@ -1,8 +1,9 @@
 services:
   authentik-postgres:
-    # Held at 16: a major is a pg_upgrade, not a tag, and restore.sh spins its
-    # drill instance from this same line so the two cannot diverge.
-    image: postgres:16-alpine
+    # A major is a pg_upgrade once there is data, not a tag. restore.sh spins
+    # its drill instance from this image line and this volume's mount target,
+    # so the two cannot diverge.
+    image: postgres:18-alpine
     container_name: gw-authentik-postgres
     restart: unless-stopped
     environment:
@@ -11,7 +12,11 @@ services:
       POSTGRES_PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
       TZ: ${TZ}
     volumes:
-      - authentik-db:/var/lib/postgresql/data
+      # The parent, not .../data. From 18 the image keeps its cluster in a
+      # major-versioned subdirectory (PGDATA=/var/lib/postgresql/18/docker) and
+      # refuses to start with a mount at the old path, so a later major can
+      # sit beside this one for pg_upgrade --link on the same filesystem.
+      - authentik-db:/var/lib/postgresql
     networks:
       - identity
     healthcheck:

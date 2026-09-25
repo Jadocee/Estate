@@ -57,7 +57,13 @@ fi
 mapfile -t VOLUMES < <(sed -n 's/^volumes=//p' "${FROM}/MANIFEST" | tr ' ' '\n' | sed '/^$/d')
 PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\)$/\1/p' \
             "${ROOT}/stacks/identity.yaml" | head -n1)"
-: "${PG_IMAGE:=postgres:16-alpine}"
+: "${PG_IMAGE:=postgres:18-alpine}"
+# The mount target moves with the major: 18 refuses to start with a volume at
+# 16's /var/lib/postgresql/data. Read from the same file as the image, so a
+# drill cannot pair one major's image with another's path.
+PG_MOUNT="$(sed -n 's/^[[:space:]]*-[[:space:]]*authentik-db:\(\/[^[:space:]:]*\).*$/\1/p' \
+            "${ROOT}/stacks/identity.yaml" | head -n1)"
+: "${PG_MOUNT:=/var/lib/postgresql}"
 
 fail=0
 step() { printf '\n==> %s\n' "$1"; }
@@ -194,7 +200,7 @@ if [[ ${DRILL} -eq 1 ]]; then
     -e POSTGRES_DB=authentik \
     -e POSTGRES_USER=authentik \
     -e POSTGRES_PASSWORD=drill \
-    -v "${DRILL_VOLUME}:/var/lib/postgresql/data" \
+    -v "${DRILL_VOLUME}:${PG_MOUNT}" \
     "${PG_IMAGE}" >/dev/null
 
   for _ in $(seq 1 60); do
