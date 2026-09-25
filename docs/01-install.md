@@ -62,8 +62,10 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives;
-- `WG_PASSWORD_HASH` has its `$` doubled, checked against the literal file
-  rather than a shell-expanded copy;
+- `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
+  seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
+  four of the `INIT_*` group that closes its setup wizard, the CIDR pair
+  together, and an exact image tag;
 - the Compose project parses, in a clean environment so the check matches what
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
@@ -223,11 +225,16 @@ openssl rand -base64 60          # AUTHENTIK_SECRET_KEY
 openssl rand -base64 36          # PG_PASS
 openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
-docker run --rm ghcr.io/wg-easy/wg-easy:14 wgpw 'your-password'   # WG_PASSWORD_HASH
+openssl rand -base64 24          # WG_ADMIN_PASSWORD
 ```
 
-`WG_PASSWORD_HASH` must have every `$` doubled to `$$` inside `.env`, because
-Compose treats a single `$` as the start of an interpolation and would strip it.
+`WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
+takes it once, on its first start, hashes it into its own database and never
+reads it again, so changing it in `.env` later changes nothing; reset it with
+`docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
+environment, which the socket proxy's `CONTAINERS=1` exposes to Traefik, Dozzle
+and Vector — the same class as `PG_PASS` today. Changing it in the UI after
+install leaves that copy inert.
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
@@ -462,11 +469,22 @@ ahead of the code.
    downstream Wi-Fi router or other consumer devices are attached, read
    [06-segments.md](06-segments.md) as well — it covers what LAN membership
    grants them and which controls are actually available.
-3. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
+3. **wg-easy** — `scripts/setup.sh` has already run `scripts/wg-easy-config.sh`,
+   which sets the two things wg-easy 15 cannot take from the environment: the
+   masquerade device (`${LAN_IF}`, where wg-easy's own default is `eth0`) and a
+   peer keepalive of 25. Both must be in place **before the first peer is
+   created** — a peer copies the keepalive when it is made. Then log in at
+   `https://vpn.<domain>` as `admin` and **enable TOTP**: v15's Hooks tab runs
+   arbitrary shell as root in the host network namespace, so this account can
+   rewrite the firewall. Run the config script again only before TOTP, since
+   wg-easy refuses Basic authentication for a TOTP account. `make smoke` reads
+   wg-easy's database from then on and names every value that no longer matches
+   `.env`, because `INIT_*` is applied once and never again.
+4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded
    outpost needs no Docker access, which is why the worker has none.
-4. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
+5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
    zone only. DNS-01 is used so no port needs opening for certificate issuance
    and a wildcard is obtained.
 
@@ -476,7 +494,7 @@ ahead of the code.
    `CF_API_EMAIL` or `CF_API_KEY`** alongside the token — lego reads the global
    key pair first and ignores the token silently.
 
-5. **Public DNS records** — nothing else in this repository creates them, and
+6. **Public DNS records** — nothing else in this repository creates them, and
    the install completes without them, because DNS-01 only ever writes a
    `_acme-challenge` TXT record. Create A records for `${DOMAIN}`,
    `*.${DOMAIN}` and `${WG_HOST}` pointing at the WAN address, and set every
@@ -510,6 +528,6 @@ ahead of the code.
    One entry with `{"main": "<domain>", "sans": ["*.<domain>"]}` is correct. A
    list with one entry per hostname means a router lost its `domains` block —
    `make validate` fails on that now, so it should not be reachable.
-6. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
+7. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
    that registered but is not banning is indistinguishable from one that works
    until the day it matters.

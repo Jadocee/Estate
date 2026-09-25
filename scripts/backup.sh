@@ -14,12 +14,12 @@ load_env "${ROOT}/.env"
 DEST="${1:-${BACKUP_DEST:-/srv/backup/gateway}}"
 [[ "${DEST}" == /* ]] || { echo "Destination must be an absolute path." >&2; exit 1; }
 
-# Checked before anything is written. The CrowdSec snapshot below needs it, and
+# Checked before anything is written. The SQLite snapshots below need it, and
 # discovering a missing interpreter after ten minutes of tarring means the ERR
 # trap deletes the whole run for a reason that was knowable at the start.
 python3 -c 'import sqlite3' 2>/dev/null || {
   echo "python3 with the sqlite3 module is required — apt install python3" >&2
-  echo "It takes the CrowdSec database snapshot; a tar of it is not restorable." >&2
+  echo "It takes the CrowdSec and wg-easy database snapshots; a tar of either is not restorable." >&2
   exit 1
 }
 
@@ -56,6 +56,7 @@ VOLUMES=(
 # database without its journal, is its own corruption.
 declare -A VOL_EXCLUDE=(
   [gw_crowdsec_data]='crowdsec.db*'
+  [gw_wg_easy]='wg-easy.db*'
 )
 
 for vol in "${VOLUMES[@]}"; do
@@ -85,11 +86,11 @@ done
 # There is no sqlite3 binary in the CrowdSec image and cscli has no export, so
 # this runs on the host against the volume's real path. The agent's DSN carries
 # _busy_timeout=100000, so a writer arriving mid-copy waits rather than erroring.
-CROWDSEC_DB_STATE='absent — no database in gw_crowdsec_data at backup time'
-EXTRA_ARTEFACTS=()
-CROWDSEC_DATA="$(volume_path gw_crowdsec_data)"
-if [[ -f "${CROWDSEC_DATA}/crowdsec.db" ]]; then
-  python3 - "${CROWDSEC_DATA}/crowdsec.db" "${OUT}/crowdsec.db" <<'SNAPSHOT'
+#
+# Both databases are taken through SQLite's online backup API, from the host
+# against the volume's real path - neither image carries a sqlite3 binary.
+sqlite_snapshot() {
+  python3 - "$1" "$2" <<'SNAPSHOT'
 import sqlite3, sys
 
 src_path, dst_path = sys.argv[1], sys.argv[2]
@@ -112,9 +113,31 @@ dst.close()
 if verdict != "ok":
     sys.exit(f"the snapshot failed integrity_check: {verdict}")
 SNAPSHOT
-  chmod 600 "${OUT}/crowdsec.db"
+  chmod 600 "$2"
+}
+
+EXTRA_ARTEFACTS=()
+CROWDSEC_DB_STATE='absent — no database in gw_crowdsec_data at backup time'
+CROWDSEC_DATA="$(volume_path gw_crowdsec_data)"
+if [[ -f "${CROWDSEC_DATA}/crowdsec.db" ]]; then
+  sqlite_snapshot "${CROWDSEC_DATA}/crowdsec.db" "${OUT}/crowdsec.db"
   CROWDSEC_DB_STATE='crowdsec.db (SQLite online backup, integrity_check ok)'
-  EXTRA_ARTEFACTS=(./crowdsec.db)
+  EXTRA_ARTEFACTS+=(./crowdsec.db)
+fi
+
+# wg-easy 15 keeps the server's private key, every peer key and its own
+# configuration in one SQLite database, and it runs in rollback-journal mode
+# (observed at 15.4.0), so the CrowdSec argument above applies unchanged: a tar
+# passing through it while wg-easy writes collects pages from two transactions.
+# The tag is recorded because its schema migrates forward only.
+WG_EASY_DB_STATE='absent — no database in gw_wg_easy at backup time'
+WG_EASY_TAG="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' \
+               "${ROOT}/stacks/access.yaml" | head -n1)"
+WG_EASY_DATA="$(volume_path gw_wg_easy)"
+if [[ -f "${WG_EASY_DATA}/wg-easy.db" ]]; then
+  sqlite_snapshot "${WG_EASY_DATA}/wg-easy.db" "${OUT}/wg-easy.db"
+  WG_EASY_DB_STATE='wg-easy.db (SQLite online backup, integrity_check ok)'
+  EXTRA_ARTEFACTS+=(./wg-easy.db)
 fi
 
 # --clean --if-exists so the dump can be replayed over a populated database
@@ -150,6 +173,8 @@ volumes=${VOLUMES[*]}
 postgres_dump=authentik.sql.gz
 postgres_major=${pg_major}
 crowdsec_db=${CROWDSEC_DB_STATE}
+wg_easy_db=${WG_EASY_DB_STATE}
+wg_easy_tag=${WG_EASY_TAG}
 env=${env_state}
 MANIFEST
 

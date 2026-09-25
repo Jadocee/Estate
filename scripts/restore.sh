@@ -101,19 +101,24 @@ for vol in "${VOLUMES[@]}"; do
     ok "${vol}: ${entries}+ entries"
   fi
 
-  # backup.sh excludes the live SQLite database from this archive and snapshots
-  # it separately. If that exclusion is ever dropped, the archive silently goes
+  # backup.sh excludes each live SQLite database from its archive and snapshots
+  # it separately. If an exclusion is ever dropped, the archive silently goes
   # back to carrying a torn copy that restores and is wrong - so the absence is
   # asserted here rather than trusted.
-  if [[ "${vol}" == gw_crowdsec_data ]]; then
+  sqlite_in_volume=""
+  case "${vol}" in
+    gw_crowdsec_data) sqlite_in_volume=crowdsec.db ;;
+    gw_wg_easy)       sqlite_in_volume=wg-easy.db ;;
+  esac
+  if [[ -n "${sqlite_in_volume}" ]]; then
     hot=0
     for member in "${members[@]}"; do
-      if [[ "${member}" == *crowdsec.db* ]]; then hot=1; break; fi
+      if [[ "${member}" == *"${sqlite_in_volume}"* ]]; then hot=1; break; fi
     done
     if [[ "${hot}" -eq 1 ]]; then
-      err "${vol}: archive carries a hot copy of crowdsec.db — see backup.sh"
+      err "${vol}: archive carries a hot copy of ${sqlite_in_volume} — see backup.sh"
     else
-      ok "${vol}: no hot copy of crowdsec.db in the archive"
+      ok "${vol}: no hot copy of ${sqlite_in_volume} in the archive"
     fi
   fi
 done
@@ -176,6 +181,53 @@ VERIFY
   err "crowdsec.db is not restorable: ${summary}"
 else
   ok "crowdsec.db: ${summary}"
+fi
+
+# wg-easy's database, the same way: beside the archive, verified in both modes.
+# It holds the server's private key and every peer's, so a backup that cannot
+# replay it cannot bring back a single tunnel.
+step "Checking the wg-easy database snapshot"
+manifest_wg="$(sed -n 's/^wg_easy_db=//p' "${FROM}/MANIFEST")"
+if [[ -z "${manifest_wg}" ]]; then
+  ok "no wg_easy_db line — this backup predates wg-easy 15, whose state was a JSON file in the archive"
+elif [[ "${manifest_wg}" == absent* ]]; then
+  ok "no wg-easy database existed when this backup was taken"
+elif [[ ! -f "${FROM}/wg-easy.db" ]]; then
+  err "MANIFEST records '${manifest_wg}' but wg-easy.db is not in the backup"
+elif ! wg_summary="$(python3 - "${FROM}/wg-easy.db" 2>&1 <<'VERIFY'
+import sqlite3, sys
+
+try:
+    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    verdict = con.execute("PRAGMA integrity_check").fetchone()[0]
+    if verdict != "ok":
+        sys.exit(f"integrity_check: {verdict}")
+    present = {r[0] for r in con.execute(
+        "select name from sqlite_master where type = 'table'")}
+    missing = {"general_table", "users_table", "interfaces_table", "clients_table",
+               "user_configs_table", "hooks_table"} - present
+    if missing:
+        sys.exit("tables missing: " + ", ".join(sorted(missing)))
+    users = con.execute("select count(*) from users_table").fetchone()[0]
+    step = con.execute("select setup_step from general_table").fetchone()[0]
+    clients = con.execute("select count(*) from clients_table").fetchone()[0]
+    keyed = con.execute("select count(*) from interfaces_table where private_key <> ''").fetchone()[0]
+except sqlite3.Error as exc:
+    sys.exit(f"{type(exc).__name__}: {exc}")
+
+# A database whose setup never finished restores a wizard that creates the
+# administrator for whoever reaches it first; one with no server key restores
+# a tunnel no peer can reach.
+if users == 0 or step != 0:
+    sys.exit(f"setup incomplete (setup_step {step}, {users} users) - it would restore an open setup wizard")
+if keyed == 0:
+    sys.exit("no interface private key")
+print(f"{users} user(s), {clients} peer(s), server key present")
+VERIFY
+)"; then
+  err "wg-easy.db is not restorable: ${wg_summary}"
+else
+  ok "wg-easy.db: ${wg_summary}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -299,6 +351,18 @@ if [[ -n "${dump_tag}" && "${dump_tag}" != "${AUTHENTIK_TAG}" ]]; then
   echo "Note: the dump is from Authentik ${dump_tag} and ${AUTHENTIK_TAG} will migrate it forward on start."
 fi
 
+# wg-easy's schema migrates forward only, and nothing in it refuses an older
+# image, so a database from a newer tag is refused here, before anything stops.
+wg_pin="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' \
+          "${ROOT}/stacks/access.yaml" | head -n1)"
+wg_dump="$(sed -n 's/^wg_easy_tag=//p' "${FROM}/MANIFEST")"
+if [[ -n "${wg_dump}" && -n "${wg_pin}" && "${wg_dump}" != "${wg_pin}" &&
+      "$(printf '%s\n%s\n' "${wg_dump}" "${wg_pin}" | sort -V | tail -n1)" == "${wg_dump}" ]]; then
+  echo "This backup's wg-easy database is from ${wg_dump}; the stack pins ${wg_pin}, which is older." >&2
+  echo "Its schema does not migrate backwards. Pin ${wg_dump} or newer first." >&2
+  exit 1
+fi
+
 # pg_dump output replays into the same major or a newer one, never an older
 # one: 18's dump sets transaction_timeout, which 16 rejects. Refused here,
 # before the stack stops and gw_authentik_db is emptied, rather than at the
@@ -348,6 +412,18 @@ for vol in "${VOLUMES[@]}"; do
       alpine:3.24 \
       sh -c 'cp /backup/crowdsec.db /data/crowdsec.db && chmod 600 /data/crowdsec.db'
     ok "${vol}: crowdsec.db restored from the SQLite snapshot"
+  fi
+
+  # Likewise wg-easy. The archive keeps wg0.conf, but wg-easy rewrites that
+  # from its database on every start, so without the snapshot it is rewritten
+  # from nothing.
+  if [[ "${vol}" == gw_wg_easy && -f "${FROM}/wg-easy.db" ]]; then
+    docker run --rm \
+      -v "${vol}:/data" \
+      -v "${FROM}:/backup:ro" \
+      alpine:3.24 \
+      sh -c 'cp /backup/wg-easy.db /data/wg-easy.db && chmod 600 /data/wg-easy.db'
+    ok "${vol}: wg-easy.db restored from the SQLite snapshot"
   fi
 done
 

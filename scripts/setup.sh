@@ -31,6 +31,7 @@ STEPS=(
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers (docker compose up -d)"
+  "vpn|no|Set wg-easy's masquerade device and peer keepalive (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "schedule|yes|Log rotation, pruning, nightly backup, weekly drill (scripts/schedule.sh)"
@@ -114,30 +115,32 @@ step_env() {
 
   # Generated here so the placeholders validate.sh rejects are never the thing
   # standing between a fresh checkout and a working gateway.
-  local secret pg csb csf
+  local secret pg csb csf wgpw
   secret="$(openssl rand -base64 60 | tr -d '\n')"
   pg="$(openssl rand -base64 36 | tr -d '\n')"
   csb="$(openssl rand -hex 32)"
   csf="$(openssl rand -hex 32)"
-  python3 - "$secret" "$pg" "$csb" "$csf" <<'PY'
+  wgpw="$(openssl rand -base64 24 | tr -d '\n')"
+  python3 - "$secret" "$pg" "$csb" "$csf" "$wgpw" <<'PY'
 import sys, re, pathlib
-secret, pg, csb, csf = sys.argv[1:5]
+secret, pg, csb, csf, wgpw = sys.argv[1:6]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
-                   ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf)):
+                   ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf),
+                   ("WG_ADMIN_PASSWORD", wgpw)):
     s = re.sub(r"(?m)^%s=.*$" % key, "%s=%s" % (key, value), s)
 p.write_text(s)
 PY
 
   cat <<'NEXT'
-    .env created at mode 600, with the four generated secrets filled in.
+    .env created at mode 600, with the five generated secrets filled in.
+    WG_ADMIN_PASSWORD is wg-easy's login as 'admin' - note it now.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
       LAN_IF, LAN_SUBNET, PI_LAN_IP, ROUTER_IP
-      WG_HOST, and WG_PASSWORD_HASH (every '$' doubled to '$$'):
-        docker run --rm ghcr.io/wg-easy/wg-easy:14 wgpw 'your-password'
+      WG_HOST
 
     Then re-run: ./scripts/setup.sh --from preflight
 NEXT
@@ -166,6 +169,7 @@ step_preflight() {
 step_validate() { run ./scripts/validate.sh; }
 step_host()     { run as_root ./scripts/host-prep.sh; }
 step_stack()    { run docker compose up -d; }
+step_vpn()      { run ./scripts/wg-easy-config.sh; }
 step_firewall() { run as_root ./scripts/dmz-setup.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }

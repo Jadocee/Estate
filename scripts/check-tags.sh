@@ -155,7 +155,6 @@ for path in (".env.example", ".env"):
 # Pins held deliberately. The reason lives beside the pin in the stack file and
 # in AGENTS.md §5; this list only stops a decided question being re-asked daily.
 HELD = {
-    "ghcr.io/wg-easy/wg-easy": "v15 dropped the environment configuration this design uses",
     "postgres": "a major is a pg_upgrade once there is data, not a tag",
     "ubuntu/squid": "tracks the 26.04 LTS rock; a 26.10 or 27.04 track is an interim base, not a supported upgrade",
 }

@@ -265,4 +265,5 @@ output stays actionable rather than perpetually noisy. Every image under
 `stacks/` publishes linux/arm64, and `make check-tags` reports any pin that
 does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
 NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
-amd64-only tags, so the resolver could not have run on the Pi.
+amd64-only tags, so the resolver could not have run on the Pi. A 64-bit
+Raspberry Pi OS is required: wg-easy 15 publishes no 32-bit ARM image.

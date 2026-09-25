@@ -2,8 +2,8 @@
 # Shared helpers for the host-side scripts. Sourced, never executed.
 
 # .env is a Compose env file, not a shell script. Sourcing it would execute
-# anything it contains and would expand the doubled '$$' in WG_PASSWORD_HASH
-# into a process ID, so every script parses it literally through here.
+# anything it contains and would expand any doubled '$$' into a process ID, so
+# every script parses it literally through here.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
   [[ -f "${file}" ]] || { echo "Missing ${file} — copy .env.example" >&2; exit 1; }
