@@ -16,9 +16,12 @@ accessLog:
         User-Agent: keep
 
 experimental:
-  # The public chains reference the crowdsec middleware by name. If the plugin
-  # fails to load, Traefik would otherwise carry on with those routers broken
-  # or unprotected; this makes a load failure stop the proxy instead.
+  # Traefik fetches this plugin from plugins.traefik.io at every start, and a
+  # failed fetch empties the cache. Without this line a failure disables
+  # plugins until the next restart, leaving every router that names the
+  # crowdsec middleware unbuilt (404) after the registry is back. With it,
+  # Traefik exits and Docker retries until the fetch succeeds, at the cost of
+  # every route, recovery tools included, while it cannot.
   abortOnPluginFailure: true
   plugins:
     crowdsec:
