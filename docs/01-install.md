@@ -14,10 +14,17 @@ every step is idempotent, so re-running it is how you resume rather than how
 you start again. Run it as the user who owns the checkout; the steps that need
 root escalate individually, which keeps `docker compose` out of root's hands.
 
+That user needs Docker without sudo, which means the socket's `docker` group.
+Membership is root-equivalent, so the preflight asks before adding you, then
+stops: it reaches only logins that start afterwards. Log in again, or run
+`newgrp docker`, and resume from `preflight`. Do not run the install under
+sudo instead, because `.env` would then be created owned by root, and every
+later command as you could not read it.
+
 | Step | Root | What it does |
 |---|---|---|
 | `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3; that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d` |
