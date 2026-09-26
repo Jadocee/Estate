@@ -27,8 +27,8 @@ later command as you could not read it.
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3; that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
-| `stack` | no | `docker compose up -d` |
-| `vpn` | no | wg-easy's masquerade device and peer keepalive (`wg-easy-config.sh`) |
+| `stack` | no | `docker compose up -d`, then recreates any container whose rendered configuration changed |
+| `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
@@ -193,6 +193,100 @@ while every other check passes, which is invariant 4's reason for existing.
 `validate.sh` renders twice for that reason: once with the real environment to
 prove the templates are coherent, and once with only what `config-render`
 actually passes, to prove the container can do it too.
+
+## Changing `.env` after the install
+
+```bash
+${EDITOR:-nano} .env
+make reload
+```
+
+`make reload` is `setup.sh --reload`: the install's own steps, in the
+install's own order, without the three that belong only to an install. It
+never writes `.env`, and skips the preflight and the blocklists. Each step
+changes only what differs:
+
+| Step | In a reload |
+|---|---|
+| `validate` | every check, as always; nothing is applied from an `.env` that fails |
+| `host` | this host's resolvers, sysctls and Docker settings |
+| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes |
+| `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
+| `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always |
+| `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
+| `failover`, `schedule` | rewritten, and reloaded where their inputs changed |
+| `smoke` | the whole deployment, checked afterwards |
+
+Every reload ends by naming what `.env` also describes and no script here can
+change: the router, the public DNS records, AdGuard's own settings,
+Authentik's providers, and the configuration each device already imported.
+
+**wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once,
+on its first start, into a database of its own. The vpn step sets them there
+through wg-easy's API. While the database already agrees with `.env` it
+changes nothing and needs no login, which is what keeps a reload working once
+TOTP is on; when a value differs and TOTP is on, the step stops and names the
+values to set by hand in the UI. A configuration is generated when it is
+downloaded, so every download carries the new values at once, and every device
+that imported one earlier keeps the old ones until it imports again. The step
+lists those peers, and what each change means for them:
+
+- `WG_HOST`: they keep dialling the old name, and connect for as long as it
+  resolves publicly to the WAN address. A name under `${DOMAIN}` does, through
+  the `*.${DOMAIN}` record, so the devices can move at leisure;
+- `WG_PORT`: wg0 stops listening on the old port at once, so every peer is cut
+  off until it imports again, and the router's forward must move with it
+  ([05-router.md](05-router.md) §3);
+- `PI_LAN_IP`: they resolve through the old address until they import again;
+- `RENUMBER=1`: every peer gets a new address in `WG_SUBNET`, and none can use
+  the tunnel until it imports again. Without it, a changed `WG_SUBNET` stops
+  the step: the firewall, `lan-only` and CrowdSec would follow `.env` while
+  wg-easy kept the old range, and refuse every peer.
+
+**`WG_HOST` on a domain of its own.** It names the WireGuard endpoint and
+nothing else. wg-easy's admin UI stays at `https://vpn.${DOMAIN}`, under the
+wildcard certificate, and the endpoint needs no certificate at all, so the
+Cloudflare token and DNS-01 are unaffected. Two things change:
+
+- **its public record is its own.** Give it an A record at the WAN address,
+  DNS-only if it is on Cloudflare, or let a DDNS client keep it; the ER7206's
+  own DDNS client serves here, since no certificate is involved. `make smoke`
+  checks that it resolves publicly to this connection's WAN address;
+- **AdGuard's `*.${DOMAIN}` rewrite no longer covers it.** At home it resolves
+  to the WAN address, where `vpn.${DOMAIN}` resolved to `${PI_LAN_IP}`, so a
+  peer at home reaches wg0 only if the router sends traffic for its own WAN
+  address back inside (NAT loopback), which has not been verified on this
+  unit. To keep the old behaviour, add the rewrite `${WG_HOST}` →
+  `${PI_LAN_IP}` beside the wildcard; the standby sync copies it. It carries
+  the old name's cost with it: a device that leaves the house keeps dialling
+  `${PI_LAN_IP}` until its WireGuard client resolves the name again.
+
+**Values a reload does not change**, because state that outlives `.env` is
+bound to them:
+
+- `WG_ADMIN_PASSWORD`: wg-easy hashes it once. Change the password in the UI,
+  then in `.env`; or set the account to `.env`'s with
+  `docker compose exec -it wg-easy cli db:admin:reset`, which also turns TOTP
+  off;
+- `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
+  out of its own database ([Reinstalling](#reinstalling));
+- `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
+- the two CrowdSec keys are applied, with a gap: from the stack step, which
+  recreates Traefik with the new key, until the bouncer step registers it, the
+  public routes answer 403.
+
+**`PI_LAN_IP`** is the address your SSH session is most likely using, and
+`dmz-setup.sh` reverts on a hang-up. Run that reload inside `tmux` or from a
+console, connect to the new address, and type `keep` there. The router needs
+the same change before anything else works: the port forwards, the static
+route to the DMZ, and the advertised DNS, which each device picks up only when
+its lease renews, so lower the lease time a lease period beforehand
+([05-router.md](05-router.md) §2). With failover on, DHCP advertises
+`${DNS_VIP}`, which does not move.
+
+**`LAN_IF`, `DMZ_IF` and `DMZ_VLAN_ID`** describe cabling rather than settings.
+systemd-networkd creates a new VLAN interface on reload but never removes or
+changes an existing one, so reboot after such a reload.
 
 ## Verification, after it is running
 
@@ -711,10 +805,13 @@ ahead of the code.
    created** — a peer copies the keepalive when it is made. Then log in at
    `https://vpn.<domain>` as `admin` and **enable TOTP**: v15's Hooks tab runs
    arbitrary shell as root in the host network namespace, so this account can
-   rewrite the firewall. Run the config script again only before TOTP, since
-   wg-easy refuses Basic authentication for a TOTP account. `make smoke` reads
-   wg-easy's database from then on and names every value that no longer matches
-   `.env`, because `INIT_*` is applied once and never again.
+   rewrite the firewall. `INIT_*` is applied once, so `make reload` is what
+   keeps wg-easy to `.env` afterwards. wg-easy refuses Basic authentication
+   for a TOTP account, so once TOTP is on a reload cannot write to it: while
+   wg-easy's database agrees with `.env` no login is needed, and when a value
+   differs the reload names what to set in the UI. `make smoke` reads the
+   database daily and names every value that no longer matches `.env`
+   ([Changing `.env` after the install](#changing-env-after-the-install)).
 4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
    Proxy Provider in *forward auth (single application)* mode per protected
    host, then add all providers to the **embedded outpost**. The embedded
@@ -733,7 +830,10 @@ ahead of the code.
    the install completes without them, because DNS-01 only ever writes a
    `_acme-challenge` TXT record. Create A records for `${DOMAIN}`,
    `*.${DOMAIN}` and `${WG_HOST}` pointing at the WAN address, and set every
-   one to **DNS-only (grey cloud)**.
+   one to **DNS-only (grey cloud)**. `${WG_HOST}` may be a name of its own, in
+   another zone or kept by a DDNS client, since the WireGuard endpoint needs no
+   certificate; outside `${DOMAIN}`, the rewrite of step 1 does not cover it
+   ([Changing `.env` after the install](#changing-env-after-the-install)).
 
    Proxying is Cloudflare's dashboard default, so the wrong setting is the one
    you land on by doing nothing. A proxied record breaks three things at once

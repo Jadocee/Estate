@@ -96,7 +96,11 @@ converge_key() {  # converge_key NAME VARIABLE
   [[ "${code}" == 200 ]] ||
     { echo "The LAPI still answers ${code} for ${var} after registering it again." >&2; return 1; }
   echo "Bouncer '${name}' now holds the key in .env."
+  [[ "${name}" == firewall ]] && REREGISTERED=1
+  return 0
 }
+
+REREGISTERED=0
 
 converge_key firewall CROWDSEC_FIREWALL_BOUNCER_KEY
 converge_key traefik CROWDSEC_BOUNCER_KEY
@@ -139,11 +143,21 @@ trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" bouncer >/dev/null
 
 mkdir -p "$(dirname "${BOUNCER_CONF}")" /var/log/crowdsec
+CHANGED=1
+cmp -s "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}" 2>/dev/null && CHANGED=0
 install -m 0600 -o root -g root "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}"
 
+# A restart empties the bouncer's table and fills it again from the LAPI, so
+# for that moment no ban is enforced in the kernel. It is paid for a changed
+# configuration, a key registered again, or a bouncer that is not running, and
+# not for a re-run that changes nothing.
 systemctl enable "${SERVICE}"
-systemctl restart "${SERVICE}"
-sleep 3
+if [[ ${CHANGED} -eq 1 || ${REREGISTERED} -eq 1 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
+  systemctl restart "${SERVICE}"
+  sleep 3
+else
+  echo "Bouncer configuration unchanged and the bouncer running; not restarting it."
+fi
 
 if ! systemctl is-active --quiet "${SERVICE}"; then
   echo "The bouncer did not start. Recent log:" >&2

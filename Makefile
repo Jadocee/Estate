@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
+.PHONY: help setup reload validate up down restart render logs ps pull update backup restore drill \
         backup-push check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean \
@@ -12,6 +12,12 @@ help:
 
 setup: ## Install or resume the whole gateway (scripts/setup.sh --list for steps)
 	@./scripts/setup.sh
+
+# setup.sh's own order with the install-only steps left out, so the order stays
+# in one place. RENUMBER=1 also moves wg-easy's peers to WG_SUBNET, which breaks
+# every configuration they imported.
+reload: ## Apply a changed .env to the running gateway: containers, wg-easy, firewall, host units
+	@./scripts/setup.sh --reload $(if $(filter 1,$(RENUMBER)),--renumber)
 
 validate: ## Pre-flight checks: variables, rendering, Compose, nftables, invariants
 	@./scripts/validate.sh

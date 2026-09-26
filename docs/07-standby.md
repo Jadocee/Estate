@@ -60,7 +60,7 @@ AdGuard, and that is not worth an exception in their rules:
 | Consumer | Resolver | Why it is not moved |
 |---|---|---|
 | DMZ hosts | `${PI_LAN_IP}`, **enforced** | `gateway.nft` lets the DMZ resolve only at the Pi's AdGuard and drops DMZ→LAN outright (AGENTS.md §5). The Pi routes the DMZ, so with the Pi down a DMZ resolver elsewhere would answer a segment that can reach nothing |
-| WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi. `INIT_DNS` is applied once, and every existing peer's `.conf` would have to be re-issued. `make smoke` asserts the value |
+| WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi, and moving the value would mean every existing peer importing its `.conf` again. `make smoke` asserts the value |
 | Squid | `dns_nameservers ${PI_LAN_IP}` | it runs on the Pi |
 | The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` while failover is on, then `1.1.1.1` | two named resolvers, without depending on keepalived (AGENTS.md §5) |
 | The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from `daemon.json` | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (AGENTS.md §5) |
@@ -491,6 +491,9 @@ through it. What surrounds it:
    make failover                  # keepalived; this Pi takes DNS_VIP
    ```
 
+   `make reload` runs the same four in the same order, together with the
+   install's other steps, among them the resolver list `host-prep.sh` writes,
+   which names the standby once failover is on.
    `make failover` needs the VRRP accept that `make dmz` loads. The router
    still advertises `${PI_LAN_IP}`, so nothing on the LAN changes yet. Until a
    standby answers, this Pi holds `${DNS_VIP}` alone, and `make smoke` says
@@ -552,9 +555,10 @@ Pi stops answering there they have no DNS at all.
    `${DNS_VIP}` and pages for as long as it holds it.
 3. Empty `DNS_VIP` and `STANDBY_LAN_IP` in this `.env`, and
    `STANDBY_ADGUARD_USER` and `STANDBY_ADGUARD_PASSWORD` with them.
-4. `make validate && make up && make dmz && make failover`, then
-   `sudo ./scripts/schedule.sh`. `make failover` stops keepalived and removes
-   what it installed; `schedule.sh` removes the sync timer.
+4. `make reload`, or by hand `make validate && make up && make dmz &&
+   make failover`, then `sudo ./scripts/schedule.sh`. `make failover` stops
+   keepalived and removes what it installed; `schedule.sh` removes the sync
+   timer.
 
 ---
 

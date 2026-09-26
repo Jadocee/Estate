@@ -54,7 +54,10 @@ docs/07-standby.md is the test that shows it.
 
 Set the DHCP-advertised DNS server to `${DNS_VIP}` when failover is on, and to
 `${PI_LAN_IP}` while it is off, which is while `DNS_VIP` and `STANDBY_LAN_IP`
-are empty in `.env`. Leave the secondary **empty** either way.
+are empty in `.env`. Leave the secondary **empty** either way. On a standalone
+ER7206 that is the LAN entry's DHCP Primary DNS, under **Network > LAN**; under
+a controller, the LAN network's DHCP **DNS Server**, set to *Manual* — *Auto*
+advertises the router itself. The labels are TP-Link's guides', as in §4.
 
 Make the change only once AdGuard answers: `make smoke` passes its DNS lines,
 or `dig @${PI_LAN_IP} example.com` returns an address. AdGuard serves no DNS
@@ -190,8 +193,10 @@ error state the router reports, it is a working DMZ that has quietly stopped
 isolating.
 
 The ER7206 can carry VLAN 20 between the Pi and the Proxmox host, acting as the
-managed switch the design requires — but only as a **layer 2** participant. It
-must have no IP address in `${DMZ_SUBNET}` and no DHCP server on that VLAN.
+managed switch the design requires — in standalone mode, and only as a **layer
+2** participant. It must have no IP address in `${DMZ_SUBNET}` and no DHCP
+server on that VLAN. Under an Omada controller it cannot confine the VLAN to
+two ports, and a managed switch has to carry it (step 1 below).
 
 | Port | VLAN 1 (LAN) | VLAN `${DMZ_VLAN_ID}` |
 |---|---|---|
@@ -225,19 +230,128 @@ rule in `gateway.nft`. Check which VLAN ID is in the field before saving. The
 segmentation questions themselves are worked through in
 [06-segments.md](06-segments.md).
 
-Verify from a DMZ host:
+### Step by step
+
+The menu labels are those of TP-Link's guides and FAQs for the ER7206 and for
+Omada Controller 5, read rather than seen on this unit, and firmware moves
+them. What each step has to achieve is stated beside it, and step 8 proves it.
+
+**1. Decide what switches VLAN `${DMZ_VLAN_ID}`.**
+
+- **The ER7206 in standalone mode**, with the Pi and the Proxmox host on two
+  of its LAN ports. Its VLAN page sets membership port by port, so the table
+  above can be followed exactly.
+- **A managed switch**, with the Pi, the Proxmox host and the router's uplink
+  on it. The switch carries VLAN `${DMZ_VLAN_ID}` between the Pi and Proxmox,
+  and the router is not a member at all. With only four LAN-capable ports on
+  the router, a switch is likely anyway, and under an Omada controller it is
+  the only shape that works. There, TP-Link describes a network of purpose
+  *VLAN* as added, tagged, to every LAN port of the gateway, an access
+  point's and the standby's uplinks included. A network of purpose
+  *Interface* gives the router an address and DHCP in `${DMZ_SUBNET}`.
+  Neither holds the VLAN to two ports.
+
+Adopting the router into a controller replaces its standalone configuration,
+so settle the mode first.
+
+**2. The VLAN, as port membership only** — standalone ER7206:
+
+1. **Network > VLAN > VLAN**, *Add*: VLAN ID `${DMZ_VLAN_ID}`, a name such as
+   `DMZ`, and exactly these member ports:
+   - the Pi's port, egress **TAG**;
+   - the Proxmox host's port, egress **TAG**;
+   - the port of a physical DMZ device, if there is one, egress **UNTAG**.
+
+   Leave every other port out: the standby's, an access point's, and the rest.
+2. **Network > VLAN > Port**: leave the PVID of the Pi's and the Proxmox
+   host's ports at 1, because their untagged frames are LAN traffic. A port
+   serving a physical DMZ device alone gets PVID `${DMZ_VLAN_ID}`, and comes
+   out of VLAN 1 on the VLAN page.
+3. **Network > LAN**: add **nothing** for VLAN `${DMZ_VLAN_ID}`. An entry there
+   is what gives the router an address and a DHCP scope in a VLAN, and TP-Link
+   adds that it tags that VLAN on every LAN port as well. The list keeps its
+   one entry, the LAN, on VLAN 1.
+
+**3. The static route** (§5). Standalone: **Transmission > Routing > Static
+Route**, *Add*: Destination IP the network address of `${DMZ_SUBNET}`, Subnet
+Mask `255.255.255.0`, Next Hop `${PI_LAN_IP}`, Interface the LAN, Metric left
+at its default. Under a controller: **Settings > Transmission > Routing >
+Static Route**, *Create New Route*, Route Type *Next Hop*, with the same
+destination and next hop.
+
+**4. What stays off** (§3): **Transmission > NAT > NAT-DMZ** holds no enabled
+entry, and **Services > UPnP** is off. NAT-DMZ is the router's "DMZ host",
+which shares nothing with this segment but the name.
+
+**5. On a managed switch**, where one does the switching:
+
+| Port | VLAN 1 | VLAN `${DMZ_VLAN_ID}` | PVID |
+|---|---|---|---|
+| the Pi | untagged | tagged | 1 |
+| the Proxmox host | untagged | tagged | 1 |
+| a physical DMZ device | not a member | untagged | `${DMZ_VLAN_ID}` |
+| the uplink to the router | untagged | **not a member** | 1 |
+| the standby, an access point, everything else | untagged | not a member | 1 |
+
+With an Omada switch under a controller, the Pi's and Proxmox's ports take a
+port profile whose native network is the LAN and whose tagged network is the
+DMZ. Keep that network off the gateway where the controller allows it. Where
+it does not, connect nothing to the router's LAN ports but the switch's
+uplink, so the VLAN it floods there reaches nothing.
+
+**6. Proxmox.** On the node, **System > Network**, edit `vmbr0`, tick **VLAN
+aware**, then *Apply Configuration*; `/etc/network/interfaces` gains
+`bridge-vlan-aware yes` and `bridge-vids 2-4094`. On each DMZ guest,
+**Hardware > Network Device** (a container's **Network**): bridge `vmbr0`,
+VLAN Tag `${DMZ_VLAN_ID}`. Inside the guest, static addressing, since nothing
+serves DHCP on the DMZ:
+
+| Setting | Value |
+|---|---|
+| address | its own, `${DMZ_WEB_HOST}/24` for the web host |
+| gateway | `${DMZ_PI_IP}`, the Pi |
+| DNS | `${PI_LAN_IP}`, the only resolver the DMZ may use |
+
+The Proxmox host itself takes no address in VLAN `${DMZ_VLAN_ID}` — no
+`vmbr0.${DMZ_VLAN_ID}` interface — for the reason the router takes none.
+
+**7. The Pi.** `make dmz` creates `${DMZ_IF}`, VLAN `${DMZ_VLAN_ID}` on
+`${LAN_IF}`, with `${DMZ_PI_IP}/24`, and loads the ruleset; type `keep` within
+120 seconds. After a DMZ value in `.env` changes, `make reload` does the same.
+
+**8. Prove it, one link at a time**, and stop at the first check that fails:
 
 ```bash
-ip route            # default via ${DMZ_PI_IP} — the Pi, not the router
-ping -c1 ${ROUTER_IP}   # must fail: the Pi drops DMZ→router
+# On the Pi: the VLAN interface exists, holding the DMZ's gateway address
+ip -d link show ${DMZ_IF}               # vlan protocol 802.1Q id ${DMZ_VLAN_ID}
+ip -4 addr show ${DMZ_IF}               # inet ${DMZ_PI_IP}/24
+
+# On the Pi, while a DMZ host pings ${DMZ_PI_IP}: tagged frames arrive.
+# Nothing here means a port on the path is not a tagged member.
+sudo tcpdump -eni ${LAN_IF} -c 4 vlan ${DMZ_VLAN_ID}
+
+# From a DMZ host: the Pi is its gateway, and nothing else answers in the
+# segment. An address in the sweep that is neither the Pi nor a DMZ host, above
+# all one with the router's MAC ('ip neigh show ${ROUTER_IP}' on the Pi), is a
+# way around the Pi.
+ip route                                # default via ${DMZ_PI_IP}
+nmap -sn -n ${DMZ_SUBNET}               # the Pi and the DMZ hosts, nothing else
+ping -c1 ${ROUTER_IP}                   # no reply: DMZ->router is dropped
+
+# From a LAN client: the static route, and a transfer that does not stall
+ip route get ${DMZ_WEB_HOST}            # via ${ROUTER_IP}, which forwards to the Pi
+curl -so /dev/null -w '%{size_download} bytes\n' http://${DMZ_WEB_HOST}/<a large file>
 ```
 
-Both matter. The first proves the intended path; the second proves there is no
-second one.
+The last line tests something the rest cannot. A LAN client's traffic reaches
+the DMZ through the router and the static route, but the replies come back
+through the Pi straight to the client, so the router sees one half of every
+flow. How its stateful firewall treats a flow it sees half of is not
+documented. A connection that opens and then stalls is the sign: route the
+DMZ from that client directly, `sudo ip route add ${DMZ_SUBNET} via
+${PI_LAN_IP}`, which takes the router out of the path.
 
-With only four LAN-capable ports, a separate managed switch is likely anyway.
-The same rule applies to it: VLAN 20 tagged where the Pi and Proxmox connect,
-and no layer-3 interface for it anywhere except the Pi.
+Then run §9's checklist.
 
 ## 5. Static route to the DMZ
 
@@ -304,8 +418,9 @@ Everything above holds if the ER7206 is adopted by an Omada controller; only
 the location changes. The two settings worth re-checking after adoption, because
 controller defaults differ from standalone ones:
 
-- the DMZ VLAN is created as a network **without** a gateway/subnet assigned to
-  the router, and with DHCP disabled;
+- the DMZ VLAN is carried by a managed switch and not by the router: a
+  network of purpose *Interface* gives the router an address in it, and one of
+  purpose *VLAN* is tagged on every LAN port of the gateway (§4, step 1);
 - the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, or
   `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
   default to advertising the gateway itself;
@@ -335,17 +450,19 @@ ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
 nc -vz -w3 ${PI_LAN_IP} 22          # -> times out: dropped, not rejected
 nc -vz -w3 ${PI_LAN_IP} 3128        # -> times out: Squid is not offered to the DMZ
 
-# From outside (mobile data) — resolve the NAME, not a remembered address.
-# The record going stale is the failure this catches, and a correct port
+# From outside (mobile data) — resolve the NAMES, not a remembered address.
+# A record going stale is the failure this catches, and a correct port
 # forward is not the same thing as a correct record.
-dig +short vpn.${DOMAIN} @1.1.1.1     # must equal the current WAN address
-nc -vz "$(dig +short vpn.${DOMAIN} @1.1.1.1)" 443     # open
-nc -vz -w3 "$(dig +short vpn.${DOMAIN} @1.1.1.1)" 22  # times out — SSH is never forwarded
+dig +short traefik.${DOMAIN} @1.1.1.1   # must equal the current WAN address
+dig +short ${WG_HOST} @1.1.1.1          # the same address, whether or not WG_HOST is under DOMAIN
+nc -vz "$(dig +short traefik.${DOMAIN} @1.1.1.1)" 443     # open
+nc -vz -w3 "$(dig +short traefik.${DOMAIN} @1.1.1.1)" 22  # times out — SSH is never forwarded
 ```
 
-A Cloudflare anycast address in that first answer rather than your own means
-the record is proxied, which breaks WireGuard entirely and makes CrowdSec ban
-the edge — see docs/01-install.md's post-install DNS step.
+A Cloudflare anycast address in either answer rather than your own means that
+record is proxied. On `${DOMAIN}` it makes CrowdSec ban the edge; on
+`${WG_HOST}` it breaks WireGuard entirely — see docs/01-install.md's
+post-install DNS step.
 
 The failures are the DMZ working; the two successes prove it is not merely
 unplugged. If a failure turns into a success, the router is routing VLAN
@@ -381,6 +498,7 @@ keeps working and stops enforcing.
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
 | An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |
 | The standby's port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
+| VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry — §4 |
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
 | Bandwidth Control, if set | §6 | a change of line rate |

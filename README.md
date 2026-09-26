@@ -269,6 +269,7 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
+make reload       # apply a changed .env: containers, wg-easy, firewall and host units, in install order
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
 make logs         # follow all logs
