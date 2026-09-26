@@ -23,14 +23,14 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them |
+| `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3; that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d` |
 | `vpn` | no | wg-easy's masquerade device and peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
-| `bouncer` | yes | CrowdSec decisions enforced in nftables |
+| `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, and the standby sync once its account is in `.env` |
 | `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
@@ -88,6 +88,10 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives;
+- every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
+  value or the `=`, no `export`, no ` #` comment and no CRLF ending. Compose
+  reads each of those one way and the scripts, which parse `.env` literally,
+  another, so a container and a script would disagree on the same password;
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
   seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
@@ -201,7 +205,9 @@ deployment is alive. It asserts what only a running system can show: that no
 container is crash-looping (the failure mode that presents as "running"), that
 AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
 holds one wildcard rather than a certificate per hostname, that Squid denies
-private destinations, that the host bouncer owns its nftables table, and that
+private destinations, that the host bouncer owns its nftables table, that it
+and Traefik's CrowdSec plugin have both pulled decisions in the last two
+minutes, which proves each is loaded and holds a key the LAPI accepts, and that
 `${WG_HOST}` resolves publicly to something that is not a Cloudflare proxy
 address.
 
@@ -327,6 +333,50 @@ install leaves that copy inert.
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
 without disarming the other.
+
+## Reinstalling
+
+A new `.env` gets new secrets, and three volumes keep state bound to the old
+ones:
+
+| Volume | Holds | Bound to |
+|---|---|---|
+| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD` |
+| `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
+| `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
+
+Deleting the checkout leaves them in place, and so do `docker volume prune`
+without `-a` and `docker system prune --volumes`, which leave named volumes
+alone, and `docker compose down -v`, which never removes an external one.
+`setup.sh`'s env step therefore refuses to generate secrets while any of the
+three exists. Either keep the old state, by putting back the `.env` that made
+it and resuming with `./scripts/setup.sh --from preflight`, or start clean:
+
+```bash
+docker ps -aq --filter name=^gw- | xargs -r docker rm -f
+docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data
+./scripts/setup.sh
+```
+
+The other volumes can stay. Keep `gw_traefik_acme` in particular: Let's
+Encrypt issues a certificate for the same names only five times a week, and
+every install that loses it asks for another. What the scripts installed on
+the host itself, from the firewall to the timers, is rewritten by its own step.
+
+If one is missed, it shows up later:
+
+- `gw_wg_easy`: the vpn step says wg-easy refused the login, and that the
+  container never created the account;
+- `gw_crowdsec_data`: the bouncer step finds the LAPI refusing a key and
+  registers that key again, so this one repairs itself;
+- `gw_authentik_db`: `gw-authentik-server` and `gw-authentik-worker` restart
+  with `password authentication failed for user "authentik"`. Put back the old
+  `PG_PASS`, or, with nothing in Authentik yet, start it afresh:
+
+  ```bash
+  docker compose rm -sf authentik-server authentik-worker authentik-postgres
+  docker volume rm gw_authentik_db && sudo ./scripts/host-prep.sh && make up
+  ```
 
 ## Backup and restore
 

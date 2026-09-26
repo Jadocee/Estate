@@ -96,11 +96,19 @@ docker compose exec crowdsec cscli bouncers list
 docker compose exec crowdsec cscli hub list
 ```
 
-`BOUNCER_KEY_traefik` registers the bouncer automatically on first start from
-`CROWDSEC_BOUNCER_KEY`; the same value is rendered into the plugin middleware,
-so the two can never drift. Set `CROWDSEC_ENROLL_KEY` to attach the instance to
-a CrowdSec console account — optional, and the agent works fully offline
-without it, though it then loses the community blocklist.
+`BOUNCER_KEY_traefik` registers the bouncer on start from
+`CROWDSEC_BOUNCER_KEY`, and the same value is rendered into the plugin
+middleware. The registration happens only under a name CrowdSec does not
+already hold, so a database kept from an earlier install, or a key changed in
+`.env` since, leaves the old key registered. The plugin is then refused on
+every poll, and AppSec's 401 becomes a 403 for every public request from
+outside the trusted ranges, which nobody at home sees. `bouncer-setup.sh`
+registers both keys again whenever the LAPI refuses one, and `make smoke`
+fails a bouncer that has not pulled decisions in the last two minutes.
+
+Set `CROWDSEC_ENROLL_KEY` to attach the instance to a CrowdSec console account
+— optional, and the agent works fully offline without it, though it then loses
+the community blocklist.
 
 ### Beyond HTTP — the host bouncer
 
@@ -143,8 +151,9 @@ the package. Three things make it work:
   the decision API off every real interface, which matters because that API can
   add and delete bans.
 - **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
-  plugin's, registered automatically from `BOUNCER_KEY_firewall`, so revoking
-  one bouncer does not disarm the other.
+  plugin's, registered from `BOUNCER_KEY_firewall`, so revoking one bouncer
+  does not disarm the other. `bouncer-setup.sh` checks the key with the LAPI
+  before starting the bouncer, which otherwise exits on `access forbidden`.
 - **Its own table, hooked first.** The bouncer owns `table crowdsec` at priority
   −20; the gateway's own chains sit at 0 (input) and −10 (forward). A ban is
   therefore evaluated before any accept rule. The corollary is invariant 9:

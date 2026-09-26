@@ -643,6 +643,56 @@ else
   bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
 fi
 
+# Registered is not pulling. A bouncer whose key the LAPI does not hold - a
+# database kept from an earlier install, or a key changed in .env since - fails
+# quietly for Traefik: its plugin carries on, and AppSec's 401 becomes a 403 for
+# every public request from outside the trusted ranges, which nobody at home
+# sees. A pull in the last two minutes proves a bouncer is loaded and its key
+# works; the plugin polls every 15 s and the host bouncer every 10 s. The LAPI
+# files pulls from a new address under name@address, so the newest counts.
+if ! need python3; then
+  skip "whether Traefik's plugin and the host bouncer pull decisions — python3 is not installed"
+elif ! pulls="$(docker compose exec -T crowdsec cscli bouncers list -o json 2>/dev/null)"; then
+  bad "could not list CrowdSec's bouncers — whether Traefik's plugin and the host bouncer pull decisions is unknown"
+else
+  while IFS='|' read -r name age; do
+    what="Traefik's CrowdSec plugin"
+    [[ "${name}" == firewall ]] && what="the host bouncer"
+    case "${age}" in
+      never)
+        bad "${what} (bouncer '${name}') has never pulled decisions: it has only just started, its key is refused, or it is not running"
+        printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n' ;;
+      *[!0-9]*|'')
+        bad "could not read CrowdSec's bouncer list: ${age}" ;;
+      *)
+        if (( age <= 120 )); then
+          pass "${what} pulled decisions ${age} s ago (bouncer '${name}')"
+        else
+          bad "${what} last pulled decisions $((age / 60)) min ago (bouncer '${name}'): its key is refused, or it stopped"
+          printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+        fi ;;
+    esac
+  done < <(python3 -c '
+import json, re, sys
+from datetime import datetime, timezone
+try:
+    bouncers = json.load(sys.stdin) or []
+except ValueError as exc:
+    sys.exit(print("traefik|%s" % exc))
+now = datetime.now(timezone.utc)
+for name in ("traefik", "firewall"):
+    newest = None
+    for b in bouncers:
+        if b.get("name") != name and not str(b.get("name")).startswith(name + "@"):
+            continue
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)$", b.get("last_pull") or "")
+        if m:
+            t = datetime.strptime(m.group(1) + m.group(2).replace("Z", "+00:00"), "%Y-%m-%dT%H:%M:%S%z")
+            newest = t if newest is None or t > newest else newest
+    print("%s|%s" % (name, "never" if newest is None else max(0, int((now - newest).total_seconds()))))
+' <<<"${pulls}")
+fi
+
 if ! need systemctl; then
   skip "host bouncer — systemctl is not available"
 elif ! systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
