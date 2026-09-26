@@ -118,12 +118,20 @@ net.core.wmem_max=4194304
 SYSCTL
 sysctl --system >/dev/null
 
-mkdir -p /etc/systemd/resolved.conf.d
-cat >/etc/systemd/resolved.conf.d/99-gateway.conf <<'RESOLVED'
-[Resolve]
-DNSStubListener=no
-RESOLVED
-systemctl restart systemd-resolved || true
+# Where systemd-resolved runs, its stub is switched off so that this host
+# resolves through the file below and nothing else. Debian has shipped it as a
+# package of its own since bookworm and Raspberry Pi OS does not install it, so
+# there it is skipped, and a drop-in left by an earlier run is removed rather
+# than kept as configuration for a service that does not exist.
+RESOLVED_DROPIN=/etc/systemd/resolved.conf.d/99-gateway.conf
+if [[ "$(systemctl show -p LoadState --value systemd-resolved.service 2>/dev/null)" == loaded ]]; then
+  mkdir -p "$(dirname "${RESOLVED_DROPIN}")"
+  printf '[Resolve]\nDNSStubListener=no\n' >"${RESOLVED_DROPIN}"
+  systemctl try-restart systemd-resolved ||
+    echo "WARNING: systemd-resolved did not restart; /etc/resolv.conf is written below regardless" >&2
+else
+  rm -f "${RESOLVED_DROPIN}"
+fi
 
 # NetworkManager, Raspberry Pi OS's default, rewrites /etc/resolv.conf on every
 # lease or link event unless told the file is not its own.
