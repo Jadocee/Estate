@@ -81,12 +81,23 @@ render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
 # Restarting Docker takes the whole gateway down, so it happens only when the
 # configuration actually changes. This script is meant to be safe to re-run,
 # including while the gateway is serving traffic.
+#
+# Containers get resolvers of their own. Left to inherit this host's, Docker's
+# embedded DNS asks AdGuard and then the standby, four seconds each, while
+# every container also inherits 'timeout:1 attempts:1' from the file below and
+# gives up after one. On a fresh install AdGuard serves nothing until its wizard
+# is done and the standby may not exist yet, so every container lookup failed,
+# and CrowdSec's first start with it. No container needs the *.DOMAIN rewrite,
+# and Squid pins AdGuard itself. timeout:5 outlasts Docker's four seconds per
+# upstream, so a silent first resolver still fails over to the second.
 mkdir -p /etc/docker
 candidate="$(mktemp)"
 cat >"${candidate}" <<'DAEMON'
 {
   "userland-proxy": false,
   "live-restore": true,
+  "dns": ["1.1.1.1", "9.9.9.9"],
+  "dns-opts": ["edns0", "timeout:5", "attempts:2"],
   "log-driver": "json-file",
   "log-opts": {
     "max-size": "10m",
@@ -100,6 +111,12 @@ else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
+  # live-restore keeps containers running across the restart, with the settings
+  # they were created with - resolvers included.
+  if [[ -n "$(docker ps -aq --filter name=^gw- 2>/dev/null)" ]]; then
+    echo "Existing gw-* containers keep their old settings until recreated:"
+    echo "  docker compose up -d --force-recreate"
+  fi
 fi
 rm -f "${candidate}"
 
@@ -148,7 +165,9 @@ fi
 # answer it, and after a long power cut a stale clock fails DNSSEC on both
 # resolvers, so only this line lets anything resolve until NTP (by address,
 # below) catches up. 'timeout:1' keeps it out of normal operation, where it
-# would resolve internal names to public addresses.
+# would resolve internal names to public addresses. It is this host's list
+# only: containers never see it or its options, since daemon.json above gives
+# them their own.
 : "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}"
 rm -f /etc/resolv.conf
 cat >/etc/resolv.conf <<RESOLV

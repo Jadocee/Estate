@@ -27,7 +27,23 @@ command -v nft >/dev/null ||
 # The bouncer talks to the LAPI published on loopback by stacks/security.yaml.
 # Without that binding it starts, fails to authenticate and enforces nothing.
 if ! timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null; then
-  cat >&2 <<'ERR'
+  # A container that exists but does not listen needs a different answer from
+  # one that was never started: its first start installs the hub collections
+  # and registers with the online API, so it restarts until containers can
+  # reach the internet, and "bring the stack up" sends the operator in a circle.
+  state="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' gw-crowdsec 2>/dev/null || true)"
+  if [[ -n "${state}" ]]; then
+    cat >&2 <<ERR
+Nothing is listening on 127.0.0.1:8080, and gw-crowdsec is ${state% *} after ${state#* } restarts.
+
+Its first start installs the hub collections and registers with the online API,
+which needs DNS and HTTPS from inside containers and can take a minute. The log
+says which it is:
+
+  docker logs --tail 20 gw-crowdsec
+ERR
+  else
+    cat >&2 <<'ERR'
 Nothing is listening on 127.0.0.1:8080.
 
 The CrowdSec LAPI must be published on loopback before the host bouncer can
@@ -35,6 +51,7 @@ register. Bring the stack up first:
 
   docker compose up -d crowdsec
 ERR
+  fi
   exit 1
 fi
 

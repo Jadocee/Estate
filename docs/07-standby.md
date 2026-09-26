@@ -57,6 +57,7 @@ AdGuard, and that is not worth an exception in their rules:
 | WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi. `INIT_DNS` is applied once, and every existing peer's `.conf` would have to be re-issued. `make smoke` asserts the value |
 | Squid | `dns_nameservers ${PI_LAN_IP}` | it runs on the Pi |
 | The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}`, then `1.1.1.1` | two named resolvers, without depending on keepalived (AGENTS.md §5) |
+| The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from `daemon.json` | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (AGENTS.md §5) |
 | The probes | the address under test | `make smoke`, `client-check.sh` and keepalived each ask a specific node on purpose |
 
 Proxmox and the VMs are configured in their guests, outside this repository.
