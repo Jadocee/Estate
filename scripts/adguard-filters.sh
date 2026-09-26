@@ -5,9 +5,10 @@
 # AdGuardHome.yaml would fight it for ownership. This uses the API instead,
 # which means it runs AFTER the setup wizard rather than before it.
 #
-# Idempotent and additive: a list already present is left alone, and a list you
-# removed in the UI is not silently reinstated on the next run. The file is the
-# default set, not an enforced one.
+# Idempotent and additive: a list already present is left alone, and a list
+# disabled in the UI stays disabled. A list deleted in the UI is missing by URL
+# and is added again, so disable rather than delete, or comment it out in
+# filters.tsv. The file is the default set, not an enforced one.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,7 +1,9 @@
 # Raspberry Pi 4 Gateway Stack
 
 Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
-both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS),
+both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS, with
+a standby on a Pi Zero 2 W that takes the LAN's resolver address when they
+fail — [docs/07-standby.md](docs/07-standby.md)),
 Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
 access — it does nothing for a device that stays at home; see
 [docs/02-networking.md](docs/02-networking.md)),
@@ -23,16 +25,20 @@ flowchart TB
     GW["table inet gateway<br/>input priority 0, forward priority -10, both policy drop"]
     TFK["Traefik<br/>CrowdSec plugin in-process — sees HTTP, and only HTTP"]
     WGE["wg-easy — host netns, so wg0 really terminates here"]
-    AG["AdGuard Home"]
-    UB["Unbound"]
+    AG["AdGuard Home<br/>on ${PI_LAN_IP}:53 and ${DNS_VIP}:53"]
+    UB["Unbound, 172.28.1.53"]
     SQ["Squid"]
+    KA["keepalived — host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
+  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-backup: AdGuard and Unbound only"]
   DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
   ROOT(["Root servers"])
 
   NET --> RTR --> PRE
-  LANC -->|"only what is addressed to the Pi:<br/>DNS 53, Squid 3128, ingress 80/443,<br/>SSH and the wg-easy UI from @trusted_admin"| PRE
+  RTR -.->|"DHCP ADVERTISES ${DNS_VIP} as the only resolver —<br/>advertised, never enforced"| LANC
+  LANC -->|"only what is addressed to the Pi:<br/>DNS on ${DNS_VIP} while the Pi holds it, Squid 3128,<br/>ingress 80/443, SSH and the wg-easy UI from @trusted_admin"| PRE
+  LANC -.->|"DNS on ${DNS_VIP} while the standby holds it"| SBY
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
@@ -40,7 +46,10 @@ flowchart TB
   GW -->|"forward — oifname gw-*"| AG
   GW -->|"forward — oifname gw-*"| SQ
   GW -->|"input — udp ${WG_PORT}"| WGE
-  AG -->|"upstream unbound:53"| UB --> ROOT
+  GW -->|"input — VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
+  KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
+  AG -->|"upstream 172.28.1.53:53"| UB --> ROOT
+  AG -.->|"its rewrites, rules and clients, copied every<br/>15 minutes by gateway-standby-sync.timer"| SBY
   TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
 ```
 
@@ -59,11 +68,19 @@ the only LAN traffic in this picture is traffic addressed to the Pi on purpose
 — which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
 only on the DMZ, the one segment the Pi actually routes.
 
+What DHCP advertises is `${DNS_VIP}`, not the Pi. keepalived, a host service
+rather than a container, keeps that address on this Pi while AdGuard, Unbound
+and the clock pass their probes, and a Pi Zero 2 W running
+selfhost-gateway-backup takes it over when they do not. The standby covers DNS
+and ad-blocking and nothing else. Traefik, WireGuard, the DMZ, Authentik and
+Squid all stop with the Pi. DMZ hosts, VPN peers and Squid keep resolving at
+`${PI_LAN_IP}` by decision (docs/07-standby.md §1).
+
 
 | Network | Purpose | Internal |
 |---|---|---|
 | `gw_edge` | Traefik to any routed service | no |
-| `gw_dns` | AdGuard to Unbound | no |
+| `gw_dns` | AdGuard to Unbound (at `172.28.1.53`), and the standby sync's run container | no |
 | `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
@@ -101,10 +118,20 @@ that was supposed to authenticate them.
    `scripts/render.sh` is the only place that knows how — the host scripts use
    the same renderer, so the firewall and the proxy cannot disagree about what
    `LAN_SUBNET` means.
-3. **Split DNS.** AdGuard is authoritative for the LAN, forwards to a private
-   recursive Unbound (no third-party resolver sees your queries), and holds a
-   DNS rewrite `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services
-   directly rather than hairpinning through the router.
+3. **Split DNS, with a standby.** AdGuard is authoritative for the LAN,
+   forwards to a private recursive Unbound at a fixed address (no third-party
+   resolver sees your queries), and holds a DNS rewrite
+   `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services directly
+   rather than hairpinning through the router. The router advertises one
+   resolver, `${DNS_VIP}`, a floating address that keepalived moves to a Pi
+   Zero 2 W running
+   [selfhost-gateway-backup](https://github.com/Jadocee/selfhost-gateway-backup)
+   whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
+   same rewrite and carries the Pi's rules, allowlists and clients, pushed
+   every 15 minutes and read back. It has lean blocklists of its own, because
+   512 MB cannot hold the Pi's. One advertised address rather than two keeps
+   every device on the same filtering, and moves the failover decision onto
+   hardware this repository configures.
 4. **Five middleware chains, one per router.** `chain-public`,
    `chain-authenticated` (both require a DMZ backend), `chain-identity`
    (Authentik's own routes, the single recorded exception), `chain-internal`
@@ -149,7 +176,7 @@ that was supposed to authenticate them.
 ├── stacks/                   one Compose file per concern
 │   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
-│   ├── dns.yaml              AdGuard Home, Unbound
+│   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid
 │   └── observability.yaml    Dozzle (live), Vector (archive)
@@ -158,13 +185,15 @@ that was supposed to authenticate them.
 │   │   ├── traefik/          static config plus dynamic/ routers
 │   │   ├── nftables/         host firewall policy
 │   │   ├── network/          systemd-networkd VLAN units
+│   │   ├── keepalived/       the floating DNS address: VRRP instance, probes, weights
 │   │   ├── squid/            forward proxy policy
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
 │   │   └── bouncer/          host firewall bouncer configuration
-│   ├── static/               bind-mounted verbatim, no substitution
-│   │   ├── unbound/
+│   ├── static/               bind-mounted or installed verbatim, no substitution
+│   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line
+│   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
@@ -175,7 +204,10 @@ that was supposed to authenticate them.
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
+│   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
+│   ├── failover-ctl.sh       handover, reclaim and status, for planned work
+│   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
@@ -201,6 +233,13 @@ an empty `ipAllowList` or ACL does not look like a failure until it is one.
 `vms/media/` is deliberately inside this tree so the whole deployment is
 versioned together, but it is deployed to the media VM rather than the Pi.
 
+The standby is the exception. It is a separate repository,
+selfhost-gateway-backup, deployed to the Pi Zero 2 W. Its AdGuard and Unbound
+pins, its copies of `unbound.conf`, `dns-health.sh`, `lib.sh` and `render.sh`,
+and its VRRP parameters must match these. `make validate` compares them
+against a sibling checkout (`../selfhost-gateway-backup`, or `STANDBY_REPO`)
+and says "not checked" when there is none.
+
 ## Documentation
 
 | Document | Covers |
@@ -212,6 +251,7 @@ versioned together, but it is deployed to the media VM rather than the Pi.
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
+| [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
 
 ## Common operations
 
@@ -223,8 +263,13 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
+make restart      # recreate everything; DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
 make logs         # follow all logs
+make failover-status  # who holds DNS_VIP, the handover flag, and whether the standby answers
+make handover     # hand DNS_VIP to the standby for planned work, if it answers (FORCE=1 overrides)
+make reclaim      # take it back
+make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
 make ban IP=x     # add a CrowdSec decision
 make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
@@ -241,9 +286,11 @@ make setup                          # every step, in order, idempotent
 ```
 
 The order matters — the bouncer cannot register before the LAPI is published,
-and the schedule needs the volumes to exist — so it lives in one script rather
-than in prose. Validation fails if a script is added without being wired into
-it.
+keepalived cannot hear the standby before the firewall admits VRRP, and the
+schedule needs the volumes to exist — so it lives in one script rather than in
+prose. Validation fails if a script is added without being wired into it. The
+standby has an install order of its own, in its own repository;
+docs/07-standby.md §8 has what surrounds it.
 
 ## Sizing and alternatives
 

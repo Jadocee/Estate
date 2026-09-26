@@ -1,8 +1,11 @@
 # Blocklists applied to AdGuard Home by scripts/adguard-filters.sh.
 #
-# Format: name <TAB> url. Comment a line out with '#' to drop that list; the
-# script never removes a list you added by hand in the UI, and never re-adds
-# one you removed, so this file is the default set rather than the enforced set.
+# Format: name <TAB> url. Comment a line out with '#' to stop adding that list.
+# The script adds each list here that AdGuard does not already hold, matched by
+# exact URL, and never removes or re-enables one, so a list disabled in the UI
+# stays disabled, and a list deleted in the UI returns at the next run unless it
+# is commented out here too. This file is the default set rather than the
+# enforced set.
 #
 # Footprint matters on a Pi 4. These fourteen lists total roughly 61 MB of rule
 # text, and AdGuard holds its rules in memory alongside Authentik (~2 GB) and

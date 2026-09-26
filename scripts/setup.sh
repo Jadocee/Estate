@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The gateway's install order, in one place.
 #
-# Bringing this deployment up means running five things in an order that
-# matters: the bouncer cannot register before the LAPI is published, the
-# schedule needs the volumes to exist, and the firewall must not be applied
-# before there is something to protect. That order used to live only in
-# docs/01-install.md, where it could drift from the scripts it describes.
+# Bringing this deployment up means running six things in an order that
+# matters: the bouncer cannot register before the LAPI is published, keepalived
+# cannot hear the standby before the firewall admits VRRP, the schedule needs
+# the volumes to exist, and the firewall must not be applied before there is
+# something to protect. That order used to live only in docs/01-install.md,
+# where it could drift from the scripts it describes.
 #
 # Every step is idempotent and re-runnable. Run the whole thing, or one step:
 #
@@ -34,7 +35,8 @@ STEPS=(
   "vpn|no|Set wg-easy's masquerade device and peer keepalive (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
-  "schedule|yes|Log rotation, pruning, nightly backup, weekly drill (scripts/schedule.sh)"
+  "failover|yes|Floating DNS address and standby hand-off (scripts/failover-setup.sh)"
+  "schedule|yes|Log rotation, pruning, backup, drill, standby sync (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
@@ -172,6 +174,7 @@ step_stack()    { run docker compose up -d; }
 step_vpn()      { run ./scripts/wg-easy-config.sh; }
 step_firewall() { run as_root ./scripts/dmz-setup.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
+step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
 
 # Blocklists need AdGuard's admin account, which only exists once the setup
@@ -246,16 +249,27 @@ if [[ ${status} -eq 0 ]]; then
 Setup complete. What is not automated, because it needs a browser or a router:
 
   1. AdGuard   https://dns.<domain>  — wizard, admin port 3000, upstream
-               unbound:53, DNS rewrite *.<domain> -> <PI_LAN_IP>
-               then: make adguard-filters   (applies the default blocklists)
-  2. Router    docs/05-router.md — port forwards, DNS, VLAN 20, static route
+               172.28.1.53:53 (Unbound's fixed address; unbound:53 does not
+               resolve), DNS rewrite *.<domain> -> <PI_LAN_IP>, and under DNS
+               settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0
+               then: put its account in .env as ADGUARD_USER/ADGUARD_PASSWORD,
+                     make adguard-filters            (default blocklists)
+                     sudo ./scripts/failover-setup.sh (probe names out of the log)
+  2. Router    docs/05-router.md — port forwards, DHCP DNS = <DNS_VIP> and
+               nothing else, VLAN 20, static route
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
                that wg-easy-config.sh can no longer log in (docs/01-install.md)
   4. Authentik https://auth.<domain>/if/flow/initial-setup/
+  5. Standby   build selfhost-gateway-backup on the Pi Zero 2 W at
+               <STANDBY_LAN_IP>, put its AdGuard account in .env as
+               STANDBY_ADGUARD_USER/STANDBY_ADGUARD_PASSWORD, then
+               sudo ./scripts/schedule.sh   (installs the 15-minute sync)
+               docs/07-standby.md
 
 Then confirm the parts that fail silently:
 
   make smoke            does the running deployment actually work
+  make failover-status  who holds <DNS_VIP>, and does the standby answer
   make cache-report     is anything using the proxy
   make drill            does the newest backup actually restore
   systemctl list-timers 'gateway-*'

@@ -4,7 +4,8 @@ COMPOSE := docker compose
 .PHONY: help setup validate up down restart render logs ps pull update backup restore drill \
         backup-push check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
-        ban unban decisions dmz bouncer clean
+        ban unban decisions dmz bouncer clean \
+        failover handover reclaim failover-status standby-sync
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -21,8 +22,14 @@ up: validate ## Start the full stack
 down: ## Stop the stack, leaving volumes intact
 	$(COMPOSE) down
 
-restart: ## Recreate every service
-	$(COMPOSE) up -d --force-recreate
+# DNS_VIP moves to the standby first when it answers, so recreating AdGuard
+# costs the LAN nothing. A refused handover is printed and the restart goes on;
+# the flag is cleared again even when the restart fails, or this Pi would stay
+# demoted after it recovered.
+restart: ## Recreate every service; DNS moves to a healthy standby meanwhile
+	-@sudo ./scripts/failover-ctl.sh handover
+	$(COMPOSE) up -d --force-recreate || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
+	-@sudo ./scripts/failover-ctl.sh reclaim
 
 render: ## Re-render configuration after editing a template
 	$(COMPOSE) up -d --force-recreate config-render traefik squid vector crowdsec
@@ -54,11 +61,15 @@ inventory-baseline: ## Record the current LAN membership as the baseline to comp
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh
 
+# The sync service sits behind a profile, so a plain pull would leave its
+# image to be fetched inside the timer's five-minute window.
 pull: ## Fetch newer images without applying them
-	$(COMPOSE) pull
+	$(COMPOSE) --profile standby-sync pull
 
-update: pull ## Pull and apply newer images, then prune
-	$(COMPOSE) up -d
+update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile
+	-@sudo ./scripts/failover-ctl.sh handover
+	$(COMPOSE) up -d || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
+	-@sudo ./scripts/failover-ctl.sh reclaim
 	docker image prune -f
 
 backup: ## Snapshot volumes, Postgres and a checksummed manifest
@@ -79,7 +90,27 @@ dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 bouncer: ## Install the host CrowdSec firewall bouncer (nftables)
 	@sudo ./scripts/bouncer-setup.sh
 
-schedule: ## Install log rotation, pruning, the nightly backup and weekly drill
+failover: ## Install keepalived: this Pi holds DNS_VIP while healthy, the standby otherwise
+	@sudo ./scripts/failover-setup.sh
+
+handover: ## Hand DNS_VIP to the standby for maintenance, if it answers (FORCE=1 overrides)
+	@sudo $(if $(FORCE),FORCE=$(FORCE)) ./scripts/failover-ctl.sh handover
+
+reclaim: ## Take DNS_VIP back from the standby after maintenance
+	@sudo ./scripts/failover-ctl.sh reclaim
+
+failover-status: ## Who holds DNS_VIP, the handover flag, and whether the standby answers
+	@sudo ./scripts/failover-ctl.sh status
+
+standby-sync: ## Push AdGuard settings to the standby now and verify (FORCE=1 overrides standby-side edits)
+	@if [ "$(FORCE)" = "1" ]; then \
+	  sudo FORCE=1 ./scripts/standby-sync.sh; \
+	else \
+	  sudo systemctl start gateway-standby-sync.service || \
+	    { echo "Failed, or not installed. See: journalctl -u gateway-standby-sync.service -n 60" >&2; exit 1; }; \
+	fi
+
+schedule: ## Install log rotation, pruning, the nightly backup, weekly drill and standby sync
 	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans

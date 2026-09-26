@@ -2,9 +2,9 @@
 # Renders config/templates/<tree>/**/*.tmpl into <OUT>/<tree>/...
 #
 # Runs unchanged inside the config-render container and on the host from
-# dmz-setup.sh, bouncer-setup.sh and validate.sh, so the list of substitutable
-# variables exists in exactly one place. Anything that reaches a config file
-# from .env passes through here.
+# dmz-setup.sh, bouncer-setup.sh, failover-setup.sh and validate.sh, so the list
+# of substitutable variables exists in exactly one place. Anything that reaches
+# a config file from .env passes through here.
 set -eu
 
 SRC="${RENDER_SRC:-/templates}"
@@ -15,6 +15,7 @@ TREES="${RENDER_TREES:-traefik squid vector crowdsec}"
 # build if the two drift apart.
 VARS='DOMAIN ACME_EMAIL
 LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP ADMIN_SUBNET
+DNS_VIP STANDBY_LAN_IP
 WG_SUBNET WG_PORT
 DMZ_IF DMZ_VLAN_ID DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
 DOCKER_SUBNET

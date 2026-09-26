@@ -24,7 +24,8 @@ root escalate individually, which keeps `docker compose` out of root's hands.
 | `vpn` | no | wg-easy's masquerade device and peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables |
-| `schedule` | yes | rotation, pruning, nightly backup, weekly drill |
+| `failover` | yes | keepalived: this Pi holds the floating DNS address, `DNS_VIP`, while healthy, and hands it to the standby otherwise |
+| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, and the standby sync once its account is in `.env` |
 | `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
 | `smoke` | no | proves the running deployment works — advisory on a first run |
 
@@ -50,7 +51,20 @@ ${EDITOR:-nano} .env
 The order is not arbitrary. `bouncer` registers against the LAPI that
 `stacks/security.yaml` publishes on `127.0.0.1:8080`, so the stack has to be up
 first; it refuses to proceed rather than installing a bouncer that silently
-enforces nothing. `schedule` needs the volumes `host` creates.
+enforces nothing. `failover` comes after `firewall`: keepalived hears the
+standby only through `gateway.nft`'s VRRP accept, and without it each node
+would take the other for dead and both would claim the address, so
+`failover-setup.sh` refuses until the loaded ruleset has it. `schedule` needs
+the volumes `host` creates.
+
+`failover` needs no standby to be useful. Until one answers at
+`STANDBY_LAN_IP`, this Pi holds `DNS_VIP` alone and `make smoke` says
+"no standby". The standby is a Pi Zero 2 W running its own repository,
+selfhost-gateway-backup, and is built afterwards — [07-standby.md](07-standby.md)
+§8. With `ADGUARD_USER` and `ADGUARD_PASSWORD` set, `failover-setup.sh` also
+keeps keepalived's probe names out of AdGuard's query log and statistics. On a
+fresh install AdGuard's wizard has not run yet, so that part is left as a note
+rather than failing the step; run `make failover` again after the wizard.
 
 Individual steps, when something needs redoing:
 
@@ -82,6 +96,26 @@ Individual steps, when something needs redoing:
 - every router carries a middleware chain, and every router on a public chain
   is resolved through its service to the addresses it proxies, which must be
   inside `DMZ_SUBNET` — being declared in the right file is not enough;
+- `DNS_VIP` and `STANDBY_LAN_IP` are two distinct addresses inside a /24
+  `LAN_SUBNET`, clear of every declared host and outside `ADMIN_SUBNET` and
+  the DMZ. The standby's AdGuard password is not the Pi's, no AdGuard
+  credential contains a `$`, and `.env` sets no `COMPOSE_PROFILES`;
+- every AdGuard port names a host address, and Unbound sits at `172.28.1.53`,
+  AdGuard's upstream. On the gateway itself, `net.ipv4.ip_nonlocal_bind` is 1,
+  and the rendered `keepalived.conf` passes `keepalived -t` where that can run
+  — as root, with `${LAN_IF}` and the installed probe script present. Anywhere
+  else it says "not checked";
+- the standby sync makes one pass and exits, leaves blocklists, query log and
+  statistics to the standby, and has a log verdict that catches each of three
+  canned bad logs;
+- the VRRP accept comes before `ct state established`, no VRRP drop comes
+  before it, and the catch-all VRRP drop exists and comes before any other
+  accept. Every drop that protects the standby comes before the accept it
+  guards: its SSH at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from
+  anything but `gw-dns`, and the standby's own traffic to Traefik;
+- with a checkout of selfhost-gateway-backup beside this one (or
+  `STANDBY_REPO`), the two agree on image pins, the files they share and
+  keepalived's VRRP parameters. Without it the check says "not checked";
 - `host-prep.sh` creates every external network and volume, and `setup.sh`
   references every installer script.
 
@@ -92,7 +126,7 @@ fails, the fix is the configuration, not the check.
 
 Four of the failure modes in AGENTS.md §8 are the same failure — a variable
 that did not arrive — and they are hard to recognise because the substitution
-has one choke point and five callers, whose outputs are owned by four different
+has one choke point and six callers, whose outputs are owned by five different
 things.
 
 ```mermaid
@@ -109,12 +143,13 @@ flowchart TB
 
   OUT["rendered output<br/>0600 for bouncer/, traefik/crowdsec-lapi-key<br/>and vector/remote.yaml; readable otherwise"]
 
-  subgraph CALLERS["five callers, four owners"]
+  subgraph CALLERS["six callers, five owners"]
     direction TB
     C1["config-render container<br/>traefik squid vector crowdsec"]
     C2["host-prep.sh — crowdsec"]
     C3["dmz-setup.sh — nftables network"]
     C4["bouncer-setup.sh — bouncer"]
+    C6["failover-setup.sh — keepalived"]
     C5["validate.sh — everything, twice"]
   end
 
@@ -122,6 +157,7 @@ flowchart TB
   OUT --> C2 --> V2["config/rendered/crowdsec<br/>bind-mounted as ONE file, because<br/>CrowdSec owns /etc/crowdsec"]
   OUT --> C3 --> V3["/etc/systemd/network/ and<br/>/etc/nftables.conf, installed as root"]
   OUT --> C4 --> V4["/etc/crowdsec/bouncers/... at 0600"]
+  OUT --> C6 --> V6["/etc/keepalived/keepalived.conf, root-owned,<br/>replaced only after keepalived -t passes on a candidate"]
   OUT --> C5 --> V5["a throwaway tree — the check, not the deployment"]
 ```
 
@@ -151,6 +187,21 @@ private destinations, that the host bouncer owns its nftables table, and that
 `${WG_HOST}` resolves publicly to something that is not a Cloudflare proxy
 address.
 
+It also checks the failover as a client would meet it. `${DNS_VIP}` must
+answer the rewrite and Unbound's TTL-0 probe, and so must the standby at
+`${STANDBY_LAN_IP}`. keepalived must be active and in no FAULT, with no line in
+its journal saying it dropped part of its configuration, and `${DNS_VIP}` must
+sit where this Pi's own probes say it should. The last standby sync must have
+succeeded within the hour. With `ADGUARD_USER` and `ADGUARD_PASSWORD` in
+`.env`, it also reads AdGuard's settings back: the upstream, the rate-limit
+prefix, `cache_ttl_min`, and the probe names kept out of the query log.
+
+The daily `gateway-smoke.timer` runs it with `--strict`, where a check that
+could not run is a failure. Unset `ADGUARD_*` or `STANDBY_ADGUARD_*` is a
+choice rather than a check that could not run, so it is reported as a note and
+does not fail the run; a missing iputils `arping`, which the split-brain check
+needs and `failover-setup.sh` installs, does.
+
 Two things it deliberately does not assert, because from the Pi they cannot
 fail. Whether the chain split holds — `lan-only` admitting the LAN and
 `admin-only` refusing it — cannot be seen from the gateway: Docker source-NATs a
@@ -161,7 +212,7 @@ at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
 Both are questions a client has to answer for itself:
 
 ```bash
-make client-env                     # on the Pi: prints five addressing values, nothing secret
+make client-env                     # on the Pi: prints seven addressing values, nothing secret
 eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
@@ -171,10 +222,12 @@ as its gateway (a Wi-Fi box still NATting fails this), whether the Pi is one
 layer-2 hop away (behind a box still routing there is no neighbour entry for
 it at all — the client never ARPs for an off-link address), which DHCP server
 issued the lease (a second one is the intermittent-DNS
-failure), whether the *only* advertised resolver is the Pi, whether the
+failure), whether the *only* advertised resolver is `${DNS_VIP}` — the Pi's or
+the standby's own address in its place is a failure too — whether the
 split-horizon rewrite reaches the device through its own resolver and also
 when AdGuard is asked directly (the pair says whether the device or the rewrite
-is at fault), whether known-listed names are blocked from there, and both
+is at fault), whether the standby would give the same answer if it took over,
+whether known-listed names are blocked from there, and both
 halves of the chain split — expecting the forward-auth redirect rather than a
 403 when the client is inside `${ADMIN_SUBNET}`. Run it once wired and once
 wireless: the wireless run is the test of the access point's bridging.
@@ -201,10 +254,14 @@ sudo ./scripts/schedule.sh
 ```
 
 That installs `gateway-alert@.service` and puts `OnFailure=` on the nightly
-backup, the weekly restore drill and the daily smoke test. The alert carries
-the unit name, its result and how old the newest backup is — deliberately not
-the failing unit's log output, which holds tokens and addresses that a
-notification service is a weaker place to keep than the gateway.
+backup, the weekly restore drill, the daily smoke test, the off-box push and
+the standby sync, when those two are configured. The smoke test, the push and
+the sync report their second consecutive failure, not their first, and the
+sync, which runs every 15 minutes, then reminds at most hourly while it keeps
+failing. The alert carries the unit name, its result and how old the newest
+backup is — deliberately not the failing unit's log output, which holds tokens
+and addresses that a notification service is a weaker place to keep than the
+gateway.
 
 Leave `ALERT_URL` empty and none of it is installed; clearing it and re-running
 `schedule.sh` removes it again. `make validate` reports the unset case rather
@@ -218,7 +275,12 @@ sudo systemctl start gateway-alert@gateway-backup.service   # should notify
 
 **What it cannot tell you** is that the Pi is off, or that its internet is
 down: a failure notification needs the failing host well enough to send it.
-Those failures are silence, and silence looks like success. Covering them needs
+The standby covers the first of those. It alerts from its own `ALERT_URL`, a
+different ntfy topic, when it has held `DNS_VIP` for five to ten minutes
+([07-standby.md](07-standby.md)). The reverse holds while the standby sync is
+configured: a dead standby fails it, and this Pi reports that about 30 minutes
+in. A WAN outage, and a power cut that takes both boxes, are still silence,
+and silence looks like success. Covering those needs
 an off-box service expecting a periodic check-in — AGENTS.md §7.19.
 
 ## Generating secrets
@@ -364,6 +426,20 @@ database and brings everything back up:
 make restore FROM=/srv/backup/gateway/20260101-030000
 ```
 
+Stopping the stack stops AdGuard, so the restore first hands `DNS_VIP` to the
+standby, and takes it back once the stack is up again. If the standby does not
+take the address, the restore refuses before anything is stopped. Accepting
+the LAN's DNS outage instead has to be asked for:
+
+```bash
+sudo ./scripts/restore.sh --from /srv/backup/gateway/20260101-030000 --no-standby
+```
+
+On a Pi where keepalived is not running yet — a rebuild before
+`failover-setup.sh` — there is nothing to hand over, and it says so and goes
+ahead. [07-standby.md](07-standby.md) §9.2 covers a restore that fails part
+way.
+
 A real restore also puts `crowdsec.db` back into `gw_crowdsec_data` from the
 snapshot, because the archive deliberately does not carry it. Without that step
 the agent would come up on an empty database: every ban gone, and both bouncers
@@ -375,8 +451,16 @@ a database from a newer wg-easy than the stack pins, because that schema
 migrates forward only.
 
 Two things are outside the backup by design: `.env` unless you encrypted it,
-and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`
-and `schedule.sh` after rebuilding a Pi.
+and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`,
+`failover-setup.sh` and `schedule.sh` after rebuilding a Pi, then
+`make standby-sync`, which pushes the restored AdGuard's settings to the
+standby and proves the restored AdGuard still accepts `ADGUARD_USER` and
+`ADGUARD_PASSWORD`. The standby itself is not backed up at all: it is rebuilt
+from its repository and the first sync. A freshly rebuilt standby holds only
+its `adguard-setup.sh` seeds, and the sync recognises that and pushes. One
+that was only partly reset, or whose blocklists changed, is refused as
+changed on the standby, and its first push is `make standby-sync FORCE=1`
+([07-standby.md](07-standby.md) §10).
 
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
 application and flow by hand. That is the single artefact the drill exists for.
@@ -449,6 +533,13 @@ not an image — the CrowdSec Traefik plugin's `version:` in the static template
 — against `proxy.golang.org`, because a Go module tag the image loop never
 sees is a hold that goes stale in silence.
 
+**AdGuard and Unbound are pinned in two repositories.** The standby runs the
+same tags, and a `stacks/dns.yaml` bump is half a change until
+selfhost-gateway-backup's `compose.yaml` carries it too. The standby moves
+first, then this Pi, in the same sitting, because every sync in between fails
+on the version difference ([07-standby.md](07-standby.md) §9.4). `make pull`
+fetches the standby sync's own image too, although `make up` never starts it.
+
 **Before applying a CrowdSec bump, take a backup.** The first start of a new
 agent version migrates its SQLite schema in place, and the first stream pull
 afterwards re-sends every active decision to both bouncers (harmless, but
@@ -460,30 +551,57 @@ ahead of the code.
 
 ## Post-install
 
-1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, set the admin
-   interface to port **3000** (Traefik routes to 3000), upstream DNS to
-   `unbound:53`, then add the DNS rewrite `*.<domain>` -> `<PI_LAN_IP>`.
-   Then apply the default blocklists:
+1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, and set the
+   admin interface to port **3000** (Traefik routes to 3000). Then, in its DNS
+   settings:
+
+   - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
+     `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
+     resolves an upstream *name* through its bootstrap servers, Quad9 by
+     default, and never through Docker's DNS, so the service name does not
+     resolve (AGENTS.md §5). The standby's Unbound has the same address, so
+     the value is right there too when the sync copies it;
+   - **`ratelimit_subnet_len_ipv4` 32**, the IPv4 prefix length AdGuard's rate
+     limit counts by. At the default of 24, every device on the LAN shares one
+     budget of 20 queries a second;
+   - **`cache_ttl_min` 0**, the minimum-TTL override, with optimistic caching
+     left off. keepalived's Unbound probe is a TTL-0 record, and either
+     setting would let AdGuard answer it from cache after Unbound had died.
+
+   Add the DNS rewrite `*.<domain>` -> `<PI_LAN_IP>`. Then put the account the
+   wizard created in `.env` as `ADGUARD_USER` and `ADGUARD_PASSWORD` — never
+   with a `$` — and run:
 
    ```bash
-   make adguard-filters
+   make adguard-filters                # the default blocklists
+   sudo ./scripts/failover-setup.sh    # keeps keepalived's probe names out of the query log and statistics
    ```
 
-   The set lives in `config/static/adguard/filters.tsv`. The script is
+   These are the Pi's settings to own. The standby sync copies them, together
+   with the rewrite, the custom rules, the allowlists and the clients, to the
+   standby, and `make smoke` checks each one. Change them here and never on
+   the standby ([07-standby.md](07-standby.md) §5).
+
+   The blocklist set lives in `config/static/adguard/filters.tsv`. The script is
    additive and idempotent: it adds what is missing, leaves what is already
-   there, and does not reinstate a list you removed in the UI — so the file is
-   the default set rather than an enforced one. Put `ADGUARD_USER` and
-   `ADGUARD_PASSWORD` in `.env` and `scripts/setup.sh` applies them for you on
-   a rebuild; without them the script prompts.
+   there, and does not re-enable a list you disabled in the UI — so the file is
+   the default set rather than an enforced one. A list you *delete* in the UI
+   is missing by URL and comes back the next time the script runs, so disable
+   one rather than deleting it. With `ADGUARD_USER` and
+   `ADGUARD_PASSWORD` in `.env`, `scripts/setup.sh` applies them for you on a
+   rebuild; without them the script prompts. None of these lists reaches the
+   standby, which owns a lean set of its own.
 
    AdGuard holds its rules in memory, and these fourteen lists total roughly
    61 MB of rule text — 43 MB of which is HaGeZi's Threat Intelligence Feeds.
    On an 8 GB Pi alongside Authentik that is comfortable; on 4 GB, comment out
    TIF first and watch the container's memory before adding it back.
 2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
-   advertise the Pi as the *only* DNS server, reserve its address, and add a
-   static route to the DMZ. Full procedure, with the traps that silently
-   disable the DMZ, in [05-router.md](05-router.md). If a television, a
+   advertise `${DNS_VIP}` as the *only* DNS server, keep `${DNS_VIP}` and
+   `${STANDBY_LAN_IP}` out of the DHCP pool, reserve the Pi's address and the
+   standby's, and add a static route to the DMZ. Full procedure, with the
+   traps that silently disable the DMZ, in [05-router.md](05-router.md). Then
+   build the standby ([07-standby.md](07-standby.md) §8). If a television, a
    downstream Wi-Fi router or other consumer devices are attached, read
    [06-segments.md](06-segments.md) as well — it covers what LAN membership
    grants them and which controls are actually available.

@@ -3,10 +3,12 @@
 #
 # validate.sh proves the configuration is coherent. This proves the deployment
 # is alive: that the containers stayed up rather than crash-looping, that DNS
-# resolves and rewrites, that Traefik holds one wildcard rather than a
-# certificate per hostname, that Squid denies private destinations, that the
-# host bouncer is enforcing, that wg-easy's database still agrees with .env and
-# its setup wizard is closed, and that the public record points where it should.
+# resolves and rewrites, that DNS_VIP is held by a healthy node with a standby
+# ready to take it and the sync keeping that standby current, that Traefik
+# holds one wildcard rather than a certificate per hostname, that Squid denies
+# private destinations, that the host bouncer is enforcing, that wg-easy's
+# database still agrees with .env and its setup wizard is closed, and that the
+# public record points where it should.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -53,6 +55,15 @@ need() { command -v "$1" >/dev/null 2>&1; }
 # must be no `|| echo` fallback here — that was the defect described above.
 http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
 
+# The first A answer from a server, returning dig's own status: 9 means nothing
+# replied at all, which is a different repair from a wrong answer.
+ask() {  # ask NAME SERVER
+  local out rc
+  out="$(dig +short +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
+  grep -E '^[0-9.]+$' <<<"${out}" | head -n1
+  return "${rc}"
+}
+
 need docker || { echo "docker is not installed — run this on the Pi, after 'make up'." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
@@ -75,6 +86,11 @@ fi
 restarting=""; notrunning=""; unhealthy=""; total=0
 while read -r name; do
   [[ -n "${name}" ]] || continue
+  # The standby sync's `compose run` container comes and goes every fifteen
+  # minutes and is caught mid-exit by an overlapping run; its unit's result is
+  # checked below instead.
+  [[ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.oneoff"}}' "${name}" 2>/dev/null)" == True ]] &&
+    continue
   total=$((total + 1))
   state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || echo unknown)"
   count="$(docker inspect -f '{{.RestartCount}}' "${name}" 2>/dev/null || echo 0)"
@@ -114,9 +130,22 @@ fi
 # ---------------------------------------------------------------------------
 if need dig; then
   if [[ -n "$(dig +short +time=3 +tries=1 example.com "@${PI_LAN_IP}" 2>/dev/null)" ]]; then
-    pass "AdGuard answers on ${PI_LAN_IP}:53, and Unbound resolved behind it"
+    pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
   else
-    bad "no answer from ${PI_LAN_IP}:53 — AdGuard is down, or Unbound is not resolving for it"
+    bad "no answer from ${PI_LAN_IP}:53 for example.com — AdGuard is down, or Unbound cannot recurse"
+    printf '      (the WAN is down, or the clock is too stale for DNSSEC)\n'
+  fi
+
+  # A public answer can come out of AdGuard's cache for minutes after Unbound
+  # has died. This is Unbound's own TTL-0 record, which no cache keeps while
+  # AdGuard's cache_ttl_min is 0 (asserted below), so only a live Unbound
+  # behind AdGuard can produce it.
+  alive="$(dig +short +time=3 +tries=1 alive.gw-health "@${PI_LAN_IP}" 2>/dev/null | head -n1)"
+  if [[ "${alive}" == 127.0.0.53 ]]; then
+    pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
+  else
+    bad "alive.gw-health came back as '${alive:-nothing}' through ${PI_LAN_IP}, not 127.0.0.53 — Unbound"
+    printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53\n'
   fi
 
   rewrite="$(dig +short +time=3 +tries=1 "media.${DOMAIN}" "@${PI_LAN_IP}" 2>/dev/null | head -n1)"
@@ -130,6 +159,322 @@ if need dig; then
   fi
 else
   skip "DNS checks — dig is not installed (apt install dnsutils)"
+fi
+
+# ---------------------------------------------------------------------------
+# DNS_VIP and the standby. DHCP advertises DNS_VIP alone, so this is the path
+# every LAN client takes; PI_LAN_IP above is the static consumers' path.
+# keepalived is not taken at its word: once it has dropped a script it thinks
+# insecure it runs on, active and healthy-looking, with no health check at all.
+# So its journal is read, and where the VIP sits is compared with this Pi's
+# health as keepalived's own probe script measures it.
+# ---------------------------------------------------------------------------
+if ! need ip; then
+  skip "LAN addressing — the ip command is not available"
+else
+  # ip_nonlocal_bind lets a publish on a mistyped PI_LAN_IP succeed and listen
+  # on nothing, so a wrong address no longer fails loudly anywhere else.
+  lan_addrs="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+  if grep -Fqx "${PI_LAN_IP}" <<<"${lan_addrs}"; then
+    pass "${PI_LAN_IP} is assigned to ${LAN_IF}"
+  else
+    bad "${PI_LAN_IP} is not assigned to ${LAN_IF} (it holds: ${lan_addrs//$'\n'/ }) — under"
+    printf '      ip_nonlocal_bind every publish on it succeeds and listens on nothing\n'
+  fi
+  # DNS_VIP is added inside the LAN prefix so that it stays a secondary. As this
+  # Pi's source address, replies would go to whichever node holds it.
+  src="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
+  if [[ "${src}" == "${PI_LAN_IP}" ]]; then
+    pass "this Pi's own traffic leaves from ${PI_LAN_IP}"
+  else
+    bad "this Pi's traffic to the internet leaves from ${src:-nowhere (no route)}, not ${PI_LAN_IP}"
+  fi
+fi
+
+standby_ok=0
+if need dig; then
+  vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
+  vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
+  if [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
+    pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe — the DHCP clients' path works"
+  elif [[ ${vip_rc} -eq 9 ]]; then
+    bad "nothing answers on DNS_VIP ${DNS_VIP}:53 — every DHCP client on the LAN is without DNS"
+  else
+    bad "DNS_VIP answers media.${DOMAIN} with '${vip_rw:-nothing}' and alive.gw-health with"
+    printf "      '%s' (want %s and 127.0.0.53) — the node holding it is broken\n" \
+      "${vip_alive:-nothing}" "${PI_LAN_IP}"
+  fi
+
+  sb_rw="$(ask "media.${DOMAIN}" "${STANDBY_LAN_IP}")"; sb_rc=$?
+  sb_alive="$(ask alive.gw-health "${STANDBY_LAN_IP}")"
+  if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
+    standby_ok=1
+    pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
+  elif [[ ${sb_rc} -eq 9 ]]; then
+    bad "no standby: the Pi has nowhere to hand DNS to — nothing answers on ${STANDBY_LAN_IP}:53"
+  else
+    bad "no standby: the Pi has nowhere to hand DNS to — ${STANDBY_LAN_IP} answers media.${DOMAIN}"
+    printf "      with '%s' and alive.gw-health with '%s' (want %s and 127.0.0.53)\n" \
+      "${sb_rw:-nothing}" "${sb_alive:-nothing}" "${PI_LAN_IP}"
+  fi
+else
+  skip "DNS via DNS_VIP and the standby — dig is not installed (apt install bind9-dnsutils)"
+fi
+
+# Lines keepalived writes when it drops part of its configuration and carries on.
+KA_DROPPED='Disabling track script|track script .* not found|SECURITY VIOLATION|Unsafe permissions'
+KA_DROPPED+='|Unable to set default user|Unable to set uid|not executable for uid|Cannot find script'
+KA_DROPPED+='|Permissions failure for script|Unable to access script|[Tt]rack file directory .* does not exist'
+KA_DROPPED+='| - removing'
+if ! need systemctl; then
+  skip "keepalived — systemctl is not available"
+elif ! systemctl cat keepalived.service >/dev/null 2>&1; then
+  bad "failover not installed: make failover — keepalived is absent, so this Pi never holds DNS_VIP"
+elif ! systemctl is-active --quiet keepalived; then
+  bad "keepalived is installed but not active — this Pi cannot hold DNS_VIP; make failover"
+else
+  # Only the running process counts: a line from before the last restart
+  # describes a configuration that is no longer loaded.
+  inv="$(systemctl show -p InvocationID --value keepalived 2>/dev/null)"
+  ka_log=""
+  [[ -n "${inv}" ]] &&
+    ka_log="$(journalctl -q -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${inv}" 2>/dev/null)"
+  # PID 1's lines are readable only with the whole system journal. On a long
+  # run the journal's size cap rotates away keepalived's start-up lines, and
+  # the checks on them could not run; that is not an unreadable journal.
+  sys_journal="$(journalctl -q -o cat --no-pager -n 1 _PID=1 2>/dev/null)"
+  ka_start="$(systemctl show -p ActiveEnterTimestamp --value --timestamp=unix keepalived 2>/dev/null | tr -d '@')"
+  covered=""
+  # -r matters: without it, -n 1 with nothing before --until prints the first
+  # entry after it, so a rotated journal would read as covering the start.
+  [[ "${ka_start}" =~ ^[0-9]+$ ]] &&
+    covered="$(journalctl -q -o short-unix --no-pager --system -r --until "@${ka_start}" -n 1 2>/dev/null)"
+  if [[ -z "${sys_journal}" ]]; then
+    skip "keepalived's journal — the system journal is not readable here (needs root or the systemd-journal group)"
+  elif [[ -n "${covered}" && -z "${ka_log}" ]]; then
+    skip "keepalived's journal — nothing readable for its current run, although the journal reaches back to its start"
+  else
+    # After rotation a complaint that survived is still a complaint, but the
+    # absence of one proves nothing: the lines that would carry it are gone.
+    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_log}" | sort -u | head -n 5)"
+    if [[ -n "${dropped}" ]]; then
+      bad "keepalived is active but dropped part of its configuration, and runs on without it:"
+      printf '%s\n' "${dropped}" | sed 's/^/      /'
+    elif [[ -z "${covered}" ]]; then
+      note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
+    else
+      pass "keepalived is active and its journal shows no dropped script, track file or VIP"
+    fi
+    ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
+    if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
+      if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -Fqx "${DNS_VIP}"; then
+        note "keepalived's state, inferred from DNS_VIP on ${LAN_IF} since its transition has rotated out of the journal: MASTER"
+      else
+        note "keepalived's state, inferred from DNS_VIP's absence from ${LAN_IF} since its transition has rotated out of the journal: BACKUP, or a FAULT that looks the same"
+      fi
+    else
+      case "${ka_state}" in
+        FAULT) bad "keepalived is in FAULT — ${LAN_IF} is down or the instance cannot run, so this Pi cannot hold DNS_VIP" ;;
+        MASTER|BACKUP) pass "keepalived's instance is ${ka_state}, not FAULT" ;;
+        *) skip "keepalived's state — its journal has no 'Entering ... STATE' line for this run" ;;
+      esac
+    fi
+  fi
+
+  if ! need ip || ! need dig; then
+    skip "where DNS_VIP sits — ip and dig are both needed"
+  else
+    holds=0
+    here="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+    grep -Fqx "${DNS_VIP}" <<<"${here}" && holds=1
+    handover="$(tr -d '[:space:]' 2>/dev/null </etc/keepalived/handover)"
+    # The probes keepalived itself runs, from the same script, so "healthy"
+    # here means what it means to keepalived.
+    health="${ROOT}/config/static/keepalived/dns-health.sh"
+    failing=""
+    sh "${health}" adguard "${PI_LAN_IP}" "vrrp-probe.${DOMAIN}" "${PI_LAN_IP}" || failing+="adguard "
+    sh "${health}" unbound 172.28.1.53 || failing+="unbound "
+    sh "${health}" clock || failing+="clock "
+    if [[ -n "${failing}" ]]; then
+      bad "keepalived's probes fail on this Pi: ${failing}— it runs below a healthy standby and yields DNS_VIP"
+    else
+      pass "keepalived's three probes pass on this Pi (adguard, unbound, clock)"
+    fi
+
+    if [[ ${holds} -eq 1 && "${handover}" == 1 && ${standby_ok} -eq 1 ]]; then
+      bad "handed over, and the standby answers, yet this Pi still holds DNS_VIP — the standby's"
+      printf '      keepalived is not taking it: stopped, or its adverts do not reach this Pi\n'
+    elif [[ ${holds} -eq 1 && "${handover}" == 1 ]]; then
+      note "handed over, but with no healthy standby this Pi keeps DNS_VIP, as designed"
+    elif [[ ${holds} -eq 1 ]]; then
+      pass "this Pi holds DNS_VIP ${DNS_VIP}"
+    elif [[ "${handover}" == 1 ]]; then
+      note "handed over: /etc/keepalived/handover is 1, so the standby holds DNS_VIP — make reclaim when done"
+    elif [[ -z "${failing}" ]]; then
+      bad "this Pi is healthy but does not hold DNS_VIP — the standby advertises more than 150, or"
+      printf '      this Pi recovered under preempt_delay (30 s) ago; compare both nodes'"'"' keepalived journals\n'
+    else
+      note "the standby holds DNS_VIP while this Pi's probes fail — the failover is doing its job"
+    fi
+
+    # Two MASTERs each answer ARP for the VIP, and clients follow whichever
+    # gratuitous ARP they saw last. iputils arping's -D exits 1 on any reply;
+    # other arping implementations give -D a different meaning.
+    if [[ ${holds} -eq 1 ]]; then
+      if ! need arping; then
+        skip "a second holder of DNS_VIP — arping is not installed (apt install iputils-arping)"
+      elif ! arping -V 2>&1 | grep -qi iputils; then
+        skip "a second holder of DNS_VIP — this arping is not iputils', and its -D means something else"
+      else
+        dad="$(arping -D -c 2 -I "${LAN_IF}" "${DNS_VIP}" 2>&1)"
+        case $? in
+          0) pass "no other host answers ARP for DNS_VIP — there is one MASTER" ;;
+          1) bad "another host also answers ARP for DNS_VIP: $(grep -oE '\[[0-9A-Fa-f:]{17}\]' <<<"${dad}" | sort -u | tr '\n' ' ')—"
+             printf '      both nodes are MASTER, and each client uses whichever it heard from last\n' ;;
+          *) skip "a second holder of DNS_VIP — arping could not run (it needs CAP_NET_RAW; re-run with sudo)" ;;
+        esac
+      fi
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# The standby sync. The tool it runs exits 0 whatever happened, so the unit's
+# result means something only because standby-sync.sh judges the run itself.
+# ---------------------------------------------------------------------------
+if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  # Unconfigured is a state the operator chose, not a check that could not run,
+  # so it must not fail the daily --strict run of every Pi without a standby yet.
+  note "standby sync — STANDBY_ADGUARD_USER/PASSWORD unset, so nothing mirrors this Pi's rewrites and rules to the standby"
+elif ! need systemctl; then
+  skip "standby sync — systemctl is not available"
+elif ! systemctl is-active --quiet gateway-standby-sync.timer; then
+  bad "gateway-standby-sync.timer is not active — run 'make schedule'; the standby is not being mirrored"
+else
+  sync_result="$(systemctl show -p Result --value gateway-standby-sync.service 2>/dev/null)"
+  # Monotonic, like the uptime it is compared with; a run in progress has no
+  # exit time yet, so its start stands in.
+  sync_at="$(systemctl show -p ExecMainExitTimestampMonotonic --value gateway-standby-sync.service 2>/dev/null)"
+  [[ "${sync_at}" =~ ^[1-9][0-9]*$ ]] ||
+    sync_at="$(systemctl show -p InactiveExitTimestampMonotonic --value gateway-standby-sync.service 2>/dev/null)"
+  now_us="$(awk '{printf "%.0f", $1 * 1000000}' /proc/uptime 2>/dev/null)"
+  if [[ "${sync_result}" != success ]]; then
+    bad "the last standby sync failed (${sync_result:-unknown}) — journalctl -u gateway-standby-sync.service says why"
+  elif [[ ! "${sync_at}" =~ ^[1-9][0-9]*$ || ! "${now_us}" =~ ^[0-9]+$ ]]; then
+    bad "gateway-standby-sync.service has not run since boot — the standby's copy of the rules has no known age"
+  else
+    sync_min=$(( (now_us - sync_at) / 60000000 ))
+    if (( sync_min < 60 )); then
+      pass "the standby sync last succeeded ${sync_min} min ago"
+    else
+      bad "the standby sync last ran ${sync_min} min ago — the timer fires every 15 minutes, so it has stopped"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# AdGuard's own settings: the ones the probes above depend on and the sync
+# copies to the standby. Read at the container's gw_dns address, so a Traefik
+# fault cannot hide them, and with the credentials on curl's stdin, never its
+# command line. The first refusal stops the run: AdGuard locks an address out
+# after five failed logins, and standby-sync.sh and failover-setup.sh log in
+# from this host too.
+# ---------------------------------------------------------------------------
+if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
+  note "AdGuard's settings — ADGUARD_USER and ADGUARD_PASSWORD are not in .env, so cache_ttl_min, the rate limit and the probe ignore lists are unchecked"
+elif ! need curl || ! need python3; then
+  skip "AdGuard's settings — curl and python3 are both needed"
+else
+  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
+  if [[ ! "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    bad "could not find gw-adguardhome's address on gw_dns — its settings were not read"
+  else
+    agh_dir="$(mktemp -d)"
+    trap 'rm -rf "${agh_dir}"' EXIT
+    # curl's config syntax: backslash and double quote are escaped inside quotes.
+    agh_user="${ADGUARD_USER//\\/\\\\}"; agh_user="${agh_user//\"/\\\"}"
+    agh_pass="${ADGUARD_PASSWORD//\\/\\\\}"; agh_pass="${agh_pass//\"/\\\"}"
+    agh_failed=""
+    for ep in dns_info filtering/status rewrite/settings querylog/config stats/config; do
+      agh_code="$(printf 'user = "%s:%s"\n' "${agh_user}" "${agh_pass}" |
+                  curl -sS -K - -o "${agh_dir}/${ep//\//_}.json" -w '%{http_code}' --max-time 10 \
+                    "http://${agh_ip}:3000/control/${ep}" 2>/dev/null)"
+      if [[ "${agh_code}" != 200 ]]; then
+        agh_failed="/control/${ep} returned ${agh_code}"
+        break
+      fi
+    done
+    if [[ -n "${agh_failed}" ]]; then
+      bad "could not read AdGuard's settings: ${agh_failed} — 401 means ADGUARD_USER/ADGUARD_PASSWORD"
+      printf '      no longer match its account, 000 that nothing answered on %s:3000\n' "${agh_ip}"
+    else
+      verdict="$(python3 - "${agh_dir}" "${DOMAIN}" 2>&1 <<'AGHPY'
+import json, os, sys
+
+where, domain = sys.argv[1], sys.argv[2].lower()
+
+def load(name):
+    with open(os.path.join(where, name + ".json")) as fh:
+        return json.load(fh)
+
+try:
+    dns, filtering, rewrites, querylog, stats = (
+        load(n) for n in ("dns_info", "filtering_status", "rewrite_settings", "querylog_config", "stats_config"))
+except (OSError, ValueError) as exc:
+    sys.exit("could not parse AdGuard's answers: %s" % exc)
+
+def check(ok, good, bad):
+    print(("OK   " + good) if ok else ("FAIL " + bad))
+
+check(dns.get("cache_ttl_min") == 0,
+      "cache_ttl_min is 0, so the TTL-0 probes are never answered from cache",
+      "cache_ttl_min is %r, not 0 - AdGuard keeps the TTL-0 probe answers that long, so a dead "
+      "Unbound still passes keepalived's probe" % dns.get("cache_ttl_min"))
+check(dns.get("cache_optimistic") is False,
+      "cache_optimistic is off",
+      "cache_optimistic is %s - AdGuard serves expired answers, so a dead Unbound looks alive"
+      % json.dumps(dns.get("cache_optimistic")))
+check(dns.get("ratelimit_subnet_len_ipv4") == 32,
+      "ratelimit_subnet_len_ipv4 is 32, so each device has its own rate limit",
+      "ratelimit_subnet_len_ipv4 is %r, not 32 - every device in that prefix shares one 20 qps "
+      "budget, and DNS goes intermittent for all of them under load" % dns.get("ratelimit_subnet_len_ipv4"))
+check(dns.get("upstream_dns") == ["172.28.1.53:53"],
+      "the upstream is Unbound by address, 172.28.1.53:53",
+      "upstream_dns is %s, not [\"172.28.1.53:53\"] - AdGuard resolves an upstream name through "
+      "its public bootstrap servers, never Docker's DNS, and the sync copies this to the standby"
+      % json.dumps(dns.get("upstream_dns")))
+check(filtering.get("enabled") is True,
+      "filtering is enabled",
+      "filtering is disabled - nothing is blocked, and the *.%s rewrite is switched off with it" % domain)
+check(rewrites.get("enabled") is True,
+      "DNS rewrites are enabled",
+      "DNS rewrites are disabled - *.%s resolves to the public record" % domain)
+probes = {"vrrp-probe." + domain, "alive.gw-health"}
+for label, does, doesnt, cfg in (("the query log", "ignores", "does not ignore", querylog),
+                                 ("the statistics", "ignore", "do not ignore", stats)):
+    ignored = {str(x).lower().rstrip(".") for x in cfg.get("ignored") or []}
+    missing = sorted(probes - ignored)
+    check(not missing and cfg.get("ignored_enabled") is not False,
+          "%s %s both probe names" % (label, does),
+          "%s %s %s - keepalived's probe lands there every two seconds"
+          % (label, doesnt, " or ".join(missing) or "the probe names (ignored_enabled is false)"))
+print("DONE")
+AGHPY
+)"
+      if [[ "${verdict}" != *DONE ]]; then
+        bad "AdGuard's settings could not be judged:"
+        printf '%s\n' "${verdict}" | sed 's/^/      /'
+      else
+        while IFS= read -r line; do
+          case "${line}" in
+            OK*)   pass "AdGuard: ${line#OK   }" ;;
+            FAIL*) bad "AdGuard: ${line#FAIL }" ;;
+          esac
+        done <<<"${verdict}"
+      fi
+    fi
+    rm -rf "${agh_dir}"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -401,7 +746,9 @@ else
   echo "Smoke test passed."
 fi
 echo
-echo "What it cannot see: whether any device honours the advertised resolver,"
-echo "anything resolving over DoH, and the chain split (test that from a LAN"
-echo "client, not from here — docs/02-networking.md explains why)."
+echo "What it cannot see: whether any device uses DNS_VIP as its only resolver,"
+echo "anything resolving over DoH, and the chain split (test those from a LAN"
+echo "client with client-check.sh — docs/02-networking.md explains why); the"
+echo "standby's own filtering and memory (its make smoke); and a dual MASTER that"
+echo "has already healed (read both nodes' keepalived journals, docs/07-standby.md)."
 exit "${fail}"

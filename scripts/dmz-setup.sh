@@ -39,8 +39,27 @@ cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
 NETWORKD_WAS_ENABLED=0
 systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
 
+# Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
+# the two fight over its addresses, and NetworkManager's reapply deletes any
+# address it did not add - DNS_VIP among them. It is told to leave both
+# interfaces alone, inside the same revert as everything else.
+NM_CONF=/etc/NetworkManager/conf.d/90-gateway-unmanaged.conf
+NM_PRESENT=0
+[[ -d /etc/NetworkManager ]] && NM_PRESENT=1
+NM_HAD_CONF=0
+if [[ -f "${NM_CONF}" ]]; then
+  cp -a "${NM_CONF}" "${BACKUP}/nm-unmanaged.conf"
+  NM_HAD_CONF=1
+fi
+
 revert() {
-  trap - ERR INT TERM   # never let the revert re-enter itself
+  # Never let the revert re-enter itself, and ignore rather than reset: a
+  # second Ctrl-C or hang-up must not cut it short.
+  trap - ERR
+  trap '' INT TERM HUP PIPE
+  # Every step is attempted: the terminal may already be gone, and a failed
+  # echo must not end the revert half way.
+  set +e
   echo
   echo "Reverting."
   # The ruleset is restored wholesale, which includes the firewall bouncer's
@@ -50,6 +69,14 @@ revert() {
 
   rm -f /etc/systemd/network/*.netdev /etc/systemd/network/*.network
   cp -a "${BACKUP}/network/." /etc/systemd/network/ 2>/dev/null || true
+  if [[ "${NM_PRESENT}" -eq 1 ]]; then
+    if [[ "${NM_HAD_CONF}" -eq 1 ]]; then
+      cp -a "${BACKUP}/nm-unmanaged.conf" "${NM_CONF}"
+    else
+      rm -f "${NM_CONF}"
+    fi
+    systemctl reload NetworkManager || true
+  fi
   if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
     systemctl restart systemd-networkd || true
   else
@@ -63,13 +90,30 @@ revert() {
 
 # From here on, ANY failure or interruption reverts. Previously revert() was
 # reachable only if the operator declined at the prompt, so a failing nft load -
-# or a Ctrl-C - left the addressing switched with no ruleset at all.
-trap 'revert; exit 1' ERR INT TERM
+# or a Ctrl-C - left the addressing switched with no ruleset at all. HUP too:
+# the address change is the likeliest thing to drop the SSH session running
+# this, and a hang-up must put the box back, not leave the change half-made.
+trap 'revert; exit 1' ERR INT TERM HUP
+
+# Written whenever NetworkManager is installed, so it is covered if re-enabled
+# later; reloaded only when running, since reloading a stopped one fails and
+# would revert everything.
+if [[ "${NM_PRESENT}" -eq 1 ]]; then
+  mkdir -p /etc/NetworkManager/conf.d
+  printf '[keyfile]\nunmanaged-devices=interface-name:%s;interface-name:%s\n' \
+    "${LAN_IF}" "${DMZ_IF}" >"${NM_CONF}"
+  if systemctl is-active --quiet NetworkManager; then
+    systemctl reload NetworkManager
+  fi
+fi
 
 for unit in "${STAGE}"/network/*; do
   install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
 systemctl enable --now systemd-networkd
+# enable --now leaves an already-running networkd on the old files; reload
+# applies changed ones (KeepConfiguration among them) inside the 120 s window.
+networkctl reload
 
 CANDIDATE=/run/gateway.nft
 install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
@@ -81,18 +125,20 @@ echo "Ruleset and addressing applied. Verify from another terminal NOW —"
 echo "check both connectivity and that ${PI_LAN_IP} still answers."
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
   systemctl enable nftables
   rm -f "${CANDIDATE}"
   rm -rf "${BACKUP}"
   echo "Ruleset persisted to /etc/nftables.conf; network units kept."
 else
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
   revert
   rm -f "${CANDIDATE}"
   exit 1
 fi
 
 echo
-nft list table inet gateway | head -n 15
+# sed reads to the end: head would exit early, and SIGPIPE under pipefail
+# would fail the step after the ruleset was kept.
+nft list table inet gateway | sed -n '1,15p'
