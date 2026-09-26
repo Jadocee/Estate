@@ -28,7 +28,7 @@ source "${ROOT}/scripts/lib.sh"
 # name|needs root|description
 STEPS=(
   "env|no|Create .env from the example and generate the secrets it needs"
-  "preflight|no|Check the tools, a 64-bit Docker, and that .env describes this host's LAN"
+  "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and .env against this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers (docker compose up -d)"
@@ -162,12 +162,58 @@ step_preflight() {
     command -v "${tool}" >/dev/null ||
       echo "    WARNING: ${tool} absent — the firewall and schedule steps need it"
   done
-  docker info >/dev/null 2>&1 ||
-    echo "    WARNING: cannot talk to the Docker daemon as this user"
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
+  docker_access_ok || return $?
   docker_arch_ok || return 1
   lan_matches_env
+}
+
+# Every step that runs docker does so as this user, and so do the make targets
+# after the install. A fresh install run under sudo instead creates .env, at
+# mode 600, owned by root, and every later command as this user cannot read it.
+# The way in is the socket's group, which Docker documents as root-equivalent,
+# so it is offered, never assumed - and membership reaches only sessions that
+# start after it, which is why the run stops once it is granted.
+docker_access_ok() {
+  local sock=/var/run/docker.sock me grp reply
+  docker info >/dev/null 2>&1 && return 0
+  if [[ ! -S "${sock}" ]]; then
+    echo "    WARNING: the Docker daemon is not answering on ${sock}; 'systemctl status docker'"
+    return 0
+  fi
+  if [[ -w "${sock}" ]]; then
+    echo "    WARNING: ${sock} is open to this user, but the daemon did not answer; 'docker info' says why"
+    return 0
+  fi
+  me="$(id -un)"
+  grp="$(stat -c %G "${sock}")"
+  if [[ "${grp}" == root || "${grp}" == UNKNOWN ]]; then
+    echo "    ${sock} belongs to group ${grp}, which is not one to join. Docker from its" >&2
+    echo "    own Debian repository makes it root:docker, mode 660." >&2
+    return 1
+  fi
+  if [[ " $(id -nG "${me}") " == *" ${grp} "* ]]; then
+    echo "    ${me} is in the ${grp} group, but this session began before it was. Log out and"
+    echo "    back in, or run 'newgrp ${grp}', then resume: ./scripts/setup.sh --from preflight"
+    return 10
+  fi
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would offer: usermod -aG %s %s\n' "${grp}" "${me}"
+    return 0
+  fi
+  echo "    ${me} cannot reach ${sock}, which is open to the ${grp} group only."
+  echo "    Membership is root-equivalent: whatever runs as ${me} can then drive Docker,"
+  echo "    and through it the host, with no sudo password and no sudo log."
+  read -r -p "    Add ${me} to the ${grp} group? [y/N] " reply || reply=""
+  if [[ "${reply}" != [yY] ]]; then
+    echo "    Not added. The stack step and every make target that runs docker need it." >&2
+    return 1
+  fi
+  as_root usermod -aG "${grp}" "${me}" || return 1
+  echo "    Added. It reaches sessions that start from now: log out and back in, or run"
+  echo "    'newgrp ${grp}', then resume: ./scripts/setup.sh --from preflight"
+  return 10
 }
 
 # Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
