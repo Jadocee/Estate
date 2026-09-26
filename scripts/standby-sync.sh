@@ -304,6 +304,8 @@ fi
 require_root
 load_env "${ROOT}/.env"
 
+[[ -n "${STANDBY_LAN_IP:-}" ]] ||
+  die "failover is off (STANDBY_LAN_IP is empty in .env), so there is no standby to push to"
 for var in ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PASSWORD; do
   [[ -n "${!var:-}" ]] ||
     die "${var} is unset in .env; the sync needs both AdGuard accounts (schedule.sh installs it only then)"

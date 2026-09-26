@@ -3,12 +3,12 @@
 #
 # validate.sh proves the configuration is coherent. This proves the deployment
 # is alive: that the containers stayed up rather than crash-looping, that DNS
-# resolves and rewrites, that DNS_VIP is held by a healthy node with a standby
-# ready to take it and the sync keeping that standby current, that Traefik
-# holds one wildcard rather than a certificate per hostname, that Squid denies
-# private destinations, that the host bouncer is enforcing, that wg-easy's
-# database still agrees with .env and its setup wizard is closed, and that the
-# public record points where it should.
+# resolves and rewrites, that DNS_VIP, when failover is on, is held by a
+# healthy node with a standby ready to take it and the sync keeping it current,
+# that Traefik holds one wildcard rather than a certificate per hostname, that
+# Squid denies private destinations, that the host bouncer is enforcing, that
+# wg-easy's database still agrees with .env and its setup wizard is closed, and
+# that the public record points where it should.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -48,6 +48,12 @@ skip() {
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
+
+# Failover is optional. With DNS_VIP and STANDBY_LAN_IP empty there is no
+# keepalived, no floating address and no standby, and that is a choice, not a
+# fault; validate.sh refuses one without the other.
+FAILOVER=0
+[[ -n "${DNS_VIP:-}" && -n "${STANDBY_LAN_IP:-}" ]] && FAILOVER=1
 
 need() { command -v "$1" >/dev/null 2>&1; }
 
@@ -162,8 +168,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# DNS_VIP and the standby. DHCP advertises DNS_VIP alone, so this is the path
-# every LAN client takes; PI_LAN_IP above is the static consumers' path.
+# DNS_VIP and the standby, when failover is on. DHCP then advertises DNS_VIP
+# alone, so this is the path every LAN client takes; PI_LAN_IP above is the
+# static consumers' path, and with failover off it is everyone's.
 # keepalived is not taken at its word: once it has dropped a script it thinks
 # insecure it runs on, active and healthy-looking, with no health check at all.
 # So its journal is read, and where the VIP sits is compared with this Pi's
@@ -192,33 +199,35 @@ else
 fi
 
 standby_ok=0
-if need dig; then
-  vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
-  vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
-  if [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
-    pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe — the DHCP clients' path works"
-  elif [[ ${vip_rc} -eq 9 ]]; then
-    bad "nothing answers on DNS_VIP ${DNS_VIP}:53 — every DHCP client on the LAN is without DNS"
-  else
-    bad "DNS_VIP answers media.${DOMAIN} with '${vip_rw:-nothing}' and alive.gw-health with"
-    printf "      '%s' (want %s and 127.0.0.53) — the node holding it is broken\n" \
-      "${vip_alive:-nothing}" "${PI_LAN_IP}"
-  fi
+if [[ ${FAILOVER} -eq 1 ]]; then
+  if need dig; then
+    vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
+    vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
+    if [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
+      pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe — the DHCP clients' path works"
+    elif [[ ${vip_rc} -eq 9 ]]; then
+      bad "nothing answers on DNS_VIP ${DNS_VIP}:53 — every DHCP client on the LAN is without DNS"
+    else
+      bad "DNS_VIP answers media.${DOMAIN} with '${vip_rw:-nothing}' and alive.gw-health with"
+      printf "      '%s' (want %s and 127.0.0.53) — the node holding it is broken\n" \
+        "${vip_alive:-nothing}" "${PI_LAN_IP}"
+    fi
 
-  sb_rw="$(ask "media.${DOMAIN}" "${STANDBY_LAN_IP}")"; sb_rc=$?
-  sb_alive="$(ask alive.gw-health "${STANDBY_LAN_IP}")"
-  if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
-    standby_ok=1
-    pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
-  elif [[ ${sb_rc} -eq 9 ]]; then
-    bad "no standby: the Pi has nowhere to hand DNS to — nothing answers on ${STANDBY_LAN_IP}:53"
+    sb_rw="$(ask "media.${DOMAIN}" "${STANDBY_LAN_IP}")"; sb_rc=$?
+    sb_alive="$(ask alive.gw-health "${STANDBY_LAN_IP}")"
+    if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
+      standby_ok=1
+      pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
+    elif [[ ${sb_rc} -eq 9 ]]; then
+      bad "no standby: the Pi has nowhere to hand DNS to — nothing answers on ${STANDBY_LAN_IP}:53"
+    else
+      bad "no standby: the Pi has nowhere to hand DNS to — ${STANDBY_LAN_IP} answers media.${DOMAIN}"
+      printf "      with '%s' and alive.gw-health with '%s' (want %s and 127.0.0.53)\n" \
+        "${sb_rw:-nothing}" "${sb_alive:-nothing}" "${PI_LAN_IP}"
+    fi
   else
-    bad "no standby: the Pi has nowhere to hand DNS to — ${STANDBY_LAN_IP} answers media.${DOMAIN}"
-    printf "      with '%s' and alive.gw-health with '%s' (want %s and 127.0.0.53)\n" \
-      "${sb_rw:-nothing}" "${sb_alive:-nothing}" "${PI_LAN_IP}"
+    skip "DNS via DNS_VIP and the standby — dig is not installed (apt install bind9-dnsutils)"
   fi
-else
-  skip "DNS via DNS_VIP and the standby — dig is not installed (apt install bind9-dnsutils)"
 fi
 
 # Lines keepalived writes when it drops part of its configuration and carries on.
@@ -226,7 +235,16 @@ KA_DROPPED='Disabling track script|track script .* not found|SECURITY VIOLATION|
 KA_DROPPED+='|Unable to set default user|Unable to set uid|not executable for uid|Cannot find script'
 KA_DROPPED+='|Permissions failure for script|Unable to access script|[Tt]rack file directory .* does not exist'
 KA_DROPPED+='| - removing'
-if ! need systemctl; then
+if [[ ${FAILOVER} -eq 0 ]]; then
+  if [[ -n "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
+    bad "only one of DNS_VIP and STANDBY_LAN_IP is set — failover needs both, or neither (make validate)"
+  elif need systemctl && systemctl is-active --quiet keepalived 2>/dev/null &&
+       grep -qs '^# Rendered by scripts/failover-setup.sh' /etc/keepalived/keepalived.conf; then
+    bad "failover is off, yet keepalived runs this repository's configuration — make failover removes it"
+  else
+    note "failover is off: the LAN resolves through ${PI_LAN_IP} alone, and nothing covers DNS while its AdGuard is down"
+  fi
+elif ! need systemctl; then
   skip "keepalived — systemctl is not available"
 elif ! systemctl cat keepalived.service >/dev/null 2>&1; then
   bad "failover not installed: make failover — keepalived is absent, so this Pi never holds DNS_VIP"
@@ -408,10 +426,11 @@ else
       bad "could not read AdGuard's settings: ${agh_failed} — 401 means ADGUARD_USER/ADGUARD_PASSWORD"
       printf '      no longer match its account, 000 that nothing answered on %s:3000\n' "${agh_ip}"
     else
-      verdict="$(python3 - "${agh_dir}" "${DOMAIN}" 2>&1 <<'AGHPY'
+      verdict="$(FAILOVER="${FAILOVER}" python3 - "${agh_dir}" "${DOMAIN}" 2>&1 <<'AGHPY'
 import json, os, sys
 
 where, domain = sys.argv[1], sys.argv[2].lower()
+failover = os.environ.get("FAILOVER") == "1"
 
 def load(name):
     with open(os.path.join(where, name + ".json")) as fh:
@@ -452,6 +471,8 @@ check(rewrites.get("enabled") is True,
 probes = {"vrrp-probe." + domain, "alive.gw-health"}
 for label, does, doesnt, cfg in (("the query log", "ignores", "does not ignore", querylog),
                                  ("the statistics", "ignore", "do not ignore", stats)):
+    if not failover:
+        break
     ignored = {str(x).lower().rstrip(".") for x in cfg.get("ignored") or []}
     missing = sorted(probes - ignored)
     check(not missing and cfg.get("ignored_enabled") is not False,
@@ -746,7 +767,7 @@ else
   echo "Smoke test passed."
 fi
 echo
-echo "What it cannot see: whether any device uses DNS_VIP as its only resolver,"
+echo "What it cannot see: whether any device uses $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP) as its only resolver,"
 echo "anything resolving over DoH, and the chain split (test those from a LAN"
 echo "client with client-check.sh — docs/02-networking.md explains why); the"
 echo "standby's own filtering and memory (its make smoke); and a dual MASTER that"

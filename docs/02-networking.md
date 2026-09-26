@@ -211,8 +211,9 @@ the address reservations in [05-router.md](05-router.md) §1 are what make the
 
 A television, a bridged access point and a shared Wi-Fi passphrase all
 add to that set, and `make validate` passes identically either way. So does the
-standby resolver at `${STANDBY_LAN_IP}`, an always-on member. `gateway.nft`
-drops it to sshd and wg-easy's UI, above the `trusted_admin` accepts, and to
+standby resolver at `${STANDBY_LAN_IP}`, an always-on member while failover
+is on. `standby.nft`, loaded then, drops it to sshd and wg-easy's UI, above the
+`trusted_admin` accepts, and to
 everything Traefik publishes, so the `lan-only`, `clientTrustedIPs` and
 `forwardedHeadersTrustedIPs` rows reach nothing for it. Without that drop it
 would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
@@ -244,6 +245,10 @@ and egresses on the household's own address. Filtering follows the phone out of
 the house. That is the only true reading of "devices benefit from WireGuard",
 and it is a per-device setup step rather than a gateway setting.
 
+The last column assumes failover is on. With it off, `DNS_VIP` and
+`STANDBY_LAN_IP` empty in `.env`, read `${PI_LAN_IP}` wherever it says
+`${DNS_VIP}`: nothing fails over, and there is no standby.
+
 | Device class | AdGuard | Seen individually | WireGuard | Decided by | Resolver, and whether it fails over |
 |---|---|---|---|---|---|
 | Wired LAN client | offered, not enforced | yes | none | the device | `${DNS_VIP}` from DHCP — follows it to the standby |
@@ -256,7 +261,7 @@ and it is a per-device setup step rather than a gateway setting.
 | Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | whatever the guest sets; `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | `vms/media/compose.yaml` | their provider's, through the tunnel |
 | DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}` — **never** fails over, by decision |
-| The Pi's own containers | yes | container attribution unverified | terminates it | `host-prep.sh` | the host's `resolv.conf`: `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}`, then `1.1.1.1` |
+| The Pi's own containers | **no**, apart from Squid, which names AdGuard itself | container attribution unverified | terminates it | `host-prep.sh`, in `daemon.json` | `1.1.1.1`, then `9.9.9.9`: none needs the rewrite. The host itself uses `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` with failover on, then `1.1.1.1` |
 
 The DMZ is the exception that proves the rule: it is the one segment the Pi
 genuinely routes, so it is the only place a rule can make AdGuard mandatory
@@ -264,8 +269,10 @@ rather than advertised. `gateway.nft` now drops DMZ traffic to 53 and 853
 anywhere but AdGuard. Nothing equivalent is possible for the LAN, because the
 LAN's packets never cross the Pi.
 
-**Who fails over, and who stays on `${PI_LAN_IP}`.** The router advertises
-`${DNS_VIP}` and nothing else. keepalived keeps that address on this Pi while
+**Who fails over, and who stays on `${PI_LAN_IP}`.** Failover is optional;
+with it off the router advertises `${PI_LAN_IP}`, and nobody fails over. With
+it on, the router advertises `${DNS_VIP}` and nothing else. keepalived keeps
+that address on this Pi while
 its AdGuard, Unbound and clock pass their probes, and moves it to the standby
 resolver, a Pi Zero 2 W, when they do not (docs/07-standby.md). Every device
 that honours DHCP follows the address, and so gets DNS and ad-blocking through
@@ -429,11 +436,12 @@ Traefik on their published ports; DMZ egress to the internet, with every private
 range dropped first so the accept cannot pick up anything but the internet; VPN
 peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
 directions (the last is required because published ports are DNAT'd into
-container addresses). Drops for the standby sit above the VPN and bridge
-accepts. They drop forwarded VRRP; anything forwarded to the standby's SSH,
-at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that; anything
-forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge the
-sync, AdGuard and Unbound share; and the standby's own traffic to Traefik's
+container addresses). Forwarded VRRP is dropped above the VPN and bridge
+accepts, and so, with failover on, are the drops for the standby, which
+`forward` reaches by a jump to `standby_forward`: anything forwarded to the
+standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that;
+anything forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge
+the sync, AdGuard and Unbound share; and the standby's own traffic to Traefik's
 published ports. Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the
 standby cannot tell a VPN peer from the Pi (AGENTS.md §5). Anything not listed
 is dropped and rate-limit logged.

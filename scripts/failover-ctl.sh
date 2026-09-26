@@ -13,15 +13,16 @@
 # refusal, so `make restart` and restore.sh know whether the LAN is covered.
 # A keepalived restart or a reboot resets the flag to 0. docs/07-standby.md.
 #
-# On a Pi where failover-setup.sh has not run, handover and reclaim say so and
-# exit 0, so the Makefile's wrappers work before the standby exists.
+# On a Pi where failover-setup.sh has not run, or where failover is off
+# (DNS_VIP and STANDBY_LAN_IP empty), every action says so and exits 0, so the
+# Makefile's wrappers work without a standby.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \?//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \?//'; }
 
 ACTION="${1:-}"
 case "${ACTION}" in
@@ -31,6 +32,15 @@ case "${ACTION}" in
 esac
 [[ "${ACTION}" == status ]] || require_root
 load_env "${ROOT}/.env"
+
+if [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
+  case "${ACTION}" in
+    handover) echo "Failover is off, so nothing takes DNS meanwhile: LAN lookups wait for this Pi's AdGuard." ;;
+    reclaim)  echo "Failover is off; there is nothing to reclaim." ;;
+    status)   echo "failover:    off (DNS_VIP and STANDBY_LAN_IP are empty in .env); the LAN resolves through ${PI_LAN_IP:-PI_LAN_IP} alone" ;;
+  esac
+  exit 0
+fi
 
 for var in DNS_VIP STANDBY_LAN_IP LAN_IF PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env." >&2; exit 1; }

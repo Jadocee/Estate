@@ -120,11 +120,12 @@ else
 fi
 rm -f "${candidate}"
 
-# ip_nonlocal_bind is load-bearing: AdGuard publishes on DNS_VIP, which the
-# standby holds whenever this Pi is not MASTER, and Docker binds every published
-# address. Without it that bind fails and the container - PI_LAN_IP:53 included
-# - does not start. The cost is that a mistyped address in a publish no longer
-# fails loudly; make smoke checks PI_LAN_IP is really on LAN_IF for that reason.
+# ip_nonlocal_bind is load-bearing with failover on: AdGuard publishes on
+# DNS_VIP, which the standby holds whenever this Pi is not MASTER, and Docker
+# binds every published address. Without it that bind fails and the container -
+# PI_LAN_IP:53 included - does not start. Set with failover off too, so turning
+# it on is not a trap. The cost is that a mistyped address in a publish no
+# longer fails loudly; make smoke checks PI_LAN_IP is really on LAN_IF for that.
 cat >/etc/sysctl.d/99-gateway.conf <<'SYSCTL'
 net.ipv4.ip_forward=1
 net.ipv6.conf.all.forwarding=1
@@ -158,24 +159,25 @@ if [[ -d /etc/NetworkManager ]]; then
   systemctl reload NetworkManager 2>/dev/null || true
 fi
 
-# The Pi resolves through its own AdGuard, then the standby's, which holds the
-# same rewrite, so an AdGuard restart here costs one second rather than every
-# internal name. The public line is the last resort and it is load-bearing, not
-# optional: before the stack exists the Pi cannot pull the images that would
-# answer it, and after a long power cut a stale clock fails DNSSEC on both
-# resolvers, so only this line lets anything resolve until NTP (by address,
-# below) catches up. 'timeout:1' keeps it out of normal operation, where it
-# would resolve internal names to public addresses. It is this host's list
-# only: containers never see it or its options, since daemon.json above gives
-# them their own.
-: "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}"
+# The Pi resolves through its own AdGuard, then, when failover is configured,
+# the standby's, which holds the same rewrite, so an AdGuard restart here costs
+# one second rather than every internal name. The public line is the last
+# resort and it is load-bearing, not optional: before the stack exists the Pi
+# cannot pull the images that would answer it, and after a long power cut a
+# stale clock fails DNSSEC on every resolver here, so only this line lets
+# anything resolve until NTP (by address, below) catches up. 'timeout:1' keeps
+# it out of normal operation, where it would resolve internal names to public
+# addresses. It is this host's list only: containers never see it or its
+# options, since daemon.json above gives them their own.
 rm -f /etc/resolv.conf
-cat >/etc/resolv.conf <<RESOLV
-nameserver ${PI_LAN_IP}
-nameserver ${STANDBY_LAN_IP}
-nameserver 1.1.1.1
-options edns0 trust-ad timeout:1 attempts:1
-RESOLV
+{
+  echo "nameserver ${PI_LAN_IP}"
+  if [[ -n "${STANDBY_LAN_IP:-}" ]]; then
+    echo "nameserver ${STANDBY_LAN_IP}"
+  fi
+  echo "nameserver 1.1.1.1"
+  echo "options edns0 trust-ad timeout:1 attempts:1"
+} >/etc/resolv.conf
 
 # NTP by address, so the clock recovers without DNS: Unbound validates DNSSEC,
 # and after a long power-off its signatures fail against the stale clock until
