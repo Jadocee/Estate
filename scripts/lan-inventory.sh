@@ -66,15 +66,14 @@ SIGHTINGS="${WORK}/sightings.tsv"
 # ---------------------------------------------------------------------------
 # AdGuard. The richest source by far - it is the one thing on this host that
 # every compliant device talks to - and the one most likely to be unreachable,
-# since it needs the admin credentials and Traefik.
+# since it needs the admin credentials. It is asked at the container's address
+# on gw_dns, as adguard-filters.sh explains: through Traefik, a connection from
+# this host arrives from the bridge's address, and lan-only refuses it.
 # ---------------------------------------------------------------------------
-ADGUARD_URL="${ADGUARD_URL:-https://dns.${DOMAIN}}"
-RESOLVE=()
-# Same pin adguard-filters.sh uses: the admin port is not published on the host,
-# so the API is reached through Traefik by name, and the name is pinned to the
-# Pi so this works even when AdGuard is not yet answering DNS for itself.
-[[ "${ADGUARD_URL}" == "https://dns.${DOMAIN}" ]] &&
-  RESOLVE=(--resolve "dns.${DOMAIN}:443:${PI_LAN_IP}")
+if [[ -z "${ADGUARD_URL:-}" ]]; then
+  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
+  [[ "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && ADGUARD_URL="http://${agh_ip}:3000"
+fi
 
 if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
   if [[ -t 0 ]]; then
@@ -88,17 +87,22 @@ if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
   skip "AdGuard — no credentials, so the devices that only ever resolve are invisible to this run"
 elif ! need curl; then
   skip "AdGuard — curl is not installed"
+elif [[ -z "${ADGUARD_URL:-}" ]]; then
+  bad "AdGuard — gw-adguardhome is not running on gw_dns, so the inventory below is missing its main source"
 else
   COOKIES="${WORK}/cookies"
-  login_code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -c "${COOKIES}" \
-    "${RESOLVE[@]}" -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"password":sys.argv[2]}))' \
-          "${ADGUARD_USER}" "${ADGUARD_PASSWORD}")" \
-    "${ADGUARD_URL}/control/login" 2>/dev/null)"
+  # The credentials travel through the environment and a pipe, never argv, where
+  # every local user could read them from the process list.
+  export ADGUARD_USER ADGUARD_PASSWORD
+  login_code="$(python3 -c 'import json, os
+print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["ADGUARD_PASSWORD"]}))' |
+    curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -c "${COOKIES}" \
+      -H 'Content-Type: application/json' --data-binary @- \
+      "${ADGUARD_URL}/control/login" 2>/dev/null)"
   if [[ "${login_code}" != "200" ]]; then
-    bad "AdGuard login returned ${login_code} — the inventory below is missing its main source"
+    bad "AdGuard login returned ${login_code} (403: wrong ADGUARD_USER or ADGUARD_PASSWORD, 429: blocked after five failures) — the inventory below is missing its main source"
   else
-    agh() { curl -sS --max-time 30 -b "${COOKIES}" "${RESOLVE[@]}" "${ADGUARD_URL}$1" 2>/dev/null; }
+    agh() { curl -sS --max-time 30 -b "${COOKIES}" "${ADGUARD_URL}$1" 2>/dev/null; }
     agh /control/clients > "${WORK}/clients.json"
     agh /control/stats   > "${WORK}/stats.json"
     if python3 - "${WORK}/clients.json" "${WORK}/stats.json" >> "${SIGHTINGS}" <<'AGHPY'
