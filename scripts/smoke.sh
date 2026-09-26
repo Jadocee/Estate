@@ -133,35 +133,58 @@ fi
 # wizard step nothing here renders was actually done. Six rows of
 # docs/02-networking.md's coverage matrix depend on that rewrite, and without it
 # a fresh install resolves every internal name publicly and looks healthy.
+#
+# Until its setup wizard is done AdGuard runs no DNS server at all (v0.107.79
+# internal/home/home.go L870-L872), so every lookup here would fail for that one
+# reason, each with a different wrong diagnosis. Its install API answers 200 in
+# exactly that state, so it is asked first. dig prints its own errors on stdout,
+# so only address lines count as answers (ask, above).
 # ---------------------------------------------------------------------------
-if need dig; then
-  if [[ -n "$(dig +short +time=3 +tries=1 example.com "@${PI_LAN_IP}" 2>/dev/null)" ]]; then
-    pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
-  else
-    bad "no answer from ${PI_LAN_IP}:53 for example.com — AdGuard is down, or Unbound cannot recurse"
-    printf '      (the WAN is down, or the clock is too stale for DNSSEC)\n'
-  fi
+agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
+[[ "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || agh_ip=""
+agh_wizard=0
+if [[ -n "${agh_ip}" ]] && need curl &&
+   [[ "$(http 5 "http://${agh_ip}:3000/control/install/get_addresses")" == 200 ]]; then
+  agh_wizard=1
+fi
 
-  # A public answer can come out of AdGuard's cache for minutes after Unbound
-  # has died. This is Unbound's own TTL-0 record, which no cache keeps while
-  # AdGuard's cache_ttl_min is 0 (asserted below), so only a live Unbound
-  # behind AdGuard can produce it.
-  alive="$(dig +short +time=3 +tries=1 alive.gw-health "@${PI_LAN_IP}" 2>/dev/null | head -n1)"
-  if [[ "${alive}" == 127.0.0.53 ]]; then
-    pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
+if [[ ${agh_wizard} -eq 1 ]]; then
+  bad "AdGuard's setup wizard has not been run, so it serves no DNS: nothing answers on ${PI_LAN_IP}:53"
+  printf '      until it is done. Run it at https://dns.%s (docs/01-install.md, Post-install), and\n' "${DOMAIN}"
+  printf '      point the router at this Pi only after that. The DNS checks below wait for it.\n'
+elif need dig; then
+  public="$(ask example.com "${PI_LAN_IP}")"; rc=$?
+  if [[ ${rc} -eq 9 ]]; then
+    bad "nothing answers on ${PI_LAN_IP}:53 — gw-adguardhome is down, or is not publishing 53 there"
   else
-    bad "alive.gw-health came back as '${alive:-nothing}' through ${PI_LAN_IP}, not 127.0.0.53 — Unbound"
-    printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53\n'
-  fi
+    if [[ -n "${public}" ]]; then
+      pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
+    else
+      bad "AdGuard answers on ${PI_LAN_IP}:53 but has no address for example.com — Unbound cannot"
+      printf '      recurse (the WAN is down, or the clock is too stale for DNSSEC)\n'
+    fi
 
-  rewrite="$(dig +short +time=3 +tries=1 "media.${DOMAIN}" "@${PI_LAN_IP}" 2>/dev/null | head -n1)"
-  if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
-    pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
-  elif [[ -z "${rewrite}" ]]; then
-    bad "media.${DOMAIN} does not resolve — the *.${DOMAIN} rewrite is missing from AdGuard"
-  else
-    bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP} — internal names are going"
-    printf '      out to the public record; add the rewrite in AdGuard (docs/01-install.md)\n'
+    # A public answer can come out of AdGuard's cache for minutes after Unbound
+    # has died. This is Unbound's own TTL-0 record, which no cache keeps while
+    # AdGuard's cache_ttl_min is 0 (asserted below), so only a live Unbound
+    # behind AdGuard can produce it.
+    alive="$(ask alive.gw-health "${PI_LAN_IP}")"
+    if [[ "${alive}" == 127.0.0.53 ]]; then
+      pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
+    else
+      bad "alive.gw-health came back as ${alive:-no address} through ${PI_LAN_IP}, not 127.0.0.53 — Unbound"
+      printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53 (docs/01-install.md, Post-install)\n'
+    fi
+
+    rewrite="$(ask "media.${DOMAIN}" "${PI_LAN_IP}")"
+    if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
+      pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
+    elif [[ -z "${rewrite}" ]]; then
+      bad "media.${DOMAIN} does not resolve — the *.${DOMAIN} rewrite is missing from AdGuard"
+    else
+      bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP} — internal names are going"
+      printf '      out to the public record; add the rewrite in AdGuard (docs/01-install.md)\n'
+    fi
   fi
 else
   skip "DNS checks — dig is not installed (apt install dnsutils)"
@@ -203,7 +226,9 @@ if [[ ${FAILOVER} -eq 1 ]]; then
   if need dig; then
     vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
     vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
-    if [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
+    if [[ ${agh_wizard} -eq 1 && ${vip_rc} -eq 9 ]]; then
+      note "DNS via DNS_VIP — nothing answers there while this Pi holds it and AdGuard's wizard is pending (above)"
+    elif [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
       pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe — the DHCP clients' path works"
     elif [[ ${vip_rc} -eq 9 ]]; then
       bad "nothing answers on DNS_VIP ${DNS_VIP}:53 — every DHCP client on the LAN is without DNS"
@@ -398,13 +423,14 @@ fi
 # after five failed logins, and standby-sync.sh and failover-setup.sh log in
 # from this host too.
 # ---------------------------------------------------------------------------
-if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
+if [[ ${agh_wizard} -eq 1 ]]; then
+  note "AdGuard's settings — not read: they are set in its wizard and DNS settings, which are still to do"
+elif [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
   note "AdGuard's settings — ADGUARD_USER and ADGUARD_PASSWORD are not in .env, so cache_ttl_min, the rate limit and the probe ignore lists are unchecked"
 elif ! need curl || ! need python3; then
   skip "AdGuard's settings — curl and python3 are both needed"
 else
-  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
-  if [[ ! "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ -z "${agh_ip}" ]]; then
     bad "could not find gw-adguardhome's address on gw_dns — its settings were not read"
   else
     agh_dir="$(mktemp -d)"

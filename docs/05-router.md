@@ -56,6 +56,11 @@ Set the DHCP-advertised DNS server to `${DNS_VIP}` when failover is on, and to
 `${PI_LAN_IP}` while it is off, which is while `DNS_VIP` and `STANDBY_LAN_IP`
 are empty in `.env`. Leave the secondary **empty** either way.
 
+Make the change only once AdGuard answers: `make smoke` passes its DNS lines,
+or `dig @${PI_LAN_IP} example.com` returns an address. AdGuard serves no DNS
+at all until its setup wizard is done (docs/01-install.md, Post-install), so
+every device that renews its lease before then is left with none.
+
 `${DNS_VIP}` is not a machine. keepalived keeps it on the Pi while the Pi's
 AdGuard, Unbound and clock pass their probes, and moves it to the standby — a
 Pi Zero 2 W at `${STANDBY_LAN_IP}` — when they do not. Clients never learn

@@ -255,9 +255,9 @@ halves of the chain split — expecting the forward-auth redirect rather than a
 403 when the client is inside `${ADMIN_SUBNET}`. Run it once wired and once
 wireless: the wireless run is the test of the access point's bridging.
 
-A first run legitimately fails on the split-horizon rewrite and on `acme.json`,
-because both depend on the post-install steps below. Run it again once those
-are done. `make setup` runs it last and treats the result as advisory for the
+A first run legitimately fails on AdGuard, which serves no DNS at all until
+its setup wizard is done, and on `acme.json`, because both depend on the
+post-install steps below. Run it again once those are done. `make setup` runs it last and treats the result as advisory for the
 same reason.
 
 It cannot see two things, and says so: whether any given device honours the
@@ -574,9 +574,28 @@ ahead of the code.
 
 ## Post-install
 
-1. **AdGuard** — browse `https://dns.<domain>`, run the wizard, and set the
-   admin interface to port **3000** (Traefik routes to 3000). Then, in its DNS
-   settings:
+1. **AdGuard** — run its setup wizard first. Until it is done AdGuard serves
+   no DNS at all: nothing answers on `${PI_LAN_IP}:53`, its log lists only the
+   container's own addresses on port 3000, and `make smoke` says the wizard
+   is pending. So nothing resolves `dns.<domain>` yet. Reach it one of two
+   ways:
+
+   - add `<PI_LAN_IP> dns.<domain>` to the hosts file of the computer you are
+     using (`/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts`), browse
+     `https://dns.<domain>`, and remove the line once the rewrite below is in
+     place;
+   - or skip Traefik with an SSH tunnel to the container, then browse
+     `http://localhost:3000`:
+
+     ```bash
+     docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome   # on the Pi, e.g. 172.28.1.2
+     ssh -L 3000:172.28.1.2:3000 <user>@<PI_LAN_IP>                                                # on your computer
+     ```
+
+   In the wizard, keep the admin web interface on **All interfaces, port
+   3000**, which the stack makes its suggestion (Traefik, the healthcheck and
+   every script use 3000), and DNS on **All interfaces, port 53**. Then, in its
+   DNS settings:
 
    - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
      `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
@@ -597,8 +616,12 @@ ahead of the code.
 
    ```bash
    make adguard-filters                # the default blocklists
-   sudo ./scripts/failover-setup.sh    # keeps keepalived's probe names out of the query log and statistics
+   sudo ./scripts/failover-setup.sh    # with failover on: keeps keepalived's probe names out of the query log and statistics
+   make smoke                          # its DNS lines should pass now
    ```
+
+   Only then point the router at the Pi (step 2). A device that takes the Pi
+   as its resolver before the wizard is done has no DNS at all.
 
    These are the Pi's settings to own. The standby sync copies them, together
    with the rewrite, the custom rules, the allowlists and the clients, to the
@@ -620,11 +643,14 @@ ahead of the code.
    On an 8 GB Pi alongside Authentik that is comfortable; on 4 GB, comment out
    TIF first and watch the container's memory before adding it back.
 2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
-   advertise `${DNS_VIP}` as the *only* DNS server, keep `${DNS_VIP}` and
-   `${STANDBY_LAN_IP}` out of the DHCP pool, reserve the Pi's address and the
-   standby's, and add a static route to the DMZ. Full procedure, with the
-   traps that silently disable the DMZ, in [05-router.md](05-router.md). Then
-   build the standby ([07-standby.md](07-standby.md) §8). If a television, a
+   and advertise `${PI_LAN_IP}` as the *only* DNS server (`${DNS_VIP}` alone
+   once failover is on), but only after step 1's `make smoke` shows AdGuard
+   answering. Reserve the Pi's address, keep `${ADMIN_SUBNET}` out of the DHCP
+   pool, and add a static route to the DMZ. With failover on, or planned, also
+   reserve the standby's address and keep `${DNS_VIP}` and `${STANDBY_LAN_IP}`
+   out of the pool. Full procedure, with the traps that silently disable the
+   DMZ, in [05-router.md](05-router.md). A standby is optional; to add one, see
+   [07-standby.md](07-standby.md) §8. If a television, a
    downstream Wi-Fi router or other consumer devices are attached, read
    [06-segments.md](06-segments.md) as well — it covers what LAN membership
    grants them and which controls are actually available.

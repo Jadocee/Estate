@@ -321,8 +321,8 @@ step_smoke() {
   fi
   # Advisory, not fatal: several of its checks depend on the post-install
   # wizards in docs/01-install.md, which cannot be automated, so a first run
-  # legitimately fails on the split-horizon rewrite and on acme.json. The
-  # install has already happened by this point either way.
+  # legitimately fails on AdGuard, which serves no DNS until its wizard is done,
+  # and on acme.json. The install has already happened by this point either way.
   ./scripts/smoke.sh ||
     echo "    smoke test not clean — finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
@@ -371,13 +371,18 @@ Setup complete. What is not automated, because it needs a browser or a router:
   1. AdGuard   https://dns.<domain>  — wizard, admin port 3000, upstream
                172.28.1.53:53 (Unbound's fixed address; unbound:53 does not
                resolve), DNS rewrite *.<domain> -> <PI_LAN_IP>, and under DNS
-               settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0
+               settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0.
+               It serves no DNS until the wizard is done, so nothing resolves
+               dns.<domain> yet: put "<PI_LAN_IP> dns.<domain>" in your
+               computer's hosts file, or tunnel to it (docs/01-install.md)
                then: put its account in .env as ADGUARD_USER/ADGUARD_PASSWORD,
                      make adguard-filters            (default blocklists)
                      sudo ./scripts/failover-setup.sh (with failover on: probe
                                                        names out of the log)
+                     make smoke                      (DNS should pass now)
   2. Router    docs/05-router.md — port forwards, DHCP DNS = <PI_LAN_IP> alone
-               (<DNS_VIP> alone once failover is on), VLAN 20, static route
+               (<DNS_VIP> alone once failover is on), VLAN 20, static route.
+               Change the DNS only after step 1: until then the Pi answers none
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
                that wg-easy-config.sh can no longer log in (docs/01-install.md)
   4. Authentik https://auth.<domain>/if/flow/initial-setup/
