@@ -21,7 +21,9 @@
 # resolver advertised, the Pi's or the standby's own address advertised in
 # place of DNS_VIP, a second DHCP server answering, a Wi-Fi box still NATting
 # or still relaying DNS, a device with a hardcoded resolver, and a standby that
-# would answer internal names publicly the moment it took over.
+# would answer internal names publicly the moment it took over. With failover
+# off (DNS_VIP and STANDBY_LAN_IP empty) the right resolver is PI_LAN_IP alone,
+# and there is no standby to ask.
 #
 # Needs bash, curl, and dig or host. Linux and macOS; other platforms skip the
 # platform-specific checks and say so rather than passing.
@@ -33,15 +35,17 @@ for arg in "$@"; do
   case "${arg}" in
     --strict) STRICT=1 ;;
     --print-env) MODE=print-env ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# *//'; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0" | sed 's/^# *//'; exit 0 ;;
     *) echo "Unknown argument: ${arg}" >&2; exit 1 ;;
   esac
 done
 
 # The addressing a client needs, and all --print-env ever emits. .env itself
 # holds the Cloudflare token and every password and is never committed or
-# archived in plaintext (invariant 7); none of these values is a secret.
-CLIENT_VARS=(DOMAIN PI_LAN_IP DNS_VIP STANDBY_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET)
+# archived in plaintext (invariant 7); none of these values is a secret. The
+# failover pair is empty while failover is off, and is exported empty then.
+CLIENT_VARS=(DOMAIN PI_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET)
+FAILOVER_VARS=(DNS_VIP STANDBY_LAN_IP)
 
 if [[ "${MODE}" == print-env ]]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,6 +55,9 @@ if [[ "${MODE}" == print-env ]]; then
   for var in "${CLIENT_VARS[@]}"; do
     [[ -n "${!var:-}" ]] || { echo "${var} is not set in .env" >&2; exit 1; }
     printf 'export %s=%q\n' "${var}" "${!var}"
+  done
+  for var in "${FAILOVER_VARS[@]}"; do
+    printf 'export %s=%q\n' "${var}" "${!var:-}"
   done
   exit 0
 fi
@@ -62,6 +69,17 @@ for var in "${CLIENT_VARS[@]}"; do
     exit 1
   fi
 done
+if [[ -n "${DNS_VIP:-}" && -n "${STANDBY_LAN_IP:-}" ]]; then
+  FAILOVER=1
+  RESOLVER="${DNS_VIP}"
+elif [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
+  FAILOVER=0
+  RESOLVER="${PI_LAN_IP}"
+else
+  echo "Only one of DNS_VIP and STANDBY_LAN_IP is set: failover needs both, or neither." >&2
+  echo "Fix .env on the Pi ('make validate' says so too), then run 'make client-env' again." >&2
+  exit 1
+fi
 
 # Two names the AdGuard DNS filter AND HaGeZi Multi both carry as exact rules
 # (checked 2026-09-05: ||pagead2.googlesyndication.com^ and ||adnxs.com^ in
@@ -185,7 +203,11 @@ esac
 
 echo "Client:   ${MYIP:-?} on ${IFACE:-?} via ${GATEWAY:-?} (${OS})"
 echo "Gateway:  Pi ${PI_LAN_IP}, router ${ROUTER_IP}, LAN ${LAN_SUBNET}, admin ${ADMIN_SUBNET}"
-echo "DNS:      DNS_VIP ${DNS_VIP}, standby ${STANDBY_LAN_IP}"
+if [[ ${FAILOVER} -eq 1 ]]; then
+  echo "DNS:      DNS_VIP ${DNS_VIP}, standby ${STANDBY_LAN_IP}"
+else
+  echo "DNS:      PI_LAN_IP ${PI_LAN_IP} (failover is off)"
+fi
 
 # Wireless or wired decides which of the two questions this run answers, so it
 # is stated rather than left to the reader to know.
@@ -317,7 +339,8 @@ fi
 #    advertisement reached this device intact. DNS_VIP, and nothing else, is
 #    right: it is held by whichever of the Pi and the standby is healthy. The
 #    Pi's own address works until the Pi's AdGuard stops, which is the outage
-#    the standby exists to cover. A second address is the failure
+#    the standby exists to cover; with failover off it is the right answer,
+#    alone. A second address is the failure
 #    docs/05-router.md §2 calls the worst kind: clients pick between advertised
 #    resolvers freely, so half of lookups bypass AdGuard - or, when it is the
 #    standby's own address, run through its lean blocklists instead of the
@@ -350,13 +373,23 @@ if [[ ${forwarder} -eq 1 ]]; then
 elif [[ -z "${resolvers//[[:space:]]/}" ]]; then
   skip "advertised resolver — could not read the system resolver list on ${OS}"
 else
-  advertised() { grep -Fqx "$1" <<<"${resolvers}"; }
-  others="$(grep -Fvx -e "${DNS_VIP}" -e "${PI_LAN_IP}" -e "${STANDBY_LAN_IP}" <<<"${resolvers}" |
-            sed '/^$/d' | sort -u | tr '\n' ' ')"
-  if [[ "$(sed '/^$/d' <<<"${resolvers}" | sort -u)" == "${DNS_VIP}" ]]; then
+  advertised() { [[ -n "$1" ]] && grep -Fqx "$1" <<<"${resolvers}"; }
+  known=(-e "${PI_LAN_IP}")
+  [[ ${FAILOVER} -eq 1 ]] && known+=(-e "${DNS_VIP}" -e "${STANDBY_LAN_IP}")
+  others="$(grep -Fvx "${known[@]}" <<<"${resolvers}" | sed '/^$/d' | sort -u | tr '\n' ' ')"
+  if [[ "$(sed '/^$/d' <<<"${resolvers}" | sort -u)" == "${RESOLVER}" && ${FAILOVER} -eq 1 ]]; then
     pass "the only advertised resolver is DNS_VIP, ${DNS_VIP} — whichever node is healthy answers it"
-  elif ! advertised "${DNS_VIP}" && ! advertised "${PI_LAN_IP}" && ! advertised "${STANDBY_LAN_IP}"; then
-    bad "this device's resolver is ${resolvers//$'\n'/ } — not DNS_VIP. AdGuard sees nothing from it"
+  elif [[ "$(sed '/^$/d' <<<"${resolvers}" | sort -u)" == "${RESOLVER}" ]]; then
+    pass "the only advertised resolver is the Pi, ${PI_LAN_IP} — failover is off, so that is right"
+  elif ! advertised "${DNS_VIP:-}" && ! advertised "${PI_LAN_IP}" && ! advertised "${STANDBY_LAN_IP:-}"; then
+    bad "this device's resolver is ${resolvers//$'\n'/ } — not $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP). AdGuard sees nothing from it"
+  elif [[ ${FAILOVER} -eq 0 ]]; then
+    bad "resolvers include ${others}— clients choose freely, so about half of lookups"
+    printf '      bypass AdGuard and miss the split-horizon rewrite. Advertise PI_LAN_IP %s alone.\n' "${PI_LAN_IP}"
+    case "${others}" in
+      *:*) printf '      An IPv6 address here came from the router'"'"'s RA (RDNSS) or DHCPv6, not the DHCPv4\n'
+           printf '      page docs/05-router.md §2 describes: turn that advertisement off.\n' ;;
+    esac
   else
     if advertised "${PI_LAN_IP}"; then
       bad "no failover: the router still advertises the Pi's own address, ${PI_LAN_IP} — when the"
@@ -414,7 +447,9 @@ elif [[ -z "${via_direct//[[:space:]]/}" ]]; then
 else
   bad "AdGuard answers ${via_direct//$'\n'/ } for a random *.${DOMAIN} name — the rewrite has not been added"
 fi
-if [[ ${dir_rc} -eq 127 ]]; then
+if [[ ${FAILOVER} -eq 0 ]]; then
+  note "split horizon at the standby — not asked: failover is off, so there is no standby"
+elif [[ ${dir_rc} -eq 127 ]]; then
   skip "split horizon at the standby — neither dig nor host is installed"
 else
   via_standby="$(direct_lookup "${probe}" "${STANDBY_LAN_IP}")"; sb_rc=$?
@@ -556,7 +591,11 @@ fi
 echo
 note "in AdGuard's query log, filter to ${MYIP:-this client}: the lookups this run just made must"
 note "appear under THAT address — not the router's, not the access point's. Look on whichever"
-note "node held DNS_VIP at the time: the Pi's log, or the standby's after a takeover"
+if [[ ${FAILOVER} -eq 1 ]]; then
+  note "node held DNS_VIP at the time: the Pi's log, or the standby's after a takeover"
+else
+  note "node answered: with failover off, that is always the Pi"
+fi
 
 echo
 if [[ ${#skipped[@]} -gt 0 ]]; then
@@ -564,7 +603,7 @@ if [[ ${#skipped[@]} -gt 0 ]]; then
   printf '  - %s\n' "${skipped[@]}"
 fi
 if [[ ${fail} -eq 0 && ${#skipped[@]} -eq 0 ]]; then
-  echo "Client check passed: this ${link} device is a LAN member using AdGuard through DNS_VIP, and the chain split holds."
+  echo "Client check passed: this ${link} device is a LAN member using AdGuard through $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP), and the chain split holds."
 elif [[ ${fail} -eq 0 ]]; then
   echo "No failures, but not everything could be checked from here."
 else

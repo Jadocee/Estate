@@ -9,6 +9,12 @@ standby's own README covers its install order and its make targets and points
 here for everything else. It has no docs of its own on purpose, so that there is
 no second copy to drift.
 
+**It is optional.** With `DNS_VIP` and `STANDBY_LAN_IP` both empty in `.env`,
+which is how `.env.example` ships, failover is off. The router then advertises
+`${PI_LAN_IP}`, and there is no keepalived, no floating address and none of the
+Pi's firewall rules for the standby. §8 turns it on, and says how to turn it
+off again.
+
 Everything below was written against the code in both trees. The pair has not
 yet run on hardware, and §11 is the list of what has to be seen before any of
 it counts as established.
@@ -56,7 +62,7 @@ AdGuard, and that is not worth an exception in their rules:
 | DMZ hosts | `${PI_LAN_IP}`, **enforced** | `gateway.nft` lets the DMZ resolve only at the Pi's AdGuard and drops DMZ→LAN outright (AGENTS.md §5). The Pi routes the DMZ, so with the Pi down a DMZ resolver elsewhere would answer a segment that can reach nothing |
 | WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi. `INIT_DNS` is applied once, and every existing peer's `.conf` would have to be re-issued. `make smoke` asserts the value |
 | Squid | `dns_nameservers ${PI_LAN_IP}` | it runs on the Pi |
-| The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}`, then `1.1.1.1` | two named resolvers, without depending on keepalived (AGENTS.md §5) |
+| The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` while failover is on, then `1.1.1.1` | two named resolvers, without depending on keepalived (AGENTS.md §5) |
 | The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from `daemon.json` | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (AGENTS.md §5) |
 | The probes | the address under test | `make smoke`, `client-check.sh` and keepalived each ask a specific node on purpose |
 
@@ -361,8 +367,8 @@ restarts the standby's DNS server briefly.
 
 ## 7. Security decisions
 
-**VRRP is unicast, and checked on TTL and source.** keepalived 2.3.3 checks
-neither on a unicast advert by default. `unicast_peer { … min_ttl 255
+**VRRP is unicast, and checked on TTL and source.** keepalived checks neither
+on a unicast advert by default, at 2.3.3 and at bookworm's 2.2.7 alike. `unicast_peer { … min_ttl 255
 max_ttl 255 }` turns both checks on. Adverts leave with TTL 255, so anything
 routed to a node arrives with 254 or less and fails: VPN peers, containers and
 DMZ hosts alike. Each firewall accepts protocol 112 only from the peer's own
@@ -370,10 +376,17 @@ address on `${LAN_IF}`, only at TTL 255, and **above** `ct state
 established`. Below that line, conntrack would pair the peer's adverts with
 this node's own and accept them as replies without either test. Every other
 VRRP packet is dropped, and the Pi's `forward` chain drops any it would route.
-On the Pi, `make validate` fails a VRRP drop placed above that accept, a
-missing catch-all drop, and a catch-all placed below the first other accept.
-`failover-setup.sh` refuses to install unless the first VRRP rule in the
-loaded `input` chain is that accept.
+On the Pi, the rules for the standby live in `standby.nft`, which renders only
+while failover is on, in three chains that `gateway.nft` declares empty and
+jumps to: `standby_vrrp`, `standby_input` and `standby_forward`. Each holds
+only drops and the one accept, so a jump reads exactly as its rules in place.
+`make validate` reads it that way, and fails a VRRP drop placed above that
+accept, a missing catch-all drop, a catch-all placed below the first other
+accept, and a jump that is missing or below the rules it must precede. That
+last check runs with failover off too, so turning it on cannot load the
+standby's rules somewhere they decide nothing. `failover-setup.sh` refuses to
+install unless the first VRRP rule in the loaded `input` chain, jump included,
+is that accept.
 There is **no VRRP authentication.** v2's `PASS` is eight cleartext bytes, and
 it could not stop the attack that matters. Any LAN host can already claim
 `${DNS_VIP}` with one gratuitous ARP, without speaking VRRP at all. The
@@ -465,10 +478,24 @@ The order lives in the standby's own `scripts/setup.sh`
 [README](https://github.com/Jadocee/selfhost-gateway-backup#readme) walks
 through it. What surrounds it:
 
-1. **This Pi first.** `make setup` has run its `failover` step, which needs the
-   firewall's VRRP accept, so it comes after `firewall`. Until a standby
-   answers, this Pi holds `${DNS_VIP}` alone, and `make smoke` says
-   "no standby".
+1. **This Pi first.** `make setup` has run, with failover off, and the router
+   advertises `${PI_LAN_IP}`. Choose the two addresses: both on
+   `${LAN_SUBNET}`, outside `${ADMIN_SUBNET}` and outside the router's DHCP
+   pool. Set `DNS_VIP` and `STANDBY_LAN_IP` in this `.env`, then run, in this
+   order:
+
+   ```bash
+   make validate                  # both addresses, or neither
+   make up                        # AdGuard publishes DNS_VIP beside PI_LAN_IP
+   make dmz                       # loads the standby's rules, standby.nft; type keep
+   make failover                  # keepalived; this Pi takes DNS_VIP
+   ```
+
+   `make failover` needs the VRRP accept that `make dmz` loads. The router
+   still advertises `${PI_LAN_IP}`, so nothing on the LAN changes yet. Until a
+   standby answers, this Pi holds `${DNS_VIP}` alone, and `make smoke` says
+   "no standby". Built the other way round, the standby would take
+   `${DNS_VIP}` at its own install and page until this Pi joined.
 2. **The router.** Reserve `${STANDBY_LAN_IP}` to the Zero's USB Ethernet
    adapter's MAC. The router's client list shows the MAC once the Zero has
    booted; reboot it afterwards so it takes the reserved address before its
@@ -515,6 +542,19 @@ through it. What surrounds it:
 Power the Zero from a different circuit from the Pi's, or a UPS, if you can.
 A power cut that takes both is the one outage this pair cannot cover, and it
 cannot report it either.
+
+**Turning it off again** runs the same steps backwards, and the router goes
+first: clients keep asking `${DNS_VIP}` until their leases renew, and once the
+Pi stops answering there they have no DNS at all.
+
+1. Advertise `${PI_LAN_IP}` alone, and wait out at least one lease period.
+2. Shut the standby down. Once this Pi stops advertising, the standby takes
+   `${DNS_VIP}` and pages for as long as it holds it.
+3. Empty `DNS_VIP` and `STANDBY_LAN_IP` in this `.env`, and
+   `STANDBY_ADGUARD_USER` and `STANDBY_ADGUARD_PASSWORD` with them.
+4. `make validate && make up && make dmz && make failover`, then
+   `sudo ./scripts/schedule.sh`. `make failover` stops keepalived and removes
+   what it installed; `schedule.sh` removes the sync timer.
 
 ---
 
@@ -570,7 +610,9 @@ standby. That is expected, and it is the same alert a real outage sends.
   message says to run `make reclaim` once the Pi is sound. On a Pi where
   keepalived is not running, which includes a rebuild before `make failover`,
   there is nothing to hand over. The handover says so and exits 0, and the
-  restore goes ahead with the LAN's DNS down.
+  restore goes ahead with the LAN's DNS down. With failover off the restore
+  says the same and goes ahead, as with `--no-standby`, and `make restart` and
+  `make update` carry on with the old gap.
 - **`make down` is not wrapped.** Stopping AdGuard fails the Pi's probe, and
   the standby takes over about 10 s later. Run `make handover` first if the
   gap matters.
@@ -695,6 +737,7 @@ the profile.
 | After a power cut, both nodes fail signed names and both clock probes fail | Neither board has a real-time clock, so both booted with a stale clock and Unbound rejects the signatures. The Pi keeps `${DNS_VIP}`, 90 against 40. timesyncd reaches its `FallbackNTP=` addresses without DNS, so it recovers once the WAN is up. Check with `timedatectl` |
 | A sub-second `Entering BACKUP STATE` then `Entering MASTER STATE` on the holder, at a network change | Something deleted `${DNS_VIP}` and keepalived put it back. Either `KeepConfiguration=static` is missing from `12-lan.network` (an older render: `make dmz` on the Pi, `make firewall` on the standby), NetworkManager manages `${LAN_IF}` because its unmanaged-devices file is gone, or someone ran `nmcli con up`, `con down` or `device reapply` on that interface |
 | keepalived is active, yet `${DNS_VIP}` never leaves a Pi whose AdGuard is down | keepalived dropped a track script and runs on without it: `journalctl -u keepalived -b` shows `Disabling track script`, `Unsafe permissions` or `Unable to set default user`. `make failover` refuses to finish with any of those, and `make smoke` fails on them |
+| `make failover` stops at "rejected the rendered configuration" | The line names keepalived's version and the test's exit status, and keepalived's own complaint follows it. Exit 143 with nothing printed is keepalived before 2.2.8, bookworm's 2.2.7 among them, killing its own config test whenever a script runs as `script_user`. `failover-setup.sh` now runs the test in a PID namespace of its own, which avoids that on every version, so an older copy of the script is in play |
 | `make smoke` notes that keepalived's start-up lines have rotated out of the journal | Expected on a long-running Pi: a healthy keepalived logs almost nothing after it starts, and the journal's size cap eventually drops those lines. The dropped-script check then has nothing to read, so it is a note rather than a pass, and the state is taken from the last surviving transition or from where `${DNS_VIP}` sits. `make failover` reloads keepalived, which re-runs and re-logs the script checks |
 | `gw-adguardhome` does not start after `make up`, and `${PI_LAN_IP}:53` goes with it | `net.ipv4.ip_nonlocal_bind` is 0 while the standby holds `${DNS_VIP}`, so Docker's bind of the VIP fails and takes the whole container down. Run `sudo ./scripts/host-prep.sh`. `make validate` checks this on the gateway |
 | `make handover` refuses | The standby failed a probe, and the output names which |

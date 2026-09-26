@@ -25,8 +25,8 @@ down: ## Stop the stack, leaving volumes intact
 # DNS_VIP moves to the standby first when it answers, so recreating AdGuard
 # costs the LAN nothing. A refused handover is printed and the restart goes on;
 # the flag is cleared again even when the restart fails, or this Pi would stay
-# demoted after it recovered.
-restart: ## Recreate every service; DNS moves to a healthy standby meanwhile
+# demoted after it recovered. With failover off both calls say so and return.
+restart: ## Recreate every service; DNS moves to a healthy standby meanwhile, if failover is on
 	-@sudo ./scripts/failover-ctl.sh handover
 	$(COMPOSE) up -d --force-recreate || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
 	-@sudo ./scripts/failover-ctl.sh reclaim
@@ -66,7 +66,7 @@ check-tags: ## Report which pinned images have moved on upstream
 pull: ## Fetch newer images without applying them
 	$(COMPOSE) --profile standby-sync pull
 
-update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile
+update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile, if failover is on
 	-@sudo ./scripts/failover-ctl.sh handover
 	$(COMPOSE) up -d || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
 	-@sudo ./scripts/failover-ctl.sh reclaim
@@ -90,7 +90,7 @@ dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 bouncer: ## Install the host CrowdSec firewall bouncer (nftables)
 	@sudo ./scripts/bouncer-setup.sh
 
-failover: ## Install keepalived: this Pi holds DNS_VIP while healthy, the standby otherwise
+failover: ## Install keepalived if DNS_VIP and STANDBY_LAN_IP are set, or remove it if they are empty
 	@sudo ./scripts/failover-setup.sh
 
 handover: ## Hand DNS_VIP to the standby for maintenance, if it answers (FORCE=1 overrides)

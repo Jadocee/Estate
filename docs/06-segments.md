@@ -19,6 +19,10 @@ The short answers:
   relay, UPnP and VPN features off, and manage it as a radio rather than as a
   network. Leave the phones and the vacuum together.
 
+This page is written with DNS failover on. With it off, `DNS_VIP` and
+`STANDBY_LAN_IP` empty in `.env`, the one advertised resolver is
+`${PI_LAN_IP}`: read the Pi wherever it says `${DNS_VIP}` or the standby.
+
 ---
 
 ## 1. What a segment buys, and what it does not
@@ -127,7 +131,7 @@ been run (AGENTS.md §7.9).
 **What is configured.** The router advertises `${DNS_VIP}` and only
 `${DNS_VIP}` (05-router.md §2). That is one address, held by the Pi while its
 AdGuard, Unbound and clock are healthy and by the standby resolver otherwise
-(docs/07-standby.md). On the Pi, the TV's query is DNAT'd by Docker in
+(docs/07-standby.md). With failover off it advertises `${PI_LAN_IP}` alone. On the Pi, the TV's query is DNAT'd by Docker in
 prerouting into a `gw_*` bridge, so it is filtered in the `forward` chain by
 the `oifname` accept for the container bridges and never reaches `input` —
 invariant 11. Because

@@ -125,8 +125,14 @@ systemctl enable --now systemd-networkd
 # applies changed ones (KeepConfiguration among them) inside the 120 s window.
 networkctl reload
 
+# standby.nft renders only while failover is configured, and fills the chains
+# gateway.nft declares empty. Loaded as one file, neither is ever live without
+# the other, and /etc/nftables.conf holds exactly what was loaded.
 CANDIDATE=/run/gateway.nft
 install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
+if [[ -f "${STAGE}/nftables/standby.nft" ]]; then
+  cat "${STAGE}/nftables/standby.nft" >>"${CANDIDATE}"
+fi
 nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 

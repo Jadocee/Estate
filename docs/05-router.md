@@ -18,7 +18,7 @@ vocabulary. If a click path has drifted, the verification still holds.
 | Setting | Value | Why |
 |---|---|---|
 | LAN interface | `${ROUTER_IP}` on `${LAN_SUBNET}` | the Pi's `12-lan.network` sets this as its gateway |
-| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}` **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
+| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}` **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
 | Address reservation | reserve `${PI_LAN_IP}` to the Pi's MAC | belt and braces, and it documents the address in the router's own UI |
 | Address reservation | reserve `${STANDBY_LAN_IP}` to the standby's MAC — the Pi Zero 2 W's USB Ethernet adapter | the standby takes its first address from DHCP, before its `firewall-setup.sh` makes that address static, so the reservation is also what keeps an SSH session alive through the switch |
 | `${DNS_VIP}` | excluded from the pool, and **never** reserved or bound to a MAC | it has no MAC of its own. keepalived answers ARP for it with the MAC of whichever node holds it and announces every move with gratuitous ARP (docs/07-standby.md). A reservation or an IP-MAC binding names one node's MAC and refuses the other's |
@@ -26,8 +26,8 @@ vocabulary. If a click path has drifted, the verification still holds.
 Neither the Pi nor the standby uses DHCP once installed. Reserving an address
 does not configure it — it stops the router handing that address to something
 else. Keep `${STANDBY_LAN_IP}` out of the pool even before the standby exists:
-the Pi's firewall and keepalived already accept VRRP from that address, so
-whatever holds it can bid for `${DNS_VIP}`.
+once failover is on, the Pi's firewall and keepalived accept VRRP from that
+address, so whatever holds it can bid for `${DNS_VIP}`.
 
 ### ARP defences
 
@@ -50,10 +50,11 @@ seen on this unit's firmware. What must be true is that a gratuitous ARP from
 either node for `${DNS_VIP}` reaches and updates every client, and drill 5 in
 docs/07-standby.md is the test that shows it.
 
-## 2. DNS — advertise `${DNS_VIP}`, and only `${DNS_VIP}`
+## 2. DNS — advertise one resolver, and only one
 
-Set the DHCP-advertised DNS server to `${DNS_VIP}`. Leave the secondary
-**empty**.
+Set the DHCP-advertised DNS server to `${DNS_VIP}` when failover is on, and to
+`${PI_LAN_IP}` while it is off, which is while `DNS_VIP` and `STANDBY_LAN_IP`
+are empty in `.env`. Leave the secondary **empty** either way.
 
 `${DNS_VIP}` is not a machine. keepalived keeps it on the Pi while the Pi's
 AdGuard, Unbound and clock pass their probes, and moves it to the standby — a
@@ -79,7 +80,8 @@ client abandons an advertised resolver that has stopped answering is that
 client's own timeout, different on every operating system: the failover that
 one floating address makes identical for every device becomes per-device
 again. `${PI_LAN_IP}` alone still works, and has no failover — when the Pi's
-AdGuard stops, so does DNS on every device. `client-check.sh` fails all of
+AdGuard stops, so does DNS on every device. With failover off that is the
+arrangement, chosen knowingly. With it on, `client-check.sh` fails all of
 these.
 
 **Switching an existing LAN over.** A client learns its DNS server when it
@@ -90,7 +92,8 @@ server changes. Switch to `${DNS_VIP}`, wait an hour, and put the lease time
 back. Until a device renews it keeps `${PI_LAN_IP}`, which still answers, with
 no failover.
 
-**Any outbound DNS rule must exempt both nodes.** If you ever add an ACL here
+**Any outbound DNS rule must exempt both nodes**, or the Pi alone while
+failover is off. If you ever add an ACL here
 that denies 53 and 853 to everything but the LAN's own resolvers — the
 enforcement docs/06-segments.md §2.2 discusses, unconfirmed on this unit
 (AGENTS.md §7.12) — it must exempt **both `${PI_LAN_IP}` and
@@ -106,8 +109,8 @@ secondary address, which is never chosen as a source.
 Verify from a LAN client:
 
 ```bash
-nslookup traefik.${DOMAIN}      # Server: ${DNS_VIP}; the answer ${PI_LAN_IP}, not a public address
-./scripts/client-check.sh       # DNS_VIP is the only advertised resolver, and the standby holds the rewrite
+nslookup traefik.${DOMAIN}      # Server: ${DNS_VIP} (${PI_LAN_IP} with failover off); the answer ${PI_LAN_IP}, not a public address
+./scripts/client-check.sh       # one advertised resolver, and with failover on the standby holds the rewrite
 ```
 
 ## 3. Port forwarding — exactly three things
@@ -298,8 +301,9 @@ controller defaults differ from standalone ones:
 
 - the DMZ VLAN is created as a network **without** a gateway/subnet assigned to
   the router, and with DHCP disabled;
-- the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, not
-  "auto" — controllers commonly default to advertising the gateway itself;
+- the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, or
+  `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
+  default to advertising the gateway itself;
 - the pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}`,
   and no ARP defence the controller enables binds `${DNS_VIP}` (§1).
 
@@ -312,8 +316,8 @@ Against a freshly configured router, all of these should hold:
 
 ```bash
 # From a LAN client
-nslookup traefik.${DOMAIN}          # Server: ${DNS_VIP}; -> ${PI_LAN_IP}
-dig +short traefik.${DOMAIN} @${STANDBY_LAN_IP}   # -> ${PI_LAN_IP}: the standby holds the same rewrite
+nslookup traefik.${DOMAIN}          # Server: ${DNS_VIP}, or ${PI_LAN_IP} with failover off; -> ${PI_LAN_IP}
+dig +short traefik.${DOMAIN} @${STANDBY_LAN_IP}   # with failover on -> ${PI_LAN_IP}: the standby holds the same rewrite
 ip route get 10.20.0.11             # -> via ${ROUTER_IP}, which forwards to the Pi
 curl -I https://traefik.${DOMAIN}   # -> 200/302, not a router login page
 
@@ -367,12 +371,12 @@ keeps working and stops enforcing.
 | The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
 | The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
-| Advertised DNS, still `${DNS_VIP}` alone | DHCP | any adoption; controllers default to advertising the gateway |
+| Advertised DNS, still `${DNS_VIP}` alone, or `${PI_LAN_IP}` alone with failover off | DHCP | any adoption; controllers default to advertising the gateway |
 | No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
 | An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |
 | The standby's port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
-| Any outbound DNS ACL exempts both `${PI_LAN_IP}` and `${STANDBY_LAN_IP}` | ACL | adding or editing one — §2 |
+| Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
 | Bandwidth Control, if set | §6 | a change of line rate |
 | The public A records still point at the current WAN address, DNS-only | the DNS provider, not the router | any WAN address change — nothing in this deployment notices |

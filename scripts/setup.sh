@@ -35,7 +35,7 @@ STEPS=(
   "vpn|no|Set wg-easy's masquerade device and peer keepalive (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
-  "failover|yes|Floating DNS address and standby hand-off (scripts/failover-setup.sh)"
+  "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
   "schedule|yes|Log rotation, pruning, backup, drill, standby sync (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
@@ -374,17 +374,19 @@ Setup complete. What is not automated, because it needs a browser or a router:
                settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0
                then: put its account in .env as ADGUARD_USER/ADGUARD_PASSWORD,
                      make adguard-filters            (default blocklists)
-                     sudo ./scripts/failover-setup.sh (probe names out of the log)
-  2. Router    docs/05-router.md — port forwards, DHCP DNS = <DNS_VIP> and
-               nothing else, VLAN 20, static route
+                     sudo ./scripts/failover-setup.sh (with failover on: probe
+                                                       names out of the log)
+  2. Router    docs/05-router.md — port forwards, DHCP DNS = <PI_LAN_IP> alone
+               (<DNS_VIP> alone once failover is on), VLAN 20, static route
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
                that wg-easy-config.sh can no longer log in (docs/01-install.md)
   4. Authentik https://auth.<domain>/if/flow/initial-setup/
-  5. Standby   build selfhost-gateway-backup on the Pi Zero 2 W at
-               <STANDBY_LAN_IP>, put its AdGuard account in .env as
-               STANDBY_ADGUARD_USER/STANDBY_ADGUARD_PASSWORD, then
-               sudo ./scripts/schedule.sh   (installs the 15-minute sync)
-               docs/07-standby.md
+  5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
+               To turn it on: set both, make up, make dmz, make failover;
+               then build selfhost-gateway-backup on a Pi Zero 2 W, put its
+               AdGuard account in .env as STANDBY_ADGUARD_USER and
+               STANDBY_ADGUARD_PASSWORD, and make schedule.
+               docs/07-standby.md §8
 
 Then confirm the parts that fail silently:
 

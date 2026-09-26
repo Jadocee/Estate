@@ -1,0 +1,37 @@
+# requires: DNS_VIP STANDBY_LAN_IP
+#
+# The standby resolver's rules, appended to gateway.nft by dmz-setup.sh into the
+# chains it declares empty and jumps to. Rendered only while failover is
+# configured, so with DNS_VIP and STANDBY_LAN_IP empty none of this is loaded.
+# docs/07-standby.md.
+
+table inet gateway {
+  # Unicast adverts leave with TTL 255, so a forged one that was routed here -
+  # by a VPN peer, a container - fails the test. This is the only VRRP accept.
+  chain standby_vrrp {
+    iifname "${LAN_IF}" ip saddr ${STANDBY_LAN_IP} ip daddr ${PI_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the standby resolver"
+  }
+
+  # It sits inside trusted_admin by address, but it runs internet-facing
+  # parsers on a lesser box: it gets no shell and no wg-easy UI here, nor
+  # anything behind Traefik (standby_forward).
+  chain standby_input {
+    ip saddr ${STANDBY_LAN_IP} tcp dport { 22, 51821 } drop comment "the standby is not an administrator"
+  }
+
+  # Anything this Pi forwards leaves with PI_LAN_IP as its source - VPN peers
+  # and the gw-* containers are masqueraded - so the standby cannot tell them
+  # from the Pi. These keep its SSH to the Pi itself (ssh -J), at its own
+  # address and at DNS_VIP while it holds that, and its AdGuard admin port to
+  # gw_dns (the sync, AdGuard and Unbound), which is what its own rules assume.
+  chain standby_forward {
+    ip daddr ${STANDBY_LAN_IP} tcp dport 22 drop comment "reach the standby's SSH from the Pi itself, not through it"
+    ip daddr ${DNS_VIP} tcp dport 22 drop comment "nor the standby's SSH while it holds DNS_VIP"
+    ip daddr ${STANDBY_LAN_IP} tcp dport 3000 iifname != "gw-dns" drop comment "only gw_dns (the sync, AdGuard and Unbound) reaches the standby's AdGuard API"
+    # Post-DNAT, so these match the ports Traefik publishes one to one. The
+    # input chain keeps the standby off wg-easy directly; without these it
+    # would reach the same login through Traefik's lan-only routes.
+    ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets tcp dport { 80, 443 } drop comment "the standby reaches nothing behind Traefik"
+    ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets udp dport 443 drop
+  }
+}

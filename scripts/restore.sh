@@ -13,7 +13,8 @@
 #
 # A real restore stops AdGuard, so it hands DNS_VIP to the standby first and
 # refuses when the standby does not answer: without it every LAN client loses
-# DNS for the whole restore, which has to be asked for with --no-standby.
+# DNS for the whole restore, which has to be asked for with --no-standby. With
+# failover off there is no standby to ask, and the restore says so and goes on.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +35,7 @@ while [[ $# -gt 0 ]]; do
     --no-standby) NO_STANDBY=1 ;;
     --from) FROM="${2:?--from needs a directory}"; shift ;;
     --dest) DEST="${2:?--dest needs a directory}"; shift ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \?//'; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
@@ -392,7 +393,13 @@ fi
 # Stopping the stack takes AdGuard with it. Handed over, the standby answers the
 # LAN throughout; if anything below fails, it keeps answering, and the exit
 # message says how to take DNS back once this Pi is sound.
-if [[ ${NO_STANDBY} -eq 1 ]]; then
+FAILOVER=1
+[[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]] && FAILOVER=0
+if [[ ${FAILOVER} -eq 0 ]]; then
+  NO_STANDBY=1
+  echo
+  echo "Failover is off, so no standby takes DNS: LAN DNS is down until the stack is back."
+elif [[ ${NO_STANDBY} -eq 1 ]]; then
   echo
   echo "--no-standby: DNS_VIP is not handed over; LAN DNS is down until the stack is back."
 else
@@ -499,8 +506,8 @@ Restored. Two things are not in the backup and may need attention:
     sudo ./scripts/dmz-setup.sh && sudo ./scripts/bouncer-setup.sh &&
       sudo ./scripts/failover-setup.sh
 
-And push the restored AdGuard settings to the standby, which also proves the
-restored AdGuard still accepts ADGUARD_USER/ADGUARD_PASSWORD:
+And, with failover on, push the restored AdGuard settings to the standby, which
+also proves the restored AdGuard still accepts ADGUARD_USER/ADGUARD_PASSWORD:
 
   make standby-sync
 DONE

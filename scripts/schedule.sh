@@ -264,16 +264,17 @@ else
   fi
 fi
 
-# The standby's copy of this AdGuard's settings, guarded on both accounts it
-# logs in with. adguardhome-sync exits 0 whatever happened, so the unit runs
-# standby-sync.sh, which judges the push by reading both AdGuards back; only
-# then does OnFailure= mean anything. With --name, a run container left behind
-# by the timeout would block every later run, so ExecStopPost removes it, under
-# standby-sync.sh's own lock: a run that lost the lock to `make standby-sync
-# FORCE=1` must not remove that run's container mid-push. At :07, :22, :37 and
-# :52, clear of the 07:30 smoke run and its container listing.
+# The standby's copy of this AdGuard's settings, guarded on failover being on
+# and on both accounts it logs in with. adguardhome-sync exits 0 whatever
+# happened, so the unit runs standby-sync.sh, which judges the push by reading
+# both AdGuards back; only then does OnFailure= mean anything. With --name, a
+# run container left behind by the timeout would block every later run, so
+# ExecStopPost removes it, under standby-sync.sh's own lock: a run that lost
+# the lock to `make standby-sync FORCE=1` must not remove that run's container
+# mid-push. At :07, :22, :37 and :52, clear of the 07:30 smoke run and its
+# container listing.
 # Persistent=false: a catch-up at boot would push from a half-started stack.
-if [[ -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWORD:-}" &&
+if [[ -n "${STANDBY_LAN_IP:-}" && -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWORD:-}" &&
       -n "${STANDBY_ADGUARD_USER:-}" && -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   cat >/etc/systemd/system/gateway-standby-sync.service <<SYNC
 [Unit]
@@ -314,7 +315,9 @@ else
   systemctl disable --now gateway-standby-sync.timer >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/gateway-standby-sync.{service,timer}
   systemctl daemon-reload
-  if [[ -n "${STANDBY_ADGUARD_USER:-}" || -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  if [[ -z "${STANDBY_LAN_IP:-}" ]]; then
+    STANDBY_SYNC="standby sync not installed            failover is off (STANDBY_LAN_IP is empty), so there is no standby"
+  elif [[ -n "${STANDBY_ADGUARD_USER:-}" || -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
     STANDBY_SYNC="standby sync NOT installed            it needs ADGUARD_USER/PASSWORD and STANDBY_ADGUARD_USER/PASSWORD, all four"
   else
     STANDBY_SYNC="standby sync not configured           set STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD (docs/07-standby.md)"

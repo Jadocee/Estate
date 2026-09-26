@@ -2,8 +2,8 @@
 
 Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
 both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS, with
-a standby on a Pi Zero 2 W that takes the LAN's resolver address when they
-fail — [docs/07-standby.md](docs/07-standby.md)),
+an optional standby on a Pi Zero 2 W that takes the LAN's resolver address
+when they fail — [docs/07-standby.md](docs/07-standby.md)),
 Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
 access — it does nothing for a device that stays at home; see
 [docs/02-networking.md](docs/02-networking.md)),
@@ -68,13 +68,18 @@ the only LAN traffic in this picture is traffic addressed to the Pi on purpose
 — which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
 only on the DMZ, the one segment the Pi actually routes.
 
-What DHCP advertises is `${DNS_VIP}`, not the Pi. keepalived, a host service
-rather than a container, keeps that address on this Pi while AdGuard, Unbound
-and the clock pass their probes, and a Pi Zero 2 W running
-selfhost-gateway-backup takes it over when they do not. The standby covers DNS
-and ad-blocking and nothing else. Traefik, WireGuard, the DMZ, Authentik and
-Squid all stop with the Pi. DMZ hosts, VPN peers and Squid keep resolving at
-`${PI_LAN_IP}` by decision (docs/07-standby.md §1).
+The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
+the Pi. keepalived, a host service rather than a container, keeps that address
+on this Pi while AdGuard, Unbound and the clock pass their probes, and a Pi
+Zero 2 W running selfhost-gateway-backup takes it over when they do not. The
+standby covers DNS and ad-blocking and nothing else. Traefik, WireGuard, the
+DMZ, Authentik and Squid all stop with the Pi. DMZ hosts, VPN peers and Squid
+keep resolving at `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
+
+Failover is optional, and off while `DNS_VIP` and `STANDBY_LAN_IP` are empty,
+as `.env.example` ships them. The router then advertises `${PI_LAN_IP}`, and
+there is no keepalived, no `${DNS_VIP}`, no standby and none of the firewall
+rules for one; nothing covers DNS while the Pi's AdGuard is down.
 
 
 | Network | Purpose | Internal |
@@ -118,12 +123,13 @@ that was supposed to authenticate them.
    `scripts/render.sh` is the only place that knows how — the host scripts use
    the same renderer, so the firewall and the proxy cannot disagree about what
    `LAN_SUBNET` means.
-3. **Split DNS, with a standby.** AdGuard is authoritative for the LAN,
+3. **Split DNS, with an optional standby.** AdGuard is authoritative for the LAN,
    forwards to a private recursive Unbound at a fixed address (no third-party
    resolver sees your queries), and holds a DNS rewrite
    `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services directly
    rather than hairpinning through the router. The router advertises one
-   resolver, `${DNS_VIP}`, a floating address that keepalived moves to a Pi
+   resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
+   address that keepalived moves to a Pi
    Zero 2 W running
    [selfhost-gateway-backup](https://github.com/Jadocee/selfhost-gateway-backup)
    whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
@@ -183,9 +189,9 @@ that was supposed to authenticate them.
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
-│   │   ├── nftables/         host firewall policy
+│   │   ├── nftables/         host firewall policy; standby.nft only with failover on
 │   │   ├── network/          systemd-networkd VLAN units
-│   │   ├── keepalived/       the floating DNS address: VRRP instance, probes, weights
+│   │   ├── keepalived/       the floating DNS address, with failover on: VRRP, probes, weights
 │   │   ├── squid/            forward proxy policy
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
@@ -263,7 +269,7 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
-make restart      # recreate everything; DNS_VIP moves to a healthy standby meanwhile (so does make update)
+make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
 make logs         # follow all logs
 make failover-status  # who holds DNS_VIP, the handover flag, and whether the standby answers

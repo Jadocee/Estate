@@ -42,11 +42,13 @@ services:
     # address even with userland-proxy off, so this needs
     # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it;
     # without it the bind fails and takes PI_LAN_IP:53 down with the container.
+    # With failover off DNS_VIP is empty, the last two repeat the first two, and
+    # Compose merges identical entries; make validate fails if it did not.
     ports:
       - "${PI_LAN_IP}:53:53/udp"
       - "${PI_LAN_IP}:53:53/tcp"
-      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/udp"
-      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/tcp"
+      - "${DNS_VIP:-${PI_LAN_IP}}:53:53/udp"
+      - "${DNS_VIP:-${PI_LAN_IP}}:53:53/tcp"
     volumes:
       - adguard-work:/opt/adguardhome/work
       - adguard-conf:/opt/adguardhome/conf

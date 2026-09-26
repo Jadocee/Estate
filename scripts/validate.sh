@@ -21,7 +21,6 @@ load_env "${ROOT}/.env"
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
-  DNS_VIP STANDBY_LAN_IP
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
@@ -82,12 +81,26 @@ if [[ -n "${LOG_REMOTE_URL:-}" && -z "${LOG_REMOTE_TOKEN:-}" ]] ||
   bad "LOG_REMOTE_URL and LOG_REMOTE_TOKEN must be set together or not at all"
 fi
 
+# Failover is one feature with two addresses. Half of it renders no keepalived
+# and no standby rules, while the other half tells the router, the sync and
+# every check that there is a standby.
+FAILOVER=0
+if [[ -n "${DNS_VIP:-}" && -n "${STANDBY_LAN_IP:-}" ]]; then
+  FAILOVER=1
+elif [[ -n "${DNS_VIP:-}" || -n "${STANDBY_LAN_IP:-}" ]]; then
+  bad "DNS_VIP and STANDBY_LAN_IP must be set together or not at all — failover needs both"
+else
+  note "failover is off (DNS_VIP and STANDBY_LAN_IP are empty): the router advertises PI_LAN_IP, and nothing takes DNS over while AdGuard is down"
+fi
+
 # Half a pair installs no sync timer, and the standby then serves whatever it
 # was set up with while the operator believes it mirrors the Pi. The sync logs
 # in to both AdGuards, so the standby's pair is useless without the Pi's.
 if [[ -n "${STANDBY_ADGUARD_USER:-}" && -z "${STANDBY_ADGUARD_PASSWORD:-}" ]] ||
    [[ -z "${STANDBY_ADGUARD_USER:-}" && -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   bad "STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD must be set together or not at all"
+elif [[ -n "${STANDBY_ADGUARD_USER:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
+  bad "STANDBY_ADGUARD_* is set but STANDBY_LAN_IP is empty — the sync has no standby to push to"
 elif [[ -n "${STANDBY_ADGUARD_USER:-}" ]] &&
      [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
   bad "STANDBY_ADGUARD_* is set but ADGUARD_USER/ADGUARD_PASSWORD are not — the sync reads"
@@ -129,11 +142,12 @@ fi
 # beyond the LAN and the next image pull fails on its first lookup of the
 # registry. dmz-setup.sh refuses one too; this says so before anything runs.
 #
-# DNS_VIP and STANDBY_LAN_IP. Both are layer-2 neighbours of every client, so a
-# collision with a host that already exists is an ARP fight, not an error, and
-# the router's DHCP pool cannot be read from here - docs/05-router.md excludes
-# them from it. What can be proved is proved: that they are real, distinct LAN
-# addresses outside the ranges that carry trust of their own.
+# DNS_VIP and STANDBY_LAN_IP, when failover is configured. Both are layer-2
+# neighbours of every client, so a collision with a host that already exists
+# is an ARP fight, not an error, and the router's DHCP pool cannot be read from
+# here - docs/05-router.md excludes them from it. What can be proved is proved:
+# that they are real, distinct LAN addresses outside the ranges that carry
+# trust of their own.
 # ---------------------------------------------------------------------------
 if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" \
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
@@ -189,6 +203,8 @@ if env.get("PI_LAN_IP") and same(env["PI_LAN_IP"], env.get("ROUTER_IP", "")):
 
 for name in ("DNS_VIP", "STANDBY_LAN_IP"):
     raw = env.get(name, "")
+    if not raw:
+        continue
     try:
         addr = ipaddress.ip_address(raw)
     except ValueError:
@@ -222,8 +238,10 @@ ADDRPY
   )"; then
   addrs="FAIL the LAN address check did not run to completion - unverified, not passed"
 fi
-if [[ -z "${addrs//[[:space:]]/}" ]]; then
+if [[ -z "${addrs//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
   pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
+elif [[ -z "${addrs//[[:space:]]/}" ]]; then
+  pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -234,7 +252,9 @@ fi
 # it: Docker binds every published address, and a failed bind stops the whole
 # container - PI_LAN_IP:53 with it. Only this host's kernel can answer that, so
 # it is asked only on the gateway itself.
-if [[ -n "${LAN_IF:-}" && -e "/sys/class/net/${LAN_IF}" ]] && command -v ip >/dev/null &&
+if [[ ${FAILOVER} -eq 0 ]]; then
+  note "ip_nonlocal_bind not checked — with failover off AdGuard publishes PI_LAN_IP alone, which is always local"
+elif [[ -n "${LAN_IF:-}" && -e "/sys/class/net/${LAN_IF}" ]] && command -v ip >/dev/null &&
    [[ -n "${PI_LAN_IP:-}" && -n "$(ip -4 -o addr show to "${PI_LAN_IP}" 2>/dev/null)" ]]; then
   nonlocal="$(cat /proc/sys/net/ipv4/ip_nonlocal_bind 2>/dev/null)"
   if [[ "${nonlocal}" == 1 ]]; then
@@ -293,6 +313,23 @@ if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
 else
   bad "template rendering failed:"
   sed 's/^/      /' "${RENDERED}/.err"
+fi
+
+# Both failover templates open with `# requires: DNS_VIP STANDBY_LAN_IP`, so
+# they render together or not at all. One rendered with failover off has lost
+# that line and would load with its addresses blank.
+failover_renders=""
+for f in nftables/standby.nft keepalived/keepalived.conf; do
+  if [[ ${FAILOVER} -eq 1 && ! -f "${RENDERED}/${f}" ]]; then
+    bad "${f} did not render although failover is configured"
+  elif [[ ${FAILOVER} -eq 0 && -f "${RENDERED}/${f}" ]]; then
+    bad "${f} rendered although failover is off — its template has lost its '# requires:' line"
+  else
+    failover_renders+="${f} "
+  fi
+done
+if [[ "${failover_renders}" == "nftables/standby.nft keepalived/keepalived.conf " ]]; then
+  pass "the standby's firewall rules and keepalived.conf render $( ((FAILOVER)) && echo "with failover on" || echo "only when failover is on, so neither exists now")"
 fi
 
 # config-render passes an explicit subset of variables. Rendering the
@@ -426,7 +463,7 @@ fi
 if command -v python3 >/dev/null; then
   compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
   dnsnet="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'DNSNETPY'
-import ipaddress, json, re, sys
+import ipaddress, json, os, re, sys
 
 UNBOUND = "172.28.1.53"
 try:
@@ -443,6 +480,18 @@ for p in ports:
     if (p.get("host_ip") or "") in ("", "0.0.0.0", "::"):
         problems.append("adguardhome publishes %s/%s on every host address - each entry must name "
                         "PI_LAN_IP or DNS_VIP" % (p.get("published"), p.get("protocol")))
+# With failover off the DNS_VIP entries fall back to PI_LAN_IP, and only
+# Compose's merging of identical entries (compose-go v2.0.0 and later) stops
+# Docker being asked to bind the same address twice.
+seen = [(p.get("host_ip"), str(p.get("published")), p.get("protocol") or "tcp") for p in ports]
+want = {(ip, "53", proto) for ip in {os.environ.get("PI_LAN_IP", ""), os.environ.get("DNS_VIP", "")} - {""}
+        for proto in ("udp", "tcp")}
+if len(seen) != len(set(seen)):
+    problems.append("adguardhome publishes the same address twice: %s - this Compose does not merge "
+                    "identical entries, so install a current docker-compose-plugin" % sorted(seen))
+elif set(seen) != want:
+    problems.append("adguardhome publishes %s, not port 53 over UDP and TCP on exactly %s"
+                    % (sorted(seen), " and ".join(sorted({w[0] for w in want}))))
 got = ((unbound.get("networks") or {}).get("dns") or {}).get("ipv4_address")
 if got != UNBOUND:
     problems.append("unbound's address on gw_dns is %r, not %s - AdGuard's upstream (%s:53), the "
@@ -460,7 +509,7 @@ print("\n".join(problems) if problems else "CLEAN")
 DNSNETPY
 )"
   if [[ "${dnsnet}" == CLEAN ]]; then
-    pass "every AdGuard port names a host address, and Unbound sits at 172.28.1.53 on gw_dns"
+    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, and Unbound sits at 172.28.1.53 on gw_dns"
   elif [[ "${dnsnet}" == UNREADABLE ]]; then
     bad "could not read adguardhome and unbound from 'docker compose config' — their addresses are unverified"
   else
@@ -600,6 +649,16 @@ else
   note "PyYAML absent — Traefik's aliasHeadersStrategy was not checked"
 fi
 
+# What dmz-setup.sh loads: gateway.nft, then standby.nft into the chains it
+# declares empty, when failover is configured. Checked as that one file.
+NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
+if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
+  cat "${RENDERED}/nftables/gateway.nft" >"${NFT_LOADED}"
+  if [[ -f "${RENDERED}/nftables/standby.nft" ]]; then
+    cat "${RENDERED}/nftables/standby.nft" >>"${NFT_LOADED}"
+  fi
+fi
+
 # `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
 # runs this script as the checkout owner, so treating "could not check" as
 # "invalid" failed the documented install on a permission error. Three
@@ -607,9 +666,9 @@ fi
 if command -v nft >/dev/null; then
   nft_out=""
   if [[ $EUID -eq 0 ]]; then
-    nft_out="$(nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1)"; nft_rc=$?
+    nft_out="$(nft -c -f "${NFT_LOADED}" 2>&1)"; nft_rc=$?
   elif sudo -n true 2>/dev/null; then
-    nft_out="$(sudo -n nft -c -f "${RENDERED}/nftables/gateway.nft" 2>&1)"; nft_rc=$?
+    nft_out="$(sudo -n nft -c -f "${NFT_LOADED}" 2>&1)"; nft_rc=$?
   else
     nft_rc=200
   fi
@@ -627,10 +686,11 @@ fi
 # installed probe script it would fail for reasons that say nothing about the
 # file. failover-setup.sh runs it again on the staged copy before installing.
 # It never writes the handover file in test mode, so a handover in progress is
-# safe from a `make up`.
+# safe from a `make up`. It runs in a PID namespace of its own for the reason
+# failover-setup.sh gives: before 2.2.8 the test kills itself otherwise.
 KA_CONF="${RENDERED}/keepalived/keepalived.conf"
-if [[ ! -f "${KA_CONF}" ]]; then
-  bad "keepalived.conf did not render, so neither this check nor make failover can use it"
+if [[ ${FAILOVER} -eq 0 || ! -f "${KA_CONF}" ]]; then
+  :  # nothing to test; the render check above has said which
 elif ! command -v keepalived >/dev/null; then
   note "keepalived.conf NOT checked — keepalived is not installed here (make failover installs it)"
 elif [[ ! -e "/sys/class/net/${LAN_IF}" || ! -f /etc/keepalived/dns-health.sh ]]; then
@@ -638,9 +698,9 @@ elif [[ ! -e "/sys/class/net/${LAN_IF}" || ! -f /etc/keepalived/dns-health.sh ]]
 else
   ka_out=""
   if [[ $EUID -eq 0 ]]; then
-    ka_out="$(keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
+    ka_out="$(unshare --pid --fork keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
   elif sudo -n true 2>/dev/null; then
-    ka_out="$(sudo -n keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
+    ka_out="$(sudo -n unshare --pid --fork keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
   else
     ka_rc=200
   fi
@@ -677,22 +737,35 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   # the gw-* containers - all masqueraded to PI_LAN_IP, so indistinguishable
   # from the Pi to the standby - reach its SSH (at DNS_VIP too, while it holds
   # that) and admin API, and forwarded VRRP; and the standby reaches wg-easy
-  # through Traefik.
-  if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
-                python3 - "${RENDERED}/nftables/gateway.nft" <<'ORDERPY'
+  # through Traefik. The standby's rules live in chains of their own, so each
+  # jump is read as its target's rules in its place, and the jumps are checked
+  # with failover off too: a misplaced one would pass until the day it is on.
+  if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
+                python3 - "${NFT_LOADED}" <<'ORDERPY'
 import os, re, sys
 
 text = open(sys.argv[1]).read()
 standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
+failover = os.environ["FAILOVER"] == "1"
 out = []
 
-def chain(name):
-    m = re.search(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
-    if not m:
-        out.append("FAIL chain %s not found in the rendered gateway.nft" % name)
-        return []
-    rules = [line.split(' comment "')[0].strip() for line in m.group(1).splitlines()]
+def body(name):
+    # Every block of that name, in file order: standby.nft appends to the
+    # chains gateway.nft declares empty.
+    blocks = re.findall(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
+    if not blocks:
+        out.append("FAIL chain %s not found in the rendered ruleset" % name)
+    rules = [line.split(' comment "')[0].strip() for b in blocks for line in b.splitlines()]
     return [r for r in rules if r and not r.startswith("#")]
+
+def chain(name):
+    # A standby chain holds only accepts and drops, both final for the chain
+    # that jumped, so reading its rules in place of the jump is exact.
+    rules = []
+    for r in body(name):
+        m = re.fullmatch(r"jump (standby_\w+)", r)
+        rules.extend(body(m.group(1)) if m else [r])
+    return rules
 
 def first(rules, pred):
     return next((i for i, r in enumerate(rules) if pred(r)), None)
@@ -700,17 +773,53 @@ def first(rules, pred):
 def vrrp(r):
     return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
 
+def forward_limit(rules):
+    at = [i for i in (first(rules, lambda r: r == 'iifname "wg0" accept'),
+                      first(rules, lambda r: re.match(r"iifname \{[^}]*\} accept$", r) is not None))
+          if i is not None]
+    return min(at) if len(at) == 2 else None
+
+for name in ("standby_vrrp", "standby_input", "standby_forward"):
+    for r in body(name):
+        if not r.endswith(("accept", "drop", "reject")):
+            out.append("FAIL %s holds '%s' - a standby chain holds only accepts and drops, which is "
+                       "what lets a jump to it be read as its rules in place" % (name, r))
+
+raw_in, raw_fwd = body("input"), body("forward")
+for target, rules, before, what in (
+        ("standby_vrrp", raw_in,
+         lambda r: r.startswith("ct state established") or (vrrp(r) and r.endswith(("drop", "reject"))),
+         "'ct state established' or a VRRP drop"),
+        ("standby_input", raw_in,
+         lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"),
+         "the trusted_admin accepts"),
+        ("standby_forward", raw_fwd,
+         lambda r: r == 'iifname "wg0" accept' or re.match(r"iifname \{[^}]*\} accept$", r) is not None,
+         "the wg0 and bridge accepts")):
+    base = "input" if rules is raw_in else "forward"
+    jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
+    guard = first(rules, before)
+    if len(jumps) != 1:
+        out.append("FAIL %s jumps to %s %d times, not once" % (base, target, len(jumps)))
+    elif guard is not None and guard < jumps[0]:
+        out.append("FAIL %s jumps to %s after %s, which decide first" % (base, target, what))
+
 inp = chain("input")
 accept = first(inp, lambda r: vrrp(r) and "ip saddr %s " % standby in r + " "
                and "ip ttl 255" in r and r.endswith("accept"))
 established = first(inp, lambda r: r.startswith("ct state established"))
-if accept is None:
-    out.append("FAIL input has no VRRP accept for ip saddr %s with ip ttl 255" % standby)
-elif established is None or accept > established:
-    out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the "
-               "standby's adverts are admitted as replies before the source and TTL are tested")
+if failover:
+    if accept is None:
+        out.append("FAIL input has no VRRP accept for ip saddr %s with ip ttl 255" % standby)
+    elif established is None or accept > established:
+        out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the "
+                   "standby's adverts are admitted as replies before the source and TTL are tested")
 for r in inp:
-    if vrrp(r) and r.endswith("accept") and ("ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r):
+    if not (vrrp(r) and r.endswith("accept")):
+        continue
+    if not failover:
+        out.append("FAIL input accepts VRRP although failover is off: %s" % r)
+    elif "ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r:
         out.append("FAIL input accepts VRRP without both the standby's source and TTL 255: %s" % r)
 drop_vrrp = first(inp, lambda r: vrrp(r) and (r.endswith("drop") or r.endswith("reject")))
 if accept is not None and drop_vrrp is not None and drop_vrrp < accept:
@@ -721,57 +830,57 @@ if accept is not None and drop_vrrp is not None and drop_vrrp < accept:
 catchall = first(inp, lambda r: re.fullmatch(r"(ip protocol|meta l4proto) (112|vrrp) (drop|reject)", r))
 admits = first(inp, lambda r: r.endswith("accept") and not vrrp(r))
 if catchall is None:
-    out.append("FAIL input has no 'ip protocol 112 drop' after the standby's accept, so the accepts "
-               "below it admit VRRP from anywhere")
+    out.append("FAIL input has no 'ip protocol 112 drop', so the accepts below it admit VRRP from anywhere")
 elif admits is not None and catchall > admits:
     out.append("FAIL the catch-all VRRP drop comes after '%s' in input, which admits VRRP first"
                % inp[admits])
-no_admin = first(inp, lambda r: "ip saddr %s " % standby in r and re.search(r"tcp dport .*\b22\b", r)
-                 and r.endswith("drop"))
-trusted = first(inp, lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"))
-if no_admin is None:
-    out.append("FAIL input has no drop of SSH from the standby (ip saddr %s tcp dport 22)" % standby)
-elif trusted is not None and no_admin > trusted:
-    out.append("FAIL the standby's SSH drop comes after the trusted_admin accepts in input, which "
-               "admit it first")
+if failover:
+    no_admin = first(inp, lambda r: "ip saddr %s " % standby in r and re.search(r"tcp dport .*\b22\b", r)
+                     and r.endswith("drop"))
+    trusted = first(inp, lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"))
+    if no_admin is None:
+        out.append("FAIL input has no drop of SSH from the standby (ip saddr %s tcp dport 22)" % standby)
+    elif trusted is not None and no_admin > trusted:
+        out.append("FAIL the standby's SSH drop comes after the trusted_admin accepts in input, which "
+                   "admit it first")
 
 fwd = chain("forward")
-limits = [i for i in (first(fwd, lambda r: r == 'iifname "wg0" accept'),
-                      first(fwd, lambda r: re.match(r"iifname \{[^}]*\} accept$", r) is not None))
-          if i is not None]
-if len(limits) < 2:
+limit = forward_limit(fwd)
+if limit is None:
     out.append("FAIL could not find both 'iifname \"wg0\" accept' and the bridge accept in forward")
-limit = min(limits) if limits else -1
-drops = {
-    "meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r,
-    "ip daddr %s tcp dport 22 drop" % standby:
-        lambda r: "ip daddr %s " % standby in r and "tcp dport 22 " in r and r.endswith("drop"),
-    "ip daddr %s tcp dport 22 drop" % vip:
-        lambda r: "ip daddr %s " % vip in r and "tcp dport 22 " in r and r.endswith("drop"),
-    'ip daddr %s tcp dport 3000 iifname != "gw-dns" drop' % standby:
-        lambda r: "ip daddr %s " % standby in r and "tcp dport 3000 " in r
-                  and 'iifname != "gw-dns"' in r and r.endswith("drop"),
-    "ip saddr %s ip daddr @docker_nets tcp dport { 80, 443 } drop" % standby:
-        lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
-                  and "tcp dport { 80, 443 } " in r and r.endswith("drop"),
-    "ip saddr %s ip daddr @docker_nets udp dport 443 drop" % standby:
-        lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
-                  and "udp dport 443 " in r and r.endswith("drop"),
-}
+drops = {"meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r}
+if failover:
+    drops.update({
+        "ip daddr %s tcp dport 22 drop" % standby:
+            lambda r: "ip daddr %s " % standby in r and "tcp dport 22 " in r and r.endswith("drop"),
+        "ip daddr %s tcp dport 22 drop" % vip:
+            lambda r: "ip daddr %s " % vip in r and "tcp dport 22 " in r and r.endswith("drop"),
+        'ip daddr %s tcp dport 3000 iifname != "gw-dns" drop' % standby:
+            lambda r: "ip daddr %s " % standby in r and "tcp dport 3000 " in r
+                      and 'iifname != "gw-dns"' in r and r.endswith("drop"),
+        "ip saddr %s ip daddr @docker_nets tcp dport { 80, 443 } drop" % standby:
+            lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
+                      and "tcp dport { 80, 443 } " in r and r.endswith("drop"),
+        "ip saddr %s ip daddr @docker_nets udp dport 443 drop" % standby:
+            lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
+                      and "udp dport 443 " in r and r.endswith("drop"),
+    })
 for want, pred in drops.items():
     at = first(fwd, pred)
     if at is None:
         out.append("FAIL forward has no '%s'" % want)
-    elif limit >= 0 and at > limit:
+    elif limit is not None and at > limit:
         out.append("FAIL '%s' comes after the wg0 or bridge accept in forward, so it never matches "
                    "what it exists to stop" % want)
-print("\n".join(out))
+print("\n".join(dict.fromkeys(out)))
 ORDERPY
   )"; then
     order="FAIL the VRRP rule-order check did not run to completion - unverified, not passed"
   fi
-  if [[ -z "${order//[[:space:]]/}" ]]; then
+  if [[ -z "${order//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
     pass "VRRP is judged before conntrack and admitted from the standby alone, and every standby drop precedes the accept it guards"
+  elif [[ -z "${order//[[:space:]]/}" ]]; then
+    pass "VRRP is dropped outright, and the empty standby chains are jumped to where failover will need them"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line#FAIL }"

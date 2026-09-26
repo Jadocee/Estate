@@ -4,7 +4,11 @@
 # selfhost-gateway-backup) take it when they do not. docs/07-standby.md has the
 # mechanism, the weights and the acceptance drills.
 #
-# keepalived 2.3.3 drops a track script that is missing or fails its ownership
+# Failover is optional. With DNS_VIP and STANDBY_LAN_IP both empty it is off:
+# the router advertises PI_LAN_IP, and this removes whatever an earlier run
+# installed, so no keepalived is left holding an address nothing advertises.
+#
+# keepalived drops a track script that is missing or fails its ownership
 # checks and carries on with no health check at all: running, holding the VIP,
 # and wrong. So a configuration that does not test clean is never installed,
 # and the journal is read afterwards for the complaints that do not stop it.
@@ -19,16 +23,63 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
-for var in DNS_VIP STANDBY_LAN_IP LAN_IF PI_LAN_IP DOMAIN; do
-  [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env." >&2; exit 1; }
-done
-
 CONF_DIR=/etc/keepalived
 CONF="${CONF_DIR}/keepalived.conf"
 CANDIDATE="${CONF_DIR}/keepalived.conf.candidate"
 HEALTH="${CONF_DIR}/dns-health.sh"
+FLAG="${CONF_DIR}/handover"
 DROPIN_DIR=/etc/systemd/system/keepalived.service.d
 DROPIN="${DROPIN_DIR}/60-gateway.conf"
+MARKER='^# Rendered by scripts/failover-setup.sh'
+
+if [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
+  # A configuration this script did not write is someone else's to remove.
+  if [[ -f "${CONF}" ]] && ! grep -qE "${MARKER}" "${CONF}"; then
+    echo "Failover is off, but ${CONF} was not written by this script: keepalived left as it is."
+    exit 0
+  fi
+  removed=()
+  if systemctl is-active --quiet keepalived 2>/dev/null; then
+    # Stopping releases DNS_VIP if this Pi held it.
+    systemctl stop keepalived
+    removed+=("the running keepalived")
+  fi
+  systemctl disable --quiet keepalived 2>/dev/null || true
+  for f in "${CONF}" "${HEALTH}" "${FLAG}" "${DROPIN}"; do
+    if [[ -e "${f}" ]]; then
+      rm -f "${f}"
+      removed+=("${f}")
+    fi
+  done
+  if [[ " ${removed[*]} " == *" ${DROPIN} "* ]]; then
+    systemctl daemon-reload
+  fi
+  if [[ ${#removed[@]} -gt 0 ]]; then
+    echo "Failover is off; removed what an earlier run installed:"
+    printf '  %s\n' "${removed[@]}"
+    echo "The keepalived package stays installed ('apt remove keepalived' drops it)."
+  else
+    echo "Failover is off (DNS_VIP and STANDBY_LAN_IP are empty in .env); nothing to install."
+  fi
+  cat <<'OFF'
+
+The router advertises PI_LAN_IP as the LAN's only resolver, and nothing covers
+DNS while this Pi's AdGuard is down. To turn failover on, set DNS_VIP and
+STANDBY_LAN_IP in .env and run, on this Pi first:
+
+  make validate && make up && make dmz && make failover
+
+then build the standby and install the sync, and change the router's DHCP DNS
+to DNS_VIP alone last. docs/07-standby.md section 8 has the whole order.
+OFF
+  exit 0
+fi
+
+for var in DNS_VIP STANDBY_LAN_IP LAN_IF PI_LAN_IP DOMAIN; do
+  [[ -n "${!var:-}" ]] ||
+    { echo "${var} is unset in .env; failover needs DNS_VIP and STANDBY_LAN_IP both, or neither." >&2; exit 1; }
+done
+
 PROBE_NAMES="vrrp-probe.${DOMAIN} alive.gw-health"
 # The complaints keepalived logs when it discards a script, or runs one it
 # should not, and keeps going. Any of them means an instance tracking less than
@@ -37,12 +88,26 @@ DANGER='Disabling track script|track script .* not found|SECURITY VIOLATION|Unsa
 
 command -v nft >/dev/null ||
   { echo "Install nftables first: apt install nftables" >&2; exit 1; }
+command -v unshare >/dev/null ||
+  { echo "unshare is missing: apt install util-linux" >&2; exit 1; }
 
-# Without gateway.nft's VRRP accept the standby's adverts get in only as replies
-# to this Pi's own, so each node would take the other for dead and both would
-# claim DNS_VIP. That rule comes from the firewall step, never from here. Only
-# the first VRRP rule counts: a drop above the accept takes every advert.
-rules="$(nft list chain inet gateway input 2>/dev/null)" || rules=""
+# Without the VRRP accept the standby's adverts get in only as replies to this
+# Pi's own, so each node would take the other for dead and both would claim
+# DNS_VIP. That rule comes from the firewall step, never from here, and sits in
+# standby_vrrp, which input jumps to; it is read in place of the jump, as nft
+# evaluates it. Only the first VRRP rule counts: a drop above the accept takes
+# every advert.
+table="$(nft list table inet gateway 2>/dev/null)" || table=""
+chain_rules() {
+  sed -n "/^\tchain $1 {\$/,/^\t}\$/p" <<<"${table}" | sed '1d;$d'
+}
+rules="$(chain_rules input | while IFS= read -r rule; do
+  if [[ "${rule}" =~ ^[[:space:]]*jump\ (standby_[a-z_]+)([[:space:]]|$) ]]; then
+    chain_rules "${BASH_REMATCH[1]}"
+  else
+    printf '%s\n' "${rule}"
+  fi
+done)"
 vrrp_ok=0
 while IFS= read -r rule; do
   [[ "${rule}" == *"ip protocol vrrp"* || "${rule}" == *"ip protocol 112"* ||
@@ -56,10 +121,10 @@ done <<<"${rules}"
 if [[ "${vrrp_ok}" -ne 1 ]]; then
   cat >&2 <<ERR
 The loaded firewall does not admit VRRP from the standby (${STANDBY_LAN_IP}):
-'nft list chain inet gateway input' has no accept for it, or another VRRP
-rule comes before that accept.
+'nft list table inet gateway' has no accept for it in standby_vrrp, or another
+VRRP rule comes before that accept.
 
-Apply the current gateway.nft first, then re-run this script:
+Apply the current firewall first, then re-run this script:
 
   make dmz
 ERR
@@ -117,11 +182,20 @@ install -m 0755 -o root -g root "${ROOT}/config/static/keepalived/dns-health.sh"
 # Tested where it will live, beside the scripts and user it names, and moved
 # into place only once it passes, so a bad render never replaces a good file.
 # The test needs both: it resolves the interface and runs the script checks.
+#
+# In a PID namespace of its own, because keepalived before 2.2.8 - bookworm
+# ships 2.2.7 - kills its own config test whenever a script runs as
+# script_user: it compares getppid() with a main_pid the test never sets
+# (upstream aae8e910), and exits 143 having printed nothing. With its parent
+# outside the namespace getppid() is 0 and matches, so the whole test runs, on
+# 2.2.7 and 2.3.3 alike.
 install -m 0644 -o root -g root "${STAGE}/keepalived/keepalived.conf" "${CANDIDATE}"
-if ! test_out="$(keepalived -t -f "${CANDIDATE}" 2>&1)" ||
-   grep -qE "${DANGER}" <<<"${test_out}"; then
-  echo "keepalived rejected the rendered configuration; ${CONF} is unchanged:" >&2
-  printf '%s\n' "${test_out}" | sed 's/^/  /' >&2
+ka_version="$(keepalived -v 2>&1 | head -n 1)" || true
+test_rc=0
+test_out="$(unshare --pid --fork keepalived -t -f "${CANDIDATE}" 2>&1)" || test_rc=$?
+if [[ ${test_rc} -ne 0 ]] || grep -qE "${DANGER}" <<<"${test_out}"; then
+  echo "${ka_version:-keepalived} rejected the rendered configuration (exit ${test_rc}); ${CONF} is unchanged:" >&2
+  printf '%s\n' "${test_out:-(no output)}" | sed 's/^/  /' >&2
   exit 1
 fi
 conf_changed=0
@@ -189,8 +263,7 @@ if complaints="$(grep -E "${DANGER}" <<<"${journal}")"; then
 fi
 state="$(grep -E 'Entering [A-Z]+ STATE' <<<"${journal}" | tail -n1 || true)"
 echo "keepalived running, every track script kept.${state:+ Last transition: ${state}}"
-version="$(keepalived -v 2>&1)" || true
-echo "${version%%$'\n'*}"
+echo "${ka_version}"
 
 # keepalived asks both names every few seconds. Left in AdGuard's query log they
 # are most of what it writes to the SD card, and they make this Pi its busiest
