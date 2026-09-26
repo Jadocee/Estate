@@ -17,7 +17,7 @@ root escalate individually, which keeps `docker compose` out of root's hands.
 | Step | Root | What it does |
 |---|---|---|
 | `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3 |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d` |
@@ -96,6 +96,10 @@ Individual steps, when something needs redoing:
 - every router carries a middleware chain, and every router on a public chain
   is resolved through its service to the addresses it proxies, which must be
   inside `DMZ_SUBNET` — being declared in the right file is not enough;
+- `PI_LAN_IP` and `ROUTER_IP` are two distinct hosts on a /24 `LAN_SUBNET`.
+  `12-lan.network` routes through `ROUTER_IP`, and a gateway off that /24 is
+  one the kernel will not install: the Pi would keep answering on the LAN and
+  reach nothing past it;
 - `DNS_VIP` and `STANDBY_LAN_IP` are two distinct addresses inside a /24
   `LAN_SUBNET`, clear of every declared host and outside `ADMIN_SUBNET` and
   the DMZ. The standby's AdGuard password is not the Pi's, no AdGuard

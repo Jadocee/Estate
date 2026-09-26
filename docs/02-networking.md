@@ -104,7 +104,7 @@ it fails silently if the router forgets the route after a firmware update.
   egress via the home connection with DNS pointing at AdGuard, so filtering and
   split DNS follow the device. Both defaults are seeded on wg-easy's first start
   from `INIT_ALLOWED_IPS` and `INIT_DNS` and live in its database afterwards.
-- For split tunnel, set the allowed IPs to `192.168.1.0/24,10.8.0.0/24` in
+- For split tunnel, set the allowed IPs to `192.168.0.0/24,10.8.0.0/24` in
   Admin → Config (new peers) or on the peer itself — not in `.env`, which
   wg-easy 15 reads once.
 - For site-to-site to a remote location, create a peer with the remote LAN in
@@ -322,7 +322,7 @@ A single-NIC Pi can still run a genuine three-legged firewall, using an
 
 ```
           ┌───────────── Pi 4 (gateway) ─────────────┐
- WAN ───► │  eth0        192.168.1.2   LAN           │ ◄─── LAN clients
+ WAN ───► │  eth0        192.168.0.2   LAN           │ ◄─── LAN clients
  (router) │  eth0.20     10.20.0.1     DMZ (VLAN 20) │ ───► DMZ hosts
           │  wg0         10.8.0.1      VPN           │
           └──────────────────────────────────────────┘
@@ -414,6 +414,14 @@ headless remote gateway should never be one-way. The revert covers the
 addressing too: the networkd units, and NetworkManager's unmanaged-devices
 file where it wrote one. `12-lan.network` carries `KeepConfiguration=static`,
 so neither the change nor its revert strips `${DNS_VIP}` from `${LAN_IF}`.
+
+One mistake survives that test, so the script checks it before asking. A wrong
+`${ROUTER_IP}` leaves the Pi answering SSH from the LAN, which needs no
+gateway, while it reaches nothing past the LAN: no DNS, and no image pulls.
+The script refuses a `${ROUTER_IP}` off `${PI_LAN_IP}`'s /24 before touching
+anything. After applying, it reverts unless the default route goes via
+`${ROUTER_IP}` and the router answers ARP there. Proving that usually takes a
+second; a gateway that never answers costs about 40 seconds before the revert.
 
 Both `input` and `forward` are default-drop. The `forward` chain enumerates
 a short list of permitted flows: established/related; the DMZ to AdGuard and

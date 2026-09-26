@@ -186,7 +186,7 @@ own; `apps.${DOMAIN}` on a VM is protected identically to a container on the Pi.
 
 Two conditions make that true rather than merely intended:
 
-1. **The VM must not be directly reachable.** If `192.168.1.21:8080` answers
+1. **The VM must not be directly reachable.** If `192.168.0.21:8080` answers
    anyone on the LAN, the authentication is decorative — anybody simply skips
    Traefik. `vms/media/nftables-vm.nft.tmpl` shows the pattern, and the chain it uses
    matters: the *arr and Jellyfin ports belong to containers, so their traffic is
@@ -380,7 +380,7 @@ detection depends on both.
 To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
 
 ```
-DOZZLE_REMOTE_HOSTS=tcp://192.168.1.21:2375|apps,tcp://192.168.1.22:2375|media
+DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media
 ```
 
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is

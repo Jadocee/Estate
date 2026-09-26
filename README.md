@@ -314,4 +314,7 @@ output stays actionable rather than perpetually noisy. Every image under
 does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
 NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
 amd64-only tags, so the resolver could not have run on the Pi. A 64-bit
-Raspberry Pi OS is required: wg-easy 15 publishes no 32-bit ARM image.
+Raspberry Pi OS is required: wg-easy 15 and Authentik publish no 32-bit ARM
+image. On a 32-bit OS their pulls fail as `no match for platform in manifest:
+not found`, which reads like a wrong tag, so `setup.sh`'s preflight checks
+Docker's architecture before the first pull.
