@@ -123,6 +123,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# PI_LAN_IP and ROUTER_IP are what 12-lan.network is written from. A gateway
+# outside the /24 is one the kernel will not route through: SSH from the LAN
+# still answers, so the change looks fine, while the Pi has lost everything
+# beyond the LAN and the next image pull fails on its first lookup of the
+# registry. dmz-setup.sh refuses one too; this says so before anything runs.
+#
 # DNS_VIP and STANDBY_LAN_IP. Both are layer-2 neighbours of every client, so a
 # collision with a host that already exists is an ARP fight, not an error, and
 # the router's DHCP pool cannot be read from here - docs/05-router.md excludes
@@ -165,6 +171,22 @@ def same(a, b):
     except ValueError:
         return a == b
 
+for name in ("PI_LAN_IP", "ROUTER_IP"):
+    raw = env.get(name, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address" % (name, raw))
+        continue
+    if addr.version != 4:
+        out.append("FAIL %s is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
+    elif lan is not None and (addr not in lan or addr in (lan.network_address, lan.broadcast_address)):
+        out.append("FAIL %s %s is not a host on LAN_SUBNET %s - 12-lan.network gives this Pi "
+                   "PI_LAN_IP/24 and routes through ROUTER_IP, so both must be on that /24" % (name, addr, lan))
+
+if env.get("PI_LAN_IP") and same(env["PI_LAN_IP"], env.get("ROUTER_IP", "")):
+    out.append("FAIL PI_LAN_IP and ROUTER_IP are the same address - the Pi would be its own gateway")
+
 for name in ("DNS_VIP", "STANDBY_LAN_IP"):
     raw = env.get(name, "")
     try:
@@ -198,10 +220,10 @@ if env.get("DNS_VIP") and same(env["DNS_VIP"], env.get("STANDBY_LAN_IP", "")):
 print("\n".join(out))
 ADDRPY
   )"; then
-  addrs="FAIL the DNS_VIP/STANDBY_LAN_IP address check did not run to completion - unverified, not passed"
+  addrs="FAIL the LAN address check did not run to completion - unverified, not passed"
 fi
 if [[ -z "${addrs//[[:space:]]/}" ]]; then
-  pass "DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
+  pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"

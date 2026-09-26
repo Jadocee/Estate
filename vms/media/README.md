@@ -4,7 +4,7 @@ This directory is **not deployed to the Raspberry Pi.** Copy it to the Proxmox
 VM that runs the media stack:
 
 ```bash
-scp -r vms/media/ user@192.168.1.22:/opt/media/
+scp -r vms/media/ user@192.168.0.22:/opt/media/
 ```
 
 Then, on the VM:

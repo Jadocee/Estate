@@ -9,6 +9,16 @@ require_root
 load_env "${ROOT}/.env"
 
 command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2; exit 1; }
+command -v ping >/dev/null || { echo "Install iputils-ping: apt install iputils-ping" >&2; exit 1; }
+
+# 12-lan.network gives this Pi PI_LAN_IP/24, and the kernel will not install a
+# gateway outside it. Refused before anything is touched: the revert is a risk
+# of its own (AGENTS.md 7.20), so a mistake visible in .env never reaches it.
+if [[ "${PI_LAN_IP%.*}" != "${ROUTER_IP%.*}" ]]; then
+  echo "ROUTER_IP ${ROUTER_IP} is not on ${PI_LAN_IP}/24, so it cannot be this Pi's gateway." >&2
+  echo "Correct PI_LAN_IP and ROUTER_IP in .env ('make validate' checks both) and retry." >&2
+  exit 1
+fi
 
 echo "Current addressing on ${LAN_IF}:"
 ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
@@ -120,8 +130,37 @@ install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
 nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
+# SSH from the LAN survives a wrong gateway, so the check asked of the operator
+# below cannot see one: the Pi still answers, 'keep' is typed, and it has lost
+# everything beyond the LAN - DNS and image pulls with it. Proved here instead:
+# networkd has installed the default route via ROUTER_IP, and the router
+# answers ARP there. ping only provokes the ARP; a router that ignores echo
+# requests still passes.
+gateway_answers() {
+  local _ via
+  for _ in $(seq 1 20); do
+    via="$(ip -4 route show default dev "${LAN_IF}" |
+             awk '{for (i = 1; i < NF; i++) if ($i == "via") print $(i + 1)}')"
+    if grep -qxF "${ROUTER_IP}" <<<"${via}"; then
+      ping -c 1 -W 1 -I "${LAN_IF}" "${ROUTER_IP}" >/dev/null 2>&1 || true
+      [[ "$(ip -4 neigh show "${ROUTER_IP}" dev "${LAN_IF}")" == *" lladdr "* ]] && return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+if ! gateway_answers; then
+  echo "No default route via ${ROUTER_IP} on ${LAN_IF}, or nothing answers there. Keeping" >&2
+  echo "this would leave the Pi reachable from the LAN and cut off from everything past it." >&2
+  trap - ERR INT TERM HUP
+  revert
+  rm -f "${CANDIDATE}"
+  exit 1
+fi
+
 echo
-echo "Ruleset and addressing applied. Verify from another terminal NOW —"
+echo "Ruleset and addressing applied, and ${ROUTER_IP} answers as the gateway."
+echo "Verify from another terminal NOW —"
 echo "check both connectivity and that ${PI_LAN_IP} still answers."
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then

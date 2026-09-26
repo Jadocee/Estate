@@ -28,7 +28,7 @@ source "${ROOT}/scripts/lib.sh"
 # name|needs root|description
 STEPS=(
   "env|no|Create .env from the example and generate the secrets it needs"
-  "preflight|no|Check the host has docker, compose, nft, logrotate and python3"
+  "preflight|no|Check the tools, a 64-bit Docker, and that .env describes this host's LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers (docker compose up -d)"
@@ -166,6 +166,80 @@ step_preflight() {
     echo "    WARNING: cannot talk to the Docker daemon as this user"
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
+  docker_arch_ok || return 1
+  lan_matches_env
+}
+
+# Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
+# for 32-bit ARM. Docker on a 32-bit OS asks for linux/arm/v7, and the pull then
+# fails as "no match for platform in manifest: not found" - which reads as a
+# wrong image name rather than the wrong operating system.
+docker_arch_ok() {
+  local arch
+  arch="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)"
+  case "${arch}" in
+    arm64|amd64)
+      echo "    Docker pulls linux/${arch} images" ;;
+    "")
+      echo "    WARNING: Docker's architecture not checked — the daemon did not answer" ;;
+    *)
+      echo "    Docker runs as linux/${arch}. wg-easy 15 and Authentik publish only arm64" >&2
+      echo "    and amd64 images, so their pulls fail with 'not found' whatever the tag." >&2
+      echo "    Install the 64-bit Raspberry Pi OS." >&2
+      return 1 ;;
+  esac
+}
+
+# host-prep.sh points this host's resolver at PI_LAN_IP and dmz-setup.sh makes
+# the addressing static, both from .env. validate.sh reads only the file, so an
+# .env that agrees with itself but describes another LAN - the example's, or a
+# router's before it was renumbered - passes there, and fails later as image
+# pulls that cannot resolve their registry. A subshell, so the values never
+# reach the environment 'docker compose' inherits in later steps.
+lan_matches_env() {
+  (
+    load_env "${ROOT}/.env"
+    if [[ ! -e "/sys/class/net/${LAN_IF:-}" ]]; then
+      echo "    LAN_IF '${LAN_IF:-}' is not an interface on this host; 'ip -br link' lists them" >&2
+      exit 1
+    fi
+    HAVE="$(ip -4 -o addr show dev "${LAN_IF}" | awk '{print $4}')" \
+    VIA="$(ip -4 route show default dev "${LAN_IF}" |
+             awk '{for (i = 1; i < NF; i++) if ($i == "via") print $(i + 1)}')" \
+    python3 - <<'PY'
+import ipaddress, os, sys
+
+env = os.environ
+iface = env["LAN_IF"]
+try:
+    lan = ipaddress.ip_network(env.get("LAN_SUBNET", ""), strict=False)
+    router = ipaddress.ip_address(env.get("ROUTER_IP", ""))
+    pi = ipaddress.ip_address(env.get("PI_LAN_IP", ""))
+except ValueError as e:
+    print("    .env: %s" % e, file=sys.stderr)
+    sys.exit(1)
+
+have = [ipaddress.ip_interface(a) for a in env.get("HAVE", "").split()]
+via = [ipaddress.ip_address(g) for g in env.get("VIA", "").split()]
+ok = True
+if not any(a.ip in lan for a in have):
+    print("    %s has %s, but LAN_SUBNET is %s: .env describes another network"
+          % (iface, ", ".join(map(str, have)) or "no IPv4 address", lan), file=sys.stderr)
+    ok = False
+if router not in via:
+    print("    this host's default route on %s is via %s, but ROUTER_IP is %s"
+          % (iface, " and ".join(map(str, via)) or "nothing", router), file=sys.stderr)
+    ok = False
+if not ok:
+    print("    Set LAN_SUBNET, PI_LAN_IP and ROUTER_IP in .env to this network; 'ip -4 addr show %s'"
+          " and 'ip route' show it." % iface, file=sys.stderr)
+    sys.exit(1)
+print("    %s is on LAN_SUBNET %s, routing via ROUTER_IP %s" % (iface, lan, router))
+if not any(a.ip == pi for a in have):
+    print("    note: PI_LAN_IP %s is not on %s yet. The firewall step assigns it, so reserve it"
+          " for this Pi on the router first (docs/05-router.md, section 1)" % (pi, iface))
+PY
+  )
 }
 
 step_validate() { run ./scripts/validate.sh; }
