@@ -1,0 +1,95 @@
+#!/usr/sbin/nft -f
+
+# Only this table is replaced. Docker owns the ip filter, nat and raw tables on
+# this host, written through iptables-nft, and writes them again only when it
+# restarts: never flush the whole ruleset to apply this file, or every
+# published port and all container egress stop until Docker is restarted.
+
+table inet standby
+delete table inet standby
+
+table inet standby {
+  set lan_nets {
+    type ipv4_addr
+    flags interval
+    elements = { ${LAN_SUBNET} }
+  }
+
+  set admin_nets {
+    type ipv4_addr
+    flags interval
+    elements = { ${ADMIN_SUBNET} }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    # VRRP is judged per packet, ahead of conntrack: the Pi's adverts would
+    # otherwise ride this host's own outbound adverts back in as "established"
+    # and skip the source and TTL tests. Unicast adverts leave with TTL 255, so a
+    # forged one that was routed here - by a VPN peer, a container - fails it.
+    iifname "${LAN_IF}" ip saddr ${PI_LAN_IP} ip daddr ${STANDBY_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the gateway"
+    ip protocol 112 drop comment "VRRP from anywhere else"
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+
+    # DNS and AdGuard's admin port are published container ports, so their
+    # traffic is DNATed and forwarded and never reaches this chain; see forward.
+    # sshd is the one host service offered. The gateway drops what it forwards
+    # to port 22 at STANDBY_LAN_IP and at DNS_VIP, so PI_LAN_IP as a source is a
+    # session jumped through the Pi itself (ssh -J), not a VPN peer or container
+    # it masquerades. That jump names STANDBY_LAN_IP, and so does this grant:
+    # while this host holds DNS_VIP, SSH to it from PI_LAN_IP is refused here
+    # as well, whatever the gateway forwards.
+    iifname "${LAN_IF}" ip saddr @admin_nets tcp dport 22 accept comment "SSH from the admin range"
+    iifname "${LAN_IF}" ip saddr ${PI_LAN_IP} ip daddr ${STANDBY_LAN_IP} tcp dport 22 accept comment "SSH jumped through the gateway"
+
+    limit rate 5/minute log prefix "nft-input-drop " level info
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    type filter hook forward priority filter - 10; policy drop;
+
+    ct state invalid drop
+    ct state established,related accept
+
+    # Published ports: Docker DNATs them in prerouting, so by here the
+    # destination is the container, and only `ct status dnat` tells a published
+    # port from a packet routed straight at the bridge's subnet. That one shape
+    # covers STANDBY_LAN_IP and DNS_VIP alike; a rule naming `ip daddr` of
+    # either would never match.
+    iifname "${LAN_IF}" oifname "sb-dns" ct status dnat meta l4proto { tcp, udp } th dport 53 ip saddr @lan_nets accept comment "the LAN resolves through AdGuard"
+    # PI_LAN_IP is also every VPN peer and container the gateway masquerades;
+    # the gateway forwards nothing to this port but gw_dns traffic, where its
+    # sync runs, so here the source is that network or the gateway host.
+    iifname "${LAN_IF}" oifname "sb-dns" ct status dnat tcp dport 3000 ip saddr ${PI_LAN_IP} accept comment "the gateway's sync reaches AdGuard's API"
+
+    iifname "sb-dns" oifname "sb-dns" accept comment "AdGuard to Unbound, and same-bridge traffic"
+
+    # Container egress is internet-only, so a compromised AdGuard or Unbound
+    # cannot reach the gateway, the router's admin pages or any LAN host from
+    # an address the gateway lets into its LAN rules. The router's :53 is the
+    # one exception, for the gateway's AdGuard settings, mirrored here, if they
+    # send private reverse lookups there.
+    iifname "sb-dns" ip daddr ${ROUTER_IP} meta l4proto { tcp, udp } th dport 53 accept comment "the router's resolver"
+    iifname "sb-dns" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "container egress is internet-only"
+    iifname "sb-dns" oifname "${LAN_IF}" accept comment "Unbound's recursion and AdGuard's list downloads"
+
+    # No docker0: nothing here runs on Docker's default bridge, and an ad-hoc
+    # `docker run` on this host gets no forwarding at all rather than LAN and
+    # internet access under STANDBY_LAN_IP. Troubleshoot with --network host,
+    # or on the gateway.
+
+    limit rate 5/minute log prefix "nft-forward-drop " level info
+    counter comment "dropped-forward"
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+  }
+}
