@@ -71,6 +71,12 @@ for vol in "${VOLUMES[@]}"; do
   docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
 done
 
+# AdGuard checks its work directory at every start and warns unless it is 0700
+# (v0.107.79 internal/permcheck), but never tightens it on a fresh install.
+# stacks/dns.yaml mounts the volume with nocopy so that this survives the
+# first start; on a volume made before that, this is the repair.
+chmod 0700 "$(volume_path gw_adguard_work)"
+
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
 # to exist before anything creates that container — 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render

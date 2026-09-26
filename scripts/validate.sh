@@ -460,6 +460,9 @@ fi
 # fail. Unbound is AdGuard's upstream by address, the same address on both
 # hosts, because AdGuard resolves an upstream NAME through its public bootstrap
 # servers and never through Docker's DNS; keepalived probes it there too.
+# AdGuard's work volume is mounted nocopy, or the 0700 it asks for is lost. And
+# its setup wizard suggests the admin port Traefik routes to, since the wizard's
+# own default, 80, leaves dns.DOMAIN answering 502 and the container unhealthy.
 if command -v python3 >/dev/null; then
   compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
   dnsnet="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'DNSNETPY'
@@ -492,6 +495,17 @@ if len(seen) != len(set(seen)):
 elif set(seen) != want:
     problems.append("adguardhome publishes %s, not port 53 over UDP and TCP on exactly %s"
                     % (sorted(seen), " and ".join(sorted({w[0] for w in want}))))
+work = [v for v in agh.get("volumes") or [] if v.get("target") == "/opt/adguardhome/work"]
+if not work or not (work[0].get("volume") or {}).get("nocopy"):
+    problems.append("adguardhome mounts /opt/adguardhome/work without nocopy - on a fresh volume Docker "
+                    "copies the image's 0755 directory over the 0700 host-prep.sh sets, and AdGuard warns "
+                    "about it at every start")
+web = str((agh.get("environment") or {}).get("ADGUARD_HOME_DEFAULT_WEB_PORT") or "")
+routed = str((agh.get("labels") or {}).get("traefik.http.services.adguard.loadbalancer.server.port") or "")
+if not web or web != routed:
+    problems.append("adguardhome's setup wizard suggests admin port %s while Traefik routes to %s - "
+                    "accepting the suggestion leaves dns.DOMAIN answering 502 and the container unhealthy"
+                    % (web or "80 (ADGUARD_HOME_DEFAULT_WEB_PORT is unset)", routed or "no port"))
 got = ((unbound.get("networks") or {}).get("dns") or {}).get("ipv4_address")
 if got != UNBOUND:
     problems.append("unbound's address on gw_dns is %r, not %s - AdGuard's upstream (%s:53), the "
@@ -509,11 +523,11 @@ print("\n".join(problems) if problems else "CLEAN")
 DNSNETPY
 )"
   if [[ "${dnsnet}" == CLEAN ]]; then
-    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, and Unbound sits at 172.28.1.53 on gw_dns"
+    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, its work volume keeps 0700, its wizard suggests the port Traefik routes to, and Unbound sits at 172.28.1.53 on gw_dns"
   elif [[ "${dnsnet}" == UNREADABLE ]]; then
     bad "could not read adguardhome and unbound from 'docker compose config' — their addresses are unverified"
   else
-    bad "AdGuard's published addresses or Unbound's fixed address are wrong, or the check failed:"
+    bad "AdGuard's or Unbound's Compose settings are wrong, or the check failed:"
     printf '%s\n' "${dnsnet}" | sed 's/^/      /'
   fi
 else

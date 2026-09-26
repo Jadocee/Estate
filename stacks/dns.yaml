@@ -38,6 +38,9 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ}
+      # The admin port the setup wizard suggests. Unset, it suggests 80, where
+      # nothing reaches it: Traefik, the healthcheck and every script use 3000.
+      ADGUARD_HOME_DEFAULT_WEB_PORT: "3000"
     # DNS_VIP floats between this Pi and the standby. Docker binds a published
     # address even with userland-proxy off, so this needs
     # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it;
@@ -49,8 +52,15 @@ services:
       - "${PI_LAN_IP}:53:53/tcp"
       - "${DNS_VIP:-${PI_LAN_IP}}:53:53/udp"
       - "${DNS_VIP:-${PI_LAN_IP}}:53:53/tcp"
+    # AdGuard warns at every start unless its work directory is 0700, and
+    # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
+    # Docker would otherwise copy the image's own 0755 directory over it.
     volumes:
-      - adguard-work:/opt/adguardhome/work
+      - type: volume
+        source: adguard-work
+        target: /opt/adguardhome/work
+        volume:
+          nocopy: true
       - adguard-conf:/opt/adguardhome/conf
     networks:
       - edge

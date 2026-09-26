@@ -438,6 +438,12 @@ for vol in "${VOLUMES[@]}"; do
     sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* 2>/dev/null; tar xzf "/backup/'"${vol}"'.tar.gz" -C /data'
   ok "${vol}"
 
+  # tar restores the volume root's mode from the archive, and a backup taken
+  # before host-prep.sh set 0700 carries 0755, which AdGuard warns about.
+  if [[ "${vol}" == gw_adguard_work ]]; then
+    docker run --rm -v "${vol}:/data" alpine:3.24 chmod 0700 /data
+  fi
+
   # The archive above deliberately has no crowdsec.db in it, so putting the
   # snapshot back is part of restoring this volume rather than an extra. Without
   # it the agent starts on an empty database: every ban is gone and every
