@@ -5,10 +5,15 @@
 #   ./scripts/restore.sh --drill              verify the newest backup
 #   ./scripts/restore.sh --drill --from DIR   verify a specific one
 #   ./scripts/restore.sh --from DIR --yes     actually restore it
+#       add --no-standby                      ...even when no standby can take DNS
 #
 # The drill is the point. An untested backup is a belief, not a recovery plan,
 # and the failure it hides — an Authentik dump that cannot be replayed — is
 # only discovered on the day it is needed. Run it from a timer, weekly.
+#
+# A real restore stops AdGuard, so it hands DNS_VIP to the standby first and
+# refuses when the standby does not answer: without it every LAN client loses
+# DNS for the whole restore, which has to be asked for with --no-standby.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,14 +25,16 @@ DEST="${BACKUP_DEST:-/srv/backup/gateway}"
 FROM=""
 DRILL=0
 ASSUME_YES=0
+NO_STANDBY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --drill) DRILL=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
+    --no-standby) NO_STANDBY=1 ;;
     --from) FROM="${2:?--from needs a directory}"; shift ;;
     --dest) DEST="${2:?--dest needs a directory}"; shift ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \?//'; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
@@ -382,6 +389,23 @@ if [[ -n "${dump_pg}" && -n "${image_pg}" && "${dump_pg}" -gt "${image_pg}" ]]; 
   exit 1
 fi
 
+# Stopping the stack takes AdGuard with it. Handed over, the standby answers the
+# LAN throughout; if anything below fails, it keeps answering, and the exit
+# message says how to take DNS back once this Pi is sound.
+if [[ ${NO_STANDBY} -eq 1 ]]; then
+  echo
+  echo "--no-standby: DNS_VIP is not handed over; LAN DNS is down until the stack is back."
+else
+  step "Handing DNS to the standby"
+  if ! "${ROOT}/scripts/failover-ctl.sh" handover; then
+    echo "The standby has not taken DNS_VIP, so the LAN would have no DNS for the whole" >&2
+    echo "restore. Fix the standby (docs/07-standby.md), or accept the outage with --no-standby." >&2
+    exit 1
+  fi
+  trap 'grep -qsx 1 /etc/keepalived/handover &&
+        echo "DNS is still with the standby: make reclaim once this Pi is healthy again." >&2' EXIT
+fi
+
 step "Stopping the stack"
 (cd "${ROOT}" && docker compose down)
 
@@ -457,12 +481,26 @@ ok "database replayed"
 step "Bringing the gateway back up"
 (cd "${ROOT}" && docker compose up -d)
 
+if [[ ${NO_STANDBY} -eq 0 ]]; then
+  trap - EXIT
+  step "Taking DNS back from the standby"
+  "${ROOT}/scripts/failover-ctl.sh" reclaim ||
+    echo "      Could not clear the handover flag; run 'make reclaim'." >&2
+fi
+
 cat <<'DONE'
 
 Restored. Two things are not in the backup and may need attention:
 
   - .env, unless BACKUP_AGE_RECIPIENT was set when the backup was taken
     (decrypt with: age -d -i <key> env.age > .env)
-  - the host firewall and bouncer, which live outside Docker:
-    sudo ./scripts/dmz-setup.sh && sudo ./scripts/bouncer-setup.sh
+  - the host firewall, bouncer and floating DNS address, which live outside
+    Docker:
+    sudo ./scripts/dmz-setup.sh && sudo ./scripts/bouncer-setup.sh &&
+      sudo ./scripts/failover-setup.sh
+
+And push the restored AdGuard settings to the standby, which also proves the
+restored AdGuard still accepts ADGUARD_USER/ADGUARD_PASSWORD:
+
+  make standby-sync
 DONE

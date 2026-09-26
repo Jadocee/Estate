@@ -9,7 +9,13 @@ services:
     volumes:
       - ../config/static/unbound/unbound.conf:/etc/unbound/unbound.conf:ro
     networks:
-      - dns
+      # A fixed address, because AdGuard's upstream is an address and not the
+      # service name: AdGuard resolves an upstream hostname through its bootstrap
+      # servers (Quad9 by default), never through Docker's DNS, so `unbound:53`
+      # does not resolve. The standby pins the same address on the same subnet,
+      # so the upstream the sync mirrors is valid on both.
+      dns:
+        ipv4_address: 172.28.1.53
     healthcheck:
       # Options before operands: this drill is built on musl, whose getopt
       # stops at the first operand, so a trailing -p is read as a query name
@@ -32,9 +38,15 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ}
+    # DNS_VIP floats between this Pi and the standby. Docker binds a published
+    # address even with userland-proxy off, so this needs
+    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it;
+    # without it the bind fails and takes PI_LAN_IP:53 down with the container.
     ports:
       - "${PI_LAN_IP}:53:53/udp"
       - "${PI_LAN_IP}:53:53/tcp"
+      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/udp"
+      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/tcp"
     volumes:
       - adguard-work:/opt/adguardhome/work
       - adguard-conf:/opt/adguardhome/conf
@@ -42,7 +54,8 @@ services:
       - edge
       - dns
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/control/status || exit 1"]
+      # Not /control/status: that answers 401 once the wizard makes the account.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/login.html || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -59,6 +72,43 @@ services:
       traefik.http.routers.adguard.tls.domains[0].main: ${DOMAIN}
       traefik.http.routers.adguard.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.adguard.loadbalancer.server.port: "3000"
+
+  # Pushes this AdGuard's rewrites, rules, allowlists, clients and DNS settings
+  # to the standby's. Never started by `up`: gateway-standby-sync.timer runs it
+  # once through scripts/standby-sync.sh, which decides success, because the
+  # tool exits 0 whatever happened. Every interpolation is ${VAR:-}: a `:?` here
+  # would abort every Compose command on a Pi with no standby configured.
+  #
+  # API_PORT 0 is what makes it exit; at the default it serves on 8080 forever.
+  # Feature switches are global and literal: any REPLICA1_FEATURES_* variable,
+  # even empty, turns every feature back on for that replica, and the doubled
+  # names in the tool's README are never read. Never set LOG_LEVEL=debug or
+  # PRINT_CONFIG_ONLY: both write the passwords to the journal and the archive.
+  adguardhome-sync:
+    image: ghcr.io/bakito/adguardhome-sync:v0.9.3
+    container_name: gw-adguardhome-sync
+    profiles: ["standby-sync"]
+    environment:
+      ORIGIN_URL: http://adguardhome:3000
+      ORIGIN_USERNAME: ${ADGUARD_USER:-}
+      ORIGIN_PASSWORD: ${ADGUARD_PASSWORD:-}
+      REPLICA1_URL: http://${STANDBY_LAN_IP:-}:3000
+      REPLICA1_USERNAME: ${STANDBY_ADGUARD_USER:-}
+      REPLICA1_PASSWORD: ${STANDBY_ADGUARD_PASSWORD:-}
+      API_PORT: "0"
+      RUN_ON_START: "true"
+      LOG_FORMAT: json
+      HTTP_CLIENT_TIMEOUT: 30s
+      FEATURES_FILTERS_BLACKLIST: "false"
+      FEATURES_QUERY_LOG_CONFIG: "false"
+      FEATURES_STATS_CONFIG: "false"
+      FEATURES_DHCP_SERVER_CONFIG: "false"
+      FEATURES_DHCP_STATIC_LEASES: "false"
+      FEATURES_TLS_CONFIG: "false"
+    networks:
+      - dns
+    security_opt:
+      - no-new-privileges:true
 
 networks:
   edge:

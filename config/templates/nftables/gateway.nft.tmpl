@@ -36,6 +36,13 @@ table inet gateway {
   chain input {
     type filter hook input priority filter; policy drop;
 
+    # VRRP is judged per packet, ahead of conntrack: the standby's adverts would
+    # otherwise ride this Pi's own outbound adverts back in as "established" and
+    # skip the source and TTL tests. Unicast adverts leave with TTL 255, so a
+    # forged one that was routed here - by a VPN peer, a container - fails it.
+    iifname "${LAN_IF}" ip saddr ${STANDBY_LAN_IP} ip daddr ${PI_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the standby resolver"
+    ip protocol 112 drop comment "VRRP from anywhere else"
+
     ct state established,related accept
     ct state invalid drop
     iif lo accept
@@ -60,6 +67,11 @@ table inet gateway {
     # them implied a source restriction that did not exist. Their access is
     # governed by the forward chain and by the addresses they publish on.
     ip saddr @docker_nets tcp dport 51821 accept comment "containers reach the wg-easy API"
+
+    # It sits inside trusted_admin by address, but it runs internet-facing
+    # parsers on a lesser box: it gets no shell and no wg-easy UI here, nor
+    # anything behind Traefik (the forward chain).
+    ip saddr ${STANDBY_LAN_IP} tcp dport { 22, 51821 } drop comment "the standby is not an administrator"
 
     ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"
     ip saddr @trusted_admin tcp dport 51821 accept comment "wg-easy UI, host namespace"
@@ -105,6 +117,21 @@ table inet gateway {
     iifname "${DMZ_IF}" oifname "${LAN_IF}" tcp dport { 53, 853 } drop
 
     iifname "${DMZ_IF}" oifname "${LAN_IF}" accept comment "DMZ egress to the internet"
+
+    # Anything this Pi forwards leaves with PI_LAN_IP as its source - VPN peers
+    # and the gw-* containers are masqueraded - so the standby cannot tell them
+    # from the Pi. These keep its SSH to the Pi itself (ssh -J), at its own
+    # address and at DNS_VIP while it holds that, and its AdGuard admin port to
+    # gw_dns (the sync, AdGuard and Unbound), which is what its own rules assume.
+    meta l4proto 112 drop comment "nothing forwarded speaks VRRP"
+    ip daddr ${STANDBY_LAN_IP} tcp dport 22 drop comment "reach the standby's SSH from the Pi itself, not through it"
+    ip daddr ${DNS_VIP} tcp dport 22 drop comment "nor the standby's SSH while it holds DNS_VIP"
+    ip daddr ${STANDBY_LAN_IP} tcp dport 3000 iifname != "gw-dns" drop comment "only gw_dns (the sync, AdGuard and Unbound) reaches the standby's AdGuard API"
+    # Post-DNAT, so these match the ports Traefik publishes one to one. The
+    # input chain keeps the standby off wg-easy directly; without these it
+    # would reach the same login through Traefik's lan-only routes.
+    ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets tcp dport { 80, 443 } drop comment "the standby reaches nothing behind Traefik"
+    ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets udp dport 443 drop
 
     iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"
     oifname "wg0" accept

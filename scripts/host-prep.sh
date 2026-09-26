@@ -103,10 +103,16 @@ else
 fi
 rm -f "${candidate}"
 
+# ip_nonlocal_bind is load-bearing: AdGuard publishes on DNS_VIP, which the
+# standby holds whenever this Pi is not MASTER, and Docker binds every published
+# address. Without it that bind fails and the container - PI_LAN_IP:53 included
+# - does not start. The cost is that a mistyped address in a publish no longer
+# fails loudly; make smoke checks PI_LAN_IP is really on LAN_IF for that reason.
 cat >/etc/sysctl.d/99-gateway.conf <<'SYSCTL'
 net.ipv4.ip_forward=1
 net.ipv6.conf.all.forwarding=1
 net.ipv4.conf.all.src_valid_mark=1
+net.ipv4.ip_nonlocal_bind=1
 net.core.rmem_max=2500000
 net.core.wmem_max=4194304
 SYSCTL
@@ -119,19 +125,40 @@ DNSStubListener=no
 RESOLVED
 systemctl restart systemd-resolved || true
 
-# The Pi resolves through AdGuard like everything else. The public fallback is
-# deliberate and is the one place this deployment accepts a second resolver:
-# before the stack exists the Pi cannot pull the images that would answer it,
-# and a gateway that cannot resolve anything cannot be repaired remotely.
-# 'timeout:1' keeps the fallback from being reached in normal operation, where
-# it would resolve internal names to public addresses. Drop the second line
-# once the stack is running if you would rather fail closed.
+# NetworkManager, Raspberry Pi OS's default, rewrites /etc/resolv.conf on every
+# lease or link event unless told the file is not its own.
+if [[ -d /etc/NetworkManager ]]; then
+  mkdir -p /etc/NetworkManager/conf.d
+  printf '[main]\ndns=none\n' >/etc/NetworkManager/conf.d/90-gateway-dns.conf
+  systemctl reload NetworkManager 2>/dev/null || true
+fi
+
+# The Pi resolves through its own AdGuard, then the standby's, which holds the
+# same rewrite, so an AdGuard restart here costs one second rather than every
+# internal name. The public line is the last resort and it is load-bearing, not
+# optional: before the stack exists the Pi cannot pull the images that would
+# answer it, and after a long power cut a stale clock fails DNSSEC on both
+# resolvers, so only this line lets anything resolve until NTP (by address,
+# below) catches up. 'timeout:1' keeps it out of normal operation, where it
+# would resolve internal names to public addresses.
+: "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}"
 rm -f /etc/resolv.conf
 cat >/etc/resolv.conf <<RESOLV
 nameserver ${PI_LAN_IP}
+nameserver ${STANDBY_LAN_IP}
 nameserver 1.1.1.1
 options edns0 trust-ad timeout:1 attempts:1
 RESOLV
+
+# NTP by address, so the clock recovers without DNS: Unbound validates DNSSEC,
+# and after a long power-off its signatures fail against the stale clock until
+# NTP has run. time.cloudflare.com and time.google.com, resolved 2026-09-26.
+mkdir -p /etc/systemd/timesyncd.conf.d
+cat >/etc/systemd/timesyncd.conf.d/60-gateway.conf <<'NTP'
+[Time]
+FallbackNTP=162.159.200.1 162.159.200.123 216.239.35.0 216.239.35.4
+NTP
+systemctl restart systemd-timesyncd 2>/dev/null || true
 
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf

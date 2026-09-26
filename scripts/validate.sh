@@ -21,6 +21,7 @@ load_env "${ROOT}/.env"
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
+  DNS_VIP STANDBY_LAN_IP
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
   PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
@@ -64,6 +65,14 @@ fi
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
 fi
+# The same split for AdGuard: the standby sync receives these through Compose,
+# while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
+# The sync tool exits 0 on a refused login, so the mismatch would be silent.
+for var in ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PASSWORD; do
+  if [[ "${!var:-}" == *'$'* ]]; then
+    bad "${var} contains '\$': Compose interpolates it into the standby sync and load_env does not, so the sync and the scripts would log in with different values"
+  fi
+done
 if grep -qE '^[[:space:]]*WG_PASSWORD_HASH=' .env; then
   note "WG_PASSWORD_HASH is still in .env — wg-easy 15 does not read it; WG_ADMIN_PASSWORD replaces it"
 fi
@@ -71,6 +80,32 @@ fi
 if [[ -n "${LOG_REMOTE_URL:-}" && -z "${LOG_REMOTE_TOKEN:-}" ]] ||
    [[ -z "${LOG_REMOTE_URL:-}" && -n "${LOG_REMOTE_TOKEN:-}" ]]; then
   bad "LOG_REMOTE_URL and LOG_REMOTE_TOKEN must be set together or not at all"
+fi
+
+# Half a pair installs no sync timer, and the standby then serves whatever it
+# was set up with while the operator believes it mirrors the Pi. The sync logs
+# in to both AdGuards, so the standby's pair is useless without the Pi's.
+if [[ -n "${STANDBY_ADGUARD_USER:-}" && -z "${STANDBY_ADGUARD_PASSWORD:-}" ]] ||
+   [[ -z "${STANDBY_ADGUARD_USER:-}" && -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  bad "STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD must be set together or not at all"
+elif [[ -n "${STANDBY_ADGUARD_USER:-}" ]] &&
+     [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
+  bad "STANDBY_ADGUARD_* is set but ADGUARD_USER/ADGUARD_PASSWORD are not — the sync reads"
+  printf '      the Pi'"'"'s own AdGuard with them, so schedule.sh installs nothing\n'
+fi
+# The push is plain HTTP on the LAN, so the standby's password is on the wire
+# every fifteen minutes. The Pi's own must never travel with it.
+if [[ -n "${STANDBY_ADGUARD_PASSWORD:-}" &&
+      "${STANDBY_ADGUARD_PASSWORD}" == "${ADGUARD_PASSWORD:-}" ]]; then
+  bad "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD — the standby's password crosses the"
+  printf '      LAN in cleartext on every sync, so reusing it hands out the Pi'"'"'s AdGuard too\n'
+fi
+
+# Compose reads COMPOSE_PROFILES from .env, and `up -d` would then start the
+# standby sync as a long-running service outside its timer and its checks.
+if grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES[[:space:]]*=' .env; then
+  bad "COMPOSE_PROFILES is set in .env — 'make up' would start the standby sync, which runs"
+  printf '      only from gateway-standby-sync.timer through scripts/standby-sync.sh\n'
 fi
 
 if [[ ! "${LOG_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]]; then
@@ -85,6 +120,113 @@ if [[ "${SQUID_CACHE_MB:-}" =~ ^[0-9]+$ && "${SQUID_MAX_OBJECT_MB:-}" =~ ^[0-9]+
   fi
 else
   bad "SQUID_CACHE_MB and SQUID_MAX_OBJECT_MB must be whole numbers of megabytes"
+fi
+
+# ---------------------------------------------------------------------------
+# DNS_VIP and STANDBY_LAN_IP. Both are layer-2 neighbours of every client, so a
+# collision with a host that already exists is an ARP fight, not an error, and
+# the router's DHCP pool cannot be read from here - docs/05-router.md excludes
+# them from it. What can be proved is proved: that they are real, distinct LAN
+# addresses outside the ranges that carry trust of their own.
+# ---------------------------------------------------------------------------
+if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" \
+               PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+               VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+               ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
+               python3 - <<'ADDRPY'
+import ipaddress, os
+
+env = os.environ
+out = []
+
+def network(name):
+    try:
+        return ipaddress.ip_network(env.get(name, ""), strict=False)
+    except ValueError:
+        return None
+
+lan = network("LAN_SUBNET")
+if lan is None:
+    out.append("FAIL LAN_SUBNET %r is not a network" % env.get("LAN_SUBNET", ""))
+elif lan.version != 4 or lan.prefixlen != 24:
+    # 12-lan.network gives PI_LAN_IP a /24 and keepalived adds DNS_VIP as a /24.
+    # Only inside the interface's own prefix is the VIP a secondary address,
+    # which is what keeps it from becoming this Pi's source address.
+    out.append("FAIL LAN_SUBNET is %s, not a /24 - 12-lan.network and keepalived.conf write /24 "
+               "for PI_LAN_IP and DNS_VIP, and the VIP is a secondary only inside that prefix" % lan)
+    lan = None
+
+others = ("PI_LAN_IP", "ROUTER_IP", "PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST")
+admin, dmz = network("ADMIN_SUBNET"), network("DMZ_SUBNET")
+
+def same(a, b):
+    try:
+        return ipaddress.ip_address(a) == ipaddress.ip_address(b)
+    except ValueError:
+        return a == b
+
+for name in ("DNS_VIP", "STANDBY_LAN_IP"):
+    raw = env.get(name, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address" % (name, raw))
+        continue
+    if addr.version != 4:
+        out.append("FAIL %s is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
+        continue
+    if lan is not None:
+        if addr not in lan:
+            out.append("FAIL %s %s is outside LAN_SUBNET %s - clients must reach it on the link, "
+                       "with no router in the path" % (name, addr, lan))
+        elif addr in (lan.network_address, lan.broadcast_address):
+            out.append("FAIL %s %s is the network or broadcast address of %s" % (name, addr, lan))
+    for other in others:
+        if env.get(other) and same(raw, env[other]):
+            out.append("FAIL %s is the same address as %s (%s) - two hosts answering ARP for one "
+                       "address is an outage, not an error" % (name, other, raw))
+    if admin is not None and addr in admin:
+        out.append("FAIL %s %s is inside ADMIN_SUBNET %s - membership of that range is the credential "
+                   "chain-admin accepts, and neither node is an administrator" % (name, addr, admin))
+    if dmz is not None and addr in dmz:
+        out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
+
+if env.get("DNS_VIP") and same(env["DNS_VIP"], env.get("STANDBY_LAN_IP", "")):
+    out.append("FAIL DNS_VIP and STANDBY_LAN_IP are the same address - the standby needs its own, "
+               "or it can never hand the VIP back")
+
+print("\n".join(out))
+ADDRPY
+  )"; then
+  addrs="FAIL the DNS_VIP/STANDBY_LAN_IP address check did not run to completion - unverified, not passed"
+fi
+if [[ -z "${addrs//[[:space:]]/}" ]]; then
+  pass "DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${addrs}"
+fi
+
+# ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the standby holds
+# it: Docker binds every published address, and a failed bind stops the whole
+# container - PI_LAN_IP:53 with it. Only this host's kernel can answer that, so
+# it is asked only on the gateway itself.
+if [[ -n "${LAN_IF:-}" && -e "/sys/class/net/${LAN_IF}" ]] && command -v ip >/dev/null &&
+   [[ -n "${PI_LAN_IP:-}" && -n "$(ip -4 -o addr show to "${PI_LAN_IP}" 2>/dev/null)" ]]; then
+  nonlocal="$(cat /proc/sys/net/ipv4/ip_nonlocal_bind 2>/dev/null)"
+  if [[ "${nonlocal}" == 1 ]]; then
+    pass "net.ipv4.ip_nonlocal_bind is 1, so AdGuard can publish DNS_VIP while the standby holds it"
+  elif [[ -n "$(ip -4 -o addr show to "${DNS_VIP:-}" 2>/dev/null)" ]]; then
+    note "this Pi holds DNS_VIP now, but net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable} —"
+    printf '      AdGuard will fail to start while the standby holds it; run scripts/host-prep.sh\n'
+  else
+    bad "net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable} and DNS_VIP is not on this host —"
+    printf '      the next start of gw-adguardhome fails to bind it and takes %s:53 down too.\n' "${PI_LAN_IP}"
+    printf '      Run scripts/host-prep.sh before make up\n'
+  fi
+else
+  note "ip_nonlocal_bind not checked — this is not the gateway (${PI_LAN_IP:-PI_LAN_IP} is not on ${LAN_IF:-LAN_IF} here)"
 fi
 
 # Compose strips a trailing ' # comment' and surrounding quotes from an
@@ -123,7 +265,7 @@ RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2;
 trap 'rm -rf "${RENDERED}"' EXIT
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
-   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer" \
+   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer keepalived" \
    sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.err"; then
   pass "every template renders with no unsubstituted variables"
 else
@@ -253,6 +395,135 @@ else
   note "python3 absent — wg-easy's first-start settings were not checked"
 fi
 
+# A port entry with no host address publishes on every address the Pi has, wg0
+# and the DMZ's included, and Compose renders an empty `${DNS_VIP:-}:53:53/udp`
+# exactly that way - so a missing value would widen DNS silently rather than
+# fail. Unbound is AdGuard's upstream by address, the same address on both
+# hosts, because AdGuard resolves an upstream NAME through its public bootstrap
+# servers and never through Docker's DNS; keepalived probes it there too.
+if command -v python3 >/dev/null; then
+  compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
+  dnsnet="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'DNSNETPY'
+import ipaddress, json, re, sys
+
+UNBOUND = "172.28.1.53"
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+    agh, unbound = services["adguardhome"], services["unbound"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+ports = agh.get("ports") or []
+if not ports:
+    problems.append("adguardhome publishes no ports at all")
+for p in ports:
+    if (p.get("host_ip") or "") in ("", "0.0.0.0", "::"):
+        problems.append("adguardhome publishes %s/%s on every host address - each entry must name "
+                        "PI_LAN_IP or DNS_VIP" % (p.get("published"), p.get("protocol")))
+got = ((unbound.get("networks") or {}).get("dns") or {}).get("ipv4_address")
+if got != UNBOUND:
+    problems.append("unbound's address on gw_dns is %r, not %s - AdGuard's upstream (%s:53), the "
+                    "standby's and keepalived's probe all name that address" % (got, UNBOUND, UNBOUND))
+m = re.search(r'"gw_dns\|([^|]+)\|', open("scripts/host-prep.sh").read())
+try:
+    subnet = ipaddress.ip_network(m.group(1)) if m else None
+except ValueError:
+    subnet = None
+if subnet is None:
+    problems.append("could not read gw_dns's subnet from host-prep.sh's NETWORKS")
+elif ipaddress.ip_address(UNBOUND) not in subnet:
+    problems.append("%s is outside gw_dns (%s in host-prep.sh), so Docker cannot assign it" % (UNBOUND, subnet))
+print("\n".join(problems) if problems else "CLEAN")
+DNSNETPY
+)"
+  if [[ "${dnsnet}" == CLEAN ]]; then
+    pass "every AdGuard port names a host address, and Unbound sits at 172.28.1.53 on gw_dns"
+  elif [[ "${dnsnet}" == UNREADABLE ]]; then
+    bad "could not read adguardhome and unbound from 'docker compose config' — their addresses are unverified"
+  else
+    bad "AdGuard's published addresses or Unbound's fixed address are wrong, or the check failed:"
+    printf '%s\n' "${dnsnet}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — AdGuard's published addresses and Unbound's address were not checked"
+fi
+
+# adguardhome-sync v0.9.3 exits 0 whatever happens and, at its defaults, never
+# exits at all; its feature switches count only as the literal string, and any
+# per-replica switch turns every feature back on for that replica, blocklists
+# included. The profiled service is invisible to a plain `compose config`, so it
+# is read with its profile. Each rule below is a way the sync goes wrong quietly.
+if command -v python3 >/dev/null; then
+  compose --profile standby-sync config --format json >"${RENDERED}/.compose-sync.json" 2>/dev/null
+  syncsvc="$(python3 - "${RENDERED}/.compose-sync.json" 2>&1 <<'SYNCPY'
+import json, re, sys
+
+try:
+    svc = json.load(open(sys.argv[1]))["services"]["adguardhome-sync"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+env = svc.get("environment") or {}
+problems = []
+
+image = svc.get("image") or ""
+if not re.fullmatch(r"ghcr\.io/bakito/adguardhome-sync:v\d+\.\d+\.\d+", image):
+    problems.append("image %r is not ghcr.io/bakito/adguardhome-sync:vX.Y.Z - its behaviour was verified "
+                    "against one release" % image)
+if svc.get("profiles") != ["standby-sync"]:
+    problems.append("profiles is %r, not ['standby-sync'] - make up would start it" % svc.get("profiles"))
+if env.get("API_PORT") != "0":
+    problems.append("API_PORT is %r, not \"0\" - the tool then serves on 8080 and never exits, so every "
+                    "run hits the unit's timeout" % env.get("API_PORT"))
+if "CRON" in env:
+    problems.append("CRON is set - the tool would schedule itself instead of syncing once and exiting")
+if env.get("RUN_ON_START") != "true":
+    problems.append("RUN_ON_START is %r, not \"true\" - with API_PORT 0 and no CRON the run does nothing "
+                    "and exits 0" % env.get("RUN_ON_START"))
+if env.get("LOG_FORMAT") != "json":
+    problems.append("LOG_FORMAT is %r, not json - standby-sync.sh judges the run from JSON log lines"
+                    % env.get("LOG_FORMAT"))
+switches = {
+    "FEATURES_FILTERS_BLACKLIST": "the Pi's blocklists would be pushed to a 512 MB standby",
+    "FEATURES_QUERY_LOG_CONFIG": "the standby owns its query log",
+    "FEATURES_STATS_CONFIG": "the standby owns its statistics",
+    "FEATURES_DHCP_SERVER_CONFIG": "neither AdGuard serves DHCP",
+    "FEATURES_DHCP_STATIC_LEASES": "neither AdGuard serves DHCP",
+    "FEATURES_TLS_CONFIG": "the Pi's TLS settings do not belong on the standby",
+}
+for key, why in switches.items():
+    if env.get(key) != "false":
+        problems.append("%s is %r, not \"false\" - %s" % (key, env.get(key), why))
+for key in sorted(env):
+    if re.match(r"REPLICA[0-9]*_FEATURES_", key) or "FEATURES_FILTERS_FEATURES_" in key:
+        problems.append("%s is set - a per-replica switch turns every feature back on for that "
+                        "replica, and the README's doubled names are never read" % key)
+if "PRINT_CONFIG_ONLY" in env or str(env.get("LOG_LEVEL", "")).lower() == "debug":
+    problems.append("PRINT_CONFIG_ONLY or LOG_LEVEL=debug is set - both write the passwords to the journal")
+if svc.get("depends_on"):
+    problems.append("depends_on is set - compose run would start, and could recreate, gw-adguardhome")
+if svc.get("ports"):
+    problems.append("ports are published - the run needs none")
+nets = sorted((svc.get("networks") or {}).keys())
+if nets != ["dns"]:
+    problems.append("networks are %s, not [dns] - gateway.nft lets only gw-dns reach the standby's "
+                    "admin port" % nets)
+print("\n".join(problems) if problems else "CLEAN")
+SYNCPY
+)"
+  if [[ "${syncsvc}" == CLEAN ]]; then
+    pass "the standby sync runs once, exits, and leaves blocklists, query log and stats to the standby"
+  elif [[ "${syncsvc}" == UNREADABLE ]]; then
+    bad "could not read the adguardhome-sync service from 'docker compose --profile standby-sync config' — its settings are unverified"
+  else
+    bad "the standby sync is misconfigured, or the check itself failed:"
+    printf '%s\n' "${syncsvc}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — the standby sync's settings were not checked"
+fi
+
 # Traefik ignores a dynamic file it cannot parse and logs it once, so a YAML
 # mistake reads as "the route disappeared" hours later.
 if python3 -c 'import yaml' 2>/dev/null; then
@@ -329,6 +600,36 @@ else
   note "nft absent — skipping the firewall syntax check"
 fi
 
+# keepalived -t resolves the interface and runs the script-security checks, so
+# its answer is about the machine it runs on: without this host's LAN_IF and the
+# installed probe script it would fail for reasons that say nothing about the
+# file. failover-setup.sh runs it again on the staged copy before installing.
+# It never writes the handover file in test mode, so a handover in progress is
+# safe from a `make up`.
+KA_CONF="${RENDERED}/keepalived/keepalived.conf"
+if [[ ! -f "${KA_CONF}" ]]; then
+  bad "keepalived.conf did not render, so neither this check nor make failover can use it"
+elif ! command -v keepalived >/dev/null; then
+  note "keepalived.conf NOT checked — keepalived is not installed here (make failover installs it)"
+elif [[ ! -e "/sys/class/net/${LAN_IF}" || ! -f /etc/keepalived/dns-health.sh ]]; then
+  note "keepalived.conf NOT checked — keepalived -t needs ${LAN_IF} and /etc/keepalived/dns-health.sh on this host"
+else
+  ka_out=""
+  if [[ $EUID -eq 0 ]]; then
+    ka_out="$(keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
+  elif sudo -n true 2>/dev/null; then
+    ka_out="$(sudo -n keepalived --config-test -f "${KA_CONF}" 2>&1)"; ka_rc=$?
+  else
+    ka_rc=200
+  fi
+  case "${ka_rc}" in
+    0)   pass "keepalived accepts the rendered keepalived.conf, interface and script security included" ;;
+    200) note "keepalived.conf NOT checked — its script-security test needs root and passwordless sudo is unavailable" ;;
+    *)   bad "keepalived rejects the rendered keepalived.conf (exit ${ka_rc}):"
+         printf '%s\n' "${ka_out}" | sed 's/^/      /' | head -n 20 ;;
+  esac
+fi
+
 # ---------------------------------------------------------------------------
 # Published container ports are DNAT'd before the routing decision, so they are
 # filtered in `forward`. Granting them in `input` instead reads as correct and
@@ -345,6 +646,114 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   else
     bad "the DMZ's DNS/Traefik grants are missing from the forward chain — published"
     printf '      ports never reach input, so granting them there enforces nothing\n'
+  fi
+
+  # Order is the whole of these rules. Below `ct state established` the
+  # standby's adverts ride this Pi's own outbound ones back in and skip the
+  # source and TTL tests; above their accept, a VRRP drop takes them all and
+  # both nodes claim DNS_VIP. Below the wg0 and bridge accepts, VPN peers and
+  # the gw-* containers - all masqueraded to PI_LAN_IP, so indistinguishable
+  # from the Pi to the standby - reach its SSH (at DNS_VIP too, while it holds
+  # that) and admin API, and forwarded VRRP; and the standby reaches wg-easy
+  # through Traefik.
+  if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
+                python3 - "${RENDERED}/nftables/gateway.nft" <<'ORDERPY'
+import os, re, sys
+
+text = open(sys.argv[1]).read()
+standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
+out = []
+
+def chain(name):
+    m = re.search(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
+    if not m:
+        out.append("FAIL chain %s not found in the rendered gateway.nft" % name)
+        return []
+    rules = [line.split(' comment "')[0].strip() for line in m.group(1).splitlines()]
+    return [r for r in rules if r and not r.startswith("#")]
+
+def first(rules, pred):
+    return next((i for i, r in enumerate(rules) if pred(r)), None)
+
+def vrrp(r):
+    return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
+
+inp = chain("input")
+accept = first(inp, lambda r: vrrp(r) and "ip saddr %s " % standby in r + " "
+               and "ip ttl 255" in r and r.endswith("accept"))
+established = first(inp, lambda r: r.startswith("ct state established"))
+if accept is None:
+    out.append("FAIL input has no VRRP accept for ip saddr %s with ip ttl 255" % standby)
+elif established is None or accept > established:
+    out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the "
+               "standby's adverts are admitted as replies before the source and TTL are tested")
+for r in inp:
+    if vrrp(r) and r.endswith("accept") and ("ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r):
+        out.append("FAIL input accepts VRRP without both the standby's source and TTL 255: %s" % r)
+drop_vrrp = first(inp, lambda r: vrrp(r) and (r.endswith("drop") or r.endswith("reject")))
+if accept is not None and drop_vrrp is not None and drop_vrrp < accept:
+    out.append("FAIL '%s' comes before the standby's VRRP accept in input, so every advert from %s "
+               "is dropped and both nodes claim DNS_VIP" % (inp[drop_vrrp], standby))
+# The catch-all is what keeps every later accept - established, lo, wg0 - from
+# admitting protocol 112 from anyone else.
+catchall = first(inp, lambda r: re.fullmatch(r"(ip protocol|meta l4proto) (112|vrrp) (drop|reject)", r))
+admits = first(inp, lambda r: r.endswith("accept") and not vrrp(r))
+if catchall is None:
+    out.append("FAIL input has no 'ip protocol 112 drop' after the standby's accept, so the accepts "
+               "below it admit VRRP from anywhere")
+elif admits is not None and catchall > admits:
+    out.append("FAIL the catch-all VRRP drop comes after '%s' in input, which admits VRRP first"
+               % inp[admits])
+no_admin = first(inp, lambda r: "ip saddr %s " % standby in r and re.search(r"tcp dport .*\b22\b", r)
+                 and r.endswith("drop"))
+trusted = first(inp, lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"))
+if no_admin is None:
+    out.append("FAIL input has no drop of SSH from the standby (ip saddr %s tcp dport 22)" % standby)
+elif trusted is not None and no_admin > trusted:
+    out.append("FAIL the standby's SSH drop comes after the trusted_admin accepts in input, which "
+               "admit it first")
+
+fwd = chain("forward")
+limits = [i for i in (first(fwd, lambda r: r == 'iifname "wg0" accept'),
+                      first(fwd, lambda r: re.match(r"iifname \{[^}]*\} accept$", r) is not None))
+          if i is not None]
+if len(limits) < 2:
+    out.append("FAIL could not find both 'iifname \"wg0\" accept' and the bridge accept in forward")
+limit = min(limits) if limits else -1
+drops = {
+    "meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r,
+    "ip daddr %s tcp dport 22 drop" % standby:
+        lambda r: "ip daddr %s " % standby in r and "tcp dport 22 " in r and r.endswith("drop"),
+    "ip daddr %s tcp dport 22 drop" % vip:
+        lambda r: "ip daddr %s " % vip in r and "tcp dport 22 " in r and r.endswith("drop"),
+    'ip daddr %s tcp dport 3000 iifname != "gw-dns" drop' % standby:
+        lambda r: "ip daddr %s " % standby in r and "tcp dport 3000 " in r
+                  and 'iifname != "gw-dns"' in r and r.endswith("drop"),
+    "ip saddr %s ip daddr @docker_nets tcp dport { 80, 443 } drop" % standby:
+        lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
+                  and "tcp dport { 80, 443 } " in r and r.endswith("drop"),
+    "ip saddr %s ip daddr @docker_nets udp dport 443 drop" % standby:
+        lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
+                  and "udp dport 443 " in r and r.endswith("drop"),
+}
+for want, pred in drops.items():
+    at = first(fwd, pred)
+    if at is None:
+        out.append("FAIL forward has no '%s'" % want)
+    elif limit >= 0 and at > limit:
+        out.append("FAIL '%s' comes after the wg0 or bridge accept in forward, so it never matches "
+                   "what it exists to stop" % want)
+print("\n".join(out))
+ORDERPY
+  )"; then
+    order="FAIL the VRRP rule-order check did not run to completion - unverified, not passed"
+  fi
+  if [[ -z "${order//[[:space:]]/}" ]]; then
+    pass "VRRP is judged before conntrack and admitted from the standby alone, and every standby drop precedes the accept it guards"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line#FAIL }"
+    done <<<"${order}"
   fi
 fi
 
@@ -492,6 +901,52 @@ if [[ -z "${onfail//[[:space:]]/}" ]]; then
 else
   bad "an OnFailure= would be silently ignored:"
   printf '%s\n' "${onfail}" | sed 's/^/      /'
+fi
+
+# ---------------------------------------------------------------------------
+# adguardhome-sync exits 0 on every sync error, so standby-sync.sh judges the
+# run from its log, and that judgement is all that stands between a failed sync
+# and a unit reporting success. It is exercised here against canned logs, each
+# bad one a copy of the good one with exactly one defect.
+# ---------------------------------------------------------------------------
+SYNCSH=scripts/standby-sync.sh
+if [[ ! -f "${SYNCSH}" ]]; then
+  note "standby-sync.sh's log verdict NOT checked — ${SYNCSH} does not exist"
+elif [[ ! -x "${SYNCSH}" ]]; then
+  bad "${SYNCSH} is not executable — gateway-standby-sync.service cannot run it"
+else
+  logs="${RENDERED}/synclogs"
+  mkdir -p "${logs}"
+  at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
+  pair='"from":"adguardhome:3000","to":"192.0.2.3:3000"'
+  opening=(
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:36\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.3\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:187\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:298\",\"msg\":\"Start sync\",${pair}}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:320\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
+  )
+  done_line="{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:309\",\"msg\":\"Sync done\",${pair},\"duration\":\"0.79s\"}"
+  printf '%s\n' "${opening[@]}" "${done_line}" >"${logs}/good.log"
+  printf '%s\n' "${opening[@]}" \
+    "{\"level\":\"ERROR\",${at},\"caller\":\"sync/sync.go:351\",\"msg\":\"Error syncing DNS rewrites\",${pair},\"error\":\"401 Unauthorized\"}" \
+    "${done_line}" >"${logs}/error.log"
+  printf '%s\n' "${opening[@]}" >"${logs}/nodone.log"
+  printf '%s\n' "${opening[@]}" \
+    "{\"level\":\"WARN\",${at},\"caller\":\"sync/sync.go:331\",\"msg\":\"Versions do not match\",${pair},\"originVersion\":\"v0.107.79\",\"replicaVersion\":\"v0.107.78\"}" \
+    "${done_line}" >"${logs}/version.log"
+
+  verdicts=""
+  for want in error:1 nodone:1 version:1 good:0; do
+    timeout 30 "./${SYNCSH}" --check-log "${logs}/${want%%:*}.log" </dev/null >/dev/null 2>&1
+    got=$?
+    [[ "${got}" == "${want##*:}" ]] || verdicts+="${want%%:*} log exited ${got}, expected ${want##*:}; "
+  done
+  if [[ -z "${verdicts}" ]]; then
+    pass "standby-sync.sh fails an ERROR line, a missing 'Sync done' and a version mismatch, and passes a clean run"
+  else
+    bad "standby-sync.sh --check-log misjudges a sync log, so its unit cannot be trusted to fail:"
+    printf '      %s\n' "${verdicts%; }"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -803,6 +1258,10 @@ accepted = set()
 for kind in ("iifname", "oifname"):
     for m in re.finditer(kind + r'\s*\{([^}]*)\}', nft):
         accepted |= set(re.findall(r'"([^"]+)"', m.group(1)))
+# Single-name matches on a gw-* bridge, `!=` included: after a rename, the
+# standby's admin-port exception would name no interface, and the sync would be
+# dropped with everything else.
+named = set(re.findall(r'(?:iif|oif)name\s*(?:!=\s*)?"(gw-[^"]+)"', nft))
 
 problems = []
 if not declared:
@@ -813,6 +1272,8 @@ for name in sorted(declared - accepted):
     problems.append("%s is created by host-prep.sh but never accepted in gateway.nft" % name)
 for name in sorted(accepted - declared):
     problems.append("%s is accepted in gateway.nft but no network creates it" % name)
+for name in sorted(named - declared):
+    problems.append("%s is matched by name in gateway.nft but no network creates it" % name)
 for name in sorted(declared):
     if len(name) > 15:
         problems.append("%s is %d characters; the kernel caps an interface name at 15" % (name, len(name)))
@@ -916,12 +1377,164 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# The standby is a separate repository, and every way the two drift is silent
+# until the day it takes over: a different AdGuard answers differently, a
+# different Unbound validates differently, and a VRRP parameter that differs
+# gives two MASTERs rather than an error. The standby cannot see this checkout,
+# so the comparison lives here, against a sibling checkout of it.
+# ---------------------------------------------------------------------------
+STANDBY_REPO="${STANDBY_REPO:-${ROOT}/../selfhost-gateway-backup}"
+if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
+  note "standby parity NOT checked — no selfhost-gateway-backup checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
+else
+  parity="$(python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
+import pathlib, re, sys
+
+gw, sb = pathlib.Path("."), pathlib.Path(sys.argv[1])
+
+def read(path):
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+def same_bytes(ours, theirs, label, why):
+    a, b = read(gw / ours), read(sb / theirs)
+    if b is None:
+        print("FAIL the standby has no %s" % theirs)
+    elif a != b:
+        print("FAIL the standby's %s differs from %s - %s" % (theirs, ours, why))
+    else:
+        print("OK   %s" % label)
+
+def pins(path):
+    found = {}
+    text = (read(path) or b"").decode(errors="replace")
+    for ref in re.findall(r"(?m)^\s*image:\s*[\"']?([^\s\"'#]+)", text):
+        repo, _, tag = ref.rpartition(":")
+        if repo in ("adguard/adguardhome", "klutchell/unbound"):
+            found.setdefault(repo, set()).add(tag)
+    return found
+
+ours, theirs = pins(gw / "stacks/dns.yaml"), pins(sb / "compose.yaml")
+drift = []
+for repo in ("adguard/adguardhome", "klutchell/unbound"):
+    a, b = ours.get(repo, set()), theirs.get(repo, set())
+    if len(a) != 1 or a != b:
+        drift.append("%s: %s here, %s on the standby" % (repo, ",".join(sorted(a)) or "none",
+                                                         ",".join(sorted(b)) or "none"))
+if drift:
+    print("FAIL image pins differ - bump the standby first, then the Pi: %s" % "; ".join(drift))
+else:
+    print("OK   AdGuard and Unbound pins are identical on both hosts")
+
+same_bytes("config/static/unbound/unbound.conf", "config/static/unbound/gateway.conf",
+           "the standby's Unbound includes this unbound.conf byte for byte",
+           "copy it across unchanged; the standby's sizing belongs in its own unbound.conf")
+same_bytes("config/static/keepalived/dns-health.sh", "config/static/keepalived/dns-health.sh",
+           "dns-health.sh is byte-identical, so a given fault costs both nodes the same weight",
+           "a probe that differs breaks the priority order the weights were chosen for")
+same_bytes("scripts/lib.sh", "scripts/lib.sh", "scripts/lib.sh is byte-identical",
+           "load_env must parse .env the same way on both hosts")
+
+# render.sh may differ only in what it substitutes and what it treats as secret.
+def render_core(path):
+    text = (read(path) or b"").decode(errors="replace")
+    text, v = re.subn(r"(?m)^VARS='[^']*'\n", "", text)
+    text, s = re.subn(r"(?ms)^is_secret\(\) \{\n.*?^\}\n", "", text)
+    return text if (v, s) == (1, 1) else None
+
+a, b = render_core(gw / "scripts/render.sh"), render_core(sb / "scripts/render.sh")
+if a is None or b is None:
+    print("FAIL could not find exactly one VARS='...' block and one is_secret() in %s scripts/render.sh"
+          % ("this repository's" if a is None else "the standby's"))
+elif a != b:
+    print("FAIL the standby's scripts/render.sh differs from this one outside VARS and is_secret()")
+else:
+    print("OK   scripts/render.sh matches apart from VARS and is_secret()")
+
+# keepalived: the parameters both instances must agree on, and the scripts that
+# must cost both nodes the same. ${VAR} is read as a token, so its braces do
+# not end a block.
+def keepalived(path):
+    raw = read(path)
+    if raw is None:
+        return None
+    lines = []
+    for line in raw.decode(errors="replace").splitlines():
+        line = re.split(r"[#!]", line, 1)[0].strip()
+        if line:
+            lines.append(re.sub(r"\s+", " ", re.sub(r"\$\{(\w+)\}", r"<\1>", line)))
+    text = "\n".join(lines)
+    conf = {}
+    for key in ("vrrp_version", "virtual_router_id", "advert_int"):
+        conf[key] = re.findall(r"(?m)^%s (\S+)$" % key, text)
+    conf["virtual_ipaddress"] = re.findall(r"(?ms)^virtual_ipaddress \{\n(.*?)\n?\}", text)
+    for name, body in re.findall(r"(?ms)^vrrp_script (\w+) \{\n(.*?)\n?\}", text):
+        conf["script " + name] = body.splitlines()
+    return conf
+
+def adguard(body):
+    target, rest = None, []
+    for line in body or []:
+        m = re.match(r'script "(\S+ adguard) (\S+) (.*)"$', line)
+        if m:
+            target = m.group(2)
+            line = 'script "%s <TARGET> %s"' % (m.group(1), m.group(3))
+        elif line.startswith("weight "):
+            line = "weight <WEIGHT>"
+        rest.append(line)
+    return target, rest
+
+tmpl = "config/templates/keepalived/keepalived.conf.tmpl"
+ka_gw, ka_sb = keepalived(gw / tmpl), keepalived(sb / tmpl)
+if ka_sb is None:
+    print("FAIL the standby has no %s" % tmpl)
+elif ka_gw is None:
+    print("FAIL this repository has no %s" % tmpl)
+else:
+    diff = []
+    for key in ("vrrp_version", "virtual_router_id", "advert_int", "virtual_ipaddress",
+                "script unbound", "script clock"):
+        if len(ka_gw.get(key) or []) == 0:
+            diff.append("%s not found here" % key)
+        elif ka_gw.get(key) != ka_sb.get(key):
+            diff.append(key)
+    t_gw, body_gw = adguard(ka_gw.get("script adguard"))
+    t_sb, body_sb = adguard(ka_sb.get("script adguard"))
+    if t_gw != "<PI_LAN_IP>" or t_sb != "<STANDBY_LAN_IP>":
+        diff.append("the adguard probe must target each node's own address "
+                    "(here %s, standby %s)" % (t_gw, t_sb))
+    elif body_gw != body_sb:
+        diff.append("script adguard beyond its target and weight")
+    if diff:
+        print("FAIL the keepalived templates disagree - differing VRRP parameters give two "
+              "MASTERs, and differing scripts break the priority order: %s" % ", ".join(diff))
+    else:
+        print("OK   VRRP version, router id, advert interval, VIP and health scripts agree")
+print("DONE")
+PARITYPY
+)"
+  if [[ "${parity}" != *DONE ]]; then
+    bad "the standby parity check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${parity}" | sed 's/^/      /'
+  else
+    while IFS= read -r line; do
+      case "${line}" in
+        OK*)   pass "standby: ${line#OK   }" ;;
+        FAIL*) bad "standby: ${line#FAIL }" ;;
+      esac
+    done <<<"${parity}"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # scripts/setup.sh is the install order. A script that is not part of it, and
 # not deliberately outside it, is a step someone will forget to run.
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh)
+outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

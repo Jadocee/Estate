@@ -36,6 +36,10 @@ change that widens exposure *silently* is not.
 - [x] Durable log archive with retention, and an optional off-box sink
 - [x] Postgres, CrowdSec's and wg-easy's databases backed up consistently, and
       an optional encrypted off-box copy of the whole backup
+- [x] A standby resolver: a Pi Zero 2 W running `selfhost-gateway-backup`
+      takes the one advertised DNS address, `${DNS_VIP}`, whenever this Pi's
+      AdGuard, Unbound or clock fail. It is mirrored from here and verified,
+      and it reports its own takeovers (docs/07-standby.md)
 
 Remaining work is in §7. None of it is a hole in what is built; it is the
 next layer.
@@ -49,16 +53,21 @@ Internet
    │  router forwards ONLY 80/tcp, 443/tcp+udp, 51820/udp
    ▼
 Raspberry Pi 4 ── eth0    192.168.1.2   LAN
+                │          192.168.1.53  DNS_VIP, while keepalived holds it here
                 ├─ eth0.20 10.20.0.1    DMZ (VLAN 20)
                 └─ wg0     10.8.0.1     VPN
    │
    ├── nftables ─ table inet gateway    default-drop input and forward
    │            └ table crowdsec        firewall bouncer, hooked ahead of it
+   ├── keepalived (host) ◄── VRRP, unicast ──► standby, Pi Zero 2 W, 192.168.1.3
+   │                                           AdGuard + Unbound only; takes
+   │                                           DNS_VIP when this Pi cannot hold it
    │
    ├── Traefik ──► local containers (gw_edge)
    │           ──► Proxmox VMs (file provider)
    │           ──► DMZ hosts (file provider)
-   ├── AdGuard ──► Unbound ──► root servers
+   ├── AdGuard ──► Unbound (172.28.1.53) ──► root servers
+   │         └── standby sync, every 15 min ──► the standby's AdGuard
    ├── Authentik (forward auth for Traefik)
    ├── CrowdSec (agent + LAPI + AppSec; LAPI also on 127.0.0.1:8080)
    ├── Squid (egress proxy)
@@ -70,7 +79,7 @@ Raspberry Pi 4 ── eth0    192.168.1.2   LAN
 | Network | Purpose | Internal |
 |---|---|---|
 | `gw_edge` | Traefik ↔ routed services | no |
-| `gw_dns` | AdGuard ↔ Unbound | no |
+| `gw_dns` | AdGuard ↔ Unbound (fixed at 172.28.1.53), and the standby sync's run container | no |
 | `gw_identity` | Authentik ↔ Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector ↔ socket proxy | yes |
 | `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
@@ -85,10 +94,24 @@ without making the Pi the router, which puts every LAN↔WAN packet through one
 docs/05-router.md; three of this design's properties depend on settings that
 exist only there.
 
-Three things live outside Docker because they cannot live inside it: the
-nftables policy, the CrowdSec firewall bouncer, and the log rotation that has
+Four things live outside Docker because they cannot live inside it: the
+nftables policy, the CrowdSec firewall bouncer, the log rotation that has
 to signal Traefik with `USR1` — which the socket proxy refuses by design
-(`POST=0`). Each is installed by a script in `scripts/`, never by hand.
+(`POST=0`) — and keepalived. keepalived has to add `${DNS_VIP}` to the host's
+own interface, and it has to keep advertising while Docker stops and restarts
+the very containers it is judging. Each is installed by a script in
+`scripts/`, never by hand.
+
+**DNS has a standby.** DHCP advertises one resolver, `${DNS_VIP}`. keepalived
+holds it here while AdGuard, Unbound and the clock pass their probes, and a Pi
+Zero 2 W at `${STANDBY_LAN_IP}` takes it when they do not. The Zero runs a
+separate repository, `selfhost-gateway-backup`: the same AdGuard and Unbound
+at the same pins, with lean blocklists of its own. This Pi pushes its
+rewrites, rules and clients there every 15 minutes. The standby covers DNS and
+ad-blocking only. Traefik, WireGuard, the DMZ, Authentik and Squid stop with
+this Pi, and the static consumers — DMZ hosts, VPN peers and Squid — stay on
+`${PI_LAN_IP}` by decision. docs/07-standby.md is the runbook for both
+repositories.
 
 ---
 
@@ -108,7 +131,10 @@ to signal Traefik with `USR1` — which the socket proxy refuses by design
 4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
    holds the single list of substitutable variables, and every consumer — the
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
-   `validate.sh` — goes through it. Adding a `${VAR}` to a template requires
+   `failover-setup.sh`, `validate.sh` — goes through it. The standby
+   repository carries a copy of `render.sh` whose `VARS` and `is_secret` are
+   its own, and `validate.sh` fails if anything else in it differs. Adding a
+   `${VAR}` to a template requires
    adding it to `VARS` in `render.sh` *and* to the `config-render` environment
    if a container-side tree uses it. An unset variable fails the render rather
    than substituting empty; `validate.sh` proves both. Do not disable either
@@ -254,7 +280,7 @@ chain at all, which is how an invariant is broken quietly.
 | `cache_dir` is **aufs**, not ufs | `ufs` does cache I/O on the main thread, so one slow SD-card read stalls every client. The on-disk format is identical, so the change costs nothing | Reverting to `ufs` reintroduces head-of-line blocking that presents as "the proxy is slow" under concurrent VM updates |
 | apt indexes pinned to **`0 0% 0 refresh-ims`** | A stale `Packages` file checked against a fresh signed `Release` is what produces apt's `Hash Sum mismatch`. The catch-all `refresh_pattern .` would otherwise allow it | Removing these patterns breaks apt intermittently on every VM, in a way that looks like a mirror problem rather than a proxy one |
 | The router carries VLAN 20 but holds **no address in it** | A router with an interface in `${DMZ_SUBNET}` routes DMZ↔LAN itself, around the Pi. The DMZ keeps working and stops isolating, with nothing to indicate the difference | Creating a VLAN interface on the router "so the DMZ has DHCP" silently voids every DMZ rule in `gateway.nft` |
-| DHCP advertises **only** `${PI_LAN_IP}` as DNS | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern |
+| DHCP advertises **only** `${DNS_VIP}` as DNS — amended from `${PI_LAN_IP}` when the standby arrived | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite. The one address is now a floating one, held by whichever of this Pi and the standby is healthy (the floating-address row below). So the rule keeps its meaning and gains a failover | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern. Advertising `${PI_LAN_IP}` again still works, and silently removes the failover. Advertising `${STANDBY_LAN_IP}` beside `${DNS_VIP}` runs part of every device's lookups through the standby's lean lists all the time. `client-check.sh` fails all three |
 | **Rejected: the router's own VPN**, though the ER7206 has one | Peers must keep their `${WG_SUBNET}` addresses for `lan-only` and CrowdSec attribution, and a router-terminated tunnel lands on the LAN without traversing the firewall, the bouncer or any chain | Enabling it creates a second remote-access path governed by a policy this repository does not describe or validate |
 | `setup.sh` owns the **install order** | The bouncer cannot register before the LAPI is published and the schedule needs the volumes to exist. That order lived only in prose, where it drifted from the scripts it described | Documenting the order again somewhere else creates a second source of truth, and the one people follow will be the stale one |
 | Required variables carry `:?` in Compose | An unset variable interpolates to an empty string, so a bare `docker compose up` produced blank subnets and empty ACLs that look like working configuration | Removing the guards restores a failure mode where the gateway starts and quietly protects nothing |
@@ -265,7 +291,7 @@ chain at all, which is how an invariant is broken quietly.
 | Squid **denies private destinations** | It sits on `gw_edge`, so it can resolve and reach every routed container by name. Source-only ACLs let any LAN client proxy to `gw-dozzle` or `authentik-server` and arrive behind the Traefik chain meant to authenticate them | Removing the deny restores an unauthenticated path to every admin UI, reachable with one `curl -x` |
 | wg-easy has **`NET_ADMIN` only** | `SYS_MODULE` in the host network namespace is host root by another name — it can load an arbitrary kernel module. `host-prep.sh` inserts the wireguard module and pins it in `/etc/modules-load.d`, so the capability bought nothing | Re-adding it to "fix" a module-loading error hands a container the kernel; load the module on the host instead |
 | The Postgres **data volume is never restored** from the archive | A tar of a live data directory is torn. Restoring it and then replaying the dump over it is the worst of both; the dump is authoritative, and an empty volume lets the image initdb cleanly | Re-adding `gw_authentik_db` to the restore path boots Postgres from an inconsistent copy, which may refuse to start at all |
-| `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box | Removing the `ERR INT TERM` trap restores a window in which the box is unreachable and nothing puts it back |
+| `dmz-setup.sh` reverts on **any** failure or signal | `revert()` was reachable only when the operator declined at the prompt. A failing `nft -f`, or a Ctrl-C, exited under `set -e` with the addressing already switched and no ruleset loaded — on a headless box. The revert itself ignores `INT`, `TERM`, `HUP` and `PIPE` and attempts every step under `set +e`, because a second Ctrl-C, a hang-up delivered twice or an echo into a dead terminal otherwise stops it half way | Removing the `ERR INT TERM HUP` trap restores a window in which the box is unreachable and nothing puts it back. Resetting the signals in `revert()` rather than ignoring them lets the next one cut it short |
 | Backup targets in the Makefile use **sudo** | `backup.sh` creates the tree root-owned at 0700, so an unprivileged drill cannot read the backups the nightly timer writes. Under `pipefail` the denied `find` killed the script before it could say so | Dropping the sudo makes `make drill` fail with no output at all, which reads as a broken backup arrangement rather than a permissions one |
 | CrowdSec's SQLite is taken with the **online backup API**, not tarred | The agent *image's* own config file — upstream `build/docker/config.yaml`, `use_wal: false`, byte-identical at v1.7.8 and v1.8.1 — puts the database in rollback-journal mode; that line is copied into `gw_crowdsec_config` on first start and never overwritten by the entrypoint (`rsync --ignore-existing`), and it is the image's choice rather than the software's, whose default when the key is absent is WAL *on* for a local filesystem. So it runs in rollback-journal mode: the writer edits the main file in place and a reader passing through it once collects pages from two different transactions. This is the same argument the script already makes for not tarring the Postgres data directory, and it is easier to miss because a single file looks copyable. Measured on a stand-in database under a write load — five of six plain copies would not open, six of six online-backup snapshots were sound. `crowdsec.db*` is excluded from the volume archive; `pages=-1` copies it under one read lock, and the agent's DSN carries `_busy_timeout=100000` so a writer arriving mid-copy waits rather than erroring | Putting the file back in the tar produces a backup that is the wrong kind of broken: it restores. The drill asserts both halves, so reverting one without the other fails loudly. Note also `sqlite3.connect(path)` versus `mode=rw` — the plain form CREATES a missing file, so a wrong path yields an empty database that passes every check |
 | The off-box copy is a **separate unit**, and refuses to run unencrypted | A push inside `backup.sh` fails `gateway-backup.service`, and `alert.sh` then reports "gateway-backup.service failed / newest backup: 0h old" — a contradiction to untangle before acting. It would also sit inside that script's `ERR` trap, which deletes the staging directory, so a network blip would discard a good backup, and it would run before the retention prune or skip it. `copyto`, never `sync`: a sync makes the far side mirror this host, so a compromised Pi could erase the copy meant to outlive it. Retention off-box belongs to the provider's lifecycle rules, out of this host's reach | Folding it back into `backup.sh` reintroduces all three. Dropping the `BACKUP_AGE_RECIPIENT` requirement sends the wildcard's private key, every WireGuard peer key, the LAPI credentials and AdGuard's admin hash to third-party storage in the clear — invariant 7 refuses `.env` in a *local* backup directory for a weaker reason. Setting `BACKUP_DEST` to a mounted remote instead means a dropped link leaves no local copy and the drill nothing to verify |
@@ -284,8 +310,8 @@ chain at all, which is how an invariant is broken quietly.
 | Squid on the **26.04 LTS rock**, `ubuntu/squid:7.2-26.04_edge` | The 24.04 track comes from Canonical's legacy pipeline and is re-pushed by hand: `6.6-24.04_beta` was last built on 2025-11-24 and carried Squid 6.13 (observed, `squid -v`), `_edge` 6.14 from 2026-05-06, while noble-security had moved to 6.14-0ubuntu0.24.04.4. The pin therefore lacked CVE-2026-47729 (SQUID-2026:4), an out-of-bounds read in the FTP gateway that any allowed client reaches with an `ftp://` URL. The 26.04 track is built by oci-factory from a commit-pinned recipe and re-released every few days, which is how resolute-security reaches it; it carried 7.2-2ubuntu2.2, the archive's current version, on 2026-09-25, and is supported until 2031-05. `_edge` is the only risk that track publishes — the cost of choosing it. Every directive in `gateway.conf.tmpl` was checked against `cf.data.pre` at `SQUID_7_2`, `aufs` is in the binary's configure string, and `squid.conf`'s active directives, `debian.conf` and `rock.conf` are identical to the 24.04 image's, so the directory-level `conf.d` mount stays load-bearing. The rock is not the old image with a newer Squid: it is chiselled (no `du`; `sh`, `tail`, `grep` and `awk` remain), its entrypoint is Pebble, it runs as `_daemon_` (584792), and its binary is `squid-gnutls`. Run, not read: `internal_dst` and `CONNECT` to a non-TLS port still answer 403; `pinger_enable off` is new because the unprivileged pinger logged `FATAL: Unable to open any ICMP sockets` at every start, for a netdb that only ranks `cache_peer` candidates, of which there are none; `shutdown_lifetime 3 seconds` is new because Pebble SIGKILLs five seconds after SIGTERM, so at the 30-second default Squid was killed mid-wait and the next start rebuilt the cache index from a "dirty log", while at 3 seconds it logs "Exiting normally" | Pinning by digest freezes the rebuilds that are the reason for choosing it, and `check-tags.sh` cannot parse a digest reference. Removing `PEBBLE_VERBOSE` takes Squid out of `docker logs`, Dozzle and the Vector archive with no error. Reusing a `gw_squid_cache` first written by the 24.04 image fails with `Permission denied` on every swap directory — observed — because it belongs to `proxy` (13) and Docker copies an image's ownership only into an empty volume; Pebble then restarts Squid inside a container Docker reports as running with `RestartCount` 0, so only `make smoke`'s :3128 check sees it. `/var/log/squid` is no longer a volume, so the log lives in the container's writable layer and goes with every recreate. Neither Ubuntu line yet carries CVE-2026-61642 (SQUID-2026:6, request smuggling by a trusted client, fixed upstream in 7.6) |
 | Vector's file fingerprinting is left at the **0.58 default** | `checksum` over the first line. `device_and_inode` was set explicitly; against logrotate's rename-and-create it resumes at the stale checkpoint offset whenever the new file gets a recycled inode, dropping everything written until the next restart. Verified against `impl Default for FingerprintConfig` in the pinned source | Re-adding `strategy: device_and_inode` for "stability" reintroduces silent, intermittent loss of the access log — the one stream §5 says the archive exists to keep |
 | Proxmox moved to **`chain-admin`** | Authentik runs on the Pi, so a Proxmox outage never blocks logging in — Proxmox is not a recovery tool and does not qualify for §4's exemption. It manages the whole virtualisation estate | Returning it to `chain-internal` leaves the hypervisor reachable from any LAN device with no authentication |
-| AdGuard blocklists applied through the **API**, not by seeding `AdGuardHome.yaml` | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. The API runs after the wizard instead, which is a browser step nothing here can automate | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start |
-| The blocklist file is the **default set, not an enforced one** | The script adds what is missing and never removes anything, so a list the operator deleted in the UI stays deleted. An enforcing sync would silently undo a deliberate change on the next run | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery |
+| AdGuard configured through the **API**, never by seeding `AdGuardHome.yaml`. The Pi's setup wizard stays a browser step; the standby's is automated | AdGuard owns that file and rewrites it, so seeding it means fighting for ownership and pinning a schema version that moves. This row used to call the wizard "a browser step nothing here can automate". At v0.107.79 that is false: the wizard is one unauthenticated `POST /control/install/configure`, which exists only until the first account is made (`internal/home/controlinstall.go` L443-L484, `openapi/openapi.yaml` L1299-L1323). The standby's `adguard-setup.sh` makes that call from the host itself, because the standby publishes :3000 and whoever posts first owns the resolver. Its `setup.sh` loads the firewall before starting the stack, and its `make up`, `make restart`, `make update` and `setup.sh`'s stack step refuse while `table inet standby` is not loaded, so nobody else can post first (docs/07-standby.md §7). The Pi's wizard stays manual by choice: its admin port is published nowhere, the account is the operator's to pick, and the wizard is reached through Traefik on `chain-internal`. The price is recorded rather than hidden. Until the Pi's wizard is done, any `lan-only` source that reaches `https://dns.${DOMAIN}` first can complete it — the Dozzle row's shape, for the length of an install | Writing the YAML directly works until AdGuard migrates the schema, then silently reverts or refuses to start. Automating the Pi's wizard would close its window, and needs the same care the standby takes: nothing may reach the port until the call is made |
+| The blocklist file is the **default set, not an enforced one** — and the standby is a **read-only replica** for everything the Pi mirrors | The script adds what is missing and never removes or re-enables anything, so a list the operator disabled in the UI stays disabled. A list *deleted* there is missing by URL, and comes back the next time the script is run — by hand, or by `setup.sh`'s filters step — so disable rather than delete. An enforcing sync would silently undo a deliberate change on the next run. The standby sync *is* an enforcing sync, deliberately and in one direction. For the settings docs/07-standby.md §5 lists, the Pi's rewrites, rules, allowlists, clients and DNS settings replace the standby's every 15 minutes, and a rewrite or allowlist that exists only on the standby is deleted (adguardhome-sync v0.9.3 `internal/sync/action-general.go:73-105`, `:305-348`). The divergence guard is what keeps that from becoming this row's recurring mystery, for what it compares: rewrites and their switch, custom rules, allowlists, the filtering switch and interval, client names and IDs, blocked-service IDs, access lists and thirteen DNS settings. A change to one of those made on the standby since the last push makes the push refuse and alert, naming the difference, until the change is made on the Pi or discarded with `make standby-sync FORCE=1`. Any other mirrored setting changed there, such as a client's other fields, the blocked-services schedule, the remaining DNS settings, parental control, safe browsing or safe search, is overwritten silently (docs/07-standby.md §5). Blocklists are not mirrored, but the guard records the standby's at each push and refuses while they differ, until `FORCE=1` records the new set. The standby's own `filters.tsv` is additive too, though its script re-adds a list that was removed only in the UI, so a removal there is also a comment in that file | Making it authoritative turns "I turned that list off because it broke a site" into a recurring mystery. Editing a compared setting on the standby works until the Pi's next push, which then refuses every 15 minutes until someone decides. Removing the guard makes the edit vanish silently instead, which is already the fate of every setting it does not compare |
 | The `forward` chain accepts container traffic by **named bridge**, not `br-*` | The wildcard matched any bridge Docker happened to create — another Compose project's default network, a hand-made one, or this project's own `gateway_default`, which existed because `config-render` declared no network — and handed its containers the same forwarded-traffic trust as the gateway's own five. `host-prep.sh` now pins each bridge name with `com.docker.network.bridge.name` (Docker's generated `br-<hash>` changes on every recreate, so it cannot be named in a rule), `config-render` runs `network_mode: none` so the set is closed, and `validate.sh` fails if the two lists drift. All five are accepted including the `internal` ones: same-bridge container traffic still traverses this chain with `iifname == oifname`, so omitting `gw-identity` would cut Authentik off from its own database | A bridge name is fixed at creation and Docker cannot rename one, so a network made before this refuses to work with the new ruleset — `host-prep.sh` detects that and prints the recreate, rather than leaving a ruleset that looks applied. Going back to `br-*` re-opens the hole silently; the validate check is what makes that visible. `docker0` deliberately stays: it is one named interface rather than a pattern, and an ad-hoc `docker run` for troubleshooting lands there |
 | Images pinned to **current releases**, nothing held back | This build has never been deployed, so there is no upgrade path to protect; a year-old identity provider is a worse risk than an untested minor. Every pin is its project's newest stable release as of 2026-09-25, checked against each registry and each upstream's own tags rather than taken from `check-tags.sh` alone, which had reported two stale pins current for a year. Three former holds were reopened and moved, each with its own row: Postgres to 18, Squid to the 26.04 rock, and wg-easy to 15. `HELD` in `check-tags.sh` still names Postgres and Squid, but as *future* holds — a Postgres major once there is data, an interim Ubuntu base for Squid — not as pins behind today. Redis was a fourth hold and is gone, below. The media VM's pins are outside this row: `vms/media/` was deliberately left as it was | Holding a pin now needs a reason written in three places — the stack file, `HELD` and this section — or `make check-tags` reports it, and a reason that stops being true should be removed rather than left to excuse the next release |
 | Postgres at **18**, the volume mounted at `/var/lib/postgresql` | Moved while nothing is deployed, the one time a major costs a tag rather than a migration. Authentik documents "PostgreSQL 14 - 18" (`website/docs/install-config/configuration/configuration.mdx:68` at 2026.8.3) and enforces only Django 5.2.17's floor of 14. Upstream develops against `postgres:18` (`scripts/compose.yml`), but its production compose still ships `postgres:16-alpine` (`lifecycle/container/compose.yml:17`), so this is inside the supported range and ahead of the stock install. Measured rather than read: Authentik 2026.8.2 applies all 776 migrations to a fresh 18.6 cluster, and a `pg_dump` 16.15 dump of that schema replays into 18.6 through `restore.sh --drill`, after which Authentik reports no migrations to apply. The image changed its layout at 18. `PGDATA` is `/var/lib/postgresql/18/docker`, and the entrypoint **refuses to start** with anything mounted at `/var/lib/postgresql/data`, empty or not, so the volume goes on the parent; that also lets a later major sit beside this one. `restore.sh` reads the mount as well as the image from the stack, and `validate.sh` fails a pairing of the two that disagrees. New clusters initdb with data checksums on. On an SD card that is the point: a damaged heap page fails `pg_dump` with `invalid page in block`, which fails `gateway-backup.service` and alerts, whereas 16's default dumped the same page with exit 0 | Mounting the volume back at `.../data` stops Postgres starting at all. Reverting only the tag is worse, because it is silent: a pre-18 image with the mount on the parent puts its own `VOLUME /var/lib/postgresql/data` on an anonymous volume and initdbs an empty cluster there, Authentik migrates it and presents first-run setup, and the real cluster sits untouched under `18/docker`. The move is **one-way once there is data**. `pg_dump` 18 emits `SET transaction_timeout = 0;` unconditionally and 16 rejects it (`unrecognized configuration parameter`, reproduced), so no dump taken after the move replays into 16; `backup.sh` records `postgres_major` in the `MANIFEST` and `restore.sh` refuses a dump from a newer major before it stops anything. `\restrict` is not the obstacle — 16.15 emits it too; an earlier version of this row said otherwise. The next major is `make backup`, the bump, then `make restore FROM=…`, which is the path the drill already proves every week. `pg_upgrade --link` becomes possible from 18, but needs an image carrying both majors' binaries and matching checksum settings, and nothing here tests it |
@@ -304,6 +330,22 @@ chain at all, which is how an invariant is broken quietly.
 | A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all six `${LAN_SUBNET}` enumerations |
 | `chain-admin` uses **`admin-only`**, a narrower range than `chain-internal`'s | The two chains shared `lan-only`, so every consumer device on the LAN was inside the source range for the Proxmox, Dozzle and \*arr routes. It is one middleware, one substituted line and one variable, it cannot lock anyone out of SSH, and it is recoverable by editing `.env` and re-rendering | Putting `lan-only` back, or widening `${ADMIN_SUBNET}` to the LAN, restores a position-only claim on the administrative surfaces — `validate.sh` fails both. Applying it to `chain-internal` instead is the opposite error: it locks the LAN out of the recovery tools and puts Jellyfin behind an admin range |
 | **Rejected: a guest SSID, or a downstream NAT, as the IoT boundary** | Where a guest bridge does isolate it blocks private-to-private traffic, which includes `${PI_LAN_IP}:53` — so the device trusted least loses AdGuard, the only control that touches its dominant risk. A downstream NAT isolates in the wrong direction: it filters WAN→LAN and passes LAN→WAN, and its WAN address sits inside `${LAN_SUBNET}` | Recording "the vacuum is isolated" on the strength of a checkbox label is §6's failure — an option the software silently ignores is indistinguishable from one that works — and §1's rule that a change widening exposure silently is not acceptable |
+| DNS failover is **one floating address**, `${DNS_VIP}`, moved by keepalived between this Pi and a standby — **not** a second advertised resolver | Clients choose freely between advertised resolvers (the DHCP row above), so a second advertised address carries a share of every device's lookups all the time, not only when the Pi fails. The standby's blocklists are deliberately lean (a row below), so that share would be filtered differently from the rest, per device and per query, with no pattern. And how soon a client gives up on an advertised resolver that stopped answering is the client's own timeout, different on every operating system. One advertised address, held by whichever node is healthy, keeps the DHCP row's meaning and moves the failover decision onto two machines this repository configures. docs/07-standby.md is the runbook for both repositories | Advertising `${STANDBY_LAN_IP}` beside `${DNS_VIP}` looks like belt and braces, and runs part of the household on the lean lists permanently. `client-check.sh` fails it |
+| **Rejected: the standby on the Proxmox host**, the shape §7.3 used to propose | The gateway must not depend on the thing it is a gateway to (the Authentik row above). A VM standby puts the LAN's resolver on the virtualisation host and ties its availability to that host's maintenance. The standby is also the only thing positioned to report the Pi's absence (§7.19), which needs a box of its own. Decided with the user: a Pi Zero 2 W, wired through a USB Ethernet adapter, running `selfhost-gateway-backup` | A Proxmox standby shares every Proxmox outage, and adds a hypervisor and a VM to the path the LAN's DNS takes during a Pi failure |
+| **Rejected: the standby taking over `${PI_LAN_IP}`** | `${PI_LAN_IP}` is far more than a resolver. It is the target of every port forward, the WireGuard endpoint, Squid, sshd, the next hop of the router's static route to the DMZ, and the answer to the `*.${DOMAIN}` rewrite. A standby holding it would receive all of that and serve none of it. A split-brain on it would take the Pi's own address away from the Pi, including the SSH session needed to repair it. A second, DNS-only address moves without moving anything else | Floating `${PI_LAN_IP}` turns a DNS failover into a whole-gateway failover onto a box that has no gateway on it |
+| `${DNS_VIP}` is **added beside** `${PI_LAN_IP}`, as a `/24` secondary, and `${PI_LAN_IP}:53` stays published | The static consumers keep a fixed address and do not fail over, by decision (docs/07-standby.md §1). They are DMZ hosts, WireGuard peers, Squid, the probes and the Pi's own resolver, and each depends on the Pi itself anyway. keepalived adds the VIP inside the interface's own prefix, so Linux makes it a secondary address, and a secondary is never chosen as a source. A `/32` would be its own primary and could become the source of this Pi's traffic, whose replies would then go to whichever node held the VIP. `make smoke` asserts that `ip route get 1.1.1.1` leaves from `${PI_LAN_IP}` | Unpublishing `${PI_LAN_IP}:53` "because DHCP uses the VIP now" cuts the DMZ, every peer and Squid off from DNS. Changing the VIP to `/32` makes this Pi's source address depend on the order the addresses were added |
+| `net.ipv4.ip_nonlocal_bind=1` on both hosts is **load-bearing** | Docker binds every published host address even with `userland-proxy: false`. moby docker-v29.8.1 does it at `daemon/libnetwork/drivers/bridge/port_mapping_linux.go:42-104`, with the bind at `portallocator/osallocator_linux.go:221-223`; that is moby#48132 in 28.0.0, and v27's dummy proxy bound too. While the other node holds `${DNS_VIP}`, the bind fails with `EADDRNOTAVAIL` for UDP and TCP alike (Linux v6.12 `net/ipv4/af_inet.c:504-505`). The whole port group then rolls back, and the container does not start — `${PI_LAN_IP}:53` with it. With the sysctl the bind succeeds, and Docker's DNAT, keyed on `--dst-type LOCAL` (`iptabler/network.go:150-155`), starts matching the moment keepalived adds the address. The cost is that a publish on a mistyped address now succeeds and listens on nothing, which is why `make smoke` checks that `${PI_LAN_IP}` is really on `${LAN_IF}`. `make validate` fails on the gateway unless the sysctl is 1 or the VIP is local | Dropping it works for exactly as long as this Pi holds the VIP. The first `make restart` during a takeover then leaves the Pi with no AdGuard at all, on either address |
+| VRRP is **unicast**, checked on **TTL 255 and source address**, judged **per packet ahead of conntrack**, and carries **no authentication** | keepalived 2.3.3 checks neither the TTL nor the source of a unicast advert by default. `keepalived/vrrp/vrrp.c:918-920` skips the TTL test for unicast, and `:1204-1207` checks the source only with `check_unicast_src`. `unicast_peer { … min_ttl 255 max_ttl 255 }` turns on both (`doc/man/man5/keepalived.conf.5.in:1838-1845`). Adverts leave with TTL 255 (`vrrp.c:3159-3160`), so anything routed to a node — by a VPN peer, a container, a DMZ host — arrives with 254 or less and fails. Each firewall's `input` chain accepts protocol 112 only from the peer's address on `${LAN_IF}` at TTL 255, **above** `ct state established`: generic conntrack pairs the peer's portless adverts with this node's own, and below that line they would be accepted as replies without either test. Every other VRRP packet is dropped in `input`, and the Pi's `forward` chain drops any it would route. There is no authentication, because it could not stop the attack that matters. v2's `PASS` is eight cleartext bytes, visible to anyone positioned to read the adverts, and `AH` would change the protocol number to 51 and bypass these rules. Any LAN host can already claim `${DNS_VIP}` with a single gratuitous ARP, without speaking VRRP at all. The residual risk is a LAN host forging TTL-255 adverts from a spoofed source, which is the trust every LAN host already has over ARP | Moving the accept below `ct state established` reads the same and checks nothing. `make validate` fails that, a VRRP drop placed above the accept, and a catch-all drop that is missing or sits below the first other accept; `failover-setup.sh` refuses to install unless the accept is the first VRRP rule loaded. Dropping `min_ttl` drops the source check with it. Adding `authentication` buys a secret in `.env`, `render.sh`'s `is_secret` and a 0600 `keepalived.conf`, and no protection |
+| Health moves **weights, never FAULT**; the probes are **local and deterministic**; **the WAN never moves the VIP** | An unweighted tracker puts a node in FAULT, which releases the VIP whether or not anything else can take it (`keepalived/vrrp/vrrp_track.c:544-620`). On a lone Pi, a misfiring probe would then end the LAN's DNS while AdGuard was serving it. With weights a lone node always holds the VIP, and only a link-down faults it. The effective priority is clamped to 1–254 (`vrrp_track.c:584-620`), and the order the weights produce is tabled in docs/07-standby.md §3. The probes: AdGuard's own answer to `vrrp-probe.${DOMAIN}`, the rewrite, asked over TCP because AdGuard's rate limiter acts on UDP only (dnsproxy v0.83.2 `ratelimit/ratelimit.go` L53); `alive.gw-health`, a TTL-0 `local-data` record asked of Unbound directly, which a cache can never serve, because dnsproxy never caches an answer carrying a TTL-0 record (`proxy/cache.go:61-65`, `:406-410`) while `cache_ttl_min` is 0, which `make smoke` asserts; and `NTPSynchronized`, because Unbound checks signature times against the clock, allowing a skew of 10% of the signature's lifetime clamped to one hour to one day (release-1.26.1 `doc/example.conf.in:723-727`). A public-name probe was rejected: each node's cache expires the answer at a different moment, so a WAN outage would move the VIP to the lean-list standby and back, with alerts both ways. `make smoke` reports the WAN instead. Every script is `init_fail` (`keepalived.conf.5.in:1439`), so a booting node counts as failed until each probe has risen | Making the AdGuard probe unweighted turns a probe bug into a LAN outage. A public-name probe makes every WAN outage a pair of failovers. `cache_ttl_min` above 0 lets a dead Unbound pass its probe for that many seconds |
+| Planned maintenance is a **track-file handover**, and `make restart`, `make update` and `restore.sh` **wrap it automatically** | `make handover` writes 1 to `/etc/keepalived/handover`, a `track_file` with weight −100 (`keepalived.conf.5.in:1124-1176`), which takes the Pi from 150 to 50. A healthy standby (100) takes over with both nodes answering throughout. A standby with any fault is at 40 or less and does not, so the Pi keeps the VIP rather than handing it to a resolver that cannot serve. Stopping keepalived instead would release the VIP whether or not anything could take it. `failover-ctl.sh` probes the standby first and refuses unless `FORCE=1`. It then waits 15 s for the VIP to leave and puts the flag back to 0 if it has not. `init_file 0 overwrite` resets the flag at every keepalived start, but not on a reload or a config test (`keepalived/trackers/track_file.c:496-498`), so a reboot in the middle of maintenance reclaims by itself. The Makefile wrappers print a refused handover and carry on, and run the reclaim even when Compose fails. `restore.sh` refuses instead, unless `--no-standby` | A handover by `systemctl stop keepalived` turns "no healthy standby" into "no DNS". A flag that survived restarts would leave the Pi demoted indefinitely after one interrupted piece of work |
+| **`KeepConfiguration=static`** in `12-lan.network` on both hosts, and **NetworkManager kept off `${LAN_IF}`** with `dns=none` | systemd-networkd 257 removes every address it did not configure whenever it configures a link — on start, restart, `networkctl reconfigure`, or a `reload` of a changed file — unless `KeepConfiguration=` keeps it. `static` keeps addresses with an infinite lifetime, which keepalived's VIP has (systemd v257.13 `src/network/networkd-address.c` L1408-L1467, `man/systemd.network.xml` L1311-L1328). Raspberry Pi OS runs NetworkManager (pi-gen `2026-09-15-raspios-trixie-arm64` stage2). Its reapply, `con up` and `con down` remove addresses it did not add (NetworkManager 1.52.1 `src/core/nm-l3cfg.h` L366-L379 and `src/core/devices/nm-device.c`), and it rewrites `/etc/resolv.conf` on lease events unless `dns=none` (`man/NetworkManager.conf.xml` L358-L398). `dmz-setup.sh` writes the unmanaged-devices file inside its revert, and the standby's `firewall-setup.sh` does the same and also disables cloud-init's network configuration. keepalived re-adds a stripped VIP, but only through a BACKUP/MASTER flap | Removing either brings back a DNS flap at every networkd restart, package upgrade or `dmz-setup.sh` revert. On the standby, `resolv.conf` would also end up pointing wherever the last lease said |
+| The standby's AdGuard is **pushed from the Pi** by adguardhome-sync v0.9.3, run as a **profiled oneshot behind a wrapper that decides success**, with `API_PORT "0"` and **global** feature switches | **Direction.** A push needs the standby's account on the Pi. A pull would need the Pi's admin account on the Zero, a lesser box running the same internet-facing parsers. **Wrapper.** The tool exits 0 on every sync failure — an unreachable origin, a refused login, a failed action, an abandoned replica (`internal/sync/sync.go:26-82`, `:156-358`). At the default API port it serves on 8080 and never exits (`internal/config/config.go:132-145`, `cmd/run.go:51-52`). So the service sets `API_PORT "0"`, `RUN_ON_START "true"`, no `CRON` and `LOG_FORMAT json`. `standby-sync.sh` holds the push if this Pi fails its own probe or lacks the `*.${DOMAIN}` rewrite, because the tool deletes rewrites that exist only on the replica (`internal/sync/action-general.go:73-105`). It refuses to push over edits made on the standby to the sections it compares, or while the standby's blocklists differ from the last push. A standby holding only `adguard-setup.sh`'s seeds, where the last push left more, is taken as freshly rebuilt and pushed. It then judges the tool's log, and reads both AdGuards back, section by section. `make validate` proves the log verdict against canned logs. **Switches.** They are set globally, as literal `"false"`. Any `REPLICA1_FEATURES_*` variable, even an empty one, turns every feature back on for that replica (`internal/config/env.go:49-77`, `internal/types/types.go:210-215`). An empty value means ON (caarlos0/env v11.4.1 `env.go:501-511`), and the README's doubled `…_FEATURES_FILTERS_FEATURES_…` names are never read (`README.md:104-106`). Every interpolation is `${VAR:-}`, because a `:?` in a profiled-off service aborts every Compose command (compose-go v2.15.0 `loader/loader.go:484-489` runs before the profile filter at `:636`). Never `LOG_LEVEL=debug` or `PRINT_CONFIG_ONLY`: both write the passwords to the journal (`internal/client/client-methods.go:48-60`, `internal/config/print-config.go:23-41`). **Ownership.** The DNS settings are pushed whole (`action-general.go:213-228`), and the filtering switch and update interval ride with the user rules (`:106-151`). So the Pi owns those. The standby owns only what the switches leave it — blocklists, query log, statistics — as tabled in docs/07-standby.md §5 | Trusting the container's exit status gives a unit that succeeds while the standby drifts. A per-replica switch, or `FEATURES_*: ${VAR:-}`, pushes the Pi's 2.3 million blocklist rules onto 512 MB. A pull would put the Pi's admin password on the Zero |
+| AdGuard's upstream is **Unbound by fixed address**, `172.28.1.53:53`, on both hosts | AdGuard resolves an upstream hostname through `bootstrap_dns`, which defaults to Quad9 (AdGuardHome v0.107.79 `internal/dnsforward/dnsforward.go` L49, `upstreams.go` L27-L56), and never through Docker's embedded DNS. dnsproxy v0.83.2 falls back to the system resolver only when it is given no bootstrap at all (`upstream/upstream.go` L393-L419), and AdGuard always gives it one. So `unbound:53`, which these docs used to prescribe, sent the container's service name to Quad9. Both hosts now pin Unbound at the same address on the same subnet (`gw_dns`, `sb_dns`), so the upstream the sync mirrors is right on both, with no bootstrap involved. keepalived's Unbound probe asks the same address | Going back to `unbound:53` breaks every public lookup on the Pi, and the sync carries it to the standby within 15 minutes |
+| On the LAN, `${PI_LAN_IP}` as a **source** stands for the Pi **and everything it masquerades**, so the Pi **drops what it would forward** to the standby's 22 and 3000 | wg-easy's PostUp masquerades peers with no protocol match (v15.4.0 `src/server/database/sqlite.ts:127-128`). Docker masquerades every container on a non-internal bridge. Both leave as `${PI_LAN_IP}`. The standby accepts SSH from `${ADMIN_SUBNET}`, and from `${PI_LAN_IP}` to `${STANDBY_LAN_IP}` only, and AdGuard's :3000 from `${PI_LAN_IP}` alone. Unguarded, that would admit every VPN phone and a compromised Traefik or Authentik container. AdGuard also counts failed logins per source before it checks the credentials, blocking a source for 15 minutes after five (v0.107.79 `internal/home/authhttp.go:572-593`, `config.go:465-466`), so anything behind the address could lock the sync out indefinitely. `gateway.nft`'s `forward` chain therefore drops `tcp dport 22` to `${STANDBY_LAN_IP}` and to `${DNS_VIP}`, which is the standby's address while it holds it, and `tcp dport 3000` to `${STANDBY_LAN_IP}` unless `iifname` is `gw-dns`. All three sit above `iifname "wg0" accept` and the bridge accepts, and `make validate` asserts each of them and its order. At the standby, `${PI_LAN_IP}` then means, on 22, the Pi host: an `ssh -J` hop, or any host-network process such as wg-easy. On :3000 it means the Pi host or a `gw_dns` container: the sync, `gw-adguardhome` or `gw-unbound`. That is a recorded residual risk: a compromised Unbound or AdGuard on the Pi can lock the sync out with bad logins or, during a standby rebuild, reach the wizard. Narrowing it needs the sync on a pinned `gw_dns` address, and so an `--ip-range` and a recreated network, and is not taken. The reverse holds too: the Pi's `input` chain drops the standby's address to 22 and 51821 above `trusted_admin`, and its `forward` chain drops it to everything Traefik publishes, TCP 80 and 443 and UDP 443, because `lan-only` would otherwise hand it wg-easy's login through `vpn.${DOMAIN}`. The standby's containers egress to the internet only | Moving those drops below `iifname "wg0" accept` reads the same and admits every peer. Dropping the `${DNS_VIP}` rule changes nothing until the first takeover, and then leaves only the standby's own `ip daddr` test between every peer and its sshd. Writing a rule on another LAN host that treats `${PI_LAN_IP}` as "the Pi" repeats the mistake. Pointing the standby's `ALERT_URL` at a service behind this Pi's Traefik loses every alert it sends |
+| The standby's AdGuard API, `${STANDBY_LAN_IP}:3000`, is **cleartext HTTP**, a recorded exception with a **dedicated password** | adguardhome-sync authenticates with HTTP Basic on every request (v0.9.3 `internal/client/client.go:78-87`), and TLS would need a certificate made on the Zero and pinned in the sync container (§7.23). So `STANDBY_ADGUARD_PASSWORD` crosses the LAN every 15 minutes. It opens only the standby's AdGuard: `make validate` and every sync refuse it if it equals `ADGUARD_PASSWORD`, the Pi's own password never leaves the Pi, and the Pi forwards that port only from `gw_dns` (the row above). On the Pi, both passwords are exposed while each sync runs: they sit in `gw-adguardhome-sync`'s environment as plain text, readable through the socket proxy's `CONTAINERS=1` by Traefik, Dozzle and Vector, the class `PG_PASS` and `WG_ADMIN_PASSWORD` are in. Its blast radius is the resolver the LAN uses during a takeover. A change made with it to a section the divergence guard compares, or to the standby's blocklists, fails the next sync rather than being pushed over. Other mirrored settings are silently reverted within 15 minutes, and the standby's query-log and statistics settings are not compared at all, so a change to them persists until someone looks. HTTP has no integrity either, so a host that ARP-spoofs its way into the path could alter a push in flight, and the read-back cannot rule that out, because it travels the same way. People reach the UI through `ssh -L`, never across the LAN | Reusing the Pi's password puts the gateway's AdGuard admin on the wire every 15 minutes. Publishing :3000 to the admin range "for convenience" puts a human's typed password there too |
+| The standby is a **separate repository**, a departure from "versioned as one thing" (§9), and **parity is checked from here** | Decided with the user. The Zero carries none of this tree, none of its secrets and none of its scripts. Everything the two must agree on is compared by this repository's `validate.sh`, against a sibling checkout (`STANDBY_REPO`, default `../selfhost-gateway-backup`): the AdGuard and Unbound pins; `gateway.conf` against `unbound.conf`, and `dns-health.sh`, byte for byte; `lib.sh`; `render.sh` apart from `VARS` and `is_secret`; and keepalived's `vrrp_version`, VRID, `advert_int`, VIP block and scripts. Without the checkout it says "not checked", never passes. The standby's own `validate.sh` cannot see this tree, and says so | A drifted `advert_int` is not an error in either node's log. v2 drops an advert whose interval differs (`keepalived/vrrp/vrrp.c:1016-1017`), so the result is two MASTERs. A drifted pin fails every sync. Validating without the sibling checkout reports nothing wrong while both happen |
+| The Pi resolves through `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}`, then `1.1.1.1`. The standby resolves through itself, then `1.1.1.1`, and never the Pi. **NTP is configured by address** on both | An AdGuard restart on the Pi then costs its own lookups a second rather than every internal name, and it depends on no keepalived state. The public line is load-bearing. Before the stack exists nothing answers locally. After a long power cut, both Unbounds fail DNSSEC against a stale clock — neither board has a real-time clock — until NTP runs, and NTP's server names need DNS. `FallbackNTP=` therefore lists address literals: time.cloudflare.com and time.google.com, resolved 2026-09-26. `timeout:1` keeps the public line out of normal operation. The standby never names the Pi or `${DNS_VIP}`, so it can serve when the Pi is gone. NetworkManager's `dns=none` keeps the file this repository's | Deleting the public line "to fail closed" leaves a Pi that cannot resolve NTP's names after a power cut, whose Unbound then rejects every signed answer. Pointing the standby at `${DNS_VIP}` makes it resolve through itself or through the Pi it exists to outlive |
+| The standby carries **lean blocklists of its own**, about 276,000 rules, and owns them | AdGuard v0.107.79 builds a second filter engine beside the first on every refresh and every filtering write (`internal/filtering/filtering.go` L748-L777; the callers at `http.go` L170, L255, L337, L363 and L489). The fix, AdGuardHome PR #8498, is unmerged. At 2.1 million rules, that PR measured 273 MiB steady and 830–880 MiB at the rebuild peak, and issue #8491 is the same list OOM-killing a 1 GB router. The Pi's set includes HaGeZi TIF, 2.29 million rules on 2026-09-25, and HaGeZi's own README asks at least 2 GB of AdGuard for it. The standby runs HaGeZi's low-memory recipe, Pro mini with TIF mini, plus the bypass list, with AdGuard's default filter switched off (enabled by default: `internal/home/config.go` L551-L561). It sets `GOGC` 20, and a 300 MB memory limit with no swap. Its smoke test fails above 320,000 rules. `FEATURES_FILTERS_BLACKLIST: "false"` keeps the Pi's lists off it. Filtering during a takeover is therefore narrower than the Pi's, which is the second reason the standby is never advertised beside `${DNS_VIP}` | Mirroring blocklists, or copying this `filters.tsv` there, OOM-kills the standby's AdGuard at its first refresh — which may well come during a takeover, when it is the LAN's only resolver |
 
 ---
 
@@ -346,7 +388,12 @@ chain at all, which is how an invariant is broken quietly.
   v1.8.1, Authentik's forward-auth surface against 2026.8.3, every Unbound
   option against 1.26.1, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy
-  key against 15.4.0's `config.ts` and `sqlite.ts`, and every Traefik static and
+  key against 15.4.0's `config.ts` and `sqlite.ts`, every keepalived option in
+  both repositories' templates against keepalived 2.3.3's source and man page
+  (Debian trixie ships 1:2.3.3-1; the package itself could not be read, so run
+  `keepalived -v` on the target), every adguardhome-sync variable against
+  v0.9.3's source, every AdGuard API call the scripts make against v0.107.79's
+  handlers and `openapi.yaml`, and every Traefik static and
   dynamic option against v3.7.13, run as well as read; an option the
   software silently ignores is indistinguishable from one that works — which
   is how a Redis container ran here for a version of Authentik that had
@@ -361,6 +408,14 @@ chain at all, which is how an invariant is broken quietly.
   script with their reason, next to the pin in the stack file, and in §5, so
   the check reports "current or deliberately held" rather than a standing list
   of things to ignore.
+  **A `stacks/dns.yaml` bump is incomplete without the standby repository.**
+  The AdGuard and Unbound tags live in `selfhost-gateway-backup`'s
+  `compose.yaml` too, and move there first, then here, in the same sitting
+  (docs/07-standby.md §9.4). Every sync in between fails on the version
+  difference, and `make validate` compares the two pins whenever the sibling
+  checkout is present. The same goes for anything else the parity check reads:
+  `unbound.conf`, `dns-health.sh`, `lib.sh`, `render.sh` and keepalived's
+  VRRP parameters.
 - **Comments**: configuration files carry only comments that convey operator
   intent. No narration of what a line obviously does.
 - **Australian English** in all prose.
@@ -430,9 +485,23 @@ runs is worse than no step.
    rules in nftables, `ipv6.enabled: false` in the bouncer). If the ISP
    provides it, the firewall and the bouncer both need an equivalent ruleset
    before enabling — a v4-only policy on a dual-stack host is an open door.
-3. **Second DNS resolver.** AdGuard is a single point of failure for the whole
+3. ~~**Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
-   would remove it.
+   would remove it.~~ **Closed, in a different shape** — see §5 and
+   docs/07-standby.md. A Pi Zero 2 W running `selfhost-gateway-backup` takes
+   `${DNS_VIP}`, the one address the router advertises, whenever this Pi's
+   AdGuard, Unbound or clock fail, and reports that it has. The shape proposed
+   here was rejected on both counts: two advertised resolvers, and a VM on
+   Proxmox (§5). What remains open:
+   - it covers DNS and ad-blocking only;
+   - the static consumers — DMZ hosts, VPN peers, Squid — stay on
+     `${PI_LAN_IP}` by decision;
+   - filtering during a takeover is the standby's lean set, not the Pi's;
+   - a power cut that takes both boxes, the router, and the switch between
+     them are single points of failure still;
+   - a device that ignores DHCP gains nothing;
+   - none of it has run on hardware, which docs/07-standby.md §11 is the
+     checklist for.
 4. **Closed, if configured: the backup can now leave the device.**
    `scripts/backup-push.sh` and `gateway-backup-push.timer` encrypt each
    night's backup to `BACKUP_AGE_RECIPIENT` and `rclone copyto` it to
@@ -558,9 +627,16 @@ runs is worse than no step.
     mode and firmware, and whether "DNS Override" exists at all — it is gated
     on Omada Controller v5.15.20+ with matching gateway firmware — decides
     whether the only available enforcement point exists. Neither has been seen
-    on the device. Note also that any such rule must exempt `${PI_LAN_IP}` as a
-    source, or Unbound's recursion dies and the household loses DNS while the
-    change reads as hardening.
+    on the device. Note also that any such rule must exempt **both**
+    `${PI_LAN_IP}` and `${STANDBY_LAN_IP}` as sources, since each node's
+    Unbound recurses from its own address. Miss the Pi and the household loses
+    DNS while the change reads as hardening. Miss the standby and nothing
+    visible happens: its keepalived probes are local, so it keeps its place,
+    and the first failover serves SERVFAIL to the whole LAN. Only the
+    standby's daily smoke test, which resolves a public name, would say so
+    first. `${DNS_VIP}` needs no exemption, because no query to an outside
+    resolver is ever sent from it: it is a secondary address, never chosen as
+    a source (docs/05-router.md §2).
 13. **No mDNS or SSDP reflector, and no decision about one.** There is no
     Avahi, no reflector and no IGMP proxy here, so any routed boundary
     permanently ends casting, AirPlay, AirPrint, DLNA, Wake-on-LAN and
@@ -592,22 +668,116 @@ runs is worse than no step.
     whether a Cloudflare DDNS updater is a component of this deployment; note
     that the ACME token already carries `Zone:DNS:Edit`, so a DDNS updater
     reusing it shares the blast radius, and a separately scoped token is safer.
-19. **Nothing catches a gateway that is off, wedged or cut off from the
-    internet.** `OnFailure=` reports a unit that ran and failed; it cannot
-    report a unit that never ran, a Pi that is powered down, or a WAN outage —
-    and those are silence, which is indistinguishable from everything being
-    well. The construct that covers it is the inverse: an off-box service
-    expecting a periodic check-in and complaining when it stops arriving
-    (`healthchecks.io` and equivalents, or a cron on another machine). It needs
-    a third party this deployment does not have, so it is recorded rather than
-    built. Until it exists, "no alerts" means "no alerts were delivered", not
-    "nothing failed".
 18. **IPv6 is a hole in this analysis as well as in the deployment.** AdGuard
     publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so AdGuard
     cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
     If the ISP or the router ever enables it on the LAN, devices acquire a
     resolver this deployment does not filter and a path its firewall does not
     police — see §7.2.
+19. **Partly closed: the standby reports a Pi whose DNS has gone.**
+    `OnFailure=` reports a unit that ran and failed; it cannot
+    report a unit that never ran, a Pi that is powered down, or a WAN outage —
+    and those are silence, which is indistinguishable from everything being
+    well. The construct that covers it is the inverse: an off-box service
+    expecting a periodic check-in and complaining when it stops arriving.
+    The standby is now that other machine, for one question.
+    `standby-watch.timer` on the Zero fails every five minutes while it holds
+    `${DNS_VIP}` — the Pi off, wedged, unhealthy or handed over — and its
+    `alert.sh` reports the second consecutive failure to its own ntfy topic,
+    then hourly while it lasts. So a Pi that is off, or whose DNS is broken,
+    now pages someone within ten minutes. The other direction is covered while
+    the sync is configured: with `STANDBY_ADGUARD_*` and `ALERT_URL` set, a
+    dead standby fails `gateway-standby-sync.service` at "cannot read the
+    standby's AdGuard", which reports its second consecutive failure, about 30
+    minutes in, and then reminds hourly.
+    **What is still silence:**
+    - a WAN outage, since neither box can send;
+    - a power cut that takes both, if they share a circuit;
+    - a Pi that is up with healthy DNS and everything else wedged — Traefik,
+      WireGuard, the backup — because the standby watches DNS alone;
+    - a dead standby when the sync is not configured: then only the Pi's daily
+      smoke test notices ("no standby"), and reports on the second day.
+
+    Covering those still needs a third party (`healthchecks.io` and
+    equivalents, or a cron on another machine), which this deployment does not
+    have. Until it exists, "no alerts" means "no alerts were delivered", not
+    "nothing failed".
+20. **`dmz-setup.sh`'s revert flushes the whole ruleset, and may not be able to
+    put Docker's back.** It snapshots with `nft list ruleset` and reverts with
+    `nft flush ruleset` and then `nft -f` of the snapshot. Invariant 9 allows
+    that because the snapshot also holds the bouncer's table. But on trixie
+    Docker writes its rules through iptables-nft, and matches such as
+    `-m addrtype` list as `xt` expressions that `nft` cannot parse back.
+    That is inferred from how iptables-nft works, and has not been run. If it
+    holds, a revert empties the ruleset, and the restore, which `nft -f`
+    applies all or nothing, then fails outright. `revert()` runs every step
+    under `set +e`, so it carries on and puts the network units back, but the
+    Pi is left with no ruleset at all: no default-drop, no bans, and none of
+    Docker's DNAT or masquerade, so every published port is dead until Docker
+    restarts. AdGuard's port 53 goes with them, so DNS at least fails over to
+    the standby.
+    (Its trap now covers `HUP` as well as `ERR INT TERM`: before, an SSH
+    session dropped by the address change killed the script with the change
+    applied and nothing reverted. The revert itself now ignores further
+    signals, as §5 records.) Debian's `nftables.service` also ships
+    `ExecStop=` as a full flush, as read from the Debian-derived unit in
+    Ubuntu 24.04, not from trixie's own. So `systemctl restart nftables` on
+    this Pi takes Docker's tables and the bouncer's with it, against invariant
+    9. Check first: `sudo nft list ruleset | grep -c ' xt '`, where non-zero
+    means the revert path is unsafe. The standby already does it the other way:
+    its `firewall-setup.sh` snapshots and restores `table inet standby` alone,
+    traps `HUP`, and installs an `ExecStop=` drop-in that deletes only its own
+    table. The same shape here — `table inet gateway` and `table ip
+    gateway_nat` only — is the fix, and it is not taken in this change.
+21. **The `forward` chain's `oifname { "gw-…" } accept` has no
+    `ct status dnat`.** It accepts any packet routed to a container bridge, not
+    only published ports. A LAN host that adds
+    `ip route add ${DOCKER_SUBNET} via ${PI_LAN_IP}` may reach container ports
+    that were never published, the CrowdSec LAPI among them. The LAPI is
+    published on `127.0.0.1:8080` only, precisely to keep it off every real
+    interface (§5). Whether Docker's own protection against direct routing,
+    added in Engine 28, drops such packets first has not been checked on the
+    Pi: read `docker version` and `sudo nft list table ip raw`. The standby is
+    built the other way from the start: every grant in its `forward` chain is
+    `ct status dnat` plus a port. Adding `ct status dnat` to the accept here is
+    a separate change, made through `dmz-setup.sh` once nothing is shown to
+    rely on direct routing.
+22. **`filters.tsv` probably loads the AdGuard DNS filter twice.** AdGuard's
+    first run enables its own default list, `filter_1.txt` from
+    `adguardteam.github.io/HostlistsRegistry` (v0.107.79
+    `internal/home/config.go` L551-L561). `config/static/adguard/filters.tsv`
+    adds the same list again from its AdGuardSDNSFilter URL. Both counted
+    183,103 rules on 2026-09-26. `adguard-filters.sh` matches by exact URL, so
+    both stay enabled: about 183,000 duplicate rules in memory, twice over at
+    every rebuild. Inferred from identical rule counts, not observed on the
+    Pi. Read `/control/filtering/status` (docs/07-standby.md §11, drill 9),
+    then disable one. The standby switches `filter_1` off.
+23. **The standby's AdGuard API is cleartext HTTP** (§5). The way to HTTPS is
+    known and not taken:
+    - generate a certificate on the Zero with an IP SAN for
+      `${STANDBY_LAN_IP}`, and apply it through `/control/tls/configure`
+      (v0.107.79 `openapi.yaml` L2510-L2546), with the DNS-over-TLS and
+      DNS-over-QUIC ports at 0;
+    - copy only the public certificate to the Pi, and pin it in the sync
+      container with `SSL_CERT_FILE`;
+    - keep `FEATURES_TLS_CONFIG: "false"`, and never copy the Pi's wildcard
+      key to the Zero.
+
+    It would take the standby's password off the wire and give the push
+    integrity. It costs a certificate lifecycle on a second box.
+24. **Docker states that nftables rules beside it are unsupported.** Its
+    Debian install page says "Firewall rules created with nft are not
+    supported on a system with Docker installed", and names `DOCKER-USER` as
+    the supported hook (docker/docs `engine/install/debian.md:34-37`). Both
+    hosts nonetheless run their own `table inet` with a `forward` hook at
+    `filter - 10`, which works mechanically: a drop there is final, and an
+    accept still meets Docker's own `FORWARD` chain. Docker's nftables-backend
+    documentation itself recommends separate tables of that kind
+    (`firewall-nftables.md:49-60`). The risk is a future Engine release that
+    changes this, with no obligation on Docker to keep it working. The
+    standby's `host-prep.sh` asserts that the firewall backend is iptables and
+    that iptables is the nf_tables build, so a changed default is at least
+    noticed there. Nothing on this Pi checks either.
 
 ---
 
@@ -778,7 +948,7 @@ later with the images run.
 | apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
 | DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
 | LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
-| Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside the Pi |
+| Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside `${DNS_VIP}` |
 | HTTP/3 never negotiates from outside | Only TCP 443 was forwarded; Traefik also publishes `443/udp` |
 | CrowdSec bans the router's address | Something between the WAN and the Pi is rewriting source addresses; destination NAT alone preserves them |
 | DMZ hosts have no DNS and cannot reach Traefik | The `forward` grants against `@docker_nets` were removed or reordered after the drop — invariant 11 |
@@ -803,7 +973,7 @@ later with the images run.
 | An `OnFailure=` was added and nothing alerts | It is in `[Service]`. systemd warns once and carries on — `systemd-analyze verify` exits 0 on it — so it reads as installed. `make validate` now asserts the placement |
 | An alert names no unit | The four `OnFailure=` lines were consolidated onto one shared handler, so systemd dropped the `MONITOR_*` variables. It must stay a template |
 | `make smoke` says a check "did not run" | It means what it says — the tool was missing or root was needed. A skipped check is not a passed one, and the summary refuses to report success while any remain |
-| DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. Set it to 32 for a per-device limit. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
+| DNS goes intermittent for the whole LAN under load | AdGuard's `ratelimit` defaults to 20 queries/sec and buckets by masked prefix, `ratelimit_subnet_len_ipv4: 24` — so every device in a `/24` LAN shares one budget. The post-install step sets it to 32 for a per-device limit, the sync mirrors it to the standby, and `make smoke` fails anything else, so seeing this means the setting was changed back. It applies to UDP only, and `ratelimit_whitelist` is not wired through in v0.107.79 |
 | `make validate` says admin-only contains `VM_MEDIA_HOST` | `${ADMIN_SUBNET}` overlaps a declared server. The media VM source-NATs its download containers to its own address, so a range containing it puts the containers §5 calls most likely to be exploited inside the admin allowlist |
 | A device that was never given a reservation can reach `pve.${DOMAIN}` | The router's DHCP pool was not narrowed to exclude `${ADMIN_SUBNET}`, so a lease inside the range is an administrative grant — docs/05-router.md §1 |
 | Proxmox, Dozzle or an \*arr UI returns 403 from a machine that used to reach it | Its address is outside `${ADMIN_SUBNET}`. Reserve it into that range on the router, or widen the range — but not to `${LAN_SUBNET}`, which `validate.sh` rejects as vacuous |
@@ -853,6 +1023,18 @@ later with the images run.
 | `gw-authentik-postgres` exits at once with "in 18+, these Docker images are configured to store database data in a format which is compatible with \"pg_ctlcluster\"" | The volume is mounted at `/var/lib/postgresql/data`, or it still holds a pre-18 cluster; the message names the path. Mount it at `/var/lib/postgresql`, which `make validate` asserts. Migrate an old cluster with `make backup`, the bump, then `make restore FROM=…`. Do not set `PGDATA` to silence the message: the entrypoint only checks when `PGDATA` is its default, so that switches off the check that caught it |
 | Authentik presents first-run setup after a Postgres change, or `make drill` fails on `transaction_timeout` or an empty `authentik_core_application` | The image was set below 18 while the volume stayed on `/var/lib/postgresql`, so the old image initdb'd an empty cluster on an anonymous volume. The real data is intact under `18/docker` in `gw_authentik_db`. Put the tag back to 18. Every nightly backup taken in the meantime is a dump of the empty database, and fifteen of them rotate the last good one away |
 | `restore.sh` refuses with "A dump does not replay into an older major" | The `MANIFEST`'s `postgres_major` is newer than the stack's image. Set the image to that major or newer first; a backup taken before this line existed carries none and is not checked |
+| The standby holds `${DNS_VIP}` while this Pi looks healthy | `make failover-status` says which of these it is. The handover flag was left at 1 (`make reclaim`). The Pi recovered less than `preempt_delay`, 30 s, ago. One of its probes still fails, and after a boot the clock is the slow one. Or keepalived is not running here. The standby pages after five to ten minutes, and `make smoke` names the state. The standby's watch line narrows it: this Pi's Unbound not answering `alive.gw-health`, or else its clock, a handover, or VRRP not arriving ("split-brain not confirmed") |
+| `gateway-standby-sync.service` fails | `journalctl -u gateway-standby-sync.service -n 60` names the step. "push held": this Pi's own AdGuard or its `*.${DOMAIN}` rewrite is missing. HTTP 401: a password no longer matches its account, or contains a `$`, which Compose interpolates. "the standby was changed since the last push": an edit on the standby to a section the guard compares, to be made on the Pi or discarded with `make standby-sync FORCE=1`; or a change to the standby's blocklists, never pushed over, which the same `FORCE=1` records once it is known to be yours; or a standby rebuilt, or its `sb_adguard_*` volumes recreated, that the script did not recognise as fresh. It recognises one holding only `adguard-setup.sh`'s seeds when the last push left more; one that lost only part of its settings, whose blocklists changed, or whose Pi holds nothing beyond the seeds either and differs from a fresh install in a DNS setting or the filtering interval, needs `make standby-sync FORCE=1` as its first push (docs/07-standby.md §10). A version difference: a pin bump half done (§6). After five refused logins AdGuard blocks the Pi's address for 15 minutes, so fix the value before retrying |
+| Both nodes hold `${DNS_VIP}` — `make smoke`'s `arping -D` sees a second MAC, and the standby's watch pages "split-brain CONFIRMED" | A split brain: adverts are not arriving in one direction. Look for a firewall table loaded without the VRRP accept; anything between the two that routes (TTL below 255) or filters protocol 112; a VRID or `advert_int` mismatch, which `make validate` catches with the sibling checkout; or the standby's USB adapter dropping packets under low voltage (`vcgencmd get_throttled` there). Clients follow whichever gratuitous ARP they heard last. `higher_prio_send_advert` and `garp_master_refresh 60` repair it within a minute of adverts flowing again |
+| `sb-adguardhome` restarts, its `RestartCount` climbs, and Docker reports `OOMKilled` | A filter rebuild reached its 300 MB limit. The lean lists grew (the standby's smoke test fails above 320,000 rules), a list was added there, the Pi's mirrored cache size was raised, or a push landed during the standby's daily refresh. If the memory controller is inactive — the reboot `host-prep.sh` asked for has not happened — the limit is not enforced at all and the kernel picks the victim. keepalived's `OOMScoreAdjust=-900` keeps it from being keepalived. The standby's daily smoke reports a restart on the first run that sees it, without the usual hold for a second failing day, because a single OOM restart was otherwise never reported |
+| After a power cut, both nodes fail signed names and both clock probes fail | Neither board has a real-time clock, so both booted with a stale one, and Unbound rejects the signatures. This Pi keeps `${DNS_VIP}`, 90 against 40. timesyncd reaches its `FallbackNTP=` addresses without DNS and recovers by itself once the WAN is back — `timedatectl`. If it does not, look for a router ACL on outbound NTP |
+| A sub-second `Entering BACKUP STATE` then `Entering MASTER STATE` on the holder, at a network change | Something deleted `${DNS_VIP}` and keepalived put it back. `KeepConfiguration=static` is missing from `12-lan.network`: an older render, so run `make dmz` on the Pi or `make firewall` on the standby. Or NetworkManager manages `${LAN_IF}`, because its unmanaged-devices file is gone. Or someone ran `nmcli con up`, `con down` or `device reapply` on that interface |
+| keepalived is active, yet `${DNS_VIP}` never leaves a Pi whose AdGuard is down | keepalived dropped a track script and runs on without it: `journalctl -u keepalived -b` shows `Disabling track script`, `Unsafe permissions` or `Unable to set default user`. The usual cause is a probe script or directory that is not root-owned, or no `keepalived_script` user. `make failover` refuses to finish with any of those lines, and `make smoke` fails on them |
+| `gw-adguardhome` will not start after `make up`, and `${PI_LAN_IP}:53` goes with it | `net.ipv4.ip_nonlocal_bind` is 0 while the standby holds `${DNS_VIP}`, so Docker's bind of the VIP fails and takes the whole container down (§5). Run `sudo ./scripts/host-prep.sh`. `make validate` checks this on the gateway |
+| `gw-adguardhome` reports unhealthy once AdGuard's setup wizard is done, and `make smoke` fails on it every day | A gateway bug that predates the standby, now fixed. The healthcheck asked `/control/status`, which answers 401 once the wizard has made the account, so the container was healthy only before setup. It now asks `/login.html`, which needs no login, so seeing this means an older `stacks/dns.yaml` is in play, or a container created before the fix: `make up` recreates it. The standby's `compose.yaml` carried the same check and has the same fix |
+| `make handover` refuses, or gives up after 15 s | Refused: the standby failed a probe, and the output names which. Gave up: the standby answers DNS but did not take the address, because its keepalived is stopped or its firewall does not admit VRRP from `${PI_LAN_IP}`. The flag is back at 0 either way |
+| `gateway-smoke.service` fails every day and nothing is broken | Under `--strict` a skipped check is a failure. Usually no iputils `arping`: `failover-setup.sh` installs `iputils-arping`, so re-run it. `ADGUARD_*` or `STANDBY_ADGUARD_*` unset is reported as a note and does not fail the run |
+| DMZ hosts, VPN peers or Squid lose DNS while the LAN keeps it | By design: they use `${PI_LAN_IP}`, and the Pi's AdGuard is down (docs/07-standby.md §1) |
 
 ---
 
@@ -862,11 +1044,48 @@ later with the images run.
 - **`vms/media/`** is copied to the Proxmox media VM, not the Pi. It lives in
   this tree so the deployment is versioned as one thing. See its own README.
 
-The host units the scripts install (`gateway-backup.timer`,
-`gateway-log-prune.timer`, `gateway-restore-drill.timer`,
-`/etc/logrotate.d/gateway-traefik`, `crowdsec-firewall-bouncer`) reference the
-deployment root and the Docker volume mountpoints by absolute path. Moving
-the deployment means re-running the installers, not editing the units.
+The host units the scripts install reference the deployment root and the
+Docker volume mountpoints by absolute path:
+
+- `gateway-backup.timer`, `gateway-log-prune.timer`,
+  `gateway-restore-drill.timer` and `gateway-smoke.timer`;
+- `gateway-backup-push.timer` and `gateway-standby-sync.timer`, when
+  configured;
+- `gateway-alert@.service`, when `ALERT_URL` is set;
+- `/etc/logrotate.d/gateway-traefik`;
+- `crowdsec-firewall-bouncer`;
+- `keepalived`, whose `/etc/keepalived/keepalived.conf` and
+  `dns-health.sh` are copies rendered and installed from the root, with an
+  `OOMScoreAdjust` drop-in.
+
+Moving the deployment means re-running the installers, not editing the units.
+
+- **The standby, a Pi Zero 2 W,** runs the separate repository
+  `selfhost-gateway-backup`, checked out wherever its owner puts it (§5).
+  Its scripts install, as root, and name that checkout by absolute path:
+  - `standby-watch.timer`, `standby-smoke.timer` and `standby-alert@.service`;
+  - keepalived, with `/etc/keepalived`;
+  - an `/etc/nftables.conf` holding only `table inet standby`;
+  - the networkd unit, and NetworkManager's unmanaged-devices and
+    `dns=none` files;
+  - `resolv.conf`, timesyncd and journald settings;
+  - the boot-partition edits, which enable the memory controller and
+    switch off the radios.
+
+  Outside both repositories are its router reservation and pool exclusions,
+  its switch port's VLAN membership (docs/05-router.md), and Docker Engine
+  itself, installed by hand from Docker's Debian repository. **Nothing on it
+  is backed up**, and nothing needs to be. Rebuild it with its `setup.sh`,
+  then run `make standby-sync` from here. The sync's `last.json` still
+  describes the old standby, but a rebuilt one holds only `adguard-setup.sh`'s
+  seeds, which the sync recognises as freshly built and pushes over. If it
+  refuses anyway, as it does when the standby lost only part of its settings
+  or its blocklists changed with the rebuild, the first push is
+  `make standby-sync FORCE=1` (docs/07-standby.md §10). Its state is its
+  lean lists, six hours of query log and a day of statistics, all
+  disposable. Its `.env` holds only its own AdGuard account and ntfy topic. A
+  rebuild generates a new AdGuard password, so `STANDBY_ADGUARD_PASSWORD` here
+  must be updated with it before that first push.
 
 - **The edge router** holds configuration this repository cannot render or
   validate: the port forwards, the advertised resolver, VLAN 20's port

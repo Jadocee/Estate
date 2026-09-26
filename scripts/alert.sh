@@ -43,9 +43,18 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # The off-box push is bounded by a home upstream rather than by anything on the
 # Pi, so one failed night is a network blip; two in a row is the off-box copy
 # having stopped, which is worth waking up for.
+# The standby sync runs every 15 minutes against a second box: one miss is that
+# box rebooting or a `make restart` here, two in a row is a mirror that stopped.
+# After that it reminds hourly, not at every run: a standby that is off for a
+# day would otherwise send nearly a hundred alerts.
 threshold=1
+repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
 [[ "${UNIT}" == gateway-backup-push.service ]] && threshold=2
+if [[ "${UNIT}" == gateway-standby-sync.service ]]; then
+  threshold=2
+  repeat_secs=3600
+fi
 
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 counter="${STATE_DIR}/${UNIT}.failures"
@@ -55,6 +64,19 @@ echo "${count}" > "${counter}" 2>/dev/null || true
 if [[ "${count}" -lt "${threshold}" ]]; then
   logger -t gateway-alert "${UNIT} failed (${count}/${threshold}) — holding"
   exit 0
+fi
+
+# The time of the last alert that reached ALERT_URL. schedule.sh's CLEARCOUNT
+# removes it with the counter on the next success.
+sent="${STATE_DIR}/${UNIT}.sent"
+now="$(date +%s)"
+if (( repeat_secs > 0 )); then
+  last="$(cat "${sent}" 2>/dev/null || echo 0)"
+  [[ "${last}" =~ ^[0-9]+$ ]] || last=0
+  if (( now - last < repeat_secs )); then
+    logger -t gateway-alert "${UNIT} still failing (${count} in a row), reminding hourly"
+    exit 0
+  fi
 fi
 
 # How stale the backups are is the number that decides how alarming a backup or
@@ -86,6 +108,10 @@ if printf 'url = "%s"\n' "${ALERT_URL}" |
         -H "Tags: warning" \
         -d "${body}" >/dev/null; then
   logger -t gateway-alert "reported ${UNIT} failure to ALERT_URL"
+  # Recorded only once delivered, so a failed send is retried at the next run.
+  if (( repeat_secs > 0 )); then
+    echo "${now}" > "${sent}" 2>/dev/null || true
+  fi
 else
   # Nothing watches the watcher — putting OnFailure= on this unit would recurse.
   # Exiting non-zero at least leaves gateway-alert@<unit>.service in the failed

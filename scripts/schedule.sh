@@ -41,7 +41,8 @@ else
 fi
 # Clearing the consecutive-failure counter belongs on success. For Type=oneshot
 # ExecStartPost only runs once ExecStart has succeeded, so this is the reset.
-CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures"
+# The .sent time goes with it, so the next outage alerts from its start.
+CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/lib/gateway-alert/%n.sent"
 
 # Rotation, not truncation: copytruncate would leave Traefik writing at its old
 # offset into a fresh file. Traefik reopens its access log on USR1, and both
@@ -263,6 +264,63 @@ else
   fi
 fi
 
+# The standby's copy of this AdGuard's settings, guarded on both accounts it
+# logs in with. adguardhome-sync exits 0 whatever happened, so the unit runs
+# standby-sync.sh, which judges the push by reading both AdGuards back; only
+# then does OnFailure= mean anything. With --name, a run container left behind
+# by the timeout would block every later run, so ExecStopPost removes it, under
+# standby-sync.sh's own lock: a run that lost the lock to `make standby-sync
+# FORCE=1` must not remove that run's container mid-push. At :07, :22, :37 and
+# :52, clear of the 07:30 smoke run and its container listing.
+# Persistent=false: a catch-up at boot would push from a half-started stack.
+if [[ -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWORD:-}" &&
+      -n "${STANDBY_ADGUARD_USER:-}" && -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  cat >/etc/systemd/system/gateway-standby-sync.service <<SYNC
+[Unit]
+Description=Mirror this AdGuard's settings to the standby resolver, and verify them
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/standby-sync.sh
+${CLEARCOUNT}
+ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/docker rm -f gw-adguardhome-sync
+# Bounded by two AdGuards and the LAN between them. The tool's own requests time
+# out at 30 s, so this is reached only by something wedged.
+TimeoutStartSec=5min
+SYNC
+
+  cat >/etc/systemd/system/gateway-standby-sync.timer <<'SYNCTIMER'
+[Unit]
+Description=Mirror this AdGuard to the standby every 15 minutes
+
+[Timer]
+OnCalendar=*:07/15
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+SYNCTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now gateway-standby-sync.timer
+  STANDBY_SYNC="gateway-standby-sync.timer            every 15 minutes to ${STANDBY_LAN_IP}, verified"
+else
+  # A timer left pushing with credentials the operator has since removed fails
+  # every 15 minutes for a reason that is nowhere in the configuration.
+  systemctl disable --now gateway-standby-sync.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-standby-sync.{service,timer}
+  systemctl daemon-reload
+  if [[ -n "${STANDBY_ADGUARD_USER:-}" || -n "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+    STANDBY_SYNC="standby sync NOT installed            it needs ADGUARD_USER/PASSWORD and STANDBY_ADGUARD_USER/PASSWORD, all four"
+  else
+    STANDBY_SYNC="standby sync not configured           set STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD (docs/07-standby.md)"
+  fi
+fi
+
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
 # variable - it cannot say which unit it is reporting on - which systemd's own
@@ -306,6 +364,7 @@ Installed:
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00
   ${OFFBOX}
+  ${STANDBY_SYNC}
 
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}

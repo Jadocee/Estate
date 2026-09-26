@@ -54,6 +54,15 @@ can. Plugging in a television, bridging an access point or reading out the
 Wi-Fi passphrase all add members to that set, and `make validate` passes
 identically either way.
 
+One member is this deployment's own: the standby resolver at
+`${STANDBY_LAN_IP}` (docs/07-standby.md). It is the exception with written
+limits. `gateway.nft` drops it to 22 and 51821 above the `trusted_admin`
+accepts, and to everything Traefik publishes, so the `lan-only`,
+`clientTrustedIPs` and `forwardedHeadersTrustedIPs` rows reach nothing for it.
+Its own firewall keeps its containers' egress off every private address, so
+what it runs cannot use the rest of this table. The host keeps the CrowdSec
+whitelist and Squid rows.
+
 ### The direction nobody argues
 
 A television is not only a client. It runs a casting receiver, a vendor control
@@ -115,15 +124,19 @@ It should, it is configured to, and nobody has ever watched it. Three separate
 statements, and the third is the one that matters: this deployment has never
 been run (AGENTS.md §7.9).
 
-**What is configured.** The router advertises `${PI_LAN_IP}` and only
-`${PI_LAN_IP}` (05-router.md §2). The TV's query is DNAT'd by Docker in
+**What is configured.** The router advertises `${DNS_VIP}` and only
+`${DNS_VIP}` (05-router.md §2). That is one address, held by the Pi while its
+AdGuard, Unbound and clock are healthy and by the standby resolver otherwise
+(docs/07-standby.md). On the Pi, the TV's query is DNAT'd by Docker in
 prerouting into a `gw_*` bridge, so it is filtered in the `forward` chain by
 the `oifname` accept for the container bridges and never reaches `input` —
 invariant 11. Because
 `userland-proxy` is `false` and the only masquerade in `table ip gateway_nat`
 matches `${DMZ_SUBNET}`, AdGuard records the TV's own address rather than the
-Pi's. Split horizon then rewrites `*.${DOMAIN}` to `${PI_LAN_IP}`, which is the
-TV's only route to Jellyfin: the media VM's ruleset drops 8096 from every
+Pi's. The standby runs the same Docker settings, so during a takeover its
+AdGuard records the TV's address too, in its own six-hour query log. Split
+horizon then rewrites `*.${DOMAIN}` to `${PI_LAN_IP}` on either node, which is
+the TV's only route to Jellyfin: the media VM's ruleset drops 8096 from every
 source except the Pi, `${WG_SUBNET}`, `172.16.0.0/12` and loopback.
 
 **What enforces it: nothing, and nothing on the Pi can.** Ordinary LAN egress
@@ -148,7 +161,9 @@ The measurement, which takes five minutes and has never been made:
 # On the router: reserve the TV's MAC, and confirm the client list shows the
 # reservation in use (a stale lease will otherwise masquerade as a bypass).
 # In AdGuard: filter the query log to that address, power-cycle the TV,
-# open one streaming app.
+# open one streaming app. Use the Pi's AdGuard, and check first that the Pi
+# holds DNS_VIP (make failover-status); during a takeover the queries are in
+# the standby's log instead.
 ```
 
 Queries must appear within seconds. **An empty log is ambiguous** — it is
@@ -159,8 +174,11 @@ TV and see it in the log.
 Two traps if you ever reach for router-side enforcement:
 
 - **Never deny outbound 53 network-wide.** Unbound recurses to the root servers
-  from `${PI_LAN_IP}`. A blanket rule takes the whole household's DNS while
-  reading as hardening.
+  from `${PI_LAN_IP}`, and the standby's Unbound from `${STANDBY_LAN_IP}`. A
+  blanket rule takes the whole household's DNS while reading as hardening. A
+  rule that exempts only the Pi is worse, because it is silent: the standby
+  keeps passing its local probes and fails the whole LAN on the day it takes
+  over. Exempt both (05-router.md §2).
 - **Denying 53 and 853 does not address DoH**, which runs on 443. A control
   that does not cover the failure it is filed against produces the appearance
   of enforcement, which is worse than none.
@@ -236,8 +254,10 @@ None of them is hypothetical.
    boundary. A unicast permit does not restore them, because the discovery
    packets never arrive. The TV must then be pointed at `https://media.${DOMAIN}`
    by hand — a name that resolves only because of AdGuard's rewrite, so the
-   TV's media path acquires a hard dependency on the Pi's DNS for a server that
-   is not on the Pi.
+   TV's media path acquires a hard dependency on the gateway's DNS for a server
+   that is not on the Pi. The standby holds the same rewrite, but it answers
+   `${PI_LAN_IP}`, and Jellyfin is reached through Traefik on the Pi, so a Pi
+   outage stops playback either way.
 4. **Reachability over WireGuard is lost** — see §2.3's last row.
 5. **The TV is probably dual-homed.** A television on ethernet still has the
    Wi-Fi passphrase saved from setup, on a different MAC address. A
@@ -250,10 +270,11 @@ None of them is hypothetical.
    TV — but note that nothing in this deployment serves DHCP and nothing can be
    made to: AdGuard is bridge-networked with only 53/tcp+udp published, and its
    DHCP server requires host networking, which would lose `gw_dns` and its
-   `unbound:53` upstream, move its DNS from `forward` to `input` where
+   `172.28.1.53` upstream, move its DNS from `forward` to `input` where
    `iifname "${DMZ_IF}" drop` kills the DMZ's DNS, and break its Traefik
-   `docker.network` label. This is the fact that gives the TV and the vacuum
-   different answers.
+   `docker.network` label. The standby is no way round it either: it is
+   bridge-networked the same way and deliberately serves no DHCP. This is the
+   fact that gives the TV and the vacuum different answers.
 
 ### 2.5 If you segment it anyway: who routes the segment
 
@@ -298,7 +319,7 @@ than a recommendation.
 | Where the policy lives | ER7206 ACLs — not in git, not rendered, not validated, not backed up, implicit-permit so failure is silent-open, and re-pushed on an Omada re-adoption | `gateway.nft.tmpl` — in git, rendered from `.env`, applied through `dmz-setup.sh` with its 120-second auto-revert |
 | DHCP | the router serves it | nothing does; hand-address the TV |
 | Throughput | never touches the Pi | internet video crosses the Pi's single 1 GbE interface twice. Jellyfin already does today, because Traefik proxies it |
-| Availability | TV keeps working when the Pi reboots (bar DNS) | the Pi becomes a packet single point of failure for the household's most-used appliance |
+| Availability | TV keeps working when the Pi reboots (bar DNS: the standby's firewall answers only `${LAN_SUBNET}`, so a segment gets no failover without a rule there too) | the Pi becomes a packet single point of failure for the household's most-used appliance |
 | The ordering trap | — | a per-segment drop written below the container-bridge `oifname` accept silently never matches, and `nft -c` cannot catch it because nftables accepts an `iifname` for an interface that does not exist |
 
 The router-routed option is the smaller change and the recommended one *if* a
@@ -458,8 +479,10 @@ clients by masked prefix rather than by address, and
 `ratelimit_subnet_len_ipv4` defaults to 24 — so every device in
 `${LAN_SUBNET}` already shares one budget whether the downstream box NATs or
 not. It also applies to UDP only, so a client that falls back to TCP is not
-limited at all. Set `ratelimit_subnet_len_ipv4: 32` if you want it per device,
-and do not rely on `ratelimit_whitelist`, which v0.107.79 does not wire
+limited at all. `ratelimit_subnet_len_ipv4` is 32 here, for a per-device
+limit. It is a post-install setting (01-install.md), mirrored to the standby
+by the sync and checked by `make smoke`, and nothing but it changes the
+default. Do not rely on `ratelimit_whitelist`, which v0.107.79 does not wire
 through.
 
 It may also be advertising itself as resolver to its clients. Whether that
@@ -467,7 +490,10 @@ bypasses split horizon depends on the model: a box that forwards to the
 resolver its WAN lease supplied still reaches AdGuard, and the only casualty is
 attribution; a box with a hardcoded or ISP resolver loses the `*.${DOMAIN}`
 rewrite as well. Prove which with `nslookup traefik.${DOMAIN}` from a device on
-that SSID, and read the `Server:` line.
+that SSID, and read the `Server:` line: `${DNS_VIP}` is right, and the box's
+own address is the relay. A relay also cuts its clients off from the
+failover, since what happens when the Pi's AdGuard stops depends on where the
+box forwards.
 
 Bridging costs the incidental inbound barrier the downstream NAT provided.
 Every wireless device is now individually inside `${LAN_SUBNET}` and therefore
@@ -476,9 +502,11 @@ logs and one fewer undocumented policy, in exchange for a larger trusted set.
 The `lan-only` split in §2.1 is what pays most of it back.
 
 One capacity consequence: every wireless device now takes a lease from the
-ER7206. 05-router.md §1 specifies the pool only as "anything excluding
-`${PI_LAN_IP}`". A default pool, forty devices and phones cycling randomised
-MACs per SSID will exhaust it, and the symptom looks like flaky Wi-Fi.
+ER7206. 05-router.md §1 specifies the pool only by what it excludes:
+`${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}` and `${ADMIN_SUBNET}`. It
+says nothing about its size. A default pool, forty devices and phones cycling
+randomised MACs per SSID will exhaust it, and the symptom looks like flaky
+Wi-Fi.
 
 ### 3.4 Why not the obvious alternatives
 
@@ -586,7 +614,7 @@ clients it cannot serve DHCP to.
 
 ```bash
 # From a LAN client
-nslookup media.${DOMAIN}            # -> ${PI_LAN_IP}, not a public address
+nslookup media.${DOMAIN}            # Server: ${DNS_VIP}; -> ${PI_LAN_IP}, not a public address
 ```
 
 - In AdGuard, filter the query log to the TV's reserved address, power-cycle the
@@ -617,7 +645,7 @@ LAN device is not also using a hardcoded DoH endpoint.**
 
 # The same things by hand
 ip -4 addr                                   # an address inside ${LAN_SUBNET}
-nslookup traefik.${DOMAIN}                   # -> ${PI_LAN_IP}; read the Server: line
+nslookup traefik.${DOMAIN}                   # -> ${PI_LAN_IP}; the Server: line must be ${DNS_VIP}
 sudo nmap --script broadcast-dhcp-discover -e <iface>   # one offer, from ${ROUTER_IP}
 
 # From the Pi, while that client pings ${PI_LAN_IP}
@@ -698,7 +726,8 @@ no shell.
 
 - **Which resolver a LAN device uses.** The Pi is not the LAN's default
   gateway; that traffic never crosses it. The advertised resolver is compliance
-  from a cooperative client.
+  from a cooperative client, and so is the failover: `${DNS_VIP}` moving to
+  the standby helps exactly the devices that were using it.
 - **DNS-over-HTTPS, at all.** An IP-literal endpoint makes no bootstrap lookup,
   and separating DoH from ordinary HTTPS on a shared CDN address needs SNI
   inspection, which AGENTS.md §5 rejects twice.

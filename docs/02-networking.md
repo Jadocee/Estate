@@ -31,7 +31,7 @@ flowchart LR
   subgraph PI["Raspberry Pi 4"]
     direction TB
     WG0["wg0, 10.8.0.1 — host netns.<br/>An inbound server: nothing here dials out,<br/>so no LAN-originated packet ever enters it"]
-    EDGE["published ports on ${PI_LAN_IP}"]
+    EDGE["published ports on ${PI_LAN_IP},<br/>and DNS on ${DNS_VIP} while this Pi holds it"]
     TFK["Traefik — lan-only admits<br/>${LAN_SUBNET} and ${WG_SUBNET} alike"]
     AGD["AdGuard Home"]
     SNAT["wg-easy PostUp masquerade,<br/>device set to ${LAN_IF} by wg-easy-config.sh"]
@@ -54,7 +54,11 @@ travels with it.** An allowed-IPs default of `0.0.0.0/0` and a DNS default of
 in wg-easy's Admin → Config — are written into the `.conf` wg-easy generates, so the full tunnel and the split-horizon
 resolver follow the device out of the house. Neither is *enforced* — a peer
 owns its own `.conf` and can edit it — but the default is delivered, which is
-more than a LAN client gets.
+more than a LAN client gets. The peer's resolver is the Pi's own address, not
+`${DNS_VIP}`, and it does not fail over to the standby. The tunnel ends on the
+Pi, so the standby could help a peer only while the Pi is up with its AdGuard
+down, and that is not worth re-issuing every peer's configuration for
+(docs/07-standby.md §1).
 
 What the at-home device gains from WireGuard is nothing at all. It already
 reaches everything the peer reaches, by being on the LAN.
@@ -67,6 +71,8 @@ reaches everything the peer reaches, by being on the LAN.
 | Proxmox host at `${PROXMOX_HOST}` | yes | wg-easy SNATs to the Pi's LAN IP |
 | VMs bridged to the LAN (`vmbr0`) | yes | they are ordinary LAN hosts |
 | Any other LAN device | yes | same SNAT path |
+| The standby's DNS at `${STANDBY_LAN_IP}` | yes | same SNAT path |
+| The standby's SSH and AdGuard API | **no** | dropped in `forward`, SSH at `${STANDBY_LAN_IP}` and at `${DNS_VIP}` while the standby holds it, because behind the SNAT a peer looks like the Pi to the standby. Jump through the Pi to `${STANDBY_LAN_IP}`: `ssh -J` (docs/07-standby.md §9.5) |
 | VMs on a Proxmox-internal bridge (`vmbr1`, NAT'd) | **no** | needs a route |
 | Internet (full tunnel) | yes | allowed IPs `0.0.0.0/0`, the seeded default |
 
@@ -204,7 +210,15 @@ the address reservations in [05-router.md](05-router.md) §1 are what make the
 `ALERT_URL`.
 
 A television, a bridged access point and a shared Wi-Fi passphrase all
-add to that set, and `make validate` passes identically either way. Note also
+add to that set, and `make validate` passes identically either way. So does the
+standby resolver at `${STANDBY_LAN_IP}`, an always-on member. `gateway.nft`
+drops it to sshd and wg-easy's UI, above the `trusted_admin` accepts, and to
+everything Traefik publishes, so the `lan-only`, `clientTrustedIPs` and
+`forwardedHeadersTrustedIPs` rows reach nothing for it. Without that drop it
+would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
+standby's own firewall confines its containers' egress to the internet, so a
+compromised AdGuard or Unbound there cannot use the rest of the table. The
+host itself still holds the CrowdSec whitelist and Squid rows. Note also
 what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
 here can see.
@@ -230,25 +244,40 @@ and egresses on the household's own address. Filtering follows the phone out of
 the house. That is the only true reading of "devices benefit from WireGuard",
 and it is a per-device setup step rather than a gateway setting.
 
-| Device class | AdGuard | Seen individually | WireGuard | Decided by |
-|---|---|---|---|---|
-| Wired LAN client | offered, not enforced | yes | none | the device |
-| Wireless client behind a bridged AP | offered; lost if the AP relays DNS or NATs | only in bridge mode | none | the access point |
-| Television | offered, not enforced | yes, if it asks | none outbound | the device |
-| IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device |
-| **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` |
-| Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository |
-| Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository |
-| Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository |
-| Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | `vms/media/compose.yaml` |
-| DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` |
-| The Pi's own containers | yes | container attribution unverified | terminates it | `host-prep.sh` |
+| Device class | AdGuard | Seen individually | WireGuard | Decided by | Resolver, and whether it fails over |
+|---|---|---|---|---|---|
+| Wired LAN client | offered, not enforced | yes | none | the device | `${DNS_VIP}` from DHCP — follows it to the standby |
+| Wireless client behind a bridged AP | offered; lost if the AP relays DNS or NATs | only in bridge mode | none | the access point | `${DNS_VIP}` — follows it, unless the AP relays |
+| Television | offered, not enforced | yes, if it asks | none outbound | the device | `${DNS_VIP}` — follows it |
+| IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device | `${DNS_VIP}` — follows it |
+| **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it; away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
+| Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository | `${DNS_VIP}` if it takes DHCP |
+| Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
+| Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | whatever the guest sets; `${DNS_VIP}` if it should follow |
+| Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | `vms/media/compose.yaml` | their provider's, through the tunnel |
+| DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}` — **never** fails over, by decision |
+| The Pi's own containers | yes | container attribution unverified | terminates it | `host-prep.sh` | the host's `resolv.conf`: `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}`, then `1.1.1.1` |
 
 The DMZ is the exception that proves the rule: it is the one segment the Pi
 genuinely routes, so it is the only place a rule can make AdGuard mandatory
 rather than advertised. `gateway.nft` now drops DMZ traffic to 53 and 853
 anywhere but AdGuard. Nothing equivalent is possible for the LAN, because the
 LAN's packets never cross the Pi.
+
+**Who fails over, and who stays on `${PI_LAN_IP}`.** The router advertises
+`${DNS_VIP}` and nothing else. keepalived keeps that address on this Pi while
+its AdGuard, Unbound and clock pass their probes, and moves it to the standby
+resolver, a Pi Zero 2 W, when they do not (docs/07-standby.md). Every device
+that honours DHCP follows the address, and so gets DNS and ad-blocking through
+a Pi outage. The standby's blocklists are leaner, so filtering is narrower
+during the takeover. What does not follow is everything that names
+`${PI_LAN_IP}` by configuration: DMZ hosts, WireGuard peers, Squid
+(`dns_nameservers`), and the probes that test the Pi on purpose. That is a
+decision, not an oversight. Each of them depends on the Pi anyway: the Pi
+routes the DMZ, `wg0` ends on the Pi, and Squid runs on it. The DMZ's
+enforcement also drops every DMZ packet bound for the LAN, the standby
+included. So `${PI_LAN_IP}:53` stays published, and the floating address is
+added beside it.
 
 **Proving the chain split — from a LAN client, not from the Pi.** Docker
 source-NATs a locally-originated connection to the bridge address before it
@@ -359,11 +388,16 @@ proxying path is unaffected.
   deployment, but only as a layer-2 participant: if it holds an address in
   `${DMZ_SUBNET}` it will route DMZ↔LAN itself and bypass every rule in
   `gateway.nft`. See [05-router.md](05-router.md) §4.
-- `nftables` and `systemd-networkd` on the Pi.
+- `nftables` and `systemd-networkd` on the Pi. Where NetworkManager is
+  installed, as on Raspberry Pi OS, `dmz-setup.sh` tells it to leave
+  `${LAN_IF}` and `${DMZ_IF}` alone, inside the same auto-revert. Its reapply
+  would otherwise delete addresses it did not add, keepalived's `${DNS_VIP}`
+  among them.
 - On Proxmox: make `vmbr0` VLAN-aware, then set VLAN tag 20 on the network
   device of each DMZ VM. The DMZ VM's gateway is `${DMZ_PI_IP}`, its DNS is
-  `${PI_LAN_IP}`. Use static addressing — no DHCP is provided on the DMZ by
-  design, so an attacker gains nothing from a rogue DHCP request.
+  `${PI_LAN_IP}` — not `${DNS_VIP}`, which the standby can hold, on the LAN
+  the DMZ may not reach. Use static addressing — no DHCP is provided on the DMZ
+  by design, so an attacker gains nothing from a rogue DHCP request.
 
 ### Applying it safely
 
@@ -376,7 +410,10 @@ sudo nft list ruleset
 `dmz-setup.sh` snapshots the running ruleset, applies the new one, then waits
 120 seconds for you to type `keep`. If you do not — because you have just locked
 yourself out — it restores the snapshot automatically. Firewall changes on a
-headless remote gateway should never be one-way.
+headless remote gateway should never be one-way. The revert covers the
+addressing too: the networkd units, and NetworkManager's unmanaged-devices
+file where it wrote one. `12-lan.network` carries `KeepConfiguration=static`,
+so neither the change nor its revert strips `${DNS_VIP}` from `${LAN_IF}`.
 
 Both `input` and `forward` are default-drop. The `forward` chain enumerates
 a short list of permitted flows: established/related; the DMZ to AdGuard and
@@ -384,7 +421,14 @@ Traefik on their published ports; DMZ egress to the internet, with every private
 range dropped first so the accept cannot pick up anything but the internet; VPN
 peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
 directions (the last is required because published ports are DNAT'd into
-container addresses). Anything not listed is dropped and rate-limit logged.
+container addresses). Drops for the standby sit above the VPN and bridge
+accepts. They drop forwarded VRRP; anything forwarded to the standby's SSH,
+at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that; anything
+forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge the
+sync, AdGuard and Unbound share; and the standby's own traffic to Traefik's
+published ports. Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the
+standby cannot tell a VPN peer from the Pi (AGENTS.md §5). Anything not listed
+is dropped and rate-limit logged.
 
 ### Interaction with Docker
 
@@ -406,6 +450,13 @@ The consequences are worth stating plainly:
 |---|---|---|
 | Traefik, AdGuard, Squid, CrowdSec LAPI | container, published port | `forward` |
 | wg-easy UI (51821), sshd (22) | host | `input` |
+| keepalived's VRRP from the standby (protocol 112) | host | `input`, above `ct state established` |
+
+keepalived is the one host service with a rule placed *above* conntrack.
+VRRP has no ports, so generic connection tracking pairs the standby's adverts
+with this Pi's own. Below `ct state established` they would be accepted as
+replies, without the source and TTL-255 tests the rule exists to apply
+(AGENTS.md §5).
 
 So the DMZ's permitted destinations — DNS and Traefik — are granted in the
 `forward` chain, against `@docker_nets`, and the `input` chain's job for the DMZ
