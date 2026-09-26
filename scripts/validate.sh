@@ -1720,6 +1720,19 @@ PARITYPY
   fi
 fi
 
+# From this host, Traefik refuses a script's own connection whatever the
+# credentials: with userland-proxy off it arrives from the bridge's address,
+# which lan-only answers 403. A script that asks AdGuard's API by its public
+# name therefore reports a correct password as a wrong one, as
+# adguard-filters.sh and lan-inventory.sh did until they asked gw_dns.
+viatraefik="$(grep -lE 'ADGUARD_URL:-https://|--resolve "?dns\.' scripts/*.sh 2>/dev/null |
+              grep -vx scripts/validate.sh)"
+if [[ -z "${viatraefik}" ]]; then
+  pass "no script asks AdGuard's API through Traefik, which answers this host 403"
+else
+  bad "these scripts ask AdGuard's API through Traefik, which answers this host 403 whatever the password: ${viatraefik//$'\n'/ }"
+fi
+
 # ---------------------------------------------------------------------------
 # scripts/setup.sh is the install order. A script that is not part of it, and
 # not deliberately outside it, is a step someone will forget to run.
