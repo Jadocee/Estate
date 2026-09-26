@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Installs the CrowdSec firewall bouncer on the Pi itself.
+# Installs the CrowdSec firewall bouncer on the Pi itself, and makes sure the
+# LAPI holds both bouncer keys in .env, Traefik's as well as its own.
 #
 # The Traefik plugin only sees HTTP. Everything else the gateway offers — DNS,
 # WireGuard, SSH, Squid — is untouched by a decision until the ruleset enforces
 # it, which a container cannot do on the host's behalf. This closes that gap.
 #
-# Idempotent: safe to re-run after changing the key or upgrading the package.
+# Idempotent: safe to re-run after changing a key or upgrading the package.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,6 +56,51 @@ ERR
   exit 1
 fi
 
+# CrowdSec registers BOUNCER_KEY_traefik and BOUNCER_KEY_firewall when it
+# starts, but only under a name it does not already hold (register_bouncer in
+# its docker_start.sh at v1.8.1). A database kept from an earlier install, or a
+# key changed in .env since, leaves the old key registered and the one in .env
+# refused. This bouncer then exits on 403, and AppSec answers Traefik's plugin
+# 401, which the plugin turns into a 403 for every public request from outside
+# the trusted ranges. So each key is tried, and a refused one is registered
+# again. HEAD keeps the try harmless: the LAPI checks the key and returns before
+# it records an address, a pull or a stream cursor (api_key.go at v1.8.1).
+lapi_status() {
+  local key="${1//\\/\\\\}"
+  key="${key//\"/\\\"}"
+  curl -sS -o /dev/null -w '%{http_code}' -I --max-time 5 \
+    --config <(printf 'header = "X-Api-Key: %s"\n' "${key}") \
+    http://127.0.0.1:8080/v1/decisions/stream 2>/dev/null
+}
+
+converge_key() {  # converge_key NAME VARIABLE
+  local name="$1" var="$2" key="${!2:-}" code out
+  [[ -n "${key}" ]] || { echo "${var} is unset in .env." >&2; return 1; }
+  code="$(lapi_status "${key}")" || true
+  case "${code}" in
+    200) echo "The LAPI accepts ${var} (bouncer '${name}')."; return 0 ;;
+    403) ;;
+    *) echo "The LAPI answered ${code} for ${var}: neither accepted nor refused." >&2; return 1 ;;
+  esac
+  echo "The LAPI refuses ${var}: bouncer '${name}' is missing or holds an older key. Registering it with the one in .env."
+  # Deleting the name also deletes the name@address copies the LAPI made when
+  # the old key arrived from another address, which would keep it working.
+  out="$(docker exec gw-crowdsec cscli bouncers delete --ignore-missing "${name}" 2>&1)" ||
+    { echo "${out}" >&2; return 1; }
+  # cscli takes a key only as an argument, as CrowdSec's own entrypoint passes
+  # it; it reaches the container through docker exec's environment, so it stays
+  # off the host's command line.
+  CS_BOUNCER_KEY="${key}" docker exec -e CS_BOUNCER_KEY gw-crowdsec \
+    sh -c 'cscli bouncers add "$1" -k "${CS_BOUNCER_KEY}" >/dev/null' sh "${name}"
+  code="$(lapi_status "${key}")" || true
+  [[ "${code}" == 200 ]] ||
+    { echo "The LAPI still answers ${code} for ${var} after registering it again." >&2; return 1; }
+  echo "Bouncer '${name}' now holds the key in .env."
+}
+
+converge_key firewall CROWDSEC_FIREWALL_BOUNCER_KEY
+converge_key traefik CROWDSEC_BOUNCER_KEY
+
 if ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
   if ! apt-cache show crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
     # Upstream's documented method is to pipe a script from the network into a
@@ -86,9 +132,8 @@ ASK
 fi
 
 # The package's own registration attempt looks for a local cscli and fails,
-# because CrowdSec runs in a container. The key comes from .env instead, and
-# CrowdSec registers it on start from BOUNCER_KEY_firewall, so the two can
-# never drift.
+# because CrowdSec runs in a container. The key comes from .env instead, the one
+# converge_key has just made sure the LAPI holds.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" bouncer >/dev/null
@@ -103,6 +148,12 @@ sleep 3
 if ! systemctl is-active --quiet "${SERVICE}"; then
   echo "The bouncer did not start. Recent log:" >&2
   journalctl -u "${SERVICE}" -n 30 --no-pager >&2
+  # With log_mode file only fatal lines reach the journal; the rest, the
+  # reason it gave up included, is in its own file.
+  if [[ -f /var/log/crowdsec/crowdsec-firewall-bouncer.log ]]; then
+    echo "Its own log:" >&2
+    tail -n 20 /var/log/crowdsec/crowdsec-firewall-bouncer.log >&2
+  fi
   exit 1
 fi
 

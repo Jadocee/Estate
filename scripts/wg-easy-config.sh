@@ -51,9 +51,68 @@ done
 field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 with()  { python3 -c 'import json, sys; d = json.load(sys.stdin); d[sys.argv[1]] = json.loads(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
 
-if ! iface="$(api GET admin/interface)"; then
-  echo "wg-easy refused the login. Either WG_ADMIN_PASSWORD no longer matches the" >&2
-  echo "account (INIT_* applies once), or TOTP is on, which refuses Basic auth." >&2
+# Which account refused decides the repair, and the container's log says which:
+# 15.4.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
+# already done" when it starts on a database that already holds one.
+refused() {
+  local logs init
+  logs="$(docker logs gw-wg-easy 2>&1)" || logs=""
+  init="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
+          sed -n 's/^INIT_PASSWORD=//p')"
+  echo "wg-easy refused the login as admin with WG_ADMIN_PASSWORD." >&2
+  if [[ "${logs}" == *"Creating initial user"* && "${init}" != "${WG_ADMIN_PASSWORD}" ]]; then
+    cat >&2 <<'WHY'
+This container created the account with another password from the one .env
+holds now: INIT_* is applied once, so a WG_ADMIN_PASSWORD changed after the
+first start changes nothing. make validate also names any .env line Compose
+reads differently from this script.
+WHY
+  elif [[ "${logs}" == *"Creating initial user"* ]]; then
+    cat >&2 <<'WHY'
+This container created the account with this password, so it has been changed
+since, in the UI or with wg-easy's CLI, or TOTP is on, which refuses Basic
+authentication.
+WHY
+  elif [[ "${logs}" == *"Setup already done"* ]]; then
+    cat >&2 <<'WHY'
+This container never created the account. It started on a database that
+already held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived
+from an earlier install: 'docker volume prune' without -a, 'docker system
+prune --volumes' and 'docker compose down -v' all leave it in place. If the
+others survived too, CrowdSec and Postgres still hold that install's secrets
+(docs/01-install.md, Reinstalling).
+WHY
+  else
+    cat >&2 <<'WHY'
+Its log no longer says who created the account. It predates this container,
+or WG_ADMIN_PASSWORD changed after the first start, or the password was changed
+in the UI, or TOTP is on, which refuses Basic authentication.
+WHY
+  fi
+  cat >&2 <<'FIX'
+
+Put the account's password in .env as WG_ADMIN_PASSWORD, or set the account to
+the one in .env, which also turns TOTP off:
+
+  docker compose exec -it wg-easy cli db:admin:reset
+
+With no peers worth keeping, starting wg-easy afresh works too:
+
+  docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
+  sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
+
+Then run this again.
+FIX
+}
+
+if ! iface="$(api GET admin/interface 2>/dev/null)"; then
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --config <(printf 'user = "%s"\n' "${CRED}") \
+            "${API}/admin/interface" 2>/dev/null)" || true
+  if [[ "${code}" == 401 ]]; then
+    refused
+  else
+    echo "wg-easy answered ${code} when asked for its interface settings." >&2
+  fi
   exit 1
 fi
 if [[ "$(field device <<<"${iface}")" != "${LAN_IF}" ]]; then

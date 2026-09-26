@@ -72,6 +72,53 @@ for var in ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PA
     bad "${var} contains '\$': Compose interpolates it into the standby sync and load_env does not, so the sync and the scripts would log in with different values"
   fi
 done
+# Compose reads more than KEY=value, and load_env reads nothing else. A quoted
+# value, whitespace around it or around '=', a ' #' comment after it, a
+# carriage return or an 'export' in front is one value in every container and
+# another, or none at all, in every script: the password wg-easy was seeded
+# with and the one wg-easy-config.sh sends, a bouncer key the LAPI registered
+# and the one the host bouncer presents. Each spelling was compared with
+# Compose 5.1.1. '$' is checked above, for the variables where it bites.
+if command -v python3 >/dev/null; then
+  envsyntax="$(python3 - .env <<'ENVPY'
+import re, sys
+out = []
+for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
+    line = raw.rstrip("\n")
+    if line.endswith("\r"):
+        out.append("line %d ends in a carriage return (CRLF): Compose drops it, the scripts keep it" % n)
+        line = line[:-1]
+    if re.match(r"\s*(#|$)", line):
+        continue
+    m = re.match(r"(\s*)(export\s+)?([A-Za-z_][A-Za-z0-9_]*)(\s*)=(.*)$", line)
+    if not m:
+        out.append("line %d is not KEY=value, so the scripts skip it" % n)
+        continue
+    lead, export, key, gap, value = m.groups()
+    skipped = [why for wrong, why in ((lead, "is indented"), (export, "starts with 'export'"),
+                                      (gap, "has a space before '='")) if wrong]
+    if skipped:
+        out.append("%s (line %d) %s: Compose reads it, the scripts skip the line"
+                   % (key, n, " and ".join(skipped)))
+    elif value[:1] in ('"', "'"):
+        out.append("%s (line %d) is quoted: Compose strips the quotes, the scripts keep them" % (key, n))
+    elif value != value.strip():
+        out.append("%s (line %d) has whitespace around its value: Compose trims it, the scripts keep it" % (key, n))
+    elif " #" in value:
+        out.append("%s (line %d) has ' #' in it: Compose reads the rest as a comment, the scripts as the value" % (key, n))
+print("\n".join(out) if out else "CLEAN")
+ENVPY
+)"
+  if [[ "${envsyntax}" == CLEAN ]]; then
+    pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
+  else
+    bad ".env has lines Compose and the scripts read differently — write each as KEY=value, unquoted:"
+    printf '%s\n' "${envsyntax}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — .env was not checked for lines Compose and the scripts read differently"
+fi
+
 if grep -qE '^[[:space:]]*WG_PASSWORD_HASH=' .env; then
   note "WG_PASSWORD_HASH is still in .env — wg-easy 15 does not read it; WG_ADMIN_PASSWORD replaces it"
 fi

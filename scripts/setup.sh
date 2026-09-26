@@ -107,6 +107,46 @@ step_env() {
     skip ".env already exists — not touching it"
     return 0
   fi
+
+  # The secrets below are new, and an earlier install's volumes keep state bound
+  # to that install's: wg-easy's account to its WG_ADMIN_PASSWORD, Postgres's
+  # role to its PG_PASS, CrowdSec's bouncers to its two keys. Each would refuse
+  # the new value later, in a step that cannot see why. The volumes outlive
+  # 'docker volume prune' without -a and 'docker system prune --volumes', which
+  # leave named volumes alone, and 'docker compose down -v', which never removes
+  # an external one.
+  local vol kept=()
+  if docker volume ls -q >/dev/null 2>&1; then
+    for vol in gw_wg_easy gw_authentik_db gw_crowdsec_data; do
+      docker volume inspect "${vol}" >/dev/null 2>&1 && kept+=("${vol}")
+    done
+  else
+    printf '    note: Docker is not reachable yet, so volumes from an earlier install were not looked for\n'
+  fi
+  if [[ ${#kept[@]} -gt 0 ]]; then
+    if [[ ${DRY_RUN} -eq 1 ]]; then
+      printf '    would stop: %s survive from an earlier install\n' "${kept[*]}"
+      return 0
+    fi
+    cat <<LEFT
+    These volumes survive from an earlier install: ${kept[*]}
+    They hold that install's secrets and .env would get new ones, which
+    wg-easy, Postgres and CrowdSec would each refuse. Either put back the .env
+    that made them and resume:
+
+      ./scripts/setup.sh --from preflight
+
+    or remove them and run this step again:
+
+      docker ps -aq --filter name=^gw- | xargs -r docker rm -f
+      docker volume rm ${kept[*]}
+
+    Only these need to go. Keeping gw_traefik_acme keeps the certificate, which
+    Let's Encrypt reissues for the same names only five times a week.
+LEFT
+    return 1
+  fi
+
   if [[ ${DRY_RUN} -eq 1 ]]; then
     printf '    would create .env from .env.example and fill in the generated secrets\n'
     return 0
