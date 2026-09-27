@@ -1,0 +1,67 @@
+SHELL := /bin/bash
+COMPOSE := docker compose
+
+.PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
+        backup drill restore firewall firewall-check check-tags
+
+help:
+	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
+	@./scripts/setup.sh
+
+reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
+	@./scripts/setup.sh --reload
+
+validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
+	@./scripts/validate.sh
+
+up: validate ## Start everything COMPOSE_PROFILES enables
+	$(COMPOSE) up -d --remove-orphans
+
+down: ## Stop the stack, keeping all state
+	$(COMPOSE) down
+
+# Recreating gluetun recreates its namespace members through depends_on
+# restart: true, so the whole namespace moves together.
+restart: ## Recreate every container
+	$(COMPOSE) up -d --force-recreate --remove-orphans
+
+pull: ## Pull the pinned images
+	$(COMPOSE) pull
+
+update: validate pull ## Pull, then recreate whatever changed
+	$(COMPOSE) up -d --remove-orphans
+
+logs: ## Follow every container's logs
+	$(COMPOSE) logs -f --tail=100
+
+ps: ## Service status and health
+	$(COMPOSE) ps
+
+smoke: ## Prove the running stack works and does not leak
+	@sudo ./scripts/smoke.sh
+
+heal: ## Rejoin namespace members stranded by a gluetun restart
+	@sudo ./scripts/heal.sh
+
+# backup.sh creates BACKUP_DEST root-owned at 0700, so the drill needs root to
+# read what the nightly timer writes.
+backup: ## Back up CONFIG_ROOT now
+	@sudo ./scripts/backup.sh
+
+drill: ## Prove the newest backup restores, touching nothing live
+	@sudo ./scripts/restore.sh --drill
+
+restore: ## Restore ARCHIVE=/path/to/media-*.tar.gz over CONFIG_ROOT
+	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=..."; exit 2; }
+	@sudo ./scripts/restore.sh "$(ARCHIVE)"
+
+firewall: ## Re-render and apply the VM firewall (reverts unless kept)
+	@sudo ./scripts/firewall.sh
+
+firewall-check: ## Compare the loaded firewall with what .env renders
+	@sudo ./scripts/firewall.sh --check
+
+check-tags: ## Report pinned images that have moved on upstream
+	@./scripts/check-tags.sh
