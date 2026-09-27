@@ -2,8 +2,8 @@
 # Reports which pinned images have moved on upstream.
 #
 # "Verify tags before deployment" was a convention nobody could act on without
-# opening a dozen registry pages. This does it: every image in stacks/ and
-# vms/media/ is looked up, and anything newer is printed. It changes nothing —
+# opening a dozen registry pages. This does it: every image in stacks/ is
+# looked up, and anything newer is printed. It changes nothing —
 # bumping a tag is a decision, not a chore.
 #
 # Three ways a pin used to read as "current" while it was not, each now a line
@@ -27,8 +27,9 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 # would otherwise be truncated at the first space, losing its closing brace and
 # becoming permanently unresolvable - and therefore permanently unchecked.
 # The file is kept beside the image: stacks/ runs on the Pi, so every image
-# there must publish linux/arm64. vms/media/ runs elsewhere and is not asserted.
-grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml vms/media/*.yaml |
+# there must publish linux/arm64. The media VM's images are selfhost-media's,
+# which has a check-tags.sh of its own.
+grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
   sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
   sort -u |
 python3 -c '

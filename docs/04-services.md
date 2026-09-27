@@ -67,94 +67,68 @@ docs/05-router.md §3, none naming `${PROXMOX_HOST}`. And on Proxmox itself,
 `ip route show default` names `${ROUTER_IP}` — the outbound premise confirmed
 false by reading it, rather than assumed either way.
 
-## Media stack with VPN-only internet
+## The media VM
 
-This is *outbound* VPN to a commercial provider, and it is unrelated to the
-inbound WireGuard on the Pi. The two coexist without interacting: peers connect
-in to the Pi, while the media VM's download clients egress through a provider
-tunnel.
+The media VM runs [selfhost-media](https://github.com/Jadocee/selfhost-media),
+a repository of its own; its README and docs are the reference for what runs
+there and why. This section is the gateway's half of the contract.
 
-`vms/media/compose.yaml` uses **gluetun** as a network namespace provider. The
-download clients declare `network_mode: service:gluetun` and therefore have no
-network interface of their own — if the tunnel drops, they have no route to the
-internet. This is a structural kill switch rather than a firewall rule, which is
-why it is preferred to running a VPN client alongside the containers: there is
-no misconfiguration that leaks, because there is no second path to leak through.
+Its download clients egress through a commercial VPN provider, which is
+unrelated to the inbound WireGuard on the Pi. The two never interact: peers
+connect in to the Pi, while the VM's tunnel connects out to the provider.
 
 ```mermaid
 flowchart TB
-  subgraph NS["one network namespace — gluetun owns the only interfaces in it"]
+  CLIENT(["LAN client"]) -->|"https, *.${DOMAIN}"| TRAEFIK
+  PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
+  PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH aside"])
+
+  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests, invite<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+
+  subgraph VM["media VM - selfhost-media"]
     direction TB
-    GLU["gluetun<br/>publishes 8080, 9696, 8989 and 7878<br/>on the VM's bind address"]
-    QB["qbittorrent"]
-    PR["prowlarr"]
-    SN["sonarr"]
-    RA["radarr"]
+    VMFW["its nftables: the published ports<br/>admit ${PI_LAN_IP} alone"]
+    NS["gluetun's namespace:<br/>qBittorrent, Prowlarr and the *arrs"]
+    DIRECT["Jellyfin, Seerr and the rest:<br/>their own networks"]
+    VMFW --> NS
+    VMFW --> DIRECT
   end
 
-  JF["jellyfin — its own namespace, publishing 8096.<br/>Playback through a commercial VPN<br/>would be pointless and slow"]
-
-  GLU ==>|"wireguard to the provider.<br/>DOT on, so DNS resolves through the<br/>tunnel and never via AdGuard"| PROV(["commercial VPN provider"])
-  GLU -->|"FIREWALL_OUTBOUND_SUBNETS — clear-text exceptions,<br/>and NOT conditioned on tunnel state"| LOCAL(["the Pi, the VM's own address,<br/>plus EXTRA_OUTBOUND_SUBNETS"])
-  GLU -.->|"tunnel down"| DEAD(["no internet path at all —<br/>the local exceptions above keep working"])
-  LOCAL --> JF
-  PI(["Traefik on the Pi"]) -->|"${VM_MEDIA_HOST}:8096, chain-internal"| JF
-  PI -->|"${VM_MEDIA_HOST}, chain-admin"| GLU
+  NS ==>|"WireGuard, the only way out"| PROV(["commercial VPN provider"])
+  DIRECT --> NET(["the internet, no LAN address"])
 ```
 
-The namespace is the guarantee, which is why it is drawn as a boundary: a
-container inside it cannot be misconfigured onto a second path, because there is
-no second interface to configure. Note what the kill switch does *not* cover —
-the `FIREWALL_OUTBOUND_SUBNETS` exceptions are plain accept rules that do not
-depend on the tunnel being up, which is exactly why the Pi keeps loading the
-qBittorrent UI, and the \*arr containers keep reaching Jellyfin, while the
-tunnel is down.
-
-| Container | Egress | Reasoning |
+| Concern | The gateway | selfhost-media |
 |---|---|---|
-| qBittorrent | provider VPN | the reason the tunnel exists |
-| Prowlarr | provider VPN | indexer queries should not come from home |
-| Sonarr, Radarr | provider VPN | they talk to indexers |
-| **Jellyfin** | direct | needs to be reachable and serve at line rate; sending playback through a commercial VPN would be pointless and slow |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin, Seerr and Wizarr on `chain-internal`, every other UI on `chain-admin` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
+| WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
+| Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi | resolves through its tunnel or its own resolvers, never via AdGuard |
+| Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
-### Points that decide whether it works
+Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
+rate; sending playback through a commercial VPN would be pointless and slow.
 
-- **`FIREWALL_OUTBOUND_SUBNETS`** must list your LAN and VM subnets, or the
-  *arr containers cannot reach Jellyfin, your NAS, or each other. Omitting this
-  is the single most common cause of "everything broke after I added gluetun".
-- **Published ports belong to gluetun**, not to the containers sharing its
-  namespace. That is why 8080, 9696, 8989 and 7878 appear on the gluetun
-  service. They are bound to `${VM_BIND_IP}` rather than `0.0.0.0`, so the VM
-  firewall governs who reaches them.
-- **DNS resolves through the tunnel** (`DOT: "on"`), not via AdGuard. Sending
-  these queries to AdGuard would have leaked the interesting half of the
-  activity: the traffic would leave through the provider while every tracker and
-  indexer hostname was resolved recursively from your home address. Consistent
-  filtering is not worth a lookup trail that reconstructs what the tunnel was
-  hiding. The consequence is that \*arr queries no longer appear in AdGuard's
-  log, which is the intended outcome rather than a regression.
-- **Outbound access is scoped to two addresses**, `${PI_LAN_IP}` and the VM
-  itself, rather than the whole LAN. A download client is the container most
-  likely to be exploited and the least entitled to reach a NAS. If you do need
-  network storage, add its address to `EXTRA_OUTBOUND_SUBNETS` as a `/32` —
-  never the enclosing `/24`.
-- **Port forwarding** from the provider is required for healthy torrent
-  connectivity. Providers differ; where gluetun supports it natively, set
-  `VPN_FORWARDED_PORT` and configure qBittorrent to match.
-- **Hardware transcoding is opt-in** via an override file, because a `devices:`
-  entry for a GPU that the VM does not have prevents the container starting at
-  all. Once `/dev/dri` is passed through:
+`make validate` checks the first row and the last against a sibling checkout
+(`../selfhost-media`, or `MEDIA_REPO`): every routed port must be one the
+stacks publish on `${VM_MEDIA_HOST}` and the reverse, and the three shared
+values must agree when that checkout has a `.env`. It also checks that the
+peer drop sits above `iifname "wg0" accept`, where it can match.
 
-  ```bash
-  docker compose -f compose.yaml -f compose.gpu.yaml up -d
-  ```
+### Why the peer drop is here
 
-- **The \*arr UIs are published only to `${VM_BIND_IP}`** and accepted by the VM
-  firewall only from `${PI_LAN_IP}`. They were previously unreachable from
-  anywhere at all, having no Traefik router; they now have routers on
-  `chain-admin`. Apply the firewall with `sudo ./vm-prep.sh`, which templates
-  the ruleset from the VM's own `.env` and auto-reverts after 120 seconds unless
-  confirmed.
+wg-easy masquerades peer traffic out of `${LAN_IF}`, so a peer that connects
+to `${VM_MEDIA_HOST}` directly arrives as `${PI_LAN_IP}` - the one address
+the VM admits, because it is Traefik's. Only this Pi still sees the peer's own
+address, on `wg0`, before the masquerade, so this is the one place a peer can
+be told from a route. Without the drop, every peer would reach every media UI
+past `chain-admin`, and the apps' own logins would be all that stood in the
+way. SSH stays open: an administrator on WireGuard still needs a shell, and
+the VM's own firewall and keys govern it.
+
+The optional services are Compose profiles on the VM, which this repository
+cannot see, so every one has its route here. A route whose service is off
+answers 502 rather than reaching anything else.
 
 ### Placement — resolved
 
@@ -169,8 +143,9 @@ Consequences, accepted deliberately:
 
 - Jellyfin is not on the public internet. Remote playback goes over the VPN,
   where the tunnel is the authentication and no HTTP-layer auth is needed.
-- Set Jellyfin's **Known proxies** to `${PI_LAN_IP}` in Networking settings, or
-  its logs and session list will attribute every client to the Pi.
+- Jellyfin's **Known proxies** must hold `${PI_LAN_IP}`, or its logs and
+  session list attribute every client to the Pi. selfhost-media's `seed` step
+  sets it.
 - The path-split router that exempted `/api` and streaming prefixes has been
   removed. It only existed to let non-browser clients past forward auth, and
   with `chain-internal` there is no forward auth to get past. Every exempted

@@ -132,6 +132,11 @@ table inet gateway {
     # Ahead of the wg0 and bridge accepts, which would admit what they drop.
     jump standby_forward
 
+    # Peers leave wg0 masqueraded to PI_LAN_IP, the one address the media VM
+    # admits, so to the VM a peer is Traefik. Its apps are reached through the
+    # routes, where chain-admin applies; SSH stays open for administration.
+    iifname "wg0" ip daddr ${VM_MEDIA_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the media VM through Traefik, not around it"
+
     iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"
     oifname "wg0" accept
 

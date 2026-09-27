@@ -688,10 +688,11 @@ sudo ./scripts/restore.sh --drill --from ./20260101-030000
 make check-tags
 ```
 
-Every image in `stacks/` and `vms/media/` is looked up in its registry and
-compared with the pin, resolving `${AUTHENTIK_TAG}` from `.env`. Deliberate
-holds are reported as held, with the reason, so a clean run means "current or
-decided" rather than "nothing to see". It changes nothing on its own — bumping
+Every image in `stacks/` is looked up in its registry and compared with the
+pin, resolving `${AUTHENTIK_TAG}` from `.env`; the media VM's images are
+selfhost-media's, whose own `make check-tags` covers them. Deliberate holds are
+reported as held, with the reason, so a clean run means "current or decided"
+rather than "nothing to see". It changes nothing on its own — bumping
 a tag is a decision, and the reason belongs in AGENTS.md §5.
 
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
