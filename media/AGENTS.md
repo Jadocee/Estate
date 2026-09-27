@@ -1,0 +1,255 @@
+# AGENTS.md
+
+Briefing for any LLM or engineer picking this project up. Read it before
+changing anything. It records what exists and **why**, so that a decision
+already argued through is not quietly reverted by a later change optimising
+for something else. It follows the conventions of selfhost-gateway's
+AGENTS.md, which this repository serves.
+
+---
+
+## 1. The goal
+
+The media stack for one Proxmox VM on the LAN, behind the Raspberry Pi that
+runs selfhost-gateway. The Pi terminates TLS, authenticates and routes; this
+VM runs Jellyfin, the \*arr apps and their helpers.
+
+The gateway's design assumes two things about the VM that only the VM can
+enforce: that it answers the Pi and nothing else, and that its download side
+has no path to the internet but a commercial VPN. Both are enforced here,
+each twice.
+
+### Definition of done
+
+- [x] Jellyfin, qBittorrent, Prowlarr, Sonarr, Radarr, and the old stack's
+      optional services, each behind a Compose profile
+- [x] Download side confined to gluetun's namespace; DNS through the tunnel
+- [x] A second kill switch in the VM's own firewall, outside gluetun
+- [x] Published ports admitted from the Pi only, filtered in `forward`
+- [x] Declared networks with pinned bridge names; undeclared bridges dropped
+- [x] \*arr authentication pinned from `.env`, not left to their UIs
+- [x] One-filesystem layout for hardlinks, refused when split
+- [x] Secrets generated once and never replaced over state bound to them
+- [x] Namespace repair after a gluetun restart, on a host timer
+- [x] Nightly consistent backup, weekly non-destructive restore drill
+- [x] `validate.sh` and `smoke.sh`, each check seen to fail (section 8)
+
+---
+
+## 2. Architecture
+
+```
+Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forward
+                                              │ DNAT'd from @pi: accept
+                                              │ anything else from LAN_IF: drop
+      ┌───────────────────────────────────────┼──────────────────────────┐
+      ▼                                       ▼                          ▼
+ gluetun (media_vpn + media_apps)       media_direct                media_ingress
+ └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat wizarr
+   flaresolverr sonarr radarr lidarr    profilarr tdarr
+   bookshelf bazarr autobrr dispatcharr authentik-ldap
+      │                                       │                          │
+      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress
+   the provider                            (never the LAN)
+
+ media_apps (internal): every service by name. media_db (internal): Jellystat's Postgres.
+```
+
+| Network | Bridge | Internal | Egress the firewall allows |
+|---|---|---|---|
+| `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
+| `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; the outpost to the Pi's 443 |
+| `media_ingress` | `media-ingress` | no | none: it exists so a container can publish a port |
+| `media_apps` | `media-apps` | yes | none |
+| `media_db` | `media-db` | yes | none |
+
+---
+
+## 3. Invariants - do not break these
+
+1. **Every published port binds to `VM_MEDIA_HOST`**, and only the forward
+   chain decides who reaches it. `validate.sh` fails a port on any other
+   address.
+2. **A published port is filtered in `forward`, never in `input`.** Docker
+   DNATs it before routing, so it never reaches `input`: a rule there reads as
+   protection and enforces nothing. This is the gateway's invariant 11, and
+   the reason its old `vms/media` template needed a forward chain.
+3. **Anything that talks to indexers, trackers or providers joins gluetun's
+   namespace** (`network_mode: service:gluetun`), depends on gluetun healthy
+   with `restart: true`, and has an alias on gluetun's `media_apps` endpoint.
+   `validate.sh` checks all three.
+4. **No resolver outside the tunnel for the namespace.** `DNS_SERVER` on,
+   `DNS_UPSTREAM_RESOLVER_TYPE: dot`, and no `FIREWALL_OUTBOUND_SUBNETS` entry
+   that is the Pi or a `DNS_SERVERS` address.
+5. **Networks are external, declared once** in `MEDIA_NETWORKS` in
+   `scripts/lib.sh`, with the bridge names the firewall template names.
+   Every service declares its networks or its `network_mode`; Compose's
+   project default network is an undeclared bridge, and is dropped.
+6. **`userland-proxy: false`**, written by `host-prep.sh`. With the userland
+   proxy, a connection can arrive from the bridge's address instead of the
+   Pi's, and the one accept in the forward chain stops matching - or, worse,
+   matches everything if someone "fixes" it by admitting the bridge.
+7. **The \*arrs' authentication comes from `.env`**: `<APP>__AUTH__METHOD:
+   Forms` and `<APP>__AUTH__REQUIRED: Enabled`. Never
+   `DisabledForLocalAddresses` and never `External` (section 5).
+8. **`.env` is never committed, never archived in plaintext**, and holds
+   plain `KEY=value` lines only; `load_env` parses it literally, never by
+   sourcing it.
+9. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
+   `firewall.sh` replaces `table inet media` and nothing else, and restores
+   only that table on revert.
+10. **A check must be able to fail.** Every check in `validate.sh` and
+    `smoke.sh` was made to fail on purpose (section 8). A check that cannot
+    run says so and does not count as a pass.
+
+---
+
+## 4. Relationship to the gateway
+
+This repository was `vms/media/` inside selfhost-gateway until it outgrew it;
+the gateway now points here, as it does to `selfhost-gateway-backup` for the
+standby, and compares what it must agree with from its own `validate.sh` when
+this checkout sits beside it (`MEDIA_REPO`, default `../selfhost-media`).
+
+The contract, all of it:
+
+- `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET` mean the same thing in both
+  `.env` files.
+- Each port the gateway routes to - 8096, 8080, 9696, 8989, 7878, 8686, 8787,
+  6767, 7474, 9191, 5055, 5690, 3000, 6868, 8265 - is published here on
+  `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
+  `stacks/*.yaml`.
+- The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every port
+  but SSH, because from here a peer is indistinguishable from Traefik
+  (section 5).
+- The LDAP outpost's tag moves with the gateway's `AUTHENTIK_TAG`.
+
+---
+
+## 5. Decisions already made - do not silently revert
+
+| Decision | Rationale | What a naive change would break |
+|---|---|---|
+| A **VM**, not an LXC container or the Proxmox host | The VM's kernel owns its nftables table and its Docker daemon, so neither can touch the hypervisor or another guest, and "an ordinary LAN host that answers the Pi" is literally true | Docker in an LXC shares the host's kernel and nftables; on the host itself, a firewall mistake reaches every guest |
+| **One commercial tunnel**, gluetun, as a **namespace** | A member has no interface of its own, so no setting can route it around the tunnel. This is the gateway's decision, kept | A VPN client beside the containers, or per-container proxies, each is a misconfiguration away from the home address |
+| **A second kill switch in the VM firewall**: `media-vpn` may send the tunnel's UDP to a public address and nothing else | gluetun's firewall lives in the container that holds `NET_ADMIN`; a compromised or misconfigured gluetun could flush it. Tested with gluetun's rules flushed and its tunnel rule deleted: nothing left the bridge (section 8) | Removing it leaves one layer, inside the component with the most privilege. Widening it to "any UDP" lets DNS out |
+| `VPN_ENDPOINT_PORT` is a **separate variable** from `WIREGUARD_ENDPOINT_PORT` | gluetun v3.41.3 refuses `WIREGUARD_ENDPOINT_PORT` for ProtonVPN, NordVPN, Surfshark and FastestVPN (`wireguardselection.go`), yet the firewall needs the port for every provider. `validate.sh` requires them equal when both are set, and refuses 53 and 853 | One variable would either break those providers or leave the firewall guessing |
+| **DNS through the tunnel**, spelled `DNS_SERVER: "on"` and `DNS_UPSTREAM_RESOLVER_TYPE: dot` | The gateway's row says why: resolving at home while egressing through the provider reconstructs what the tunnel hides. At v3.41.3 `DOT` is only a retro alias for `DNS_SERVER` (`settings/dns.go`), and the upstream type is its own switch | Setting `DOT` works today and stops working when the alias goes; `validate.sh` refuses it |
+| **No outbound exception for the Pi** | The gateway's `vms/media` allowed `PI_LAN_IP/32` out of the namespace. With it, anything in the namespace that asks Docker's resolver - which forwards to the VM's resolvers, the Pi's AdGuard - has a DNS path outside the tunnel, the exact leak the gateway's DNS row exists to prevent. Nothing needs it: siblings are reached over shared Docker networks, which gluetun admits by itself (`firewall/enable.go`, `localNetworks`), and the Pi reaches the namespace through published ports, whose replies gluetun routes back out by source (`routing/inbound.go`) | Re-adding it "so the UIs load" fixes nothing - they load without it - and opens the resolver path |
+| gluetun's **control server on loopback, with a role file** | With no role file, v3.41.3 applies a built-in role with `auth = "none"` to fifteen routes, `PUT /v1/vpn/status` among them, on `:8000` - every container on `media_apps` could stop the tunnel or read its exit address (`middlewares/auth/settings.go`). Defining any role removes that default | Deleting `auth.toml` "because nothing uses the control server" restores the anonymous role; binding `:8000` again exposes it |
+| **gluetun post-rules** refuse 5432, 5656, 6379, 8001 and 8191 except on loopback | gluetun admits its Docker networks on every port. Dispatcharr's all-in-one Postgres listens on every interface with `md5` (`docker/init/02-postgres.sh`) and a default password of `secret` (`docker/entrypoint.sh`), its Redis and backends likewise, and FlareSolverr is an unauthenticated browser. Their only clients are on loopback | Without them, any container on `media_apps` could try Dispatcharr's database or borrow FlareSolverr to fetch through the tunnel |
+| `DISPATCHARR_DB_PASSWORD` **generated** | The same Postgres takes its password once, at initdb, and the image's default is public: `POSTGRES_PASSWORD:-secret` in `docker/entrypoint.sh`. Observed with it set: `secret` refused over TCP from `media_apps`, the generated one accepted | Leaving it unset keeps `secret` for a database every member of the namespace can reach on loopback |
+| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports | A port list drifts, and the drift is a port open to the LAN |
+| The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, and every WireGuard peer's after wg-easy's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI | Removing the variables hands the choice back to a UI setting that every peer satisfies |
+| **The gateway drops WireGuard peers to `VM_MEDIA_HOST`** except SSH | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off | Without it, a peer reaches anything whose login is off, around Authentik |
+| **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.91.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Observed: anonymous calls to the data API get 401, the key is accepted, a second registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
+| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat and Wizarr need to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
+| **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
+| Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception (the LDAP outpost, `172.30.1.53`, to the Pi's 443) must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half | A fixed address inside the range can be handed to the first container that starts |
+| Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the gap the gateway's AGENTS.md section 7.1 left open: "closing it would mean declaring the media stack's networks first". They are declared now | A `br-*` wildcard trusts whatever Docker creates next |
+| **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8 | Reverting to a file comparison makes the check unable to see live drift |
+| `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
+| **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only | Mounting downloads and library separately doubles every import's disk use without an error |
+| **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
+| `cap_drop: ALL` plus **CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL** for linuxserver images | Enough for their init to chown `/config` and drop to `PUID`, verified by every one passing its healthcheck. `NET_RAW` is the notable absence: nothing may craft packets on a shared bridge | Default capabilities include `NET_RAW`, which is ARP spoofing on `media_apps` |
+| qBittorrent's **account seeded before its first start**, PBKDF2 as 5.2.3 stores it | Its password otherwise exists only in a log line, and every consumer needs it. The hash is `PBKDF2-HMAC-SHA512`, 100000 iterations, 16-byte salt, 64-byte key (`src/base/utils/password.cpp`); a login with the seeded password was accepted and a wrong one refused | Letting qBittorrent generate one means copying it out of the log into four places |
+| qBittorrent **bound to `wg0`**, localhost authentication **on** | Belt and braces inside the namespace. The namespace's loopback is shared by every member, FlareSolverr's browser included, so an auth bypass for localhost would hand qBittorrent to anything that browser runs | Enabling "bypass authentication for localhost" to save a password entry |
+| The port-forward hook **returns at once** | gluetun runs the up command synchronously before it starts the port's keep-alive (`portforward/service/start.go`); a ProtonVPN mapping lapses within a minute without one. The retries run detached, writing to gluetun's own stdout, because gluetun also waits for the command's pipes to close. Measured: 82 ms | A hook that waits for qBittorrent can lose the forwarded port it is waiting to set |
+| **Profile-aware configs rendered on every `up`** by a one-shot `config-render` | Decluttarr v2.1.0 exits at start when any instance it was given does not answer (`_instances.py`, `wait_and_exit`), so its list must follow `COMPOSE_PROFILES`. The renderer is the gateway's pattern: one list of variables, an unset one fails the render | Listing every app always crash-loops Decluttarr whenever a profile is off |
+| Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
+| **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun` | An "autoheal" container with the socket; or nothing, and members that stay without a network |
+| **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
+| **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
+| **No Dragonfly** | Dispatcharr's all-in-one image runs its own Redis; the old stack's external one served nothing | Re-adding it is a container whose every client is elsewhere |
+| Tdarr's **`ffmpegVersion` unset** | With `6`, as the old stack had it, the image's init apt-installs a jellyfin-ffmpeg6 package downloaded from GitHub at every start, as root (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, it uses the FFmpeg 7 the image carries | Setting it back adds an unpinned download to every start |
+| Images from **GHCR**, not `lscr.io` or Docker Hub | `lscr.io` is a redirect in front of GHCR, one more service to be up; Docker Hub limits anonymous pulls. Postgres and Profilarr V1 are published only on Docker Hub | A second registry path fails independently of the first |
+| **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
+
+---
+
+## 6. Conventions
+
+- **Comments** convey intent; no narration of what a line obviously does.
+- **Australian English** in prose.
+- **Pins** are exact releases; `make check-tags` reports drift, including
+  across tag shapes, and dates candidates so a years-old tag in the same
+  shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. Holds
+  live in `HELD` in `check-tags.sh`, beside the pin and in section 5.
+- **Option names** are verified against the pinned release's source, not
+  memory. Each row above names the file it came from.
+- **Secrets** come from `.env` only, never a stack file or template.
+- **Optional services** are Compose profiles, never commented out.
+- **Scripts**: `setup.sh` is the install order and the only place it exists;
+  a script is either a step, a scheduled unit or listed in `validate.sh`'s
+  `outside` array.
+
+### Workflow for any change
+
+```bash
+make validate     # the gate
+make up
+make smoke
+```
+
+---
+
+## 7. Known gaps
+
+1. **Loopback inside the namespace is shared.** Every member reaches every
+   other member's loopback listeners. One gluetun per trust group would close
+   it, at a tunnel each.
+2. **Tdarr's first registration is its administrator.** With `auth` on,
+   registration is open until one account exists (tested: the second attempt
+   is refused 403). From the first start until someone registers, anyone who
+   reaches the route could claim it; behind `chain-admin` and the gateway's
+   peer rule that is the operator, the AdGuard-wizard shape the gateway
+   records for itself.
+3. **`media_direct` allows any public destination on any port.** Narrowing it
+   would break metadata sources and live TV on non-web ports.
+4. **Not run here, only read**: images that could not be pulled in the test
+   environment - autobrr, Decluttarr, Bookshelf, Wizarr, Janitorr and the LDAP
+   outpost. Their options were verified against their source at the pinned
+   tags; run `make smoke` after enabling each.
+5. **No GPU in the test environment.** The GPU files were resolved by
+   Compose, not exercised.
+
+---
+
+## 8. What was run, and what it showed
+
+A stand-in for the house was built around a test host playing the VM: a
+switch in its own network namespace, the Pi, a television and a router on it,
+and beyond the router a userspace WireGuard server as the provider, a
+resolver at 1.1.1.1 and an address echo at 1.1.1.4. The stack ran from this
+repository unchanged except for one override file (plain DNS upstream, a
+plain health target, no public-IP lookup), because the stand-in internet has
+no DNS over TLS and no Cloudflare.
+
+- The Pi reached every published port; the television reached none.
+- The namespace egressed as the tunnel's address; the direct network as the
+  VM's.
+- With the provider stopped, the namespace had no egress at all.
+- With gluetun's firewall policies set to ACCEPT and flushed and its tunnel
+  rule deleted, the namespace's traffic left by the VPN bridge and the VM's
+  forward chain dropped every packet (counter 7 to 24).
+- Sibling names resolved inside the namespace (`jellyfin`, `seerr`,
+  `sonarr`), and external names through the tunnel.
+- Sonarr's qBittorrent client accepted qBittorrent 5.2.3's 204 login with the
+  seeded password and refused a wrong one; Prowlarr's sync tests to Sonarr,
+  Radarr and Lidarr passed with the `.env` keys.
+- The port-forward hook returned in 82 ms and qBittorrent took the port.
+- `docker restart media-gluetun` stranded seven members; `heal.sh` recreated
+  exactly those, and a second run did nothing.
+- Dispatcharr's Postgres refused `secret` and accepted the generated password;
+  after the post-rules, it and FlareSolverr were refused from `media_apps`.
+- A backup, a deleted marker in Sonarr, and a restore brought the marker back
+  with every container healthy; the drill refused a corrupted database and a
+  tampered archive.
+- Tdarr with `auth` on: its internal node was refused 401 until given the
+  seeded key, then registered; anonymous calls to its data API got 401; the
+  first registration succeeded and a second was refused 403.
+- Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
+  `firewall.sh --check` - which then still passed - was rewritten to compare
+  the live table. Twenty-five mutations of the stacks, the firewall template,
+  the renderer's variables and `.env` each made `validate.sh` fail; one did so
+  with a message naming the network instead of the service, since corrected.

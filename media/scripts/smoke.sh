@@ -165,6 +165,18 @@ else
   bad "qBittorrent: anonymous ${qbt_anon}, and the .env API key was $([[ -n "${qbt_prefs}" ]] || echo "not ")accepted"
 fi
 
+if profile_on tdarr; then
+  tdarr_url="http://${VM_MEDIA_HOST}:8265/api/v2/cruddb"
+  tdarr_body='{"data":{"collection":"NodeJSONDB","mode":"getAll"}}'
+  tdarr_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d "${tdarr_body}" "${tdarr_url}")"
+  tdarr_keyed="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -H "x-api-key: ${TDARR_API_KEY}" -d "${tdarr_body}" "${tdarr_url}")"
+  if [[ "${tdarr_anon}" == "401" && "${tdarr_keyed}" == "200" ]]; then
+    pass "Tdarr refuses anonymous API calls and takes the key from .env"
+  else
+    bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
+  fi
+fi
+
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 

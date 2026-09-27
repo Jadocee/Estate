@@ -1,0 +1,118 @@
+# Operations
+
+## Updating
+
+Every image is pinned to an exact release. `make check-tags` asks each
+registry what is newer and changes nothing; a pin moves by editing its stack
+file, reading the release notes first when the leading version changes (marked
+`!`), and recording anything surprising in AGENTS.md. Then:
+
+```bash
+make update        # validate, pull, recreate what changed
+make smoke
+```
+
+linuxserver rebuilds a release tag weekly with its base image's security
+fixes, so `make update` also brings those in without a version change. Three
+pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
+Postgres (a major is a migration once there is data), Profilarr (V2 is a
+closed beta) and the LDAP outpost (it moves with the gateway's `AUTHENTIK_TAG`).
+
+## Backups
+
+`media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15:
+
+- every SQLite database under `CONFIG_ROOT`, found by its header rather than a
+  list, copied through SQLite's online backup API and checked with
+  `quick_check` - a database file copied while it is written can restore to
+  something that does not open, or opens and is wrong;
+- Jellystat's and Dispatcharr's Postgres, through `pg_dump`;
+- the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
+  the live database files and `rendered/`, which every `up` writes again;
+- `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
+  there is none - an archive is a weaker place for the stack's credentials
+  than the VM;
+- a `MANIFEST` of checksums over all of it.
+
+It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library is not
+backed up here; docs/01-proxmox.md section 4 covers the VM as a whole.
+
+`media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
+archive into a scratch directory, verifies every checksum, runs
+`integrity_check` on every database, and has `pg_restore` read every dump. It
+touches nothing live, which is why it can run unattended. Both refuse a
+corrupted database and a tampered archive; that was tested.
+
+To restore:
+
+```bash
+make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
+```
+
+It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks
+the archive, reloads the Postgres dumps into fresh servers and starts
+everything again. The drill runs first; a restore of an archive that fails it
+does not begin.
+
+## The namespace repair
+
+When Docker restarts gluetun - a crash, a daemon restart - gluetun gets a new
+network namespace and its members are left in the old one, with no interfaces
+at all. They fail closed; they also stay broken. `media-heal.timer` runs
+`scripts/heal.sh` every two minutes, compares each member's namespace with
+gluetun's by inode, and recreates only the stranded ones. Compose's own
+`depends_on: restart: true` covers the case where Compose recreates gluetun.
+
+## When something is wrong
+
+| Symptom | Likely cause |
+|---|---|
+| Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
+| gluetun never becomes healthy; its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
+| gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |
+| A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
+| Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
+| An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because WireGuard peers reach the VM as the Pi does |
+| Decluttarr restarts every few seconds | A client it was given does not answer, or an \*arr names its download client something other than `qBittorrent` |
+| `config-render` exited 1 | A template needs a token that is empty - usually Janitorr's. `docker compose logs config-render` names it |
+| A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
+| Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
+| Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`; check that AdGuard answers there |
+| Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
+| Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
+
+## Migrating from the old stack
+
+The old `compose.yml` (in this repository's history, before commit `826935d`)
+kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
+`/mnt/hdd1/media` at `/data` for the \*arrs and at `/media` for Jellyfin.
+
+1. **Stop the old stack**, and back up both trees.
+2. **Library.** Mount the old disk at `DATA_ROOT` (docs/01-proxmox.md, 2a), and
+   move its contents into `torrents/` and `media/`. On one filesystem, `mv`
+   is instant. Then `sudo chown -R PUID:PGID` the tree, or set `PUID` and
+   `PGID` to the old owner's IDs.
+3. **State.** Copy each app's old `config` directory to `CONFIG_ROOT/<app>`:
+   `sonarr`, `radarr`, `lidarr`, `prowlarr`, `bazarr`, `jellyfin`, `autobrr`,
+   `profilarr`, `wizarr`, `tdarr`, `dispatcharr`; the old `readarr` to
+   `bookshelf`; the old `jellyseerr` to `seerr`, which migrates it in place.
+   `chown` each to the stack's account.
+4. **Secrets.** Leave the \*arr keys empty in `.env`: the `env` step adopts
+   each one from its `config.xml`, so every consumer configured with the old
+   keys keeps working. Put qBittorrent's existing account into
+   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, then
+   `sudo ./scripts/seed.sh --converge` with it stopped, which adds the API key.
+5. **Paths.** In each \*arr, move the root folders to `/data/media/...`
+   (Mass Editor, and "No, I'll move the files myself") and the download
+   client's category paths to `/data/torrents/...`. In qBittorrent, point
+   existing torrents at their new location. In Jellyfin, replace each
+   library's `/media/...` folder with `/data/media/...`; watched state is kept
+   by provider ID for matched items, so back up first all the same.
+6. **Jellystat.** Dump the old database (`jfstat`, owned by `jfstat_admin`)
+   and load it into the new one: `pg_restore --no-owner -U jfstat -d jfstat`
+   inside `media-jellystat-db`.
+7. `make setup`, then `make smoke`.
+
+Two things from the old stack are gone on purpose: Dragonfly, because
+Dispatcharr's all-in-one image runs its own Redis; and `WIZARR_URL` and
+`WIZARR_DISABLE_AUTH`, which current Wizarr no longer reads.

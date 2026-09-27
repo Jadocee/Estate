@@ -122,6 +122,8 @@ if kind == "hex":
     print(secrets.token_hex(16))
 elif kind == "qbt":
     print("qbt_" + "".join(secrets.choice(alnum) for _ in range(28)))
+elif kind == "tdarr":
+    print("tapi_" + secrets.token_hex(16))
 else:
     print("".join(secrets.choice(alnum) for _ in range(int(kind))))
 GEN
@@ -189,6 +191,8 @@ PUT
     echo "generated ${key}"
   done
   [[ -n "${JELLYSTAT_JWT_SECRET:-}" ]] || { put JELLYSTAT_JWT_SECRET "$(gen 48)"; echo "generated JELLYSTAT_JWT_SECRET"; }
+  # Seeded into Tdarr's configuration once; a later one is simply a new key.
+  [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."

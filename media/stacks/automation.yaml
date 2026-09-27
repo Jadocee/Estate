@@ -167,6 +167,12 @@ services:
       internalNode: "true"
       inContainer: "true"
       nodeName: media-internal
+      # Local accounts, bcrypt-hashed. The first account registered becomes
+      # the administrator and closes registration, so register straight after
+      # the first start (docs/02-install.md).
+      auth: "true"
+      seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
+      apiKey: ${TDARR_API_KEY}
     volumes:
       - ${CONFIG_ROOT}/tdarr/server:/app/server
       - ${CONFIG_ROOT}/tdarr/configs:/app/configs
