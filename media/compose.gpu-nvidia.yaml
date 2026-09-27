@@ -1,0 +1,18 @@
+# NVIDIA, through the NVIDIA Container Toolkit on the VM (docs/01-proxmox.md).
+# Add this file to COMPOSE_FILE only once `nvidia-smi` works on the VM itself.
+x-nvidia: &nvidia
+  environment:
+    NVIDIA_VISIBLE_DEVICES: all
+    NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  jellyfin: *nvidia
+  tdarr: *nvidia
+  dispatcharr: *nvidia

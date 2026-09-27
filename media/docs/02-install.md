@@ -1,0 +1,144 @@
+# Installing
+
+## 1. The VM
+
+A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_MEDIA_HOST`
+on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted. Then, as root:
+
+```bash
+apt install nftables python3 curl sudo qemu-guest-agent age
+```
+
+Docker Engine comes from Docker's own Debian repository, not Debian's
+`docker.io` package, and is installed by hand like the gateway's: follow
+<https://docs.docker.com/engine/install/debian/>. The stack needs Compose 2.20
+or later, which that repository's `docker-compose-plugin` provides.
+
+The operator - the account that runs `setup.sh` and owns `.env` - needs the
+Docker socket. Membership of the `docker` group is root-equivalent, so nothing
+here grants it for you:
+
+```bash
+usermod -aG docker <you>          # then log out and in again
+```
+
+## 2. The gateway side
+
+Nothing on the Pi needs to change for the core stack: `media`, `qbit`,
+`prowlarr`, `sonarr` and `radarr` are already routed to `VM_MEDIA_HOST`, and
+AdGuard's `*.${DOMAIN}` rewrite already sends every name to the Pi. The
+optional services have routes of their own in the gateway's
+`config/templates/traefik/dynamic/media.yaml.tmpl`; a route whose service is
+not running answers 502.
+
+Check that the three shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP` and
+`ADMIN_SUBNET` are spelled the same, and must hold the same values, in both
+repositories' `.env`. With this repository checked out beside the gateway's,
+the gateway's `make validate` also compares the ports.
+
+## 3. Configure and install
+
+```bash
+git clone https://github.com/Jadocee/selfhost-media.git /opt/media
+cd /opt/media
+cp .env.example .env && chmod 600 .env
+$EDITOR .env
+```
+
+Fill in the addresses, the paths, `COMPOSE_PROFILES` and the VPN section. Leave
+the secrets empty: the `env` step generates each one, and adopts the key an
+\*arr already holds if you are bringing an old configuration across
+(docs/05-operations.md, migrating). For the VPN, take the WireGuard private
+key and address from your provider's configuration generator; for Mullvad,
+that is the account page's WireGuard configuration, one device.
+
+```bash
+make setup
+```
+
+| Step | Runs as | What it does |
+|---|---|---|
+| `preflight` | you | tools, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
+| `env` | you | generates every empty secret; never replaces one bound to existing state |
+| `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
+| `host` | root | the account, the trees, `daemon.json`, the five networks |
+| `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
+| `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
+| `stack` | you | pulls the pinned images and waits for every container |
+| `schedule` | root | the heal, backup, drill and smoke timers |
+| `smoke` | root | proves the result |
+
+At the `firewall` step, open a second SSH session before typing `keep`: if the
+new session cannot connect, let the 120 seconds run out and the previous table
+comes back. A step that fails names the command that resumes from it.
+
+## 4. First run, app by app
+
+The order below avoids doing anything twice. Every URL is the gateway's route,
+from a machine in `ADMIN_SUBNET` or on WireGuard; each admin route asks for an
+Authentik session first and then for the app's own login.
+
+1. **qBittorrent** - `https://qbit.${DOMAIN}`, log in as `QBITTORRENT_USER`
+   with `QBITTORRENT_PASSWORD`. The save path, the `wg0` binding and the
+   reverse-proxy settings are seeded. Add the categories `tv`, `movies`,
+   `music` and `books`; with automatic torrent management on, each lands in
+   `/data/torrents/<category>`. Set share limits if Decluttarr is to clear
+   finished torrents.
+2. **Sonarr, Radarr, Lidarr, Bookshelf** - each asks for its own username and
+   password on first visit (Forms authentication is fixed in `.env`; the API
+   key already is). Then in each:
+   - Media Management: root folder `/data/media/tv` (`movies`, `music`,
+     `books`), and "Use hardlinks instead of copy" left on.
+   - Download Clients: qBittorrent, named `qBittorrent`, host `localhost`,
+     port `8080`, the qBittorrent account, category `tv` (`movies`, `music`,
+     `books`).
+   - Connect: Jellyfin at `jellyfin:8096`, with an API key made in Jellyfin
+     (step 4), so new imports appear without a library scan.
+3. **Prowlarr** - its own login, then Settings, Apps: add each \*arr with
+   Prowlarr server `http://prowlarr:9696`, the app at `http://sonarr:8989` (and
+   so on) and the app's key from `.env`. With the `flaresolverr` profile on,
+   add an indexer proxy of type FlareSolverr at `http://localhost:8191` and tag
+   the indexers that need it.
+4. **Jellyfin** - `https://media.${DOMAIN}`: the wizard, then libraries at
+   `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The Pi is
+   already a known proxy. With a GPU, Dashboard, Playback, Transcoding: VAAPI
+   or QSV (Intel), NVENC (NVIDIA), device `/dev/dri/renderD128`. Make an API
+   key (Dashboard, API Keys) for the \*arrs, Seerr, Jellystat and Janitorr.
+5. **Seerr** (`requests`) - `https://requests.${DOMAIN}`: sign in with
+   Jellyfin at `http://jellyfin:8096`, then add Sonarr and Radarr at
+   `sonarr:8989` and `radarr:7878` with their `.env` keys.
+6. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
+   turn on Forms authentication - Bazarr ships with none, and every WireGuard
+   peer reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
+   Radarr at `localhost:7878` with their keys.
+7. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
+   first start and register: the first account registered is Tdarr's
+   administrator, and registration closes behind it. Until then, anyone who
+   reaches the route could claim it - which, behind `chain-admin` and the
+   gateway's peer rule, is you. Libraries under `/data/media`, the transcode
+   cache at `/temp`.
+8. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
+   Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
+   at their route, each with its own login; Wizarr at
+   `https://invite.${DOMAIN}`. docs/03-services.md lists every address.
+9. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
+   a Jellyfin account for it in `JANITORR_JELLYFIN_USER` and
+   `JANITORR_JELLYFIN_PASSWORD`, `SEERR_API_KEY` and `JELLYSTAT_API_KEY` if
+   those profiles are on, add `janitorr` to `COMPOSE_PROFILES`, and
+   `make reload`. It starts in dry-run mode; read its log for a week before
+   setting `JANITORR_DRY_RUN=false`.
+
+Then `make smoke`, and from a LAN machine that is not the Pi, the one check the
+VM cannot make of itself (docs/04-security.md):
+
+```bash
+nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
+```
+
+## 5. Changing things later
+
+Edit `.env`, then `make reload`: it re-runs the install order without the
+install-only steps, applies the firewall only when what it would load differs
+from what is loaded, and lets Compose recreate whatever the change touched.
+Every `up` also re-renders the profile-aware configurations, so switching a
+profile on or off updates Decluttarr's and Unpackerr's lists with it.

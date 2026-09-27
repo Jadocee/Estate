@@ -1,0 +1,159 @@
+# selfhost-media
+
+The media stack for the Proxmox VM behind
+[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): Jellyfin, the
+\*arr apps and their helpers, with every indexer, tracker and subtitle lookup
+leaving through a commercial WireGuard tunnel, and nothing reachable except
+through the gateway on the Pi.
+
+The gateway authenticates, terminates TLS and routes; this repository runs
+what it routes to, and enforces on the VM the two things the gateway's design
+assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
+that the download side has no path to the internet but the tunnel.
+
+## What runs
+
+| Service | Profile | Reaches the internet | Route on the gateway |
+|---|---|---|---|
+| gluetun | core | owns the tunnel | – |
+| qBittorrent | core | tunnel | `qbit.${DOMAIN}`, chain-admin |
+| Prowlarr | core | tunnel | `prowlarr.${DOMAIN}`, chain-admin |
+| Sonarr, Radarr | core | tunnel | `sonarr`, `radarr`, chain-admin |
+| Jellyfin | core | direct, internet only | `media.${DOMAIN}`, chain-internal |
+| FlareSolverr | `flaresolverr` | tunnel | none: Prowlarr's, on loopback |
+| Bazarr | `subtitles` | tunnel | `bazarr.${DOMAIN}`, chain-admin |
+| Lidarr | `music` | tunnel | `lidarr.${DOMAIN}`, chain-admin |
+| Bookshelf (Readarr's fork) | `books` | tunnel | `bookshelf.${DOMAIN}`, chain-admin |
+| autobrr | `autobrr` | tunnel | `autobrr.${DOMAIN}`, chain-admin |
+| Dispatcharr | `iptv` | tunnel | `iptv.${DOMAIN}`, chain-admin |
+| Seerr | `requests` | direct, internet only | `requests.${DOMAIN}`, chain-internal |
+| Wizarr | `invites` | none | `invite.${DOMAIN}`, chain-internal |
+| Unpackerr, Decluttarr | `unpack`, `declutter` | none | – |
+| Janitorr | `janitorr` | none | – |
+| Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
+| Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
+| Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
+| Authentik LDAP outpost | `ldap` | the Pi's Traefik only | – |
+
+`COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
+there, so a plain `docker compose up -d` and `make up` start the same set.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_MEDIA_HOST"| FW
+  LAN(["any other LAN host,<br/>the TV included"]) -.->|"dropped"| FW
+
+  subgraph VM["the media VM"]
+    direction LR
+    FW["table inet media<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
+
+    subgraph NS["gluetun's namespace"]
+      direction TB
+      GLU["gluetun"]
+      MEMBERS["qbittorrent, prowlarr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr, flaresolverr<br/>- no interface of their own"]
+      MEMBERS -->|"share its interfaces"| GLU
+    end
+
+    DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
+    INGRESS["media_ingress<br/>jellystat, wizarr"]
+    APPS["media_apps, internal<br/>every service by name"]
+
+    FW --> GLU
+    FW --> DIRECT
+    FW --> INGRESS
+    GLU -.- APPS
+    DIRECT -.- APPS
+    INGRESS -.- APPS
+  end
+
+  GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])
+  DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
+```
+
+Three properties carry the design, each enforced twice:
+
+- **The download side has no second path.** Its containers share gluetun's
+  namespace and hold no interface of their own, so gluetun's firewall is a
+  kill switch by construction. Outside gluetun, the VM's forward chain lets
+  the `media-vpn` bridge send the tunnel's UDP and nothing else, so even a
+  gluetun with its firewall flushed cannot leak.
+- **Only the Pi reaches the stack.** Every port binds to `VM_MEDIA_HOST`, and
+  the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`. There
+  is no port list to maintain. Because WireGuard peers also arrive as
+  `PI_LAN_IP`, the apps keep their own logins: the \*arrs take Forms
+  authentication from `.env` and cannot be switched to "disabled for local
+  addresses".
+- **What does not need the internet cannot reach it, and nothing reaches the
+  LAN.** Five declared networks with pinned bridge names give four egress
+  classes: tunnel, internet-only, none and internal. A bridge Docker invents
+  for an undeclared network is dropped both ways.
+
+docs/04-security.md tabulates every layer, what it stops and how to prove it.
+
+## Quick start
+
+On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
+installed and the operator in the `docker` group:
+
+```bash
+git clone https://github.com/Jadocee/selfhost-media.git /opt/media
+cd /opt/media
+cp .env.example .env && chmod 600 .env && $EDITOR .env
+make setup
+```
+
+`make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
+preparation, the firewall (which reverts after 120 seconds unless you type
+`keep`), seeds, the stack, the timers and the smoke test, in that order.
+`./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
+follow docs/02-install.md for each app's first-run settings and the wiring
+between them.
+
+## Day to day
+
+```bash
+make validate     # the gate: .env, rendering, firewall, Compose, invariants
+make up           # start what COMPOSE_PROFILES enables
+make reload       # apply a changed .env: host, firewall, seeds, containers
+make update       # pull the pinned images and recreate what changed
+make smoke        # prove it works and does not leak
+make backup       # CONFIG_ROOT now; nightly on a timer
+make drill        # prove the newest backup restores, touching nothing
+make check-tags   # report pins that have moved upstream
+```
+
+## Repository layout
+
+```
+compose.yaml              includes stacks/*.yaml
+compose.gpu-intel.yaml    /dev/dri for Jellyfin, Tdarr, Dispatcharr
+compose.gpu-nvidia.yaml   the NVIDIA Container Toolkit equivalent
+stacks/
+  vpn.yaml                gluetun and its namespace
+  library.yaml            Jellyfin, the LDAP outpost
+  requests.yaml           Seerr, Wizarr
+  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
+  stats.yaml              Jellystat and its Postgres
+config/
+  static/gluetun/         control-server roles, post-rules, port-forward hook
+  templates/              rendered by scripts/render.sh from .env
+scripts/                  setup.sh owns the install order; each script says what it does
+docs/
+  01-proxmox.md           the VM: disks, storage, GPU passthrough, backups
+  02-install.md           installing, and each app's first run
+  03-services.md          every service, and how they reach each other
+  04-security.md          the layers, what each stops, how to prove it
+  05-operations.md        updates, backups, recovery, failure modes, migration
+AGENTS.md                 decisions and invariants: read before changing anything
+```
+
+## Relationship to the gateway
+
+The gateway's routes, chains and DNS rewrite are in
+selfhost-gateway's `config/templates/traefik/dynamic/media.yaml.tmpl`; its
+`make validate` compares the ports those routes use with the ones this stack
+publishes whenever this repository is checked out beside it. The two share
+three values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
+`PI_LAN_IP` and `ADMIN_SUBNET`.

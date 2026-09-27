@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# The install order, and the only place it exists. Run as the operator, not
+# as root: the steps that need root escalate one by one, so .env stays the
+# operator's and docker compose never runs as root.
+#
+#   ./scripts/setup.sh                 every step, in order
+#   ./scripts/setup.sh --list          the steps
+#   ./scripts/setup.sh --from STEP     resume after fixing something
+#   ./scripts/setup.sh --only STEP     run one step
+#   ./scripts/setup.sh --dry-run       print what would run
+#   ./scripts/setup.sh --reload        apply a changed .env to the running stack
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${ROOT}"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+STEPS=(preflight env validate host firewall seed stack schedule smoke)
+declare -A WHAT=(
+  [preflight]="the tools, the docker group, and that .env describes this host"
+  [env]="generate every empty secret in .env, or adopt the one an app already holds"
+  [validate]="scripts/validate.sh"
+  [host]="the account, the trees, Docker's daemon.json and the networks (root)"
+  [firewall]="table inet media, with a 120-second revert unless kept (root)"
+  [seed]="qBittorrent's account and key, Jellyfin's known proxy (root)"
+  [stack]="pull the images and start everything COMPOSE_PROFILES enables"
+  [schedule]="the heal, backup, drill and smoke timers (root)"
+  [smoke]="prove the running stack works and does not leak (root)"
+)
+RELOAD_STEPS=(env validate host firewall seed stack schedule)
+
+mode=all from="" only="" dry=false
+while (( $# )); do
+  case "$1" in
+    --list) for s in "${STEPS[@]}"; do printf '  %-10s %s\n' "${s}" "${WHAT[${s}]}"; done; exit 0 ;;
+    --from) from="${2:?--from needs a step}"; shift ;;
+    --only) only="${2:?--only needs a step}"; shift ;;
+    --dry-run) dry=true ;;
+    --reload) mode=reload ;;
+    *) echo "unknown option: $1 (see --list)" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+if [[ $EUID -eq 0 ]]; then
+  echo "Run this as the operator, not with sudo: .env must stay yours, and the" >&2
+  echo "steps that need root ask for it themselves." >&2
+  exit 1
+fi
+
+as_root() { sudo "$@"; }
+
+# --- steps ------------------------------------------------------------------
+step_preflight() {
+  local missing=()
+  for tool in docker nft python3 curl sudo ip; do
+    command -v "${tool}" >/dev/null || missing+=("${tool}")
+  done
+  if (( ${#missing[@]} )); then
+    echo "Missing: ${missing[*]}. docs/02-install.md, step 1, installs them." >&2
+    return 1
+  fi
+  local v
+  v="$(docker compose version --short 2>/dev/null || true)"
+  if [[ -z "${v}" ]]; then
+    echo "docker compose (v2) is missing." >&2; return 1
+  fi
+  if ! python3 - "${v}" <<'VER'
+import sys
+parts = [int(x) for x in sys.argv[1].lstrip("v").split(".")[:2]]
+sys.exit(0 if parts >= [2, 20] else 1)
+VER
+  then
+    echo "docker compose ${v} is too old: depends_on 'restart' and 'required' need 2.20." >&2
+    return 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "$(id -un) cannot reach the Docker socket. Membership of the docker group" >&2
+    echo "is root-equivalent, which is why nothing here grants it for you:" >&2
+    echo "  sudo usermod -aG docker $(id -un)   # then log in again" >&2
+    return 1
+  fi
+  if [[ ! -f .env ]]; then
+    cp .env.example .env
+    chmod 600 .env
+    echo "Created .env from .env.example. Fill it in, then run this again." >&2
+    return 1
+  fi
+  load_env .env
+  # A file that agrees with itself can still describe another network.
+  if ! ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -q " ${VM_MEDIA_HOST}/"; then
+    echo "${LAN_IF} does not hold ${VM_MEDIA_HOST} on this host:" >&2
+    ip -4 -br addr >&2
+    echo "Every port binds to VM_MEDIA_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2
+    return 1
+  fi
+  [[ -c /dev/net/tun ]] || { echo "/dev/net/tun is missing; gluetun needs it." >&2; return 1; }
+  if [[ "${COMPOSE_FILE}" == *gpu-intel* && ! -e /dev/dri/renderD128 ]]; then
+    echo "COMPOSE_FILE names compose.gpu-intel.yaml, and /dev/dri/renderD128 does not exist (docs/01-proxmox.md)." >&2
+    return 1
+  fi
+  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! nvidia-smi >/dev/null 2>&1; then
+    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and nvidia-smi fails on this host (docs/01-proxmox.md)." >&2
+    return 1
+  fi
+  echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_MEDIA_HOST}."
+}
+
+# A secret bound to state an app has already written is never replaced: the
+# consumers were configured with the old one. An *arr's key is adopted from
+# its config.xml instead; anything else stops, naming the way out.
+step_env() {
+  load_env .env
+  local changed=0
+  gen() {
+    python3 - "$1" <<'GEN'
+import secrets, string, sys
+kind = sys.argv[1]
+alnum = string.ascii_letters + string.digits
+if kind == "hex":
+    print(secrets.token_hex(16))
+elif kind == "qbt":
+    print("qbt_" + "".join(secrets.choice(alnum) for _ in range(28)))
+elif kind == "tdarr":
+    print("tapi_" + secrets.token_hex(16))
+else:
+    print("".join(secrets.choice(alnum) for _ in range(int(kind))))
+GEN
+  }
+  put() {
+    local key="$1" value="$2"
+    python3 - .env "${key}" "${value}" <<'PUT'
+import sys
+path, key, value = sys.argv[1:]
+lines = open(path).read().splitlines()
+for i, line in enumerate(lines):
+    if line.startswith(key + "="):
+        lines[i] = f"{key}={value}"
+        break
+else:
+    lines.append(f"{key}={value}")
+open(path, "w").write("\n".join(lines) + "\n")
+PUT
+    changed=1
+  }
+  state() { as_root test -e "$1"; }
+
+  local app key file existing
+  for pair in sonarr:SONARR_API_KEY radarr:RADARR_API_KEY prowlarr:PROWLARR_API_KEY \
+              lidarr:LIDARR_API_KEY bookshelf:BOOKSHELF_API_KEY; do
+    app="${pair%%:*}" key="${pair#*:}"
+    [[ -z "${!key:-}" ]] || continue
+    file="${CONFIG_ROOT}/${app}/config.xml"
+    if state "${file}"; then
+      existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')"
+      if [[ -z "${existing}" ]]; then
+        echo "${file} exists and holds no API key this can adopt; set ${key} by hand." >&2
+        return 1
+      fi
+      put "${key}" "${existing}"
+      echo "adopted ${key} from ${file}"
+    else
+      put "${key}" "$(gen hex)"
+      echo "generated ${key}"
+    fi
+  done
+
+  if [[ -z "${QBITTORRENT_PASSWORD:-}" || -z "${QBITTORRENT_API_KEY:-}" ]]; then
+    if state "${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"; then
+      echo "qBittorrent already has a configuration, and .env lacks its password or API key." >&2
+      echo "Put the account you use into .env, then: docker compose stop qbittorrent &&" >&2
+      echo "sudo ./scripts/seed.sh --converge. Every *arr that stores the password needs it too." >&2
+      return 1
+    fi
+    [[ -n "${QBITTORRENT_PASSWORD:-}" ]] || { put QBITTORRENT_PASSWORD "$(gen 24)"; echo "generated QBITTORRENT_PASSWORD"; }
+    [[ -n "${QBITTORRENT_API_KEY:-}" ]] || { put QBITTORRENT_API_KEY "$(gen qbt)"; echo "generated QBITTORRENT_API_KEY"; }
+  fi
+
+  # Postgres takes its password once, at initdb; a new one would not open the
+  # database the old one created.
+  for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
+    app="${pair%%:*}" key="${pair#*:}"
+    [[ -z "${!key:-}" ]] || continue
+    if as_root sh -c "[ -n \"\$(ls -A '${CONFIG_ROOT}/${app}' 2>/dev/null)\" ]"; then
+      echo "${CONFIG_ROOT}/${app} holds a database, and ${key} is empty." >&2
+      echo "Restore the old .env's value, or remove that directory to start the database afresh." >&2
+      return 1
+    fi
+    put "${key}" "$(gen 32)"
+    echo "generated ${key}"
+  done
+  [[ -n "${JELLYSTAT_JWT_SECRET:-}" ]] || { put JELLYSTAT_JWT_SECRET "$(gen 48)"; echo "generated JELLYSTAT_JWT_SECRET"; }
+  # Seeded into Tdarr's configuration once; a later one is simply a new key.
+  [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+
+  chmod 600 .env
+  (( changed )) || echo "Every secret is already set."
+}
+
+step_validate() { ./scripts/validate.sh; }
+step_host() { as_root ./scripts/host-prep.sh; }
+step_firewall() {
+  if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then
+    return 0
+  fi
+  as_root ./scripts/firewall.sh
+}
+step_seed() {
+  if [[ "${mode}" == reload ]]; then
+    as_root ./scripts/seed.sh --check
+  else
+    as_root ./scripts/seed.sh
+  fi
+}
+step_stack() {
+  docker compose pull --quiet
+  # Compose recreates whatever a changed .env or stack file touched; the
+  # namespace members follow gluetun through depends_on restart: true.
+  docker compose up -d --remove-orphans --wait --wait-timeout 600
+}
+step_schedule() { as_root ./scripts/schedule.sh; }
+step_smoke() { as_root ./scripts/smoke.sh; }
+
+# --- run --------------------------------------------------------------------
+if [[ "${mode}" == reload ]]; then
+  run=("${RELOAD_STEPS[@]}")
+else
+  run=("${STEPS[@]}")
+fi
+if [[ -n "${only}" ]]; then
+  printf '%s\n' "${run[@]}" | grep -qx "${only}" || { echo "No step '${only}' (see --list)." >&2; exit 2; }
+  run=("${only}")
+elif [[ -n "${from}" ]]; then
+  printf '%s\n' "${run[@]}" | grep -qx "${from}" || { echo "No step '${from}' (see --list)." >&2; exit 2; }
+  while [[ "${run[0]}" != "${from}" ]]; do run=("${run[@]:1}"); done
+fi
+
+for s in "${run[@]}"; do
+  echo "==> ${s}: ${WHAT[${s}]}"
+  ${dry} && continue
+  if ! "step_${s}"; then
+    echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
+    exit 1
+  fi
+done
+echo "Done."
