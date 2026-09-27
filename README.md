@@ -226,8 +226,7 @@ that was supposed to authenticate them.
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
-├── docs/                     detailed reference, see index below
-└── vms/media/                NOT for the Pi — copy to the Proxmox VM
+└── docs/                     detailed reference, see index below
 ```
 
 The distinction that matters: **`config/templates/` is rendered, `config/static/`
@@ -236,15 +235,19 @@ variable must be added to `VARS` in `scripts/render.sh`. A variable that is used
 but not set fails the render rather than substituting an empty string, because
 an empty `ipAllowList` or ACL does not look like a failure until it is one.
 
-`vms/media/` is deliberately inside this tree so the whole deployment is
-versioned together, but it is deployed to the media VM rather than the Pi.
+Two neighbours live in repositories of their own. The media VM is
+[selfhost-media](https://github.com/Jadocee/selfhost-media), which this
+gateway fronts through `config/templates/traefik/dynamic/media.yaml.tmpl`.
+`make validate` compares those routes with the ports it publishes, and the
+three shared values in both `.env` files, against a sibling checkout
+(`../selfhost-media`, or `MEDIA_REPO`).
 
-The standby is the exception. It is a separate repository,
-selfhost-gateway-backup, deployed to the Pi Zero 2 W. Its AdGuard and Unbound
-pins, its copies of `unbound.conf`, `dns-health.sh`, `lib.sh` and `render.sh`,
-and its VRRP parameters must match these. `make validate` compares them
-against a sibling checkout (`../selfhost-gateway-backup`, or `STANDBY_REPO`)
-and says "not checked" when there is none.
+The standby is the other: selfhost-gateway-backup, deployed to the Pi Zero
+2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
+`dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
+these. `make validate` compares them against a sibling checkout
+(`../selfhost-gateway-backup`, or `STANDBY_REPO`). Either comparison says "not
+checked" when its checkout is absent.
 
 ## Documentation
 
@@ -254,7 +257,7 @@ and says "not checked" when there is none.
 | [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
-| [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
+| [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media VM |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |

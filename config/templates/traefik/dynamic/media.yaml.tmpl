@@ -1,3 +1,7 @@
+# The media VM runs selfhost-media. Its optional services are Compose
+# profiles there, and this file cannot see which are on, so every route is
+# here: one whose service is off answers 502. validate.sh compares these ports
+# with the ones selfhost-media publishes when that checkout sits beside this one.
 http:
   routers:
     jellyfin:
@@ -70,6 +74,151 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Household-facing like Jellyfin, and on its chain for the same reason:
+    # it signs people in with their Jellyfin accounts, from any LAN device
+    # or WireGuard peer, and forward auth would add a second identity.
+    seerr:
+      rule: 'Host(`requests.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: seerr
+      middlewares:
+        - chain-internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Invitations are opened by the people being invited, who have no
+    # Authentik account; Wizarr's own login guards its administration.
+    wizarr:
+      rule: 'Host(`invite.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: wizarr
+      middlewares:
+        - chain-internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    bazarr:
+      rule: 'Host(`bazarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: bazarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    lidarr:
+      rule: 'Host(`lidarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: lidarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    bookshelf:
+      rule: 'Host(`bookshelf.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: bookshelf
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    autobrr:
+      rule: 'Host(`autobrr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: autobrr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    dispatcharr:
+      rule: 'Host(`iptv.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: dispatcharr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    jellystat:
+      rule: 'Host(`stats.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: jellystat
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    tdarr:
+      rule: 'Host(`tdarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: tdarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    profilarr:
+      rule: 'Host(`profilarr.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: profilarr
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
   services:
     jellyfin:
       loadBalancer:
@@ -106,3 +255,63 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:7878'
+
+    seerr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:5055'
+
+    wizarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:5690'
+
+    bazarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:6767'
+
+    lidarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8686'
+
+    bookshelf:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8787'
+
+    autobrr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:7474'
+
+    dispatcharr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:9191'
+
+    jellystat:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:3000'
+
+    tdarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8265'
+
+    profilarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:6868'

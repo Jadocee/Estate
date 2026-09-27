@@ -947,6 +947,19 @@ ORDERPY
       [[ -n "${line}" ]] && bad "${line#FAIL }"
     done <<<"${order}"
   fi
+
+  # Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
+  # for Traefik, so only this Pi can tell a peer from a route. Below the wg0
+  # accept the drop never matches, and every peer reaches the apps unguarded.
+  media_drop="$(grep -nE "^[[:space:]]*iifname \"wg0\" ip daddr ${VM_MEDIA_HOST//./\\.} .* drop( |$)" <<<"${fwd}" | head -n1 | cut -d: -f1)"
+  wg_accept="$(grep -nE '^[[:space:]]*iifname "wg0" accept' <<<"${fwd}" | head -n1 | cut -d: -f1)"
+  if [[ -z "${media_drop}" ]]; then
+    bad "forward drops nothing from wg0 to VM_MEDIA_HOST, so WireGuard peers reach the media apps around Traefik and chain-admin"
+  elif [[ -z "${wg_accept}" || ${media_drop} -gt ${wg_accept} ]]; then
+    bad "the wg0 drop to VM_MEDIA_HOST is not above 'iifname \"wg0\" accept', which admits the peers first"
+  else
+    pass "WireGuard peers reach the media VM through Traefik only, SSH aside"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -1717,6 +1730,75 @@ PARITYPY
         FAIL*) bad "standby: ${line#FAIL }" ;;
       esac
     done <<<"${parity}"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# The media VM is selfhost-media, and a port that moves on one side only is a
+# route that answers 502 or a published port nothing routes to. Compared here,
+# against a sibling checkout, like the standby.
+# ---------------------------------------------------------------------------
+MEDIA_REPO="${MEDIA_REPO:-${ROOT}/../selfhost-media}"
+if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
+  note "media parity NOT checked — no selfhost-media checkout at ${MEDIA_REPO} (set MEDIA_REPO)"
+else
+  media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
+           python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
+import os, pathlib, re, sys
+
+repo = pathlib.Path(sys.argv[1])
+routes = pathlib.Path("config/templates/traefik/dynamic/media.yaml.tmpl").read_text()
+routed = {int(p) for p in re.findall(r"url:\s*'http://\$\{VM_MEDIA_HOST\}:(\d+)'", routes)}
+
+published = {}
+for stack in sorted(repo.glob("stacks/*.yaml")):
+    text = stack.read_text()
+    for port in re.findall(r"(?m)^\s*-\s*[\"']?\$\{VM_MEDIA_HOST(?::\?[^}]*)?\}:(\d+):\d+", text):
+        published[int(port)] = stack.name
+
+if not routed:
+    print("FAIL media.yaml.tmpl routes no http://${VM_MEDIA_HOST}:<port> - the pattern this check reads has changed")
+elif not published:
+    print("FAIL %s/stacks publishes nothing on ${VM_MEDIA_HOST} - the pattern this check reads has changed" % repo)
+else:
+    unrouted = sorted(set(published) - routed)
+    dangling = sorted(routed - set(published))
+    if unrouted:
+        print("FAIL selfhost-media publishes %s with no route here"
+              % ", ".join("%d (%s)" % (p, published[p]) for p in unrouted))
+    if dangling:
+        print("FAIL media.yaml.tmpl routes %s, which selfhost-media does not publish"
+              % ", ".join(map(str, dangling)))
+    if not unrouted and not dangling:
+        print("OK   the %d routed ports are the %d selfhost-media publishes" % (len(routed), len(published)))
+
+env = repo / ".env"
+if env.is_file():
+    theirs = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(PI_LAN_IP|VM_MEDIA_HOST|ADMIN_SUBNET)=(.*)$", line)
+        if m:
+            theirs[m.group(1)] = re.sub(r"\s+", "", m.group(2).strip().strip("\"'"))
+    differ = [k for k in ("PI_LAN_IP", "VM_MEDIA_HOST", "ADMIN_SUBNET")
+              if theirs.get(k) != re.sub(r"\s+", "", os.environ[k])]
+    if differ:
+        print("FAIL %s %s between this .env and selfhost-media's"
+              % (", ".join(differ), "differs" if len(differ) == 1 else "differ"))
+    else:
+        print("OK   PI_LAN_IP, VM_MEDIA_HOST and ADMIN_SUBNET agree with selfhost-media's .env")
+print("DONE")
+MEDIAPY
+)"
+  if [[ "${media}" != *DONE ]]; then
+    bad "the media parity check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${media}" | sed 's/^/      /'
+  else
+    while IFS= read -r line; do
+      case "${line}" in
+        OK*)   pass "media: ${line#OK   }" ;;
+        FAIL*) bad "media: ${line#FAIL }" ;;
+      esac
+    done <<<"${media}"
   fi
 fi
 

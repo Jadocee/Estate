@@ -140,8 +140,8 @@ matches `${DMZ_SUBNET}`, AdGuard records the TV's own address rather than the
 Pi's. The standby runs the same Docker settings, so during a takeover its
 AdGuard records the TV's address too, in its own six-hour query log. Split
 horizon then rewrites `*.${DOMAIN}` to `${PI_LAN_IP}` on either node, which is
-the TV's only route to Jellyfin: the media VM's ruleset drops 8096 from every
-source except the Pi, `${WG_SUBNET}`, `172.16.0.0/12` and loopback.
+the TV's only route to Jellyfin: the media VM's ruleset admits its published
+ports, 8096 among them, from the Pi alone.
 
 **What enforces it: nothing, and nothing on the Pi can.** Ordinary LAN egress
 goes LAN → router → WAN and never crosses the Pi (AGENTS.md §2), so no rule in
@@ -197,7 +197,7 @@ as unknown rather than as a step you can follow.
 
 No, on every reading — and the word *still* is a false premise worth correcting
 first. **No LAN device has ever egressed through any tunnel in this design.**
-The media stack's VPN covers four containers on a different machine.
+The media stack's VPN covers its download containers, on a different machine.
 
 | Reading | Answer |
 |---|---|
@@ -209,9 +209,9 @@ The media stack's VPN covers four containers on a different machine.
 
 A VPN app on the TV also collides with the AdGuard half of the same question.
 Resolve at home while egressing through a provider and you have exactly the
-leak pattern the media stack's `DOT: "on"` decision exists to prevent — the
-tunnel hides the traffic while every hostname is resolved from the home
-address. Resolve through the tunnel instead and you lose the `*.${DOMAIN}`
+leak pattern the media stack's DNS-through-the-tunnel decision exists to
+prevent — the tunnel hides the traffic while every hostname is resolved from
+the home address. Resolve through the tunnel instead and you lose the `*.${DOMAIN}`
 rewrite, so `media.${DOMAIN}` resolves publicly and Jellyfin, deliberately not
 public, becomes unreachable.
 

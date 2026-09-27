@@ -1,7 +1,0 @@
-services:
-  jellyfin:
-    devices:
-      - /dev/dri:/dev/dri
-    group_add:
-      - "44"
-      - "104"
