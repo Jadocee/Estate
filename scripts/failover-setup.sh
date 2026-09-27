@@ -67,7 +67,7 @@ The router advertises PI_LAN_IP as the LAN's only resolver, and nothing covers
 DNS while this Pi's AdGuard is down. To turn failover on, set DNS_VIP and
 STANDBY_LAN_IP in .env and run, on this Pi first:
 
-  make validate && make up && make dmz && make failover
+  make reload     (validate, up, dmz, failover and the rest, in that order)
 
 then build the standby and install the sync, and change the router's DHCP DNS
 to DNS_VIP alone last. docs/07-standby.md section 8 has the whole order.

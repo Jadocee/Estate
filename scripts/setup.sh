@@ -15,6 +15,14 @@
 #   ./scripts/setup.sh --only stack    just one
 #   ./scripts/setup.sh --from bouncer  that step and everything after it
 #   ./scripts/setup.sh --dry-run       print what would run, change nothing
+#   ./scripts/setup.sh --reload        apply a changed .env to a running install
+#   ./scripts/setup.sh --reload --renumber
+#                                      and move wg-easy's peers to WG_SUBNET
+#
+# A reload is the same order with the install-only steps left out: it never
+# writes .env, skips the preflight and the blocklists, and runs the firewall
+# step only when what it would install differs from what is loaded. Changing a
+# value after the install is otherwise the same as installing it.
 #
 # Steps needing root call sudo themselves, so run this as the user who owns
 # the checkout rather than as root.
@@ -31,8 +39,8 @@ STEPS=(
   "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and .env against this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
-  "stack|no|Start the containers (docker compose up -d)"
-  "vpn|no|Set wg-easy's masquerade device and peer keepalive (scripts/wg-easy-config.sh)"
+  "stack|no|Start the containers, and recreate any whose rendered configuration changed"
+  "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
@@ -44,8 +52,10 @@ STEPS=(
 DRY_RUN=0
 ONLY=""
 FROM=""
+RELOAD=0
+RENUMBER=0
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \?//'; }
+usage() { sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \?//'; }
 
 list_steps() {
   printf '%-10s %-5s %s\n' STEP ROOT DESCRIPTION
@@ -59,6 +69,8 @@ list_steps() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --reload) RELOAD=1 ;;
+    --renumber) RENUMBER=1 ;;
     --only) ONLY="${2:?--only needs a step name}"; shift ;;
     --from) FROM="${2:?--from needs a step name}"; shift ;;
     --list) list_steps; exit 0 ;;
@@ -330,12 +342,125 @@ PY
 
 step_validate() { run ./scripts/validate.sh; }
 step_host()     { run as_root ./scripts/host-prep.sh; }
-step_stack()    { run docker compose up -d; }
-step_vpn()      { run ./scripts/wg-easy-config.sh; }
-step_firewall() { run as_root ./scripts/dmz-setup.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
+
+step_vpn() {
+  if [[ ${RENUMBER} -eq 1 ]]; then
+    run ./scripts/wg-easy-config.sh --renumber
+  else
+    run ./scripts/wg-easy-config.sh
+  fi
+}
+
+# config-render rewrites every file on each 'up', but 'up' recreates only the
+# services whose own Compose configuration changed. The others go on with what
+# they read at their last start: Squid, Vector and CrowdSec with all of it, and
+# Traefik with its static file and the LAPI key - its routes it watches. So a
+# changed .env or template reached the routes and nothing else. The stack step
+# therefore compares what config-render wrote before this run with what it
+# writes now, through the service's own mounts, and recreates each reader whose
+# files changed unless 'up' has just started it. Each tree is named after the
+# service that reads it.
+READERS=(traefik squid vector crowdsec)
+
+rendered_fingerprint() {
+  docker compose run --rm --no-deps -T config-render sh -c \
+    'cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort | xargs -r sha256sum' 2>/dev/null
+}
+
+reader_state() {
+  local svc id
+  for svc in "${READERS[@]}"; do
+    id="$(docker compose ps -a -q "${svc}" 2>/dev/null)"
+    [[ -n "${id}" ]] && printf '%s %s\n' "${svc}" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "${id}" 2>/dev/null)"
+  done
+}
+
+step_stack() {
+  local after state_before state_after svc stale=()
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: docker compose up -d, then recreate any of %s whose rendered configuration changed\n' "${READERS[*]}"
+    return 0
+  fi
+  state_before="$(reader_state)"
+  docker compose up -d || return 1
+  if [[ -z "${RENDER_BEFORE}" ]]; then
+    [[ ${RELOAD} -eq 1 ]] &&
+      echo "    note: what config-render wrote before this run could not be read, so nothing was recreated for it; 'make render' recreates every service that reads it"
+    return 0
+  fi
+  after="$(rendered_fingerprint)"
+  if [[ -z "${after}" ]]; then
+    echo "    could not read what config-render wrote: docker compose run --rm config-render ls -R /out" >&2
+    return 1
+  fi
+  state_after="$(reader_state)"
+  for svc in $(comm -3 <(sort <<<"${RENDER_BEFORE}") <(sort <<<"${after}") |
+                 awk '{print $NF}' | grep -v '^\./traefik/dynamic/' | cut -d/ -f2 | sort -u); do
+    [[ " ${READERS[*]} " == *" ${svc} "* ]] || continue
+    if [[ "$(grep "^${svc} " <<<"${state_before}")" == "$(grep "^${svc} " <<<"${state_after}")" ]]; then
+      stale+=("${svc}")
+    fi
+  done
+  if [[ ${#stale[@]} -eq 0 ]]; then
+    echo "    every service that reads rendered configuration has read the current render"
+    return 0
+  fi
+  echo "    rendered configuration changed for ${stale[*]}; recreating them"
+  docker compose up -d --force-recreate --no-deps "${stale[@]}"
+}
+
+# In a reload the firewall step runs only when what it would install differs
+# from what is installed, or the ruleset is not loaded. Applying it asks for
+# 'keep' within 120 seconds and reloads every rule, a cost worth paying for a
+# change and not for a re-run. 'make dmz' applies it regardless. A subshell, so
+# .env never reaches the environment later steps inherit.
+firewall_current() {
+  (
+    load_env "${ROOT}/.env"
+    stage="$(mktemp -d)"
+    trap 'rm -rf "${stage}"' EXIT
+    render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1
+    cat "${stage}/nftables/gateway.nft" > "${stage}/candidate"
+    if [[ -f "${stage}/nftables/standby.nft" ]]; then
+      cat "${stage}/nftables/standby.nft" >> "${stage}/candidate"
+    fi
+    same=0
+    if cmp -s "${stage}/candidate" /etc/nftables.conf; then
+      same=1
+    else
+      echo "    /etc/nftables.conf differs from what .env renders:"
+      diff -U1 /etc/nftables.conf "${stage}/candidate" 2>&1 | sed -n '1,80p' | sed 's/^/      /'
+    fi
+    for unit in "${stage}"/network/*; do
+      installed="/etc/systemd/network/$(basename "${unit}")"
+      if ! cmp -s "${unit}" "${installed}"; then
+        echo "    ${installed} differs from what .env renders:"
+        diff -U1 "${installed}" "${unit}" 2>&1 | sed -n '1,40p' | sed 's/^/      /'
+        same=0
+      fi
+    done
+    if [[ ${same} -eq 1 ]] && ! as_root nft list table inet gateway >/dev/null 2>&1; then
+      echo "    the installed ruleset matches, but table inet gateway is not loaded"
+      same=0
+    fi
+    [[ ${same} -eq 1 ]]
+  )
+}
+
+step_firewall() {
+  if [[ ${RELOAD} -eq 1 && ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run, if what it installs differs from what is loaded: as_root ./scripts/dmz-setup.sh\n'
+    return 0
+  fi
+  if [[ ${RELOAD} -eq 1 ]] && firewall_current; then
+    skip "the ruleset and the network units already match .env, and the ruleset is loaded"
+    return 0
+  fi
+  run as_root ./scripts/dmz-setup.sh
+}
 
 # Blocklists need AdGuard's admin account, which only exists once the setup
 # wizard has been run - and that is a browser step this script cannot do. So
@@ -370,16 +495,37 @@ step_smoke() {
 
 # --- driver -----------------------------------------------------------------
 
+# The steps this run takes are settled before any of them runs, so that the
+# stack step can compare against what config-render wrote before anything in
+# this run changed it: the host step re-renders CrowdSec's whitelist itself.
+SELECTED=()
 started=0
 [[ -z "${FROM}" ]] && started=1
-status=0
-
 for entry in "${STEPS[@]}"; do
-  IFS='|' read -r name needs_root desc <<<"${entry}"
-
+  name="${entry%%|*}"
   [[ -n "${FROM}" && "${name}" == "${FROM}" ]] && started=1
   [[ ${started} -eq 1 ]] || continue
   [[ -z "${ONLY}" || "${ONLY}" == "${name}" ]] || continue
+  [[ ${RELOAD} -eq 1 && " env preflight filters " == *" ${name} "* ]] && continue
+  SELECTED+=("${entry}")
+done
+
+RENDER_BEFORE=""
+for entry in "${SELECTED[@]}"; do
+  [[ "${entry%%|*}" == stack && ${DRY_RUN} -eq 0 ]] && RENDER_BEFORE="$(rendered_fingerprint)"
+done
+
+RESUME="./scripts/setup.sh"
+[[ ${RELOAD} -eq 1 ]] && RESUME+=" --reload"
+[[ ${RENUMBER} -eq 1 ]] && RESUME+=" --renumber"
+if [[ ${RELOAD} -eq 1 ]]; then
+  echo "Applying .env to the running install. The env, preflight and filters steps"
+  echo "belong to an install and are left out."
+fi
+status=0
+
+for entry in "${SELECTED[@]}"; do
+  IFS='|' read -r name needs_root desc <<<"${entry}"
 
   if [[ "${needs_root}" == "yes" ]]; then
     say "${name} (needs root): ${desc}"
@@ -397,13 +543,30 @@ for entry in "${STEPS[@]}"; do
   if [[ ${rc} -ne 0 ]]; then
     echo
     echo "Step '${name}' failed (exit ${rc}). Fix it, then resume with:" >&2
-    echo "  ./scripts/setup.sh --from ${name}" >&2
+    echo "  ${RESUME} --from ${name}" >&2
     status=1
     break
   fi
 done
 
-if [[ ${status} -eq 0 ]]; then
+if [[ ${status} -eq 0 && ${RELOAD} -eq 1 ]]; then
+  cat <<'RELOADED'
+
+Reload complete. What .env also names, and no script here can change:
+
+  Router      PI_LAN_IP: its reservation, the port forwards, the advertised DNS
+              and the static route to the DMZ. WG_PORT: the UDP forward.
+              DMZ_SUBNET: the static route (docs/05-router.md)
+  Public DNS  WG_HOST and DOMAIN: A records at the WAN address, DNS-only
+  AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
+              DOMAIN, if peers at home should reach wg0 directly
+              (docs/01-install.md, Changing .env after the install)
+  Authentik   DOMAIN: every provider's external host
+  Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers
+              after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
+              vpn step lists above
+RELOADED
+elif [[ ${status} -eq 0 ]]; then
   cat <<'DONE'
 
 Setup complete. What is not automated, because it needs a browser or a router:
@@ -424,13 +587,14 @@ Setup complete. What is not automated, because it needs a browser or a router:
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
-               that wg-easy-config.sh can no longer log in (docs/01-install.md)
+               that no script can write to it: make reload names any value
+               to set by hand (docs/01-install.md)
   4. Authentik https://auth.<domain>/if/flow/initial-setup/
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
-               To turn it on: set both, make up, make dmz, make failover;
-               then build selfhost-gateway-backup on a Pi Zero 2 W, put its
-               AdGuard account in .env as STANDBY_ADGUARD_USER and
-               STANDBY_ADGUARD_PASSWORD, and make schedule.
+               To turn it on: set both, then make reload; then build
+               selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard
+               account in .env as STANDBY_ADGUARD_USER and
+               STANDBY_ADGUARD_PASSWORD, and make reload again.
                docs/07-standby.md §8
 
 Then confirm the parts that fail silently:

@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
-# Applies the two wg-easy settings that 15.4.0 cannot take from the
-# environment, through its own API.
+# Converges wg-easy 15.4.0 on .env, through its own API.
 #
-# INIT_* in stacks/access.yaml seeds host, port, CIDR, DNS and allowed IPs on
-# the first start and is ignored afterwards. The masquerade device and the
-# default keepalive have no INIT_* variable at all, so the database defaults
-# would stand: device eth0 and keepalive 0. On a Pi whose LAN interface is not
-# eth0, peer traffic is then never source-NATed and reaches nothing on the LAN.
+# INIT_* in stacks/access.yaml seeds wg-easy's database on the first start and
+# is ignored after that, so a value changed in .env later reached nothing. This
+# applies, on every run, what can change in place: the host and port peers are
+# told to dial, the port wg0 listens on, and the DNS server peers are given. It
+# also sets two values that have no INIT_* variable, whose database defaults
+# would otherwise stand: masquerade device eth0 - on a Pi whose LAN interface is
+# not eth0, peer traffic is then never source-NATed and reaches nothing - and
+# peer keepalive 0.
 #
-# Idempotent: each value is read first and written only if it differs. Run it
-# before the first peer is created - a peer copies the default keepalive when
-# it is made, so a later change reaches new peers only - and before enabling
-# TOTP, because wg-easy refuses Basic authentication for a TOTP account.
+# The tunnel's CIDR is compared, and changed only with --renumber: wg-easy then
+# gives every peer a new address, which breaks every configuration imported
+# before it.
+#
+# Idempotent: the database is read first, and when it already agrees with .env
+# nothing is written and no login is needed, which is what keeps this working
+# once TOTP is on - wg-easy refuses Basic authentication for a TOTP account.
+# Otherwise each value is read through the API and written only if it differs.
+# Run it before the first peer is created: a peer copies the default keepalive
+# when it is made, so a later change reaches new peers only.
+#
+#   --check     compare only, and change nothing; what make smoke runs
+#   --renumber  move the tunnel to WG_SUBNET as well
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,11 +31,89 @@ cd "${ROOT}" || exit 1
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
-API="${WG_EASY_API:-http://127.0.0.1:51821/api}"
+MODE=converge RENUMBER=0
+case "${1:-}" in
+  --renumber) RENUMBER=1 ;;
+  --check) MODE=check ;;
+  "") ;;
+  *) echo "Usage: $0 [--check | --renumber]" >&2; exit 1 ;;
+esac
+
 KEEPALIVE=25
 : "${WG_ADMIN_PASSWORD:?WG_ADMIN_PASSWORD must be set in .env}"
 : "${LAN_IF:?LAN_IF must be set in .env}"
+: "${WG_HOST:?WG_HOST must be set in .env}"
+: "${WG_PORT:?WG_PORT must be set in .env}"
+: "${WG_SUBNET:?WG_SUBNET must be set in .env}"
+: "${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+[[ "${WG_PORT}" =~ ^[0-9]+$ ]] || { echo "WG_PORT must be a port number, not '${WG_PORT}'." >&2; exit 1; }
 
+# Compares wg-easy's database with .env, read-only: one line per value that
+# disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not or cannot
+# be read, and 2 when it cannot be looked at from here - the volume is Docker's,
+# so reading it needs root, or a sudo that does not ask. Two of the lines are
+# worse than drift: a setup_step other than 0 means the wizard that creates the
+# administrator for any anonymous caller is open, and eth0 as the device on a Pi
+# whose LAN is not eth0 means peers reach nothing.
+db_check() {
+  local db py
+  if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
+  if [[ ${EUID} -eq 0 ]]; then py=(python3)
+  elif sudo -n true 2>/dev/null; then py=(sudo -n python3)
+  else echo "reading the volume needs root; re-run with sudo to check it"; return 2
+  fi
+  db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
+  "${py[@]}" - "${db}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" <<'WGPY'
+import json, sqlite3, sys
+db, lan_if, subnet, port, host, dns, keepalive = sys.argv[1:8]
+try:
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    step = con.execute("select setup_step from general_table").fetchone()[0]
+    users = con.execute("select count(*) from users_table").fetchone()[0]
+    dev, cidr, iport = con.execute("select device, ipv4_cidr, port from interfaces_table where name = 'wg0'").fetchone()
+    uhost, uport, udns, ka = con.execute(
+        "select host, port, default_dns, default_persistent_keepalive from user_configs_table where id = 'wg0'").fetchone()
+    post_up = con.execute("select post_up from hooks_table where id = 'wg0'").fetchone()[0]
+except (sqlite3.Error, TypeError) as exc:
+    print(f"could not read {db}: {exc}")
+    sys.exit(1)
+out = []
+if step != 0 or users == 0:
+    out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
+if dev != lan_if:
+    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN - make reload applies .env")
+if cidr != subnet:
+    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env; make reload RENUMBER=1 moves every peer")
+if str(iport) != port or str(uport) != port:
+    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port} - make reload applies .env")
+if uhost != host:
+    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host} - make reload applies .env")
+if json.loads(udns or "[]") != [dns]:
+    out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; make reload applies .env")
+if str(ka) != keepalive:
+    out.append(f"new peers get keepalive {ka}, not {keepalive} - make reload applies .env")
+if "ip6tables" in (post_up or ""):
+    out.append("PostUp still carries an ip6tables masquerade - DISABLE_IPV6 was unset at some start")
+print("\n".join(out) if out else "CLEAN")
+sys.exit(1 if out else 0)
+WGPY
+}
+
+if [[ "${MODE}" == check ]]; then
+  db_check
+  exit $?
+fi
+
+if db_check >/dev/null 2>&1; then
+  cat <<ALREADY
+wg-easy's database already agrees with .env, so nothing was changed and no
+login was needed: device ${LAN_IF}, wg0 on ${WG_PORT}, tunnel ${WG_SUBNET}, peers
+dialling ${WG_HOST}:${WG_PORT} and resolving through ${PI_LAN_IP}, keepalive ${KEEPALIVE}.
+ALREADY
+  exit 0
+fi
+
+API="${WG_EASY_API:-http://127.0.0.1:51821/api}"
 command -v curl >/dev/null || { echo "curl is required." >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
@@ -48,8 +137,13 @@ for _ in $(seq 1 60); do
 done
 [[ ${up} -eq 1 ]] || { echo "wg-easy is not answering on ${API} — is gw-wg-easy running?" >&2; exit 1; }
 
-field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+# field prints a string as it is and anything else as JSON, so a port, a list
+# and a string each compare against the form written below.
+field() { python3 -c 'import json, sys; v = json.load(sys.stdin)[sys.argv[1]]; print(v if isinstance(v, str) else json.dumps(v))' "$1"; }
 with()  { python3 -c 'import json, sys; d = json.load(sys.stdin); d[sys.argv[1]] = json.loads(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+jstr()  { python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"; }
+plain() { python3 -c 'import json, sys; print(", ".join(json.loads(sys.argv[1])) or "none")' "$1"; }
+DNS_JSON="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "${PI_LAN_IP}")"
 
 # Which account refused decides the repair, and the container's log says which:
 # 15.4.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
@@ -89,7 +183,7 @@ or WG_ADMIN_PASSWORD changed after the first start, or the password was changed
 in the UI, or TOTP is on, which refuses Basic authentication.
 WHY
   fi
-  cat >&2 <<'FIX'
+  cat >&2 <<FIX
 
 Put the account's password in .env as WG_ADMIN_PASSWORD, or set the account to
 the one in .env, which also turns TOTP off:
@@ -101,7 +195,10 @@ With no peers worth keeping, starting wg-easy afresh works too:
   docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
   sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
 
-Then run this again.
+Then run this again. To keep TOTP on, set what .env says by hand instead:
+
+  Admin > Config     host ${WG_HOST}, port ${WG_PORT}, DNS ${PI_LAN_IP}, keepalive ${KEEPALIVE}
+  Admin > Interface  device ${LAN_IF}, port ${WG_PORT}
 FIX
 }
 
@@ -115,22 +212,135 @@ if ! iface="$(api GET admin/interface 2>/dev/null)"; then
   fi
   exit 1
 fi
-if [[ "$(field device <<<"${iface}")" != "${LAN_IF}" ]]; then
-  with device "\"${LAN_IF}\"" <<<"${iface}" | api POST admin/interface --data-binary @- >/dev/null ||
-    { echo "could not set the masquerade device" >&2; exit 1; }
-  # Saving only syncs the peer list; PostUp, which holds the masquerade, runs
-  # again only when the interface is restarted.
-  api POST admin/interface/restart >/dev/null || { echo "could not restart wg0" >&2; exit 1; }
-  echo "masquerade device set to ${LAN_IF}; wg0 restarted"
+uc="$(api GET admin/userconfig)" || { echo "could not read wg-easy's peer defaults" >&2; exit 1; }
+
+# --- the interface: what wg0 is, and what PostUp masquerades through ---------
+restart=0
+new="${iface}"
+was_device="$(field device <<<"${iface}")"
+was_listen="$(field port <<<"${iface}")"
+[[ "${was_device}" != "${LAN_IF}" ]] && new="$(with device "$(jstr "${LAN_IF}")" <<<"${new}")"
+[[ "${was_listen}" != "${WG_PORT}" ]] && new="$(with port "${WG_PORT}" <<<"${new}")"
+if [[ "${new}" != "${iface}" ]]; then
+  api POST admin/interface --data-binary @- <<<"${new}" >/dev/null ||
+    { echo "could not change wg0's device or listen port" >&2; exit 1; }
+  restart=1
+fi
+if [[ "${was_device}" != "${LAN_IF}" ]]; then
+  echo "masquerade device set to ${LAN_IF}, was ${was_device}"
 else
   echo "masquerade device already ${LAN_IF}"
 fi
+if [[ "${was_listen}" != "${WG_PORT}" ]]; then
+  echo "wg0 listens on ${WG_PORT} now, was ${was_listen}"
+else
+  echo "wg0 already listens on ${WG_PORT}"
+fi
 
-uc="$(api GET admin/userconfig)" || { echo "could not read wg-easy's peer defaults" >&2; exit 1; }
-if [[ "$(field defaultPersistentKeepalive <<<"${uc}")" != "${KEEPALIVE}" ]]; then
-  with defaultPersistentKeepalive "${KEEPALIVE}" <<<"${uc}" | api POST admin/userconfig --data-binary @- >/dev/null ||
-    { echo "could not set the default keepalive" >&2; exit 1; }
-  echo "default persistent keepalive set to ${KEEPALIVE}"
+was_cidr="$(field ipv4Cidr <<<"${iface}")"
+cidr_off=0 renumbered=0
+if [[ "${was_cidr}" == "${WG_SUBNET}" ]]; then
+  echo "tunnel already ${WG_SUBNET}"
+elif [[ ${RENUMBER} -eq 1 ]]; then
+  python3 -c 'import json, sys; d = json.load(sys.stdin); print(json.dumps({"ipv4Cidr": sys.argv[1], "ipv6Cidr": d["ipv6Cidr"]}))' \
+      "${WG_SUBNET}" <<<"${iface}" | api POST admin/interface/cidr --data-binary @- >/dev/null ||
+    { echo "could not move the tunnel to ${WG_SUBNET}" >&2; exit 1; }
+  echo "tunnel moved to ${WG_SUBNET}, was ${was_cidr}; every peer has a new address"
+  restart=1 renumbered=1
+else
+  cidr_off=1
+fi
+
+# Saving syncs the peers and the listen port, but PostUp, which holds the
+# masquerade, and the interface's own address change only when wg0 restarts.
+if [[ ${restart} -eq 1 ]]; then
+  api POST admin/interface/restart >/dev/null || { echo "could not restart wg0" >&2; exit 1; }
+  echo "wg0 restarted"
+fi
+
+# --- what peers are handed: endpoint, DNS and keepalive ----------------------
+was_host="$(field host <<<"${uc}")"
+was_port="$(field port <<<"${uc}")"
+was_dns="$(field defaultDns <<<"${uc}")"
+was_ka="$(field defaultPersistentKeepalive <<<"${uc}")"
+new="${uc}"
+[[ "${was_host}" != "${WG_HOST}" ]] && new="$(with host "$(jstr "${WG_HOST}")" <<<"${new}")"
+[[ "${was_port}" != "${WG_PORT}" ]] && new="$(with port "${WG_PORT}" <<<"${new}")"
+[[ "${was_dns}" != "${DNS_JSON}" ]] && new="$(with defaultDns "${DNS_JSON}" <<<"${new}")"
+[[ "${was_ka}" != "${KEEPALIVE}" ]] && new="$(with defaultPersistentKeepalive "${KEEPALIVE}" <<<"${new}")"
+if [[ "${new}" != "${uc}" ]]; then
+  api POST admin/userconfig --data-binary @- <<<"${new}" >/dev/null ||
+    { echo "could not change what peers are handed" >&2; exit 1; }
+fi
+if [[ "${was_host}:${was_port}" != "${WG_HOST}:${WG_PORT}" ]]; then
+  echo "peers are told to dial ${WG_HOST}:${WG_PORT} now, was ${was_host}:${was_port}"
+else
+  echo "peers already dial ${WG_HOST}:${WG_PORT}"
+fi
+if [[ "${was_dns}" != "${DNS_JSON}" ]]; then
+  echo "peers resolve through ${PI_LAN_IP} now, was $(plain "${was_dns}")"
+else
+  echo "peers already resolve through ${PI_LAN_IP}"
+fi
+if [[ "${was_ka}" != "${KEEPALIVE}" ]]; then
+  echo "default persistent keepalive set to ${KEEPALIVE}, was ${was_ka}"
 else
   echo "default persistent keepalive already ${KEEPALIVE}"
+fi
+
+# --- what the change leaves behind on the devices ----------------------------
+# A configuration is generated when it is downloaded, so wg-easy hands out the
+# new values from now on. What each device imported earlier stays as it was.
+peers="$(api GET client 2>/dev/null | python3 -c '
+import json, sys
+want = json.loads(sys.argv[1])
+try:
+    clients = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for c in clients:
+    own = c.get("dns")
+    note = "" if own in (None, want) else "  (its own DNS, %s, overrides the default)" % (", ".join(own) or "none")
+    print("  %s%s" % (c.get("name", "?"), note))
+' "${DNS_JSON}")"
+notes=()
+if [[ ${renumbered} -eq 1 ]]; then
+  notes+=("Each has a new address in ${WG_SUBNET}, so none of them can use the tunnel until it is imported again.")
+elif [[ "${was_listen}" != "${WG_PORT}" ]]; then
+  notes+=("wg0 no longer listens on ${was_listen}, so none of them connects until it is imported again.")
+else
+  [[ "${was_host}" != "${WG_HOST}" ]] &&
+    notes+=("Until then they dial ${was_host}, and connect only while that name resolves publicly to this WAN address.")
+  [[ "${was_port}" != "${WG_PORT}" ]] && notes+=("Until then they dial port ${was_port}.")
+fi
+[[ "${was_dns}" != "${DNS_JSON}" ]] && notes+=("Until then they resolve through $(plain "${was_dns}").")
+if [[ ${#notes[@]} -gt 0 && -n "${peers}" ]]; then
+  echo
+  echo "Every device below imported its configuration before this change and still"
+  echo "holds the old values. Import each again - download it, or scan its QR code,"
+  echo "at https://vpn.${DOMAIN:-<DOMAIN>} - and remove the old tunnel on the device:"
+  printf '%s\n' "${peers}"
+  printf '%s\n' "${notes[@]}"
+fi
+if [[ "${was_host}" != "${WG_HOST}" ]]; then
+  echo
+  echo "${WG_HOST} must resolve publicly to this WAN address, DNS-only; make smoke checks it."
+fi
+if [[ "${was_listen}" != "${WG_PORT}" ]]; then
+  echo
+  echo "The router must forward UDP ${WG_PORT} to ${PI_LAN_IP} now, and no longer ${was_listen}"
+  echo "(docs/05-router.md, section 3). The firewall step opens ${WG_PORT} on this Pi."
+fi
+
+if [[ ${cidr_off} -eq 1 ]]; then
+  cat >&2 <<CIDR
+
+The tunnel is ${was_cidr}, but WG_SUBNET is ${WG_SUBNET}. lan-only, CrowdSec and
+the firewall follow .env, so peers arriving from ${was_cidr} are refused. Either
+put WG_SUBNET back to ${was_cidr} in .env, or give every peer a new address in
+${WG_SUBNET}, which breaks every configuration imported so far:
+
+  make reload RENUMBER=1
+CIDR
+  exit 1
 fi
