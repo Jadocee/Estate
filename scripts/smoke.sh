@@ -8,7 +8,7 @@
 # that Traefik holds one wildcard rather than a certificate per hostname, that
 # Squid denies private destinations, that the host bouncer is enforcing, that
 # wg-easy's database still agrees with .env and its setup wizard is closed, and
-# that the public record points where it should.
+# that the one public record points where it should while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -728,6 +728,29 @@ case $? in
 esac
 
 # ---------------------------------------------------------------------------
+# The second factor, live. The blueprint is only a file until the worker has
+# applied it, and an edit in Authentik's UI stands until the file next
+# changes, so this reads back the stage the default flow actually runs.
+# ---------------------------------------------------------------------------
+mfa_live="$(docker compose exec -T authentik-worker ak shell -c '
+from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage as S
+s = S.objects.filter(name="default-authentication-mfa-validation").first()
+print("MFA=%s|%s" % (s.not_configured_action, ",".join(sorted(c.name for c in s.configuration_stages.all()))) if s else "MFA=absent|")
+' 2>/dev/null | sed -n 's/^MFA=//p' | tail -n1)"
+case "${mfa_live}" in
+  configure\|?*)
+    pass "Authentik makes every login enrol and present a second factor (${mfa_live#*|})" ;;
+  "")
+    bad "could not read Authentik's MFA stage — gw-authentik-worker is down, or ak shell failed" ;;
+  absent\|*)
+    bad "Authentik has no default-authentication-mfa-validation stage — its default flow was replaced" ;;
+  *)
+    bad "Authentik's MFA stage says '${mfa_live%%|*}', not 'configure': a login with no second factor gets through"
+    printf '      The blueprint was not applied, or the stage was changed in the UI since. Apply it again:\n'
+    printf '      docker compose exec authentik-worker ak apply_blueprint custom/require-mfa.yaml\n' ;;
+esac
+
+# ---------------------------------------------------------------------------
 # The public record. Nothing here creates it, every other check passes without
 # it, and only someone away from the house can see it fail — which is exactly
 # why it belongs in a check that runs at home. Comparing against the WAN
@@ -745,12 +768,7 @@ else
   public="$(dig +short +time=3 +tries=1 "${WG_HOST}" @1.1.1.1 2>/dev/null | tail -n1)"
 
   if [[ -z "${public}" ]]; then
-    if [[ "${WG_HOST}" == *".${DOMAIN}" ]]; then
-      bad "${WG_HOST} does not resolve publicly — WireGuard works at home and nowhere else"
-      printf '      (AdGuard rewrites it locally, so this is invisible from the LAN)\n'
-    else
-      bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
-    fi
+    bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
   elif [[ -z "${wan}" ]]; then
     skip "public record comparison — could not determine this connection's WAN address"
   elif [[ "${public}" == "${wan}" ]]; then
@@ -779,6 +797,26 @@ raise SystemExit(1)
       else
         printf '      The record is stale — it points at a WAN address you no longer have.\n'
       fi
+    fi
+  fi
+
+  # The private zone. AdGuard answers every name in DOMAIN, and a public record
+  # for one points the internet at a gateway that serves it nothing: it only
+  # says the name exists. The random label catches a wildcard. WG_HOST's own
+  # answer above is the control that 1.1.1.1 was reachable to ask.
+  if [[ -z "${public}" ]]; then
+    skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for WG_HOST to compare with"
+  else
+    leaked=""
+    for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
+      addr="$(dig +short +time=3 +tries=1 A "${name}" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1)"
+      [[ -n "${addr}" ]] && leaked+="${name} -> ${addr}; "
+    done
+    if [[ -z "${leaked}" ]]; then
+      pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
+    else
+      bad "the private zone resolves publicly: ${leaked%; }"
+      printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
     fi
   fi
 fi

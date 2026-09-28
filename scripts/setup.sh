@@ -554,10 +554,11 @@ if [[ ${status} -eq 0 && ${RELOAD} -eq 1 ]]; then
 
 Reload complete. What .env also names, and no script here can change:
 
-  Router      PI_LAN_IP: its reservation, the port forwards, the advertised DNS
-              and the static route to the DMZ. WG_PORT: the UDP forward.
-              DMZ_SUBNET: the static route (docs/05-router.md)
-  Public DNS  WG_HOST and DOMAIN: A records at the WAN address, DNS-only
+  Router      PI_LAN_IP: its reservation, the WireGuard forward, the
+              advertised DNS and the static route to the DMZ. WG_PORT: the
+              one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
+  Public DNS  WG_HOST: an A record at the WAN address, DNS-only. DOMAIN:
+              no address records at all, publicly
   AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
               DOMAIN, if peers at home should reach wg0 directly
               (docs/01-install.md, Changing .env after the install)
@@ -583,13 +584,16 @@ Setup complete. What is not automated, because it needs a browser or a router:
                      sudo ./scripts/failover-setup.sh (with failover on: probe
                                                        names out of the log)
                      make smoke                      (DNS should pass now)
-  2. Router    docs/05-router.md — port forwards, DHCP DNS = <PI_LAN_IP> alone
+  2. Router    docs/05-router.md — the WireGuard forward and nothing else,
+               DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
                that no script can write to it: make reload names any value
                to set by hand (docs/01-install.md)
-  4. Authentik https://auth.<domain>/if/flow/initial-setup/
+  4. Authentik https://auth.<domain>/if/flow/initial-setup/ — the admin
+               account enrols a second factor at its next login, as every
+               account does (docs/01-install.md)
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
                selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard

@@ -121,22 +121,23 @@ nslookup traefik.${DOMAIN}      # Server: ${DNS_VIP} (${PI_LAN_IP} with failover
 ./scripts/client-check.sh       # one advertised resolver, and with failover on the standby holds the rewrite
 ```
 
-## 3. Port forwarding — exactly three things
-
-Three things, four rows: 443 is forwarded as both TCP and UDP.
+## 3. Port forwarding — exactly one thing
 
 Under the router's NAT / Virtual Server configuration, forward to
 `${PI_LAN_IP}`:
 
 | External | Protocol | Internal | For |
 |---|---|---|---|
-| 80 | TCP | 80 | ACME HTTP fallback and the redirect to HTTPS |
-| 443 | TCP | 443 | HTTPS ingress |
-| 443 | **UDP** | 443 | HTTP/3 — Traefik publishes `443/udp` and it is easy to miss |
 | `${WG_PORT}` | UDP | `${WG_PORT}` | WireGuard |
 
-Nothing else, ever. Certificates use DNS-01, so port 80 is optional; closing it
-costs plain-HTTP visitors a redirect and nothing more.
+Nothing else, ever. Nothing on the gateway is published to the internet: every
+service answers the LAN and WireGuard peers only (AGENTS.md §5), and
+certificates come through DNS-01, which needs no open port. **Delete any
+forward of 80/tcp, 443/tcp or 443/udp** left from an earlier design. One put
+back by mistake publishes nothing by itself — `gateway.nft` drops callers from
+outside the LAN on their way to Traefik, and every route carries an allowlist
+— but it hands the internet a TLS handshake and a 403 where it now meets
+silence.
 
 Two router features must stay **off**:
 
@@ -160,7 +161,7 @@ flowchart TB
 
   subgraph RTR["TP-Link ER7206"]
     direction TB
-    WAN["WAN — routes, NATs, and forwards exactly<br/>80/tcp, 443/tcp, 443/udp, ${WG_PORT}/udp"]
+    WAN["WAN — routes, NATs, and forwards exactly<br/>${WG_PORT}/udp, WireGuard"]
     L3["layer 3 — the LAN's default gateway.<br/>Ordinary LAN traffic leaves through here"]
     SW["layer 2 only for VLAN ${DMZ_VLAN_ID}:<br/>port membership, no IP address, no DHCP scope"]
   end
@@ -168,7 +169,7 @@ flowchart TB
   LANC(["LAN clients"]) --> L3
   L3 --> WAN
   L3 -->|"only ${DMZ_SUBNET}, and only because of the<br/>static route: ${DMZ_SUBNET} via ${PI_LAN_IP}"| ETH0
-  WAN -->|"the four forwarded ports,<br/>which terminate ON the Pi"| ETH0
+  WAN -->|"the one forwarded port,<br/>which terminates ON the Pi"| ETH0
 
   subgraph PI["Raspberry Pi 4 — the only layer-3 device on VLAN ${DMZ_VLAN_ID}"]
     direction TB
@@ -444,24 +445,25 @@ curl -I https://traefik.${DOMAIN}   # -> 200/302, not a router login page
 # From a DMZ host
 ip route                            # default via ${DMZ_PI_IP}
 dig @${PI_LAN_IP} example.com       # -> answers: DNS is the DMZ's one allowed service
-curl -sI https://www.${DOMAIN}      # -> answers: Traefik is the other
+curl -sI https://www.${DOMAIN}      # -> 403 from Traefik: reachable, and it is the DMZ's other service
 ping -c1 ${ROUTER_IP}               # -> no reply: DMZ->router is dropped
 ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
 nc -vz -w3 ${PI_LAN_IP} 22          # -> times out: dropped, not rejected
 nc -vz -w3 ${PI_LAN_IP} 3128        # -> times out: Squid is not offered to the DMZ
 
-# From outside (mobile data) — resolve the NAMES, not a remembered address.
-# A record going stale is the failure this catches, and a correct port
-# forward is not the same thing as a correct record.
-dig +short traefik.${DOMAIN} @1.1.1.1   # must equal the current WAN address
-dig +short ${WG_HOST} @1.1.1.1          # the same address, whether or not WG_HOST is under DOMAIN
-nc -vz "$(dig +short traefik.${DOMAIN} @1.1.1.1)" 443     # open
-nc -vz -w3 "$(dig +short traefik.${DOMAIN} @1.1.1.1)" 22  # times out — SSH is never forwarded
+# From outside (mobile data), WireGuard off — resolve the NAMES, not a
+# remembered address. A record going stale is the failure this catches.
+dig +short ${WG_HOST} @1.1.1.1          # must equal the current WAN address
+dig +short traefik.${DOMAIN} @1.1.1.1   # nothing: the private zone publishes no records
+nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 443   # times out — only WireGuard is forwarded
+nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out — SSH is never forwarded
+
+# The same phone with WireGuard on
+curl -sI https://traefik.${DOMAIN}      # -> 200/302: through the tunnel, resolved by AdGuard
 ```
 
-A Cloudflare anycast address in either answer rather than your own means that
-record is proxied. On `${DOMAIN}` it makes CrowdSec ban the edge; on
-`${WG_HOST}` it breaks WireGuard entirely — see docs/01-install.md's
+A Cloudflare anycast address for `${WG_HOST}` rather than your own means the
+record is proxied, which breaks WireGuard entirely — see docs/01-install.md's
 post-install DNS step.
 
 The failures are the DMZ working; the two successes prove it is not merely
@@ -502,7 +504,7 @@ keeps working and stops enforcing.
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
 | Bandwidth Control, if set | §6 | a change of line rate |
-| The public A records still point at the current WAN address, DNS-only | the DNS provider, not the router | any WAN address change — nothing in this deployment notices |
+| `${WG_HOST}`'s A record still points at the current WAN address, DNS-only, and `${DOMAIN}` still has no address records | the DNS provider, not the router | any WAN address change — `make smoke` notices both |
 
 **Nothing here is backed up.** `backup.sh` archives Docker volumes, the
 Authentik dump and `.env`; it holds nothing router-side. Export the router's

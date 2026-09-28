@@ -112,27 +112,30 @@ it fails silently if the router forgets the route after a firmware update.
 
 ## Exposure model
 
-Nothing is public by accident. Every router picks exactly one chain, and the
-chain determines reachability:
+Nothing is public but WireGuard. The router forwards `${WG_PORT}/udp` alone,
+so from the internet there is one service, and it answers nothing to a packet
+it cannot authenticate. Every other route answers the LAN and WireGuard peers,
+and every router refuses the internet by itself as well, so a forward put back
+on the router by mistake publishes nothing: each chain carries an allowlist,
+and `gateway.nft` drops a caller from outside the LAN on its way to Traefik.
 
-| Chain | Reachable from | Backend must live in |
+| Chain | Reachable from | For |
 |---|---|---|
-| `chain-public` | the internet | DMZ |
-| `chain-authenticated` | the internet, after Authentik | DMZ |
-| `chain-identity` | the internet | the Pi — Authentik only |
-| `chain-internal` | LAN and WireGuard only (`ipAllowList`) | LAN or the Pi |
-| `chain-admin` | `${ADMIN_SUBNET}` and WireGuard, after Authentik | LAN or the Pi |
+| `chain-internal` | LAN and WireGuard (`lan-only`) | recovery tools, the household's media, the DMZ website |
+| `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
+| `chain-identity` | LAN and WireGuard | Authentik itself |
+| `chain-admin` | `${ADMIN_SUBNET}` and WireGuard, after Authentik | every administrative surface |
 
-Administrative interfaces are never on `chain-public` or
-`chain-authenticated`; authentication in front of an admin panel is a second
-line of defence, not a reason to publish it. Only Authentik itself stays
-publicly reachable, because it serves the login page — and it does so on
-`chain-identity`, which carries the same protections as `chain-public` minus
-the DMZ requirement it cannot satisfy. That chain applies to exactly two routes,
-`auth.${DOMAIN}` and the `/outpost.goauthentik.io/` prefix that every
-forward-auth redirect lands on; using it anywhere else fails validation. Naming
-the exception is the point: those two routers previously carried no chain at
-all, which is how a rule gets broken without anyone deciding to break it.
+Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
+every name in it with `${PI_LAN_IP}`, and publicly it holds no address records
+at all, so a device off the tunnel cannot even learn that a name exists. The
+one public record is `${WG_HOST}`, in a zone of its own.
+
+`chain-identity` applies to exactly two routes, `auth.${DOMAIN}` and the
+`/outpost.goauthentik.io/` prefix that every forward-auth redirect lands on;
+using it anywhere else fails validation. Naming the exception is the point:
+those two routers once carried no chain at all, which is how a rule gets broken
+without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:
@@ -154,22 +157,10 @@ any device on the LAN is compromised. Putting AdGuard behind it would mean that
 a DNS outage prevents you resolving `auth.${DOMAIN}` to log in and fix the DNS
 outage.
 
-The rule that makes this coherent: **anything reachable from the internet must
-have its backend in the DMZ.** The Proxmox routes were originally written with
-`apps` on `chain-authenticated` and `media` on `chain-public`, both pointing at
-LAN-resident VMs — that is a publicly reachable path into the trusted segment,
-and it is now corrected to `chain-internal`. If you want those services public,
-move the VM into the DMZ rather than loosening the chain.
-
-Publicly exposed services are declared in
-`config/templates/traefik/dynamic/dmz.yaml.tmpl` and nowhere else, so the
-answer to "what can the internet reach?" is one file.
-
-The router forwards exactly three things: TCP 80, TCP/UDP 443, UDP
-`${WG_PORT}`. Nothing else, ever — and 80 only because ACME and HTTP-to-HTTPS
-redirection want it. Certificates use DNS-01, so you may close 80 entirely if
-you accept that plain-HTTP visitors get a connection error rather than a
-redirect.
+The DMZ still matters with nothing published: it keeps its hosts, which run
+code of their own, away from the LAN. What it no longer does is face the
+internet. Publishing anything again reverses a recorded decision (AGENTS.md
+§5); it is not a chain to pick.
 
 ### What LAN membership grants
 
@@ -314,13 +305,14 @@ what a gateway that is not the default route can do.
 
 ### Why this is already a secure external access path
 
-No tunnel broker is required to expose specific services safely. The controls
-in place are: a single TLS-terminating ingress with modern
-cipher policy; CrowdSec IPS plus AppSec WAF ahead of every public router;
-Authentik forward auth on anything non-trivial; per-router rate limiting; and
-now a DMZ so a compromised public service has nowhere useful to go. A tunnel
-broker would change *where* the boundary sits, not how strong it is; its only
-real advantage — no inbound ports — matters under CGNAT or when you cannot
+The external access path is WireGuard, and it is the only one. A peer holds a
+key on the device, so reaching anything from away needs the device as well as
+a password; behind the tunnel the peer meets the same allowlists as a LAN
+client, Authentik's forward auth and second factor on anything
+administrative, and a DMZ that keeps its hosts away from the LAN. The internet
+sees one UDP port that answers nothing to a packet it cannot authenticate. A
+tunnel broker would add a public service rather than remove one; its only real
+advantage — no inbound port at all — matters under CGNAT or when you cannot
 control the router. Neither applies here.
 
 ## DMZ

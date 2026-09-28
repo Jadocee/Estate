@@ -212,8 +212,8 @@ Resolve at home while egressing through a provider and you have exactly the
 leak pattern the media stack's DNS-through-the-tunnel decision exists to
 prevent — the tunnel hides the traffic while every hostname is resolved from
 the home address. Resolve through the tunnel instead and you lose the `*.${DOMAIN}`
-rewrite, so `media.${DOMAIN}` resolves publicly and Jellyfin, deliberately not
-public, becomes unreachable.
+rewrite, and `media.${DOMAIN}`, whose zone publishes no records at all, does not
+resolve: Jellyfin, deliberately not public, becomes unreachable.
 
 And the repository has already decided this question one layer down:
 docs/04-services.md excludes Jellyfin from the tunnel because playback "needs to
@@ -289,8 +289,8 @@ separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
 It would also whitelist the least-trusted device in CrowdSec, and run VLAN 20
 untagged to a living-room wall port, moving the DMZ's physical perimeter out of
-the cupboard. `validate.sh` cannot see any of this: invariant 3 checks that
-public-chain backends are *in* the DMZ, never what else is.
+the cupboard. `validate.sh` cannot see any of this: invariant 3 checks that no
+route answers the internet, never who else shares the DMZ's VLAN.
 
 That leaves a genuine trade, and it is a trade rather than a rule. The fork is
 not "segment or not" — that question is settled above, and the answer is not yet
@@ -346,7 +346,9 @@ from a router-routed VLAN arrives on `${LAN_IF}`, matches none of the
 accept — so it
 reaches *every* published container port. Squid's TCP handshake completes and
 `http_access allow lan` refuses at layer 7, which `nc -vz` never sees. Mirror
-the DMZ's shape, above the container-bridge accept:
+the DMZ's shape, above the container-bridge accept and above the drop of
+callers from outside the LAN, which would otherwise take a subnet it does not
+know for the internet and refuse it Traefik:
 
 ```
 iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 53 accept

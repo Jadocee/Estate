@@ -46,6 +46,15 @@ for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD \
   esac
 done
 
+# DOMAIN is the private zone: AdGuard answers every name in it, and publicly
+# it holds no address records at all. The WireGuard endpoint is the one name
+# the internet must find, so a WG_HOST inside DOMAIN would need the public
+# record the private zone exists not to have.
+wg_host="${WG_HOST:-}"; wg_host="${wg_host,,}"; zone="${DOMAIN:-}"; zone="${zone,,}"
+if [[ -n "${wg_host}" && -n "${zone}" && ( "${wg_host}" == "${zone}" || "${wg_host}" == *".${zone}" ) ]]; then
+  bad "WG_HOST ${WG_HOST} is inside DOMAIN, the private zone, which publishes no records — give it a name in the public zone"
+fi
+
 if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" &&
       "${CROWDSEC_BOUNCER_KEY:-}" == "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]]; then
   bad "CROWDSEC_BOUNCER_KEY and CROWDSEC_FIREWALL_BOUNCER_KEY must differ — one key per bouncer"
@@ -960,6 +969,19 @@ ORDERPY
   else
     pass "WireGuard peers reach the media VM through Traefik only, SSH aside"
   fi
+
+  # Nothing is published, so a caller from outside the LAN on LAN_IF can only
+  # have come through a forward put back on the router. Below the bridge
+  # accept, which admits every published port, the drop never matches.
+  public_drop="$(grep -nE "^[[:space:]]*iifname \"${LAN_IF//./\\.}\" ip saddr != @lan_nets ip daddr @docker_nets .*th dport \{ 80, 443 \} drop( |$)" <<<"${fwd}" | head -n1 | cut -d: -f1)"
+  bridge_accept="$(grep -nE '^[[:space:]]*oifname \{[^}]*\} accept' <<<"${fwd}" | head -n1 | cut -d: -f1)"
+  if [[ -z "${public_drop}" ]]; then
+    bad "forward does not drop callers from outside the LAN to Traefik on LAN_IF, so a forward put back on the router publishes every route"
+  elif [[ -z "${bridge_accept}" || ${public_drop} -gt ${bridge_accept} ]]; then
+    bad "the drop of outside callers to Traefik is not above the bridge accept, which admits them first"
+  else
+    pass "callers from outside the LAN stop in forward before Traefik, whatever the router forwards"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -1007,62 +1029,59 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Invariant 3: an internet-facing chain must have its backend in the DMZ.
-#
-# This used to be a filename check - "chain-public appears only in dmz.yaml" -
-# which a router pointing at a LAN host passed simply by being declared in the
-# right file. It now resolves each public router to its service, and each
-# service to the addresses it actually proxies to, and requires those to be
-# inside ${DMZ_SUBNET}. chain-identity is the recorded exception and is
-# confined to Authentik's own routes.
+# Invariant 3: no router is reachable from the internet. The router forwards
+# the WireGuard port alone, and every route must refuse the internet by itself
+# as well: each router's middlewares, chains expanded, must carry lan-only or
+# admin-only. A route without one would be public the day a forward came back.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
-  inv3="$(DMZ_SUBNET="${DMZ_SUBNET}" python3 - "${RENDERED}/traefik/dynamic" <<'PY'
-import glob, ipaddress, os, sys, yaml
-from urllib.parse import urlparse
+  inv3="$(python3 - "${RENDERED}/traefik/dynamic" stacks/*.yaml <<'PY'
+import glob, os, re, sys, yaml
 
-PUBLIC = {"chain-public", "chain-authenticated"}
-dmz = ipaddress.ip_network(os.environ["DMZ_SUBNET"])
-routers, services, problems = {}, {}, []
+GUARDS = {"lan-only", "admin-only"}
+middlewares, routers, problems = {}, {}, []
 
 for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
-    doc = yaml.safe_load(open(path)) or {}
-    http = doc.get("http") or {}
+    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
+    middlewares.update(http.get("middlewares") or {})
     for name, r in (http.get("routers") or {}).items():
-        routers[name] = (os.path.basename(path), r)
-    services.update(http.get("services") or {})
+        routers[name] = (os.path.basename(path), [str(m) for m in (r.get("middlewares") or [])])
 
-for name, (fname, r) in sorted(routers.items()):
-    chains = {str(m).split("@")[0] for m in (r.get("middlewares") or [])}
-    if not (chains & PUBLIC):
-        continue
-    svc = r.get("service")
-    definition = services.get(svc)
-    if definition is None:
-        problems.append("%s: on a public chain but service %r is not defined anywhere" % (name, svc))
-        continue
-    servers = ((definition.get("loadBalancer") or {}).get("servers") or [])
-    if not servers:
-        problems.append("%s: service %r declares no servers" % (name, svc))
-    for entry in servers:
-        host = urlparse(entry.get("url", "")).hostname
-        try:
-            addr = ipaddress.ip_address(host)
-        except (ValueError, TypeError):
-            problems.append("%s: backend %r is not a literal address, so it cannot be proved to be in the DMZ" % (name, host))
-            continue
-        if addr not in dmz:
-            problems.append("%s: on a public chain but its backend %s is outside the DMZ (%s)" % (name, addr, dmz))
+for path in sys.argv[2:]:
+    text = open(path).read()
+    for name in sorted(set(re.findall(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule", text))):
+        m = re.search(r"traefik\.http\.routers\.%s\.middlewares:\s*(.+)" % re.escape(name), text)
+        value = m.group(1).strip().strip("\"'") if m else ""
+        routers[name] = (os.path.basename(path), [v.strip() for v in value.split(",") if v.strip()])
+
+def leaves(name, seen=()):
+    name = name.split("@")[0]
+    chain = (middlewares.get(name) or {}).get("chain")
+    if not chain or name in seen:
+        return {name}
+    out = set()
+    for m in chain.get("middlewares") or []:
+        out |= leaves(str(m), seen + (name,))
+    return out
+
+for name, (fname, mws) in sorted(routers.items()):
+    held = set().union(*(leaves(m) for m in mws)) if mws else set()
+    if not held & GUARDS:
+        problems.append("%s: router %s would answer the internet - %s carries neither lan-only nor admin-only"
+                        % (fname, name, ", ".join(mws) or "no middleware"))
 
 if not routers:
     problems.append("no routers were parsed at all - the check is broken, not the configuration")
 print("\n".join(problems))
+print("COUNT=%d" % len(routers))
 PY
 )"
+  inv3_count="${inv3##*COUNT=}"
+  inv3="${inv3%COUNT=*}"
   if [[ -z "${inv3//[[:space:]]/}" ]]; then
-    pass "every public-chain router resolves to a DMZ backend"
+    pass "all ${inv3_count} routers refuse the internet by themselves: each carries lan-only or admin-only"
   else
-    bad "a public chain has a backend outside the DMZ (AGENTS.md invariant 3):"
+    bad "a router would answer the internet (AGENTS.md invariant 3):"
     printf '%s\n' "${inv3}" | sed '/^$/d;s/^/      /'
   fi
 else
@@ -1074,6 +1093,65 @@ strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/
 if [[ -n "${strayid}" ]]; then
   bad "chain-identity is reserved for Authentik's own routes:"
   printf '%s\n' "${strayid}" | sed 's/^/      /'
+fi
+
+# ---------------------------------------------------------------------------
+# A second factor for every login. Authentik's default flow skips its MFA
+# stage for anyone without a device, so the blueprint that changes that is the
+# whole of the requirement: it must say so, and be mounted where the worker
+# looks. A missing host directory would mount empty and enforce nothing.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  mfa="$(python3 - config/static/authentik/blueprints/require-mfa.yaml stacks/identity.yaml <<'MFAPY'
+import sys, yaml
+
+class Loader(yaml.SafeLoader):
+    pass
+
+def tagged(loader, suffix, node):
+    if isinstance(node, yaml.SequenceNode):
+        return (suffix, loader.construct_sequence(node, deep=True))
+    return (suffix, loader.construct_scalar(node))
+
+Loader.add_multi_constructor("!", tagged)
+problems = []
+try:
+    doc = yaml.load(open(sys.argv[1]), Loader=Loader) or {}
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(print("FAIL the MFA blueprint cannot be read: %s" % exc))
+
+stage = [e for e in doc.get("entries") or []
+         if e.get("model") == "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+         and (e.get("identifiers") or {}).get("name") == "default-authentication-mfa-validation"]
+if len(stage) != 1:
+    problems.append("the blueprint does not set default-authentication-mfa-validation, the stage the default flow runs")
+else:
+    attrs = stage[0].get("attrs") or {}
+    if attrs.get("not_configured_action") != "configure":
+        problems.append("not_configured_action is %r, not 'configure': a login with no second factor still passes"
+                        % attrs.get("not_configured_action"))
+    found = [s for s in attrs.get("configuration_stages") or [] if isinstance(s, tuple) and s[0] == "Find"]
+    if not found:
+        problems.append("no configuration stage is named, and Authentik refuses 'configure' without one")
+    if not {"webauthn", "totp"} & set(attrs.get("device_classes") or []):
+        problems.append("device_classes admits neither webauthn nor totp")
+
+worker = ((yaml.safe_load(open(sys.argv[2])) or {}).get("services") or {}).get("authentik-worker") or {}
+mounts = [str(v) for v in worker.get("volumes") or []]
+if not any(v.startswith("../config/static/authentik/blueprints:/blueprints/") for v in mounts):
+    problems.append("authentik-worker does not mount config/static/authentik/blueprints under /blueprints")
+print("\n".join("FAIL " + p for p in problems) or "OK")
+MFAPY
+)"
+  if [[ "${mfa}" == OK ]]; then
+    pass "Authentik's blueprint makes every login enrol and present a second factor, and the worker mounts it"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "second factor: ${line#FAIL }"
+    done <<<"${mfa}"
+  fi
+else
+  note "PyYAML absent — the second-factor blueprint NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
