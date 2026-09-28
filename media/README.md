@@ -4,7 +4,10 @@ The media stack for the Proxmox VM behind
 [selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): Jellyfin, the
 \*arr apps and their helpers, with every indexer, tracker and subtitle lookup
 leaving through a commercial WireGuard tunnel, and nothing reachable except
-through the gateway on the Pi.
+through the gateway on the Pi. The gateway publishes nothing to the internet:
+from outside the house, the stack is reached over WireGuard, under the private
+`${DOMAIN}`. Jellyfin signs its users in through the gateway's Authentik, with
+a second factor, and a television or phone app by Quick Connect.
 
 The gateway authenticates, terminates TLS and routes; this repository runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -19,7 +22,7 @@ that the download side has no path to the internet but the tunnel.
 | qBittorrent | core | tunnel | `qbit.${DOMAIN}`, chain-admin |
 | Prowlarr | core | tunnel | `prowlarr.${DOMAIN}`, chain-admin |
 | Sonarr, Radarr | core | tunnel | `sonarr`, `radarr`, chain-admin |
-| Jellyfin | core | direct, internet only | `media.${DOMAIN}`, chain-internal |
+| Jellyfin | core | direct: the internet, and Authentik on the Pi for sign-in | `media.${DOMAIN}`, chain-internal |
 | FlareSolverr | `flaresolverr` | tunnel | none: Prowlarr's, on loopback |
 | Bazarr | `subtitles` | tunnel | `bazarr.${DOMAIN}`, chain-admin |
 | Lidarr | `music` | tunnel | `lidarr.${DOMAIN}`, chain-admin |
@@ -33,7 +36,7 @@ that the download side has no path to the internet but the tunnel.
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
-| Authentik LDAP outpost | `ldap` | the Pi's Traefik only | – |
+| Authentik LDAP outpost, the alternative to SSO | `ldap` | the Pi's Traefik only | – |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
@@ -81,10 +84,15 @@ Three properties carry the design, each enforced twice:
   gluetun with its firewall flushed cannot leak.
 - **Only the Pi reaches the stack.** Every port binds to `VM_MEDIA_HOST`, and
   the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`. There
-  is no port list to maintain. Because WireGuard peers also arrive as
-  `PI_LAN_IP`, the apps keep their own logins: the \*arrs take Forms
-  authentication from `.env` and cannot be switched to "disabled for local
-  addresses".
+  is no port list to maintain. Everything else on the Pi arrives as
+  `PI_LAN_IP` too, so the admin apps keep their own logins behind Authentik:
+  the \*arrs take Forms authentication from `.env` and cannot be switched to
+  "disabled for local addresses".
+- **One identity for Jellyfin.** `make sso` installs the SSO plugin at a
+  pinned release, refused unless its SHA-256 matches, and points it at
+  Authentik: members of one group may sign in, of another are administrators,
+  and anyone else is refused. Every login presents a second factor, because
+  the gateway's Authentik requires one.
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
@@ -118,6 +126,7 @@ make validate     # the gate: .env, rendering, firewall, Compose, invariants
 make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed
+make sso          # Jellyfin's sign-in through Authentik, once .env holds its client
 make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now; nightly on a timer
 make drill        # prove the newest backup restores, touching nothing
@@ -156,4 +165,5 @@ selfhost-gateway's `config/templates/traefik/dynamic/media.yaml.tmpl`; its
 `make validate` compares the ports those routes use with the ones this stack
 publishes whenever this repository is checked out beside it. The two share
 three values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
-`PI_LAN_IP` and `ADMIN_SUBNET`.
+`PI_LAN_IP` and `ADMIN_SUBNET`, and one name: `DOMAIN`, the gateway's private
+zone, under which Jellyfin and Authentik are found.

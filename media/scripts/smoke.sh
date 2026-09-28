@@ -180,6 +180,15 @@ fi
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 
+if [[ -n "${JELLYFIN_SSO_CLIENT_ID:-}" ]]; then
+  if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
+    pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, the button, Quick Connect and discovery"
+  else
+    bad "Jellyfin's single sign-on has drifted - sudo ./scripts/jellyfin-sso.sh:"
+    printf '%s\n' "${sso_out}" | grep -v '^OK' | sed 's/^/      /'
+  fi
+fi
+
 # --- the host -----------------------------------------------------------------
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"

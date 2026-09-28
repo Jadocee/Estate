@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check check-tags
+        backup drill restore firewall firewall-check check-tags sso
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -62,6 +62,9 @@ firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 
 firewall-check: ## Compare the loaded firewall with what .env renders
 	@sudo ./scripts/firewall.sh --check
+
+sso: ## Install and converge Jellyfin's sign-in through Authentik
+	@sudo ./scripts/jellyfin-sso.sh
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh

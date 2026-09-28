@@ -33,6 +33,9 @@ each twice.
 - [x] Namespace repair after a gluetun restart, on a host timer
 - [x] Nightly consistent backup, weekly non-destructive restore drill
 - [x] `validate.sh` and `smoke.sh`, each check seen to fail (section 8)
+- [x] Jellyfin signs in through the gateway's Authentik, second factor and all:
+      the SSO plugin pinned by SHA-256, groups for access and administration,
+      Quick Connect for televisions and phones, tested end to end (section 8)
 
 ---
 
@@ -58,7 +61,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 | Network | Bridge | Internal | Egress the firewall allows |
 |---|---|---|---|
 | `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
-| `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; the outpost to the Pi's 443 |
+| `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; the LDAP outpost and Jellyfin to the Pi's 443, for Authentik |
 | `media_ingress` | `media-ingress` | no | none: it exists so a container can publish a port |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
@@ -122,6 +125,13 @@ The contract, all of it:
 - The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every port
   but SSH, because from here a peer is indistinguishable from Traefik
   (section 5).
+- `DOMAIN` is the gateway's private zone, published nowhere. The gateway
+  publishes nothing to the internet but WireGuard, so every URL in these docs
+  works on the LAN or through the tunnel only.
+- Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
+  `VM_MEDIA_HOST` as a LAN address: Jellyfin's code exchange and the LDAP
+  outpost arrive from there. The gateway requires a second factor on every
+  Authentik login; this repository relies on it and does not repeat it.
 - The LDAP outpost's tag moves with the gateway's `AUTHENTIK_TAG`.
 
 ---
@@ -145,7 +155,7 @@ The contract, all of it:
 | **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.91.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Observed: anonymous calls to the data API get 401, the key is accepted, a second registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
 | **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat and Wizarr need to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
 | **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
-| Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception (the LDAP outpost, `172.30.1.53`, to the Pi's 443) must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half | A fixed address inside the range can be handed to the first container that starts |
+| Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception - the LDAP outpost's `172.30.1.53` and Jellyfin's `172.30.1.96`, to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half | A fixed address inside the range can be handed to the first container that starts |
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the gap the gateway's AGENTS.md section 7.1 left open: "closing it would mean declaring the media stack's networks first". They are declared now | A `br-*` wildcard trusts whatever Docker creates next |
 | **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8 | Reverting to a file comparison makes the check unable to see live drift |
 | `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
@@ -163,6 +173,11 @@ The contract, all of it:
 | **No Dragonfly** | Dispatcharr's all-in-one image runs its own Redis; the old stack's external one served nothing | Re-adding it is a container whose every client is elsewhere |
 | Tdarr's **`ffmpegVersion` unset** | With `6`, as the old stack had it, the image's init apt-installs a jellyfin-ffmpeg6 package downloaded from GitHub at every start, as root (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, it uses the FFmpeg 7 the image carries | Setting it back adds an unpinned download to every start |
 | Images from **GHCR**, not `lscr.io` or Docker Hub | `lscr.io` is a redirect in front of GHCR, one more service to be up; Docker Hub limits anonymous pulls. Postgres and Profilarr V1 are published only on Docker Hub | A second registry path fails independently of the first |
+| **Jellyfin signs in through Authentik by the SSO plugin**, and devices by Quick Connect | Forward auth reaches browsers only. The plugin takes the Authentik login, with the gateway's second factor, and Quick Connect lets a television or phone app sign in from a session Authentik opened; Seerr signs in through Jellyfin the same way. LDAP, the other option, cannot enrol a second factor, so every bind would need a TOTP code typed after the password, on a television too | Returning to local Jellyfin accounts, or to LDAP without TOTP, makes the household's sign-in the one login in the house without a second factor |
+| The plugin is **pinned by SHA-256** and installed from its release, not the catalogue | It runs inside Jellyfin and decides who gets in; the catalogue checks only an MD5 from a manifest the same party publishes. `jellyfin-sso.sh` refuses a download that does not match | Installing from the catalogue takes whatever the manifest says today, and the version then moves by itself |
+| `jellyfin-sso.sh` **carries the plugin's links** on every rewrite | The plugin's Add replaces a provider's configuration whole, `CanonicalLinks` included - the map from Authentik accounts to Jellyfin users. Tested: a rotated secret was applied and a seeded link survived | A plain rewrite unlinks every account, and each person then signs in as a stranger |
+| One **local Jellyfin administrator**, from the first-run wizard, and no other person's account | Authentik down means no new sign-in; devices already signed in keep playing, and the local administrator is the way in meanwhile. Janitorr's service account is the one other local account, a program's | Local household accounts, Wizarr's invitations among them, skip Authentik and its second factor |
+| **Jellyfin may reach the Pi's 443**, from its fixed address | The browser carries only the redirect; the code is exchanged server to server, so Jellyfin must reach Authentik. Through Traefik it is then one more LAN client: `chain-internal` routes, which every LAN device reaches, and not `chain-admin`. Tested: its address opened the Pi's 443, a neighbour on `media_direct`, the Pi's 80 and another LAN host did not | Widening the exception to `media_direct` hands the Pi's routes to every direct container |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
 
 ---
@@ -212,6 +227,13 @@ make smoke
    tags; run `make smoke` after enabling each.
 5. **No GPU in the test environment.** The GPU files were resolved by
    Compose, not exercised.
+6. **Single sign-on was tested without TLS to Authentik.** The round trip in
+   section 8 pointed the plugin at Authentik over plain HTTP inside the test
+   network, with the plugin's `DisableHttps`; in the house it reaches
+   `https://auth.${DOMAIN}` through Traefik under the gateway's certificate,
+   which `jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick
+   Connect sign-in was read in its source at v3.4.1, not run: its image
+   could not be pulled here.
 
 ---
 
@@ -248,6 +270,20 @@ no DNS over TLS and no Cloudflare.
 - Tdarr with `auth` on: its internal node was refused 401 until given the
   seeded key, then registered; anonymous calls to its data API got 401; the
   first registration succeeded and a second was refused 403.
+- Single sign-on, against Authentik 2026.8.3 with the gateway's MFA blueprint
+  applied and Jellyfin 10.11.11: `jellyfin-sso.sh` downloaded plugin 4.0.0.4,
+  matched its SHA-256, installed it and restarted Jellyfin once; a second run
+  and `--check` changed nothing; a rotated secret was reported by `--check`,
+  then applied with a seeded account link kept. A user in `jellyfin-admins`
+  went from the plugin's button through Authentik's password stage, was made
+  to enrol a second factor (offered WebAuthn or TOTP; TOTP was enrolled), and
+  came back an administrator; a user in `jellyfin-users` came back an ordinary
+  user; a user in neither group was refused and no account was made. A
+  television's Quick Connect code, approved by the ordinary user's SSO
+  session, signed the television in with a token of its own.
+- The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
+  Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
+  another LAN host's 443.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
