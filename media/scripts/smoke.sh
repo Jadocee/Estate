@@ -180,7 +180,7 @@ fi
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 
-if [[ -n "${JELLYFIN_SSO_CLIENT_ID:-}" ]]; then
+if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
     pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, the button, Quick Connect and discovery"
   else

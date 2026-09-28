@@ -22,7 +22,7 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv invites janitorr ldap"
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr ldap"
 
 # --- .env as Compose and the scripts both read it -----------------------------
 # Compose reads more than KEY=value, and load_env reads nothing else. A quoted
@@ -212,7 +212,9 @@ for k in ("DECLUTTARR_TEST_RUN", "JANITORR_DRY_RUN"):
 known = set(os.environ["KNOWN_PROFILES"].split())
 profiles = [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",") if p.strip()]
 for p in profiles:
-    if p not in known:
+    if p == "invites":
+        fail("COMPOSE_PROFILES names 'invites', and Wizarr is gone: the gateway's make invite makes the link now")
+    elif p not in known:
         fail(f"COMPOSE_PROFILES names {p!r}, which no service carries - a typo starts nothing and says nothing")
 if "janitorr" in profiles:
     need = ["JELLYFIN_API_KEY", "JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD"]
@@ -227,9 +229,11 @@ if "ldap" in profiles and not env.get("AUTHENTIK_LDAP_TOKEN"):
     fail("the ldap profile needs AUTHENTIK_LDAP_TOKEN, from the LDAP outpost in Authentik on the Pi")
 
 # --- single sign-on -----------------------------------------------------------------
-sso = [k for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET") if env.get(k)]
-if len(sso) == 1:
-    fail(f"{sso[0]} is set without its pair: single sign-on needs the provider's client ID and secret together")
+# The secret is the switch: the client ID is fixed by the gateway's blueprint
+# and ships filled in, while the secret exists only once the gateway made it.
+sso = bool(env.get("JELLYFIN_SSO_CLIENT_SECRET"))
+if sso and not env.get("JELLYFIN_SSO_CLIENT_ID"):
+    fail("JELLYFIN_SSO_CLIENT_SECRET is set without JELLYFIN_SSO_CLIENT_ID, which is 'jellyfin' unless the gateway's access.yaml says otherwise")
 elif sso and not env.get("JELLYFIN_API_KEY"):
     fail("single sign-on needs JELLYFIN_API_KEY: jellyfin-sso.sh configures the plugin through Jellyfin's API")
 for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET"):

@@ -107,7 +107,7 @@ kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
    `PGID` to the old owner's IDs.
 3. **State.** Copy each app's old `config` directory to `CONFIG_ROOT/<app>`:
    `sonarr`, `radarr`, `lidarr`, `prowlarr`, `bazarr`, `jellyfin`, `autobrr`,
-   `profilarr`, `wizarr`, `tdarr`, `dispatcharr`; the old `readarr` to
+   `profilarr`, `tdarr`, `dispatcharr`; the old `readarr` to
    `bookshelf`; the old `jellyseerr` to `seerr`, which migrates it in place.
    `chown` each to the stack's account.
 4. **Secrets.** Leave the \*arr keys empty in `.env`: the `env` step adopts
@@ -127,5 +127,8 @@ kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
 7. `make setup`, then `make smoke`.
 
 Two things from the old stack are gone on purpose: Dragonfly, because
-Dispatcharr's all-in-one image runs its own Redis; and `WIZARR_URL` and
-`WIZARR_DISABLE_AUTH`, which current Wizarr no longer reads.
+Dispatcharr's all-in-one image runs its own Redis; and Wizarr, whose
+invitations made local Jellyfin accounts outside Authentik. The gateway's
+`make invite` replaces it, and the old `wizarr` directory is not copied.
+The accounts it made are local, with no second factor: once their owners
+can sign in through Authentik, delete them in Jellyfin's Dashboard, Users.

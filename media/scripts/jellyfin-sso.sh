@@ -9,8 +9,8 @@
 #   sudo ./scripts/jellyfin-sso.sh           install and converge
 #   sudo ./scripts/jellyfin-sso.sh --check   report drift, change nothing
 #
-# With JELLYFIN_SSO_CLIENT_ID and JELLYFIN_SSO_CLIENT_SECRET empty it does
-# nothing and says so: Jellyfin keeps its own logins.
+# With JELLYFIN_SSO_CLIENT_SECRET empty it does nothing and says so: Jellyfin
+# keeps its own logins.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,8 +35,8 @@ SSO_SHA256=c09f16ba31059a434ddd7f811e4f9608d4b4c4514cc80a5bf1ca33bee61e1107
 SSO_GUID=505ce9d1-d916-42fa-86ca-673ef241d7df
 SSO_URL="https://github.com/9p4/jellyfin-plugin-sso/releases/download/v${SSO_VERSION}/sso-authentication_${SSO_VERSION}.zip"
 
-if [[ -z "${JELLYFIN_SSO_CLIENT_ID:-}${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
-  echo "skip  Jellyfin single sign-on is not configured (JELLYFIN_SSO_CLIENT_ID is empty): Jellyfin keeps its own logins"
+if [[ -z "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
+  echo "skip  Jellyfin single sign-on is not configured (JELLYFIN_SSO_CLIENT_SECRET is empty): Jellyfin keeps its own logins"
   exit 0
 fi
 for var in JELLYFIN_SSO_CLIENT_ID JELLYFIN_SSO_CLIENT_SECRET JELLYFIN_API_KEY \

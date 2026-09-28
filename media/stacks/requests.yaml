@@ -33,32 +33,10 @@ services:
       retries: 3
       start_period: 60s
 
-  wizarr:
-    <<: *hardening
-    image: ghcr.io/wizarrrr/wizarr:v2026.9.1
-    container_name: media-wizarr
-    profiles: [invites]
-    environment:
-      PUID: ${PUID}
-      PGID: ${PGID}
-      TZ: ${TZ}
-    volumes:
-      - ${CONFIG_ROOT}/wizarr:/data/database
-    ports:
-      - ${VM_MEDIA_HOST}:5690:5690
-    # Ingress only: it creates Jellyfin accounts over media_apps and has no
-    # reason to reach the internet.
-    networks:
-      - ingress
-      - apps
-
 networks:
   direct:
     external: true
     name: media_direct
-  ingress:
-    external: true
-    name: media_ingress
   apps:
     external: true
     name: media_apps

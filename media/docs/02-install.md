@@ -36,7 +36,14 @@ the house, connect WireGuard first.
 Check that the three shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP` and
 `ADMIN_SUBNET` are spelled the same, and must hold the same values, in both
 repositories' `.env`. With this repository checked out beside the gateway's,
-the gateway's `make validate` also compares the ports.
+the gateway's `make validate` also compares the ports, and Jellyfin's client
+ID, secret and groups.
+
+Jellyfin's side of Authentik is already there as well. The gateway's
+blueprints declare its OpenID client, `jellyfin`, and the groups
+`jellyfin-users` and `jellyfin-admins`; its setup generated the client's
+secret as `JELLYFIN_OIDC_CLIENT_SECRET`. Nothing is created in Authentik by
+hand.
 
 ## 3. Configure and install
 
@@ -110,27 +117,22 @@ Authentik session first and then for the app's own login.
    (NVIDIA), device `/dev/dri/renderD128`. Make an API key (Dashboard, API
    Keys) for the \*arrs, Seerr, Jellystat, Janitorr and the next step, and put
    it in `JELLYFIN_API_KEY`.
-5. **Single sign-on** - in Authentik on the Pi (`https://auth.${DOMAIN}`):
-   - Directory, Groups: `jellyfin-users` and `jellyfin-admins`, or the names in
-     `JELLYFIN_SSO_USER_GROUP` and `JELLYFIN_SSO_ADMIN_GROUP`. Add each
-     household member to one of them.
-   - Applications, Create with provider: an **OAuth2/OpenID** provider, with
-     the application's slug `jellyfin`; client type Confidential; redirect URI
-     `https://media.${DOMAIN}/sso/OID/redirect/authentik`, Strict; the
-     authorization code grant, the one the plugin uses (Authentik 2026.8
-     refuses any grant a provider does not list); signing key "authentik
-     Self-signed Certificate"; the default scopes, whose `profile` carries the
-     `groups` claim the plugin reads.
-   - Copy its client ID and secret into `JELLYFIN_SSO_CLIENT_ID` and
-     `JELLYFIN_SSO_CLIENT_SECRET`, then `make sso`. It installs the pinned
-     plugin, restarts Jellyfin once, configures the provider, puts "Sign in
-     with Authentik" on the login page, checks Quick Connect is on, and proves
-     Jellyfin can read Authentik's discovery document.
+5. **Single sign-on** - copy the gateway's `JELLYFIN_OIDC_CLIENT_SECRET` into
+   `JELLYFIN_SSO_CLIENT_SECRET` (`JELLYFIN_SSO_CLIENT_ID` ships as
+   `jellyfin`), then `make sso`. It installs the pinned plugin, restarts
+   Jellyfin once, configures the provider, puts "Sign in with Authentik" on
+   the login page, checks Quick Connect is on, and proves Jellyfin can read
+   Authentik's discovery document.
 
-   Sign in with the button: Authentik asks for the password and, the first
-   time, makes you enrol a passkey or TOTP. On a television or phone app,
+   People join by invitation: on the Pi, `make invite FOR=<name>` prints a
+   link that works once and expires. Whoever opens it chooses a username and
+   password, enrols a passkey or TOTP, and lands in `jellyfin-users`. To make
+   someone a Jellyfin administrator as well, add them to `jellyfin-admins` in
+   Authentik, under Directory, Groups. Sign in with the button: Authentik asks
+   for the password and the second factor. On a television or phone app,
    choose Quick Connect: the app shows a code; approve it from the browser, in
-   your user menu, Quick Connect. Someone in neither group is refused.
+   your user menu, Quick Connect. Someone in neither group is refused, the
+   gateway's own `akadmin` included.
 6. **Seerr** (`requests`) - `https://requests.${DOMAIN}`: set it up with
    Jellyfin at `http://jellyfin:8096` as the local administrator, then add
    Sonarr and Radarr at `sonarr:8989` and `radarr:7878` with their `.env`
@@ -149,10 +151,8 @@ Authentik session first and then for the app's own login.
    cache at `/temp`.
 9. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
-   at their route, each with its own login; Wizarr at
-   `https://invite.${DOMAIN}`, knowing that its invitations make local
-   Jellyfin accounts, outside Authentik and its second factor. docs/03-services.md
-   lists every address.
+   at their route, each with its own login. docs/03-services.md lists every
+   address.
 10. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
    a local Jellyfin account for it - a program's, the one other local account -
    in `JANITORR_JELLYFIN_USER` and
