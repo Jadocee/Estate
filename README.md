@@ -14,7 +14,10 @@ Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN and WireGuard peers under
 `${DOMAIN}`, a private zone with no public records, whose names only AdGuard
 resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
-zone of its own. Every Authentik login presents a second factor.
+zone of its own. Every Authentik login presents a second factor, and
+Authentik itself is declared rather than clicked together: which group reaches
+each route, Jellyfin's OpenID client, and sign-up by single-use invitation
+alone.
 
 ## Topology
 
@@ -212,11 +215,14 @@ that was supposed to authenticate them.
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
+│   │   ├── authentik/        blueprints: every route's access, Jellyfin's client, invitations, the second factor
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
 │   ├── setup.sh              the install order — start here
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
+│   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
+│   ├── invite.sh             a single-use link that adds someone to the household
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
@@ -284,7 +290,8 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
-make reload       # apply a changed .env: containers, wg-easy, firewall and host units, in install order
+make reload       # apply a changed .env: containers, Authentik, wg-easy, firewall and host units, in install order
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and nothing else
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
 make logs         # follow all logs

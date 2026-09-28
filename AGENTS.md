@@ -26,6 +26,8 @@ change that widens exposure *silently* is not.
 - [x] AdGuard + Unbound recursive DNS with split horizon
 - [x] Authentik SSO with forward auth across hosts, and a second factor on
       every login
+- [x] Authentik declared, not clicked: every route's provider, the
+      administrators' group, Jellyfin's client and invitation-only sign-up
 - [x] Nothing public but WireGuard: every router refuses the internet by
       itself, and the private zone publishes no records
 - [x] CrowdSec IPS + AppSec WAF
@@ -181,6 +183,12 @@ repositories.
     absolutely nothing; `validate.sh` asserts the DMZ's grants are in `forward`
     for exactly this reason. The same trap applies on every VM this gateway
     proxies to.
+12. **Every forward-auth route has its own provider, and every `chain-admin`
+    application admits `gateway-admins` alone.** Authentik lets an
+    application with no binding admit anyone who can sign in, and every
+    invited household member can. `access.yaml` holds both halves, and
+    `validate.sh` fails a router without its provider, a provider without its
+    router, and a `chain-admin` application bound to anything else.
 
 ---
 
@@ -203,7 +211,7 @@ flowchart LR
 
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
-  R -->|"dashboard, adguard, wireguard, dmz-web,<br/>jellyfin, seerr, wizarr"| CINT
+  R -->|"dashboard, adguard, wireguard, dmz-web,<br/>jellyfin, seerr"| CINT
   R -->|"pve, apps, dozzle,<br/>every other media route"| CADM
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
@@ -252,9 +260,9 @@ inside the source range for Proxmox, Dozzle and the \*arr UIs, needing only an
 Authentik session to go further. `admin-only` is `${ADMIN_SUBNET}` plus
 `${WG_SUBNET}`. `chain-internal` deliberately keeps `lan-only`, because §4's
 recovery property requires the whole LAN to reach the recovery tools, and
-because Jellyfin is on that chain for the television. Seerr and Wizarr join it
-for the same household, and for the people Wizarr invites, who have no
-Authentik account; each keeps its own login. `validate.sh` asserts
+because Jellyfin is on that chain for the television. Seerr joins it for the
+same household, signing people in through Jellyfin, and keeps its own login.
+`validate.sh` asserts
 both halves and rejects an `admin-only` range that covers `${LAN_SUBNET}`,
 which would pass a name-only check while enforcing nothing.
 
@@ -276,7 +284,15 @@ broken quietly.
 |---|---|---|
 | **Nothing is public but WireGuard.** The router forwards `${WG_PORT}/udp` alone; the DMZ's hosts, Authentik and every other route answer the LAN and WireGuard peers only | Every service here has a household audience that WireGuard already reaches, with a key held on the device; a public route adds an attack surface and a login page to the internet for no one who could not use the tunnel. WireGuard answers nothing to a packet it cannot authenticate, so the internet sees no service at all | Forwarding 80/443 again publishes nothing by itself — invariant 3 and `gateway.nft`'s drop stop it — but a route put on a chain without an allowlist would then be live: publishing anything is a reversal of this row, not an edit |
 | **Two zones.** `${DOMAIN}` is private: AdGuard answers every name in it and publicly it holds no address records. `${WG_HOST}` sits in a public zone of its own and is the only public record | A public wildcard pointed the internet at a gateway that now serves it nothing; the only thing it still did was confirm each name existed. The wildcard certificate needs the zone on Cloudflare for DNS-01, never an address record | A `${WG_HOST}` inside `${DOMAIN}` needs the public record the zone exists not to have; `validate.sh` refuses it and `make smoke` fails a private zone that resolves publicly |
-| **Every Authentik login presents a second factor**, by the blueprint in `config/static/authentik/blueprints/` | Authentik's default flow skips its MFA stage for anyone without a device, which made the second factor optional per account. The blueprint sets that stage to force enrolment of a passkey or TOTP; mounted, it is versioned rather than clicked. Verified on 2026.8.3: a first login is made to enrol before it completes | An edit in the UI stands until the file changes, because Authentik re-applies a blueprint only on a new hash; `make smoke` reads the live stage and names `ak apply_blueprint` |
+| **Every Authentik login presents a second factor**, by the blueprint in `config/static/authentik/blueprints/` | Authentik's default flow skips its MFA stage for anyone without a device, which made the second factor optional per account. The blueprint sets that stage to force enrolment of a passkey or TOTP; mounted, it is versioned rather than clicked. Verified on 2026.8.3: a first login is made to enrol before it completes | An edit in the UI stands until the file changes, because Authentik re-applies a blueprint only on a new hash; `make smoke` reads the live stage with the rest of what the blueprints declare, and `make reload` applies them again |
+| **Authentik is declared in blueprints**, `access.yaml`, `enrollment.yaml` and `require-mfa.yaml`, and converged by `scripts/authentik-blueprints.sh` on every install and reload | Clicked together, the providers, bindings and outpost were state no file recorded, lost on a rebuild and unreviewable. The worker applies a blueprint only on its first sight of the file and after the file changes, so what the files read from the worker's environment - `DOMAIN` in every host, the Jellyfin secret - reached nothing on a change, and an edit in the UI stood. The script reads Authentik back, compares it with the files as they resolve against `.env`, and applies only the ones that differ; `make smoke` runs the comparison daily. The worker's file watcher is not relied on: at 2026.8.3 neither a changed nor a new file under `/blueprints` was acted on within minutes, from the host or inside the container | Editing in the UI instead lasts until the next reload. Applying on every reload instead costs minutes each time (below) |
+| **`gateway-admins` gates every `chain-admin` application**, and `akadmin` joins it once, when the blueprint creates the group | An application with no binding admits every authenticated user (`empty_result = True` in the policy engine), and once invitations exist every household member is one, inside `admin-only` whenever they are on WireGuard. Tested at 2026.8.3: a `jellyfin-users` member was refused Sonarr and admitted to the unbound DMZ API and to Jellyfin; `akadmin` was admitted to Sonarr and Proxmox and refused Jellyfin. `state: created` leaves later membership to the UI; the `!If` keeps a deleted `akadmin` from failing the blueprint, which Authentik validates even for an entry it skips | Removing a binding, or binding a household group, gives the household the \*arrs, Proxmox and Dozzle's logs, where Dozzle has no login of its own |
+| **One provider per host**, in *forward auth (single application)* mode, not one for the domain | A domain provider sets its session cookie on `${DOMAIN}`, which every name then receives - the DMZ's `www` and Jellyfin included - so a compromised DMZ host could replay an administrator's session. Per host, each cookie stays on its host, and a host with no provider answers 404 from the outpost (observed), closed rather than open | Switching to a domain provider "to add a route without editing access.yaml" shares every administrator's session with the least trusted hosts |
+| **`intercept_header_auth` off** on every forward-auth provider | On, the outpost takes an `Authorization` header as credentials, and an app password there signs in without the second factor. Off, the header reaches the application, which the \*arrs' and Proxmox's own logins need | Turning it on reopens a sign-in without the second factor |
+| The embedded outpost's **`authentik_host` is set** by `access.yaml` | With it empty, the embedded outpost at 2026.8.3 redirected the browser to `http://localhost/application/o/authorize/` (observed), whatever `AUTHENTIK_WEB__BASE_URL` says | Clearing it breaks every forward-auth sign-in while every check of the routes still passes |
+| **Invitations replace Wizarr**: `make invite` makes a single-use, expiring link to `household-enrollment` | Wizarr made local Jellyfin accounts, with passwords of their own and no second factor, outside Authentik. The flow refuses anyone without a valid invitation, writes the account into `jellyfin-users` alone, holds the password to the default password-change policy, and runs the shared MFA stage before the login stage, so no session exists without a second factor. Tested: no invitation, an expired one and a spent one were refused; a weak password was refused | Letting the flow continue without an invitation, or making it the brand's enrollment flow, opens sign-up to anyone who reaches `auth.${DOMAIN}` |
+| An apply **detaches the embedded outpost's providers inside its own transaction**, and runs in the live worker | Each save of a provider an outpost serves rebuilds that outpost's permissions for every provider, and queues the worker another rebuild. Applying `access.yaml` with `ak apply_blueprint` took 9½ minutes and then died of a deadlock against those queued rebuilds (observed); detached, the file applies in about a minute and the three together in under two, four times in a row with the worker running. The outpost is never seen empty, because `access.yaml` reattaches the providers before the commit. Stopping the worker instead avoided the deadlock but lost applies it had queued on a first start: `Default - Brand` stayed unapplied until the hourly discovery | Replacing the script's apply with `ak apply_blueprint` brings back both the minutes and the deadlock |
+| `akadmin` is made from **`AUTHENTIK_BOOTSTRAP_PASSWORD`** by Authentik's own bootstrap blueprint | On an empty database the initial-setup wizard was the one step before the blueprints could work. The value is read once and never again, so it is generated only by the env step, which refuses to run while `gw_authentik_db` survives. It and the Jellyfin secret are in the worker's environment only: the server applies no blueprint | Generating it into an existing install's `.env` records a password `akadmin` never had |
 | CrowdSec bouncer in **`stream`** mode | Caches decisions locally; a LAPI outage degrades to stale data, not blanket 403s | Switching to `live` makes CrowdSec a hard availability dependency for all ingress |
 | Traefik depends on CrowdSec with `service_started`, not `service_healthy` | Follows from stream mode | Reintroduces a 30–60 s boot stall and a single point of failure |
 | Authentik runs **on the Pi**, not a VM | The gateway must not depend on the thing it is a gateway to | Moving it means Proxmox downtime breaks authentication, including the route used to fix Proxmox |
@@ -310,7 +326,7 @@ broken quietly.
 | `make reload` is **`setup.sh --reload`**, not a second script, and its stack step **recreates whatever read a changed render** | Applying a changed `.env` is the install order without the install-only steps, and that order lives in one place (the `setup.sh` row above). `docker compose up -d` recreates only the services whose own Compose configuration changed, while config-render rewrites every file on each `up`: observed on Compose 5.1.1, an exited one-shot is started again and waited for, and an unchanged dependent keeps running on the old render. So a changed subnet, key or template reached Traefik's watched routes and nothing else. Squid, Vector and CrowdSec went on with what they read at their last start, and Traefik with its static file and the LAPI key. The stack step fingerprints config-render's output through the service's own mounts before the run starts and again after `up`, and recreates each reader whose files changed and that `up` did not start afresh; run against a mock of the five services, it recreated exactly those. In a reload the firewall step runs only when what it would install differs from `/etc/nftables.conf` and the network units, or `table inet gateway` is not loaded, and prints the difference before asking for `keep`. `bouncer-setup.sh` restarts the bouncer only for a changed configuration, a key registered again or a bouncer not running, because a restart empties its table | A separate reload script restates the order and drifts from it. Fingerprinting after the host step misses CrowdSec's whitelist, which `host-prep.sh` renders itself. Recreating every reader on each reload restarts Traefik, which fetches its plugin at every start (the `abortOnPluginFailure` row), so a reload during a WAN outage would take every route down with it. Running the firewall step unconditionally asks for `keep` on every reload, which teaches the operator to type it without reading |
 | Required variables carry `:?` in Compose | An unset variable interpolates to an empty string, so a bare `docker compose up` produced blank subnets and empty ACLs that look like working configuration | Removing the guards restores a failure mode where the gateway starts and quietly protects nothing |
 | `.env` is **plain `KEY=value`**, and `make validate` enforces it | `load_env` reads `.env` literally and never sources it, because sourcing would execute it and expand `$$` into a process ID. Compose reads more: it strips quotes, trims whitespace around the value and the `=`, drops a ` #` comment and a carriage return, and accepts `export` and an indented line. Compared with Compose 5.1.1, each of those seven spellings gives every container one value and every script another, or none: the password wg-easy was seeded with and the one `wg-easy-config.sh` sends, the key the LAPI registered and the one the host bouncer presents. `$` has its own checks, for the variables where it bites | Teaching `load_env` to strip quotes looks kinder and reimplements Compose's parser a piece at a time: escapes inside double quotes, interpolation and multi-line values would still differ, silently. `lib.sh` is also byte-compared with the standby repository's. Relaxing the check to a note lets the mismatch reach a first start, which for wg-easy is permanent |
-| `setup.sh` **refuses to generate secrets over an earlier install's volumes** | The env step generates five secrets, and three volumes hold state bound to them: `gw_wg_easy` the account wg-easy seeds once from `WG_ADMIN_PASSWORD`, `gw_authentik_db` the role whose password initdb takes once from `PG_PASS`, and `gw_crowdsec_data` the bouncers registered under the two keys. Deleting the checkout keeps all three, and so do `docker volume prune` without `-a` and `docker system prune --volumes` (both observed on Docker 29.3.1) and `docker compose down -v`, which never removes an external volume. A reinstall that regenerated `.env` over them failed at the vpn step and then the bouncer step, and Authentik would have been next, each for a reason the step could not see. The env step looks for exactly those three and names both ways out: the old `.env`, or removing them (docs/01-install.md, Reinstalling) | Checking every `gw_*` volume instead makes a clean reinstall throw away `gw_traefik_acme` and ask Let's Encrypt for the certificate again, which it issues for the same names only five times a week. Generating anyway, with a warning, reproduces the three failures in order |
+| `setup.sh` **refuses to generate secrets over an earlier install's volumes** | The env step generates seven secrets, and three volumes hold state bound to them: `gw_wg_easy` the account wg-easy seeds once from `WG_ADMIN_PASSWORD`, `gw_authentik_db` the role whose password initdb takes once from `PG_PASS` and the `akadmin` Authentik made once from `AUTHENTIK_BOOTSTRAP_PASSWORD`, and `gw_crowdsec_data` the bouncers registered under the two keys. Deleting the checkout keeps all three, and so do `docker volume prune` without `-a` and `docker system prune --volumes` (both observed on Docker 29.3.1) and `docker compose down -v`, which never removes an external volume. A reinstall that regenerated `.env` over them failed at the vpn step and then the bouncer step, and Authentik would have been next, each for a reason the step could not see. The env step looks for exactly those three and names both ways out: the old `.env`, or removing them (docs/01-install.md, Reinstalling) | Checking every `gw_*` volume instead makes a clean reinstall throw away `gw_traefik_acme` and ask Let's Encrypt for the certificate again, which it issues for the same names only five times a week. Generating anyway, with a warning, reproduces the three failures in order |
 | The nightly **backup is scheduled**, not manual | The weekly drill was verifying a backup nothing produced, so it exited "No backup found" every Sunday and the whole arrangement proved nothing | Removing the timer leaves a drill that passes vacuously or fails permanently, both of which get ignored |
 | `dmz-setup.sh` reverts **addressing too**, not just the ruleset | Switching `${LAN_IF}` from DHCP to static is the likelier way to lose a headless box, and enabling systemd-networkd can drop the link by itself. The auto-revert covered only nftables | Narrowing the revert back to the ruleset leaves the more dangerous half of the change one-way |
 | `bouncer-setup.sh` **asks** before `curl … \| bash` | Piping a remote script into a root shell is a real supply-chain step; upstream documents it, this repository does not take it silently | Making it unconditional buries a network-fetched root execution inside an install script |
@@ -473,9 +489,16 @@ make drill             # prove the newest backup still restores
 ```
 
 `make validate` is the gate. It renders every template with the real values,
-parses the result, and enforces invariants 2, 3, 4 and 5 mechanically. It is
-not a formality: the drift check it originally shipped with was broken, so the
-suite had never passed and `make up` was unreachable.
+parses the result, and enforces invariants 2, 3, 4, 5 and 12 mechanically. It
+is not a formality: the drift check it originally shipped with was broken, so
+the suite had never passed and `make up` was unreachable.
+
+A route that carries forward auth is two edits: the router, and its provider,
+application and binding in `config/static/authentik/blueprints/access.yaml`,
+with the provider in the outpost's list there. `make validate` fails until
+both exist, and `make reload` puts the second into Authentik. Authentik's
+configuration is changed in those files, never in its UI, where the next
+reload or smoke run reports it as drift.
 
 Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the ruleset
 and **auto-reverts after 120 seconds** unless confirmed. Never apply nftables
@@ -816,6 +839,15 @@ runs is worse than no step.
     standby's `host-prep.sh` asserts that the firewall backend is iptables and
     that iptables is the nf_tables build, so a changed default is at least
     noticed there. Nothing on this Pi checks either.
+25. **`authentik-blueprints.sh` reaches into Authentik's own modules.** Its
+    comparison reads the models, and its apply drives the blueprint
+    `Importer` and records `BlueprintInstance` status as the worker's task
+    does, where `ak apply_blueprint` records nothing and took minutes before
+    deadlocking. Both are internal to Authentik, verified at 2026.8.3 only. An
+    Authentik bump therefore re-runs, on a scratch database: a fresh start,
+    `authentik-blueprints.sh`, `--check`, and one drifted value converged.
+    A change there fails the `authentik` step and `make smoke` as Authentik
+    that could not be read or applied; it cannot pass silently.
 
 ---
 
@@ -970,6 +1002,11 @@ later with the images run.
 | A subnet renders as empty rather than missing | The variable is set but blank, or absent from `config-render`'s environment; `validate.sh` catches the latter |
 | Certificates fail to issue | Cloudflare token scope; needs `Zone:DNS:Edit` + `Zone:Zone:Read` |
 | A media route answers 502 | Its service's profile is off on the VM, or its port moved on one side only; `make validate` with selfhost-media checked out beside this one names the port |
+| A forward-auth route answers 404 | Authentik has no provider for the host, or the embedded outpost does not serve it: `make validate` names a route missing from `access.yaml`, and `make smoke` one missing from Authentik |
+| Signing in to a forward-auth route lands on `http://localhost/...` | The embedded outpost's `authentik_host` is empty; `./scripts/authentik-blueprints.sh` sets it again |
+| A household member reaches an admin UI | An application lost its `gateway-admins` binding, or gained another; `make smoke` names it, and an extra binding is removed in Authentik by hand |
+| An invitation link says "Invalid invite" | It was opened once already, in some browser, or it expired; `make invite` makes another |
+| Jellyfin's sign-in fails with `invalid_client` | `JELLYFIN_SSO_CLIENT_SECRET` on the media VM is not this `.env`'s `JELLYFIN_OIDC_CLIENT_SECRET`, or the change has not been applied here: `make reload`, then `make sso` there |
 | Locked out after a firewall change | Wait 120 s; `dmz-setup.sh` reverts automatically |
 | Every image pull fails on a lookup (`lookup ghcr.io …`, `registry-1.docker.io`, or `failed to resolve reference`), though the Pi answers SSH from the LAN | Not the image names. Either the Pi has no route past the LAN — `ROUTER_IP` is not this LAN's router, and the addressing was kept before `dmz-setup.sh` checked the gateway; `ip route get 1.1.1.1` shows what it routes through, so correct `.env` and run `make dmz` again — or nothing on its path answers DNS: until AdGuard runs, the resolver `host-prep.sh` writes falls through to `1.1.1.1`, which a router rule on outbound DNS without the Pi's exemption removes (§7.12). `make validate` and `setup.sh`'s preflight now refuse the first |
 | CrowdSec bans a LAN device | `DOCKER_SUBNET`/`LAN_SUBNET` wrong, or `clientTrustedIPs` not covering the range |

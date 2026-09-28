@@ -203,16 +203,18 @@ device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
 `chain-admin` and `chain-authenticated`, and OpenID clients such as Jellyfin's
-SSO plugin. Tested against 2026.8.3: a first login was stopped at the stage,
-offered WebAuthn or TOTP, enrolled TOTP, and completed; an edit to the stage
-was caught by the smoke check and undone by `ak apply_blueprint`.
+SSO plugin, and the invitation flow, which runs the same stage before a new
+account's first session begins. Tested against 2026.8.3: a first login was
+stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP, and completed;
+an edit to the stage was caught by the smoke check and undone by
+`scripts/authentik-blueprints.sh`.
 
 Two consequences to plan for:
 
-- **The blueprint is applied when its file changes, not otherwise.** An edit to
-  the stage in the admin UI stands until then. `make smoke` reads the live
-  stage every day and names the command that re-applies it:
-  `docker compose exec authentik-worker ak apply_blueprint custom/require-mfa.yaml`.
+- **The worker applies the blueprint when its file changes, not otherwise.**
+  An edit to the stage in the admin UI stands until then. `make smoke` reads
+  the live stage every day, and `make reload`, or
+  `./scripts/authentik-blueprints.sh` alone, applies it again.
 - **A lost device locks its owner out, the administrator included.** Keep
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
@@ -224,6 +226,61 @@ The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
 device, so a user binding through it must already have TOTP and append the
 code to the password (`password;123456`). With Jellyfin on the SSO plugin
 instead, the outpost is not needed.
+
+## Who reaches what
+
+Forward auth answers two questions, and Authentik holds both answers. Which
+provider a request belongs to is decided by its host: each route that carries
+forward auth has a provider of its own, in *forward auth (single
+application)* mode, so each session cookie is the host's alone and never
+reaches another name in `${DOMAIN}` - the DMZ's `www` included. Who that
+provider admits is decided by its application's bindings, and an application
+with none admits anyone who can sign in. That is the hole an invitation would
+open on its own: a household member, signed in for Jellyfin, is inside
+`admin-only`'s range too whenever they are on WireGuard, and would reach
+Sonarr, Proxmox and Dozzle.
+
+```mermaid
+flowchart LR
+  REQ(["a request to a route<br/>with forward auth"]) --> P{"does the embedded outpost<br/>have a provider for its host?"}
+  P -->|"no"| NF(["404"])
+  P -->|"yes"| S{"a session<br/>for this host?"}
+  S -->|"no"| IN["sign in at auth.${DOMAIN}:<br/>password, then a second factor"] --> B
+  S -->|"yes"| B{"the application's bindings"}
+  B -->|"gateway-admins, and a member"| OK(["the route"])
+  B -->|"gateway-admins, and not a member"| NO(["access denied"])
+  B -->|"none: api.${DOMAIN} alone"| ANY(["anyone who signed in"])
+
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and nothing else"])
+```
+
+`config/static/authentik/blueprints/access.yaml` therefore binds every
+`chain-admin` application to `gateway-admins`, and leaves unbound only
+`api.${DOMAIN}`, whose chain means anyone who can sign in. `make validate`
+fails a `chain-admin` router whose application admits anyone else, a router
+with forward auth and no provider - which answers 404 rather than opening,
+observed - and a provider with no router. `make smoke` compares Authentik's
+live bindings with the file, so a binding added in the UI is named; an apply
+adds bindings and never removes one, so such a binding is removed by hand.
+Tested against 2026.8.3: a member of `jellyfin-users` alone was refused
+Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
+`gateway-admins` alone, was admitted to Sonarr and Proxmox and refused
+Jellyfin.
+
+Every provider also has `intercept_header_auth` off. On, the outpost takes an
+`Authorization` header as credentials, and an app password there signs in
+without the second factor. Off, the header reaches the application, which is
+what the \*arrs' and Proxmox's own logins need.
+
+**Invitations are the only way in.** `make invite` creates a single-use,
+expiring link to `household-enrollment`, a flow that refuses anyone without
+one: a new account chooses its password under Authentik's password policy,
+enrols a second factor, and joins `jellyfin-users`, which admits Jellyfin and
+nothing else. Tested: without an invitation, with an expired one, and with one
+already opened, the flow refused; a weak password was refused at the prompt.
+The link is spent when it is first opened, so a preview that fetched it would
+spend it - but the flow's page is a script that fetches nothing until a
+browser runs it, and no one outside the house can resolve its name.
 
 ## Authenticating services on the Proxmox host
 

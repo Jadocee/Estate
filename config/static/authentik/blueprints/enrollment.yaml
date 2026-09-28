@@ -1,0 +1,154 @@
+# How someone joins the household: by an invitation, and no other way.
+# make invite creates a link that works once and expires; this flow refuses
+# anyone who arrives without one. The account lands in jellyfin-users, which
+# Jellyfin's sign-in admits and nothing else does, and it enrols a second
+# factor before its first session begins, through the same stage every login
+# runs (require-mfa.yaml).
+#
+# The link is https://auth.<domain>/if/flow/household-enrollment/?itoken=<id>,
+# so it opens from the LAN or over WireGuard only, like everything else here.
+version: 1
+metadata:
+  name: Gateway - Household enrollment
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Gateway - Require a second factor
+      required: true
+  # Its password policy is the one a later password change is held to.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Default - Password change flow
+      required: true
+
+  # Declared in access.yaml too, identically, so this blueprint needs nothing
+  # from that one: applying it would rewrite every forward-auth provider.
+  - model: authentik_core.group
+    id: jellyfin-users
+    identifiers:
+      name: jellyfin-users
+
+  - model: authentik_flows.flow
+    id: flow
+    identifiers:
+      slug: household-enrollment
+    attrs:
+      name: Household enrollment
+      title: Join the household
+      designation: enrollment
+      authentication: require_unauthenticated
+
+  - model: authentik_stages_invitation.invitationstage
+    id: invitation
+    identifiers:
+      name: household-enrollment-invitation
+    attrs:
+      continue_flow_without_invitation: false
+
+  - model: authentik_stages_prompt.prompt
+    id: field-username
+    identifiers:
+      name: household-enrollment-field-username
+    attrs:
+      field_key: username
+      label: Username
+      type: username
+      required: true
+      placeholder: Username
+      placeholder_expression: false
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-name
+    identifiers:
+      name: household-enrollment-field-name
+    attrs:
+      field_key: name
+      label: Name
+      type: text
+      required: true
+      placeholder: Name
+      placeholder_expression: false
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: field-email
+    identifiers:
+      name: household-enrollment-field-email
+    attrs:
+      field_key: email
+      label: Email
+      type: email
+      required: false
+      placeholder: Email (optional)
+      placeholder_expression: false
+      order: 2
+  - model: authentik_stages_prompt.prompt
+    id: field-password
+    identifiers:
+      name: household-enrollment-field-password
+    attrs:
+      field_key: password
+      label: Password
+      type: password
+      required: true
+      placeholder: Password
+      placeholder_expression: false
+      order: 3
+  - model: authentik_stages_prompt.prompt
+    id: field-password-repeat
+    identifiers:
+      name: household-enrollment-field-password-repeat
+    attrs:
+      field_key: password_repeat
+      label: Password (repeat)
+      type: password
+      required: true
+      placeholder: Password (repeat)
+      placeholder_expression: false
+      order: 4
+  - model: authentik_stages_prompt.promptstage
+    id: prompt
+    identifiers:
+      name: household-enrollment-prompt
+    attrs:
+      fields:
+        - !KeyOf field-username
+        - !KeyOf field-name
+        - !KeyOf field-email
+        - !KeyOf field-password
+        - !KeyOf field-password-repeat
+      validation_policies:
+        - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
+
+  - model: authentik_stages_user_write.userwritestage
+    id: write
+    identifiers:
+      name: household-enrollment-write
+    attrs:
+      user_creation_mode: always_create
+      user_type: internal
+      user_path_template: users/household
+      create_users_group: !KeyOf jellyfin-users
+
+  - model: authentik_stages_user_login.userloginstage
+    id: login
+    identifiers:
+      name: household-enrollment-login
+
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf invitation, order: 10}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf prompt, order: 20}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf write, order: 30}
+  # After the write, because a device needs an account to belong to; before
+  # the login, so no session exists without one. An abandoned enrolment leaves
+  # an account whose next login is made to enrol all the same.
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow
+      stage: !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
+      order: 40
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf login, order: 100}
