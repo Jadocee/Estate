@@ -7,21 +7,19 @@
 # is commented out here too. This file is the default set rather than the
 # enforced set.
 #
-# Footprint matters on a Pi 4. These fourteen lists total roughly 61 MB of rule
-# text, and AdGuard holds its rules in memory alongside Authentik (~2 GB) and
-# CrowdSec (~400 MB). HaGeZi's Threat Intelligence Feeds is 43 MB of that on its
-# own — the single biggest lever if AdGuard's memory use becomes a problem.
+# Footprint matters on a Pi 4. These nine lists total roughly 65 MB of rule
+# text (measured 2026-09-28; lists grow), and AdGuard holds its rules in memory
+# alongside Authentik (~2 GB) and CrowdSec (~400 MB). HaGeZi's Threat
+# Intelligence Feeds is about 47 MB of that on its own — the single biggest
+# lever if AdGuard's memory use becomes a problem.
 #
-# The uBlock lists are browser filter lists: AdGuard Home imports them but can
-# only act on the network rules, ignoring the cosmetic ones that make up much of
-# their bulk. They are included because they were asked for; if you are trimming,
-# they give up the least blocking per megabyte.
+# No browser filter lists. The five uBlock lists this file once carried are
+# gone: AdGuard Home acts only on their network rules and ignores the cosmetic
+# ones, so they added little the DNS lists do not already block. An AdGuard
+# that took them keeps them until they are deleted from Filters > DNS
+# blocklists, since this script never removes one; deleting is safe now that
+# the file no longer names them.
 
-uBlock filters - Default	https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt
-uBlock filters - Badware risks	https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt
-uBlock filters - Privacy	https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt
-uBlock filters - Resource abuse	https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt
-uBlock filters - Unbreak	https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt
 AdGuard DNS filter	https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
 AdGuard MobileFilter	https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/MobileFilter/sections/specific_app.txt
 AdGuard CNAME disguised trackers list	https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_disguised_trackers.txt

@@ -134,7 +134,7 @@ echo "${added} added, ${present} already present, ${failed} failed."
 
 AdGuard downloads each new list now. Give it a minute, then check
 Filters > DNS blocklists for the rule counts; a list showing 0 rules did not
-download. These lists total roughly 61 MB of rules, most of it HaGeZi's Threat
+download. These lists total roughly 65 MB of rules, most of it HaGeZi's Threat
 Intelligence Feeds — watch AdGuard's memory on a 4 GB Pi.
 NOTE
 exit $(( failed > 0 ? 1 : 0 ))
