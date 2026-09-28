@@ -1,12 +1,14 @@
+# The DMZ keeps these hosts away from the LAN; it no longer makes them public.
+# They are served like everything else here, to the LAN and over WireGuard.
 http:
   routers:
-    web-public:
+    dmz-web:
       rule: 'Host(`www.${DOMAIN}`)'
       entryPoints:
         - websecure
       service: dmz-web
       middlewares:
-        - chain-public
+        - chain-internal
       tls:
         certResolver: letsencrypt
         domains:
@@ -14,7 +16,7 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    api-public:
+    dmz-api:
       rule: 'Host(`api.${DOMAIN}`)'
       entryPoints:
         - websecure

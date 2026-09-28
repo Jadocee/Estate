@@ -12,8 +12,9 @@ optimising for a different objective.
 A Raspberry Pi 4 acting as the single security boundary for a home network:
 all ingress, all egress, DNS, identity, intrusion prevention and VPN. A
 separate Proxmox host runs application workloads in VMs; the Pi routes to them
-and authenticates on their behalf. A VLAN DMZ isolates anything the internet can
-reach.
+and authenticates on their behalf. A VLAN DMZ keeps its hosts away from the
+LAN. Nothing is published to the internet but WireGuard: every service answers
+the LAN and WireGuard peers only, under a private zone with no public records.
 
 The design objective is **default-deny at every layer**, with each exception
 written down and justified. A change that widens exposure is acceptable; a
@@ -23,7 +24,10 @@ change that widens exposure *silently* is not.
 
 - [x] Traefik ingress with wildcard TLS via DNS-01
 - [x] AdGuard + Unbound recursive DNS with split horizon
-- [x] Authentik SSO with forward auth across hosts
+- [x] Authentik SSO with forward auth across hosts, and a second factor on
+      every login
+- [x] Nothing public but WireGuard: every router refuses the internet by
+      itself, and the private zone publishes no records
 - [x] CrowdSec IPS + AppSec WAF
 - [x] WireGuard remote access reaching the whole LAN
 - [x] Squid forward proxy
@@ -51,7 +55,7 @@ next layer.
 
 ```
 Internet
-   │  router forwards ONLY 80/tcp, 443/tcp+udp, 51820/udp
+   │  router forwards ONLY 51820/udp, WireGuard
    ▼
 Raspberry Pi 4 ── eth0    192.168.0.2   LAN
                 │          192.168.0.53  DNS_VIP, while keepalived holds it here
@@ -127,11 +131,12 @@ repositories.
 2. **Every Traefik router has exactly one chain.** No router may be defined
    without a `middlewares:` entry. See §4 for which. `validate.sh` enforces
    this for both file-provider routers and Compose labels.
-3. **Anything on `chain-public` or `chain-authenticated` must have its backend
-   in the DMZ.** A public chain pointing at a LAN host is a hole through the
-   segment boundary and defeats the DMZ entirely. `chain-identity` is the one
-   recorded exception and is confined to Authentik's own two routes;
-   `validate.sh` enforces both halves.
+3. **No router answers the internet.** The router forwards WireGuard alone,
+   and every route must refuse the internet by itself as well: each router's
+   middlewares, chains expanded, carry `lan-only` or `admin-only`, so a forward
+   put back on the router by mistake publishes nothing. `gateway.nft` drops
+   such callers before Traefik too. `chain-identity` stays confined to
+   Authentik's own two routes. `validate.sh` enforces all three.
 4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
    holds the single list of substitutable variables, and every consumer — the
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
@@ -183,27 +188,28 @@ repositories.
 
 | Chain | Composition | Use for |
 |---|---|---|
-| `chain-public` | CrowdSec, headers, rate limit, compress | internet-facing, DMZ backend |
-| `chain-authenticated` | above, then Authentik forward auth | internet-facing, DMZ backend, browser clients |
-| `chain-identity` | CrowdSec, headers, rate limit, compress | **Authentik only** — see below |
-| `chain-internal` | headers, `lan-only`, compress | LAN/VPN only |
+| `chain-internal` | headers, `lan-only`, compress | the LAN and VPN |
+| `chain-authenticated` | CrowdSec, headers, `lan-only`, rate limit, compress, Authentik forward auth | the LAN and VPN, **and** a session |
+| `chain-identity` | CrowdSec, headers, `lan-only`, rate limit, compress | **Authentik only** — see below |
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or VPN, **and** a session |
+
+Every chain carries an `ipAllowList`, so no router answers the internet
+whatever the router forwards (invariant 3). `chain-public`, the one chain
+without one, went with the decision to publish nothing (§5).
 
 ```mermaid
 flowchart LR
-  REQ(["a request"]) --> R{"which router?"}
+  REQ(["a request from the LAN<br/>or a WireGuard peer"]) --> R{"which router?"}
 
-  R -->|"web-public"| CPUB
-  R -->|"api-public"| CAUTH
+  R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
-  R -->|"dashboard, adguard, wireguard,<br/>jellyfin, seerr, wizarr"| CINT
+  R -->|"dashboard, adguard, wireguard, dmz-web,<br/>jellyfin, seerr, wizarr"| CINT
   R -->|"pve, apps, dozzle,<br/>every other media route"| CADM
 
-  subgraph PUB["internet-facing — crowdsec runs FIRST, before any work is done for the caller"]
+  subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB
-    CPUB["chain-public<br/>crowdsec, security-headers, rate-limit, compress"]
-    CAUTH["chain-authenticated<br/>the same four, then authentik"]
-    CIDT["chain-identity<br/>the same four as chain-public"]
+    CAUTH["chain-authenticated<br/>crowdsec, security-headers, lan-only,<br/>rate-limit, compress, authentik"]
+    CIDT["chain-identity<br/>the same, without authentik"]
   end
 
   subgraph POS["position is the credential — no crowdsec, deliberately"]
@@ -212,17 +218,23 @@ flowchart LR
     CADM["chain-admin<br/>security-headers, admin-only, compress, authentik"]
   end
 
-  CINT --> LAN(["lan-only = ${LAN_SUBNET} + ${WG_SUBNET}"])
+  CAUTH --> LAN(["lan-only = ${LAN_SUBNET} + ${WG_SUBNET}"])
+  CIDT --> LAN
+  CINT --> LAN
   CADM --> ADM(["admin-only = ${ADMIN_SUBNET} + ${WG_SUBNET}"])
 ```
 
 The order inside each chain is not presentation. `crowdsec` is the **first**
-middleware on all three internet-facing chains, so a source that already has a
+middleware on the two chains that carry it, so a source that already has a
 decision is refused before the rate limiter, the header middleware and the
-compressor have done any work on its behalf. `chain-internal` and `chain-admin`
-put the `ipAllowList` second, immediately after the headers, for the same
-reason. This table listed CrowdSec last for two of those chains until the
-diagram was drawn against `middlewares.yaml.tmpl` and disagreed with it.
+compressor have done any work on its behalf. With nothing published it inspects
+only a caller from outside the trusted ranges — its `clientTrustedIPs` are
+`lan-only`'s — and such a caller reaches Traefik only through a forward put
+back on the router: CrowdSec records and bans it, and `lan-only` refuses it
+anyway. `chain-internal` and `chain-admin` put the `ipAllowList` second,
+immediately after the headers, for the same reason. This table listed CrowdSec
+last for two chains until the diagram was drawn against
+`middlewares.yaml.tmpl` and disagreed with it.
 
 `chain-internal` deliberately omits CrowdSec: internal ranges are whitelisted
 anyway, and banning yourself out of the recovery tools is a bad failure mode.
@@ -246,15 +258,15 @@ Authentik account; each keeps its own login. `validate.sh` asserts
 both halves and rejects an `admin-only` range that covers `${LAN_SUBNET}`,
 which would pass a name-only check while enforcing nothing.
 
-`chain-identity` exists because Authentik is the one service that is
-internet-facing without a DMZ backend, and it cannot be otherwise: it serves
-the login page every other public route redirects to, so it cannot sit behind
-its own forward auth, and moving it to the DMZ would put the identity database
-on a host the internet can reach. It carries everything `chain-public` does
-except the DMZ requirement. It applies to exactly two routes — `auth.${DOMAIN}`
-and the `/outpost.goauthentik.io/` prefix on every subdomain — and using it
-anywhere else fails validation. Before this existed, those two routers had no
-chain at all, which is how an invariant is broken quietly.
+`chain-identity` exists because Authentik serves the login page every
+protected route redirects to, so it cannot sit behind its own forward auth.
+Every household device signs in there — Jellyfin's single sign-on included —
+so it admits `lan-only`, not `admin-only`, and the media VM's server-side code
+exchange arrives from `${VM_MEDIA_HOST}`, inside `${LAN_SUBNET}`. It applies to
+exactly two routes — `auth.${DOMAIN}` and the `/outpost.goauthentik.io/` prefix
+on every subdomain — and using it anywhere else fails validation. Before this
+existed, those two routers had no chain at all, which is how an invariant is
+broken quietly.
 
 ---
 
@@ -262,10 +274,13 @@ chain at all, which is how an invariant is broken quietly.
 
 | Decision | Rationale | What a naive change would break |
 |---|---|---|
+| **Nothing is public but WireGuard.** The router forwards `${WG_PORT}/udp` alone; the DMZ's hosts, Authentik and every other route answer the LAN and WireGuard peers only | Every service here has a household audience that WireGuard already reaches, with a key held on the device; a public route adds an attack surface and a login page to the internet for no one who could not use the tunnel. WireGuard answers nothing to a packet it cannot authenticate, so the internet sees no service at all | Forwarding 80/443 again publishes nothing by itself — invariant 3 and `gateway.nft`'s drop stop it — but a route put on a chain without an allowlist would then be live: publishing anything is a reversal of this row, not an edit |
+| **Two zones.** `${DOMAIN}` is private: AdGuard answers every name in it and publicly it holds no address records. `${WG_HOST}` sits in a public zone of its own and is the only public record | A public wildcard pointed the internet at a gateway that now serves it nothing; the only thing it still did was confirm each name existed. The wildcard certificate needs the zone on Cloudflare for DNS-01, never an address record | A `${WG_HOST}` inside `${DOMAIN}` needs the public record the zone exists not to have; `validate.sh` refuses it and `make smoke` fails a private zone that resolves publicly |
+| **Every Authentik login presents a second factor**, by the blueprint in `config/static/authentik/blueprints/` | Authentik's default flow skips its MFA stage for anyone without a device, which made the second factor optional per account. The blueprint sets that stage to force enrolment of a passkey or TOTP; mounted, it is versioned rather than clicked. Verified on 2026.8.3: a first login is made to enrol before it completes | An edit in the UI stands until the file changes, because Authentik re-applies a blueprint only on a new hash; `make smoke` reads the live stage and names `ak apply_blueprint` |
 | CrowdSec bouncer in **`stream`** mode | Caches decisions locally; a LAPI outage degrades to stale data, not blanket 403s | Switching to `live` makes CrowdSec a hard availability dependency for all ingress |
 | Traefik depends on CrowdSec with `service_started`, not `service_healthy` | Follows from stream mode | Reintroduces a 30–60 s boot stall and a single point of failure |
 | Authentik runs **on the Pi**, not a VM | The gateway must not depend on the thing it is a gateway to | Moving it means Proxmox downtime breaks authentication, including the route used to fix Proxmox |
-| Media VM is on the **LAN** with `chain-internal`, reached over WireGuard | DMZ policy drops DMZ→LAN, so a DMZ media VM cannot mount LAN storage | "Fixing" this by allowing SMB/NFS through the DMZ boundary removes most of the DMZ's value |
+| Media VM is on the **LAN**, reached over WireGuard, as everything is | DMZ policy drops DMZ→LAN, so a DMZ media VM cannot mount LAN storage | "Fixing" this by allowing SMB/NFS through the DMZ boundary removes most of the DMZ's value |
 | **No path-split auth exemptions** for media APIs | Every exempted prefix is trusted to the application and drifts between releases | Reintroducing it creates an unauthenticated surface that grows silently |
 | The media VM is **its own repository**, selfhost-media | It has an install order, validator, backups and pins of its own, none of which `vms/media/` had | Copying it back in splits one stack across two trees again; `validate.sh` compares the routed ports and the shared values with a sibling checkout instead |
 | **WireGuard peers reach the media VM through Traefik only**, SSH aside: `forward` drops `wg0` to `${VM_MEDIA_HOST}` above `iifname "wg0" accept` | wg-easy masquerades peers to `${PI_LAN_IP}`, the one address the VM admits, so only the Pi can tell a peer from a route. `validate.sh` checks the rule and its order | Removing it, or moving it below the accept, puts every peer past `chain-admin` with only each app's own login in the way |
@@ -273,8 +288,8 @@ chain at all, which is how an invariant is broken quietly.
 | DMZ is a **VLAN sub-interface**, not macvlan | macvlan containers cannot reach the host; the VLAN is switch-enforced | A macvlan "DMZ" is not a security boundary |
 | Media stack DNS resolves **through the commercial tunnel** (gluetun's DNS over TLS, in selfhost-media) | Resolving via AdGuard would leak every tracker hostname from the home address while traffic left via VPN | Pointing it at AdGuard for "consistent filtering" reconstructs exactly what the tunnel hides |
 | gluetun's outbound exceptions: **none by default**, a `/32` at most, never the Pi | A download client is the most likely to be exploited and least entitled to reach a NAS, and the Pi is a resolver: an exception to it is a DNS path outside the tunnel. selfhost-media's `validate.sh` refuses both | Widening to the LAN `/24` gives a compromised client the whole network |
-| **Rejected: tunnel brokers** (e.g. Pangolin) | Requires a public VPS to be useful; on the Pi it is a second proxy behind the same port forwards | Adding one back reintroduces a dependency the user explicitly removed |
-| Jellyfin **not** publicly exposed | Forward auth breaks non-browser clients; VPN is stronger and simpler | Exposing it via `chain-authenticated` breaks every TV and mobile client |
+| **Rejected: tunnel brokers** (e.g. Pangolin) | Requires a public VPS to be useful, and exists to publish services, which this gateway no longer does | Adding one back reintroduces a dependency the user explicitly removed, and reopens the ingress the first row closed |
+| Jellyfin stays on `chain-internal`, and **signs in through Authentik by OIDC**, not forward auth | Forward auth breaks non-browser clients. selfhost-media's SSO plugin takes the Authentik login, second factor and all, in a browser, and a television or phone app signs in by Quick Connect, approved from that session | Putting Jellyfin on `chain-authenticated` or `chain-admin` breaks every TV and mobile client |
 | LAPI published on **`127.0.0.1:8080` only** | The host bouncer is not a container and cannot use `gw_security`; loopback keeps the API off every real interface | Binding it to the LAN address hands anyone on the LAN the ability to add and delete decisions |
 | CrowdSec whitelist is **rendered from `.env`**, not static | It listed the subnets a second time; changing `LAN_SUBNET` used to leave the LAN un-whitelisted and CrowdSec then bans your own devices | Reverting to a static file recreates a drift that only shows up as a self-inflicted ban |
 | Whitelist rendered to `config/rendered/`, bind-mounted as **one file** | CrowdSec owns `/etc/crowdsec`; a volume mounted over `parsers/s02-enrich/` would hide every hub parser installed there | Mounting the directory instead disables `whitelist-good-actors` and the enrichment parsers without any error |
@@ -316,7 +331,7 @@ chain at all, which is how an invariant is broken quietly.
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
 | Failures are reported by **`OnFailure=` on the units**, not by anything inside the stack | An alert that depends on the thing it reports on is no alert. Vector's off-box sink, CrowdSec's notification plugins and Authentik's mailer are all containers, so they are down in exactly the failure classes worth hearing about — the same argument `schedule.sh` already makes about the backup not depending on the stack. The handler is a *template*, `gateway-alert@%n.service`: systemd drops every `MONITOR_*` variable when several units name one shared handler, so a single handler could not say which unit it was reporting | Consolidating the four instances into one `gateway-alert.service` looks tidier and silently produces alerts that do not name the unit. Putting `OnFailure=` on the `.timer` instead of the `.service` is worse: a failing service sends the timer back to waiting, so the timer never fails and the alert never fires |
 | Every scheduled oneshot sets **`TimeoutStartSec=`** | `Type=oneshot` disables the start timeout by default, so a wedged `docker`, a hung `pg_dump` or an SD card that stopped answering leaves the unit in `activating` forever. It never reaches `failed`, so no `OnFailure=` can fire and `systemctl list-timers` shows the timer as running. That is the most likely real failure of a headless Pi, and it was the one the alerting could not have seen | Removing the timeouts restores a class of failure that alerts about nothing and looks, from every command in the documentation, like work in progress |
-| Public records are **DNS-only, never proxied** | A proxied record keeps certificates, the LAN and the from-the-couch test all working while it breaks three things silently: WireGuard peers dial a Cloudflare anycast address that does not listen; every request reaches Traefik from a Cloudflare address, so CrowdSec bans the edge and the host bouncer drops it in the kernel; and HTTP/3 to origin is unsupported, so the `http3` entrypoint goes inert. DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent and first bring-up succeeds either way | Turning the orange cloud on for "DDoS protection" undoes §5's DNAT row — "destination NAT preserves the source address, so CrowdSec sees real public addresses" stops being true, and the fix everyone reaches for next is trusting Cloudflare's forwarded headers, which converts a position claim into a header claim — the whole of §4's source-range model, replaced by a header anyone can set |
+| The one public record, `${WG_HOST}`, is **DNS-only, never proxied** | A proxied record resolves, so every check at home passes, while WireGuard peers dial a Cloudflare anycast address that does not listen: UDP does not traverse the proxy at all. The private zone has no address record to proxy; DNS-01 only writes `_acme-challenge` TXT, so certificates are indifferent | Turning the orange cloud on for "DDoS protection" leaves the tunnel unreachable from everywhere but home, and nothing inside the house can see it — `make smoke` compares the record with the WAN address for exactly this reason |
 | The DMZ may resolve **only** through AdGuard | The DMZ is the one segment the Pi actually routes, so it is the only place AdGuard can be enforced rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere but AdGuard, above the blanket egress accept, which has no port match and is terminal | Removing the two drops restores a segment where the least-trusted hosts pick their own resolver. Note what it still cannot do: DoH on 443 is out of reach here as everywhere else |
 | Every router's `tls` block names the **wildcard explicitly** | Traefik v3.7's `applyModel` copies `entryPoints.websecure.http.tls` onto a router only `if cp.TLS == nil`, and it is a whole-struct default rather than a field-wise merge — so a router setting only `certResolver` inherited no `domains`, and ACME fell through to `ParseDomains(rule)`, ordering one certificate per `Host()`. Each is published to Certificate Transparency, which makes the internal service map publicly searchable. The blocks are filled in rather than deleted: a router with no `tls` at all falls off the TLS mux and serves cleartext on :443 if the entrypoint model is ever renamed or misrendered, which is the failure §7.6(c) was afraid of. `validate.sh` now fails any router that names a certResolver without domains | Deleting the `domains` to "let the entrypoint handle it" restores per-hostname certificates silently — the routes keep working, and the leak is in a public log rather than in the gateway. Deleting the whole `tls` block risks the worse failure: no TLS at all |
 | Traefik at **v3.7.13**, exact, with **`aliasHeadersStrategy: delete`** on every entry point | v3.7.13 is the newest release — `git ls-remote` shows no v3.8 or v4, not even a candidate. The floating `v3.7` already resolved to it on the registry (identical digest), but a floating tag never upgrades a cached image: `docker compose up` reuses whatever 3.7 patch was pulled first, so the exact pin is what makes the upgrade happen, and what lets `make check-tags` report the next patch. Run, not read: v3.7.13 starts with this repository's full rendered static and dynamic configuration, the CrowdSec plugin v1.7.1 loads (as a local plugin from the same module source, because the test host could not reach `plugins.traefik.io`), and `lan-only` refused a non-LAN source. v3.7.12 added `aliasHeadersStrategy`, and it closes a real hole here: ForwardAuth overwrites only the dashed form of each `X-authentik-*` header, while Go treats `X_authentik_username` and `X.authentik.username` as distinct headers that WSGI, PHP and CGI backends all read as `HTTP_X_AUTHENTIK_USERNAME`. With a stand-in auth server asserting `alice`, a client's `X_authentik_username: admin` was delivered to the backend beside the real header at Traefik's default `keep`, and stripped under `delete` — both observed. `delete` rather than `reject`: no registered header name uses any other character, and a stray one should cost that header, not the request. v3.7.13 is the floor, not v3.7.12: until 3.7.13 request *trailers* skipped the sanitisation (CVE-2026-88004), and the CrowdSec plugin's AppSec body read (`io.ReadAll`, `bouncer.go:760-771` at v1.7.1) fills trailers in, so on 3.7.12 an aliased header could still ride in as a trailer on every public chain. The 3.7 line also fixed, among advisories that reach this configuration: an HTTP/3 QPACK memory exhaustion in quic-go (CVE-2026-40898, 3.7.4), CONNECT poisoning the backend keep-alive pool (CVE-2026-71324, 3.7.9), `respondingTimeouts` never applied to HTTP/3 (CVE-2026-88012, 3.7.12), a rootless request-target routed and logged as `/` while forwarded verbatim (CVE-2026-88009, 3.7.13) — which hid such probes from CrowdSec's path scenarios — and h2c upgrade smuggling (CVE-2026-88008, 3.7.13). Twenty more in the range need basic or digest auth, mTLS, NTLM, path-rewriting middlewares or Kubernetes, none of which exist here. The Authentik forward-auth middleware also gains `maxResponseBodySize: 65536`; unset, Traefik reads that response without a cap and logged a warning for every router using the middleware — seven file-provider routers, plus Dozzle's label router in production — on every configuration load. The value is sized from the outpost's source at 2026.8.3 (`src/outpost/proxy/application/handlers/`): a redirect and a 200 carry no body, and the largest answer is the ~4 KiB error page. It is not generous on purpose, because Traefik allocates the whole cap, plus one byte, on every forward-auth request (`forward.go:416` at v3.7.13) — at 1 MiB, which an earlier draft used, a page load through `chain-admin` would allocate a mebibyte per asset. Over the cap it answers 401 (`forward.go:245-249`), so the failure is closed. `encodedCharacters` is deliberately left at Traefik's defaults, which allow them since v3.6.7: the start-up warning is advice for backends that are not RFC 3986-compliant, the one path-split route here is the outpost prefix whose backend is Authentik itself, and rejecting encoded characters would change behaviour for every backend at once, none of them tested against it — so that warning stays, once per start | Removing `aliasHeadersStrategy` "because it only silences a warning" restores header spoofing past forward auth; `validate.sh` fails any entry point without `delete` or `reject`. `reject` answers 400 to a client that merely sends an odd header name. Returning to the floating `v3.7` lets an older cached patch run — and with this option present, v3.7.11 refuses the whole static configuration (`field not found, node: aliasHeadersStrategy`, observed), which is loud, and the right way for it to fail; relaxing the pin to 3.7.12 "because that is where the option arrived" is quiet, and reopens the trailer path. Two behaviours are new and deliberate upstream: an HTTP/3 upload whose body takes longer than `readTimeout` (60 s) is now cut off, as HTTP/1.1 and HTTP/2 always were; and a rootless request-target now gets 400 before routing, so such probes appear in neither the access log nor CrowdSec's input. Setting `encodedCharacters` to `false` for hardening is a behaviour change for every routed application and needs testing against each one first |
@@ -974,7 +989,7 @@ later with the images run.
 | DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
 | LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
 | Internal names resolve publicly on some devices only | A second DNS server is advertised by DHCP alongside the one resolver: `${DNS_VIP}`, or `${PI_LAN_IP}` with failover off |
-| HTTP/3 never negotiates from outside | Only TCP 443 was forwarded; Traefik also publishes `443/udp` |
+| Nothing resolves and nothing answers away from home | Expected without the tunnel: `${DOMAIN}` publishes no records (§5). Connect WireGuard; its peers resolve through AdGuard |
 | CrowdSec bans the router's address | Something between the WAN and the Pi is rewriting source addresses; destination NAT alone preserves them |
 | DMZ hosts have no DNS and cannot reach Traefik | The `forward` grants against `@docker_nets` were removed or reordered after the drop — invariant 11 |
 | A LAN host reaches the \*arr UIs directly | The media VM's `table inet media` is not loaded or has drifted (`make firewall-check` there says which); filtering those ports in `input` does nothing |
@@ -982,8 +997,6 @@ later with the images run.
 | An admin UI is reachable without Authentik | Someone removed Squid's `internal_dst` deny, or added a service to `gw_edge` reachable by name |
 | `make drill` exits with no message at all | Run without sudo against a root-owned backup tree, before the readability check existed |
 | A restore finishes but Authentik is broken | Postgres never became ready and the dump was piped at it anyway — fixed, but check `docker compose logs authentik-postgres` |
-| All public routes 403 while the LAN works | `updateMaxFailure` back at 0 and CrowdSec unreachable — the plugin is failing closed |
-| Every public route answers 403 from outside, the LAN is unaffected, and CrowdSec logs `Unauthorized request from` for each request | The LAPI refuses Traefik's key, so AppSec answers the plugin 401 and the plugin turns it into a 403 (§5). `gw_crowdsec_data` survived a reinstall, or `CROWDSEC_BOUNCER_KEY` changed. `sudo ./scripts/bouncer-setup.sh` registers it again, and `make smoke` reports it as a plugin that has not pulled decisions |
 | `make setup` aborts at the validate step | `nft -c` needs root; validate now notes rather than fails, so an older copy of the script is in play |
 | `setup.sh` stops at the env step: "These volumes survive from an earlier install" | Expected when reinstalling over kept Docker state: `gw_wg_easy`, `gw_authentik_db` or `gw_crowdsec_data` still holds the old install's secrets (§5). Put back the `.env` that made them, or remove them; docs/01-install.md, Reinstalling, has both |
 | `make validate` says `.env` has lines Compose and the scripts read differently | Rewrite each named line as bare `KEY=value`. A quoted `WG_ADMIN_PASSWORD` seeds wg-easy with one password while `wg-easy-config.sh` sends another, including the quotes (§5) |
@@ -995,8 +1008,8 @@ later with the images run.
 | `gw-squid` is running but nothing answers on `${PI_LAN_IP}:3128` | Squid is failing inside the container. Pebble restarts it with a backoff and never exits, so `restart:` never fires and `RestartCount` stays 0. `docker logs gw-squid` shows `[pebble] Service "squid" stopped unexpectedly`, and `docker exec gw-squid pebble logs squid` shows Squid's own FATAL line. A log directive pointed at `/dev/stdout` was the 24.04 image's version of this — see §5 |
 | Squid logs `FATAL: Failed to make swap directory ... (13) Permission denied` after the image change | `gw_squid_cache` was first written by the 24.04 image, whose Squid ran as `proxy` (13); the rock runs as 584792, and Docker copies an image's ownership only into an empty volume. The cache is not backed up: `docker compose rm -sf squid && docker volume rm gw_squid_cache && sudo ./scripts/host-prep.sh` |
 | Squid's lines are missing from Dozzle and the log archive while the proxy works | `PEBBLE_VERBOSE` was removed from `stacks/access.yaml`. Pebble keeps service output in its own buffer unless told otherwise; `docker exec gw-squid pebble logs squid` still shows it |
-| Everything works at home and from the LAN, but nothing answers from mobile data — and certificates are fine | The public A record is missing, stale after a WAN address change, or proxied. Certificates renew regardless, and AdGuard's rewrite answers `*.${DOMAIN}` locally, so no check inside the house can see it |
-| CrowdSec bans Cloudflare's addresses, or every client looks like one address | A record is proxied (orange cloud). Set it to DNS-only — do not "fix" it by trusting forwarded headers |
+| `make smoke` says the private zone resolves publicly | An address record for `${DOMAIN}` or `*.${DOMAIN}` is still at the DNS provider, from before the zones split. Delete it; only `${WG_HOST}` is public |
+| Authentik asks a user who already signs in to enrol a passkey or TOTP | Expected, once: the blueprint makes every account enrol a second factor at its next login (§5) |
 | WireGuard peers connect at home and never from outside | The same proxied or stale record: `${WG_HOST}` must resolve publicly to the WAN address, and UDP cannot traverse Cloudflare's proxy at all |
 | A unit sits in `activating` for hours and nothing alerts | It has no `TimeoutStartSec=`, so it can never reach `failed`. Every scheduled oneshot here sets one; a hand-written unit that does not is invisible to the alerting |
 | Alerts stopped arriving and nothing looks wrong | `systemctl list-units --failed 'gateway-*'` — `alert.sh` exits non-zero when it cannot reach `ALERT_URL`, so the handler instance itself shows as failed. Nothing watches the watcher; putting `OnFailure=` on it would recurse |
@@ -1043,7 +1056,6 @@ later with the images run.
 | Squid, Vector or CrowdSec still act on the old value after `.env` was edited and `make up` run | `up` recreates only services whose Compose configuration changed, and these read rendered files. `make reload` recreates each one whose files changed; `make render` recreates all four |
 | `make reload` stops at the vpn step and names the values to set in wg-easy's UI | TOTP is on, so wg-easy refuses the script's Basic login, and a value differs from `.env`. Set them in Admin → Config and Admin → Interface, then resume as the message says: the database then agrees, and no login is needed |
 | A reload that changed `PI_LAN_IP` reverted the addressing by itself | The SSH session ran on the old address, and `dmz-setup.sh` reverts on a hang-up. Run the reload in `tmux` or from a console, connect to the new address, and type `keep` there |
-| Public routes answer 403 from outside for a minute or two during a reload | `CROWDSEC_BOUNCER_KEY` changed: the stack step recreated Traefik with the new key before the bouncer step registered it with the LAPI. It ends when the bouncer step does |
 | Peers connect but reach nothing on the LAN | The interface device is still wg-easy's default `eth0`: `wg-easy-config.sh` has not run, or `${LAN_IF}` changed since. PostUp, which carries the masquerade, re-runs only when the interface restarts, which the script does |
 | Login at `http://${PI_LAN_IP}:51821` returns to the login page | The session cookie is `Secure` and a browser discards it over plain HTTP. Use `https://vpn.${DOMAIN}`, or an SSH tunnel to `localhost` when Traefik is down; do not set `INSECURE: "true"` |
 | `make smoke` reports wg-easy's setup is not finished | The wizard is open to every LAN and VPN client and will create an administrator for whoever gets there first. One of `INIT_USERNAME`, `INIT_PASSWORD`, `INIT_HOST` or `INIT_PORT` was empty at the first start. Set all four, then `docker compose rm -sf wg-easy && docker volume rm gw_wg_easy && sudo ./scripts/host-prep.sh && docker compose up -d wg-easy` — no peers exist yet, and the volume is external, so it must be recreated — and run `./scripts/wg-easy-config.sh` again |
@@ -1135,7 +1147,7 @@ Moving the deployment means re-running the installers, not editing the units.
   must be updated with it before that first push.
 
 - **The edge router** holds configuration this repository cannot render or
-  validate: the port forwards, the advertised resolver, VLAN 20's port
+  validate: the one WireGuard forward, the advertised resolver, VLAN 20's port
   membership and the static route to the DMZ. It is documented in
   docs/05-router.md and re-verified by hand, particularly after a firmware
   update or an Omada re-adoption, either of which can re-push defaults.

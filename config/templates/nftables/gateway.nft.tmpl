@@ -68,16 +68,15 @@ table inet gateway {
     # host-namespace services: wg-easy's UI on 51821, and sshd.
     iifname "${DMZ_IF}" drop comment "no host service is offered to the DMZ"
 
-    udp dport ${WG_PORT} accept comment "WireGuard, from anywhere"
-    tcp dport { 80, 443 } accept comment "public ingress via Traefik"
-    udp dport 443 accept comment "HTTP/3"
+    udp dport ${WG_PORT} accept comment "WireGuard, from anywhere: the one thing the router forwards"
 
     # Only services in the HOST namespace can be restricted here. wg-easy runs
     # with network_mode: host, so its UI genuinely terminates on the Pi; sshd
-    # likewise. AdGuard (53) and Squid (3128) are containers, so their traffic
-    # is DNAT'd and forwarded - rules for them here never matched, and reading
-    # them implied a source restriction that did not exist. Their access is
-    # governed by the forward chain and by the addresses they publish on.
+    # likewise. Traefik (80, 443), AdGuard (53) and Squid (3128) are
+    # containers, so their traffic is DNAT'd and forwarded - rules for them
+    # here never matched, and reading them implied a source restriction that
+    # did not exist. Their access is governed by the forward chain and by the
+    # addresses they publish on.
     ip saddr @docker_nets tcp dport 51821 accept comment "containers reach the wg-easy API"
 
     # The standby sits inside trusted_admin by address, so its drops come first.
@@ -131,6 +130,11 @@ table inet gateway {
     meta l4proto 112 drop comment "nothing forwarded speaks VRRP"
     # Ahead of the wg0 and bridge accepts, which would admit what they drop.
     jump standby_forward
+
+    # Nothing is published: the router forwards the WireGuard port alone. A
+    # forward to 80 or 443 put back by mistake brings callers in on LAN_IF from
+    # outside the LAN, and they stop here rather than at Traefik's allowlists.
+    iifname "${LAN_IF}" ip saddr != @lan_nets ip daddr @docker_nets meta l4proto { tcp, udp } th dport { 80, 443 } drop comment "nothing is public: Traefik answers the LAN, wg0 and the DMZ"
 
     # Peers leave wg0 masqueraded to PI_LAN_IP, the one address the media VM
     # admits, so to the VM a peer is Traefik. Its apps are reached through the

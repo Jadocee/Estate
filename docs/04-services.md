@@ -17,13 +17,13 @@ and are never published by the Proxmox host.
 not the Pi. The two directions have different answers, and the second is easy
 to assume from the first.
 
-**Inbound, from outside the house: only through the Pi.** The router forwards
-exactly three things, all to `${PI_LAN_IP}` (docs/05-router.md §3); nothing
-points at Proxmox. The internet sees `pve.${DOMAIN}` and `apps.${DOMAIN}` only
-as Traefik routes them, on `chain-admin` — whose `admin-only` range the internet
-is not in — so from outside they are 403 before Authentik is consulted. A
-WireGuard peer reaches `${PROXMOX_HOST}:8006` through `wg0` on the Pi,
-source-NATted to `${PI_LAN_IP}`. That is the tunnel, and it is the only path in.
+**Inbound, from outside the house: only through WireGuard.** The router
+forwards one thing, WireGuard, to `${PI_LAN_IP}` (docs/05-router.md §3), and
+`${DOMAIN}` publishes no records, so from the internet `pve.${DOMAIN}` does not
+even resolve. A peer reaches `pve.${DOMAIN}` and `apps.${DOMAIN}` as Traefik
+routes them, on `chain-admin`, or `${PROXMOX_HOST}:8006` directly through
+`wg0`, source-NATted to `${PI_LAN_IP}`. That is the tunnel, and it is the only
+path in.
 
 **Outbound, from Proxmox to the internet: via the router, not the Pi.** Its
 egress never crosses the Pi. That is AGENTS.md §2's design rather than an
@@ -54,16 +54,17 @@ LAN drop` stops Proxmox reaching any LAN storage; and every VM bridged to
 `vmbr0` moves with the host unless re-bridged. It is recorded rather than done,
 because it has lockout potential and the trade is the operator's.
 
-Verify the direction that *is* enforced, from a phone on mobile data — by name,
-not a remembered address:
+Verify the direction that *is* enforced, from a phone on mobile data with
+WireGuard off — by name, not a remembered address:
 
 ```bash
-curl -sI https://pve.${DOMAIN}                          # 403: chain-admin, before Authentik
+dig +short pve.${DOMAIN} @1.1.1.1                       # nothing: the private zone publishes no records
 nc -vz -w3 "$(dig +short ${WG_HOST} | tail -n1)" 8006   # must FAIL: nothing forwards to Proxmox
+nc -vz -w3 "$(dig +short ${WG_HOST} | tail -n1)" 443    # must FAIL: nothing forwards to Traefik either
 ```
 
-On the router, the NAT / Virtual Server list has exactly the three rows of
-docs/05-router.md §3, none naming `${PROXMOX_HOST}`. And on Proxmox itself,
+On the router, the NAT / Virtual Server list has exactly the one row of
+docs/05-router.md §3, which does not name `${PROXMOX_HOST}`. And on Proxmox itself,
 `ip route show default` names `${ROUTER_IP}` — the outbound premise confirmed
 false by reading it, rather than assumed either way.
 
@@ -103,7 +104,8 @@ flowchart TB
 | Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin, Seerr and Wizarr on `chain-internal`, every other UI on `chain-admin` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
-| Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi | resolves through its tunnel or its own resolvers, never via AdGuard |
+| Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
+| Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, which the VM's firewall lets reach the Pi's 443 beside the LDAP outpost, and nothing else |
 | Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line

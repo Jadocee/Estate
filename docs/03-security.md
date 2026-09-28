@@ -23,20 +23,23 @@ capture reduced to `User-Agent` only — enough for the parsers, without logging
 cookies or authorisation headers.
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
-loaded via `experimental.plugins` and mounted into `chain-public`,
-`chain-authenticated` and `chain-identity` as the **first** middleware, so a
-banned address is dropped before Authentik, rate limiting or any backend is
-touched.
+loaded via `experimental.plugins` and mounted into `chain-authenticated` and
+`chain-identity` as the **first** middleware, so a banned address is dropped
+before Authentik, rate limiting or any backend is touched. Nothing is
+published, so every caller that reaches those chains normally sits in
+`clientTrustedIPs` and passes uninspected; the plugin is a tripwire for the
+caller from outside, who arrives only through a forward put back on the
+router, and whom `lan-only` refuses in any case.
 
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| BACK
-  CH -->|"chain-public, chain-authenticated<br/>or chain-identity"| TRUST
+  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only decides"])
+  CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
-  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK
-  TRUST -->|"no"| DEC
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
+  TRUST -->|"no — reachable only through<br/>a forward put back on the router"| DEC
 
   DEC{"does the streamed decision<br/>cache hold this source?"}
   DEC -->|"yes"| B403(["403"])
@@ -45,8 +48,9 @@ flowchart TB
   WAF{"AppSec verdict"}
   WAF -->|"blocked, or an unreadable body"| B403
   WAF -->|"500 — fail CLOSED"| B403
-  WAF -->|"unreachable — fail OPEN"| BACK
-  WAF -->|"clean"| BACK(["the backend"])
+  WAF -->|"unreachable — fail OPEN"| LANO
+  WAF -->|"clean"| LANO{"lan-only, next in the chain"}
+  LANO -->|"always, for a source outside the trusted ranges"| B403
 ```
 
 Two branches in that picture are easy to misread as exemptions and are not.
@@ -185,6 +189,42 @@ enforcement are different things.
 The package name is the one part of this deployment not pinned by the
 repository; it varies between distributions and occasionally between releases.
 
+## A second factor for every login
+
+Authentik's default authentication flow runs an MFA stage that, as shipped,
+waves through any account that has no device: the second factor is optional
+per user, and an account created without one never meets it.
+`config/static/authentik/blueprints/require-mfa.yaml` changes that one stage.
+Mounted into the worker at `/blueprints/custom`, it sets
+`default-authentication-mfa-validation` to **force enrolment**: an account with
+no device must register a passkey (WebAuthn) or TOTP before its login
+completes, and every login after presents one. Recovery codes count as a
+device, and are added from each user's own settings.
+
+It reaches everything that signs in through Authentik: forward auth on
+`chain-admin` and `chain-authenticated`, and OpenID clients such as Jellyfin's
+SSO plugin. Tested against 2026.8.3: a first login was stopped at the stage,
+offered WebAuthn or TOTP, enrolled TOTP, and completed; an edit to the stage
+was caught by the smoke check and undone by `ak apply_blueprint`.
+
+Two consequences to plan for:
+
+- **The blueprint is applied when its file changes, not otherwise.** An edit to
+  the stage in the admin UI stands until then. `make smoke` reads the live
+  stage every day and names the command that re-applies it:
+  `docker compose exec authentik-worker ak apply_blueprint custom/require-mfa.yaml`.
+- **A lost device locks its owner out, the administrator included.** Keep
+  recovery codes, and know the way back in that bypasses every flow:
+  `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
+  prints a login link valid for 15 minutes (the number is minutes at
+  2026.8.3). Jellyfin keeps one local administrator of its own for the same
+  reason (selfhost-media's docs/04-security.md).
+
+The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
+device, so a user binding through it must already have TOTP and append the
+code to the password (`password;123456`). With Jellyfin on the SSO plugin
+instead, the outpost is not needed.
+
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the
@@ -238,9 +278,13 @@ workable answers, in order of preference:
 - **Native OIDC in the application.** Jellyfin's SSO plugin, and most modern
   apps, authenticate against Authentik directly as an OIDC provider. Traefik
   then applies `chain-internal` only, and the application enforces identity for
-  every client type. This is the correct answer where it is available.
-- **Reach it over WireGuard.** Clients on the VPN are already authenticated by
-  the tunnel, so no HTTP-layer auth is needed at all. Simplest and strongest.
+  every client type. This is the correct answer where it is available, and it
+  is this build's answer for Jellyfin: selfhost-media installs the plugin, a
+  browser signs in through Authentik with its second factor, and a television
+  or phone app signs in by Quick Connect, approved from that session.
+- **Reach it over WireGuard.** Clients on the VPN hold a key on the device,
+  which is why nothing here is published at all. The tunnel is the way in; it
+  does not replace the login.
 - **Split the router by path** — API and streaming prefixes on one chain, the
   web UI on another. Available, but rejected in this build: every exempted
   prefix is a prefix trusted to the application, and the list drifts as the

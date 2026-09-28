@@ -99,6 +99,9 @@ services:
     volumes:
       - authentik-media:/data
       - authentik-templates:/templates
+      # A directory, not the file: a file bind mount pins the inode, and a
+      # checkout that replaces the file would leave the worker the old one.
+      - ../config/static/authentik/blueprints:/blueprints/custom:ro
     networks:
       - identity
     security_opt:

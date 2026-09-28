@@ -66,32 +66,30 @@ http:
           - X-authentik-meta-app
           - X-authentik-meta-version
 
-    chain-public:
-      chain:
-        middlewares:
-          - crowdsec
-          - security-headers
-          - rate-limit
-          - compress
-
+    # Nothing here is published to the internet: the router forwards the
+    # WireGuard port alone, and every chain admits the LAN and wg0 at most.
+    # crowdsec stays first on the two chains that carry it as a tripwire. It
+    # inspects only callers outside the trusted ranges, and those reach Traefik
+    # only through a forward someone put back on the router.
     chain-authenticated:
       chain:
         middlewares:
           - crowdsec
           - security-headers
+          - lan-only
           - rate-limit
           - compress
           - authentik
 
-    # The one chain that is internet-facing without a DMZ backend. Authentik
-    # serves the login page for every other public route, so it cannot sit
-    # behind the authentication it provides, and it cannot move to the DMZ
-    # without handing a DMZ host the identity database. Nothing else may use it.
+    # Authentik's own routes. Every household device signs in here, so it
+    # admits the whole of lan-only rather than admin-only, and it cannot sit
+    # behind the authentication it provides. Nothing else may use it.
     chain-identity:
       chain:
         middlewares:
           - crowdsec
           - security-headers
+          - lan-only
           - rate-limit
           - compress
 

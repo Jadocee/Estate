@@ -1,8 +1,9 @@
 http:
   routers:
-    # Every forward-auth redirect lands here, on any subdomain, so this router
-    # is reachable from the internet by design. It carries chain-identity for
-    # the same reason the Authentik UI does — see middlewares.yaml.
+    # Every forward-auth redirect lands here, on any subdomain, so every
+    # device that can reach a protected route must reach this one too. It
+    # carries chain-identity for the same reason the Authentik UI does — see
+    # middlewares.yaml.
     authentik-outpost:
       rule: 'HostRegexp(`^.+\.${DOMAIN}$`) && PathPrefix(`/outpost.goauthentik.io/`)'
       entryPoints:

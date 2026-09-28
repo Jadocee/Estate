@@ -10,12 +10,18 @@ access — it does nothing for a device that stays at home; see
 Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
 (no raw socket exposure).
 
+Nothing is published to the internet but WireGuard. Every service, the DMZ's
+and the Proxmox host's included, answers the LAN and WireGuard peers under
+`${DOMAIN}`, a private zone with no public records, whose names only AdGuard
+resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
+zone of its own. Every Authentik login presents a second factor.
+
 ## Topology
 
 ```mermaid
 flowchart TB
   NET(["Internet"])
-  RTR["Edge router<br/>forwards 80/tcp, 443/tcp, 443/udp, ${WG_PORT}/udp — nothing else"]
+  RTR["Edge router<br/>forwards ${WG_PORT}/udp — nothing else"]
   LANC(["LAN clients<br/>route to the router, not to the Pi"])
 
   subgraph PI["Raspberry Pi 4 — ${PI_LAN_IP}"]
@@ -127,7 +133,9 @@ that was supposed to authenticate them.
    forwards to a private recursive Unbound at a fixed address (no third-party
    resolver sees your queries), and holds a DNS rewrite
    `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services directly
-   rather than hairpinning through the router. The router advertises one
+   rather than hairpinning through the router. Publicly, `${DOMAIN}` holds no
+   address records at all, so its names resolve only here: on the LAN, and
+   over WireGuard, whose peers resolve through AdGuard. The router advertises one
    resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
    address that keepalived moves to a Pi
    Zero 2 W running
@@ -138,19 +146,23 @@ that was supposed to authenticate them.
    512 MB cannot hold the Pi's. One advertised address rather than two keeps
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
-4. **Five middleware chains, one per router.** `chain-public`,
-   `chain-authenticated` (both require a DMZ backend), `chain-identity`
-   (Authentik's own routes, the single recorded exception), `chain-internal`
-   (LAN/VPN source ranges) and `chain-admin` (a narrower admin range, plus
-   forward auth — a television on the LAN is not in the admin range, so
-   `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a direct connection to
-   `${PROXMOX_HOST}:8006` is switched LAN traffic and unaffected).
-   Every router picks exactly one, and validation fails if any router has none.
+4. **Four middleware chains, one per router, none open to the internet.**
+   `chain-internal` (the LAN and VPN), `chain-authenticated` (the same, plus
+   forward auth), `chain-identity` (Authentik's own routes) and `chain-admin`
+   (a narrower admin range, plus forward auth — a television on the LAN is not
+   in the admin range, so `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it;
+   a direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic and
+   unaffected). Every router picks exactly one, and validation fails if any
+   router has none, or has one that would answer a caller from outside the LAN
+   and WireGuard — so a forward put back on the router would publish nothing.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
-   hop on every request — material on a Pi 4. CrowdSec itself only needs to be
-   reachable on `gw_security`, which is why that network is not `internal`:
-   the agent requires egress for hub updates and the community blocklist.
+   hop on every request — material on a Pi 4. With nothing published it screens
+   only callers from outside the trusted ranges, which reach Traefik through a
+   mistake at the router alone: a tripwire now, not the front door. CrowdSec
+   itself only needs to be reachable on `gw_security`, which is why that
+   network is not `internal`: the agent requires egress for hub updates and the
+   community blocklist.
 6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
    HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
    the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and

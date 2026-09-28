@@ -106,9 +106,12 @@ Individual steps, when something needs redoing:
 - `chain-admin` is genuinely narrower than `chain-internal` — it uses
   `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
   not cover `${LAN_SUBNET}`;
-- every router carries a middleware chain, and every router on a public chain
-  is resolved through its service to the addresses it proxies, which must be
-  inside `DMZ_SUBNET` — being declared in the right file is not enough;
+- every router carries a middleware chain, and every router's chain, expanded,
+  carries `lan-only` or `admin-only`, so none would answer the internet even
+  if the router forwarded to it; `gateway.nft` drops such callers before
+  Traefik as well, and `WG_HOST` lies outside the private `${DOMAIN}`;
+- Authentik's blueprint makes its MFA stage force enrolment, and the worker
+  mounts it;
 - `PI_LAN_IP` and `ROUTER_IP` are two distinct hosts on a /24 `LAN_SUBNET`.
   `12-lan.network` routes through `ROUTER_IP`, and a gateway off that /24 is
   one the kernel will not install: the Pi would keep answering on the LAN and
@@ -232,8 +235,8 @@ that imported one earlier keeps the old ones until it imports again. The step
 lists those peers, and what each change means for them:
 
 - `WG_HOST`: they keep dialling the old name, and connect for as long as it
-  resolves publicly to the WAN address. A name under `${DOMAIN}` does, through
-  the `*.${DOMAIN}` record, so the devices can move at leisure;
+  resolves publicly to the WAN address. Keep the old record until every peer
+  has imported the new configuration, then delete it;
 - `WG_PORT`: wg0 stops listening on the old port at once, so every peer is cut
   off until it imports again, and the router's forward must move with it
   ([05-router.md](05-router.md) §3);
@@ -243,10 +246,12 @@ lists those peers, and what each change means for them:
   the step: the firewall, `lan-only` and CrowdSec would follow `.env` while
   wg-easy kept the old range, and refuse every peer.
 
-**`WG_HOST` on a domain of its own.** It names the WireGuard endpoint and
-nothing else. wg-easy's admin UI stays at `https://vpn.${DOMAIN}`, under the
-wildcard certificate, and the endpoint needs no certificate at all, so the
-Cloudflare token and DNS-01 are unaffected. Two things change:
+**`WG_HOST` is in the public zone.** It names the WireGuard endpoint and
+nothing else, and it is the one public record: `${DOMAIN}` is private, and
+`make validate` refuses a `WG_HOST` inside it. wg-easy's admin UI stays at
+`https://vpn.${DOMAIN}`, under the wildcard certificate, and the endpoint
+needs no certificate at all, so the Cloudflare token and DNS-01 are
+unaffected. Two things follow:
 
 - **its public record is its own.** Give it an A record at the WAN address,
   DNS-only if it is on Cloudflare, or let a DDNS client keep it; the ER7206's
@@ -272,13 +277,14 @@ bound to them:
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
-  recreates Traefik with the new key, until the bouncer step registers it, the
-  public routes answer 403.
+  recreates Traefik with the new key, until the bouncer step registers it,
+  Traefik's plugin cannot pull decisions. Nothing is published, so no caller
+  sees it.
 
 **`PI_LAN_IP`** is the address your SSH session is most likely using, and
 `dmz-setup.sh` reverts on a hang-up. Run that reload inside `tmux` or from a
 console, connect to the new address, and type `keep` there. The router needs
-the same change before anything else works: the port forwards, the static
+the same change before anything else works: the WireGuard forward, the static
 route to the DMZ, and the advertised DNS, which each device picks up only when
 its lease renews, so lower the lease time a lease period beforehand
 ([05-router.md](05-router.md) §2). With failover on, DHCP advertises
@@ -301,9 +307,10 @@ AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
 holds one wildcard rather than a certificate per hostname, that Squid denies
 private destinations, that the host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
-minutes, which proves each is loaded and holds a key the LAPI accepts, and that
-`${WG_HOST}` resolves publicly to something that is not a Cloudflare proxy
-address.
+minutes, which proves each is loaded and holds a key the LAPI accepts, that
+Authentik's MFA stage still forces enrolment, that `${WG_HOST}` resolves
+publicly to this connection's WAN address and not to a Cloudflare proxy, and
+that `${DOMAIN}` resolves publicly to nothing at all.
 
 With failover on, it also checks the failover as a client would meet it.
 `${DNS_VIP}` must answer the rewrite and Unbound's TTL-0 probe, and so must the
@@ -813,13 +820,26 @@ ahead of the code.
    differs the reload names what to set in the UI. `make smoke` reads the
    database daily and names every value that no longer matches `.env`
    ([Changing `.env` after the install](#changing-env-after-the-install)).
-4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`. Create a
-   Proxy Provider in *forward auth (single application)* mode per protected
-   host, then add all providers to the **embedded outpost**. The embedded
-   outpost needs no Docker access, which is why the worker has none.
-5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for the
-   zone only. DNS-01 is used so no port needs opening for certificate issuance
-   and a wildcard is obtained.
+4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`, from the
+   LAN or over WireGuard: Authentik is not public. Create a Proxy Provider in
+   *forward auth (single application)* mode per protected host, then add all
+   providers to the **embedded outpost**. The embedded outpost needs no Docker
+   access, which is why the worker has none.
+
+   Every login presents a second factor. The worker applies
+   `config/static/authentik/blueprints/require-mfa.yaml` at its first start,
+   which sets the default flow's MFA stage to make any account without a
+   device enrol a passkey or TOTP before its login completes — the admin
+   account included, at its next login. Add recovery codes from the user's
+   own settings, and keep `ak create_recovery_key 15 akadmin` in mind for the
+   day a device is lost (docs/03-security.md). `make smoke` reads the live stage back; if it
+   says the setting was undone, `docker compose exec authentik-worker ak
+   apply_blueprint custom/require-mfa.yaml` applies it again. Jellyfin's
+   OpenID provider is set up from selfhost-media's docs/02-install.md.
+5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for
+   `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
+   and nothing in the public zone needs one. DNS-01 is used so no port needs
+   opening for certificate issuance and a wildcard is obtained.
 
    Two traps. Cloudflare's own **"Edit zone DNS" template is not sufficient**:
    it grants DNS write with no zone read, and lego resolves the zone with
@@ -827,29 +847,28 @@ ahead of the code.
    `CF_API_EMAIL` or `CF_API_KEY`** alongside the token — lego reads the global
    key pair first and ignores the token silently.
 
-6. **Public DNS records** — nothing else in this repository creates them, and
-   the install completes without them, because DNS-01 only ever writes a
-   `_acme-challenge` TXT record. Create A records for `${DOMAIN}`,
-   `*.${DOMAIN}` and `${WG_HOST}` pointing at the WAN address, and set every
-   one to **DNS-only (grey cloud)**. `${WG_HOST}` may be a name of its own, in
-   another zone or kept by a DDNS client, since the WireGuard endpoint needs no
-   certificate; outside `${DOMAIN}`, the rewrite of step 1 does not cover it
-   ([Changing `.env` after the install](#changing-env-after-the-install)).
+6. **Public DNS records** — exactly one. Nothing in this repository creates
+   it, and the install completes without it, because DNS-01 only ever writes a
+   `_acme-challenge` TXT record. Create an A record for `${WG_HOST}`, in the
+   public zone, pointing at the WAN address and set to **DNS-only (grey
+   cloud)**, or let a DDNS client keep it. `${DOMAIN}` is the private zone:
+   give it **no** address records, and delete any `${DOMAIN}` or
+   `*.${DOMAIN}` record left from before, because every name in it is
+   answered by AdGuard alone, on the LAN and over WireGuard. The zone itself
+   must still be on Cloudflare, since the certificate's DNS-01 challenge
+   writes into it. `make smoke` fails if it resolves publicly.
 
    Proxying is Cloudflare's dashboard default, so the wrong setting is the one
-   you land on by doing nothing. A proxied record breaks three things at once
-   and none of them at install time: WireGuard peers dial an anycast address
-   that does not listen; every request reaches Traefik from a Cloudflare
-   address, so CrowdSec bans Cloudflare and the host bouncer drops it in the
-   kernel; and HTTP/3 to the origin is unsupported, so the `http3` entrypoint
-   goes quietly inert. Certificates keep renewing throughout.
+   you land on by doing nothing. A proxied `${WG_HOST}` resolves, so every
+   check at home passes, while peers dial an anycast address that does not
+   listen: UDP cannot traverse the proxy.
 
-   If the WAN address is not static the records go stale at the next lease, and
-   **every check in this repository still passes** — certificates renew, and at
-   home AdGuard's rewrite answers `*.${DOMAIN}` locally. Only someone away from
-   the house can see the failure. Decide now whether the address is static or
-   whether a Cloudflare DDNS updater is needed; the ER7206's own DDNS provider
-   list does not include Cloudflare.
+   If the WAN address is not static the record goes stale at the next lease,
+   and **every check inside the house still passes**; only a peer away from
+   home finds the tunnel gone. `make smoke` compares the record with the WAN
+   address for that reason. Decide now whether the address is static or
+   whether a DDNS updater is needed; the ER7206's own DDNS provider list does
+   not include Cloudflare.
 
    **Check `acme.json` after first issuance.** Every router asks for the same
    `${DOMAIN}` + `*.${DOMAIN}` pair, so ACME should deduplicate them into a
