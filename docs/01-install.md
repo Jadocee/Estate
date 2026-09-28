@@ -790,12 +790,15 @@ ahead of the code.
    rebuild; without them the script prompts. None of these lists reaches the
    standby, which owns a lean set of its own.
 
-   AdGuard holds its rules in memory, and these fourteen lists total roughly
-   61 MB of rule text — 43 MB of which is HaGeZi's Threat Intelligence Feeds.
+   AdGuard holds its rules in memory, and these nine lists total roughly
+   65 MB of rule text — about 47 MB of which is HaGeZi's Threat Intelligence
+   Feeds. There are no browser filter lists: the uBlock lists were dropped,
+   since AdGuard ignores their cosmetic rules. An AdGuard that already took
+   them keeps them until you delete them in Filters, DNS blocklists.
    On an 8 GB Pi alongside Authentik that is comfortable; on 4 GB, comment out
    TIF first and watch the container's memory before adding it back.
-2. **Router** — forward TCP 80, TCP/UDP 443 and UDP `${WG_PORT}` to the Pi,
-   and advertise `${PI_LAN_IP}` as the *only* DNS server (`${DNS_VIP}` alone
+2. **Router** — forward UDP `${WG_PORT}` to the Pi and nothing else, and
+   advertise `${PI_LAN_IP}` as the *only* DNS server (`${DNS_VIP}` alone
    once failover is on), but only after step 1's `make smoke` shows AdGuard
    answering. Reserve the Pi's address, keep `${ADMIN_SUBNET}` out of the DHCP
    pool, and add a static route to the DMZ. With failover on, or planned, also
