@@ -21,6 +21,8 @@ it. This repository does.
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
 | `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | smoke test: a probe cannot open the Pi's port 80 |
+| Authentik's one way in: 443 on the Pi, from two fixed addresses | any other direct container reaching Traefik; the exception drifting to a container Docker addressed | `validate.sh` ties each fixed address to the firewall; tested with the neighbours refused |
+| Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor; an Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test; the round trip in AGENTS.md section 8 |
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | smoke test, one probe per network |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
@@ -43,7 +45,9 @@ LAN, and Docker masquerades the Pi's containers. A peer can therefore open
 `http://192.168.0.22:8989` directly, and the VM sees the same source as a
 request Traefik forwarded after Authentik approved it.
 
-So the forward-auth layer is not the only lock. The \*arrs are fixed at Forms
+So the forward-auth layer is not the only lock, and the admin apps keep their
+own logins behind it: the peer drop closes the WireGuard half, but every
+container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed at Forms
 authentication, required for every address, by environment variable; the
 setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
 the same way, with its internal node given the API key it then needs.
@@ -52,6 +56,38 @@ Wizarr have logins of their own. Bazarr ships without one - turn it on
 (docs/02-install.md). And the gateway closes the gap from its side as well, by
 refusing WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach
 the stack through Traefik like everyone else.
+
+## Jellyfin's single sign-on
+
+Jellyfin is the one app whose users are the household, on televisions as well
+as browsers, and forward auth reaches browsers only. So it takes the
+Authentik login itself, by the SSO plugin, and the gateway's Authentik
+requires a second factor on every login.
+
+- **The plugin is pinned by hash.** `jellyfin-sso.sh` downloads release
+  4.0.0.4 and refuses it unless its SHA-256 matches the one recorded in the
+  script; the plugin runs inside Jellyfin and decides who gets in, so a
+  release that changed under the same tag must not load.
+- **Groups decide.** Members of `JELLYFIN_SSO_USER_GROUP` get an account, of
+  `JELLYFIN_SSO_ADMIN_GROUP` an administrator's; anyone else Authentik
+  authenticates is refused, and no account is made. The groups come from the
+  `groups` claim of Authentik's `profile` scope.
+- **Accounts made this way have no password anyone knows** — the plugin sets
+  a random one — so they sign in through Authentik or not at all. A
+  television or phone app signs in by Quick Connect: it shows a code, which
+  its owner approves from a browser session Authentik opened.
+- **One local administrator stays.** The account made in Jellyfin's first-run
+  wizard keeps its password, for the day Authentik is down: devices already
+  signed in keep playing, but no new sign-in works until it is back. Make no
+  other local accounts; Wizarr's invitations make exactly that kind, which is
+  why `invites` is off in the shipped profiles.
+- **Jellyfin talks to Authentik directly.** The browser only carries the
+  redirect; the code is exchanged server to server. Jellyfin's fixed
+  `172.30.1.96` may therefore reach the Pi's 443, as the LDAP outpost's
+  `172.30.1.53` may, and no other container on `media_direct` can. Through
+  Traefik that makes Jellyfin one more LAN client: it reaches `chain-internal`
+  routes, which every LAN device already reaches, and nothing on `chain-admin`,
+  whose range does not hold `VM_MEDIA_HOST`.
 
 ## Checking it from the LAN
 

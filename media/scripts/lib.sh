@@ -36,7 +36,8 @@ require_root() {
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
 # for fixed addresses, so no container Docker addresses itself can inherit
-# one - the LDAP outpost's firewall exception is keyed on 172.30.1.53. Names
+# one - the firewall's Authentik exception is keyed on the LDAP outpost's
+# 172.30.1.53 and Jellyfin's 172.30.1.96. Names
 # stay under 15 characters, the kernel's limit. validate.sh compares this list
 # with the stacks and with the firewall template.
 # shellcheck disable=SC2034  # read by every script that sources this file

@@ -15,7 +15,7 @@
 | Bazarr | `media-bazarr` | 6767 | tunnel | `media/` |
 | autobrr | `media-autobrr` | 7474 | tunnel | – |
 | Dispatcharr | `media-dispatcharr` | 9191 | tunnel | – |
-| Jellyfin | `media-jellyfin` | 8096 | internet only | `media/`, read-only |
+| Jellyfin | `media-jellyfin` | 8096 | internet only, and Authentik on the Pi's 443 | `media/`, read-only |
 | Seerr | `media-seerr` | 5055 | internet only | – |
 | Profilarr | `media-profilarr` | 6868 | internet only | – |
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
@@ -25,7 +25,7 @@
 | Decluttarr | `media-decluttarr` | – | none | – |
 | Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | – | none, `media_db` only | – |
-| LDAP outpost | `media-authentik-ldap` | 3389 on `media_apps` | the Pi's 443, nothing else | – |
+| LDAP outpost, the alternative to SSO | `media-authentik-ldap` | 3389 on `media_apps` | the Pi's 443, nothing else | – |
 | config-render | `media-config-render` | – | no network at all | – |
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
@@ -49,7 +49,8 @@ setting below uses unless noted.
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Wizarr | Jellyfin | `http://jellyfin:8096` |
-| Jellyfin | the LDAP outpost | `ldap://authentik-ldap:3389` |
+| Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
+| Jellyfin | the LDAP outpost, if used instead | `ldap://authentik-ldap:3389` |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
@@ -99,13 +100,31 @@ from GitHub on every start.
 repository, where a change is versioned; it runs in dry-run mode until
 `JANITORR_DRY_RUN=false`.
 
-**Wizarr** can only invite people who can already reach the house: Jellyfin is
-not public (the gateway decided that), so an invitation is useful on the LAN or
-over WireGuard.
+**Wizarr** can only invite people who can already reach the house: nothing
+here is public, so an invitation is useful on the LAN or over WireGuard. And
+its invitations make local Jellyfin accounts with passwords of their own,
+outside Authentik and its second factor. With single sign-on, a new member of
+the household is an Authentik account in the users group instead, which is
+why `invites` is not among the shipped profiles.
 
-**The LDAP outpost** gives Jellyfin household accounts from the Authentik on
-the Pi. Create an LDAP provider and outpost in Authentik, put the outpost's
-token in `AUTHENTIK_LDAP_TOKEN`, enable `ldap`, and point Jellyfin's LDAP
-plugin at `authentik-ldap:3389`. LDAP is checked by Jellyfin, server-side, so a
-television app logs in with the same password as a browser - which neither
-forward auth nor OIDC can offer it.
+**Jellyfin's single sign-on** is the SSO plugin, installed and configured by
+`scripts/jellyfin-sso.sh` (`make sso`, and the `sso` step of `make setup` and
+`make reload`). It pins release 4.0.0.4 by SHA-256, points the plugin at
+Authentik's `jellyfin` provider, maps `JELLYFIN_SSO_USER_GROUP` and
+`JELLYFIN_SSO_ADMIN_GROUP` from the `groups` claim, and adds "Sign in with
+Authentik" to the login page. The provider's settings are the script's: change
+them in `.env`, not on the plugin's page, where a rewrite would undo them. A
+rewrite carries the plugin's links from Authentik accounts to Jellyfin users
+with it, because the plugin replaces a provider's configuration whole. Browsers sign in through
+Authentik; television and phone apps by Quick Connect, approved from a signed-in
+browser; Seerr through Jellyfin, by the same Quick Connect.
+
+**The LDAP outpost** is the alternative: Jellyfin household accounts from the
+Authentik on the Pi, checked by password. Create an LDAP provider and outpost
+in Authentik, put the outpost's token in `AUTHENTIK_LDAP_TOKEN`, enable
+`ldap`, and point Jellyfin's LDAP plugin at `authentik-ldap:3389`. LDAP is
+checked by Jellyfin, server-side, so a television app types the same password
+as a browser. With the gateway requiring a second factor, a bind cannot enrol
+one, so every user must already hold TOTP and type the code after the password
+(`password;123456`) - on a television too. That is why single sign-on, with
+Quick Connect, is the chosen path.

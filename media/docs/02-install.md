@@ -29,7 +29,9 @@ Nothing on the Pi needs to change for the core stack: `media`, `qbit`,
 AdGuard's `*.${DOMAIN}` rewrite already sends every name to the Pi. The
 optional services have routes of their own in the gateway's
 `config/templates/traefik/dynamic/media.yaml.tmpl`; a route whose service is
-not running answers 502.
+not running answers 502. `DOMAIN` is the gateway's private zone: none of these
+names resolve off the LAN or the tunnel, and none is published. From outside
+the house, connect WireGuard first.
 
 Check that the three shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP` and
 `ADMIN_SUBNET` are spelled the same, and must hold the same values, in both
@@ -65,6 +67,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
+| `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
 
@@ -100,29 +103,59 @@ Authentik session first and then for the app's own login.
    add an indexer proxy of type FlareSolverr at `http://localhost:8191` and tag
    the indexers that need it.
 4. **Jellyfin** - `https://media.${DOMAIN}`: the wizard, then libraries at
-   `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The Pi is
-   already a known proxy. With a GPU, Dashboard, Playback, Transcoding: VAAPI
-   or QSV (Intel), NVENC (NVIDIA), device `/dev/dri/renderD128`. Make an API
-   key (Dashboard, API Keys) for the \*arrs, Seerr, Jellystat and Janitorr.
-5. **Seerr** (`requests`) - `https://requests.${DOMAIN}`: sign in with
-   Jellyfin at `http://jellyfin:8096`, then add Sonarr and Radarr at
-   `sonarr:8989` and `radarr:7878` with their `.env` keys.
-6. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
-   turn on Forms authentication - Bazarr ships with none, and every WireGuard
-   peer reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
+   `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
+   the wizard makes stays the one local administrator, with a long password:
+   it is the way in while Authentik is down. The Pi is already a known proxy.
+   With a GPU, Dashboard, Playback, Transcoding: VAAPI or QSV (Intel), NVENC
+   (NVIDIA), device `/dev/dri/renderD128`. Make an API key (Dashboard, API
+   Keys) for the \*arrs, Seerr, Jellystat, Janitorr and the next step, and put
+   it in `JELLYFIN_API_KEY`.
+5. **Single sign-on** - in Authentik on the Pi (`https://auth.${DOMAIN}`):
+   - Directory, Groups: `jellyfin-users` and `jellyfin-admins`, or the names in
+     `JELLYFIN_SSO_USER_GROUP` and `JELLYFIN_SSO_ADMIN_GROUP`. Add each
+     household member to one of them.
+   - Applications, Create with provider: an **OAuth2/OpenID** provider, with
+     the application's slug `jellyfin`; client type Confidential; redirect URI
+     `https://media.${DOMAIN}/sso/OID/redirect/authentik`, Strict; the
+     authorization code grant, the one the plugin uses (Authentik 2026.8
+     refuses any grant a provider does not list); signing key "authentik
+     Self-signed Certificate"; the default scopes, whose `profile` carries the
+     `groups` claim the plugin reads.
+   - Copy its client ID and secret into `JELLYFIN_SSO_CLIENT_ID` and
+     `JELLYFIN_SSO_CLIENT_SECRET`, then `make sso`. It installs the pinned
+     plugin, restarts Jellyfin once, configures the provider, puts "Sign in
+     with Authentik" on the login page, checks Quick Connect is on, and proves
+     Jellyfin can read Authentik's discovery document.
+
+   Sign in with the button: Authentik asks for the password and, the first
+   time, makes you enrol a passkey or TOTP. On a television or phone app,
+   choose Quick Connect: the app shows a code; approve it from the browser, in
+   your user menu, Quick Connect. Someone in neither group is refused.
+6. **Seerr** (`requests`) - `https://requests.${DOMAIN}`: set it up with
+   Jellyfin at `http://jellyfin:8096` as the local administrator, then add
+   Sonarr and Radarr at `sonarr:8989` and `radarr:7878` with their `.env`
+   keys. In Settings, Users, keep Jellyfin sign-in on and turn local sign-in
+   off: the household then signs in with Jellyfin, by Quick Connect, so every
+   account still comes from Authentik.
+7. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
+   turn on Forms authentication - Bazarr ships with none, and everything on
+   the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
    Radarr at `localhost:7878` with their keys.
-7. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
+8. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
    first start and register: the first account registered is Tdarr's
    administrator, and registration closes behind it. Until then, anyone who
    reaches the route could claim it - which, behind `chain-admin` and the
    gateway's peer rule, is you. Libraries under `/data/media`, the transcode
    cache at `/temp`.
-8. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
+9. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
    at their route, each with its own login; Wizarr at
-   `https://invite.${DOMAIN}`. docs/03-services.md lists every address.
-9. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
-   a Jellyfin account for it in `JANITORR_JELLYFIN_USER` and
+   `https://invite.${DOMAIN}`, knowing that its invitations make local
+   Jellyfin accounts, outside Authentik and its second factor. docs/03-services.md
+   lists every address.
+10. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
+   a local Jellyfin account for it - a program's, the one other local account -
+   in `JANITORR_JELLYFIN_USER` and
    `JANITORR_JELLYFIN_PASSWORD`, `SEERR_API_KEY` and `JELLYSTAT_API_KEY` if
    those profiles are on, add `janitorr` to `COMPOSE_PROFILES`, and
    `make reload`. It starts in dry-run mode; read its log for a week before

@@ -225,6 +225,21 @@ if "janitorr" in profiles:
         note("Janitorr is live: it deletes media on the schedule in config/templates/janitorr")
 if "ldap" in profiles and not env.get("AUTHENTIK_LDAP_TOKEN"):
     fail("the ldap profile needs AUTHENTIK_LDAP_TOKEN, from the LDAP outpost in Authentik on the Pi")
+
+# --- single sign-on -----------------------------------------------------------------
+sso = [k for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET") if env.get(k)]
+if len(sso) == 1:
+    fail(f"{sso[0]} is set without its pair: single sign-on needs the provider's client ID and secret together")
+elif sso and not env.get("JELLYFIN_API_KEY"):
+    fail("single sign-on needs JELLYFIN_API_KEY: jellyfin-sso.sh configures the plugin through Jellyfin's API")
+for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET"):
+    if env.get(k) and re.search(r'["\\\s]', env[k]):
+        fail(f"{k} contains a quote, a backslash or whitespace, which no Authentik client credential has")
+for k in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP") if sso else ():
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", env.get(k, "")):
+        fail(f"{k} must be an Authentik group name of letters, digits, '.', '_' or '-'")
+if sso and env.get("JELLYFIN_SSO_USER_GROUP") == env.get("JELLYFIN_SSO_ADMIN_GROUP"):
+    fail("JELLYFIN_SSO_USER_GROUP and JELLYFIN_SSO_ADMIN_GROUP are one group, which makes every household member an administrator")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 

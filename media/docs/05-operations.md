@@ -18,6 +18,15 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data), Profilarr (V2 is a
 closed beta) and the LDAP outpost (it moves with the gateway's `AUTHENTIK_TAG`).
 
+One pin is not an image: Jellyfin's SSO plugin, whose version and SHA-256 sit
+together in `scripts/jellyfin-sso.sh`. `make check-tags` reports a newer
+release built for the pinned Jellyfin. To move it, read its changelog, set
+`SSO_VERSION`, download the release and set `SSO_SHA256` to its `sha256sum`,
+then `make sso`: the script refuses a download that does not match, installs
+the new version, removes the old one and restarts Jellyfin once. A Jellyfin
+major needs a plugin built for it first, which is why `check-tags` compares
+only releases with the pinned Jellyfin's ABI.
+
 ## Backups
 
 `media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15:
@@ -72,7 +81,11 @@ gluetun's by inode, and recreates only the stranded ones. Compose's own
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
-| An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because WireGuard peers reach the VM as the Pi does |
+| An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
+| "Sign in with Authentik" returns to Jellyfin with an error | The provider's redirect URI is not exactly `https://media.${DOMAIN}/sso/OID/redirect/authentik`, or its slug is not `jellyfin`; `sudo ./scripts/jellyfin-sso.sh --check` says which half fails |
+| Authentik signs someone in but Jellyfin refuses them | They are in neither `JELLYFIN_SSO_USER_GROUP` nor `JELLYFIN_SSO_ADMIN_GROUP` in Authentik |
+| `make sso` says Jellyfin cannot read Authentik's discovery document | The firewall's exception for `172.30.1.96` is not loaded (`make firewall-check`), `DNS_SERVERS` does not answer `auth.${DOMAIN}`, or Authentik is down |
+| Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
 | Decluttarr restarts every few seconds | A client it was given does not answer, or an \*arr names its download client something other than `qBittorrent` |
 | `config-render` exited 1 | A template needs a token that is empty - usually Janitorr's. `docker compose logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |

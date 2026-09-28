@@ -191,6 +191,26 @@ for image in (l.strip() for l in sys.stdin):
         print(" %s-> %-52s newer: %s" % (major, image, newest))
         behind += 1
 
+# The one pin that is not an image: the SSO plugin for Jellyfin, whose version
+# and hash sit in scripts/jellyfin-sso.sh. Only a release built for the ABI of
+# the pinned Jellyfin is a candidate.
+label = "jellyfin-plugin-sso (scripts/jellyfin-sso.sh)"
+try:
+    pinned = re.search(r"(?m)^SSO_VERSION=(\S+)$", open("scripts/jellyfin-sso.sh").read()).group(1)
+    abi = re.search(r"linuxserver/jellyfin:(\d+\.\d+)\.", open("stacks/library.yaml").read()).group(1)
+    manifest = fetch("https://raw.githubusercontent.com/9p4/jellyfin-plugin-sso/manifest-release/manifest.json")
+    found = [v["version"] for plugin in manifest for v in plugin["versions"]
+             if str(v.get("targetAbi", "")).startswith(abi + ".")]
+    newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
+    if newest == pinned:
+        print("  ok %-52s current" % ("%s %s" % (label, pinned)))
+    else:
+        print("  -> %-52s newer: %s - move SSO_VERSION and SSO_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        behind += 1
+except Exception as exc:                                  # noqa: BLE001 - report, count
+    print("  ?  %-52s could not query: %s" % (label, exc))
+    behind += 1
+
 print()
 if behind:
     print("%d pin(s) behind, missing, not amd64 or unverified." % behind)
