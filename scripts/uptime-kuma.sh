@@ -1,0 +1,385 @@
+#!/usr/bin/env bash
+# Converges Uptime Kuma on config/templates/uptime-kuma: its admin account, the
+# settings below, the alert channel, and exactly the monitors declared there.
+#
+# Kuma has no configuration file and deliberately no REST API: its own UI
+# drives it over a socket.io connection. So does this, from inside the
+# container, with the socket.io client Kuma already ships, logged in as the
+# admin account it creates on an empty database with UPTIME_KUMA_PASSWORD.
+#
+# Monitors this manages carry the tag "declared", whose value is their key in
+# the file, so a rename in the UI is renamed back rather than duplicated. A
+# monitor without the tag was made by hand and is left alone. A declared one
+# paused in the UI stays paused: the file decides what exists, the UI what is
+# watched today.
+#
+#   (none)      converge
+#   --check     compare only, and change nothing; what make smoke runs.
+#               Exits 1 when Kuma differs, 2 when it could not be read or
+#               refused the password
+#   --expected  print the declared monitors as JSON, without Docker or
+#               secrets; what validate.sh reads
+#   --push JOB  report JOB's success to its push monitor; the ExecStartPost
+#               of each unit scripts/schedule.sh writes
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${ROOT}" || exit 1
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
+KUMA_USER="admin"
+READY_TIMEOUT="${READY_TIMEOUT:-300}"
+
+MODE=converge
+JOB=""
+case "${1:-}" in
+  "") ;;
+  --check) MODE=check ;;
+  --expected) MODE=expected ;;
+  --push) MODE=push; JOB="${2:?--push needs the job, as its unit is named}" ;;
+  *) echo "Usage: $0 [--check | --expected | --push JOB]" >&2; exit 1 ;;
+esac
+
+# A push token is derived rather than stored, from the password and the job,
+# so the unit that reports and the monitor that listens agree without a file
+# of tokens. Anyone holding one can mark that job done, and nothing more.
+push_token() {
+  printf '%s:%s' "${UPTIME_KUMA_PASSWORD:?UPTIME_KUMA_PASSWORD must be set in .env}" "$1" |
+    sha256sum | cut -c1-32
+}
+
+# The token goes in on stdin: argv is readable by every local user. Bounded,
+# because this runs inside the job's own unit, whose start timeout a hung push
+# would spend, failing a job that succeeded.
+if [[ ${MODE} == push ]]; then
+  push_token "${JOB}" | timeout -k 10 30 docker compose exec -T uptime-kuma node -e '
+    const token = require("fs").readFileSync(0, "utf8").trim();
+    fetch("http://127.0.0.1:3001/api/push/" + token + "?status=up&msg=OK", { signal: AbortSignal.timeout(10000) })
+      .then((r) => r.json())
+      .then((body) => process.exit(body.ok ? 0 : 1))
+      .catch(() => process.exit(1));' 2>/dev/null
+  exit $?
+fi
+
+# The declared state: each rendered file under the uptime-kuma tree, merged,
+# defaults applied, and media monitors whose profile is off set aside as
+# skipped, where validate.sh still compares them.
+DECLARED_PY="$(cat <<'PY'
+import glob, hashlib, json, os, sys
+import yaml
+
+mode, tree = sys.argv[1], sys.argv[2]
+env = os.environ
+groups, monitors, unmonitored, defaults = {}, {}, {}, {}
+for path in sorted(glob.glob(os.path.join(tree, "*.yaml"))):
+    doc = yaml.safe_load(open(path)) or {}
+    defaults.update(doc.get("defaults") or {})
+    groups.update(doc.get("groups") or {})
+    unmonitored.update(doc.get("unmonitored") or {})
+    for key, m in (doc.get("monitors") or {}).items():
+        if key in monitors:
+            sys.exit("monitor %s is declared twice" % key)
+        monitors[key] = m
+
+profiles = {p.strip() for p in env.get("MEDIA_PROFILES", "").split(",") if p.strip()}
+password = env.get("UPTIME_KUMA_PASSWORD", "")
+out = {"groups": groups, "unmonitored": unmonitored, "monitors": {}, "skipped": {}}
+for key, m in monitors.items():
+    kind = m.get("type", "http")
+    d = {"name": m["name"], "type": kind, "group": m.get("group"), "routers": m.get("routers") or [],
+         "profile": m.get("profile"),
+         "interval": int(m.get("interval", defaults.get("interval", 60))),
+         "maxretries": 0 if kind == "push" else int(m.get("maxretries", defaults.get("maxretries", 2))),
+         "timeout": int(m.get("timeout", defaults.get("timeout", 30)))}
+    d["retryInterval"] = d["interval"] if kind == "push" else int(m.get("retryInterval", defaults.get("retryInterval", 60)))
+    if kind == "http":
+        d.update(url=m["url"], accepted=[str(c) for c in m.get("accepted") or ["200-299"]],
+                 ignore_tls=bool(m.get("ignore_tls")), expiry=bool(m.get("expiry")),
+                 domain_expiry=bool(m.get("domain_expiry")))
+    elif kind == "dns":
+        d.update(hostname=m["hostname"], server=m["server"], expect=m.get("expect"))
+    elif kind == "port":
+        d.update(hostname=m["hostname"], port=int(m["port"]))
+    elif kind == "push":
+        d["job"] = m["job"]
+        if mode == "input":
+            d["pushToken"] = hashlib.sha256(("%s:%s" % (password, m["job"])).encode()).hexdigest()[:32]
+    else:
+        sys.exit("monitor %s has type %s, which this does not converge" % (key, kind))
+    out["skipped" if d["profile"] and d["profile"] not in profiles else "monitors"][key] = d
+
+if mode == "input":
+    out["user"], out["password"] = env["KUMA_USER"], password
+    out["check"] = env.get("KUMA_MODE") == "check"
+    out["settings"] = {"checkUpdate": False, "trustProxy": True,
+                       "primaryBaseURL": "https://status.%s" % env["DOMAIN"]}
+    if env.get("TZ"):
+        out["settings"]["serverTimezone"] = env["TZ"]
+    alert = env.get("ALERT_URL", "")
+    # A plain-text POST to ALERT_URL with a Title, as alert.sh sends: the
+    # webhook type, not ntfy's own, so any ALERT_URL alert.sh accepts works.
+    out["notification"] = {
+        "name": "ALERT_URL", "type": "webhook", "webhookURL": alert, "webhookContentType": "custom",
+        "webhookCustomBody": "{{ msg }}", "webhookAdditionalHeaders": json.dumps({"Title": "gateway: Uptime Kuma"}),
+        "isDefault": True, "applyExisting": False, "active": True} if alert else None
+print(json.dumps(out, indent=None if mode == "input" else 2, sort_keys=True))
+PY
+)"
+
+# The client, run with node inside the container. It reads its input on
+# stdin and prints one KEY=value line per finding; see the case below.
+CLIENT_JS="$(cat <<'JS'
+const { io } = require("socket.io-client");
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const say = (key, value) => console.log(key + "=" + value);
+const socket = io("http://127.0.0.1:3001", { transports: ["websocket"], reconnection: false, timeout: 20000 });
+const state = { monitors: null, notifications: null, beats: {} };
+socket.on("monitorList", (list) => { state.monitors = list; });
+socket.on("notificationList", (list) => { state.notifications = list; });
+socket.on("heartbeatList", (id, list) => { state.beats[id] = list; });
+
+const call = (event, ...args) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(event + " was not answered")), 60000);
+    socket.emit(event, ...args, (res) => { clearTimeout(timer); resolve(res); });
+});
+const must = async (event, ...args) => {
+    const res = await call(event, ...args);
+    if (res && res.ok === false) throw new Error(event + ": " + res.msg);
+    return res;
+};
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const TAG = "declared";
+
+function payload(d, parent, notificationID) {
+    const p = {
+        name: d.name, type: d.type, parent, interval: d.interval, retryInterval: d.retryInterval,
+        resendInterval: 0, maxretries: d.maxretries, timeout: d.timeout, upsideDown: false,
+        description: "Declared in config/templates/uptime-kuma: changed there, not here.",
+        notificationIDList: notificationID ? { [notificationID]: true } : {},
+        accepted_statuscodes: d.accepted || ["200-299"], conditions: [],
+    };
+    if (d.type === "http") {
+        Object.assign(p, {
+            url: d.url, method: "GET", ignoreTls: d.ignore_tls, expiryNotification: d.expiry, maxredirects: 10,
+            domainExpiryNotification: d.domain_expiry,
+        });
+    } else if (d.type === "dns") {
+        Object.assign(p, {
+            hostname: d.hostname, port: 53, dns_resolve_server: d.server, dns_resolve_type: "A",
+            conditions: d.expect ? [{ type: "expression", andOr: "and", variable: "record", operator: "equals", value: d.expect }] : [],
+        });
+    } else if (d.type === "port") {
+        Object.assign(p, { hostname: d.hostname, port: d.port });
+    } else if (d.type === "push") {
+        p.pushToken = d.pushToken;
+    }
+    return p;
+}
+
+// What the file owns in a monitor; anything else is Kuma's or the UI's.
+function differences(have, want) {
+    const keys = Object.keys(want).filter((k) => k !== "description");
+    return keys.filter((k) => {
+        if (k === "notificationIDList") {
+            const on = (list) => Object.keys(list || {}).filter((id) => list[id]).sort();
+            return !same(on(have[k]), on(want[k]));
+        }
+        return !same(have[k], want[k]);
+    });
+}
+
+async function main() {
+    // Kuma sends info first and only then listens for anything else, so an
+    // event sent on connect alone is dropped unanswered.
+    await new Promise((resolve, reject) => { socket.once("info", resolve); socket.on("connect_error", reject); });
+    let drift = 0;
+    // A check says what differs; a converge says what it did.
+    const change = async (differs, did, apply) => {
+        drift += 1;
+        if (input.check) { say("DRIFT", differs); return null; }
+        const res = await apply();
+        say("CHANGED", did);
+        return res;
+    };
+
+    if (await call("needSetup")) {
+        if (input.check) { say("DRIFT", "Uptime Kuma has no admin account yet"); return 1; }
+        await must("setup", input.user, input.password);
+        say("CHANGED", "created the admin account " + input.user);
+    }
+    const login = await call("login", { username: input.user, password: input.password, token: "" });
+    if (!login.ok) {
+        say("REFUSED", login.tokenRequired
+            ? "the admin account has Kuma's own 2FA on, which this cannot answer; Authentik already asks for a second factor"
+            : "UPTIME_KUMA_PASSWORD is not the admin account's password");
+        return 2;
+    }
+
+    const settings = (await must("getSettings")).data || {};
+    const stale = Object.keys(input.settings).filter((k) => !same(settings[k], input.settings[k]));
+    if (stale.length) {
+        await change("settings differ: " + stale.join(", "), "set Kuma's settings " + stale.join(", "),
+            () => must("setSettings", { ...settings, ...input.settings }, input.password));
+    }
+
+    let notificationID = null;
+    const existing = (state.notifications || []).find((n) => n.name === "ALERT_URL");
+    if (input.notification) {
+        const have = existing ? JSON.parse(existing.config || "{}") : null;
+        const fields = ["type", "webhookURL", "webhookContentType", "webhookCustomBody", "webhookAdditionalHeaders", "isDefault"];
+        if (!have || fields.some((f) => !same(have[f], input.notification[f]))) {
+            const res = await change(existing ? "the ALERT_URL notification differs" : "the ALERT_URL notification is missing",
+                (existing ? "updated" : "added") + " the ALERT_URL notification",
+                () => must("addNotification", input.notification, existing ? existing.id : null));
+            notificationID = res ? res.id : existing && existing.id;
+        } else {
+            notificationID = existing.id;
+        }
+    } else if (existing) {
+        await change("the ALERT_URL notification is still there, with ALERT_URL unset",
+            "removed the ALERT_URL notification: ALERT_URL is unset", () => must("deleteNotification", existing.id));
+    } else {
+        say("NOTE", "ALERT_URL is unset, so a monitor going down tells nobody");
+    }
+
+    const tags = (await must("getTags")).tags || [];
+    let tag = tags.find((t) => t.name === TAG);
+    if (!tag && !input.check) tag = (await must("addTag", { name: TAG, color: "#2563EB" })).tag;
+    const managed = {};
+    for (const m of Object.values(state.monitors || {})) {
+        const mine = tag && (m.tags || []).find((t) => t.tag_id === tag.id);
+        if (mine) managed[mine.value] = m;
+        else say("NOTE", "made by hand, so left alone: " + m.name);
+    }
+
+    const add = async (key, p) => {
+        const res = await must("add", p);
+        await must("addMonitorTag", tag.id, res.monitorID, key);
+        return res.monitorID;
+    };
+    const update = async (m, p) => {
+        const full = (await must("getMonitor", m.id)).monitor;
+        return must("editMonitor", { ...full, ...p, id: m.id, active: full.active });
+    };
+
+    // Kuma looks a registration up over RDAP, which some registries do not
+    // answer; on for one of theirs it would log a warning at every check.
+    for (const d of Object.values(input.monitors).filter((d) => d.domain_expiry)) {
+        const res = await call("checkDomain", { type: d.type, url: d.url });
+        if (!res.ok) {
+            d.domain_expiry = false;
+            say("NOTE", "the registration behind " + d.name + " is not watched: " +
+                (res.meta && res.meta.publicSuffix ? "Kuma cannot look up ." + res.meta.publicSuffix : res.msg));
+        }
+    }
+
+    const parents = {};
+    for (const [key, name] of Object.entries(input.groups)) {
+        const m = managed["group:" + key];
+        const p = payload({ name, type: "group", interval: 60, retryInterval: 60, maxretries: 0, timeout: 48 }, null, notificationID);
+        if (!m) {
+            parents[key] = await change("group " + name + " is missing", "added group " + name, () => add("group:" + key, p));
+            continue;
+        }
+        parents[key] = m.id;
+        const diff = differences(m, { name, parent: null });
+        if (diff.length) {
+            await change("group " + name + " differs: " + diff.join(", "), "updated group " + name + ": " + diff.join(", "),
+                () => update(m, p));
+        }
+    }
+
+    for (const [key, d] of Object.entries(input.monitors)) {
+        const m = managed[key];
+        const p = payload(d, parents[d.group] ?? null, notificationID);
+        if (!m) {
+            await change(d.name + " is missing", "added " + d.name, () => add(key, p));
+            continue;
+        }
+        const full = (await must("getMonitor", m.id)).monitor;
+        const diff = differences(full, p);
+        if (diff.length) {
+            await change(d.name + " differs: " + diff.join(", "), "updated " + d.name + ": " + diff.join(", "),
+                () => update(m, p));
+        }
+        if (!m.active) say("PAUSED", d.name);
+        const beats = state.beats[m.id] || [];
+        const last = beats[beats.length - 1];
+        if (m.active && last && last.status === 0) say("DOWN", d.name + ": " + (last.msg || "down"));
+    }
+
+    const wanted = new Set([...Object.keys(input.monitors), ...Object.keys(input.groups).map((k) => "group:" + k)]);
+    const leftovers = Object.entries(managed).filter(([key]) => !wanted.has(key))
+        .sort(([a], [b]) => Number(a.startsWith("group:")) - Number(b.startsWith("group:")));
+    for (const [, m] of leftovers) {
+        await change(m.name + " is no longer declared", "removed " + m.name + ": no longer declared",
+            () => must("deleteMonitor", m.id, false));
+    }
+    say("DONE", drift);
+    return input.check && drift ? 1 : 0;
+}
+
+main().then((code) => { socket.close(); process.exit(code); })
+      .catch((e) => { say("ERROR", e.message); socket.close(); process.exit(2); });
+JS
+)"
+
+stage="$(mktemp -d)"
+trap 'rm -rf "${stage}"' EXIT
+if ! render_trees "${ROOT}" "${stage}" uptime-kuma >/dev/null 2>"${stage}/.err"; then
+  echo "the monitors did not render:" >&2
+  sed 's/^/  /' "${stage}/.err" >&2
+  exit 2
+fi
+
+if [[ ${MODE} == expected ]]; then
+  python3 -c "${DECLARED_PY}" expected "${stage}/uptime-kuma"
+  exit $?
+fi
+
+input="$(KUMA_USER="${KUMA_USER}" KUMA_MODE="${MODE}" python3 -c "${DECLARED_PY}" input "${stage}/uptime-kuma")" || exit 2
+
+# Kuma runs its migrations on a first start before it listens.
+reachable() {
+  timeout -k 10 30 docker compose exec -T uptime-kuma node -e '
+    fetch("http://127.0.0.1:3001/api/entry-page", { signal: AbortSignal.timeout(10000) })
+      .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));' >/dev/null 2>&1
+}
+if [[ ${MODE} == check ]]; then
+  reachable || { echo "could not reach Uptime Kuma: gw-uptime-kuma is down, or still starting"; exit 2; }
+else
+  began=${SECONDS}
+  until reachable; do
+    if (( SECONDS - began >= READY_TIMEOUT )); then
+      echo "    Uptime Kuma did not answer within ${READY_TIMEOUT}s: docker compose logs uptime-kuma" >&2
+      exit 1
+    fi
+    (( SECONDS - began < 5 )) && echo "    waiting for Uptime Kuma to start"
+    sleep 5
+  done
+fi
+
+result="$(printf '%s' "${input}" | timeout -k 10 600 docker compose exec -T uptime-kuma node -e "${CLIENT_JS}" 2>&1)"
+status=$?
+if (( status == 124 || status == 137 )); then
+  result="ERROR=Uptime Kuma had not finished answering after 10 minutes"
+  status=2
+fi
+indent=""
+[[ ${MODE} == converge ]] && indent="    "
+while IFS= read -r line; do
+  case "${line}" in
+    CHANGED=*) echo "${indent}${line#CHANGED=}" ;;
+    DRIFT=*)   echo "${indent}${line#DRIFT=}" ;;
+    PAUSED=*)  echo "${indent}note: paused in the UI, and left paused: ${line#PAUSED=}" ;;
+    DOWN=*)    echo "${indent}note: down now: ${line#DOWN=}" ;;
+    NOTE=*)    echo "${indent}note: ${line#NOTE=}" ;;
+    REFUSED=*) echo "${indent}Uptime Kuma refused the login: ${line#REFUSED=}" >&2 ;;
+    ERROR=*)   echo "${indent}Uptime Kuma: ${line#ERROR=}" >&2 ;;
+    DONE=0)    [[ ${MODE} == converge ]] && echo "${indent}Uptime Kuma already matches its monitors" ;;
+    DONE=*)    [[ ${MODE} == converge ]] && echo "${indent}Uptime Kuma matches its monitors" ;;
+  esac
+done <<<"${result}"
+exit "${status}"

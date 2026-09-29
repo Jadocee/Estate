@@ -111,6 +111,7 @@ flowchart TB
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
 | Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, which the VM's firewall lets reach the Pi's 443 beside the LDAP outpost, and nothing else |
 | Jellyfin's client | `access.yaml` declares it - client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins` - with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret; `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
+| Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks; an optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies, and the monitors are keyed by its service names |
 | Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
@@ -135,7 +136,11 @@ the VM's own firewall and keys govern it.
 
 The optional services are Compose profiles on the VM, which this repository
 cannot see, so every one has its route here. A route whose service is off
-answers 502 rather than reaching anything else.
+answers 502 rather than reaching anything else. Its monitor is another matter:
+one watching a service that is off would be down for good, so each optional
+monitor waits for its profile in `MEDIA_PROFILES`, and `make validate`
+compares that with the checkout's `COMPOSE_PROFILES` when it has a `.env`, and
+each monitor's profile and path with the service it watches.
 
 ### Placement — resolved
 

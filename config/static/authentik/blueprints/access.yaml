@@ -125,6 +125,20 @@ entries:
       identifiers: {target: !KeyOf app-logs, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-status
+      identifiers: {name: Uptime Kuma}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://status.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-status
+      identifiers: {slug: status}
+      attrs: {name: Uptime Kuma, group: Gateway, provider: !KeyOf provider-status}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-status, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
   media:
     - model: authentik_providers_proxy.proxyprovider
       id: provider-qbit
@@ -322,6 +336,7 @@ entries:
           - !KeyOf provider-pve
           - !KeyOf provider-apps
           - !KeyOf provider-logs
+          - !KeyOf provider-status
           - !KeyOf provider-qbit
           - !KeyOf provider-prowlarr
           - !KeyOf provider-sonarr

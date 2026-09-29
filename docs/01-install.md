@@ -23,12 +23,13 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the seven secrets, `WG_ADMIN_PASSWORD` and `AUTHENTIK_BOOTSTRAP_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
+| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3; that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d`, then recreates any container whose rendered configuration changed |
-| `authentik` | no | waits for Authentik's first start, compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
+| `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
+| `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
@@ -216,6 +217,7 @@ changes only what differs:
 | `host` | this host's resolvers, sysctls and Docker settings |
 | `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` reaches Jellyfin's client, and an edit made in the UI since is undone. While they agree nothing is written |
+| `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always |
 | `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
@@ -314,9 +316,13 @@ holds one wildcard rather than a certificate per hostname, that Squid denies
 private destinations, that the host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
 minutes, which proves each is loaded and holds a key the LAPI accepts, that
-Authentik's MFA stage still forces enrolment, that `${WG_HOST}` resolves
+Authentik's MFA stage still forces enrolment, that Uptime Kuma holds exactly
+its declared monitors, that the router offers the Pi no UPnP, NAT-PMP, SNMP,
+SSH, Telnet or web UI (docs/05-router.md §11), that `${WG_HOST}` resolves
 publicly to this connection's WAN address and not to a Cloudflare proxy, and
-that `${DOMAIN}` resolves publicly to nothing at all.
+that `${DOMAIN}` resolves publicly to nothing at all. What Kuma's monitors
+report at that moment, down or paused, is printed as a note: telling you is
+Kuma's job, through `ALERT_URL`.
 
 With failover on, it also checks the failover as a client would meet it.
 `${DNS_VIP}` must answer the rewrite and Unbound's TTL-0 probe, and so must the
@@ -403,6 +409,14 @@ Leave `ALERT_URL` empty and none of it is installed; clearing it and re-running
 `schedule.sh` removes it again. `make validate` reports the unset case rather
 than passing silently over it.
 
+Uptime Kuma, at `https://status.<domain>`, sends to the same `ALERT_URL`, with
+`make reload` to give it a changed one. It watches every route at its
+backend, AdGuard's rewrite and recursion, Squid, the wildcard certificate's
+expiry, and each scheduled job: the backup, the drill, the smoke test, the
+push and the sync report success to it as they finish, so one that stops
+running goes down after its period and a margin. A failure alerts at once;
+silence alerts too. Kuma's own messages read `[Sonarr] [🔴 Down] …`.
+
 Prove the path works, because an alerting path nobody has tested is a belief:
 
 ```bash
@@ -410,7 +424,8 @@ sudo systemctl start gateway-alert@gateway-backup.service   # should notify
 ```
 
 **What it cannot tell you** is that the Pi is off, or that its internet is
-down: a failure notification needs the failing host well enough to send it.
+down: a failure notification needs the failing host well enough to send it,
+and Uptime Kuma runs on the Pi.
 The standby covers the first of those. It alerts from its own `ALERT_URL`, a
 different ntfy topic, when it has held `DNS_VIP` for five to ten minutes
 ([07-standby.md](07-standby.md)). The reverse holds while the standby sync is
@@ -931,3 +946,10 @@ ahead of the code.
 7. **Confirm the host bouncer enforces** — see docs/03-security.md; a bouncer
    that registered but is not banning is indistinguishable from one that works
    until the day it matters.
+8. **Uptime Kuma** — `https://status.<domain>`, past Authentik, then its own
+   login: `admin` and `UPTIME_KUMA_PASSWORD`. Nothing needs setting; every
+   monitor is already there, grouped. Add one in
+   `config/templates/uptime-kuma`, not in the UI, and `make reload`: one made
+   in the UI is left alone, but is in no backup and in no check. Pausing one
+   in the UI is kept. Leave Kuma's own two-factor off, because Authentik has
+   already asked for a second factor and the monitors step cannot answer one.

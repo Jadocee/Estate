@@ -144,6 +144,7 @@ circular dependency:
 |---|---|---|
 | Traefik dashboard, AdGuard, wg-easy | `chain-internal` | recovery tools — must work when Authentik is down |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
+| Uptime Kuma | `chain-admin` | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}`/VPN **and** Authentik |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses

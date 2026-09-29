@@ -40,6 +40,11 @@ trap 'rm -rf "${OUT}"' ERR INT TERM
 # produces a torn copy that is worse than useless, because it looks restorable.
 # The pg_dump below is the artefact that matters, and restore.sh empties the
 # volume so the image initdbs before replaying it.
+#
+# gw_uptime_kuma is absent too, and nothing replaces it: every monitor is
+# declared in config/templates/uptime-kuma, and on an empty volume the monitors
+# step of make reload makes the admin account and every monitor again. What
+# is lost is their history, and any monitor made by hand in Kuma's UI.
 VOLUMES=(
   gw_traefik_acme
   gw_adguard_conf
@@ -172,6 +177,33 @@ else
   echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
 fi
 
+# The router's configuration lives on the router, and only its own UI exports
+# it: by hand, into ${DEST}/router/, encrypted there with the same recipient
+# (docs/05-router.md §11). The export holds the router's admin credentials and
+# the WAN login, so a plaintext one is refused, and the newest encrypted one
+# rides along with every backup and so leaves the device with it.
+ROUTER_STATE='none - export it by hand (docs/05-router.md §11)'
+newest=""
+plain=""
+for f in "${DEST}/router"/*; do
+  [[ -f "${f}" ]] || continue
+  if [[ "${f}" != *.age ]]; then
+    plain+="${f##*/} "
+  elif [[ -z "${newest}" || "${f}" -nt "${newest}" ]]; then
+    newest="${f}"
+  fi
+done
+if [[ -n "${plain}" ]]; then
+  echo "WARNING: ${DEST}/router holds an unencrypted router export: ${plain}" >&2
+  echo "         Encrypt it with age -r \"\${BACKUP_AGE_RECIPIENT}\", then delete it." >&2
+fi
+if [[ -n "${newest}" ]]; then
+  cp "${newest}" "${OUT}/router.age"
+  chmod 600 "${OUT}/router.age"
+  EXTRA_ARTEFACTS+=(./router.age)
+  ROUTER_STATE="router.age, from ${newest##*/}, exported $(date -r "${newest}" +%Y-%m-%d)"
+fi
+
 cat > "${OUT}/MANIFEST" <<MANIFEST
 created=${STAMP}
 host=$(hostname)
@@ -184,6 +216,7 @@ crowdsec_db=${CROWDSEC_DB_STATE}
 wg_easy_db=${WG_EASY_DB_STATE}
 wg_easy_tag=${WG_EASY_TAG}
 env=${env_state}
+router_config=${ROUTER_STATE}
 MANIFEST
 
 # Checksums cover the manifest too: a truncated volume list would otherwise let

@@ -7,8 +7,9 @@ when they fail — [docs/07-standby.md](docs/07-standby.md)),
 Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
 access — it does nothing for a device that stays at home; see
 [docs/02-networking.md](docs/02-networking.md)),
-Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
-(no raw socket exposure).
+Dozzle and Vector (live logs and a durable archive), Uptime Kuma (every route,
+service and scheduled job watched, with its monitors declared in the
+repository), and docker-socket-proxy (no raw socket exposure).
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN and WireGuard peers under
@@ -186,6 +187,14 @@ that was supposed to authenticate them.
    an age recipient and each night's backup is encrypted and copied off the
    device too — `copyto`, never `sync`, so this host cannot erase the copy that
    is meant to outlive it.
+10. **Monitoring is declared, and asks the backend.** Uptime Kuma's monitors
+    live in `config/templates/uptime-kuma`, and `scripts/uptime-kuma.sh` makes
+    Kuma hold exactly those on every install and reload, through the same
+    socket.io API its UI uses. Each route's monitor asks the address Traefik
+    forwards to, since the Pi's own requests through Traefik answer 403, and
+    `make validate` fails a router with no monitor. Each scheduled job reports
+    its success to a push monitor, so a job that stops running alerts as
+    surely as one that fails.
 
 ## Repository layout
 
@@ -200,7 +209,7 @@ that was supposed to authenticate them.
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid
-│   └── observability.yaml    Dozzle (live), Vector (archive)
+│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status)
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
@@ -210,6 +219,7 @@ that was supposed to authenticate them.
 │   │   ├── squid/            forward proxy policy
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
+│   │   ├── uptime-kuma/      every monitor Uptime Kuma runs; host-side only
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
@@ -223,6 +233,7 @@ that was supposed to authenticate them.
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
+│   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
@@ -284,14 +295,15 @@ checked" when its checkout is absent.
 
 ```bash
 make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
-make smoke        # post-deployment: containers, DNS, certificates, bouncer
+make smoke        # post-deployment: containers, DNS, certificates, bouncer, monitors, the router
                   # set ALERT_URL in .env to be told when a scheduled one fails
 make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
-make reload       # apply a changed .env: containers, Authentik, wg-easy, firewall and host units, in install order
+make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and nothing else
+make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
 make logs         # follow all logs

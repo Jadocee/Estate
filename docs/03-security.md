@@ -500,3 +500,70 @@ Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
 a full host compromise waiting to happen, so the VM-side proxy must be bound to
 the VM address and firewalled to the Pi exactly as the service ports already
 are.
+
+## Uptime Kuma — what watches between the checks
+
+`make smoke` runs once a day and `make validate` only when asked. Uptime Kuma,
+at `status.${DOMAIN}` on `chain-admin`, checks every minute and alerts through
+`ALERT_URL`.
+
+**Declared, not clicked.** Kuma keeps its monitors in its own SQLite database,
+with no configuration file and deliberately no API for writing them: its UI
+speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from
+inside the container with the client Kuma ships, and makes Kuma hold exactly
+what `config/templates/uptime-kuma` declares: the admin account on an empty
+database, the settings, the `ALERT_URL` channel and every monitor. Setup and
+`make reload` run it, `make smoke` compares, and `make monitors CHECK=1` does
+so by hand. A monitor it manages carries the tag `declared`, valued with its
+key, so one renamed in the UI is renamed back rather than duplicated; one
+without the tag was made by hand and is left alone. A monitor paused in the UI
+stays paused.
+
+**What each monitor asks.**
+
+- A route's monitor asks the route's backend, where Traefik forwards. From the
+  Pi every route answers 403, because the Pi's own connections arrive from a
+  bridge address that `lan-only` refuses, so a check through Traefik would show
+  only that Traefik answers. `make validate` fails a monitor asking any other
+  address than its router forwards to, and a router with neither a monitor nor
+  a reason under `unmonitored`.
+- The certificate monitor alone goes through Traefik, to `auth.${DOMAIN}`, and
+  accepts the 403 `lan-only` gives after the handshake: the certificate is its
+  point. The containers resolve through public resolvers, where the private
+  zone has nothing, so that name is pinned to `${PI_LAN_IP}` in Kuma's
+  `extra_hosts`. It warns 21, 14 and 7 days before the wildcard expires, and
+  before `${DOMAIN}`'s registration lapses, which would end every renewal. The
+  second needs the TLD's registry to answer RDAP, and the monitors step turns it
+  on only where Kuma can look the TLD up.
+- AdGuard's rewrite and its recursion are asked at `${PI_LAN_IP}:53`, the
+  address the LAN uses; with failover on, at `${DNS_VIP}` and the standby too.
+- A media monitor waits for its profile in `MEDIA_PROFILES`, selfhost-media's
+  `COMPOSE_PROFILES` copied here, and asks what that service's own healthcheck
+  asks. `make validate` compares both against a sibling checkout.
+- Each scheduled job reports success to a push monitor from its unit's
+  `ExecStartPost`, and the monitor goes down once the job's period and a margin
+  pass in silence: `OnFailure=` reports a job that fails, this one that stopped
+  running. The token is derived from `UPTIME_KUMA_PASSWORD` and the unit's name
+  rather than stored, and reaches Kuma through `docker compose exec` on stdin,
+  never in an argument. It lets its holder mark that one job done and nothing
+  else, and Kuma publishes no port, so only the Pi or a container on `gw_edge`
+  could present one.
+
+**Access and hardening.** Two logins: Authentik with its second factor, then
+Kuma's own `admin`. Kuma's own two-factor stays off, because the monitors step
+signs in as that account and cannot answer one. The image is the rootless slim
+build: uid 1000, no Chromium and so no browser monitors, a read-only root with
+a tmpfs at `/tmp`, every capability dropped, `no-new-privileges`, and
+`gw_edge` alone with no published port. Its update check is off. One fetch
+cannot be turned off: weekly, Kuma downloads IANA's RDAP bootstrap list from
+`data.iana.org`, whether or not a monitor watches a registration. It sends
+nothing about this network.
+
+**Not backed up.** `gw_uptime_kuma` holds history, which is expendable, and
+monitors, which are declared; on an empty volume the monitors step makes the
+account and every monitor again. A monitor made by hand is lost with the
+volume, which is one more reason to declare it.
+
+**What it cannot see.** It runs on the Pi, so a Pi that is off or has lost its
+internet is silence (AGENTS.md §7.19), and it cannot report its own outage.
+`make smoke` fails when it cannot reach Kuma.

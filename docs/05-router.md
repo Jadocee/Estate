@@ -148,8 +148,8 @@ Two router features must stay **off**:
   shares a name with this project's DMZ and is its opposite: it removes a
   boundary rather than adding one. See docs/02-networking.md.
 
-Also disable remote/WAN management of the router itself, and keep its admin
-interface reachable from the LAN only.
+Also disable remote/WAN management of the router itself, and let its admin
+interface answer `${ADMIN_SUBNET}` alone (§11).
 
 ## 4. VLAN 20 — the router must switch it, never route it
 
@@ -416,7 +416,7 @@ Two remote-access paths mean two policies and one of them unaudited. Forward
 ## 8. Omada controller mode
 
 Everything above holds if the ER7206 is adopted by an Omada controller; only
-the location changes. The two settings worth re-checking after adoption, because
+the location changes. The settings worth re-checking after adoption, because
 controller defaults differ from standalone ones:
 
 - the DMZ VLAN is carried by a managed switch and not by the router: a
@@ -426,7 +426,10 @@ controller defaults differ from standalone ones:
   `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
   default to advertising the gateway itself;
 - the pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}`,
-  and no ARP defence the controller enables binds `${DNS_VIP}` (§1).
+  and no ARP defence the controller enables binds `${DNS_VIP}` (§1);
+- the controller's own management is now the router's: §11's account,
+  HTTPS and `${ADMIN_SUBNET}` rules apply to the controller's UI and its host
+  too.
 
 Adopting a router re-pushes its whole configuration. Re-verify §1, §2, §4 and
 §5 afterwards rather than assuming the settings survived.
@@ -460,6 +463,10 @@ nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out — SSH is neve
 
 # The same phone with WireGuard on
 curl -sI https://traefik.${DOMAIN}      # -> 200/302: through the tunnel, resolved by AdGuard
+
+# On the Pi, then from a machine in ${ADMIN_SUBNET}
+make smoke                  # the router offers the Pi no UPnP, NAT-PMP, SNMP, SSH, Telnet or web UI
+curl -skI https://${ROUTER_IP}/     # from the admin range: the login page, so administration still works
 ```
 
 A Cloudflare anycast address for `${WG_HOST}` rather than your own means the
@@ -505,11 +512,14 @@ keeps working and stops enforcing.
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
 | Bandwidth Control, if set | §6 | a change of line rate |
 | `${WG_HOST}`'s A record still points at the current WAN address, DNS-only, and `${DOMAIN}` still has no address records | the DNS provider, not the router | any WAN address change — `make smoke` notices both |
+| The web UI and SSH answer `${ADMIN_SUBNET}` alone; Telnet, SNMP, remote and cloud management off | System Tools > Admin Setup, §11 | a firmware update or an Omada adoption — `make smoke` notices what the Pi can see |
+| Block Ping from WAN on, and every unused ALG off | Attack Defense, ALG, §11 | a firmware update |
+| Firmware current for the hardware version | System Tools | each TP-Link advisory for the ER7206 |
 
-**Nothing here is backed up.** `backup.sh` archives Docker volumes, the
-Authentik dump and `.env`; it holds nothing router-side. Export the router's
-configuration into `${BACKUP_DEST}` by hand after any change, or this checklist
-is the only record of what the correct state was.
+**Only what you export is backed up.** `backup.sh` archives Docker volumes,
+the Authentik dump and `.env`, and of the router only the newest export you
+have put, encrypted, in `${BACKUP_DEST}/router/` (§11). Export after any
+change, or this checklist is the only record of what the correct state was.
 
 **The console trap.** A games console on the LAN will report a strict or
 moderate NAT type and degrade party chat, and the household fix everyone
@@ -521,3 +531,67 @@ ever".
 Consumer devices — the television, a downstream Wi-Fi router, IoT — are worked
 through in [06-segments.md](06-segments.md), including what LAN membership
 grants and why a segment is not the first control to reach for.
+
+---
+
+## 11. The router itself
+
+§3 keeps the internet from coming in through the router; this keeps the
+router from being the way in. It sees every packet between the house and the
+internet, holds the WAN login and the one forward that is this deployment's
+whole public surface, and it is administered through a web page, which is
+where devices of its class are most often broken into.
+
+Everything on the Pi reaches the LAN as `${PI_LAN_IP}`: the host, every
+container once it is masqueraded, and every WireGuard peer. So the router
+must refuse that address everything it would let an administrator do.
+`gateway.nft` already drops the containers' traffic to `${ROUTER_IP}` on the
+Pi's side. The router's own settings are the other half, and the only one
+that covers the host's processes and the peers. `make smoke` probes them from
+the Pi every day. It fails if UPnP or NAT-PMP answers, if SNMP answers the
+community `public`, if SSH or Telnet accepts a connection, or if the web UI
+does, unless `${PI_LAN_IP}` is inside `${ADMIN_SUBNET}`.
+
+| What must hold | Why |
+|---|---|
+| The admin account is not named `admin`; its password is long, random, kept in a password manager and used nowhere else | the default name is the first guess, and a password shared with Authentik or `.env` turns one leak into two |
+| The web UI, and SSH where the firmware offers it, answer `${ADMIN_SUBNET}` alone; Telnet is off | administrators' machines are reserved into that range (§1), so nothing else needs the router's management. A WireGuard peer arrives as `${PI_LAN_IP}` and is refused as well: administer the router from home, from a machine in the range |
+| Remote (WAN) management and cloud access to the unit are off | §3. A cloud account is a second way in, secured by someone else |
+| The UI is served over HTTPS, with a session timeout of ten minutes or less | otherwise the password crosses the LAN in the clear, and a forgotten tab is a login that needs none |
+| SNMP is off | with the default community it reads out the configuration, and nothing here polls it |
+| UPnP is off, and NAT-PMP with it | §3 |
+| Attack Defense is on, with Block Ping from WAN | §6 has the flood defences. Nothing here needs the WAN address to answer ping, and one that does is a live target in every sweep. Only echo requests are blocked: the ICMP errors that path MTU discovery needs still pass |
+| Every ALG that nothing on the LAN uses is off: SIP, H.323, PPTP, IPsec and FTP | an ALG rewrites the traffic it recognises and opens ports on its behalf. NAT Slipstreaming (2020) had a web page open inbound ports to a LAN device through the SIP and H.323 ALGs. WireGuard needs none |
+| The firmware is current for the unit's hardware version, V1 or V2 on its label | TP-Link fixes its web interface in firmware, so read its advisories with each update. An update re-pushes settings, so §10's re-checks follow it |
+
+TP-Link's ER7206 guide puts the account and remote management under
+**System Tools > Admin Setup**, and the flood and ping settings on its
+**Attack Defense** page; the ALGs sit with its NAT settings. Those labels
+come from the guide's contents, not from this unit. How a given firmware
+limits its own UI to a subnet is not something this repository has seen.
+Where it has no such setting, a rule in the router's access control denying
+TCP 22, 23, 80 and 443 to `${ROUTER_IP}` from everything but `${ADMIN_SUBNET}`
+does the same, provided the firmware applies such rules to traffic for the
+router itself. Whichever it is, `make smoke` shows whether it holds.
+
+### Its configuration, backed up encrypted
+
+The export carries the admin credentials and the WAN login, so it is never
+kept in the clear.
+
+1. After every change, export the configuration from the router's backup
+   page, under System Tools, to a machine in `${ADMIN_SUBNET}`.
+2. Encrypt it there to the recipient in `BACKUP_AGE_RECIPIENT`, and delete
+   the plaintext:
+
+   ```bash
+   age -r "<BACKUP_AGE_RECIPIENT>" -o "er7206-$(date +%F).cfg.age" <exported file> && rm <exported file>
+   ```
+
+3. Copy the `.age` file to `${BACKUP_DEST}/router/` on the Pi. Each nightly
+   backup takes the newest as `router.age` and names it in its `MANIFEST`, so
+   the off-box copy carries it and the drill checks its checksum. A plaintext
+   file there is left out, with a warning, every night until it goes.
+
+To restore it: `age -d -i <private key> router.age > router.cfg`, then load it
+on the same backup page. The private key stays off the Pi, as for `env.age`.

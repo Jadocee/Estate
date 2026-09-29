@@ -109,6 +109,44 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.5-slim-rootless
+    container_name: gw-uptime-kuma
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      # Skips the first-start page that asks which database to use; the monitor
+      # history needs nothing SQLite cannot hold.
+      UPTIME_KUMA_DB_TYPE: sqlite
+    volumes:
+      - uptime-kuma:/app/data
+    networks:
+      # gw_edge alone: every container it checks is on it, and it reaches the
+      # LAN, the DMZ and the VMs by the egress every gw_edge container has.
+      - edge
+    extra_hosts:
+      # The gateway's containers resolve through public resolvers, where the
+      # private zone has no records. The certificate monitor asks for this
+      # name, so it is pinned where AdGuard's rewrite sends the LAN.
+      - "auth.${DOMAIN}:${PI_LAN_IP}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.status.rule: Host(`status.${DOMAIN}`)
+      traefik.http.routers.status.entrypoints: websecure
+      traefik.http.routers.status.middlewares: chain-admin@file
+      traefik.http.routers.status.tls.certresolver: letsencrypt
+      traefik.http.routers.status.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.status.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.status.loadbalancer.server.port: "3001"
+
 networks:
   edge:
     external: true
@@ -130,3 +168,6 @@ volumes:
   traefik-logs:
     external: true
     name: gw_traefik_logs
+  uptime-kuma:
+    external: true
+    name: gw_uptime_kuma

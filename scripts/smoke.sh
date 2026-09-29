@@ -8,8 +8,10 @@
 # that Traefik holds one wildcard rather than a certificate per hostname, that
 # Squid denies private destinations, that the host bouncer is enforcing, that
 # wg-easy's database still agrees with .env and its setup wizard is closed, that
-# Authentik holds what its blueprints declare, and that the one public record
-# points where it should while DOMAIN publishes none.
+# Authentik holds what its blueprints declare, that Uptime Kuma holds the
+# monitors declared for it, that the router offers the Pi nothing to manage it
+# or open a port with, and that the one public record points where it should
+# while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -745,6 +747,172 @@ case $? in
      printf '      ./scripts/authentik-blueprints.sh applies them again. A binding named above as one no\n'
      printf '      blueprint declares is removed in Authentik: an apply never removes one.\n' ;;
 esac
+
+# ---------------------------------------------------------------------------
+# Uptime Kuma, live: the one thing watching between these runs, and so the one
+# whose drift goes unseen longest. What it holds is compared with
+# config/templates/uptime-kuma. What its monitors report now is a note, not a
+# failure: a service down is Kuma's to announce through ALERT_URL, and failing
+# here as well would announce it twice.
+# ---------------------------------------------------------------------------
+kumacheck="$("${ROOT}/scripts/uptime-kuma.sh" --check 2>&1)"
+case $? in
+  0) pass "Uptime Kuma holds exactly the monitors and alert channel config/templates/uptime-kuma declares" ;;
+  1) bad "Uptime Kuma differs from config/templates/uptime-kuma:"
+     grep -v '^note: ' <<<"${kumacheck}" | sed 's/^/      /'
+     printf '      ./scripts/uptime-kuma.sh converges it again; make reload runs it too.\n' ;;
+  *) bad "$(grep -v '^note: ' <<<"${kumacheck}")" ;;
+esac
+while IFS= read -r line; do
+  [[ "${line}" == "note: "* ]] && note "Uptime Kuma: ${line#note: }"
+done <<<"${kumacheck}"
+
+# ---------------------------------------------------------------------------
+# The router, from where every container stands. Everything on the Pi reaches
+# the LAN as ${PI_LAN_IP}, a compromised container included, and that address
+# is outside ${ADMIN_SUBNET}. So the router should offer it nothing to manage
+# the router with and nothing to open a port through the boundary with: no
+# UPnP, no NAT-PMP or PCP, no SNMP on 'public', no SSH, no Telnet and no web
+# UI (docs/05-router.md §11).
+#
+# UPnP is asked by unicast. The replies to a multicast M-SEARCH come from the
+# router's own address, which conntrack does not match to the group asked, so
+# the input chain drops them and the check could never fail. A router that
+# answers nothing at all proves nothing either, so one with no ARP entry, and
+# that refused nothing, is a skip.
+# ---------------------------------------------------------------------------
+if ! need python3 || ! need ip; then
+  skip "the router's management and port-mapping surface — python3 and ip are needed"
+else
+  routercheck="$(ROUTER_IP="${ROUTER_IP}" PI_LAN_IP="${PI_LAN_IP}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
+                 python3 - 2>&1 <<'ROUTERPY'
+import ipaddress, os, socket, ssl, subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+router, pi = os.environ["ROUTER_IP"], os.environ["PI_LAN_IP"]
+admin = ipaddress.ip_network(os.environ["ADMIN_SUBNET"], strict=False)
+answered = []
+
+
+def udp(port, payload):
+    """open when the router answers, closed when it refuses, silent otherwise."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(3)
+    try:
+        s.connect((router, port))
+        s.send(payload)
+        s.recv(2048)
+        return "open"
+    except ConnectionRefusedError:
+        return "closed"
+    except socket.timeout:
+        return "silent"
+    except OSError as e:
+        return "error: %s" % e
+    finally:
+        s.close()
+
+
+def tcp(port):
+    try:
+        with socket.create_connection((router, port), timeout=3):
+            return "open"
+    except ConnectionRefusedError:
+        return "closed"
+    except socket.timeout:
+        return "silent"
+    except OSError as e:
+        return "error: %s" % e
+
+
+def status_line(port):
+    """The first line the web UI answers with, if it answers one."""
+    try:
+        conn = socket.create_connection((router, port), timeout=5)
+        if port == 443:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            conn = ctx.wrap_socket(conn)
+        with conn:
+            conn.sendall(b"GET / HTTP/1.0\r\nHost: " + router.encode() + b"\r\n\r\n")
+            return conn.recv(256).split(b"\r\n", 1)[0].decode("latin-1", "replace")
+    except OSError:
+        return ""
+
+
+msearch = ("M-SEARCH * HTTP/1.1\r\nHOST: %s:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
+           "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n" % router).encode()
+snmp = bytes.fromhex("302902010104067075626c6963a01c02041a2b3c4d020100020100"
+                     "300e300c06082b060102010101000500")
+# At once: a router that drops rather than refuses costs each probe its timeout.
+with ThreadPoolExecutor(7) as pool:
+    probes = {key: pool.submit(*job) for key, job in {
+        "upnp": (udp, 1900, msearch),
+        "natpmp": (udp, 5351, b"\x00\x00"),
+        "snmp": (udp, 161, snmp),
+        "ssh": (tcp, 22),
+        "telnet": (tcp, 23),
+        "http": (tcp, 80),
+        "https": (tcp, 443),
+    }.items()}
+probes = {key: future.result() for key, future in probes.items()}
+errors = sorted("%s %s" % (k, v) for k, v in probes.items() if v.startswith("error"))
+neigh = subprocess.run(["ip", "-4", "neigh", "show", router], capture_output=True, text=True).stdout
+alive = "lladdr" in neigh or any(v in ("open", "closed") for v in probes.values())
+
+if errors:
+    print("SKIP the router's surface could not be probed: %s" % "; ".join(errors))
+elif not alive:
+    print("SKIP the router at %s answered nothing and has no ARP entry, so what is closed proves nothing: "
+          "is ROUTER_IP right?" % router)
+else:
+    if probes["upnp"] == "open":
+        print("FAIL the router answers UPnP discovery for an Internet Gateway Device, so any LAN device can "
+              "open a port through it: turn UPnP off (docs/05-router.md §3)")
+    if probes["natpmp"] == "open":
+        print("FAIL the router answers NAT-PMP or PCP on UDP 5351, the other way a LAN device opens a port "
+              "through it: turn it off with UPnP (docs/05-router.md §3)")
+    if probes["snmp"] == "open":
+        print("FAIL the router answers SNMP with the community 'public', which reads out its configuration: "
+              "turn SNMP off (docs/05-router.md §11)")
+    for key, port, name in (("ssh", 22, "SSH"), ("telnet", 23, "Telnet")):
+        if probes[key] == "open":
+            print("FAIL the router accepts %s on %d from %s, and so from every container on the Pi: turn it "
+                  "off, or limit its management to ADMIN_SUBNET (docs/05-router.md §11)" % (name, port, pi))
+    if ipaddress.ip_address(pi) in admin:
+        print("NOTE PI_LAN_IP is inside ADMIN_SUBNET, so the router's web UI answering it is not a fault here")
+    else:
+        for key, port in (("http", 80), ("https", 443)):
+            if probes[key] == "open":
+                line = status_line(port)
+                print("FAIL the router's web UI accepts %s on %d%s, and so every container on the Pi: limit its "
+                      "management to ADMIN_SUBNET (docs/05-router.md §11)"
+                      % (pi, port, " (%s)" % line if line else ""))
+    print("OK the router offers %s no UPnP, NAT-PMP or PCP, no SNMP on 'public', no SSH, no Telnet%s"
+          % (pi, "" if ipaddress.ip_address(pi) in admin else " and no web UI"))
+print("DONE")
+ROUTERPY
+)"
+  if [[ "${routercheck}" != *DONE ]]; then
+    bad "the router check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${routercheck}" | sed 's/^/      /'
+  elif grep -q '^FAIL' <<<"${routercheck}"; then
+    while IFS= read -r line; do
+      case "${line}" in
+        FAIL*) bad "router: ${line#FAIL }" ;;
+        NOTE*) note "router: ${line#NOTE }" ;;
+      esac
+    done <<<"${routercheck}"
+  else
+    while IFS= read -r line; do
+      case "${line}" in
+        OK*)   pass "${line#OK }" ;;
+        SKIP*) skip "${line#SKIP }" ;;
+        NOTE*) note "router: ${line#NOTE }" ;;
+      esac
+    done <<<"${routercheck}"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # The public record. Nothing here creates it, every other check passes without

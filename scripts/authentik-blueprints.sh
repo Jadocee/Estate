@@ -43,7 +43,8 @@ load_env "${ROOT}/.env"
 # Dependency order: enrollment binds the stage require-mfa sets.
 BLUEPRINTS=(require-mfa.yaml access.yaml enrollment.yaml)
 BLUEPRINT_DIR="${ROOT}/config/static/authentik/blueprints"
-READY_TIMEOUT="${READY_TIMEOUT:-900}"
+READY_TIMEOUT="${READY_TIMEOUT:-3600}"
+STALL_TIMEOUT="${STALL_TIMEOUT:-600}"
 SETTLE_TIMEOUT="${SETTLE_TIMEOUT:-300}"
 
 MODE=converge
@@ -423,9 +424,11 @@ PY
 declared_py() { BLUEPRINT_DIR="${BLUEPRINT_DIR}" python3 -c "${DECLARED_PY}" "$@"; }
 
 # Writes Authentik's state to $1; fails when the worker cannot be asked,
-# which is also what it does while Authentik migrates on its first start.
+# which is also what it does while Authentik migrates on its first start. It
+# is bounded: against a database that accepts and never answers, ak shell
+# waits for ever, and so would the wait below and every make smoke.
 live_state() {
-  docker compose exec -T authentik-worker ak shell -c "${LIVE_PY}" 2>/dev/null |
+  timeout -k 10 180 docker compose exec -T authentik-worker ak shell -c "${LIVE_PY}" 2>/dev/null |
     sed -n 's/^STATE=//p' | tail -n1 > "$1"
   [[ -s "$1" ]]
 }
@@ -447,27 +450,126 @@ if [[ ${MODE} == check ]]; then
 fi
 
 # The embedded outpost and the signing key are created as Authentik starts,
-# after its migrations, and access.yaml names both.
-waited=0
+# after its migrations, and access.yaml names both. How long that takes is the
+# hardware's business: a first start runs some 780 migrations, about two
+# minutes on a desktop and several times that on a Pi 4. So this waits while
+# Authentik's containers run and it makes progress, says how far it has got,
+# and stops at the first sign it will not arrive: a container gone, exited or
+# restarting over and over, or nothing moving for STALL_TIMEOUT seconds.
+# READY_TIMEOUT only bounds the whole.
+AUTHENTIK_SERVICES=(authentik-postgres authentik-server authentik-worker)
+
+# "<status> <restarts>" of a service's container, or "absent".
+container_state() {
+  local id
+  id="$(docker compose ps -a -q "$1" 2>/dev/null | head -n1)"
+  [[ -n "${id}" ]] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${id}" 2>/dev/null || echo absent
+}
+
+# Migrations applied so far; empty until Postgres answers and the table exists.
+migrations() {
+  timeout -k 10 20 docker compose exec -T authentik-postgres psql -U authentik -d authentik -tAc \
+    'select count(*) from django_migrations' 2>/dev/null | tr -d '[:space:]'
+}
+
+# Says why, with what each named service last logged, and stops. Authentik
+# logs JSON, read here as "level: event" with repeats counted. Its lines at
+# error level, and the plain ones a traceback or a refused command prints, say
+# more than the latest few; failing those, the latest few.
+LOG_PY="$(cat <<'PY'
+import json, sys
+lines = []
+for raw in sys.stdin.read().splitlines():
+    try:
+        d = json.loads(raw)
+        level, text = str(d.get("level", "")), "%s: %s" % (d.get("level", "?"), d.get("event", raw))
+    except ValueError:
+        level, text = "plain", raw
+    if not text.strip():
+        continue
+    if lines and lines[-1][1] == text:
+        lines[-1][2] += 1
+    else:
+        lines.append([level, text, 1])
+telling = [l for l in lines if l[0] in ("error", "critical", "plain")]
+for level, text, n in (telling or lines)[-6:]:
+    print(text if n == 1 else "%s (x%d)" % (text, n))
+PY
+)"
+minutes() { local n=$(( ($1 + 59) / 60 )); (( n == 1 )) && echo "1 minute" || echo "${n} minutes"; }
+
+gave_up() {
+  local svc
+  echo "    Authentik will not finish starting: $1" >&2
+  for svc in "${@:2}"; do
+    echo "    from docker compose logs ${svc}:" >&2
+    docker compose logs --no-log-prefix --tail 300 "${svc}" 2>&1 | python3 -c "${LOG_PY}" | sed 's/^/      /' >&2
+  done
+  exit 1
+}
+
+declare -A restarted
+for svc in "${AUTHENTIK_SERVICES[@]}"; do
+  read -r _ count <<<"$(container_state "${svc}")"
+  restarted[${svc}]="${count:-0}"
+done
+# Wall-clock time, not a count of sleeps: asking Authentik takes seconds
+# of its own on a Pi.
+began=${SECONDS}
+moved=${SECONDS}
+said=$(( SECONDS - 60 ))
+seen=""
 until live_state "${state}" && grep -q '"ready": true' "${state}"; do
-  if (( waited >= READY_TIMEOUT )); then
-    echo "    Authentik was not ready after ${READY_TIMEOUT}s: docker compose logs authentik-worker" >&2
-    exit 1
+  for svc in "${AUTHENTIK_SERVICES[@]}"; do
+    read -r status count <<<"$(container_state "${svc}")"
+    case "${status}" in
+      absent) gave_up "${svc} has no container; docker compose up -d starts it" ;;
+      created) gave_up "${svc} was created and never started; docker compose up -d starts it" ;;
+      exited|dead) gave_up "${svc} has stopped" "${svc}" ;;
+    esac
+    if (( count - ${restarted[${svc}]} >= 2 )); then
+      gave_up "${svc} has restarted $(( count - ${restarted[${svc}]} )) times while starting" "${svc}"
+    fi
+  done
+  applied="$(migrations)"
+  now="${applied}|$(cat "${state}" 2>/dev/null)"
+  if [[ "${now}" != "${seen}" ]]; then
+    seen="${now}"
+    moved=${SECONDS}
   fi
-  (( waited == 0 )) && echo "    waiting for Authentik to finish starting (its first start runs every migration)"
+  waited=$(( SECONDS - began ))
+  if (( SECONDS - said >= 60 )); then
+    if [[ -z "${applied}" ]]; then
+      echo "    waiting for Authentik to start ($(( waited / 60 ))m): its database is not answering yet"
+    elif [[ ! -s "${state}" ]]; then
+      echo "    waiting for Authentik to start ($(( waited / 60 ))m): ${applied} migrations applied"
+    else
+      echo "    waiting for Authentik to start ($(( waited / 60 ))m): migrated, making its embedded outpost and signing key"
+    fi
+    said=${SECONDS}
+  fi
+  if (( SECONDS - moved >= STALL_TIMEOUT )); then
+    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied" \
+      authentik-server authentik-worker
+  fi
+  if (( waited >= READY_TIMEOUT )); then
+    gave_up "it is still not ready after $(minutes "${READY_TIMEOUT}")" authentik-server authentik-worker
+  fi
   sleep 10
-  waited=$(( waited + 10 ))
 done
 
 # A first start queues every blueprint at once. Applying over that pass would
 # race it, so its end is waited for - but not forever, since a queued apply
 # the worker lost waits for the next hourly discovery.
-settled=0
 unapplied() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["unapplied"])' "${state}"; }
-while (( $(unapplied) > 0 && settled < SETTLE_TIMEOUT )); do
-  (( settled == 0 )) && echo "    waiting for the worker's own first pass over the blueprints ($(unapplied) left)"
+settling=${SECONDS}
+left=""
+while (( $(unapplied) > 0 && SECONDS - settling < SETTLE_TIMEOUT )); do
+  if [[ "$(unapplied)" != "${left}" ]]; then
+    left="$(unapplied)"
+    echo "    waiting for the worker's own first pass over the blueprints (${left} left)"
+  fi
   sleep 10
-  settled=$(( settled + 10 ))
   live_state "${state}" || break
 done
 
