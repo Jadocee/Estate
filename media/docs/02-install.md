@@ -74,7 +74,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
-| `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client |
+| `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`) for the gateway's Authentik to answer, saying what stands in the way |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
 
@@ -122,7 +122,12 @@ Authentik session first and then for the app's own login.
    `jellyfin`), then `make sso`. It installs the pinned plugin, restarts
    Jellyfin once, configures the provider, puts "Sign in with Authentik" on
    the login page, checks Quick Connect is on, and proves Jellyfin can read
-   Authentik's discovery document.
+   Authentik's discovery document. While the gateway is still coming up it
+   waits for that, up to fifteen minutes, and says each minute what it is
+   waiting on: a name that does not resolve, nothing listening, a
+   certificate not yet issued, Authentik starting, or Authentik without the
+   `jellyfin` application the gateway's blueprints declare. A refusal or a wrong issuer
+   ends the wait at once, since waiting cannot fix either.
 
    People join by invitation: on the Pi, `make invite FOR=<name>` prints a
    link that works once and expires. Whoever opens it chooses a username and
