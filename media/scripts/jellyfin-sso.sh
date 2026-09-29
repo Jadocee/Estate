@@ -220,13 +220,72 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 # The browser only carries the redirect; the code is exchanged server to server,
 # so Jellyfin itself must reach Authentik through the Pi - the firewall's
 # exception for its fixed address. Discovery is what it asks first.
-issuer="$(docker exec media-jellyfin curl -fsS -m 10 "${endpoint}.well-known/openid-configuration" 2>/dev/null |
-          python3 -c 'import json, sys; print(json.load(sys.stdin).get("issuer", ""))' 2>/dev/null || true)"
-if [[ "${issuer}" == "${endpoint}" ]]; then
+#
+# On an install the gateway may still be coming up, or Authentik still running
+# its first migrations, so a converge waits up to SSO_WAIT seconds for what
+# can clear by itself, and says what stands in the way meanwhile. What cannot
+# clear by itself ends the wait at once. A check asks once.
+SSO_WAIT="${SSO_WAIT:-900}"
+
+# One attempt, as "ok", "wait <cause>" or "stop <cause>".
+discovery() {
+  local out rc=0 code body issuer
+  out="$(timeout -k 10 30 docker exec media-jellyfin curl -sS -m 10 -w '\n%{http_code}' \
+         "${endpoint}.well-known/openid-configuration" 2>&1)" || rc=$?
+  code="${out##*$'\n'}"
+  body="${out%$'\n'*}"
+  case "${rc}" in
+    0) ;;
+    6)  echo "wait auth.${DOMAIN} does not resolve from Jellyfin: DNS_SERVERS, or AdGuard's *.${DOMAIN} rewrite on the Pi"; return ;;
+    7)  echo "wait nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down, or this VM's firewall exception for Jellyfin (make firewall-check)"; return ;;
+    28) echo "wait auth.${DOMAIN} did not answer within 10 seconds"; return ;;
+    35|60) echo "wait Jellyfin does not trust the certificate auth.${DOMAIN} presents: the gateway's wildcard may still be being issued"; return ;;
+    124|137) echo "wait Jellyfin's request was still open after 30 seconds"; return ;;
+    *)  echo "wait Jellyfin could not ask: $(grep -m1 -E '^(curl: |Error)' <<<"${out}" || echo "exit ${rc}")"; return ;;
+  esac
+  case "${code}" in
+    200) ;;
+    404)
+      if [[ "${body}" == "404 page not found"* ]]; then
+        echo "wait the gateway has no route for auth.${DOMAIN} yet: Traefik adds it once authentik-server runs"
+      else
+        echo "wait Authentik answers, and has no application jellyfin yet: the gateway's authentik step declares it, on install and on make reload"
+      fi
+      return ;;
+    403) echo "stop the gateway refused Jellyfin's address with 403: this VM must be inside the gateway's LAN_SUBNET, and not banned by its CrowdSec"; return ;;
+    502|503|504) echo "wait the gateway answers ${code}: Authentik is starting, or down"; return ;;
+    *)   echo "wait Authentik answered HTTP ${code}"; return ;;
+  esac
+  issuer="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("issuer", ""))' <<<"${body}" 2>/dev/null || true)"
+  if [[ "${issuer}" == "${endpoint}" ]]; then
+    echo ok
+  else
+    echo "stop the discovery document names the issuer ${issuer:-nothing}, not ${endpoint}: DOMAIN differs between this .env and the gateway's"
+  fi
+}
+
+began=${SECONDS}
+said=$(( SECONDS - 60 ))
+last=""
+result="$(discovery)"
+if [[ "${mode}" != check ]]; then
+  while [[ "${result}" == wait* ]] && (( SECONDS - began < SSO_WAIT )); do
+    if [[ "${result}" != "${last}" ]] || (( SECONDS - said >= 60 )); then
+      echo "      waiting for Authentik ($(( (SECONDS - began) / 60 ))m of $(( (SSO_WAIT + 59) / 60 ))): ${result#wait }"
+      last="${result}"
+      said=${SECONDS}
+    fi
+    sleep 10
+    result="$(discovery)"
+  done
+fi
+if [[ "${result}" == ok ]]; then
   echo "OK    Jellyfin reaches Authentik's discovery document at ${endpoint}"
 else
-  echo "FAIL  Jellyfin cannot read ${endpoint}.well-known/openid-configuration${issuer:+ (issuer ${issuer})}:"
-  echo "      the provider's slug is not jellyfin, or the firewall, the gateway or DNS stands between them"
+  echo "FAIL  Jellyfin cannot read ${endpoint}.well-known/openid-configuration: ${result#* }"
+  if [[ "${result}" == wait* && "${mode}" != check ]]; then
+    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m; make sso tries again"
+  fi
   fail=1
 fi
 
