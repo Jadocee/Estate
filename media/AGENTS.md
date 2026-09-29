@@ -48,7 +48,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
       ┌───────────────────────────────────────┼──────────────────────────┐
       ▼                                       ▼                          ▼
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
- └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat wizarr
+ └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat
    flaresolverr sonarr radarr lidarr    profilarr tdarr
    bookshelf bazarr autobrr dispatcharr authentik-ldap
       │                                       │                          │
@@ -119,7 +119,7 @@ The contract, all of it:
 - `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET` mean the same thing in both
   `.env` files.
 - Each port the gateway routes to - 8096, 8080, 9696, 8989, 7878, 8686, 8787,
-  6767, 7474, 9191, 5055, 5690, 3000, 6868, 8265 - is published here on
+  6767, 7474, 9191, 5055, 3000, 6868, 8265 - is published here on
   `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
   `stacks/*.yaml`.
 - The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every port
@@ -132,6 +132,12 @@ The contract, all of it:
   `VM_MEDIA_HOST` as a LAN address: Jellyfin's code exchange and the LDAP
   outpost arrive from there. The gateway requires a second factor on every
   Authentik login; this repository relies on it and does not repeat it.
+- Jellyfin's OpenID client is the gateway's: its
+  `config/static/authentik/blueprints/access.yaml` declares the client ID,
+  the redirect URI and the two groups, and `JELLYFIN_SSO_CLIENT_SECRET` here is
+  its `JELLYFIN_OIDC_CLIENT_SECRET`. People join those groups by its
+  `make invite`, never by an account made here. The gateway's `validate.sh`
+  compares the ID, the secret and the group names with this `.env`.
 - The LDAP outpost's tag moves with the gateway's `AUTHENTIK_TAG`.
 
 ---
@@ -153,7 +159,7 @@ The contract, all of it:
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, and every WireGuard peer's after wg-easy's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`** except SSH | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off | Without it, a peer reaches anything whose login is off, around Authentik |
 | **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.91.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Observed: anonymous calls to the data API get 401, the key is accepted, a second registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
-| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat and Wizarr need to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
+| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
 | **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
 | Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception - the LDAP outpost's `172.30.1.53` and Jellyfin's `172.30.1.96`, to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half | A fixed address inside the range can be handed to the first container that starts |
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the gap the gateway's AGENTS.md section 7.1 left open: "closing it would mean declaring the media stack's networks first". They are declared now | A `br-*` wildcard trusts whatever Docker creates next |
@@ -176,7 +182,7 @@ The contract, all of it:
 | **Jellyfin signs in through Authentik by the SSO plugin**, and devices by Quick Connect | Forward auth reaches browsers only. The plugin takes the Authentik login, with the gateway's second factor, and Quick Connect lets a television or phone app sign in from a session Authentik opened; Seerr signs in through Jellyfin the same way. LDAP, the other option, cannot enrol a second factor, so every bind would need a TOTP code typed after the password, on a television too | Returning to local Jellyfin accounts, or to LDAP without TOTP, makes the household's sign-in the one login in the house without a second factor |
 | The plugin is **pinned by SHA-256** and installed from its release, not the catalogue | It runs inside Jellyfin and decides who gets in; the catalogue checks only an MD5 from a manifest the same party publishes. `jellyfin-sso.sh` refuses a download that does not match | Installing from the catalogue takes whatever the manifest says today, and the version then moves by itself |
 | `jellyfin-sso.sh` **carries the plugin's links** on every rewrite | The plugin's Add replaces a provider's configuration whole, `CanonicalLinks` included - the map from Authentik accounts to Jellyfin users. Tested: a rotated secret was applied and a seeded link survived | A plain rewrite unlinks every account, and each person then signs in as a stranger |
-| One **local Jellyfin administrator**, from the first-run wizard, and no other person's account | Authentik down means no new sign-in; devices already signed in keep playing, and the local administrator is the way in meanwhile. Janitorr's service account is the one other local account, a program's | Local household accounts, Wizarr's invitations among them, skip Authentik and its second factor |
+| One **local Jellyfin administrator**, from the first-run wizard, and no other person's account | Authentik down means no new sign-in; devices already signed in keep playing, and the local administrator is the way in meanwhile. Janitorr's service account is the one other local account, a program's | Local household accounts skip Authentik and its second factor. People join through the gateway's `make invite` instead, whose account is an Authentik one |
 | **Jellyfin may reach the Pi's 443**, from its fixed address | The browser carries only the redirect; the code is exchanged server to server, so Jellyfin must reach Authentik. Through Traefik it is then one more LAN client: `chain-internal` routes, which every LAN device reaches, and not `chain-admin`. Tested: its address opened the Pi's 443, a neighbour on `media_direct`, the Pi's 80 and another LAN host did not | Widening the exception to `media_direct` hands the Pi's routes to every direct container |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
 
@@ -222,7 +228,7 @@ make smoke
 3. **`media_direct` allows any public destination on any port.** Narrowing it
    would break metadata sources and live TV on non-web ports.
 4. **Not run here, only read**: images that could not be pulled in the test
-   environment - autobrr, Decluttarr, Bookshelf, Wizarr, Janitorr and the LDAP
+   environment - autobrr, Decluttarr, Bookshelf, Janitorr and the LDAP
    outpost. Their options were verified against their source at the pinned
    tags; run `make smoke` after enabling each.
 5. **No GPU in the test environment.** The GPU files were resolved by

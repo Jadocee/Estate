@@ -51,8 +51,8 @@ container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed at Forms
 authentication, required for every address, by environment variable; the
 setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
 the same way, with its internal node given the API key it then needs.
-qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr, Dispatcharr and
-Wizarr have logins of their own. Bazarr ships without one - turn it on
+qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr and Dispatcharr
+have logins of their own. Bazarr ships without one - turn it on
 (docs/02-install.md). And the gateway closes the gap from its side as well, by
 refusing WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach
 the stack through Traefik like everyone else.
@@ -79,8 +79,8 @@ requires a second factor on every login.
 - **One local administrator stays.** The account made in Jellyfin's first-run
   wizard keeps its password, for the day Authentik is down: devices already
   signed in keep playing, but no new sign-in works until it is back. Make no
-  other local accounts; Wizarr's invitations make exactly that kind, which is
-  why `invites` is off in the shipped profiles.
+  other local accounts: someone new joins through the gateway's
+  `make invite`, as an Authentik account that enrols a second factor first.
 - **Jellyfin talks to Authentik directly.** The browser only carries the
   redirect; the code is exchanged server to server. Jellyfin's fixed
   `172.30.1.96` may therefore reach the Pi's 443, as the LDAP outpost's

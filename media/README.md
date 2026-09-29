@@ -30,7 +30,6 @@ that the download side has no path to the internet but the tunnel.
 | autobrr | `autobrr` | tunnel | `autobrr.${DOMAIN}`, chain-admin |
 | Dispatcharr | `iptv` | tunnel | `iptv.${DOMAIN}`, chain-admin |
 | Seerr | `requests` | direct, internet only | `requests.${DOMAIN}`, chain-internal |
-| Wizarr | `invites` | none | `invite.${DOMAIN}`, chain-internal |
 | Unpackerr, Decluttarr | `unpack`, `declutter` | none | – |
 | Janitorr | `janitorr` | none | – |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
@@ -60,7 +59,7 @@ flowchart LR
     end
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
-    INGRESS["media_ingress<br/>jellystat, wizarr"]
+    INGRESS["media_ingress<br/>jellystat"]
     APPS["media_apps, internal<br/>every service by name"]
 
     FW --> GLU
@@ -92,7 +91,9 @@ Three properties carry the design, each enforced twice:
   pinned release, refused unless its SHA-256 matches, and points it at
   Authentik: members of one group may sign in, of another are administrators,
   and anyone else is refused. Every login presents a second factor, because
-  the gateway's Authentik requires one.
+  the gateway's Authentik requires one. The client and both groups are the
+  gateway's blueprints, and people join by its `make invite`: a one-use link
+  whose account reaches Jellyfin and nothing else.
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
@@ -126,7 +127,7 @@ make validate     # the gate: .env, rendering, firewall, Compose, invariants
 make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed
-make sso          # Jellyfin's sign-in through Authentik, once .env holds its client
+make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
 make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now; nightly on a timer
 make drill        # prove the newest backup restores, touching nothing
@@ -142,7 +143,7 @@ compose.gpu-nvidia.yaml   the NVIDIA Container Toolkit equivalent
 stacks/
   vpn.yaml                gluetun and its namespace
   library.yaml            Jellyfin, the LDAP outpost
-  requests.yaml           Seerr, Wizarr
+  requests.yaml           Seerr
   automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres
 config/

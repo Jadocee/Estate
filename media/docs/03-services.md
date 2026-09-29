@@ -20,7 +20,6 @@
 | Profilarr | `media-profilarr` | 6868 | internet only | – |
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | – |
-| Wizarr | `media-wizarr` | 5690 | none | – |
 | Unpackerr | `media-unpackerr` | – | none | `torrents/` |
 | Decluttarr | `media-decluttarr` | – | none | – |
 | Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
@@ -48,7 +47,6 @@ setting below uses unless noted.
 | Bazarr | Sonarr, Radarr | `localhost:8989`, `localhost:7878` |
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
-| Wizarr | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
 | Jellyfin | the LDAP outpost, if used instead | `ldap://authentik-ldap:3389` |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
@@ -100,12 +98,14 @@ from GitHub on every start.
 repository, where a change is versioned; it runs in dry-run mode until
 `JANITORR_DRY_RUN=false`.
 
-**Wizarr** can only invite people who can already reach the house: nothing
-here is public, so an invitation is useful on the LAN or over WireGuard. And
-its invitations make local Jellyfin accounts with passwords of their own,
-outside Authentik and its second factor. With single sign-on, a new member of
-the household is an Authentik account in the users group instead, which is
-why `invites` is not among the shipped profiles.
+**Invitations** are the gateway's, not a service here. Its `make invite`
+prints a link that works once and expires; the person who opens it chooses a
+username and password, enrols a second factor, and becomes an Authentik
+account in `jellyfin-users`, which Jellyfin's sign-in admits and nothing
+else does. The link opens on the LAN or over WireGuard only, since nothing
+here is public. Wizarr, which did this before, made local Jellyfin accounts
+with passwords of their own, outside Authentik and its second factor, and is
+gone.
 
 **Jellyfin's single sign-on** is the SSO plugin, installed and configured by
 `scripts/jellyfin-sso.sh` (`make sso`, and the `sso` step of `make setup` and
