@@ -23,11 +23,12 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the five secrets, `WG_ADMIN_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
+| `env` | no | creates `.env` at mode 600 and generates the seven secrets, `WG_ADMIN_PASSWORD` and `AUTHENTIK_BOOTSTRAP_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3; that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d`, then recreates any container whose rendered configuration changed |
+| `authentik` | no | waits for Authentik's first start, compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
@@ -214,6 +215,7 @@ changes only what differs:
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Docker settings |
 | `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes |
+| `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` reaches Jellyfin's client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always |
 | `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
@@ -222,7 +224,8 @@ changes only what differs:
 
 Every reload ends by naming what `.env` also describes and no script here can
 change: the router, the public DNS records, AdGuard's own settings,
-Authentik's providers, and the configuration each device already imported.
+selfhost-media's copy of Jellyfin's client secret, and the configuration each
+device already imported.
 
 **wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once,
 on its first start, into a database of its own. The vpn step sets them there
@@ -276,6 +279,9 @@ bound to them:
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
+- `AUTHENTIK_BOOTSTRAP_PASSWORD`: Authentik reads it on an empty database
+  only. Change `akadmin`'s password in Authentik, and this line if you keep it
+  as the record;
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
@@ -421,7 +427,19 @@ openssl rand -base64 36          # PG_PASS
 openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
+openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD  (a fresh install only)
+openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 ```
+
+`AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
+Authentik's own bootstrap blueprint on an empty database and never read again.
+An install that predates it leaves it empty. `JELLYFIN_OIDC_CLIENT_SECRET` is
+the secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
+value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
+`make validate` compares the two when that checkout sits beside this one. To
+rotate it, change it in both, then `make reload` here and `make sso` there.
+Both sit in the worker's environment, with `PG_PASS`; the server is given
+neither.
 
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
 takes it once, on its first start, hashes it into its own database and never
@@ -823,22 +841,46 @@ ahead of the code.
    differs the reload names what to set in the UI. `make smoke` reads the
    database daily and names every value that no longer matches `.env`
    ([Changing `.env` after the install](#changing-env-after-the-install)).
-4. **Authentik** — `https://auth.<domain>/if/flow/initial-setup/`, from the
-   LAN or over WireGuard: Authentik is not public. Create a Proxy Provider in
-   *forward auth (single application)* mode per protected host, then add all
-   providers to the **embedded outpost**. The embedded outpost needs no Docker
-   access, which is why the worker has none.
+4. **Authentik** — `https://auth.<domain>`, from the LAN or over WireGuard:
+   Authentik is not public. Sign in as `akadmin` with
+   `AUTHENTIK_BOOTSTRAP_PASSWORD`; the first login makes the account enrol a
+   passkey or TOTP, as every login must. Nothing else is clicked together:
+   the blueprints in `config/static/authentik/blueprints/`, which the
+   `authentik` step converges, already hold
 
-   Every login presents a second factor. The worker applies
-   `config/static/authentik/blueprints/require-mfa.yaml` at its first start,
-   which sets the default flow's MFA stage to make any account without a
-   device enrol a passkey or TOTP before its login completes — the admin
-   account included, at its next login. Add recovery codes from the user's
-   own settings, and keep `ak create_recovery_key 15 akadmin` in mind for the
-   day a device is lost (docs/03-security.md). `make smoke` reads the live stage back; if it
-   says the setting was undone, `docker compose exec authentik-worker ak
-   apply_blueprint custom/require-mfa.yaml` applies it again. Jellyfin's
-   OpenID provider is set up from selfhost-media's docs/02-install.md.
+   - `gateway-admins`, with `akadmin` in it, and `jellyfin-users` and
+     `jellyfin-admins`;
+   - a forward-auth provider and application for every route that carries
+     forward auth, all served by the embedded outpost, which needs no Docker
+     access and is why the worker has none. Each `chain-admin` application is
+     bound to `gateway-admins`, so a household member who can sign in still
+     cannot open Sonarr, Proxmox or Dozzle; `api.<domain>`, on
+     `chain-authenticated`, admits anyone who can sign in;
+   - Jellyfin's OpenID client, `jellyfin`, whose secret is
+     `JELLYFIN_OIDC_CLIENT_SECRET`: selfhost-media's docs/02-install.md takes
+     it from there;
+   - the invitation flow. `make invite FOR=<name>` prints a link that works
+     once and expires after `DAYS`, seven unless given. Whoever opens it
+     chooses a username and a password, which Authentik's password policy
+     checks, enrols a second factor, and joins `jellyfin-users`. The link is
+     spent the moment it is opened, so it is finished in one browser; revoke
+     an unused one under Directory, Invitations.
+
+   To make someone an administrator, add them to `gateway-admins` under
+   Directory, Groups: the blueprint set that group's members once, when it
+   created it, and never again. Add recovery codes from the user's own
+   settings, and keep `ak create_recovery_key 15 akadmin` in mind for the day
+   a device is lost (docs/03-security.md). `make smoke` compares what
+   Authentik holds with the blueprints and names each difference;
+   `./scripts/authentik-blueprints.sh` applies them again. A route added
+   later needs its provider in `access.yaml` too, and `make validate` fails
+   until it has one.
+
+   An install from before the blueprints keeps `akadmin` as it is: leave
+   `AUTHENTIK_BOOTSTRAP_PASSWORD` empty, add `JELLYFIN_OIDC_CLIENT_SECRET`,
+   and `make reload`. A provider or application made by hand under the same
+   name or slug is taken over; any other is left alone, and dropped from the
+   embedded outpost, so delete it.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for
    `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
    and nothing in the public zone needs one. DNS-01 is used so no port needs

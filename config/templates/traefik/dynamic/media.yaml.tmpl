@@ -91,22 +91,6 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    # Invitations are opened by the people being invited, who have no
-    # Authentik account; Wizarr's own login guards its administration.
-    wizarr:
-      rule: 'Host(`invite.${DOMAIN}`)'
-      entryPoints:
-        - websecure
-      service: wizarr
-      middlewares:
-        - chain-internal
-      tls:
-        certResolver: letsencrypt
-        domains:
-          - main: '${DOMAIN}'
-            sans:
-              - '*.${DOMAIN}'
-
     bazarr:
       rule: 'Host(`bazarr.${DOMAIN}`)'
       entryPoints:
@@ -261,12 +245,6 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:5055'
-
-    wizarr:
-      loadBalancer:
-        passHostHeader: true
-        servers:
-          - url: 'http://${VM_MEDIA_HOST}:5690'
 
     bazarr:
       loadBalancer:

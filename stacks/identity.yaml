@@ -96,6 +96,13 @@ services:
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      # Read by the blueprints, which only the worker applies, so the server
+      # is never given them. The bootstrap pair is Authentik's own: it creates
+      # akadmin with them on an empty database and ignores them after that.
+      GATEWAY_DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      JELLYFIN_OIDC_CLIENT_SECRET: ${JELLYFIN_OIDC_CLIENT_SECRET:?JELLYFIN_OIDC_CLIENT_SECRET must be set in .env}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-}
+      AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
     volumes:
       - authentik-media:/data
       - authentik-templates:/templates

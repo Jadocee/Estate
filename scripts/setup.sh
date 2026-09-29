@@ -40,6 +40,7 @@ STEPS=(
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers, and recreate any whose rendered configuration changed"
+  "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
   "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
@@ -169,27 +170,36 @@ LEFT
 
   # Generated here so the placeholders validate.sh rejects are never the thing
   # standing between a fresh checkout and a working gateway.
-  local secret pg csb csf wgpw
+  # The bootstrap password is safe to generate here: this step refuses above
+  # while gw_authentik_db survives, and on any other database it does nothing.
+  local secret pg csb csf wgpw akpw jf
   secret="$(openssl rand -base64 60 | tr -d '\n')"
   pg="$(openssl rand -base64 36 | tr -d '\n')"
   csb="$(openssl rand -hex 32)"
   csf="$(openssl rand -hex 32)"
   wgpw="$(openssl rand -base64 24 | tr -d '\n')"
-  python3 - "$secret" "$pg" "$csb" "$csf" "$wgpw" <<'PY'
+  akpw="$(openssl rand -base64 24 | tr -d '\n')"
+  jf="$(openssl rand -hex 32)"
+  python3 - "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" <<'PY'
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw = sys.argv[1:6]
+secret, pg, csb, csf, wgpw, akpw, jf = sys.argv[1:8]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
                    ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf),
-                   ("WG_ADMIN_PASSWORD", wgpw)):
+                   ("WG_ADMIN_PASSWORD", wgpw),
+                   ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
+                   ("JELLYFIN_OIDC_CLIENT_SECRET", jf)):
     s = re.sub(r"(?m)^%s=.*$" % key, "%s=%s" % (key, value), s)
 p.write_text(s)
 PY
 
   cat <<'NEXT'
-    .env created at mode 600, with the five generated secrets filled in.
-    WG_ADMIN_PASSWORD is wg-easy's login as 'admin' - note it now.
+    .env created at mode 600, with the seven generated secrets filled in.
+    Note two of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
+    and AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin'. A third,
+    JELLYFIN_OIDC_CLIENT_SECRET, goes into selfhost-media's .env as
+    JELLYFIN_SSO_CLIENT_SECRET when you install that.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
@@ -345,6 +355,8 @@ step_host()     { run as_root ./scripts/host-prep.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
+
+step_authentik() { run ./scripts/authentik-blueprints.sh; }
 
 step_vpn() {
   if [[ ${RENUMBER} -eq 1 ]]; then
@@ -562,7 +574,8 @@ Reload complete. What .env also names, and no script here can change:
   AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
               DOMAIN, if peers at home should reach wg0 directly
               (docs/01-install.md, Changing .env after the install)
-  Authentik   DOMAIN: every provider's external host
+  Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
+              selfhost-media's .env, then its make sso
   Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers
               after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
               vpn step lists above
@@ -591,9 +604,10 @@ Setup complete. What is not automated, because it needs a browser or a router:
   3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
                that no script can write to it: make reload names any value
                to set by hand (docs/01-install.md)
-  4. Authentik https://auth.<domain>/if/flow/initial-setup/ — the admin
-               account enrols a second factor at its next login, as every
-               account does (docs/01-install.md)
+  4. Authentik https://auth.<domain> — sign in as akadmin with
+               AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
+               routes, groups and Jellyfin's client are already there.
+               make invite adds someone to the household (docs/01-install.md)
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
                selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard

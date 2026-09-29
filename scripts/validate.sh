@@ -27,7 +27,7 @@ required=(
   WG_HOST WG_PORT WG_ADMIN_PASSWORD
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
-  AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS
+  AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -39,7 +39,8 @@ for var in "${required[@]}"; do
 done
 
 for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD \
-           AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY; do
+           AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY \
+           JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD; do
   case "${!var:-}" in
     *example.com*|*generate-with*|*replace-with*|*cloudflare-scoped-token*)
       bad "${var} still holds a placeholder" ;;
@@ -72,6 +73,23 @@ fi
 # only once.
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
+fi
+# Jellyfin's client secret crosses three parsers - Compose into the worker, the
+# blueprint into Authentik, and a form-encoded token request from the plugin -
+# and must match selfhost-media's copy byte for byte, so it is kept to
+# characters none of them treats specially.
+jfsecret="${JELLYFIN_OIDC_CLIENT_SECRET:-}"
+if [[ -n "${jfsecret}" && "${jfsecret}" != generate-with* && ! "${jfsecret}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
+  bad "JELLYFIN_OIDC_CLIENT_SECRET must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
+fi
+# Read once, by Authentik, on an empty database; the admin account it makes is
+# the one that administers everything else.
+akpw="${AUTHENTIK_BOOTSTRAP_PASSWORD:-}"
+if [[ -n "${akpw}" && ${#akpw} -lt 16 ]]; then
+  bad "AUTHENTIK_BOOTSTRAP_PASSWORD is ${#akpw} characters; akadmin administers everything, so use at least 16"
+fi
+if [[ "${akpw}" == *'$'* ]]; then
+  bad "AUTHENTIK_BOOTSTRAP_PASSWORD contains '\$': Compose interpolates it, so akadmin's password would not be this value"
 fi
 # The same split for AdGuard: the standby sync receives these through Compose,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
@@ -1155,6 +1173,161 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Who reaches what. Forward auth lets a request through only when Authentik
+# has a provider for its host, and then only for whom that provider's
+# application is bound to: a route with no provider answers 404, and one whose
+# application has no binding admits anyone who can sign in - the whole
+# household, on routes chain-admin exists to keep from them. The routers live
+# in Traefik's configuration and the providers in access.yaml, and nothing
+# but this keeps the two in step.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  if ! scripts/authentik-blueprints.sh --expected > "${RENDERED}/.authentik.json" 2> "${RENDERED}/.authentik.err"; then
+    bad "the Authentik blueprints could not be read:"
+    sed 's/^/      /' "${RENDERED}/.authentik.err"
+  else
+    access="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/.authentik.json" "${RENDERED}/traefik/dynamic" \
+                config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
+import glob, json, os, re, sys, yaml
+
+declared = json.load(open(sys.argv[1]))
+domain = os.environ["DOMAIN"]
+problems = []
+
+middlewares, routers = {}, {}
+for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
+    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
+    middlewares.update(http.get("middlewares") or {})
+    for name, r in (http.get("routers") or {}).items():
+        routers[name] = (str(r.get("rule") or ""), [str(m) for m in (r.get("middlewares") or [])])
+for path in sys.argv[5:]:
+    text = open(path).read()
+    for name in sorted(set(re.findall(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule", text))):
+        rule = re.search(r"traefik\.http\.routers\.%s\.rule:\s*(.+)" % re.escape(name), text).group(1)
+        m = re.search(r"traefik\.http\.routers\.%s\.middlewares:\s*(.+)" % re.escape(name), text)
+        value = m.group(1).strip().strip("\"'") if m else ""
+        routers[name] = (rule.replace("${DOMAIN}", domain), [v.strip() for v in value.split(",") if v.strip()])
+
+
+def leaves(name, seen=()):
+    name = name.split("@")[0]
+    chain = (middlewares.get(name) or {}).get("chain")
+    if not chain or name in seen:
+        return {name}
+    out = set()
+    for m in chain.get("middlewares") or []:
+        out |= leaves(str(m), seen + (name,))
+    return out
+
+
+guarded = {}
+for name, (rule, mws) in sorted(routers.items()):
+    held = set().union(*(leaves(m) for m in mws)) if mws else set()
+    if "authentik" not in held:
+        continue
+    hosts = re.findall(r"Host\(`([^`]+)`\)", rule)
+    if len(hosts) != 1:
+        problems.append("router %s carries forward auth and names %d hosts; access.yaml gives one host one provider"
+                        % (name, len(hosts)))
+        continue
+    guarded[hosts[0]] = (name, "admin-only" in held)
+
+providers = {}
+for pname, p in declared["forward_auth"].items():
+    providers[re.sub(r"^https://", "", p["external_host"] or "").rstrip("/")] = (pname, p)
+
+admin_routes = 0
+for host, (router, admin) in sorted(guarded.items()):
+    if host not in providers:
+        problems.append("router %s carries forward auth, and access.yaml has no provider for %s: it answers 404"
+                        % (router, host))
+        continue
+    pname, p = providers[host]
+    others = sorted(set(p["bindings"]) - {"group:gateway-admins"})
+    if admin:
+        admin_routes += 1
+        if "group:gateway-admins" not in p["bindings"]:
+            problems.append("router %s is on chain-admin, and %s's application is not bound to gateway-admins: "
+                            "anyone who can sign in reaches it" % (router, pname))
+        elif others:
+            problems.append("router %s is on chain-admin, and %s's application also admits %s"
+                            % (router, pname, ", ".join(others)))
+    if p["mode"] != "forward_single":
+        problems.append("%s is in mode %s: every provider here answers for its own host alone, so no session "
+                        "cookie is shared with the other names in DOMAIN" % (pname, p["mode"]))
+    if p["intercept_header_auth"]:
+        problems.append("%s takes an Authorization header as credentials, which signs in without the second factor"
+                        % pname)
+for host, (pname, p) in sorted(providers.items()):
+    if host not in guarded:
+        problems.append("access.yaml has a provider for %s (%s), and no router with forward auth answers for it"
+                        % (host, pname))
+
+outpost = declared["outpost"] or {}
+unserved = sorted(set(declared["forward_auth"]) - set(outpost.get("providers") or []))
+if unserved:
+    problems.append("the embedded outpost does not list %s, so those routes answer 404" % ", ".join(unserved))
+if outpost.get("authentik_host") != "https://auth.%s" % domain:
+    problems.append("the embedded outpost signs browsers in at %r, not https://auth.%s"
+                    % (outpost.get("authentik_host"), domain))
+
+oidc, enrol = declared["oidc"] or {}, declared["enrollment"]
+if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
+    problems.append("Jellyfin's redirect URI is %s, not the SSO plugin's strict https://media.%s/sso/OID/redirect/authentik"
+                    % (oidc.get("redirect_uris"), domain))
+if not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
+    problems.append("no router answers for media.%s, where Jellyfin's sign-in returns" % domain)
+if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
+    problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
+
+stages = [s.split(" ", 1)[1] for s in enrol["stages"]]
+if enrol["without_invitation"] or not stages or stages[0] != enrol["invitation_stage"]:
+    problems.append("the household-enrollment flow does not begin with an invitation it insists on: anyone who "
+                    "reaches auth.%s could make an account" % domain)
+mfa = declared["mfa"]["name"]
+if mfa not in stages or enrol["login_stage"] not in stages or stages.index(mfa) > stages.index(enrol["login_stage"]):
+    problems.append("the household-enrollment flow logs a new account in before %s makes it enrol a second factor" % mfa)
+
+files = sorted(os.path.basename(f) for f in glob.glob(os.path.join(sys.argv[3], "*.yaml")))
+listed = re.search(r"^BLUEPRINTS=\(([^)]*)\)", open(sys.argv[4]).read(), re.M)
+listed = sorted(listed.group(1).split()) if listed else []
+if files != listed:
+    problems.append("authentik-blueprints.sh applies %s, and the directory holds %s"
+                    % (", ".join(listed) or "nothing", ", ".join(files)))
+
+identity = next(p for p in sys.argv[5:] if p.endswith("identity.yaml"))
+services = (yaml.safe_load(open(identity)) or {}).get("services") or {}
+worker = services.get("authentik-worker", {}).get("environment") or {}
+server = services.get("authentik-server", {}).get("environment") or {}
+for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET")):
+    if not str(worker.get(key, "")).startswith("${%s" % source):
+        problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
+                        % (key, source))
+for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
+    if key in server:
+        problems.append("authentik-server is given %s, which only the worker reads" % key)
+
+print("\n".join("FAIL " + p for p in problems) if problems else
+      "OK %d routes carry forward auth, each with its own provider in the embedded outpost; the %d on chain-admin "
+      "admit gateway-admins alone, and invitations lead to Jellyfin through a second factor"
+      % (len(guarded), admin_routes))
+ACCESSPY
+)"
+    case "${access}" in
+      OK*) pass "${access#OK }" ;;
+      *FAIL*)
+        while IFS= read -r line; do
+          [[ "${line}" == FAIL* ]] && bad "access: ${line#FAIL }"
+        done <<<"${access}" ;;
+      *) bad "the access check did not run to completion - unverified, not passed:"
+         printf '%s\n' "${access}" | sed 's/^/      /' ;;
+    esac
+  fi
+else
+  note "PyYAML absent — forward auth's providers and bindings NOT verified"
+fi
+
+# ---------------------------------------------------------------------------
 # OnFailure= belongs in [Unit]. Placed in [Service] systemd warns once and
 # carries on — `systemd-analyze verify` prints "Unknown key name 'OnFailure' in
 # section 'Service', ignoring." and still exits 0 — so a misplaced line looks
@@ -1821,8 +1994,10 @@ if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
   note "media parity NOT checked — no selfhost-media checkout at ${MEDIA_REPO} (set MEDIA_REPO)"
 else
   media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
+           JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
+           AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
-import os, pathlib, re, sys
+import json, os, pathlib, re, sys
 
 repo = pathlib.Path(sys.argv[1])
 routes = pathlib.Path("config/templates/traefik/dynamic/media.yaml.tmpl").read_text()
@@ -1864,6 +2039,35 @@ if env.is_file():
               % (", ".join(differ), "differs" if len(differ) == 1 else "differ"))
     else:
         print("OK   PI_LAN_IP, VM_MEDIA_HOST and ADMIN_SUBNET agree with selfhost-media's .env")
+
+    # Jellyfin's client is declared here and configured there, and a mismatch
+    # shows only as a failed sign-in. The secret is compared, never printed.
+    sso = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(JELLYFIN_SSO_[A-Z_]+)=(.*)$", line)
+        if m:
+            sso[m.group(1)] = m.group(2).strip()
+    declared = pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", ""))
+    oidc = (json.loads(declared.read_text()).get("oidc") or {}) if declared.is_file() else {}
+    if not oidc:
+        print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
+    elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
+        print("NOTE selfhost-media's Jellyfin sign-in is not configured yet: its JELLYFIN_SSO_CLIENT_ID is %s,"
+              " and its JELLYFIN_SSO_CLIENT_SECRET this .env's JELLYFIN_OIDC_CLIENT_SECRET" % oidc["client_id"])
+    else:
+        wrong = []
+        if sso.get("JELLYFIN_SSO_CLIENT_ID") != oidc["client_id"]:
+            wrong.append("JELLYFIN_SSO_CLIENT_ID is %r, not %r" % (sso.get("JELLYFIN_SSO_CLIENT_ID"), oidc["client_id"]))
+        if sso.get("JELLYFIN_SSO_CLIENT_SECRET") != os.environ["JELLYFIN_OIDC_CLIENT_SECRET"]:
+            wrong.append("JELLYFIN_SSO_CLIENT_SECRET is not this .env's JELLYFIN_OIDC_CLIENT_SECRET")
+        admitted = {b.split(":", 1)[1] for b in oidc["bindings"]}
+        for key in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP"):
+            if sso.get(key) and sso[key] not in admitted:
+                wrong.append("%s is %s, a group Jellyfin's application does not admit" % (key, sso[key]))
+        if wrong:
+            print("FAIL selfhost-media's " + "; ".join(wrong))
+        else:
+            print("OK   selfhost-media's Jellyfin client ID, secret and groups are the ones access.yaml declares")
 print("DONE")
 MEDIAPY
 )"
@@ -1875,6 +2079,7 @@ MEDIAPY
       case "${line}" in
         OK*)   pass "media: ${line#OK   }" ;;
         FAIL*) bad "media: ${line#FAIL }" ;;
+        NOTE*) note "media: ${line#NOTE }" ;;
       esac
     done <<<"${media}"
   fi
@@ -1899,7 +2104,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh)
+outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

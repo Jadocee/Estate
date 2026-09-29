@@ -7,8 +7,9 @@
 # healthy node with a standby ready to take it and the sync keeping it current,
 # that Traefik holds one wildcard rather than a certificate per hostname, that
 # Squid denies private destinations, that the host bouncer is enforcing, that
-# wg-easy's database still agrees with .env and its setup wizard is closed, and
-# that the one public record points where it should while DOMAIN publishes none.
+# wg-easy's database still agrees with .env and its setup wizard is closed, that
+# Authentik holds what its blueprints declare, and that the one public record
+# points where it should while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, and safe to re-run.
@@ -728,26 +729,21 @@ case $? in
 esac
 
 # ---------------------------------------------------------------------------
-# The second factor, live. The blueprint is only a file until the worker has
-# applied it, and an edit in Authentik's UI stands until the file next
-# changes, so this reads back the stage the default flow actually runs.
+# Authentik, live. The blueprints are only files until the worker has applied
+# them; an edit in Authentik's UI stands until they next change; and a changed
+# DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET reaches Authentik only through make
+# reload. So what it holds is read back and compared with what they declare:
+# every forward-auth route and exactly its bindings, the outpost, Jellyfin's
+# client, the invitation flow, and the second factor.
 # ---------------------------------------------------------------------------
-mfa_live="$(docker compose exec -T authentik-worker ak shell -c '
-from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage as S
-s = S.objects.filter(name="default-authentication-mfa-validation").first()
-print("MFA=%s|%s" % (s.not_configured_action, ",".join(sorted(c.name for c in s.configuration_stages.all()))) if s else "MFA=absent|")
-' 2>/dev/null | sed -n 's/^MFA=//p' | tail -n1)"
-case "${mfa_live}" in
-  configure\|?*)
-    pass "Authentik makes every login enrol and present a second factor (${mfa_live#*|})" ;;
-  "")
-    bad "could not read Authentik's MFA stage — gw-authentik-worker is down, or ak shell failed" ;;
-  absent\|*)
-    bad "Authentik has no default-authentication-mfa-validation stage — its default flow was replaced" ;;
-  *)
-    bad "Authentik's MFA stage says '${mfa_live%%|*}', not 'configure': a login with no second factor gets through"
-    printf '      The blueprint was not applied, or the stage was changed in the UI since. Apply it again:\n'
-    printf '      docker compose exec authentik-worker ak apply_blueprint custom/require-mfa.yaml\n' ;;
+akcheck="$("${ROOT}/scripts/authentik-blueprints.sh" --check 2>&1)"
+case $? in
+  0) pass "Authentik holds what its blueprints declare: every route's access, Jellyfin's client, invitations and a second factor for every login" ;;
+  2) bad "${akcheck}" ;;
+  *) bad "Authentik differs from its blueprints:"
+     printf '%s\n' "${akcheck}" | sed 's/^/      /'
+     printf '      ./scripts/authentik-blueprints.sh applies them again. A binding named above as one no\n'
+     printf '      blueprint declares is removed in Authentik: an apply never removes one.\n' ;;
 esac
 
 # ---------------------------------------------------------------------------

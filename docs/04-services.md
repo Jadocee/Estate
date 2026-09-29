@@ -6,7 +6,11 @@ Edit `config/templates/traefik/dynamic/proxmox.yaml.tmpl` and re-run
 `docker compose up -d --force-recreate config-render traefik`. Each backend is
 a router plus a service with an active health check; `serversTransport: insecure`
 is applied only to Proxmox itself, which serves a self-signed certificate on
-8006. Add further VMs by copying the `apps` router/service pair.
+8006. Add further VMs by copying the `apps` router/service pair, and its
+provider, application and `gateway-admins` binding in
+`config/static/authentik/blueprints/access.yaml`, with the provider added to
+the outpost's list there: without them the route answers 404, and
+`make validate` fails until both halves exist.
 
 Because Traefik terminates TLS at the Pi, VM services stay HTTP-only on the LAN
 and are never published by the Proxmox host.
@@ -84,7 +88,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH aside"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests, invite<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM - selfhost-media"]
     direction TB
@@ -101,11 +105,12 @@ flowchart TB
 
 | Concern | The gateway | selfhost-media |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin, Seerr and Wizarr on `chain-internal`, every other UI on `chain-admin` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
 | Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, which the VM's firewall lets reach the Pi's 443 beside the LDAP outpost, and nothing else |
+| Jellyfin's client | `access.yaml` declares it - client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins` - with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret; `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
 | Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
