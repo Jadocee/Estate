@@ -39,6 +39,7 @@ cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
+require_pyyaml "$(basename "$0")" || exit 2
 
 # Dependency order: enrollment binds the stage require-mfa sets.
 BLUEPRINTS=(require-mfa.yaml access.yaml enrollment.yaml)
@@ -423,13 +424,21 @@ PY
 
 declared_py() { BLUEPRINT_DIR="${BLUEPRINT_DIR}" python3 -c "${DECLARED_PY}" "$@"; }
 
-# Writes Authentik's state to $1; fails when the worker cannot be asked,
-# which is also what it does while Authentik migrates on its first start. It
-# is bounded: against a database that accepts and never answers, ak shell
-# waits for ever, and so would the wait below and every make smoke.
+# Writes Authentik's state to $1, and what ak shell said on stderr to $1.err;
+# fails when the worker cannot be asked, which is also what it does while
+# Authentik migrates on its first start.
+#
+# Bounded twice. Against a database that accepts and never answers, ak shell
+# waits for ever, and so would the wait below and every make smoke; the outer
+# timeout frees this script, the inner one ends ak shell itself, which a
+# killed docker client leaves running in the worker. stdin is /dev/null
+# because timeout puts its command outside the terminal's foreground group,
+# and docker compose exec reads stdin: from a terminal it is stopped by
+# SIGTTIN until killed, so every probe would last its whole bound.
+# The subshell keeps bash's own report of a killed probe off the terminal.
 live_state() {
-  timeout -k 10 180 docker compose exec -T authentik-worker ak shell -c "${LIVE_PY}" 2>/dev/null |
-    sed -n 's/^STATE=//p' | tail -n1 > "$1"
+  ( timeout -k 10 200 docker compose exec -T authentik-worker timeout -k 5 180 ak shell -c "${LIVE_PY}" \
+      </dev/null 2>"$1.err" | sed -n 's/^STATE=//p' | tail -n1 > "$1" ) 2>/dev/null
   [[ -s "$1" ]]
 }
 
@@ -439,10 +448,20 @@ if [[ ${MODE} == expected ]]; then
 fi
 
 state="$(mktemp)"
-trap 'rm -f "${state}"' EXIT
+trap 'rm -f "${state}" "${state}.err"' EXIT
+
+# What the last failed read ended with: the exception a traceback names, not
+# the JSON log lines before it or the caret under Postgres's quoted query.
+unread() {
+  local last
+  last="$(grep -E '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit)[A-Za-z0-9_]*: ' "${state}.err" 2>/dev/null | tail -n1)"
+  [[ -n "${last}" ]] ||
+    last="$(grep -v -e '^[[:space:]]*$' -e '^[[:space:]]*{' -e '^[[:space:]^~]*$' "${state}.err" 2>/dev/null | tail -n1)"
+  echo "${last:-no error was printed}" | cut -c1-240
+}
 
 if [[ ${MODE} == check ]]; then
-  live_state "${state}" || { echo "could not read Authentik: gw-authentik-worker is down, or ak shell failed"; exit 2; }
+  live_state "${state}" || { echo "could not read Authentik: $(unread)"; exit 2; }
   drift="$(declared_py compare "${state}")" || { echo "could not compare Authentik with the blueprints"; exit 2; }
   [[ -z "${drift}" ]] && exit 0
   cut -f2- <<<"${drift}"
@@ -468,8 +487,9 @@ container_state() {
 
 # Migrations applied so far; empty until Postgres answers and the table exists.
 migrations() {
-  timeout -k 10 20 docker compose exec -T authentik-postgres psql -U authentik -d authentik -tAc \
-    'select count(*) from django_migrations' 2>/dev/null | tr -d '[:space:]'
+  ( timeout -k 10 30 docker compose exec -T -e PGCONNECT_TIMEOUT=10 authentik-postgres \
+      psql -U authentik -d authentik -tAc 'select count(*) from django_migrations' </dev/null |
+      tr -d '[:space:]' ) 2>/dev/null
 }
 
 # Says why, with what each named service last logged, and stops. Authentik
@@ -519,6 +539,7 @@ began=${SECONDS}
 moved=${SECONDS}
 said=$(( SECONDS - 60 ))
 seen=""
+reported=""
 until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   for svc in "${AUTHENTIK_SERVICES[@]}"; do
     read -r status count <<<"$(container_state "${svc}")"
@@ -541,15 +562,18 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   if (( SECONDS - said >= 60 )); then
     if [[ -z "${applied}" ]]; then
       echo "    waiting for Authentik to start ($(( waited / 60 ))m): its database is not answering yet"
-    elif [[ ! -s "${state}" ]]; then
+    elif [[ ! -s "${state}" && "${applied}" != "${reported:-}" ]]; then
       echo "    waiting for Authentik to start ($(( waited / 60 ))m): ${applied} migrations applied"
+    elif [[ ! -s "${state}" ]]; then
+      echo "    waiting for Authentik to start ($(( waited / 60 ))m): ${applied} migrations applied, and reading it says: $(unread)"
     else
       echo "    waiting for Authentik to start ($(( waited / 60 ))m): migrated, making its embedded outpost and signing key"
     fi
     said=${SECONDS}
+    reported="${applied}"
   fi
   if (( SECONDS - moved >= STALL_TIMEOUT )); then
-    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied" \
+    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied; reading it: $(unread)" \
       authentik-server authentik-worker
   fi
   if (( waited >= READY_TIMEOUT )); then
@@ -591,9 +615,26 @@ done
 
 # Refused means rolled back whole. A deadlock with a task the worker happened
 # to be running is the one refusal worth a second attempt.
+# On a Pi an apply takes minutes, so it runs aside and is said to be running
+# each minute; on stderr, since the result is read from stdout.
 apply() {
+  local out began=${SECONDS} said=${SECONDS} pid rc
+  out="$(mktemp)"
   docker compose exec -T -e BLUEPRINTS="${paths[*]}" authentik-worker \
-    ak shell -c "${APPLY_PY}" 2>/dev/null | grep -E '^(APPLIED|REFUSED|REASON)='
+    ak shell -c "${APPLY_PY}" </dev/null 2>/dev/null | grep -E '^(APPLIED|REFUSED|REASON)=' > "${out}" &
+  pid=$!
+  while kill -0 "${pid}" 2>/dev/null; do
+    sleep 2
+    if (( SECONDS - said >= 60 )); then
+      echo "    still applying ($(( (SECONDS - began) / 60 ))m)" >&2
+      said=${SECONDS}
+    fi
+  done
+  wait "${pid}"
+  rc=$?
+  cat "${out}"
+  rm -f "${out}"
+  return "${rc}"
 }
 echo "    applying ${paths[*]#custom/}"
 result="$(apply)"
@@ -612,7 +653,7 @@ if ! grep -q '^APPLIED=' <<<"${result}"; then
   exit 1
 fi
 
-live_state "${state}" || { echo "    could not read Authentik back after applying" >&2; exit 1; }
+live_state "${state}" || { echo "    could not read Authentik back after applying: $(unread)" >&2; exit 1; }
 drift="$(declared_py compare "${state}")"
 if [[ -n "${drift}" ]]; then
   echo "    applied, and Authentik still differs:" >&2

@@ -225,6 +225,10 @@ step_preflight() {
   done
   docker compose version >/dev/null 2>&1 ||
     { echo "    missing: docker compose (v2 plugin)"; missing=1; }
+  if command -v python3 >/dev/null && ! python3 -c 'import yaml' 2>/dev/null; then
+    echo "    missing: PyYAML, which the validate, authentik and monitors steps read YAML with: sudo apt install python3-yaml"
+    missing=1
+  fi
   # Needed by later steps rather than this one, so they are reported now
   # instead of failing halfway through a firewall change.
   for tool in nft logrotate; do

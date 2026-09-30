@@ -18,6 +18,12 @@ note() { printf 'note  %s\n' "$1"; }
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
+# Without it every check below that reads YAML is a note, and the authentik
+# and monitors steps fail at their first comparison.
+if ! python3 -c 'import yaml' 2>/dev/null; then
+  bad "PyYAML is missing: sudo apt install python3-yaml. The checks below that read YAML cannot run, and the authentik and monitors steps fail without it"
+fi
+
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
@@ -2351,6 +2357,55 @@ if [[ -z "${viatraefik}" ]]; then
   pass "no script asks AdGuard's API through Traefik, which answers this host 403"
 else
   bad "these scripts ask AdGuard's API through Traefik, which answers this host 403 whatever the password: ${viatraefik//$'\n'/ }"
+fi
+
+# timeout runs its command outside the terminal's foreground process group,
+# and docker compose exec, docker compose run and docker exec -i read stdin.
+# Run from a terminal, as setup.sh is, such a command is stopped by SIGTTIN
+# the moment it reads, and lasts until timeout kills it: the authentik step's
+# every probe did, taking its whole bound each time. Its stdin must be
+# /dev/null or a pipe.
+ttyread="$(python3 - scripts/*.sh <<'TTYPY'
+import re, sys
+
+
+def command_from(text, i):
+    """From i to where the shell command ends, quotes and continuations followed."""
+    quote, j = None, i
+    while j < len(text):
+        c = text[j]
+        if quote:
+            if c == quote:
+                quote = None
+            elif c == "\\" and quote == '"':
+                j += 1
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            j += 1
+        elif c in "\n;|)" or (c == "&" and text[j - 1] not in "<>"):
+            return text[i:j]
+        j += 1
+    return text[i:]
+
+
+found = []
+for path in sys.argv[1:]:
+    text = open(path).read()
+    pattern = r"(\|[ \t]*)?\btimeout\b(?:[^;&\n]|\\\n)*?\bdocker\s+(?:compose\s+(?:exec|run)\b|exec\s+-[A-Za-z]*i)"
+    for m in re.finditer(pattern, text):
+        line = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+        if line.lstrip().startswith("#") or m.group(1):
+            continue
+        if "</dev/null" not in command_from(text, m.start()):
+            found.append("%s:%d" % (path, text.count("\n", 0, m.start()) + 1))
+print(" ".join(found))
+TTYPY
+)"
+if [[ -z "${ttyread}" ]]; then
+  pass "no script runs a docker command that reads stdin under timeout with the terminal on stdin"
+else
+  bad "these run docker compose exec or run, or docker exec -i, under timeout with the terminal on stdin, which stops them until killed: ${ttyread} (give each </dev/null)"
 fi
 
 # ---------------------------------------------------------------------------

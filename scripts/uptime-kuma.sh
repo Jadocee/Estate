@@ -63,6 +63,8 @@ if [[ ${MODE} == push ]]; then
   exit $?
 fi
 
+require_pyyaml "$(basename "$0")" || exit 2
+
 # The declared state: each rendered file under the uptime-kuma tree, merged,
 # defaults applied, and media monitors whose profile is off set aside as
 # skipped, where validate.sh still compares them.
@@ -342,10 +344,12 @@ fi
 input="$(KUMA_USER="${KUMA_USER}" KUMA_MODE="${MODE}" python3 -c "${DECLARED_PY}" input "${stage}/uptime-kuma")" || exit 2
 
 # Kuma runs its migrations on a first start before it listens.
+# stdin is /dev/null: from a terminal, a docker compose exec under timeout is
+# stopped by SIGTTIN when it reads stdin, and would never answer in time.
 reachable() {
   timeout -k 10 30 docker compose exec -T uptime-kuma node -e '
     fetch("http://127.0.0.1:3001/api/entry-page", { signal: AbortSignal.timeout(10000) })
-      .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));' >/dev/null 2>&1
+      .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));' </dev/null >/dev/null 2>&1
 }
 if [[ ${MODE} == check ]]; then
   reachable || { echo "could not reach Uptime Kuma: gw-uptime-kuma is down, or still starting"; exit 2; }
