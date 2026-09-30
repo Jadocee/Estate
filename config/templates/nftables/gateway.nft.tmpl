@@ -112,6 +112,12 @@ table inet gateway {
     iifname "${DMZ_IF}" ip daddr @vpn_nets drop comment "DMZ must not initiate into the VPN"
     iifname "${DMZ_IF}" ip daddr @docker_nets drop comment "no other container is offered to the DMZ"
     iifname "${DMZ_IF}" ip daddr ${ROUTER_IP} drop comment "DMZ must not reach the router"
+    # Nor may the containers. Each reaches the LAN as ${PI_LAN_IP}, so the
+    # router cannot tell one from the host, and none has a reason to speak to
+    # the router itself: their DNS goes to public resolvers, and their traffic
+    # only passes through it. A compromised one gets no admin page, SSH or UPnP
+    # to try (docs/05-router.md §11).
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
 
     # Egress is an allowlist by exclusion: everything private is dropped first,
     # so a private range that is not one of the sets above cannot slip through

@@ -41,6 +41,7 @@ STEPS=(
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers, and recreate any whose rendered configuration changed"
   "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
+  "monitors|no|Converge Uptime Kuma on its declared monitors and alert channel (scripts/uptime-kuma.sh)"
   "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
@@ -172,7 +173,7 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw jf
+  local secret pg csb csf wgpw akpw jf kuma
   secret="$(openssl rand -base64 60 | tr -d '\n')"
   pg="$(openssl rand -base64 36 | tr -d '\n')"
   csb="$(openssl rand -hex 32)"
@@ -180,26 +181,32 @@ LEFT
   wgpw="$(openssl rand -base64 24 | tr -d '\n')"
   akpw="$(openssl rand -base64 24 | tr -d '\n')"
   jf="$(openssl rand -hex 32)"
-  python3 - "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" <<'PY'
+  kuma="$(openssl rand -base64 24 | tr -d '\n')"
+  # On stdin, one per line, by printf, a builtin: in an argument each would
+  # be readable from /proc by every local user while python ran.
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$kuma" | python3 -c '
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw, akpw, jf = sys.argv[1:8]
+secret, pg, csb, csf, wgpw, akpw, jf, kuma = sys.stdin.read().split("\n")[:8]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
                    ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf),
                    ("WG_ADMIN_PASSWORD", wgpw),
                    ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
-                   ("JELLYFIN_OIDC_CLIENT_SECRET", jf)):
-    s = re.sub(r"(?m)^%s=.*$" % key, "%s=%s" % (key, value), s)
+                   ("JELLYFIN_OIDC_CLIENT_SECRET", jf),
+                   ("UPTIME_KUMA_PASSWORD", kuma)):
+    s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
-PY
+'
 
   cat <<'NEXT'
-    .env created at mode 600, with the seven generated secrets filled in.
-    Note two of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
-    and AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin'. A third,
+    .env created at mode 600, with the eight generated secrets filled in.
+    Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
+    AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
+    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. A fourth,
     JELLYFIN_OIDC_CLIENT_SECRET, goes into selfhost-media's .env as
-    JELLYFIN_SSO_CLIENT_SECRET when you install that.
+    JELLYFIN_SSO_CLIENT_SECRET when you install that, and its COMPOSE_PROFILES
+    comes back here as MEDIA_PROFILES.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
@@ -357,6 +364,7 @@ step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
 
 step_authentik() { run ./scripts/authentik-blueprints.sh; }
+step_monitors()  { run ./scripts/uptime-kuma.sh; }
 
 step_vpn() {
   if [[ ${RENUMBER} -eq 1 ]]; then
@@ -576,6 +584,8 @@ Reload complete. What .env also names, and no script here can change:
               (docs/01-install.md, Changing .env after the install)
   Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
               selfhost-media's .env, then its make sso
+  Uptime Kuma UPTIME_KUMA_PASSWORD: the admin account's password, changed
+              in Kuma's settings too, or the monitors step is refused
   Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers
               after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
               vpn step lists above
@@ -617,6 +627,9 @@ Setup complete. What is not automated, because it needs a browser or a router:
 
 Then confirm the parts that fail silently:
 
+  https://status.<domain>  Uptime Kuma, as admin with UPTIME_KUMA_PASSWORD:
+                        every route, service and scheduled job, alerting
+                        through ALERT_URL
   make smoke            does the running deployment actually work
   make failover-status  who holds <DNS_VIP>, and does the standby answer
   make cache-report     is anything using the proxy

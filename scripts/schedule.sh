@@ -43,6 +43,11 @@ fi
 # ExecStartPost only runs once ExecStart has succeeded, so this is the reset.
 # The .sent time goes with it, so the next outage alerts from its start.
 CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/lib/gateway-alert/%n.sent"
+# The other half: a job that stops running fails nothing, so each also tells
+# its push monitor in Uptime Kuma that it succeeded, and silence past the
+# monitor's interval is the alert. The leading '-' keeps Kuma being down from
+# failing the job it reports on.
+KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
 # Rotation, not truncation: copytruncate would leave Traefik writing at its old
 # offset into a fresh file. Traefik reopens its access log on USR1, and both
@@ -116,6 +121,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup.sh
 ${CLEARCOUNT}
+${KUMAPUSH}
 # A wedged pg_dump or an SD card that stopped answering would otherwise hang
 # here indefinitely without ever failing. See the prune unit above.
 TimeoutStartSec=45min
@@ -151,6 +157,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/restore.sh --drill
 ${CLEARCOUNT}
+${KUMAPUSH}
 TimeoutStartSec=45min
 DRILL
 
@@ -190,6 +197,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/smoke.sh --strict
 ${CLEARCOUNT}
+${KUMAPUSH}
 TimeoutStartSec=15min
 SMOKE
 
@@ -228,6 +236,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 ${CLEARCOUNT}
+${KUMAPUSH}
 # Generous, because this one is bounded by an upstream home connection rather
 # than by anything on the Pi. Still finite: see the prune unit above for why a
 # Type=oneshot without this never reaches the failed state at all.
@@ -288,6 +297,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/standby-sync.sh
 ${CLEARCOUNT}
+${KUMAPUSH}
 ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/docker rm -f gw-adguardhome-sync
 # Bounded by two AdGuards and the LAN between them. The tool's own requests time
 # out at 30 s, so this is reached only by something wedged.

@@ -1,0 +1,9 @@
+# requires: BACKUP_OFFBOX_REMOTE BACKUP_AGE_RECIPIENT
+# The conditions schedule.sh installs gateway-backup-push.timer under.
+monitors:
+  backup-push:
+    name: Off-box backup copy
+    group: jobs
+    type: push
+    job: gateway-backup-push
+    interval: 93600

@@ -1,0 +1,9 @@
+# requires: STANDBY_LAN_IP ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PASSWORD
+# The conditions schedule.sh installs gateway-standby-sync.timer under.
+monitors:
+  standby-sync:
+    name: Standby sync
+    group: jobs
+    type: push
+    job: gateway-standby-sync
+    interval: 2700

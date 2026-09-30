@@ -42,6 +42,7 @@ VOLUMES=(
   gw_vector_conf
   gw_vector_data
   gw_logs_archive
+  gw_uptime_kuma
 )
 
 for entry in "${NETWORKS[@]}"; do

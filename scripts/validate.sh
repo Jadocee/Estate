@@ -28,6 +28,7 @@ required=(
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
+  UPTIME_KUMA_PASSWORD
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -40,7 +41,7 @@ done
 
 for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD \
            AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY \
-           JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD; do
+           JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD; do
   case "${!var:-}" in
     *example.com*|*generate-with*|*replace-with*|*cloudflare-scoped-token*)
       bad "${var} still holds a placeholder" ;;
@@ -90,6 +91,29 @@ if [[ -n "${akpw}" && ${#akpw} -lt 16 ]]; then
 fi
 if [[ "${akpw}" == *'$'* ]]; then
   bad "AUTHENTIK_BOOTSTRAP_PASSWORD contains '\$': Compose interpolates it, so akadmin's password would not be this value"
+fi
+# Uptime Kuma's admin password also seeds every push token. Kuma refuses one
+# it rates too weak, which takes two kinds of character. Compose never passes
+# it on, but reads every line of .env and warns at each command about a '$' it
+# cannot interpolate.
+kumapw="${UPTIME_KUMA_PASSWORD:-}"
+if [[ -n "${kumapw}" && ${#kumapw} -lt 16 ]]; then
+  bad "UPTIME_KUMA_PASSWORD is ${#kumapw} characters; it seeds the push tokens too, so use at least 16"
+fi
+kinds=0
+for class in '[a-z]' '[A-Z]' '[0-9]' '[^A-Za-z0-9]'; do
+  [[ "${kumapw}" =~ ${class} ]] && kinds=$((kinds + 1))
+done
+if [[ -n "${kumapw}" && ${kinds} -lt 2 ]]; then
+  bad "UPTIME_KUMA_PASSWORD uses one kind of character, which Uptime Kuma refuses as too weak"
+fi
+if [[ "${kumapw}" == *'$'* ]]; then
+  bad "UPTIME_KUMA_PASSWORD contains '\$': Compose reads every line of .env and warns about it at every command"
+fi
+# Uptime Kuma watches an optional media service only while its profile is
+# here. Absent, which is how an older .env reads, none of them is watched.
+if ! grep -qE '^[[:space:]]*MEDIA_PROFILES=' .env; then
+  note "MEDIA_PROFILES is not in .env, so Uptime Kuma watches no optional media service: copy selfhost-media's COMPOSE_PROFILES"
 fi
 # The same split for AdGuard: the standby sync receives these through Compose,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
@@ -381,7 +405,7 @@ RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2;
 trap 'rm -rf "${RENDERED}"' EXIT
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
-   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer keepalived" \
+   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer keepalived uptime-kuma" \
    sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.err"; then
   pass "every template renders with no unsubstituted variables"
 else
@@ -829,11 +853,12 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   # jump is read as its target's rules in its place, and the jumps are checked
   # with failover off too: a misplaced one would pass until the day it is on.
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
-                python3 - "${NFT_LOADED}" <<'ORDERPY'
+                ROUTER_IP="${ROUTER_IP}" python3 - "${NFT_LOADED}" <<'ORDERPY'
 import os, re, sys
 
 text = open(sys.argv[1]).read()
 standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
+router = os.environ["ROUTER_IP"]
 failover = os.environ["FAILOVER"] == "1"
 out = []
 
@@ -936,7 +961,11 @@ fwd = chain("forward")
 limit = forward_limit(fwd)
 if limit is None:
     out.append("FAIL could not find both 'iifname \"wg0\" accept' and the bridge accept in forward")
-drops = {"meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r}
+drops = {"meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r,
+         # Every container reaches the router as PI_LAN_IP, which the router
+         # cannot tell from the host; none has business with the router itself.
+         "iifname { <the gw-* bridges> } ip daddr %s drop" % router:
+             lambda r: r.startswith("iifname {") and "ip daddr %s " % router in r + " " and r.endswith("drop")}
 if failover:
     drops.update({
         "ip daddr %s tcp dport 22 drop" % standby:
@@ -966,9 +995,9 @@ ORDERPY
     order="FAIL the VRRP rule-order check did not run to completion - unverified, not passed"
   fi
   if [[ -z "${order//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
-    pass "VRRP is judged before conntrack and admitted from the standby alone, and every standby drop precedes the accept it guards"
+    pass "VRRP is judged before conntrack and admitted from the standby alone, every standby drop precedes the accept it guards, and no container reaches the router"
   elif [[ -z "${order//[[:space:]]/}" ]]; then
-    pass "VRRP is dropped outright, and the empty standby chains are jumped to where failover will need them"
+    pass "VRRP is dropped outright, the empty standby chains are jumped to where failover will need them, and no container reaches the router"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -1325,6 +1354,169 @@ ACCESSPY
   fi
 else
   note "PyYAML absent — forward auth's providers and bindings NOT verified"
+fi
+
+# ---------------------------------------------------------------------------
+# What is watched. Uptime Kuma holds exactly the monitors under
+# config/templates/uptime-kuma, and nothing but this ties them to the routes:
+# a router added without its monitor fails where nobody hears it, and a
+# monitor asking another address than the route forwards to watches the wrong
+# thing while looking green. A job that alerts when it fails has to report when
+# it succeeds too, or one that stops running is never missed.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  if ! scripts/uptime-kuma.sh --expected > "${RENDERED}/.kuma.json" 2> "${RENDERED}/.kuma.err"; then
+    bad "the Uptime Kuma monitors could not be read:"
+    sed 's/^/      /' "${RENDERED}/.kuma.err"
+  else
+    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${RENDERED}/traefik/dynamic" \
+                 scripts/schedule.sh config/templates/uptime-kuma stacks/*.yaml 2>&1 <<'KUMAPY'
+import glob, json, os, re, sys, yaml
+from urllib.parse import urlsplit
+
+declared = json.load(open(sys.argv[1]))
+schedule, templates, stacks = sys.argv[3], sys.argv[4], sys.argv[5:]
+domain, pi = os.environ["DOMAIN"].lower(), os.environ["PI_LAN_IP"]
+problems = []
+
+
+def origin(url):
+    u = urlsplit(url)
+    return "%s://%s:%s" % (u.scheme, (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme))
+
+
+# Each router, and the servers behind the service it forwards to.
+routers, services = {}, {}
+for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
+    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
+    for name, svc in (http.get("services") or {}).items():
+        servers = ((svc or {}).get("loadBalancer") or {}).get("servers") or []
+        services[name + "@file"] = [str(x.get("url")) for x in servers]
+    for name, r in (http.get("routers") or {}).items():
+        svc = str(r.get("service") or "")
+        routers[name] = svc if "@" in svc else svc + "@file"
+pinned = {}
+for path in stacks:
+    for cname, c in ((yaml.safe_load(open(path)) or {}).get("services") or {}).items():
+        labels = c.get("labels") or {}
+        if isinstance(labels, list):
+            labels = dict(str(l).split("=", 1) for l in labels)
+        own = {}
+        for key, value in labels.items():
+            m = re.match(r"traefik\.http\.services\.([A-Za-z0-9_-]+)\.loadbalancer\.server\.port$", key)
+            if m:
+                scheme = labels.get("traefik.http.services.%s.loadbalancer.server.scheme" % m.group(1), "http")
+                own[m.group(1)] = "%s://%s:%s" % (scheme, cname, value)
+        for key in labels:
+            m = re.match(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule$", key)
+            if not m:
+                continue
+            svc = str(labels.get("traefik.http.routers.%s.service" % m.group(1), ""))
+            if not svc and len(own) == 1:
+                svc = next(iter(own))
+            if "@" not in svc:
+                services[svc + "@docker"] = [own[svc]] if svc in own else []
+                svc += "@docker"
+            routers[m.group(1)] = svc
+        if cname == "uptime-kuma":
+            for entry in c.get("extra_hosts") or []:
+                host, _, address = str(entry).replace("${DOMAIN}", domain).replace("${PI_LAN_IP}", pi).partition(":")
+                pinned[host.lower()] = address
+
+watched = dict(declared["monitors"])
+watched.update(declared["skipped"])
+groups, unmonitored = declared["groups"], declared["unmonitored"]
+
+covered = {}
+for key, m in sorted(watched.items()):
+    if m["group"] not in groups:
+        problems.append("monitor %s is in group %s, which no file under config/templates/uptime-kuma declares"
+                        % (key, m["group"]))
+    for r in m["routers"]:
+        if r not in routers:
+            problems.append("monitor %s watches router %s, which no Traefik configuration defines" % (key, r))
+            continue
+        if r in covered:
+            problems.append("router %s is watched by both %s and %s" % (r, covered[r], key))
+        covered[r] = key
+        if routers[r].endswith("@internal"):
+            continue
+        backends = services.get(routers[r]) or []
+        if m["type"] != "http":
+            problems.append("monitor %s watches router %s as a %s monitor; only an http one is compared with the route"
+                            % (key, r, m["type"]))
+        elif not backends:
+            problems.append("router %s forwards to %s, whose servers this check cannot find" % (r, routers[r]))
+        elif origin(m["url"]) not in {origin(b) for b in backends}:
+            problems.append("monitor %s asks %s, and router %s forwards to %s: it watches something other than the route"
+                            % (key, origin(m["url"]), r, ", ".join(backends)))
+    if m["type"] == "http":
+        host = (urlsplit(m["url"]).hostname or "").lower()
+        if (host == domain or host.endswith("." + domain)) and pinned.get(host) != pi:
+            problems.append("monitor %s asks %s, which the gateway's containers resolve publicly, where the private "
+                            "zone has no records: pin it to ${PI_LAN_IP} in uptime-kuma's extra_hosts" % (key, host))
+for r in sorted(unmonitored):
+    if r not in routers:
+        problems.append("unmonitored lists %s, which is not a router" % r)
+    elif r in covered:
+        problems.append("router %s is watched by %s and listed as unmonitored" % (r, covered[r]))
+missing = sorted(set(routers) - set(covered) - set(unmonitored))
+if missing:
+    problems.append("no monitor watches %s, and unmonitored gives no reason: a route added without its monitor is "
+                    "one nobody hears fail" % ", ".join(missing))
+
+names = {}
+for key, m in watched.items():
+    names.setdefault(m["name"], []).append(key)
+for key, name in groups.items():
+    names.setdefault(name, []).append("group:" + key)
+for name, keys in sorted(names.items()):
+    if len(keys) > 1:
+        problems.append("%s are all named %r in Uptime Kuma" % (", ".join(sorted(keys)), name))
+
+# Every unit schedule.sh writes, and whether it alerts and reports.
+units = {}
+for m in re.finditer(r"cat >/etc/systemd/system/([\w@.-]+)\.service <<'?(\w+)'?\n(.*?)\n\2\n",
+                     open(schedule).read(), re.S):
+    units[m.group(1)] = ("${ONFAILURE}" in m.group(3), "${KUMAPUSH}" in m.group(3))
+jobs = set()
+for path in glob.glob(os.path.join(templates, "*.tmpl")):
+    jobs.update(re.findall(r"(?m)^\s+job:\s*(\S+)\s*$", open(path).read()))
+pushes = 0
+for key, m in sorted(watched.items()):
+    if m["type"] == "push":
+        pushes += 1
+        if not units.get(m["job"], (False, False))[1]:
+            problems.append("push monitor %s waits for %s, and no unit schedule.sh writes by that name reports to "
+                            "it with ${KUMAPUSH}: it would go down and stay down" % (key, m["job"]))
+for unit, (alerts, reports) in sorted(units.items()):
+    if alerts and not reports:
+        problems.append("%s alerts when it fails and does not report to Uptime Kuma when it succeeds, so it is "
+                        "never missed if it stops running" % unit)
+    if reports and unit not in jobs:
+        problems.append("%s reports to Uptime Kuma, and no push monitor under config/templates/uptime-kuma "
+                        "waits for it" % unit)
+if not units:
+    problems.append("found no units in schedule.sh - the pattern this check reads has changed")
+
+print("\n".join("FAIL " + p for p in problems) if problems else
+      "OK %d routers are each watched at their own backend or listed as unmonitored with a reason, and every job "
+      "that alerts on failure reports success to one of the %d push monitors (%d monitors, %d set aside for a media "
+      "profile that is off)" % (len(routers), pushes, len(declared["monitors"]), len(declared["skipped"])))
+KUMAPY
+)"
+    case "${watched}" in
+      OK*) pass "${watched#OK }" ;;
+      *FAIL*)
+        while IFS= read -r line; do
+          [[ "${line}" == FAIL* ]] && bad "monitors: ${line#FAIL }"
+        done <<<"${watched}" ;;
+      *) bad "the monitor check did not run to completion - unverified, not passed:"
+         printf '%s\n' "${watched}" | sed 's/^/      /' ;;
+    esac
+  fi
+else
+  note "PyYAML absent — Uptime Kuma's monitors NOT compared with the routes"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1995,9 +2187,11 @@ if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
 else
   media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
            JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
-           AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" \
+           MEDIA_PROFILES="${MEDIA_PROFILES:-}" \
+           AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" KUMA_DECLARED="${RENDERED}/.kuma.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
 import json, os, pathlib, re, sys
+from urllib.parse import urlsplit
 
 repo = pathlib.Path(sys.argv[1])
 routes = pathlib.Path("config/templates/traefik/dynamic/media.yaml.tmpl").read_text()
@@ -2025,6 +2219,57 @@ else:
     if not unrouted and not dangling:
         print("OK   the %d routed ports are the %d selfhost-media publishes" % (len(routed), len(published)))
 
+# A media monitor is keyed by its service's name there. It has to wait for the
+# profile that service runs under, and ask what the service's own healthcheck
+# asks, or it reports an optional service down for good, or healthy on a path
+# the service does not answer as health.
+mine = {p.strip() for p in os.environ["MEDIA_PROFILES"].split(",") if p.strip()}
+try:
+    import yaml
+    declared = json.loads(pathlib.Path(os.environ["KUMA_DECLARED"]).read_text())
+except (ImportError, OSError, ValueError):
+    declared = None
+if not declared:
+    print("NOTE the media monitors NOT compared with selfhost-media - PyYAML or the declared monitors are missing")
+else:
+    watched = dict(declared["monitors"])
+    watched.update(declared["skipped"])
+    theirs, used = {}, set()
+    for stack in sorted(repo.glob("stacks/*.yaml")):
+        for name, svc in ((yaml.safe_load(stack.read_text()) or {}).get("services") or {}).items():
+            theirs[name] = svc or {}
+            used.update((svc or {}).get("profiles") or [])
+    wrong, count = [], 0
+    for key, m in sorted(watched.items()):
+        if m["type"] != "http" or urlsplit(m["url"]).hostname != os.environ["VM_MEDIA_HOST"]:
+            continue
+        count += 1
+        svc = theirs.get(key)
+        if svc is None:
+            wrong.append("monitor %s asks the media VM, and selfhost-media has no service named %s" % (key, key))
+            continue
+        runs = svc.get("profiles") or []
+        if len(runs) > 1:
+            wrong.append("selfhost-media runs %s under %s, and a monitor waits for one profile" % (key, ", ".join(runs)))
+        elif (runs[0] if runs else None) != m["profile"]:
+            wrong.append("monitor %s waits for %s, and selfhost-media runs %s %s"
+                         % (key, "profile " + m["profile"] if m["profile"] else "no profile", key,
+                            "under profile " + runs[0] if runs else "whatever the profiles"))
+        test = " ".join(str(t) for t in ((svc.get("healthcheck") or {}).get("test") or []))
+        health = re.search(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
+        url = urlsplit(m["url"])
+        if health and (int(health.group(1)), health.group(2)) != (url.port, url.path or "/"):
+            wrong.append("monitor %s asks :%s%s, and selfhost-media's healthcheck for %s asks :%s%s"
+                         % (key, url.port, url.path or "/", key, health.group(1), health.group(2)))
+    unknown = sorted(mine - used)
+    if unknown:
+        wrong.append("MEDIA_PROFILES names %s, which no selfhost-media service runs under" % ", ".join(unknown))
+    for w in wrong:
+        print("FAIL " + w)
+    if not wrong:
+        print("OK   the %d media monitors wait for the profiles their services run under, and ask what their "
+              "healthchecks ask" % count)
+
 env = repo / ".env"
 if env.is_file():
     theirs = {}
@@ -2039,6 +2284,16 @@ if env.is_file():
               % (", ".join(differ), "differs" if len(differ) == 1 else "differ"))
     else:
         print("OK   PI_LAN_IP, VM_MEDIA_HOST and ADMIN_SUBNET agree with selfhost-media's .env")
+
+    m = re.search(r"(?m)^\s*COMPOSE_PROFILES=(.*)$", env.read_text())
+    running = {p.strip() for p in (m.group(1).strip().strip("\"'") if m else "").split(",") if p.strip()}
+    if running != mine:
+        print("FAIL MEDIA_PROFILES is not selfhost-media's COMPOSE_PROFILES (%s), so Uptime Kuma watches the wrong "
+              "optional services" % "; ".join(part for part in (
+                  "only here: " + ", ".join(sorted(mine - running)) if mine - running else "",
+                  "only there: " + ", ".join(sorted(running - mine)) if running - mine else "") if part))
+    else:
+        print("OK   MEDIA_PROFILES is selfhost-media's COMPOSE_PROFILES")
 
     # Jellyfin's client is declared here and configured there, and a mismatch
     # shows only as a failed sign-in. The secret is compared, never printed.
