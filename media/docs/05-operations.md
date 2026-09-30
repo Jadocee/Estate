@@ -92,6 +92,8 @@ gluetun's by inode, and recreates only the stranded ones. Compose's own
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`; check that AdGuard answers there |
 | Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
+| Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
+| `docker compose up` fails: `could not select device driver "nvidia"` | Docker has not picked up the NVIDIA Container Toolkit: `sudo systemctl restart docker` |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
 
 ## Migrating from the old stack

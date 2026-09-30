@@ -189,6 +189,18 @@ if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   fi
 fi
 
+# Daily, because a kernel or driver update can take the card from under
+# Jellyfin, and it would then fail every transcode it was told to give it.
+if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then
+  if gpu_out="$("${ROOT}/scripts/jellyfin-transcode.sh" --check 2>&1)"; then
+    pass "Jellyfin's card, $(sed -n 's/^OK    the card is //p' <<<"${gpu_out}"), does every codec .env gives it"
+    printf '%s\n' "${gpu_out}" | grep '^skip' | sed 's/^/      /'
+  else
+    bad "Jellyfin cannot transcode on the NVIDIA card as .env declares - make transcode:"
+    printf '%s\n' "${gpu_out}" | grep -Ev '^(OK|note)' | sed 's/^/      /'
+  fi
+fi
+
 # --- the host -----------------------------------------------------------------
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"

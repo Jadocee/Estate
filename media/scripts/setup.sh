@@ -16,7 +16,7 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall seed stack sso schedule smoke)
+STEPS=(preflight env validate host firewall seed stack sso transcode schedule smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
@@ -26,10 +26,11 @@ declare -A WHAT=(
   [seed]="qBittorrent's account and key, Jellyfin's known proxy (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
   [sso]="Jellyfin's sign-in through Authentik, once its client ID is in .env (root)"
+  [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
   [schedule]="the heal, backup, drill and smoke timers (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall seed stack sso schedule)
+RELOAD_STEPS=(env validate host firewall seed stack sso transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -103,6 +104,12 @@ VER
   fi
   if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! nvidia-smi >/dev/null 2>&1; then
     echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and nvidia-smi fails on this host (docs/01-proxmox.md)." >&2
+    return 1
+  fi
+  # Docker serves the file's device request through the toolkit: by CDI, or by its older hook.
+  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! command -v nvidia-cdi-hook >/dev/null &&
+       ! command -v nvidia-container-runtime-hook >/dev/null; then
+    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and the NVIDIA Container Toolkit is not installed (docs/01-proxmox.md, section 3)." >&2
     return 1
   fi
   echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_MEDIA_HOST}."
@@ -221,6 +228,7 @@ step_stack() {
   docker compose up -d --remove-orphans --wait --wait-timeout 600
 }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
+step_transcode() { ./scripts/jellyfin-transcode.sh; }
 step_schedule() { as_root ./scripts/schedule.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 

@@ -256,6 +256,30 @@ for f in files:
 if "compose.gpu-intel.yaml" in files and "compose.gpu-nvidia.yaml" in files:
     fail("COMPOSE_FILE names both GPU files; a VM passes one kind through")
 
+# --- transcoding on an NVIDIA card ------------------------------------------------
+# jellyfin-transcode.sh proves each name on the card before Jellyfin is told of
+# it; these are the names it knows. A 10-bit or range-extension name widens a
+# codec Jellyfin already decodes there, and H.264 is what it always encodes.
+if "compose.gpu-nvidia.yaml" in files:
+    names = {"JELLYFIN_HW_DECODE": ("h264", "hevc", "hevc-10bit", "hevc-rext", "hevc-rext-12bit", "mpeg2video",
+                                    "mpeg4", "vc1", "vp8", "vp9", "vp9-10bit", "av1"),
+             "JELLYFIN_HW_ENCODE": ("h264", "hevc", "av1")}
+    lists = {}
+    for k, allowed in names.items():
+        if k not in env:
+            fail(f"{k} is missing, and compose.gpu-nvidia.yaml needs it: .env.example has a GTX 1070 Ti's list")
+            continue
+        lists[k] = [c for c in env[k].split(",") if c]
+        for c in lists[k]:
+            if c not in allowed:
+                fail(f"{k} names {c!r}; the names are " + " ".join(allowed))
+    dec = lists.get("JELLYFIN_HW_DECODE", [])
+    if "JELLYFIN_HW_ENCODE" in lists and "h264" not in lists["JELLYFIN_HW_ENCODE"]:
+        fail("JELLYFIN_HW_ENCODE must name h264: once Jellyfin encodes on the card, H.264 is what it always encodes")
+    for wide, base in (("hevc-10bit", "hevc"), ("hevc-rext", "hevc"), ("hevc-rext-12bit", "hevc"), ("vp9-10bit", "vp9")):
+        if wide in dec and base not in dec:
+            fail(f"JELLYFIN_HW_DECODE names {wide} without {base}, the codec it widens")
+
 print("\n".join(out) if out else "CLEAN")
 VALUES
 )"
@@ -365,7 +389,7 @@ else
   if COMPOSE_PROFILES="${all_profiles}" AUTHENTIK_LDAP_TOKEN=stand-in \
        docker compose -f compose.yaml -f compose.gpu-intel.yaml config --format json > "${work}/all.json" 2>"${work}/all.err" &&
      COMPOSE_PROFILES="${all_profiles}" AUTHENTIK_LDAP_TOKEN=stand-in \
-       docker compose -f compose.yaml -f compose.gpu-nvidia.yaml config -q 2>>"${work}/all.err"; then
+       docker compose -f compose.yaml -f compose.gpu-nvidia.yaml config --format json > "${work}/nvidia.json" 2>>"${work}/all.err"; then
     pass "the stack resolves with every profile and either GPU file"
   else
     bad "the stack does not resolve with every profile on:"; sed 's/^/      /' "${work}/all.err"
@@ -498,6 +522,32 @@ INVARIANTS
   fi
 else
   bad "the resolved model is empty - the invariants were NOT checked"
+fi
+
+# --- the NVIDIA file ------------------------------------------------------------
+# jellyfin-transcode.sh proves the card through what this grants Jellyfin:
+# video for NVDEC and NVENC, compute for the CUDA filters, utility for
+# nvidia-smi, and a device request Docker serves through the toolkit.
+if [[ -s "${work}/nvidia.json" ]]; then
+  nvidia="$(python3 - "${work}/nvidia.json" <<'NVIDIA'
+import json, sys
+s = json.load(open(sys.argv[1]))["services"]["jellyfin"]
+caps = set(((s.get("environment") or {}).get("NVIDIA_DRIVER_CAPABILITIES") or "").split(","))
+lack = [] if "all" in caps else sorted({"compute", "video", "utility"} - caps)
+devices = (((s.get("deploy") or {}).get("resources") or {}).get("reservations") or {}).get("devices") or []
+out = ["NVIDIA_DRIVER_CAPABILITIES lacks " + ", ".join(lack)] if lack else []
+if not any(d.get("driver") == "nvidia" and "gpu" in (d.get("capabilities") or []) for d in devices):
+    out.append("no device request for an nvidia gpu")
+print("; ".join(out))
+NVIDIA
+)"
+  if [[ -z "${nvidia}" ]]; then
+    pass "compose.gpu-nvidia.yaml gives Jellyfin the card, with the video, compute and utility capabilities"
+  else
+    bad "compose.gpu-nvidia.yaml, for jellyfin: ${nvidia}"
+  fi
+else
+  bad "compose.gpu-nvidia.yaml did not resolve - Jellyfin's access to the card was NOT checked"
 fi
 
 # --- scripts ----------------------------------------------------------------

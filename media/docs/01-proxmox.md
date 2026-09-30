@@ -126,28 +126,150 @@ functions on 12th-generation and later parts, needs an out-of-tree kernel
 module on both sides. It works, and it is a maintenance commitment every
 kernel update renews; whole-device passthrough has none.
 
-### NVIDIA
+### NVIDIA: the GeForce GTX 1070 Ti
 
-Bind the card and its audio function to `vfio-pci` on the host, then pass both
-functions:
+Written for the GTX 1070 Ti, a Pascal (GP104) card. Another NVIDIA card
+differs in its PCI IDs, its driver branch and the codecs it does, and the
+steps are otherwise the same.
+
+**On the Proxmox host**, bind both of the card's functions, the GPU and its
+HDMI audio, to `vfio-pci`, so that no host driver claims either:
 
 ```bash
-lspci -nn | grep -i nvidia                       # note both [10de:xxxx] IDs
-echo 'options vfio-pci ids=10de:xxxx,10de:yyyy' > /etc/modprobe.d/vfio.conf
+lspci -nn | grep -i nvidia
+#   01:00.0 VGA compatible controller [0300]: ... GP104 [GeForce GTX 1070 Ti] [10de:1b82]
+#   01:00.1 Audio device [0403]: ... GP104 High Definition Audio Controller [10de:10f0]
+ls /sys/bus/pci/devices/0000:01:00.0/iommu_group/devices   # these two, and at most a PCIe bridge
+echo 'options vfio-pci ids=10de:1b82,10de:10f0' > /etc/modprobe.d/vfio.conf
+echo 'softdep snd_hda_intel pre: vfio-pci' >> /etc/modprobe.d/vfio.conf
 printf 'blacklist nouveau\nblacklist nvidia\n' > /etc/modprobe.d/blacklist-gpu.conf
 update-initramfs -u -k all && reboot
-qm set <vmid> --hostpci0 0000:01:00,pcie=1
+lspci -nnk -s 01:00 | grep 'in use'                         # vfio-pci, twice
 ```
 
-In the VM, install the driver until `nvidia-smi` works, then the NVIDIA
-Container Toolkit package. Skip `nvidia-ctk runtime configure`: the compose
-file asks for the GPU with a device request, which Docker serves through the
-toolkit's hook without a runtime entry, and `host-prep.sh` owns
-`/etc/docker/daemon.json` and would replace the entry anyway.
+Another device in the card's IOMMU group would have to go to the VM with it:
+move the card to another slot rather than pass that device too. If the host
+boots on the card, with no integrated graphics or with them off in the
+firmware, the firmware's framebuffer keeps part of the card's memory, and the
+host's `dmesg` shows `BAR 1: can't reserve`. Add `initcall_blacklist=sysfb_init`
+to the kernel command line, where the IOMMU options went. The host's console
+then goes dark; the web UI and SSH carry on.
+
+Pass the card to the VM with ballooning off. Passthrough pins all of the VM's
+memory for the card's DMA, so a balloon could never give any back, and the
+host needs the VM's whole memory free to start it. Leave Primary GPU off: the
+card transcodes, and the VM keeps its own console.
+
+```bash
+qm set <vmid> --hostpci0 0000:01:00,pcie=1 --balloon 0
+```
+
+**In the VM, the driver.** Debian 13 packages NVIDIA's 550 driver, which
+supports Pascal. Take it from Debian and from nowhere else. The 580 branch is
+the last to support Pascal, and NVIDIA's own CUDA repository for Debian 13
+carries only 590 and later: its driver would not know the card, and one has
+been reported to leave a GTX 1070 Ti's machine unable to boot. Stay on
+trixie's own kernel as well, since DKMS must build the module for every
+kernel installed, and the 550 module does not build against the newer
+kernels in trixie-backports.
+
+Add `contrib non-free` to the components of the VM's Debian sources
+(`Components:` in `/etc/apt/sources.list.d/debian.sources`, or each line of
+`/etc/apt/sources.list`), then:
+
+```bash
+apt update
+apt install linux-headers-amd64
+apt install nvidia-kernel-dkms nvidia-driver firmware-misc-nonfree \
+  nvidia-smi libcuda1 libnvcuvid1 libnvidia-encode1
+```
+
+The last four are what the container toolkit hands Jellyfin: `nvidia-smi`,
+CUDA, NVDEC and NVENC. They are named so that each is installed whatever the
+driver's package recommends.
+
+With Secure Boot on, which Proxmox's OVMF does when the EFI disk pre-enrols
+keys, the firmware refuses a module it cannot verify. DKMS signs the module
+with a key of its own, and the firmware must be told to trust that key:
+
+```bash
+mokutil --sb-state                          # "SecureBoot enabled": enrol DKMS's key
+mokutil --import /var/lib/dkms/mok.pub      # choose a one-time password
+reboot                                      # on the VM's console: Enroll MOK, Continue, Yes, the password
+```
+
+Then `nvidia-smi` names the card:
+
+```bash
+nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+# NVIDIA GeForce GTX 1070 Ti, 550.163.01
+```
+
+**In the VM, the NVIDIA Container Toolkit**, from NVIDIA's repository for it.
+That repository carries the toolkit and no drivers:
+
+```bash
+apt install curl gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+  | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+apt update && apt install nvidia-container-toolkit
+systemctl restart docker
+```
+
+Skip `nvidia-ctk runtime configure`: the compose file asks for the GPU with a
+device request, which Docker serves through the toolkit without a runtime
+entry, and `host-prep.sh` owns `/etc/docker/daemon.json` and would replace
+the entry anyway. Restart Docker all the same, so that the daemon picks the
+toolkit up.
+
+**Jellyfin.** In `.env`:
 
 ```
 COMPOSE_FILE=compose.yaml:compose.gpu-nvidia.yaml
+JELLYFIN_HW_DECODE=h264,hevc,hevc-10bit,mpeg2video,mpeg4,vc1,vp8,vp9,vp9-10bit
+JELLYFIN_HW_ENCODE=h264,hevc
 ```
+
+The two lists are what the GTX 1070 Ti does, and `.env.example` ships them.
+Setup's `transcode` step, or `make transcode` later, proves each one on the
+card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
+container, as its account, the way Jellyfin 10.11 does. A codec passes only if
+its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
+encoded on the card. The step then sets Jellyfin's Dashboard, Playback,
+Transcoding page to NVENC with exactly those codecs. It names anything the
+card cannot do and sets nothing until the list is corrected, because
+Jellyfin fails every stream in a codec it believes the card decodes when the
+card cannot. `make smoke` repeats the proof daily, so a kernel or driver
+update that takes the card away is reported before a film fails to play.
+
+| Codec | The GTX 1070 Ti decodes | and encodes |
+|---|---|---|
+| H.264 | yes | yes |
+| HEVC, 8- and 10-bit | yes | yes |
+| HEVC range extensions, 4:2:2 and 4:4:4 | no | - |
+| VP9, 8- and 10-bit; VP8; MPEG-2; VC-1 | yes | no |
+| MPEG-4 Part 2 (DivX, Xvid) | yes, up to 2048x1024 | no |
+| AV1 | no | no |
+
+What the card does not decode, the CPU does, and the card still encodes the
+result.
+
+The same file gives Tdarr and Dispatcharr the card. Each uses it as its own
+settings say: a Tdarr flow that encodes with `hevc_nvenc`, on a node given
+GPU workers; a Dispatcharr stream profile whose FFmpeg arguments use
+`h264_nvenc`.
+
+| What you see | What it means |
+|---|---|
+| host `dmesg`: `BAR 1: can't reserve` | the host booted on the card: `initcall_blacklist=sysfb_init`, above |
+| `nvidia-smi` in the VM: `couldn't communicate with the NVIDIA driver` | the module is not loaded: `mokutil --sb-state`, then `dkms status` for the running kernel |
+| `docker compose up`: `could not select device driver "nvidia"` | Docker has not picked the toolkit up: `systemctl restart docker` |
+| `make transcode`: `nvidia-smi is not in the container` | Jellyfin's container was made without the card: `make up` recreates it from `COMPOSE_FILE` |
+| `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `apt install libnvidia-encode1 libnvcuvid1` |
+| `make transcode`: `the card refused it` | the card cannot decode that codec: take it out of `JELLYFIN_HW_DECODE` |
 
 ## 4. Backups at the Proxmox level
 

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check check-tags sso
+        backup drill restore firewall firewall-check check-tags sso transcode
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -65,6 +65,9 @@ firewall-check: ## Compare the loaded firewall with what .env renders
 
 sso: ## Install and converge Jellyfin's sign-in through Authentik
 	@sudo ./scripts/jellyfin-sso.sh
+
+transcode: ## Prove the NVIDIA card inside Jellyfin, then transcode on it
+	@./scripts/jellyfin-transcode.sh
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
