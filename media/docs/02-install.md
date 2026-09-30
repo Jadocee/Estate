@@ -75,6 +75,7 @@ make setup
 | `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`) for the gateway's Authentik to answer, saying what stands in the way |
+| `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
 
@@ -113,10 +114,12 @@ Authentik session first and then for the app's own login.
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
    the wizard makes stays the one local administrator, with a long password:
    it is the way in while Authentik is down. The Pi is already a known proxy.
-   With a GPU, Dashboard, Playback, Transcoding: VAAPI or QSV (Intel), NVENC
-   (NVIDIA), device `/dev/dri/renderD128`. Make an API key (Dashboard, API
-   Keys) for the \*arrs, Seerr, Jellystat, Janitorr and the next step, and put
-   it in `JELLYFIN_API_KEY`.
+   With an Intel or AMD GPU, Dashboard, Playback, Transcoding: VAAPI or QSV,
+   device `/dev/dri/renderD128`. Make an API key (Dashboard, API Keys) for the
+   \*arrs, Seerr, Jellystat, Janitorr and the next step, and put it in
+   `JELLYFIN_API_KEY`. With the NVIDIA card, then run `make transcode`, and
+   leave that page to it: it proves each codec in `.env` on the card and sets
+   the page to match (docs/01-proxmox.md, section 3).
 5. **Single sign-on** - copy the gateway's `JELLYFIN_OIDC_CLIENT_SECRET` into
    `JELLYFIN_SSO_CLIENT_SECRET` (`JELLYFIN_SSO_CLIENT_ID` ships as
    `jellyfin`), then `make sso`. It installs the pinned plugin, restarts

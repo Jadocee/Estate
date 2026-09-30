@@ -36,6 +36,9 @@ each twice.
 - [x] Jellyfin signs in through the gateway's Authentik, second factor and all:
       the SSO plugin pinned by SHA-256, groups for access and administration,
       Quick Connect for televisions and phones, tested end to end (section 8)
+- [x] Jellyfin transcodes on an NVIDIA card passed through, a GTX 1070 Ti,
+      each codec proven on the card before Jellyfin is told of it; run
+      against a stand-in card, not the card itself (section 7)
 
 ---
 
@@ -185,6 +188,8 @@ The contract, all of it:
 | One **local Jellyfin administrator**, from the first-run wizard, and no other person's account | Authentik down means no new sign-in; devices already signed in keep playing, and the local administrator is the way in meanwhile. Janitorr's service account is the one other local account, a program's | Local household accounts skip Authentik and its second factor. People join through the gateway's `make invite` instead, whose account is an Authentik one |
 | **Jellyfin may reach the Pi's 443**, from its fixed address | The browser carries only the redirect; the code is exchanged server to server, so Jellyfin must reach Authentik. Through Traefik it is then one more LAN client: `chain-internal` routes, which every LAN device reaches, and not `chain-admin`. Tested: its address opened the Pi's 443, a neighbour on `media_direct`, the Pi's 80 and another LAN host did not | Widening the exception to `media_direct` hands the Pi's routes to every direct container |
 | **`make sso` waits for Authentik**, up to `SSO_WAIT`, fifteen minutes, and names what stands in the way | This VM is often installed while the gateway is still coming up, and Authentik's first start runs some 780 migrations. One ten-second try failed the step for causes that would have cleared by themselves, and named none. Each attempt is sorted by curl's exit status and the HTTP code: what can clear by itself - a name that does not resolve yet, nothing listening, a certificate not yet issued, 502 to 504, a 404 from Traefik before its route exists or from Authentik before the gateway declares the client - is waited on and reported each minute; what cannot - a 403, an issuer naming another `DOMAIN` - ends the wait at once. Time is wall-clock, and each attempt bounded. `--check`, which `make smoke` runs, asks once. All ten outcomes were reproduced against a stand-in | One try fails installs that were only early. Waiting on a 403 spends fifteen minutes on something only a person can fix |
+| **Jellyfin's NVENC settings come from `.env`, set only once the card has done each codec** | Jellyfin takes a codec in its hardware list as one the card decodes. When NVDEC refuses it, the pipeline built on `-hwaccel_output_format cuda` has no way back to the CPU, so every stream in that codec fails. `jellyfin-transcode.sh` runs Jellyfin's own FFmpeg in its container, as its account, the way Jellyfin 10.11.11 builds its commands (`-hwaccel cuda`, `-c:v av1` for AV1, `tonemap_cuda` for HDR). A decode passes only if its frames reach `scale_cuda` in GPU memory, and the probe must end with its sentinel, or a run cut short would pass the codecs it never reached. The names are the ones the transcoding page offers for NVENC in 10.11.11, MPEG-4 Part 2 among them. The defaults are a GTX 1070 Ti's: Pascal has no AV1 and no HEVC range extensions | Ticking codecs in the dashboard, or copying another card's list, breaks playback in whatever the card cannot do, and the next `make reload` puts `.env`'s list back anyway. Trusting the list unproven turns a driver update that took the card into films that fail to play, not a smoke failure |
+| **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
 
 ---
@@ -232,8 +237,14 @@ make smoke
    environment - autobrr, Decluttarr, Bookshelf, Janitorr and the LDAP
    outpost. Their options were verified against their source at the pinned
    tags; run `make smoke` after enabling each.
-5. **No GPU in the test environment.** The GPU files were resolved by
-   Compose, not exercised.
+5. **No GPU in the test environment.** The Intel file was resolved by
+   Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
+   10.11.11 with a stand-in for the card: an `nvidia-smi`, and a wrapper
+   around jellyfin-ffmpeg 7.1.4 that answers NVENC and CUDA calls, refusing
+   the codecs it is told to as NVDEC and NVENC refuse them. The samples it
+   decodes were made by the real FFmpeg, for all twelve names, and the
+   tone-mapping filter's options were checked against it. The card's own
+   answers are first seen on the VM, by `make transcode` there.
 6. **Single sign-on was tested without TLS to Authentik.** The round trip in
    section 8 pointed the plugin at Authentik over plain HTTP inside the test
    network, with the plugin's `DisableHttps`; in the house it reaches
@@ -291,6 +302,21 @@ no DNS over TLS and no Cloudflare.
 - The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
   Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
   another LAN host's 443.
+- Transcoding, against Jellyfin 10.11.11 with the stand-in card: a converge
+  set NVENC and the declared codecs; a second run and `--check` changed
+  nothing; settings changed through the API made `--check` fail and a
+  converge put them back, confirmed by reading them again. A codec refused by
+  the decoder or the encoder, a failed tone map, a driver that does not
+  answer, a container without `nvidia-smi`, a probe killed part-way and a
+  refused API key each failed with Jellyfin left as it was; an empty API key
+  proved the card and set nothing. Every call ran as Jellyfin's account.
+  Straight after a restart, with `/health` already answering, Jellyfin's API
+  still answered 503, the window the `transcode` step can land in after
+  `sso` restarts Jellyfin: its calls now wait that out, for up to two
+  minutes, and give up once those pass with nothing answering.
+  Eight mutations of the codec lists and of `compose.gpu-nvidia.yaml` each
+  made `validate.sh` fail, and the toolkit's absence failed setup's
+  preflight.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

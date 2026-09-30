@@ -94,6 +94,12 @@ Three properties carry the design, each enforced twice:
   the gateway's Authentik requires one. The client and both groups are the
   gateway's blueprints, and people join by its `make invite`: a one-use link
   whose account reaches Jellyfin and nothing else.
+- **Transcoding on the GPU, proven first.** With an NVIDIA card passed
+  through, a GTX 1070 Ti in docs/01-proxmox.md, `make transcode` runs
+  Jellyfin's own FFmpeg on the card for every codec `.env` names, HDR tone
+  mapping included, and only then sets Jellyfin to exactly those. A codec the
+  card cannot do is named, never enabled, and `make smoke` repeats the proof
+  daily.
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
@@ -115,7 +121,8 @@ make setup
 
 `make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
 preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), seeds, the stack, the timers and the smoke test, in that order.
+`keep`), seeds, the stack, Jellyfin's sign-in and transcoding, the timers and
+the smoke test, in that order.
 `./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
 follow docs/02-install.md for each app's first-run settings and the wiring
 between them.
@@ -128,6 +135,7 @@ make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed
 make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
+make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now; nightly on a timer
 make drill        # prove the newest backup restores, touching nothing
