@@ -214,7 +214,8 @@ compromised AdGuard or Unbound there cannot use the rest of the table. The
 host itself still holds the CrowdSec whitelist and Squid rows. Note also
 what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
-here can see.
+here can see. For the Proxmox host, its own firewall can refuse it
+(docs/08-proxmox.md §8).
 
 [06-segments.md](06-segments.md) works through the consumer devices this
 applies to — a wired TV and a downstream Wi-Fi router carrying IoT and phones —
@@ -250,7 +251,7 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it; away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
 | Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository | `${DNS_VIP}` if it takes DHCP |
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
-| Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | whatever the guest sets; `${DNS_VIP}` if it should follow |
+| Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5); a VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | selfhost-media's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |
 | Media VM's other containers | offered through its `daemon.json`, not enforced; the only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | selfhost-media's `DNS_SERVERS` | `${PI_LAN_IP}` by default; `${DNS_VIP}` when failover is on, and then it follows |
 | DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}` — **never** fails over, by decision |
