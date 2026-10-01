@@ -211,6 +211,29 @@ except Exception as exc:                                  # noqa: BLE001 - repor
     print("  ?  %-52s could not query: %s" % (label, exc))
     behind += 1
 
+# Intro Skipper publishes a manifest per Jellyfin release line. Only a build
+# the pinned Jellyfin can load is a candidate: same line, and a target no newer
+# than the image.
+label = "intro-skipper (scripts/jellyfin-plugins.sh)"
+try:
+    script = open("scripts/jellyfin-plugins.sh").read()
+    pinned = re.search(r"(?m)^INTRO_SKIPPER_VERSION=(\S+)$", script).group(1)
+    guid = re.search(r"(?m)^INTRO_SKIPPER_GUID=(\S+)$", script).group(1)
+    jf = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
+    server = tuple(int(x) for x in jf.groups())
+    manifest = fetch("https://raw.githubusercontent.com/intro-skipper/manifest/main/%d.%d/manifest.json" % server[:2])
+    found = [v["version"] for plugin in manifest if plugin.get("guid") == guid for v in plugin["versions"]
+             if tuple(int(x) for x in str(v.get("targetAbi", "0.0.0")).split(".")[:3]) <= server]
+    newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
+    if newest == pinned:
+        print("  ok %-52s current" % ("%s %s" % (label, pinned)))
+    else:
+        print("  -> %-52s newer: %s - move INTRO_SKIPPER_VERSION and INTRO_SKIPPER_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        behind += 1
+except Exception as exc:                                  # noqa: BLE001 - report, count
+    print("  ?  %-52s could not query: %s" % (label, exc))
+    behind += 1
+
 print()
 if behind:
     print("%d pin(s) behind, missing, not amd64 or unverified." % behind)

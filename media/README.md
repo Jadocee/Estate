@@ -121,8 +121,8 @@ make setup
 
 `make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
 preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), seeds, the stack, Jellyfin's sign-in and transcoding, the timers and
-the smoke test, in that order.
+`keep`), seeds, the stack, Jellyfin's plugins, sign-in and transcoding, the
+timers and the smoke test, in that order.
 `./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
 follow docs/02-install.md for each app's first-run settings and the wiring
 between them.
@@ -134,6 +134,7 @@ make validate     # the gate: .env, rendering, firewall, Compose, invariants
 make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed
+make plugins      # Jellyfin's pinned plugins: Intro Skipper
 make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak

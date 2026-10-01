@@ -180,6 +180,14 @@ fi
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 
+if plugins_out="$("${ROOT}/scripts/jellyfin-plugins.sh" --check 2>&1)"; then
+  pass "Jellyfin's pinned plugins match .env: Intro Skipper $([[ "${JELLYFIN_INTRO_SKIPPER:-true}" == true ]] && echo installed || echo absent)"
+  printf '%s\n' "${plugins_out}" | grep '^skip' | sed 's/^/      /'
+else
+  bad "Jellyfin's plugins have drifted - sudo ./scripts/jellyfin-plugins.sh:"
+  printf '%s\n' "${plugins_out}" | grep -v '^OK' | sed 's/^/      /'
+fi
+
 if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
     pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, the button, Quick Connect and discovery"

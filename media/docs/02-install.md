@@ -74,6 +74,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
+| `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`) for the gateway's Authentik to answer, saying what stands in the way |
 | `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
@@ -119,7 +120,10 @@ Authentik session first and then for the app's own login.
    \*arrs, Seerr, Jellystat, Janitorr and the next step, and put it in
    `JELLYFIN_API_KEY`. With the NVIDIA card, then run `make transcode`, and
    leave that page to it: it proves each codec in `.env` on the card and sets
-   the page to match (docs/01-proxmox.md, section 3).
+   the page to match (docs/01-proxmox.md, section 3). Intro Skipper, from the
+   `plugins` step, needs nothing here: it analyses each episode in the
+   background, and by default every device then offers to skip intros and
+   credits (docs/03-services.md).
 5. **Single sign-on** - copy the gateway's `JELLYFIN_OIDC_CLIENT_SECRET` into
    `JELLYFIN_SSO_CLIENT_SECRET` (`JELLYFIN_SSO_CLIENT_ID` ships as
    `jellyfin`), then `make sso`. It installs the pinned plugin, restarts

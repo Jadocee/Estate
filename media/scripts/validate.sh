@@ -204,6 +204,8 @@ for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSW
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
     fail("JELLYSTAT_JWT_SECRET is shorter than 32 characters")
+if env.get("JELLYFIN_INTRO_SKIPPER", "true") not in ("true", "false"):
+    fail("JELLYFIN_INTRO_SKIPPER must be true or false")
 for k in ("DECLUTTARR_TEST_RUN", "JANITORR_DRY_RUN"):
     if env.get(k) not in ("true", "false"):
         fail(f"{k} must be true or false")
@@ -548,6 +550,30 @@ NVIDIA
   fi
 else
   bad "compose.gpu-nvidia.yaml did not resolve - Jellyfin's access to the card was NOT checked"
+fi
+
+# --- Jellyfin's plugins ---------------------------------------------------------
+# Each Intro Skipper build targets one Jellyfin release. Jellyfin refuses a
+# build for a newer release, and one for an older release line may load and
+# then fail, so moving the Jellyfin tag alone would leave the plugin unloaded.
+abi="$(python3 - <<'ABI'
+import re
+script = open("scripts/jellyfin-plugins.sh").read()
+pin = re.search(r"(?m)^INTRO_SKIPPER_ABI=(\d+)\.(\d+)\.(\d+)\.\d+$", script)
+tag = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
+if not pin or not tag:
+    print("INTRO_SKIPPER_ABI in scripts/jellyfin-plugins.sh, or Jellyfin's tag in stacks/library.yaml, could not be read")
+else:
+    want, have = tuple(map(int, pin.groups())), tuple(map(int, tag.groups()))
+    if want[:2] != have[:2] or want > have:
+        print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s - move INTRO_SKIPPER_VERSION,"
+              " its SHA-256 and INTRO_SKIPPER_ABI with the Jellyfin pin" % (".".join(map(str, want)), ".".join(map(str, have))))
+ABI
+)"
+if [[ -z "${abi}" ]]; then
+  pass "Intro Skipper's pinned build is one the pinned Jellyfin loads"
+else
+  bad "${abi}"
 fi
 
 # --- scripts ----------------------------------------------------------------
