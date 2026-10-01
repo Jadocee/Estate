@@ -45,7 +45,6 @@ for var in JELLYFIN_SSO_CLIENT_ID JELLYFIN_SSO_CLIENT_SECRET JELLYFIN_API_KEY \
 done
 
 plugins="${CONFIG_ROOT}/jellyfin/data/plugins"
-dir="${plugins}/SSO Authentication_${SSO_VERSION}"
 endpoint="https://auth.${DOMAIN}/application/o/jellyfin/"
 fail=0
 
@@ -54,47 +53,20 @@ if [[ "$(docker inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != 
   exit 1
 fi
 
-wait_healthy() {
-  local _
-  for _ in $(seq 1 60); do
-    [[ "$(docker inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
-    sleep 5
-  done
-  echo "FAIL  media-jellyfin did not come back healthy within five minutes: docker compose logs jellyfin" >&2
-  return 1
-}
-
 # --- the plugin files -----------------------------------------------------------
-if [[ -f "${dir}/SSO-Auth.dll" ]]; then
-  echo "OK    the SSO plugin ${SSO_VERSION} is installed"
-elif [[ "${mode}" == check ]]; then
-  echo "FAIL  the SSO plugin ${SSO_VERSION} is not installed: sudo ./scripts/jellyfin-sso.sh"
-  fail=1
-else
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "${tmp}"' EXIT
-  curl -fsSL --max-time 120 -o "${tmp}/sso.zip" "${SSO_URL}"
-  if ! printf '%s  %s\n' "${SSO_SHA256}" "${tmp}/sso.zip" | sha256sum -c --status; then
-    echo "FAIL  the SSO plugin download does not match the pinned SHA-256; nothing was installed" >&2
-    exit 1
-  fi
-  python3 - "${tmp}/sso.zip" "${tmp}/plugin" <<'PY'
-import sys, zipfile
-archive = zipfile.ZipFile(sys.argv[1])
-for name in archive.namelist():
-    if name.startswith("/") or ".." in name.split("/"):
-        sys.exit("refusing to extract %s" % name)
-archive.extractall(sys.argv[2])
-PY
-  install -d -o "${PUID}" -g "${PGID}" -m 0750 "${plugins}"
-  find "${plugins}" -mindepth 1 -maxdepth 1 -type d -name 'SSO Authentication_*' -exec rm -rf {} +
-  mv "${tmp}/plugin" "${dir}"
-  chown -R "${PUID}:${PGID}" "${dir}"
-  chmod -R u=rwX,g=rX,o= "${dir}"
-  echo "SET   the SSO plugin ${SSO_VERSION}, checked against its pinned SHA-256; restarting Jellyfin to load it"
-  docker restart media-jellyfin >/dev/null
-  wait_healthy
-fi
+installed=0
+jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
+  "${SSO_URL}" SSO-Auth.dll || installed=$?
+case "${installed}" in
+  0) ;;
+  10)
+    echo "      restarting Jellyfin to load it"
+    docker restart media-jellyfin >/dev/null
+    jellyfin_wait_healthy ;;
+  *)
+    [[ "${mode}" == check ]] || exit 1
+    fail=1 ;;
+esac
 
 # --- what Jellyfin has made of it ------------------------------------------------
 # The plugin's Add replaces a provider's whole configuration, CanonicalLinks

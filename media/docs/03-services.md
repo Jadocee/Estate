@@ -119,6 +119,26 @@ with it, because the plugin replaces a provider's configuration whole. Browsers 
 Authentik; television and phone apps by Quick Connect, approved from a signed-in
 browser; Seerr through Jellyfin, by the same Quick Connect.
 
+**Intro Skipper** is the other pinned plugin, installed by
+`scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
+`make setup` and `make reload`). It pins release 1.10.11.24, the build for
+Jellyfin 10.11.11, by SHA-256. It finds each episode's intro, recap, preview
+and credits by their audio, which it fingerprints with the Chromaprint in
+Jellyfin's FFmpeg, and by chapter names and black frames.
+
+- **When it runs.** It analyses an episode as soon as it is added. Its
+  *Detect and Analyze Media Segments* task, under Dashboard > Scheduled
+  Tasks, catches up on the rest every night at midnight, two files at a
+  time and at below-normal priority.
+- **What viewers see.** It records what it finds as Jellyfin's own media
+  segments, and since Jellyfin 10.10 it changes nothing in Jellyfin's web
+  pages. Each device skips, or offers a skip button, as its **Settings >
+  Playback > Media Segment Actions** say. The default is *Ask to Skip* for
+  intros and credits; it is kept per device.
+- **Leaving a library out.** Untick Intro Skipper under the library's
+  **Media segment providers**.
+- **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
+
 **The LDAP outpost** is the alternative: Jellyfin household accounts from the
 Authentik on the Pi, checked by password. Create an LDAP provider and outpost
 in Authentik, put the outpost's token in `AUTHENTIK_LDAP_TOKEN`, enable

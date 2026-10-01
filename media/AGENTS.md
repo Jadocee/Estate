@@ -36,6 +36,8 @@ each twice.
 - [x] Jellyfin signs in through the gateway's Authentik, second factor and all:
       the SSO plugin pinned by SHA-256, groups for access and administration,
       Quick Connect for televisions and phones, tested end to end (section 8)
+- [x] Intro Skipper's skip prompts for intros and credits, from a plugin
+      pinned by SHA-256 whose build validate.sh ties to the Jellyfin pin
 - [x] Jellyfin transcodes on an NVIDIA card passed through, a GTX 1070 Ti,
       each codec proven on the card before Jellyfin is told of it; run
       against a stand-in card, not the card itself (section 7)
@@ -190,6 +192,7 @@ The contract, all of it:
 | **`make sso` waits for Authentik**, up to `SSO_WAIT`, fifteen minutes, and names what stands in the way | This VM is often installed while the gateway is still coming up, and Authentik's first start runs some 780 migrations. One ten-second try failed the step for causes that would have cleared by themselves, and named none. Each attempt is sorted by curl's exit status and the HTTP code: what can clear by itself - a name that does not resolve yet, nothing listening, a certificate not yet issued, 502 to 504, a 404 from Traefik before its route exists or from Authentik before the gateway declares the client - is waited on and reported each minute; what cannot - a 403, an issuer naming another `DOMAIN` - ends the wait at once. Time is wall-clock, and each attempt bounded. `--check`, which `make smoke` runs, asks once. All ten outcomes were reproduced against a stand-in | One try fails installs that were only early. Waiting on a 403 spends fifteen minutes on something only a person can fix |
 | **Jellyfin's NVENC settings come from `.env`, set only once the card has done each codec** | Jellyfin takes a codec in its hardware list as one the card decodes. When NVDEC refuses it, the pipeline built on `-hwaccel_output_format cuda` has no way back to the CPU, so every stream in that codec fails. `jellyfin-transcode.sh` runs Jellyfin's own FFmpeg in its container, as its account, the way Jellyfin 10.11.11 builds its commands (`-hwaccel cuda`, `-c:v av1` for AV1, `tonemap_cuda` for HDR). A decode passes only if its frames reach `scale_cuda` in GPU memory, and the probe must end with its sentinel, or a run cut short would pass the codecs it never reached. The names are the ones the transcoding page offers for NVENC in 10.11.11, MPEG-4 Part 2 among them. The defaults are a GTX 1070 Ti's: Pascal has no AV1 and no HEVC range extensions | Ticking codecs in the dashboard, or copying another card's list, breaks playback in whatever the card cannot do, and the next `make reload` puts `.env`'s list back anyway. Trusting the list unproven turns a driver update that took the card into films that fail to play, not a smoke failure |
 | **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
+| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release: 1.10.11.24's `targetAbi` is 10.11.11.0. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail, so validate.sh fails a pin that does not match the Jellyfin image, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces any other version with the pin. The install routine is the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
 
 ---
@@ -252,6 +255,9 @@ make smoke
    which `jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick
    Connect sign-in was read in its source at v3.4.1, not run: its image
    could not be pulled here.
+7. **Intro Skipper's detection was not run on real episodes**: the test
+   library held none. Its install, its load, its scheduled tasks and every
+   converge path were.
 
 ---
 
@@ -302,6 +308,20 @@ no DNS over TLS and no Cloudflare.
 - The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
   Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
   another LAN host's 443.
+- Intro Skipper, against Jellyfin 10.11.11:
+  - release 1.10.11.24 matched the MD5 in the plugin's manifest and the
+    SHA-256 pinned here;
+  - it was installed, and loaded after one restart. Jellyfin listed it
+    Active, registered its two tasks, and wrote its `meta.json` with
+    `autoUpdate: false`;
+  - a second run, and `--check`, changed nothing;
+  - another version in its place was replaced by the pin, and a download
+    that did not match the pin installed nothing;
+  - disabled in the dashboard, it was reported, before and after the
+    restart that applies that;
+  - `JELLYFIN_INTRO_SKIPPER=false` removed it, and `true` put it back;
+  - the SSO plugin's install, moved into the same routine, installed 4.0.0.4,
+    which loaded beside it.
 - Transcoding, against Jellyfin 10.11.11 with the stand-in card: a converge
   set NVENC and the declared codecs; a second run and `--check` changed
   nothing; settings changed through the API made `--check` fail and a

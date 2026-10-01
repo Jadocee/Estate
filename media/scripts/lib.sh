@@ -70,3 +70,62 @@ media_dirs() {
 profile_on() {
   [[ ",${COMPOSE_PROFILES// /}," == *",${1:?},"* ]]
 }
+
+# Jellyfin back from a restart: its healthcheck passing, within five minutes.
+jellyfin_wait_healthy() {
+  local _
+  for _ in $(seq 1 60); do
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
+    sleep 5
+  done
+  echo "FAIL  media-jellyfin did not come back healthy within five minutes: docker compose logs jellyfin" >&2
+  return 1
+}
+
+# A Jellyfin plugin from its release archive at the pinned version, refused
+# unless the archive matches the pinned SHA-256: a plugin runs inside Jellyfin
+# with all of its access, and a catalogue checks only an MD5 from a manifest
+# its own publisher writes. Every other version of the plugin is removed.
+# Returns 0 when the pinned version is in place, 10 when it was installed now
+# and Jellyfin must restart to load it, and 1 when it is missing (check) or
+# could not be installed.
+#   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll>
+jellyfin_plugin() {
+  local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7"
+  local dir="${plugins}/${name}_${version}" tmp
+  if [[ -f "${dir}/${dll}" ]]; then
+    echo "OK    the ${name} plugin ${version} is installed"
+    return 0
+  fi
+  if [[ "${mode}" == check ]]; then
+    echo "FAIL  the ${name} plugin ${version} is not installed"
+    return 1
+  fi
+  tmp="$(mktemp -d)"
+  if ! curl -fsSL --max-time 120 -o "${tmp}/plugin.zip" "${url}"; then
+    echo "FAIL  the ${name} plugin ${version} could not be downloaded from ${url}" >&2
+  elif ! printf '%s  %s\n' "${sha256}" "${tmp}/plugin.zip" | sha256sum -c --status; then
+    echo "FAIL  the ${name} plugin download does not match the pinned SHA-256; nothing was installed" >&2
+  elif python3 - "${tmp}/plugin.zip" "${tmp}/plugin" "${dll}" <<'PY'
+import sys, zipfile
+archive = zipfile.ZipFile(sys.argv[1])
+for name in archive.namelist():
+    if name.startswith("/") or ".." in name.split("/"):
+        sys.exit("FAIL  refusing to extract %s" % name)
+if sys.argv[3] not in archive.namelist():
+    sys.exit("FAIL  the archive holds no %s; nothing was installed" % sys.argv[3])
+archive.extractall(sys.argv[2])
+PY
+  then
+    install -d -o "${PUID}" -g "${PGID}" -m 0750 "${plugins}"
+    find "${plugins}" -mindepth 1 -maxdepth 1 -type d -name "${name}_*" -exec rm -rf {} +
+    mv "${tmp}/plugin" "${dir}"
+    chown -R "${PUID}:${PGID}" "${dir}"
+    chmod -R u=rwX,g=rX,o= "${dir}"
+    rm -rf "${tmp}"
+    echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
+    return 10
+  fi
+  rm -rf "${tmp}"
+  return 1
+}
