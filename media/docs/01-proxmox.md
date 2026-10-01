@@ -6,18 +6,28 @@ Docker daemon are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model - "an ordinary LAN member at
 `VM_MEDIA_HOST` that answers the Pi alone" - is literally true of it.
 
+The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
+its address, gateway and resolver, the VLAN-aware bridge, and who may reach
+its web UI. Everything here is done in that web UI. The few steps that need a
+shell on the host use its **Shell** (the node, then Shell).
+
 ## 1. Create the VM
 
 Debian 13 (trixie) is what the scripts are written and tested against.
 
-| Setting | Value | Why |
+In the web UI, **Create VM** (top right) asks for these settings tab by tab;
+tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
+choose the Debian 13 netinst ISO, which the host downloads for itself (the
+gateway's docs/08-proxmox.md, section 10).
+
+| Setting (wizard tab) | Value | Why |
 |---|---|---|
-| Machine | `q35`, BIOS `OVMF (UEFI)` | PCIe passthrough, section 3, needs both |
-| CPU | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides |
-| Memory | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
-| OS disk | 64 GiB, VirtIO SCSI single, `discard=on`, `iothread=1`, `ssd=1`, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
-| Network | VirtIO on `vmbr0`, the LAN bridge, Proxmox firewall off for this NIC | the VM filters for itself; two firewalls on one path is two places to look |
-| Options | QEMU Guest Agent: enabled; Start at boot: yes | clean shutdowns, and consistent backups (section 4) |
+| Machine (System) | `q35`, BIOS `OVMF (UEFI)` | PCIe passthrough, section 3, needs both |
+| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides |
+| Memory (Memory) | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
+| OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, no VLAN tag, *Firewall* unticked | the VM filters for itself; two firewalls on one path is two places to look |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns, and consistent backups (section 4) |
 
 Then, in the VM:
 
@@ -28,9 +38,9 @@ systemctl enable --now qemu-guest-agent
 
 Give the VM a fixed address - `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
 The gateway expects it there (its `.env` carries the same value), and the
-router should hand it out by reservation, as the gateway's docs/05-router.md
-describes for every server. On Proxmox the virtio NIC is `ens18`; that is
-`LAN_IF`.
+router reserves it outside its DHCP pool, as the gateway's docs/08-proxmox.md
+section 1 and docs/05-router.md section 1 set out. On Proxmox the virtio NIC
+is `ens18`; that is `LAN_IF`.
 
 ## 2. Storage for DATA_ROOT
 
@@ -45,8 +55,12 @@ Three ways to give the VM that filesystem, in order of preference:
 **a. Pass a whole disk through.** The simplest and the fastest. The VM owns
 the disk outright; the host stops using it.
 
+The web UI has no field for a whole disk, so this one is a command, in the
+node's Shell:
+
 ```bash
-# on the Proxmox host - by-id, never /dev/sdX, which can change at boot
+# by-id, never /dev/sdX, which can change at boot
+ls -l /dev/disk/by-id/ | grep -v part
 qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0,discard=on
 ```
 
@@ -89,10 +103,10 @@ fine for direct play and one or two software transcodes. With one, add the
 matching file to `COMPOSE_FILE` in `.env` - and not before, because a
 `devices:` entry for an absent device stops the container starting at all.
 
-Both vendors need IOMMU on the host first:
+Both vendors need IOMMU on the host first, set in the node's Shell:
 
 ```bash
-# Proxmox host, GRUB: add to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub
+# GRUB: add to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub
 #   intel_iommu=on iommu=pt          (AMD CPUs: iommu=pt; the IOMMU is on by default)
 update-grub
 # systemd-boot (ZFS root): add the same to /etc/kernel/cmdline, then
@@ -106,7 +120,9 @@ dmesg | grep -e DMAR -e IOMMU          # "IOMMU enabled"
 
 ### Intel iGPU (Quick Sync)
 
-Pass the whole iGPU to the VM; the host then has no console on it.
+Pass the whole iGPU to the VM; the host then has no console on it. In the
+web UI: the VM's **Hardware > Add > PCI Device**, *Raw Device* `0000:00:02.0`,
+and under *Advanced*, **PCI-Express**. The same in the Shell:
 
 ```bash
 qm set <vmid> --hostpci0 0000:00:02.0,pcie=1
@@ -132,8 +148,9 @@ Written for the GTX 1070 Ti, a Pascal (GP104) card. Another NVIDIA card
 differs in its PCI IDs, its driver branch and the codecs it does, and the
 steps are otherwise the same.
 
-**On the Proxmox host**, bind both of the card's functions, the GPU and its
-HDMI audio, to `vfio-pci`, so that no host driver claims either:
+**On the Proxmox host**, in the node's Shell, bind both of the card's
+functions, the GPU and its HDMI audio, to `vfio-pci`, so that no host driver
+claims either:
 
 ```bash
 lspci -nn | grep -i nvidia
@@ -158,7 +175,15 @@ then goes dark; the web UI and SSH carry on.
 Pass the card to the VM with ballooning off. Passthrough pins all of the VM's
 memory for the card's DMA, so a balloon could never give any back, and the
 host needs the VM's whole memory free to start it. Leave Primary GPU off: the
-card transcodes, and the VM keeps its own console.
+card transcodes, and the VM keeps its own console. In the web UI:
+
+1. The VM's **Hardware > Memory**: under *Advanced*, untick **Ballooning
+   Device**.
+2. **Hardware > Add > PCI Device**: *Raw Device* `0000:01:00.0`, the GP104
+   [GeForce GTX 1070 Ti], with **All Functions** ticked. Under *Advanced*,
+   tick **PCI-Express** and leave **Primary GPU** unticked.
+
+The same in the Shell:
 
 ```bash
 qm set <vmid> --hostpci0 0000:01:00,pcie=1 --balloon 0
@@ -285,6 +310,10 @@ images, configuration - in one restore.
   never included.
 - Schedule it after the VM's own backup, 04:00 or later, so each Proxmox
   backup also carries that night's archive if `BACKUP_DEST` is on the OS disk.
+
+In the web UI: **Datacenter > Backup > Add**, the storage that holds backups,
+Schedule `04:30`, Selection mode *Include selected VMs* with this VM ticked,
+and Mode **Snapshot**.
 
 ## 5. The way back in
 
