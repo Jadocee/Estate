@@ -18,8 +18,9 @@ vocabulary. If a click path has drifted, the verification still holds.
 | Setting | Value | Why |
 |---|---|---|
 | LAN interface | `${ROUTER_IP}` on `${LAN_SUBNET}` | the Pi's `12-lan.network` sets this as its gateway |
-| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}` **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
+| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}`, the servers' fixed addresses `${PROXMOX_HOST}`, `${VM_APPS_HOST}` and `${VM_MEDIA_HOST}`, **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
 | Address reservation | reserve `${PI_LAN_IP}` to the Pi's MAC | belt and braces, and it documents the address in the router's own UI |
+| Address reservation | reserve `${PROXMOX_HOST}` to the MAC of the host's `vmbr0`, and `${VM_APPS_HOST}` and `${VM_MEDIA_HOST}` to their VMs' | the host is static from its installer; every route, monitor and firewall here names these addresses (docs/08-proxmox.md §1) |
 | Address reservation | reserve `${STANDBY_LAN_IP}` to the standby's MAC — the Pi Zero 2 W's USB Ethernet adapter | the standby takes its first address from DHCP, before its `firewall-setup.sh` makes that address static, so the reservation is also what keeps an SSH session alive through the switch |
 | `${DNS_VIP}` | excluded from the pool, and **never** reserved or bound to a MAC | it has no MAC of its own. keepalived answers ARP for it with the MAC of whichever node holds it and announces every move with gratuitous ARP (docs/07-standby.md). A reservation or an IP-MAC binding names one node's MAC and refuses the other's |
 
@@ -498,7 +499,7 @@ keeps working and stops enforcing.
 
 | Setting | Where | Re-check after |
 |---|---|---|
-| Address reservations for the Pi, the standby, the TV and any access point | DHCP | a firmware update or an Omada re-adoption |
+| Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV and any access point | DHCP | a firmware update or an Omada re-adoption |
 | The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
 | The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |

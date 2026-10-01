@@ -1,0 +1,357 @@
+# The Proxmox VE host
+
+The Proxmox host runs the media VM, the apps VM and the DMZ's hosts. Like the
+router (docs/05-router.md), it holds configuration this repository cannot
+render or validate:
+
+- its address and its default route;
+- its resolver;
+- the bridge that carries VLAN `${DMZ_VLAN_ID}`;
+- who may reach its web UI.
+
+This page sets each one, with the example values from `.env.example`.
+
+Only the installer runs on the machine's own screen and keyboard. Everything
+after it is done in the web UI at `https://${PROXMOX_HOST}:8006`. The few steps
+that need a shell use the node's **Shell** (the node, then Shell), a terminal
+in the browser.
+
+It is written against Proxmox VE 9.2 (May 2026, Debian 13). Menu labels move
+between releases, so each step says what it must achieve.
+
+```mermaid
+flowchart LR
+  RTR["ER7206, ${ROUTER_IP}<br/>the default gateway"]
+  PI["Pi, ${PI_LAN_IP}<br/>DNS, Traefik, WireGuard"]
+  SW["the switch, or the ER7206's own LAN ports"]
+  subgraph PVE["Proxmox host"]
+    NIC["nic0"] --- BR["vmbr0, VLAN-aware<br/>the host's only address, ${PROXMOX_HOST}"]
+    BR --- APPS["apps VM, ${VM_APPS_HOST}"]
+    BR --- MEDIA["media VM, ${VM_MEDIA_HOST}"]
+    BR ---|"tag ${DMZ_VLAN_ID}"| DMZ["DMZ VMs, ${DMZ_WEB_HOST} and ${DMZ_API_HOST}"]
+  end
+  RTR --- SW
+  PI --- SW
+  SW ---|"the LAN untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged, PVID 1"| NIC
+```
+
+## 1. The address plan
+
+Every address the host and its guests use is already a value in this
+repository's `.env`.
+
+| Variable | Example | Held by | How |
+|---|---|---|---|
+| `${ROUTER_IP}` | `192.168.0.1` | the ER7206 | the LAN's default gateway |
+| `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static; the LAN's resolver |
+| `${PROXMOX_HOST}` | `192.168.0.10` | the Proxmox host, on `vmbr0` | static, set in the installer |
+| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | fixed, by reservation or in the guest |
+| `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | fixed, by reservation or in the guest (selfhost-media's docs/01-proxmox.md) |
+| `${ADMIN_SUBNET}` | `192.168.0.224/28` | the machines you administer from | reserved into it (docs/05-router.md §1) |
+| `${DMZ_SUBNET}` | `10.20.0.0/24` on VLAN `${DMZ_VLAN_ID}` | the DMZ's VMs | static, with `${DMZ_PI_IP}` as gateway (docs/05-router.md §4) |
+
+Keep every one of these outside the router's DHCP pool. A pool of
+`192.168.0.100` to `192.168.0.199` does that. Also reserve each server's
+address to its MAC on the router: that records the address in the router's UI,
+and stops it being handed to anything else. With DNS failover on,
+`${STANDBY_LAN_IP}` and `${DNS_VIP}` join the plan (docs/07-standby.md).
+
+## 2. Before installing
+
+**The host's firmware (BIOS or UEFI setup):**
+
+- **VT-x or AMD-V (SVM) on:** every VM needs it.
+- **VT-d or AMD-Vi (the IOMMU) on:** passing a card through needs it, such as
+  the GTX 1070 Ti to the media VM.
+- **Above 4G decoding on**, where offered: a passed-through card's memory is
+  mapped there.
+- **Primary display on the integrated graphics**, if the CPU has any. A host
+  that boots on the GTX 1070 Ti keeps part of the card's memory
+  (selfhost-media's docs/01-proxmox.md, section 3).
+- **Restore on AC power loss: Power On.** The host then comes back after a
+  power cut by itself, and so does every VM set to start at boot.
+- **UEFI boot.** Secure Boot may stay on: Proxmox VE's boot chain is signed.
+
+**Cabling.** Connect the host's network port to a switch port, or an ER7206
+LAN port, that carries:
+
+- the LAN untagged;
+- VLAN `${DMZ_VLAN_ID}` tagged;
+- PVID 1.
+
+docs/05-router.md §4 sets this out. Without VLAN `${DMZ_VLAN_ID}` the LAN
+still works, but the DMZ's VMs have nowhere to go.
+
+**The router.** `${PROXMOX_HOST}` must be outside the DHCP pool before the
+installer takes it. The reservation can wait until the host's MAC is known
+(section 5).
+
+**Disks.** Disconnect the disk that holds the media library, or at least never
+select it. It goes to the media VM whole (selfhost-media's docs/01-proxmox.md,
+section 2), and the installer erases whatever disk it is pointed at.
+
+**The ISO.** Download the current Proxmox VE ISO from
+`https://www.proxmox.com/en/downloads`. Compare its SHA-256 with the one
+published beside it, then write it to a USB stick with balenaEtcher, Rufus in
+DD mode, or `dd`.
+
+## 3. The installer, on the machine's own screen
+
+Boot the stick and choose **Install Proxmox VE (Graphical)**.
+
+| Screen | Set | Why |
+|---|---|---|
+| Target Harddisk | the OS SSD. **Options**: `ext4` for one disk, `zfs (RAID1)` for two identical ones | the VMs' OS disks live here. ZFS's mirror survives a dead disk, and takes up to a tenth of the host's memory for its cache |
+| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country picks the package mirror; the time zone stamps every log and backup |
+| Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
+| Management Network Configuration | the table below | |
+| Summary | tick *Automatically reboot after successful installation*, then *Install* | |
+
+| Field | Value | Why |
+|---|---|---|
+| Management Interface | the port cabled in section 2 | the bridge, and with it the host's address, is built on it |
+| Pin network interface names | leave it ticked | the port is then `nic0`, tied to its MAC, so a BIOS update or another card cannot rename the port `vmbr0` is built on |
+| Hostname (FQDN) | `pve.home.arpa` | below |
+| IP Address (CIDR) | `${PROXMOX_HOST}/24`, `192.168.0.10/24` | the address that the gateway's `pve` route, Uptime Kuma and the VMs' firewalls all name |
+| Gateway | `${ROUTER_IP}`, `192.168.0.1` | **the router, never the Pi**. The Pi's forward chain drops LAN-to-LAN traffic, so a default route through the Pi is no route at all (docs/04-services.md) |
+| DNS Server | `${PI_LAN_IP}`, `192.168.0.2`; `${DNS_VIP}` once failover is on | AdGuard. Section 5 adds a fallback |
+
+The installer pre-fills these fields from DHCP; overwrite every one.
+
+**The hostname is not `pve.${DOMAIN}`.** That name is the gateway's route:
+every LAN client resolves it to `${PI_LAN_IP}`, Traefik's address, while the
+host would resolve it to itself. One name for two machines works until someone
+types `ssh pve.${DOMAIN}` and reaches the Pi. `home.arpa` is the zone RFC 8375
+reserves for home networks, so nothing else uses it. The node's name, `pve`,
+is what the web UI shows. Choose it now: renaming a node later means editing
+several files by hand.
+
+After the reboot, the console shows the address to open,
+`https://192.168.0.10:8006/`. Nothing more is done at the machine.
+
+## 4. First login, in the browser
+
+From a machine in `${ADMIN_SUBNET}`, open `https://${PROXMOX_HOST}:8006`.
+
+- **The certificate warning** is expected on this direct address: the host
+  made its certificate for itself.
+- **Log in** as `root`, realm **Linux PAM standard authentication**, with the
+  installer's password.
+- **The *No valid subscription* notice** is only information. A Community
+  subscription removes it and funds the project.
+
+**Through the gateway**, the same UI is at `https://pve.${DOMAIN}`:
+
+- Authentik asks first, with its second factor, then Proxmox's own login, all
+  under the gateway's certificate.
+- It answers from `${ADMIN_SUBNET}` and over WireGuard only (`chain-admin`),
+  and needs the gateway installed.
+- Large uploads, such as an ISO, go through the direct address, or by
+  **Download from URL** (section 10). Over HTTP/3, Traefik cuts off a request
+  that takes more than a minute to arrive (AGENTS.md §8).
+
+## 5. The host's own settings
+
+On the node, under **System**:
+
+**Time.** Set the time zone to `${TZ}`. Chrony already keeps the clock.
+
+**DNS.**
+
+| Field | Value |
+|---|---|
+| Search domain | `home.arpa` |
+| DNS server 1 | `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on |
+| DNS server 2 | `1.1.1.1` |
+| DNS server 3 | empty |
+
+The second server breaks the rule docs/05-router.md §2 sets for the LAN. The
+difference is the reason:
+
+- **That rule is for DHCP clients.** They pick freely among the resolvers they
+  are given, so a secondary takes about half their lookups past AdGuard.
+- **This host asks in order.** Its Debian resolver moves to the second server
+  only when the first does not answer or reports a server failure.
+- **So:** AdGuard answers everything while it is up. While the Pi is down, the
+  hypervisor can still update and download.
+- **It needs no name in `${DOMAIN}`**, which the public resolver would not
+  know.
+
+If the router ever denies outbound DNS to everything but the Pi
+(docs/05-router.md §2), the fallback goes with it, and nothing else changes.
+
+**Hosts.** The list holds `${PROXMOX_HOST} pve.home.arpa pve`. If it shows
+`127.0.1.1` instead, correct it: the web UI's services look up the node's name
+there.
+
+**Network.** Edit `vmbr0`:
+
+- IPv4/CIDR `${PROXMOX_HOST}/24` and Gateway `${ROUTER_IP}`, as the installer
+  set them;
+- Bridge ports `nic0`;
+- **VLAN aware** ticked.
+
+Then click **Apply Configuration**.
+
+The VLAN-aware bridge carries VLAN `${DMZ_VLAN_ID}` to the DMZ's VMs. Each of
+them takes VLAN Tag `${DMZ_VLAN_ID}` on its network device (docs/05-router.md
+§4, step 6); a LAN VM's device takes no tag.
+
+The host takes no address in VLAN `${DMZ_VLAN_ID}`, so there is no
+`vmbr0.${DMZ_VLAN_ID}`. An address there would let the DMZ reach the host
+without passing the Pi.
+
+**The reservation.** Now reserve `${PROXMOX_HOST}` on the router, to the MAC
+the router shows for that address. That is `vmbr0`'s MAC:
+`ip -br link show vmbr0` in the Shell prints it.
+
+## 6. Packages
+
+Without a subscription, the enterprise repositories refuse updates. On the node
+(**pve** in the tree), go to **Updates > Repositories**:
+
+1. Select each repository marked *enterprise*, `pve-enterprise` and Ceph's,
+   and **Disable** it.
+2. **Add**, choose Repository **No-Subscription**, then **Add**.
+
+Then, under **Updates**:
+
+1. **Refresh**.
+2. **Upgrade**, which runs the upgrade in a console window.
+3. If the upgrade installed a new kernel, **Reboot** the node (top right).
+
+**Optional: cache downloads through the Pi.** Set **Datacenter > Options >
+HTTP proxy** to `http://${PI_LAN_IP}:3128`. The host's downloads then go
+through the gateway's Squid, which caches Debian's and Proxmox's packages
+(docs/02-networking.md). The cost: while the Pi is down, the host downloads
+nothing.
+
+## 7. Accounts and the second factor
+
+**Datacenter > Permissions > Two Factor > Add > TOTP** for `root@pam`. Scan
+the code with your authenticator app. Then **Add > Recovery Keys** as well,
+and store them with the password.
+
+- The web UI then asks for the code at every login, on the direct address and
+  on `pve.${DOMAIN}` alike.
+- TOTP rather than WebAuthn, because WebAuthn binds to one origin and this UI
+  has two.
+- The machine's own console and SSH still use the Linux password and keys,
+  untouched by the second factor.
+
+**Optional: an account of your own for day-to-day work.**
+
+1. **Datacenter > Permissions > Users > Add**, realm *Proxmox VE
+   authentication server*.
+2. **Permissions > Add > User Permission**: path `/`, role `Administrator`.
+3. Give it a TOTP of its own.
+
+`root@pam` then stays for the console and for recovery.
+
+## 8. The firewall: the web UI for the admin range and the Pi only
+
+The gateway's `chain-admin` restricts the route `pve.${DOMAIN}`. A LAN device
+connecting to `${PROXMOX_HOST}:8006` directly, though, is switched traffic the
+Pi never sees (docs/06-segments.md §2.1), and only this host can refuse it.
+
+Proxmox's firewall admits the web UI (8006), SSH (22) and the consoles from
+its `management` set. It also adds the whole local network to that set,
+unless an alias named `local_network` says otherwise. So:
+
+1. **Prepare.** Work from a machine in `${ADMIN_SUBNET}`. Keep the host's own
+   screen and keyboard within reach until step 5 passes.
+2. **Narrow the local network.** **Datacenter > Firewall > Alias > Add**: Name
+   `local_network`, IP/CIDR `${PROXMOX_HOST}/32`. This replaces the LAN-wide
+   value Proxmox computes, as its documentation recommends for a single host.
+3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
+   Name `management`. Select it and **Add** two entries:
+   - `${ADMIN_SUBNET}`;
+   - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and every WireGuard peer
+     arrive (docs/02-networking.md).
+4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
+   **Yes**.
+   - The input policy stays DROP.
+   - The node's own Firewall option is already Yes.
+   - The VMs are unaffected. Each VM's firewall is a separate switch, left
+     off, because each guest filters for itself.
+5. **Prove it:**
+   - in the Shell, `pve-firewall localnet` reports `local_network` as user
+     defined;
+   - the UI keeps working from the admin machine, and so does
+     `https://pve.${DOMAIN}`;
+   - Uptime Kuma's *Proxmox VE* monitor stays up;
+   - from a phone on the household Wi-Fi, outside `${ADMIN_SUBNET}`,
+     `https://${PROXMOX_HOST}:8006` no longer loads.
+
+If the UI stops answering you, recover at the host's own console:
+`pve-firewall stop`, correct the alias or the set, then `pve-firewall start`.
+
+## 9. Notifications, optional
+
+Proxmox reports failed backups, available updates and the system's own mail,
+the disk monitors' included, through its notification system. By default that
+is mail to the installer's address, which a home connection usually cannot
+deliver.
+
+To send them where the gateway's alerts go (`ALERT_URL`, an ntfy topic), use
+**Datacenter > Notifications > Add > Webhook**:
+
+| Field | Value |
+|---|---|
+| Endpoint Name | `ntfy` |
+| Method/URL | `POST`, `https://ntfy.sh/{{ secrets.channel }}` |
+| Headers | `Markdown` = `yes` |
+| Body | `{{ message }}` |
+| Secrets | `channel` = the topic: the gateway's, or one of its own |
+
+A secret is stored where only root can read it. That matters, because the
+topic is the credential.
+
+1. **Test** sends one notification.
+2. Edit the matcher `default-matcher`, and tick `ntfy` among the targets it
+   notifies.
+
+## 10. Then the guests
+
+- **ISO images.** On storage **local**, open **ISO Images > Download from
+  URL**. Paste the image's URL and, under the advanced options, its SHA-256.
+  The host downloads it itself, so the upload limit through Traefik never
+  applies.
+- **The media VM.** Follow selfhost-media's docs/01-proxmox.md:
+  - **Create VM** with the settings in its section 1;
+  - the data disk of its section 2;
+  - the GTX 1070 Ti of its section 3.
+- **The apps VM.** Bridged to `vmbr0`, with no VLAN tag, at
+  `${VM_APPS_HOST}`. Its UI is on 8080, where the `apps` route forwards
+  (docs/04-services.md).
+- **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
+  docs/05-router.md §4, step 6, says.
+- **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
+  returns with the host after a power cut.
+
+## 11. Verify
+
+In the Shell:
+
+```bash
+hostname -f                          # pve.home.arpa
+ip -br addr show vmbr0               # UP, 192.168.0.10/24
+ip route show default                # default via 192.168.0.1: the router, not the Pi
+grep nameserver /etc/resolv.conf     # 192.168.0.2, then 1.1.1.1
+bridge -c vlan show dev nic0         # 1 PVID Egress Untagged, and 2-4094: the bridge is VLAN-aware
+pve-firewall status                  # Status: enabled/running, once section 8 is done
+```
+
+From the admin machine:
+
+- `https://${PROXMOX_HOST}:8006` reaches the login;
+- `https://pve.${DOMAIN}` reaches it too, after Authentik.
+
+On the gateway, Uptime Kuma's *Proxmox VE* monitor is up.
+
+Re-check sections 5 and 8 after a reinstall, or after a major upgrade:
+
+- the bridge's VLAN awareness;
+- the resolvers;
+- the `local_network` alias, which is the part that silently readmits the
+  whole LAN if it goes missing.

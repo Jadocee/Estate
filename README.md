@@ -155,8 +155,9 @@ that was supposed to authenticate them.
    forward auth), `chain-identity` (Authentik's own routes) and `chain-admin`
    (a narrower admin range, plus forward auth — a television on the LAN is not
    in the admin range, so `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it;
-   a direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic and
-   unaffected). Every router picks exactly one, and validation fails if any
+   a direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic,
+   which only the host's own firewall can refuse, docs/08-proxmox.md §8).
+   Every router picks exactly one, and validation fails if any
    router has none, or has one that would answer a caller from outside the LAN
    and WireGuard — so a forward put back on the router would publish nothing.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
@@ -290,6 +291,7 @@ checked" when its checkout is absent.
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
+| [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values, and the web UI setup, firewall included |
 
 ## Common operations
 

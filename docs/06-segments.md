@@ -115,7 +115,7 @@ inside this repository, where it can be rendered, validated and reverted:
 > unrecoverable. It does not touch Squid's `allow lan`. It cannot touch a
 > direct LAN connection to `${PROXMOX_HOST}:8006`, because both hosts are on
 > the LAN and that traffic is switched; the Pi is not in the path and never can
-> be. And a device with root on it re-addresses around an `ipAllowList`. It
+> be. The host's own firewall can refuse it (docs/08-proxmox.md §8). And a device with root on it re-addresses around an `ipAllowList`. It
 > contains an unprivileged appliance and opportunistic scanning, which is the
 > realistic threat.
 
