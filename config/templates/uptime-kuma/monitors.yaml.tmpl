@@ -200,7 +200,13 @@ monitors:
   # Each job reports here when it succeeds, from its unit's ExecStartPost
   # (scripts/schedule.sh). A failure already alerts through ALERT_URL; these
   # catch the job that stopped running at all. The interval is the job's
-  # period with a margin: a push monitor is down once that long passes silent.
+  # period with a margin: a push monitor is down once that long passes silent,
+  # and pages at once, since uptime-kuma.sh gives it no retries. alert.sh holds
+  # the first failure of the smoke test and of the off-box push, so theirs is
+  # two periods, or one failed run would page here two hours after alert.sh
+  # held it. Each margin covers the timer's random delay, the unit's start
+  # timeout and a daylight-saving hour (Kuma 2.5.5 server/model/monitor.js
+  # L746-L783).
   backup:
     name: Nightly backup
     group: jobs
@@ -218,4 +224,4 @@ monitors:
     group: jobs
     type: push
     job: gateway-smoke
-    interval: 93600
+    interval: 183600

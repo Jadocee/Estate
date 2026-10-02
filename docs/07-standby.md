@@ -305,7 +305,7 @@ unit:
    standby's split horizon away with the Pi's.
 2. **Divergence guard.** The standby's compared sections (§5) are checked
    against `/var/lib/gateway-standby-sync/last.json`, a record of what the
-   last good push left there. A section that differs from that record **and**
+   last push left there. A section that differs from that record **and**
    from what the Pi is about to send was changed on the standby, and the push
    would erase it. The script prints the difference and refuses. A section
    that differs from the record but already matches the Pi costs nothing and
@@ -332,15 +332,22 @@ unit:
    `.env`. The log fails the run on any line at `ERROR`, `DPANIC`, `PANIC` or
    `FATAL`, on any `Versions do not match`, or if no `Sync done` appears at
    `INFO`.
-4. **Post-verify.** Both AdGuards are read back and compared, whatever the
+4. **Record.** The standby is read back straight after the run, before
+   anything is judged, and its state, its blocklists included, goes to
+   `last.json`, at mode 0600, written atomically. A push that wrote and then
+   failed a later check is recorded as well. Otherwise the record would still
+   describe the push before it, and the Pi's next change would read as an edit
+   on the standby, refused until `FORCE=1`. Before the run the guard accepted
+   everything the standby held, or `FORCE=1` overrode it, so what it holds now
+   is this push's doing. An edit made on the standby during those seconds is
+   the exception, and the next push overwrites it.
+5. **Post-verify.** Both AdGuards are read back and compared, whatever the
    tool said. The sections are the AdGuard version, rewrites, the rewrite
    switch, custom rules, allowlists, the filtering switch and interval,
    clients by name and ID, blocked-service IDs, access lists and thirteen DNS
    settings. Blocklists are not among them, because each side owns its own.
    Then the standby must answer `vrrp-probe.${DOMAIN}` and `alive.gw-health`
    through its own AdGuard.
-5. **Record.** The standby's state, its blocklists included, goes to
-   `last.json`, at mode 0600, written atomically.
 
 The unit sets `TimeoutStartSec=5min`, and `ExecStopPost` removes a run
 container that a timeout left behind. It takes the script's own lock to do

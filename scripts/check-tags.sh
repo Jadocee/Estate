@@ -166,6 +166,7 @@ HELD = {
 }
 
 behind = 0
+untagged = 0
 for line in sys.stdin:
     source, _, image = line.strip().partition("\t")
     if not image:
@@ -185,7 +186,13 @@ for line in sys.stdin:
         behind += 1
         continue
     repo, _, tag = image.rpartition(":")
-    if not repo:
+    if not repo or "/" in tag:
+        # No tag floats on :latest, so nothing pins the image and nothing here
+        # can say whether it runs on the Pi. A colon before the last slash is a
+        # registry port, not a tag.
+        print("  !! %-46s has no explicit tag - not checked" % image)
+        behind += 1
+        untagged += 1
         continue
 
     ghcr = repo.startswith("ghcr.io/")
@@ -279,4 +286,8 @@ if behind:
     print("and record it in AGENTS.md.")
 else:
     print("Every pin is current or deliberately held.")
+
+# Drift is reported, not failed: moving a pin is a decision. An image with no
+# tag has no pin to drift from, so it fails the run.
+sys.exit(1 if untagged else 0)
 '

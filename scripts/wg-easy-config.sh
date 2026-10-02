@@ -51,15 +51,21 @@ KEEPALIVE=25
 # Compares wg-easy's database with .env, read-only: one line per value that
 # disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not or cannot
 # be read, and 2 when it cannot be looked at from here - the volume is Docker's,
-# so reading it needs root, or a sudo that does not ask. Two of the lines are
-# worse than drift: a setup_step other than 0 means the wizard that creates the
-# administrator for any anonymous caller is open, and eth0 as the device on a Pi
-# whose LAN is not eth0 means peers reach nothing.
+# so reading it needs root, or a sudo that does not ask. Converging from a
+# terminal, sudo may ask: with TOTP on, this read is the only way a run can
+# succeed. Two of the lines are worse than drift: a setup_step other than 0
+# means the wizard that creates the administrator for any anonymous caller is
+# open, and eth0 as the device on a Pi whose LAN is not eth0 means peers reach
+# nothing.
 db_check() {
   local db py
   if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
   if [[ ${EUID} -eq 0 ]]; then py=(python3)
   elif sudo -n true 2>/dev/null; then py=(sudo -n python3)
+  elif [[ "${MODE}" == converge && -t 0 ]] && command -v sudo >/dev/null; then
+    echo "Reading wg-easy's database needs root. If it already agrees with .env, no login is needed." >&2
+    sudo -v || { echo "sudo refused, so the volume was not read"; return 2; }
+    py=(sudo -n python3)
   else echo "reading the volume needs root; re-run with sudo to check it"; return 2
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
@@ -104,7 +110,9 @@ if [[ "${MODE}" == check ]]; then
   exit $?
 fi
 
-if db_check >/dev/null 2>&1; then
+db_rc=0
+db_said="$(db_check)" || db_rc=$?
+if [[ ${db_rc} -eq 0 ]]; then
   cat <<ALREADY
 wg-easy's database already agrees with .env, so nothing was changed and no
 login was needed: device ${LAN_IF}, wg0 on ${WG_PORT}, tunnel ${WG_SUBNET}, peers
@@ -154,6 +162,18 @@ refused() {
   init="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
           sed -n 's/^INIT_PASSWORD=//p')"
   echo "wg-easy refused the login as admin with WG_ADMIN_PASSWORD." >&2
+  # Running this again unchanged would be refused again: with TOTP on, only a
+  # database read can let a run through, and this one could not read it.
+  if [[ ${db_rc} -eq 2 ]]; then
+    cat >&2 <<UNREAD
+Its database could not be read from here: ${db_said}.
+So whether it already agrees with .env is unknown, and with TOTP on a login is
+always refused. Read it as root, which needs no login when it agrees:
+
+  sudo ./scripts/wg-easy-config.sh
+
+UNREAD
+  fi
   if [[ "${logs}" == *"Creating initial user"* && "${init}" != "${WG_ADMIN_PASSWORD}" ]]; then
     cat >&2 <<'WHY'
 This container created the account with another password from the one .env

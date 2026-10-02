@@ -67,10 +67,17 @@ ${TRAEFIK_LOGS}/access.log {
         # container IS running, Traefik keeps writing to the rotated inode and
         # every HTTP detection stops - so that case is logged rather than
         # discarded. A container that is simply absent is not an error.
-        if /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null | grep -q true; then
-            /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
+        # Each docker call is bounded: logrotate runs this synchronously and
+        # saves its state only at the end, so a wedged daemon would otherwise
+        # stop every later log on the host from rotating.
+        running=\$(/usr/bin/timeout 20 /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
+        if [ \$? -eq 124 ]; then
+            logger -t gateway-logrotate -p daemon.err \
+                "docker did not answer within 20 s; Traefik is still writing to the rotated file"
+        elif [ "\${running}" = true ]; then
+            /usr/bin/timeout 20 /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
                 logger -t gateway-logrotate -p daemon.err \
-                    "USR1 to gw-traefik failed; Traefik is still writing to the rotated file"
+                    "USR1 to gw-traefik failed or timed out; Traefik is still writing to the rotated file"
         fi
     endscript
 }

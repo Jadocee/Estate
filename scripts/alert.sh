@@ -47,6 +47,8 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # box rebooting or a `make restart` here, two in a row is a mirror that stopped.
 # After that it reminds hourly, not at every run: a standby that is off for a
 # day would otherwise send nearly a hundred alerts.
+# Each held unit's Uptime Kuma push monitor waits out the same hold
+# (config/templates/uptime-kuma), or Kuma pages for the failure held here.
 threshold=1
 repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
@@ -97,10 +99,13 @@ fi
 priority=default
 [[ "${UNIT}" == gateway-restore-drill.service ]] && priority=high
 [[ -z "${newest}" ]] && priority=high
+# Its age only: the path names this host's layout to the notification service.
+backup_field=NONE
+[[ -n "${newest}" ]] && backup_field="${age} old"
 
 body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s\n\nLook with: journalctl -u %s -n 40' \
   "${UNIT}" "$(hostname)" "${result:-unknown}" "${status:-unknown}" "${count}" \
-  "${newest:+${age} old}${newest:-NONE}" "${UNIT}")"
+  "${backup_field}" "${UNIT}")"
 
 # The URL goes in on stdin rather than argv: a topic or token in a URL is
 # readable from /proc/<pid>/cmdline by any local user while curl runs.

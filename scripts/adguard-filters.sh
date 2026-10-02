@@ -47,14 +47,41 @@ ASK
 fi
 
 COOKIES="$(mktemp)"
-trap 'rm -f "${COOKIES}"' EXIT
+BODY="$(mktemp)"
+trap 'rm -f "${COOKIES}" "${BODY}"' EXIT
 
-api() {  # api METHOD PATH [JSON]
-  local method="$1" path="$2" body="${3:-}"
-  local args=(-sS --max-time 30 -b "${COOKIES}" -c "${COOKIES}"
-              -X "${method}" "${ADGUARD_URL}${path}")
+api() {  # api METHOD PATH [JSON] [SECONDS]: the body goes to ${BODY}, the HTTP status to stdout
+  local method="$1" path="$2" body="${3:-}" max="${4:-30}"
+  local args=(-sS --max-time "${max}" -o "${BODY}" -w '%{http_code}'
+              -b "${COOKIES}" -c "${COOKIES}" -X "${method}" "${ADGUARD_URL}${path}")
   [[ -n "${body}" ]] && args+=(-H 'Content-Type: application/json' -d "${body}")
+  : >"${BODY}"
   curl "${args[@]}"
+}
+
+# Every URL AdGuard holds, or a failure. A list read from an error page would
+# be empty, and every list would then be posted again as though it were new.
+listed_urls() {
+  local code
+  code="$(api GET /control/filtering/status)"
+  if [[ "${code}" != 200 ]]; then
+    echo "Could not read AdGuard's blocklists: HTTP ${code} $(head -c 200 "${BODY}")" >&2
+    return 1
+  fi
+  python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        d = json.load(f)
+except (OSError, ValueError):
+    sys.exit(1)
+if not isinstance(d, dict) or "enabled" not in d:
+    sys.exit(1)
+for key in ("filters", "whitelist_filters"):
+    for f in (d.get(key) or []):
+        if isinstance(f, dict):
+            print(f.get("url", ""))
+' "${BODY}" || { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
 }
 
 # The credentials travel through the environment and a pipe, never argv, where
@@ -94,16 +121,7 @@ ERR
   *)   echo "Unexpected response from AdGuard login: HTTP ${login_code}" >&2; exit 1 ;;
 esac
 
-existing="$(api GET /control/filtering/status | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-except ValueError:
-    sys.exit(0)
-for key in ("filters", "whitelist_filters"):
-    for f in (d.get(key) or []):
-        print(f.get("url", ""))
-')"
+existing="$(listed_urls)" || exit 1
 
 added=0 present=0 failed=0
 while IFS=$'\t' read -r name url; do
@@ -118,12 +136,22 @@ while IFS=$'\t' read -r name url; do
 
   payload="$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"url":sys.argv[2],"whitelist":False}))' \
              "${name}" "${url}")"
-  if response="$(api POST /control/filtering/add_url "${payload}")" &&
-     ! grep -qi 'error\|cannot\|failed' <<<"${response}"; then
-    printf '  added    %s\n' "${name}"
+  # AdGuard v0.107.79 downloads the list inside this request, with a client
+  # that gives up after five minutes, and answers 200 "OK <n> rules" only once
+  # it holds the list. Every refusal is a 400 carrying the reason
+  # (internal/filtering/http.go L65-L184; internal/home/httpclient.go L73-L77
+  # and web.go L41). So the wait outlasts AdGuard's own, and a request cut off
+  # before its answer is judged by what AdGuard holds afterwards.
+  code="$(api POST /control/filtering/add_url "${payload}" 320)"
+  response="$(head -c 300 "${BODY}")"
+  if [[ "${code}" == 200 && "${response}" == "OK "* ]]; then
+    printf '  added    %s (%s)\n' "${name}" "${response#OK }"
+    added=$((added + 1))
+  elif [[ "${code}" != 4* ]] && grep -qxF "${url}" <<<"$(listed_urls 2>/dev/null)"; then
+    printf '  added    %s (HTTP %s, but AdGuard now holds it)\n' "${name}" "${code}"
     added=$((added + 1))
   else
-    printf '  FAILED   %s\n           %s\n' "${name}" "${response:-no response}" >&2
+    printf '  FAILED   %s\n           HTTP %s %s\n' "${name}" "${code}" "${response:-no response}" >&2
     failed=$((failed + 1))
   fi
 done < "${LISTS}"
@@ -132,9 +160,13 @@ echo
 echo "${added} added, ${present} already present, ${failed} failed."
 [[ ${added} -gt 0 ]] && cat <<'NOTE'
 
-AdGuard downloads each new list now. Give it a minute, then check
-Filters > DNS blocklists for the rule counts; a list showing 0 rules did not
-download. These lists total roughly 65 MB of rules, most of it HaGeZi's Threat
+AdGuard downloaded each list as it was added, and the counts above are its own.
+These lists total roughly 65 MB of rules, most of it HaGeZi's Threat
 Intelligence Feeds — watch AdGuard's memory on a 4 GB Pi.
+NOTE
+[[ ${failed} -gt 0 ]] && cat >&2 <<'NOTE'
+
+AdGuard refuses a list it cannot download, so a FAILED list is not loaded.
+Check that its URL is still live and that the Pi reaches it, then run this again.
 NOTE
 exit $(( failed > 0 ? 1 : 0 ))
