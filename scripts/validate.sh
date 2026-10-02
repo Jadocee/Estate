@@ -1169,11 +1169,14 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   #
   # Each drop is checked against the traffic it exists to stop, not against
   # one spelling of the accept it guards: the file is read as nft's scanner
-  # reads it, the chain is walked as the kernel walks it, and any accept that
-  # could admit that traffic first fails the check. A rule it cannot read - a
-  # verdict map, a `$variable` - counts as one that may admit; a file it
-  # cannot read - a rule added from outside its chain, an include - leaves
-  # every result below unverified, which fails too.
+  # reads it, the chain is walked as the kernel walks it, standby chains are
+  # read in place of their jumps, nested ones too, and any accept that could
+  # admit that traffic first fails the check. A rule it cannot read - a
+  # verdict map, a `$variable`, a word it does not know, such as `ct original`,
+  # and all that follows it, or a protocol, state or interface pattern it does
+  # not recognise - counts as one that may admit; a file it cannot read - a
+  # rule added from outside its chain, an include - leaves every result below
+  # unverified, which fails too.
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
@@ -1393,13 +1396,30 @@ def body(name):
 
 
 def chain(name):
-    # A standby chain holds only accepts and drops, both final for the chain
-    # that jumped, so reading its rules in place of the jump is exact.
-    rules, top = Rules(), body(name)
+    # A standby chain holds only accepts, drops and jumps to other standby
+    # chains: the first two are final for the chain that jumped, and what falls
+    # through a nested jump comes back to the rule after it, so reading each
+    # chain's rules in place of its jump, all the way down, is exact. A jump
+    # back into a chain already being read, or one more than 16 chains deep,
+    # stays a rule, which walk() judges as one that may accept.
+    def inline(rules, seen):
+        found = []
+        for r in rules:
+            m = re.fullmatch(r"jump (standby_\w+)", r)
+            if m and (m.group(1) in seen or len(seen) > 16):
+                out.append("FAIL %s jumps to %s, which this check does not read in place: %s"
+                           % (seen[-1], m.group(1), "a chain it is already inside, " + " -> ".join(
+                               seen + (m.group(1),)) if m.group(1) in seen else "more than 16 chains deep"))
+                found.append(r)
+            elif m:
+                found.extend(inline(body(m.group(1)), seen + (m.group(1),)))
+            else:
+                found.append(r)
+        return found
+
+    top = body(name)
+    rules = Rules(inline(top, (name,)))
     rules.policy = top.policy
-    for r in top:
-        m = re.fullmatch(r"jump (standby_\w+)", r)
-        rules.extend(body(m.group(1)) if m else [r])
     return rules
 
 
@@ -1416,8 +1436,14 @@ def vrrp(r):
 # through, and walks the chain as the kernel does: the first verdict that can
 # apply decides. A match or a statement this does not read, a verdict map, a
 # `$variable` or an interface by number, is taken to perhaps match and its
-# verdict to perhaps be accept, which can only fail a check, never pass one.
+# verdict to perhaps be accept, which can only fail a check, never pass one;
+# so is every match after a word it does not read, which may be that word's
+# operand, and every value it does not recognise.
 PROTOS = {"icmp": 1, "tcp": 6, "udp": 17, "vrrp": 112}
+CT_STATES = {"new", "established", "related", "invalid", "untracked"}
+# nft reads a trailing * in an interface name as a prefix match and nothing
+# else as a pattern; fnmatch would read ?, [ and an inner * as patterns.
+NOT_A_GLOB = re.compile(r"[?\[\]\\]|\*.")
 VERDICTS = ("accept", "drop", "reject", "jump", "goto", "return", "queue")
 EQ, NE = ("==", "eq"), ("!=", "ne")
 # A comparison other than equality, a bitwise operation, a concatenation, or
@@ -1493,31 +1519,53 @@ def spans(values):
 
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
              ("udp", "dport"), ("th", "dport"), ("ct", "state")}
+# Selectors whose value is not modelled but whose shape is known: one operand,
+# so what follows is a match of its own. Each may match.
+UNMODELLED = {("ip", "ttl"), ("icmp", "type"), ("icmp", "code")}
 
 
 def field(sel, values, pkt):
+    """True, False, or None where a value is one this does not recognise."""
     values = expand(values)
-    if values is None:
+    if values is None or sel in UNMODELLED:
         return None
     if sel[0] in IFACES:
         if sel[0] in ("iif", "oif") and any(v.isdigit() for v in values):
+            return None
+        if any(NOT_A_GLOB.search(v) for v in values):
             return None
         return any(fnmatchcase(pkt["iif" if sel[0].startswith("i") else "oif"], v) for v in values)
     if sel in (("ip", "saddr"), ("ip", "daddr")):
         return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
     if sel in (("ip", "protocol"), ("meta", "l4proto")):
-        return pkt["proto"] in {int(v) if v.isdigit() else PROTOS.get(v, v) for v in values}
+        # A number, decimal or hex as nft's scanner reads one, or a name this
+        # knows; any other name comes from the host's /etc/protocols, which this
+        # does not read.
+        protos = set()
+        for v in values:
+            if re.fullmatch(r"[0-9]+", v):
+                protos.add(int(v))
+            elif re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
+                protos.add(int(v, 16))
+            elif v in PROTOS:
+                protos.add(PROTOS[v])
+            else:
+                return None
+        return pkt["proto"] in protos
     if sel[1] == "dport":
         return cover(pkt["dport"], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
     if sel == ("ct", "state"):
+        if not set(values) <= CT_STATES:
+            return None
         # The states this packet could be in: all of them listed, none, or some.
         listed = set(values) & pkt["ct"]
         return True if listed == pkt["ct"] else False if not listed else None
+    return None
 
 
 def judge(rule, pkt):
     """(verdict, match): match True, False, or None for 'perhaps'."""
-    toks, i, result = rule.items, 0, True
+    toks, i, result, unread = rule.items, 0, True, False
     plain = [t for t in toks if isinstance(t, str)]
     if "vmap" in plain:
         # The verdict is chosen per packet from the map: any of them, here.
@@ -1550,7 +1598,7 @@ def judge(rule, pkt):
             sel = None
         elif t in IFACES:
             sel = (t,)
-        elif isinstance(nxt, str) and (t, nxt) in SELECTORS:
+        elif isinstance(nxt, str) and (t, nxt) in SELECTORS | UNMODELLED:
             sel = (t, nxt)
         else:
             sel = None
@@ -1559,8 +1607,12 @@ def judge(rule, pkt):
         if sel is not None and j < len(toks) and toks[j] in EQ + NE:
             neg, j = toks[j] in NE, j + 1
         if sel is None or j >= len(toks):
-            # Something this does not read: it may or may not match.
-            got, i = None, i + 1
+            # Something this does not read: it may or may not match, and what
+            # follows may be its operand rather than a match of its own - in
+            # `ct original ip daddr X`, the address is the original one, not
+            # the one the packet carries now - so from here on nothing can rule
+            # the rule out.
+            got, i, unread = None, i + 1, True
         elif toks[j] in OPS:
             got, i = None, j + 1
         else:
@@ -1571,10 +1623,15 @@ def judge(rule, pkt):
             if got is not None and neg:
                 got = not got
             # `tcp dport != 22` still means tcp: the protocol is not negated.
-            if len(sel) == 2 and sel[1] == "dport" and \
-                    pkt["proto"] not in ((PROTOS[sel[0]],) if sel[0] != "th" else (6, 17)):
+            # `th` carries no protocol of its own, and in another protocol's
+            # header the same two bytes may hold anything.
+            if len(sel) == 2 and sel[1] == "dport" and sel[0] != "th" and pkt["proto"] != PROTOS[sel[0]]:
                 got = False
+            elif sel == ("th", "dport") and pkt["proto"] not in (6, 17):
+                got = None
             i = j + 1
+        if got is False and unread:
+            got = None
         if got is False and not opaque:
             result = False
         elif got is not True and result is True:
@@ -1582,15 +1639,16 @@ def judge(rule, pkt):
     return None, None if opaque else result
 
 
-def walk(rules, pkt, grant=False):
+def walk(rules, pkt, grant=False, raw=False):
     """What decides first: ('drop', i), ('accept', i), ('maybe', i) for a
     rule that might admit it, or ('policy', None) when the chain's policy
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
-    match decides too, as 'maybe'. A jump to a standby chain is read in place
-    elsewhere."""
+    match decides too, as 'maybe'. In a raw chain, where the question is
+    where its standby jumps sit, those jumps are passed over; in a chain()
+    every one has been read in place, and one left is judged like any rule."""
     for i, r in enumerate(rules):
-        if re.fullmatch(r"jump standby_\w+", r):
+        if raw and re.fullmatch(r"jump standby_\w+", r):
             continue
         verdict, match = judge(r, pkt)
         if verdict is None or match is False:
@@ -1658,11 +1716,11 @@ def must_drop(sink, base, rules, pkts, what):
 
 
 # --- VRRP and the standby's chains ------------------------------------------
-for name in ("standby_vrrp", "standby_input", "standby_forward"):
+for name in sorted({"standby_vrrp", "standby_input", "standby_forward"} | {n for n in CHAINS if n.startswith("standby_")}):
     for r in body(name):
-        if not r.endswith(("accept", "drop", "reject")):
-            out.append("FAIL %s holds '%s' - a standby chain holds only accepts and drops, which is "
-                       "what lets a jump to it be read as its rules in place" % (name, r))
+        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump standby_\w+", r)):
+            out.append("FAIL %s holds '%s' - a standby chain holds only accepts, drops and jumps to other "
+                       "standby chains, which is what lets a jump to it be read as its rules in place" % (name, r))
 
 for own in ("input", "forward"):
     if own in CHAINS and (CHAINS[own]["hook"] != own or CHAINS[own]["type"] != "filter"):
@@ -1692,10 +1750,10 @@ for target, rules, stops, what in (
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
     if stops is None:
         # Any verdict at all: before its accept, a drop takes the adverts too.
-        guard = min((at for pkt in from_sb for verdict, at in [walk(rules, pkt, grant=True)]
+        guard = min((at for pkt in from_sb for verdict, at in [walk(rules, pkt, grant=True, raw=True)]
                      if at is not None), default=None)
     else:
-        guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt)]
+        guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt, raw=True)]
                      if verdict in ("accept", "maybe") and at is not None), default=None)
     if len(jumps) != 1:
         out.append("FAIL %s jumps to %s %d times, not once" % (base, target, len(jumps)))
