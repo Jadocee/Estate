@@ -4,6 +4,10 @@
 # Everything here has either caught a real failure or enforces an invariant
 # recorded in AGENTS.md. Do not disable a check to make a change pass; change
 # the check, and say why in AGENTS.md.
+#
+# Docker is asked to read, with one exception: where the socket proxy's image
+# is already pulled, one short container runs from it, with no network and
+# --rm, to hash the template the image carries.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -502,6 +506,121 @@ print(" ".join(k for k in want if k not in env) or "CLEAN")
   fi
 else
   note "python3 absent — Dozzle's setup locks were not checked"
+fi
+
+# CONTAINERS=1 on the socket proxy also serves archive, export and attach/ws:
+# any file in any container, volumes included, and a stdin into one. The
+# mounted template refuses every container path but the list, json, logs and
+# stats, and is otherwise upstream's own, byte for byte, at the pinned tag. A
+# bump copies haproxy.cfg from the new tag, puts the marked block back, and
+# records both values here.
+SOCKET_PROXY_TAG=v0.5.0
+SOCKET_PROXY_TEMPLATE_SHA256=2de85de4cac6c8ae93de8be68d69b655533a77e1f5170b625e0eed4b126e8b4d
+if command -v python3 >/dev/null; then
+  compose config --format json >"${RENDERED}/socket-proxy.json" 2>/dev/null
+  proxycheck="$(python3 - "${RENDERED}/socket-proxy.json" config/static/socket-proxy/haproxy.cfg.template \
+                "${ROOT}" "${SOCKET_PROXY_TAG}" "${SOCKET_PROXY_TEMPLATE_SHA256}" 2>&1 <<'PROXYPY'
+import hashlib, json, os, re, sys
+
+compose, template, root, want_tag, want_sum = sys.argv[1:6]
+try:
+    svc = json.load(open(compose))["services"]["docker-socket-proxy"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+image = svc.get("image") or ""
+print("image " + image)
+problems = []
+if image.rpartition(":")[2] != want_tag:
+    problems.append("the stack pins %s, but the template was taken from %s: copy that tag's haproxy.cfg, "
+                    "put the marked block back, and record the tag and its hash in validate.sh" % (image, want_tag))
+target = "/usr/local/etc/haproxy/haproxy.cfg.template"
+mounts = [v for v in svc.get("volumes") or [] if v.get("target") == target]
+# Compose runs without PWD, so it resolves a symlinked checkout to its real
+# path: compare where the two lead, not how they are spelt.
+source = os.path.realpath(os.path.join(root, template))
+if not mounts:
+    problems.append("docker-socket-proxy does not mount %s at %s, so the image's own template runs and "
+                    "CONTAINERS=1 serves every container's files" % (template, target))
+elif os.path.realpath(mounts[0].get("source") or "") != source or not mounts[0].get("read_only"):
+    problems.append("%s is mounted from %s (read-only: %s), not from this checkout's %s, read-only"
+                    % (target, mounts[0].get("source"), bool(mounts[0].get("read_only")), template))
+try:
+    lines = open(template).read().splitlines(keepends=True)
+except OSError as exc:
+    sys.exit(print("\n".join(problems + ["cannot read %s: %s" % (template, exc)])))
+begins = [i for i, l in enumerate(lines) if l.strip().startswith("# BEGIN selfhost-gateway")]
+ends = [i for i, l in enumerate(lines) if l.strip() == "# END selfhost-gateway"]
+if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
+    problems.append("%s must hold one '# BEGIN selfhost-gateway' ... '# END selfhost-gateway' block; "
+                    "it holds %d BEGIN and %d END" % (template, len(begins), len(ends)))
+else:
+    b, e = begins[0], ends[0]
+    got = hashlib.sha256("".join(lines[:b] + lines[e + 1:]).encode()).hexdigest()
+    if got != want_sum:
+        problems.append("outside its marked block %s is no longer upstream's %s haproxy.cfg (sha256 %s, want %s)"
+                        % (template, want_tag, got, want_sum))
+    allows = [i for i, l in enumerate(lines) if re.match(r"\s*http-request\s+allow\b", l)]
+    if allows and allows[0] < b:
+        problems.append("the marked block sits below an http-request allow, which HAProxy applies first")
+    rules = [l for l in lines[b:e + 1] if re.match(r"\s*http-request\b", l)]
+    rule = re.fullmatch(r"\s*http-request deny if \{ path,url_dec -m reg -i (\S+) \} "
+                        r"!\{ path,url_dec -m reg -i (\S+) \}\s*", rules[0]) if len(rules) == 1 else None
+    if not rule:
+        problems.append("the marked block does not hold the single 'http-request deny if { ... } !{ ... }' "
+                        "rule this check reads, so what it refuses is unverified")
+    else:
+        # HAProxy's -m reg searches unanchored, and -i ignores case.
+        scope, keep = (re.compile(x, re.I) for x in rule.groups())
+        cid = "0123456789ab" * 5 + "cdef"
+        must_refuse = ["/containers/gw-wg-easy/archive", "/v1.47/containers/gw-wg-easy/archive",
+                       "/containers/%s/export" % cid, "/containers/gw-wg-easy/changes",
+                       "/containers/gw-wg-easy/top", "/containers/gw-wg-easy/attach/ws",
+                       "/CONTAINERS/gw-wg-easy/ARCHIVE", "/containers/gw-wg-easy/json/../archive",
+                       "/containers/gw-wg-easy/logs/x", "/containers/gw-wg-easy"]
+        must_pass = ["/containers/json", "/v1.55/containers/json", "/containers/gw-traefik/json",
+                     "/v1.54/containers/%s/json" % cid, "/containers/gw-traefik/logs",
+                     "/v1.55/containers/gw-traefik/stats", "/_ping", "/version", "/v1.55/info",
+                     "/events", "/networks"]
+        refused = lambda p: bool(scope.search(p)) and not keep.search(p)
+        let_through = [p for p in must_refuse if not refused(p)]
+        broken = [p for p in must_pass if refused(p)]
+        if let_through:
+            problems.append("the marked rule lets through: %s" % " ".join(let_through))
+        if broken:
+            problems.append("the marked rule refuses what Traefik, Dozzle or Vector call: %s" % " ".join(broken))
+print("\n".join(problems) if problems else "CLEAN")
+PROXYPY
+  )"
+  proxy_image="$(sed -n 's/^image //p' <<<"${proxycheck}")"
+  proxycheck="$(sed '/^image /d' <<<"${proxycheck}")"
+  if [[ "${proxycheck}" == CLEAN ]]; then
+    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers"
+  elif [[ "${proxycheck}" == UNREADABLE ]]; then
+    bad "could not read docker-socket-proxy from 'docker compose config' — what CONTAINERS=1 serves is unverified"
+  else
+    bad "the socket proxy's template does not confine CONTAINERS=1, or the check itself failed:"
+    printf '%s\n' "${proxycheck}" | sed 's/^/      /'
+  fi
+  # The recorded hash is only as good as the copy it was taken from; where the
+  # image is at hand, ask it. Not pulled is said, not passed.
+  if [[ -z "${proxy_image}" ]]; then
+    :
+  elif ! timeout 20 docker image inspect "${proxy_image}" </dev/null >/dev/null 2>&1; then
+    note "the socket proxy's template was not compared with ${proxy_image} itself: not pulled here, or Docker is unreachable"
+  elif image_sum="$(timeout 60 docker run --rm --pull never --network none --entrypoint sha256sum \
+                      "${proxy_image}" /usr/local/etc/haproxy/haproxy.cfg.template </dev/null 2>/dev/null)" &&
+       [[ "${image_sum%% *}" =~ ^[0-9a-f]{64}$ ]]; then
+    if [[ "${image_sum%% *}" == "${SOCKET_PROXY_TEMPLATE_SHA256}" ]]; then
+      pass "${proxy_image} carries the template the mounted copy was taken from"
+    else
+      bad "${proxy_image} carries a template with sha256 ${image_sum%% *}, not the ${SOCKET_PROXY_TEMPLATE_SHA256} recorded here:"
+      printf '      the tag was re-published or the copy taken elsewhere; copy it from the image again\n'
+    fi
+  else
+    note "could not read the template out of ${proxy_image}, so it was not compared with the mounted copy"
+  fi
+else
+  note "python3 absent — what the socket proxy serves under /containers was not checked"
 fi
 
 # wg-easy 15 is configured once, from INIT_*, and several ways of getting that

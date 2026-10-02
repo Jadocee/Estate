@@ -276,9 +276,10 @@ needs the standby's account on the Pi. A pull would need the Pi's admin
 account on the Zero, a lesser box that runs the same internet-facing parsers.
 The Pi's AdGuard password never leaves the Pi, but on the Pi it is exposed
 while each sync runs. `ADGUARD_PASSWORD` and `STANDBY_ADGUARD_PASSWORD` then
-sit in `gw-adguardhome-sync`'s environment as plain text, readable through the
-socket proxy's `CONTAINERS=1` by Traefik, Dozzle and Vector. That is the class
-`PG_PASS` and `WG_ADMIN_PASSWORD` are already in (AGENTS.md §5).
+sit in `gw-adguardhome-sync`'s environment as plain text, readable by Traefik,
+Dozzle and Vector through container inspect, which the socket proxy serves
+them. That is the class `PG_PASS` and `WG_ADMIN_PASSWORD` are already in
+(AGENTS.md §5).
 
 **The tool cannot report its own failure.** adguardhome-sync v0.9.3 exits 0
 after an origin it could not log in to, a standby that was off, or an action

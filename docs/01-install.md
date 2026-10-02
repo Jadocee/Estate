@@ -460,9 +460,12 @@ neither.
 takes it once, on its first start, hashes it into its own database and never
 reads it again, so changing it in `.env` later changes nothing; reset it with
 `docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
-environment, which the socket proxy's `CONTAINERS=1` exposes to Traefik, Dozzle
-and Vector — the same class as `PG_PASS` today. Changing it in the UI after
-install leaves that copy inert.
+environment, which container inspect exposes to Traefik, Dozzle and Vector
+through the socket proxy — the same class as `PG_PASS` today. Changing it in
+the UI after install leaves that copy inert. The list, inspect, logs and
+stats are all the proxy serves them under `/containers`: its template
+refuses `archive`, `export` and `attach/ws`, which would hand out wg-easy's
+database, keys and all (AGENTS.md §5).
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked

@@ -14,7 +14,9 @@
 # while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only apart from one cached fetch through Squid, and safe to re-run.
+# Read-only apart from one cached fetch through Squid and one throwaway
+# container on gw_socket, which asks the socket proxy what it serves; safe to
+# re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
@@ -631,6 +633,75 @@ if need curl; then
     fi
   else
     bad "Squid returned ${ext} for an external request — the proxy is not working"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# The socket proxy, as Traefik, Dozzle and Vector see it. CONTAINERS=1 alone
+# also serves archive, export and attach/ws: any file in any container,
+# volumes included, and a stdin into one. The mounted template refuses them,
+# but a container started before it was mounted, or a template that lost its
+# block, still answers. So a throwaway container on gw_socket asks for each,
+# and for the four reads its readers need, which a deny that went too far
+# would break. Unconfined, Docker answered the first five 200 and attach/ws
+# 400 (observed), so a 403 is the template's.
+# ---------------------------------------------------------------------------
+proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
+if [[ -z "${proxy_image}" ]]; then
+  bad "gw-docker-socket-proxy does not exist — Traefik, Dozzle and Vector have no Docker API"
+else
+  # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
+  # and nothing in 'make reload' restarts the proxy for a changed template, so
+  # a tightened block can sit unread while the probes below still pass. The
+  # running render, its bind line aside, must be this checkout's file.
+  # shellcheck disable=SC2016
+  running_cfg="$(timeout 20 docker exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
+                 sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
+  if [[ -z "${running_cfg}" ]]; then
+    skip "whether the socket proxy runs this checkout's template — /tmp/haproxy.cfg could not be read in gw-docker-socket-proxy"
+  elif [[ "${running_cfg}" != "$(cat config/static/socket-proxy/haproxy.cfg.template)" ]]; then
+    bad "gw-docker-socket-proxy started from another template than config/static/socket-proxy/haproxy.cfg.template: docker compose up -d --force-recreate docker-socket-proxy"
+  else
+    pass "gw-docker-socket-proxy runs this checkout's template"
+  fi
+  # The proxy's own image, already here, has a busybox wget; ${c} and ${p} are
+  # the probe shell's own.
+  # shellcheck disable=SC2016
+  sockprobe="$(timeout 120 docker run --rm --pull never --network gw_socket --read-only \
+      --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
+    c=gw-docker-socket-proxy
+    for p in "/containers/${c}/archive?path=/etc/hostname" "/v1.44/containers/${c}/archive?path=/etc/hostname" \
+             "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
+             "/containers/${c}/attach/ws?stream=1&stdin=1" \
+             /containers/json "/containers/${c}/json" "/containers/${c}/logs?stdout=1&tail=1" \
+             "/containers/${c}/stats?stream=0&one-shot=1"; do
+      code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
+              sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
+      echo "${code:-000} ${p%%\?*}"
+    done' </dev/null 2>&1)"
+  if ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
+    skip "what the socket proxy serves under /containers — no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
+  else
+    served=""; refused=""; unreached=""
+    while read -r code path; do
+      case "${code} ${path}" in
+        "000 "*) unreached+="${path} " ;;
+        "403 "*/json|"403 "*/logs|"403 "*/stats) refused+="${path} " ;;
+        *" "*/json|*" "*/logs|*" "*/stats) [[ "${code}" == 200 ]] || refused+="${path}(${code}) " ;;
+        "403 "*) ;;
+        *) served+="${path}(${code}) " ;;
+      esac
+    done < <(grep -E '^[0-9]{3} /' <<<"${sockprobe}")
+    if [[ -n "${unreached}" ]]; then
+      bad "a container on gw_socket could not reach docker-socket-proxy:2375 for: ${unreached% }"
+    elif [[ -n "${served}" ]]; then
+      bad "the socket proxy hands every gw_socket member what it should refuse: ${served% }"
+      printf '      any file in any container, WireGuard keys included: make validate names what is wrong; docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
+    elif [[ -n "${refused}" ]]; then
+      bad "the socket proxy refuses what Traefik, Dozzle or Vector need: ${refused% }"
+    else
+      pass "the socket proxy refuses container archive, export, changes, top and attach, and serves the list, json, logs and stats"
+    fi
   fi
 fi
 

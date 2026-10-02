@@ -457,6 +457,17 @@ which is an acceptable trade for having log access that does not involve
 `docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
 recorded here rather than buried.
 
+`CONTAINERS=1` is the larger one, and it used to be recorded as less than it
+was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
+`archive` and `export` there — any file in any container, volumes and bind
+mounts included — and `attach/ws`, a stdin into one. The proxy runs upstream's
+own template with one block added, refusing everything under `/containers` but
+the list and a container's `json`, `logs` and `stats`, which is all Traefik,
+Dozzle and Vector call. `make validate` holds the rest of the template to
+upstream's, and `make smoke` asks the running proxy (AGENTS.md §5). Inspect
+still returns each container's environment, so a secret passed as an
+environment variable is readable by all three.
+
 ## Vector — the archive Dozzle is not
 
 Dozzle is a live view over the Docker API. It stores nothing, so a container
@@ -499,7 +510,13 @@ DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
 a full host compromise waiting to happen, so the VM-side proxy must be bound to
 the VM address and firewalled to the Pi exactly as the service ports already
-are.
+are. Confine it the way the Pi's is: with the image's own template,
+`CONTAINERS=1` hands whatever reaches it every file in every container on the
+VM. The Pi's copy, `config/static/socket-proxy/haproxy.cfg.template`, fits only
+a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
+`bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
+`DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
+tag, with the marked block added.
 
 ## Uptime Kuma — what watches between the checks
 

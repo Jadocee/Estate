@@ -227,6 +227,7 @@ that was supposed to authenticate them.
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's client, invitations, the second factor
+│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
