@@ -98,6 +98,8 @@ Individual steps, when something needs redoing:
   value or the `=`, no `export`, no ` #` comment and no CRLF ending. Compose
   reads each of those one way and the scripts, which parse `.env` literally,
   another, so a container and a script would disagree on the same password;
+- a value left as `.env.example` ships it is a placeholder too, and the example
+  ships only placeholders the check recognises by their look;
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
   seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
@@ -106,16 +108,26 @@ Individual steps, when something needs redoing:
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
   variable left behind and none silently blanked;
-- the rendered YAML parses, and the rendered nftables ruleset parses — the
+- the rendered YAML parses, with no key given twice in one mapping, which
+  Traefik's decoder refuses, and the rendered nftables ruleset parses — the
   latter needs root, so run under `sudo` to include it; unprivileged runs say
   the check was skipped rather than reporting the ruleset invalid;
 - `chain-admin` is genuinely narrower than `chain-internal` — it uses
   `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
   not cover `${LAN_SUBNET}`;
-- every router carries a middleware chain, and every router's chain, expanded,
-  carries `lan-only` or `admin-only`, so none would answer the internet even
-  if the router forwarded to it; `gateway.nft` drops such callers before
-  Traefik as well, and `WG_HOST` lies outside the private `${DOMAIN}`;
+- every router carries exactly one `chain-*` from the file provider, and every
+  router's chain, expanded, carries `lan-only` or `admin-only`, so none would
+  answer the internet even if the router forwarded to it. The routers are read
+  as Traefik reads them: labels from Compose's merged model, every profile and
+  any `compose.override.yaml` included, and every `.yaml`, `.yml` and `.toml`
+  file under the dynamic directory, subdirectories too, with a name defined
+  twice failing. A TCP router must carry an allowlist of `lan-only`'s or
+  `admin-only`'s range, and a UDP router, which can carry none, fails.
+  `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
+  outside the private `${DOMAIN}`;
+- `LAN_SUBNET`, `WG_SUBNET`, `DMZ_SUBNET` and `DOCKER_SUBNET` do not overlap,
+  `DOCKER_SUBNET` holds every network `host-prep.sh` makes, and
+  `LOG_REMOTE_URL`, when set, is https;
 - Authentik's blueprint makes its MFA stage force enrolment, and the worker
   mounts it;
 - `PI_LAN_IP` and `ROUTER_IP` are two distinct hosts on a /24 `LAN_SUBNET`.
@@ -137,13 +149,19 @@ Individual steps, when something needs redoing:
 - the standby sync makes one pass and exits, leaves blocklists, query log and
   statistics to the standby, and has a log verdict that catches each of three
   canned bad logs;
-- the empty standby chains are jumped to before the rules they must
-  precede, and the catch-all VRRP drop exists and comes before any other
-  accept. With failover off nothing accepts VRRP. With it on, the VRRP accept
-  comes before `ct state established`, no VRRP drop comes before it, and every
-  drop that protects the standby comes before the accept it guards: its SSH at
-  `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
-  `gw-dns`, and the standby's own traffic to Traefik;
+- the empty standby chains are jumped to before the rules they must precede,
+  and the catch-all VRRP drop exists and comes before any accept that could
+  admit VRRP from anyone else, `ct state established` among them. With
+  failover off nothing accepts VRRP. With it on, the VRRP accept comes before
+  `ct state established`, no VRRP drop comes before it, and every drop that
+  keeps the standby and this Pi apart comes before any accept that could admit
+  what it stops: the standby's way to this Pi's SSH and wg-easy, its own SSH
+  at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
+  `gw-dns`, and its traffic to Traefik. The ruleset is read as `nft` reads it,
+  quotes, comments and braces included; a rule the check cannot read, such as
+  a verdict map or a `$variable`, counts as one that may admit, and a ruleset
+  it cannot read, such as one with an `insert rule` or an `include`, fails
+  every order check as unverified;
 - with a checkout of selfhost-gateway-backup beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
@@ -319,7 +337,8 @@ deployment is alive. It asserts what only a running system can show: that no
 container is crash-looping (the failure mode that presents as "running"), that
 AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
 holds one wildcard rather than a certificate per hostname, that Squid denies
-private destinations, that the host bouncer owns its nftables table, that it
+private destinations, a LAN host's and a container's address alike, that the
+host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
 minutes, which proves each is loaded and holds a key the LAPI accepts, that
 Authentik's MFA stage still forces enrolment, that Uptime Kuma holds exactly

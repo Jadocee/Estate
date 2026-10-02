@@ -625,11 +625,25 @@ if need curl; then
     bad "Squid refused an external request (403) — this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
     int="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${PROXMOX_HOST}:8006/")"
-    if [[ "${int}" == "403" ]]; then
-      pass "Squid proxies outward and denies private destinations"
-    else
+    # And a container by address: Squid shares gw_edge with every admin UI, and
+    # the deny names DOCKER_SUBNET apart from the LAN. AdGuard's admin port
+    # answers anything but 403 when it is reached.
+    edge_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_edge").IPAddress}}' gw-adguardhome 2>/dev/null)"
+    ctr=""
+    [[ -n "${edge_ip}" ]] && ctr="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${edge_ip}:3000/")"
+    if [[ "${int}" != "403" ]]; then
       bad "Squid returned ${int} for an internal destination, not 403 — the internal_dst"
       printf '      deny is gone, and any LAN client can reach admin UIs behind the chains\n'
+    elif [[ -z "${edge_ip}" ]]; then
+      skip "Squid's deny of container addresses — gw-adguardhome has no gw_edge address to ask for"
+    elif [[ "${ctr}" == "403" ]]; then
+      pass "Squid proxies outward and denies private destinations, the containers' included"
+    elif [[ "${ctr}" == "000" ]]; then
+      # The deny answers before any connect, so silence is Squid itself.
+      bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${PROXMOX_HOST}"
+    else
+      bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
+      printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
     fi
   else
     bad "Squid returned ${ext} for an external request — the proxy is not working"

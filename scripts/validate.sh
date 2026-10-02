@@ -61,14 +61,44 @@ for var in "${required[@]}"; do
   fi
 done
 
-for var in DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD \
-           AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY \
-           JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD; do
-  case "${!var:-}" in
-    *example.com*|*generate-with*|*replace-with*|*cloudflare-scoped-token*)
-      bad "${var} still holds a placeholder" ;;
+# A value still as .env.example ships it is a placeholder, whatever it looks
+# like: the example once carried a real-looking DOMAIN and WG_HOST that no
+# pattern here matched, so an unedited copy passed and every peer configuration
+# made from it dialled someone else's host.
+placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
+              AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
+              JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD)
+example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
+# The reserved names only as a whole name or a parent of one, so a real zone
+# such as counterexample.net is not taken for a placeholder.
+looks_placeholder() {
+  [[ "${1,,}" =~ (^|[.@])example\.(com|net|org)$ ]] && return 0
+  case "${1,,}" in
+    *generate-with*|*replace-with*|*cloudflare-scoped-token*) return 0 ;;
   esac
+  return 1
+}
+for var in "${placeholders[@]}"; do
+  example="$(example_value "${var}")"
+  if [[ -n "${!var:-}" ]] && { looks_placeholder "${!var}" || [[ "${!var}" == "${example}" ]]; }; then
+    bad "${var} still holds a placeholder"
+  fi
 done
+# The comparison above catches an unedited copy of today's example; the
+# patterns catch one made from an older example. So the example itself must
+# ship only what the patterns recognise, or the second half stops working the
+# day it is edited.
+unrecognised=""
+for var in "${placeholders[@]}"; do
+  example="$(example_value "${var}")"
+  [[ -z "${example}" ]] || looks_placeholder "${example}" || unrecognised+="${var} "
+done
+if [[ ! -f .env.example ]]; then
+  bad ".env.example is missing, so an unedited copy of it cannot be recognised"
+elif [[ -n "${unrecognised}" ]]; then
+  bad ".env.example ships values the placeholder patterns do not recognise: ${unrecognised% }"
+  printf '      use example.com, example.net or generate-with-… there, never a real name or secret\n'
+fi
 
 # DOMAIN is the private zone: AdGuard answers every name in it, and publicly
 # it holds no address records at all. The WireGuard endpoint is the one name
@@ -200,6 +230,10 @@ fi
 if [[ -n "${LOG_REMOTE_URL:-}" && -z "${LOG_REMOTE_TOKEN:-}" ]] ||
    [[ -z "${LOG_REMOTE_URL:-}" && -n "${LOG_REMOTE_TOKEN:-}" ]]; then
   bad "LOG_REMOTE_URL and LOG_REMOTE_TOKEN must be set together or not at all"
+elif [[ -n "${LOG_REMOTE_URL:-}" && "${LOG_REMOTE_URL,,}" != https://* ]]; then
+  # The sink sends the token as a header on every batch, beside every access
+  # log line and container log: internal names, client addresses and paths.
+  bad "LOG_REMOTE_URL is not https — Vector would send LOG_REMOTE_TOKEN and every shipped log in clear"
 fi
 
 # Failover is one feature with two addresses. Half of it renders no keepalived
@@ -274,8 +308,9 @@ if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
                VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
+               WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                python3 - <<'ADDRPY'
-import ipaddress, os
+import ipaddress, os, re
 
 env = os.environ
 out = []
@@ -354,6 +389,44 @@ if env.get("DNS_VIP") and same(env["DNS_VIP"], env.get("STANDBY_LAN_IP", "")):
     out.append("FAIL DNS_VIP and STANDBY_LAN_IP are the same address - the standby needs its own, "
                "or it can never hand the VIP back")
 
+# Each segment is a trust class of its own, matched by address everywhere: the
+# allowlists, the CrowdSec whitelist, Squid's ACLs, the firewall's sets. Two
+# that overlap put one segment's hosts inside the other's grants - a DMZ host
+# inside lan-only, or the DMZ's container grants admitting it to LAN hosts.
+segments = {}
+for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
+    net = network(name)
+    if net is None or net.version != 4:
+        out.append("FAIL %s %r is not an IPv4 network" % (name, env.get(name, "")))
+    else:
+        segments[name] = net
+names = sorted(segments)
+for i, a in enumerate(names):
+    for b in names[i + 1:]:
+        if segments[a].overlaps(segments[b]):
+            out.append("FAIL %s %s overlaps %s %s - each is a trust class matched by address, and "
+                       "one inside the other inherits its grants" % (a, segments[a], b, segments[b]))
+
+# DOCKER_SUBNET is what Squid's internal_dst deny, the firewall's docker_nets
+# and the CrowdSec whitelist call "the containers", and host-prep.sh fixes the
+# networks themselves. A network outside it is a container Squid proxies to by
+# address, past every chain.
+docker = segments.get("DOCKER_SUBNET")
+block = re.search(r"^NETWORKS=\((.*?)^\)", open("scripts/host-prep.sh").read(), re.S | re.M)
+rows = [l.strip().strip('"').split("|") for l in (block.group(1).splitlines() if block else [])]
+rows = [r for r in rows if len(r) == 4]
+if not rows:
+    out.append("FAIL could not read the networks from host-prep.sh's NETWORKS")
+for name, subnet, _, _ in rows:
+    try:
+        net = ipaddress.ip_network(subnet)
+    except ValueError:
+        out.append("FAIL host-prep.sh gives %s the subnet %r, which is not a network" % (name, subnet))
+        continue
+    if docker is not None and not (net.version == docker.version and net.subnet_of(docker)):
+        out.append("FAIL host-prep.sh puts %s on %s, outside DOCKER_SUBNET %s - Squid's internal_dst deny "
+                   "and the firewall's docker_nets miss its containers" % (name, net, docker))
+
 print("\n".join(out))
 ADDRPY
   )"; then
@@ -363,6 +436,9 @@ if [[ -z "${addrs//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
   pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
 elif [[ -z "${addrs//[[:space:]]/}" ]]; then
   pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET"
+fi
+if [[ -z "${addrs//[[:space:]]/}" ]]; then
+  pass "the LAN, WireGuard, DMZ and container subnets are disjoint, and DOCKER_SUBNET holds every network host-prep.sh makes"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -912,22 +988,42 @@ else
   note "python3 absent — the standby sync's settings were not checked"
 fi
 
-# Traefik ignores a dynamic file it cannot parse and logs it once, so a YAML
-# mistake reads as "the route disappeared" hours later.
+# One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
+# directory (v3.7.13): a running Traefik logs it and keeps its old routes, and
+# at its next start - a power cut, an image bump - every file router is gone
+# and every label router on a chain-*@file with it. yaml.v3, which it decodes
+# with, also refuses a key given twice in one mapping, where PyYAML keeps the
+# last; so a repeat is refused here, in every rendered file.
 if python3 -c 'import yaml' 2>/dev/null; then
-  if find "${RENDERED}" -name '*.yaml' -not -path '*/scoped/*' -print0 |
+  if find "${RENDERED}" \( -iname '*.yaml' -o -iname '*.yml' \) -not -path '*/scoped/*' -print0 |
      xargs -0 -r python3 -c '
 import sys, yaml
+
+class Strict(yaml.SafeLoader):
+    # As yaml.v3 compares them (decode.go:767-783 at v3.0.1): kind and text
+    # as written, so 1 and "1" are the same key, and a merge key is not.
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            ident = (key_node.id, key_node.value if key_node.id == "scalar" else "")
+            if ident in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, "mapping key %r already defined" % (ident[1],), key_node.start_mark)
+            seen.add(ident)
+        return super().construct_mapping(node, deep)
+
 bad = 0
 for path in sys.argv[1:]:
     try:
-        list(yaml.safe_load_all(open(path)))
+        list(yaml.load_all(open(path), Loader=Strict))
     except yaml.YAMLError as exc:
-        print("      %s: %s" % (path.rsplit("/", 2)[-1], str(exc).splitlines()[0]))
+        mark = getattr(exc, "problem_mark", None)
+        print("      %s: %s%s" % (path.rsplit("/", 2)[-1], str(exc).splitlines()[0],
+                                  " (line %d)" % (mark.line + 1) if mark else ""))
         bad = 1
 sys.exit(bad)
 '; then
-    pass "every rendered YAML file parses"
+    pass "every rendered YAML file parses, with no key given twice"
   else
     bad "a rendered configuration file is not valid YAML"
   fi
@@ -1030,23 +1126,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Published container ports are DNAT'd before the routing decision, so they are
-# filtered in `forward`. Granting them in `input` instead reads as correct and
-# enforces nothing - which is exactly how the DMZ lost its DNS and Traefik
-# access while appearing to have it. Assert the grants are where they work.
+# The firewall's rule order, read as nft would read the rendered ruleset.
 # ---------------------------------------------------------------------------
 if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
-  fwd="$(sed -n '/chain forward/,/^  }/p' "${RENDERED}/nftables/gateway.nft")"
-  dmz_fwd=0
-  grep -q 'daddr @docker_nets udp dport 53 accept' <<<"${fwd}" || dmz_fwd=1
-  grep -q 'daddr @docker_nets tcp dport { 80, 443 } accept' <<<"${fwd}" || dmz_fwd=1
-  if [[ ${dmz_fwd} -eq 0 ]]; then
-    pass "the DMZ's container services are granted in the forward chain"
-  else
-    bad "the DMZ's DNS/Traefik grants are missing from the forward chain — published"
-    printf '      ports never reach input, so granting them there enforces nothing\n'
-  fi
-
   # Order is the whole of these rules. Below `ct state established` the
   # standby's adverts ride this Pi's own outbound ones back in and skip the
   # source and TTL tests; above their accept, a VRRP drop takes them all and
@@ -1057,81 +1139,557 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   # through Traefik. The standby's rules live in chains of their own, so each
   # jump is read as its target's rules in its place, and the jumps are checked
   # with failover off too: a misplaced one would pass until the day it is on.
+  #
+  # Each drop is checked against the traffic it exists to stop, not against
+  # one spelling of the accept it guards: the file is read as nft's scanner
+  # reads it, the chain is walked as the kernel walks it, and any accept that
+  # could admit that traffic first fails the check. A rule it cannot read - a
+  # verdict map, a `$variable` - counts as one that may admit; a file it
+  # cannot read - a rule added from outside its chain, an include - leaves
+  # every result below unverified, which fails too.
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
-                ROUTER_IP="${ROUTER_IP}" python3 - "${NFT_LOADED}" <<'ORDERPY'
-import os, re, sys
+                ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
+                LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
+                DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+                python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
+import ipaddress, os, re, sys
+from fnmatch import fnmatchcase
 
-text = open(sys.argv[1]).read()
-standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
-router = os.environ["ROUTER_IP"]
-failover = os.environ["FAILOVER"] == "1"
+env = os.environ
+standby, vip = env["STANDBY_LAN_IP"], env["DNS_VIP"]
+router = env["ROUTER_IP"]
+failover = env["FAILOVER"] == "1"
 out = []
 
+
+# --- The file, read as nft reads it ------------------------------------------
+# As nftables 1.0.9 reads it (src/scanner.l:126-129, 893-907; parser_bison.y
+# stmt_separator, set_list_expr): a quoted string runs to the next double
+# quote, newlines included; `#` outside one comments to the end of the line; a
+# backslash before a newline joins two lines; a newline or `;` ends a
+# statement, except inside braces, where a set or an anonymous chain may run
+# over several lines. A statement this does not model - a rule added, inserted
+# or replaced from outside its chain block, an include, a second base chain on
+# the same hook - stops the check, which then reports every rule-order result
+# as unverified, never as passed.
+class Unread(Exception):
+    pass
+
+
+class Group(list):
+    """A braced block: its statements, each a list of words and Groups."""
+
+
+class Rule(str):
+    """A rule's text, for messages, with its words for judge()."""
+
+
+def scan(text):
+    pattern = r'"[^"]*"|#[^\n]*|\\\n|\n|;|\{|\}|(?:[^\s{};"#\\]|\\(?!\n))+|\s'
+    return [t for t in re.findall(pattern, text)
+            if not (t.startswith("#") or t == "\\\n" or (t.isspace() and t != "\n"))]
+
+
+def parse(toks, i=0, depth=0):
+    stmts, cur = Group(), []
+    while i < len(toks):
+        t, i = toks[i], i + 1
+        if t == "{":
+            grp, i = parse(toks, i, depth + 1)
+            cur.append(grp)
+        elif t == "}":
+            if not depth:
+                raise Unread("closes a brace it never opened")
+            break
+        elif t in ("\n", ";"):
+            if cur:
+                stmts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    else:
+        if depth:
+            raise Unread("leaves a brace open")
+    if cur:
+        stmts.append(cur)
+    return stmts, i
+
+
+def words(group):
+    return [w for st in group for x in st for w in (words(x) if isinstance(x, Group) else [x])]
+
+
+def render(items):
+    def group(g):
+        # A set's members run on after a comma; an anonymous chain's rules do not.
+        sep = " " if all(str(st[-1]).endswith(",") for st in g[:-1]) else "; "
+        return "{ %s }" % sep.join(render(st) for st in g)
+    return " ".join(group(x) if isinstance(x, Group) else x for x in items).replace(" ,", ",")
+
+
+def elements(group):
+    # A set's members, comma-separated; one with more than a value (a
+    # concatenation, a per-element timeout) stays whole and fails to parse.
+    return [e.strip().strip('"') for e in " ".join(words(group)).replace(" ,", ",").split(",")
+            if e.strip()]
+
+
+def name_of(word):
+    return word.strip('"')
+
+
+TABLES = {}
+BASE = ("type", "policy", "flags", "comment", "devices", "define", "redefine", "undefine")
+OBJECTS = ("map", "flowtable", "counter", "quota", "limit", "secmark", "synproxy", "ct")
+
+
+def read_chain(c, group):
+    for st in group:
+        head = st[0]
+        if head == "include":
+            raise Unread("includes %s inside chain %s" % (render(st[1:]), c["name"]))
+        if head in BASE:
+            if head == "type" and "hook" in st[:-1]:
+                c["type"], c["hook"] = st[1], st[st.index("hook") + 1]
+            if head == "policy":
+                c["policy"] = st[1] if len(st) == 2 else None
+            continue
+        # A rule's comment is the last thing in it, and changes nothing.
+        if len(st) > 2 and st[-2] == "comment" and isinstance(st[-1], str):
+            st = st[:-2]
+        rule = Rule(render(st))
+        rule.items = st
+        c["rules"].append(rule)
+
+
+def read_set(s, group):
+    for st in group:
+        if st[0] == "elements" and len(st) == 3 and st[1] == "=" and isinstance(st[2], Group):
+            s["elements"].extend(elements(st[2]))
+        elif st[0] == "flags" and re.search(r"\b(dynamic|timeout)\b", " ".join(map(str, st))):
+            s["filled"] = True
+        elif st[0] == "timeout":
+            s["filled"] = True
+
+
+def read_table(t, group):
+    for st in group:
+        head = st[0]
+        if head == "include":
+            raise Unread("includes %s inside a table" % render(st[1:]))
+        if head in ("chain", "set") and len(st) == 3 and isinstance(st[2], Group):
+            name = name_of(st[1])
+            if head == "chain":
+                fresh = dict(name=name, type=None, hook=None, policy="accept", rules=[])
+                read_chain(t["chains"].setdefault(name, fresh), st[2])
+            else:
+                read_set(t["sets"].setdefault(name, dict(elements=[], filled=False)), st[2])
+        elif head == "flags":
+            t["flags"].update(w.strip(",") for w in st[1:] if isinstance(w, str))
+        elif head in ("comment", "define", "redefine", "undefine") or \
+                head in OBJECTS and isinstance(st[-1], Group):
+            continue
+        else:
+            raise Unread("holds '%s' in a table, which this check does not model" % render(st))
+
+
+FAMILIES = ("ip", "ip6", "inet", "arp", "bridge", "netdev")
+
+
+def spec(parts):
+    names = [name_of(p) for p in parts if isinstance(p, str)]
+    if len(names) == 1:
+        return ("ip", names[0])
+    if len(names) == 2 and names[0] in FAMILIES:
+        return tuple(names)
+    raise Unread("names a table as '%s'" % " ".join(names))
+
+
+def read(path):
+    stmts, _ = parse(scan(open(path).read()))
+    for st in stmts:
+        head = st[0]
+        if head in ("define", "redefine", "undefine"):
+            continue
+        cmd = st[1:] if head in ("add", "create") and len(st) > 1 and st[1] == "table" else st
+        if cmd[0] == "table":
+            block = cmd[-1] if isinstance(cmd[-1], Group) else None
+            key = spec(cmd[1:-1] if block is not None else cmd[1:])
+            table = TABLES.setdefault(key, dict(chains={}, sets={}, flags=set()))
+            if block is not None:
+                read_table(table, block)
+        elif head in ("delete", "destroy") and len(st) > 2 and st[1] == "table":
+            TABLES.pop(spec(st[2:]), None)
+        else:
+            raise Unread("runs '%s' outside a table block, which this check does not model" % render(st))
+
+
+try:
+    read(sys.argv[1])
+    gateway = TABLES.get(("inet", "gateway"))
+    if gateway is None:
+        raise Unread("ends with no table inet gateway")
+    # An accept in another base chain on the same hook is not final, but a
+    # drop there is, and nothing here reads it.
+    for hook, own in (("input", "input"), ("forward", "forward")):
+        for (family, tname), table in TABLES.items():
+            for cname, c in table["chains"].items():
+                if family in ("ip", "inet") and c["hook"] == hook and \
+                        (family, tname, cname) != ("inet", "gateway", own):
+                    raise Unread("hooks %s %s's chain %s at %s as well, and this check reads only "
+                                 "inet gateway's %s" % (family, tname, cname, hook, own))
+except Unread as e:
+    sys.exit("the rendered ruleset %s" % e)
+except (IndexError, OSError) as e:
+    sys.exit("the rendered ruleset could not be read: %s" % e)
+
+CHAINS = gateway["chains"]
+# A set's elements as the file declares them, or None where the file cannot
+# say: one with no elements here, or a dynamic or timeout one, is filled at
+# run time, so a rule naming it may or may not match.
+SETS = {n: (None if s["filled"] or not s["elements"] or any(e.startswith("$") for e in s["elements"])
+            else s["elements"]) for n, s in gateway["sets"].items()}
+
+
+class Rules(list):
+    policy = None
+
+
 def body(name):
-    # Every block of that name, in file order: standby.nft appends to the
-    # chains gateway.nft declares empty.
-    blocks = re.findall(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
-    if not blocks:
+    c = CHAINS.get(name)
+    if c is None:
         out.append("FAIL chain %s not found in the rendered ruleset" % name)
-    rules = [line.split(' comment "')[0].strip() for b in blocks for line in b.splitlines()]
-    return [r for r in rules if r and not r.startswith("#")]
+        return Rules()
+    rules = Rules(c["rules"])
+    rules.policy = c["policy"] if c["hook"] else None
+    return rules
+
 
 def chain(name):
     # A standby chain holds only accepts and drops, both final for the chain
     # that jumped, so reading its rules in place of the jump is exact.
-    rules = []
-    for r in body(name):
+    rules, top = Rules(), body(name)
+    rules.policy = top.policy
+    for r in top:
         m = re.fullmatch(r"jump (standby_\w+)", r)
         rules.extend(body(m.group(1)) if m else [r])
     return rules
 
+
 def first(rules, pred):
     return next((i for i, r in enumerate(rules) if pred(r)), None)
+
 
 def vrrp(r):
     return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
 
-def forward_limit(rules):
-    at = [i for i in (first(rules, lambda r: r == 'iifname "wg0" accept'),
-                      first(rules, lambda r: re.match(r"iifname \{[^}]*\} accept$", r) is not None))
-          if i is not None]
-    return min(at) if len(at) == 2 else None
 
+# --- What a rule would do to a class of packets -----------------------------
+# Each check below names the traffic a drop exists to stop, or a grant to let
+# through, and walks the chain as the kernel does: the first verdict that can
+# apply decides. A match or a statement this does not read, a verdict map, a
+# `$variable` or an interface by number, is taken to perhaps match and its
+# verdict to perhaps be accept, which can only fail a check, never pass one.
+PROTOS = {"icmp": 1, "tcp": 6, "udp": 17, "vrrp": 112}
+VERDICTS = ("accept", "drop", "reject", "jump", "goto", "return", "queue")
+EQ, NE = ("==", "eq"), ("!=", "ne")
+# A comparison other than equality, a bitwise operation, a concatenation, or
+# a payload statement's `set`: what follows is not a value matched as listed.
+OPS = ("<", ">", "<=", ">=", "lt", "gt", "le", "ge", "&", "|", "^", "and", "or", "xor", ".", "set")
+IFACES = ("iifname", "oifname", "iif", "oif")
+LOG = ("prefix", "level", "flags", "group", "snaplen", "queue-threshold")
+
+
+def items(value):
+    if isinstance(value, Group):
+        return elements(value)
+    return [v.strip().strip('"') for v in value.split(",") if v.strip()]
+
+
+def expand(values):
+    # Named sets in place of their elements; None when one cannot be known.
+    found = []
+    for v in values:
+        if v.startswith("$"):
+            return None
+        if v.startswith("@"):
+            if SETS.get(v[1:]) is None:
+                return None
+            found.extend(SETS[v[1:]])
+        else:
+            found.append(v)
+    return found
+
+
+def nets(values):
+    # A range is valid nft; a concatenation or anything else raises, and
+    # judge() reads that as a rule that may match.
+    found = []
+    for v in values:
+        lo, dash, hi = v.partition("-")
+        if dash:
+            found.extend(ipaddress.summarize_address_range(ipaddress.ip_address(lo.strip()),
+                                                           ipaddress.ip_address(hi.strip())))
+        else:
+            found.append(ipaddress.ip_network(v, strict=False))
+    return found
+
+
+def cover(have, of, overlaps, subtract):
+    # True when all of `have` lies in `of`, False when none of it does, else None.
+    if not any(overlaps(h, o) for h in have for o in of):
+        return False
+    rest = list(have)
+    for o in of:
+        rest = [piece for h in rest for piece in subtract(h, o)]
+    return True if not rest else None
+
+
+def addr_cut(h, o):
+    return [h] if not h.overlaps(o) else [] if h.subnet_of(o) else list(h.address_exclude(o))
+
+
+def port_cut(h, o):
+    (a, b), (c, d) = h, o
+    if d < a or c > b:
+        return [h]
+    return ([(a, c - 1)] if a < c else []) + ([(d + 1, b)] if d < b else [])
+
+
+def spans(values):
+    found = []
+    for v in values:
+        lo, _, hi = str(v).partition("-")
+        found.append((int(lo), int(hi or lo)))
+    return found
+
+
+SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
+             ("udp", "dport"), ("th", "dport"), ("ct", "state")}
+
+
+def field(sel, values, pkt):
+    values = expand(values)
+    if values is None:
+        return None
+    if sel[0] in IFACES:
+        if sel[0] in ("iif", "oif") and any(v.isdigit() for v in values):
+            return None
+        return any(fnmatchcase(pkt["iif" if sel[0].startswith("i") else "oif"], v) for v in values)
+    if sel in (("ip", "saddr"), ("ip", "daddr")):
+        return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
+    if sel in (("ip", "protocol"), ("meta", "l4proto")):
+        return pkt["proto"] in {int(v) if v.isdigit() else PROTOS.get(v, v) for v in values}
+    if sel[1] == "dport":
+        return cover(pkt["dport"], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
+    if sel == ("ct", "state"):
+        # The states this packet could be in: all of them listed, none, or some.
+        listed = set(values) & pkt["ct"]
+        return True if listed == pkt["ct"] else False if not listed else None
+
+
+def judge(rule, pkt):
+    """(verdict, match): match True, False, or None for 'perhaps'."""
+    toks, i, result = rule.items, 0, True
+    plain = [t for t in toks if isinstance(t, str)]
+    if "vmap" in plain:
+        # The verdict is chosen per packet from the map: any of them, here.
+        return "vmap", None
+    # Around a data map or a concatenation the words are a statement's or a
+    # tuple's, not matches of their own.
+    opaque = "map" in plain or "." in plain
+    while i < len(toks):
+        t, nxt = toks[i], toks[i + 1] if i + 1 < len(toks) else ""
+        if t in VERDICTS:
+            rest = toks[i + 1:]
+            if t in ("jump", "goto"):
+                verdict = "%s %s" % (t, render(rest)) if len(rest) == 1 else t
+            else:
+                verdict = t
+            # A verdict ends a rule; whatever follows it is unread.
+            if len(rest) > (1 if t in ("jump", "goto") else 0) and not (t == "reject" and rest[0] == "with"):
+                result = None
+            return verdict, None if opaque else result
+        if t == "counter" or t == "meta" and nxt in IFACES:
+            i += 1
+            continue
+        if t == "log":
+            # Logging changes nothing; its options are not matches.
+            i += 1
+            while i + 1 < len(toks) and toks[i] in LOG:
+                i += 2
+            continue
+        if isinstance(t, Group):
+            sel = None
+        elif t in IFACES:
+            sel = (t,)
+        elif isinstance(nxt, str) and (t, nxt) in SELECTORS:
+            sel = (t, nxt)
+        else:
+            sel = None
+        j = i + len(sel or ())
+        neg = False
+        if sel is not None and j < len(toks) and toks[j] in EQ + NE:
+            neg, j = toks[j] in NE, j + 1
+        if sel is None or j >= len(toks):
+            # Something this does not read: it may or may not match.
+            got, i = None, i + 1
+        elif toks[j] in OPS:
+            got, i = None, j + 1
+        else:
+            try:
+                got = field(sel, items(toks[j]), pkt)
+            except ValueError:
+                got = None
+            if got is not None and neg:
+                got = not got
+            # `tcp dport != 22` still means tcp: the protocol is not negated.
+            if len(sel) == 2 and sel[1] == "dport" and \
+                    pkt["proto"] not in ((PROTOS[sel[0]],) if sel[0] != "th" else (6, 17)):
+                got = False
+            i = j + 1
+        if got is False and not opaque:
+            result = False
+        elif got is not True and result is True:
+            result = None
+    return None, None if opaque else result
+
+
+def walk(rules, pkt, grant=False):
+    """What decides first: ('drop', i), ('accept', i), ('maybe', i) for a
+    rule that might admit it, or ('policy', None) when the chain's policy
+    drops it. Asking whether a drop stops the traffic, only a drop that
+    surely matches counts; asking whether a grant admits it, one that may
+    match decides too, as 'maybe'. A jump to a standby chain is read in place
+    elsewhere."""
+    for i, r in enumerate(rules):
+        if re.fullmatch(r"jump standby_\w+", r):
+            continue
+        verdict, match = judge(r, pkt)
+        if verdict is None or match is False:
+            continue
+        if verdict in ("drop", "reject"):
+            if match is True:
+                return "drop", i
+            if grant:
+                return "maybe", i
+            continue
+        return ("accept" if match is True and verdict == "accept" else "maybe"), i
+    # A base chain with no policy accepts what reaches its end.
+    return {"drop": "policy", "accept": "accept"}.get(rules.policy, "maybe"), None
+
+
+lan = ipaddress.ip_network(env["LAN_SUBNET"], strict=False)
+docker = [ipaddress.ip_network(env["DOCKER_SUBNET"], strict=False)]
+peers = [("wg0", [ipaddress.ip_network(env["WG_SUBNET"], strict=False)])]
+bridges = []
+block = re.search(r"^NETWORKS=\((.*?)^\)", open("scripts/host-prep.sh").read(), re.S | re.M)
+for row in (block.group(1).splitlines() if block else []):
+    row = row.strip().strip('"').split("|")
+    if len(row) == 4:
+        bridges.append((row[3], [ipaddress.ip_network(row[1], strict=False)]))
+if not bridges:
+    out.append("FAIL could not read the container bridges from host-prep.sh's NETWORKS")
+host = lambda a: [ipaddress.ip_network(a + "/32")]
+# With failover off the standby has no address yet; any LAN host stands in, so
+# a jump that would sit below what it must precede fails now, not on the day.
+sb = host(standby) if standby else [lan]
+outside = list(ipaddress.ip_network("0.0.0.0/0").address_exclude(lan))
+
+
+def packets(senders, daddr, proto, dport, oif=None, ct=("new",)):
+    return [dict(iif=iif, saddr=src, daddr=daddr, proto=PROTOS[proto], dport=spans(dport),
+                 oif=oif or env["LAN_IF"], ct=set(ct)) for iif, src in senders]
+
+
+def who(pkt):
+    if pkt["iif"] == "wg0":
+        return "WireGuard peers"
+    if pkt["iif"] in dict(bridges):
+        return "containers on %s" % pkt["iif"]
+    return "%s on %s" % (",".join(map(str, pkt["saddr"])), pkt["iif"])
+
+
+def to(pkt):
+    p = {1: "icmp", 6: "tcp", 17: "udp", 112: "VRRP"}.get(pkt["proto"], pkt["proto"])
+    d = ",".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in pkt["dport"])
+    return "%s %s%s" % (",".join(map(str, pkt["daddr"])), p, " " + d if d else "")
+
+
+def must_drop(sink, base, rules, pkts, what):
+    # A drop policy at the end stops it too; what fails is an accept that may
+    # come first, or a policy that does not drop.
+    for pkt in pkts:
+        verdict, at = walk(rules, pkt)
+        if verdict in ("accept", "maybe") and at is None:
+            sink.append("%s admits %s: nothing drops it, and its policy is %s"
+                        % (base, what(pkt), rules.policy or "unset"))
+            return
+        if verdict in ("accept", "maybe"):
+            sink.append("%s admits %s at '%s', before anything drops it" % (base, what(pkt), rules[at]))
+            return
+
+
+# --- VRRP and the standby's chains ------------------------------------------
 for name in ("standby_vrrp", "standby_input", "standby_forward"):
     for r in body(name):
         if not r.endswith(("accept", "drop", "reject")):
             out.append("FAIL %s holds '%s' - a standby chain holds only accepts and drops, which is "
                        "what lets a jump to it be read as its rules in place" % (name, r))
 
+for own in ("input", "forward"):
+    if own in CHAINS and (CHAINS[own]["hook"] != own or CHAINS[own]["type"] != "filter"):
+        out.append("FAIL chain %s is not a filter chain on the %s hook, so it filters nothing" % (own, own))
+if "dormant" in gateway["flags"]:
+    out.append("FAIL table inet gateway is dormant, so none of its chains filters anything")
+
 raw_in, raw_fwd = body("input"), body("forward")
-for target, rules, before, what in (
-        ("standby_vrrp", raw_in,
-         lambda r: r.startswith("ct state established") or (vrrp(r) and r.endswith(("drop", "reject"))),
-         "'ct state established' or a VRRP drop"),
-        ("standby_input", raw_in,
-         lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"),
-         "the trusted_admin accepts"),
-        ("standby_forward", raw_fwd,
-         lambda r: r == 'iifname "wg0" accept' or re.match(r"iifname \{[^}]*\} accept$", r) is not None,
-         "the wg0 and bridge accepts")):
+# VRRP may already be established to conntrack, which pairs the standby's
+# adverts with this Pi's own, so a `ct state established` accept may take it.
+adverts = ("new", "established")
+from_sb = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
+anyone = ipaddress.ip_network("0.0.0.0/0")
+forged = packets([(env["LAN_IF"], list(anyone.address_exclude(host(standby)[0])) if standby else [anyone])] +
+                 peers + bridges, host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
+# What each standby chain stops, from its own address or any LAN host's.
+stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) + \
+    packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [51821])
+stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000]) + \
+    packets([(env["LAN_IF"], sb)], docker, "tcp", [80, 443], "gw-edge") + \
+    packets([(env["LAN_IF"], sb)], docker, "udp", [443], "gw-edge")
+for target, rules, stops, what in (
+        ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
+        ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first"),
+        ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
-    guard = first(rules, before)
+    if stops is None:
+        # Any verdict at all: before its accept, a drop takes the adverts too.
+        guard = min((at for pkt in from_sb for verdict, at in [walk(rules, pkt, grant=True)]
+                     if at is not None), default=None)
+    else:
+        guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt)]
+                     if verdict in ("accept", "maybe") and at is not None), default=None)
     if len(jumps) != 1:
         out.append("FAIL %s jumps to %s %d times, not once" % (base, target, len(jumps)))
     elif guard is not None and guard < jumps[0]:
-        out.append("FAIL %s jumps to %s after %s, which decide first" % (base, target, what))
+        out.append("FAIL %s jumps to %s below '%s', %s" % (base, target, rules[guard], what))
 
 inp = chain("input")
 accept = first(inp, lambda r: vrrp(r) and "ip saddr %s " % standby in r + " "
                and "ip ttl 255" in r and r.endswith("accept"))
-established = first(inp, lambda r: r.startswith("ct state established"))
 if failover:
+    verdict, at = walk(inp, from_sb[0], grant=True)
     if accept is None:
         out.append("FAIL input has no VRRP accept for ip saddr %s with ip ttl 255" % standby)
-    elif established is None or accept > established:
-        out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the "
-                   "standby's adverts are admitted as replies before the source and TTL are tested")
+    elif at is None or at > accept:
+        out.append("FAIL the standby's VRRP accept in input does not match its adverts: %s" % inp[accept])
+    elif at < accept and verdict == "drop":
+        out.append("FAIL '%s' comes before the standby's VRRP accept in input, so every advert from %s "
+                   "is dropped and both nodes claim DNS_VIP" % (inp[at], standby))
+    elif at < accept:
+        out.append("FAIL the standby's adverts meet '%s' before its VRRP accept in input, which may "
+                   "admit them, as replies, without the source and TTL tests" % inp[at])
 for r in inp:
     if not (vrrp(r) and r.endswith("accept")):
         continue
@@ -1139,66 +1697,87 @@ for r in inp:
         out.append("FAIL input accepts VRRP although failover is off: %s" % r)
     elif "ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r:
         out.append("FAIL input accepts VRRP without both the standby's source and TTL 255: %s" % r)
-drop_vrrp = first(inp, lambda r: vrrp(r) and (r.endswith("drop") or r.endswith("reject")))
-if accept is not None and drop_vrrp is not None and drop_vrrp < accept:
-    out.append("FAIL '%s' comes before the standby's VRRP accept in input, so every advert from %s "
-               "is dropped and both nodes claim DNS_VIP" % (inp[drop_vrrp], standby))
 # The catch-all is what keeps every later accept - established, lo, wg0 - from
 # admitting protocol 112 from anyone else.
 catchall = first(inp, lambda r: re.fullmatch(r"(ip protocol|meta l4proto) (112|vrrp) (drop|reject)", r))
-admits = first(inp, lambda r: r.endswith("accept") and not vrrp(r))
 if catchall is None:
     out.append("FAIL input has no 'ip protocol 112 drop', so the accepts below it admit VRRP from anywhere")
-elif admits is not None and catchall > admits:
-    out.append("FAIL the catch-all VRRP drop comes after '%s' in input, which admits VRRP first"
-               % inp[admits])
-if failover:
-    no_admin = first(inp, lambda r: "ip saddr %s " % standby in r and re.search(r"tcp dport .*\b22\b", r)
-                     and r.endswith("drop"))
-    trusted = first(inp, lambda r: r.startswith("ip saddr @trusted_admin") and r.endswith("accept"))
-    if no_admin is None:
-        out.append("FAIL input has no drop of SSH from the standby (ip saddr %s tcp dport 22)" % standby)
-    elif trusted is not None and no_admin > trusted:
-        out.append("FAIL the standby's SSH drop comes after the trusted_admin accepts in input, which "
-                   "admit it first")
+order = []
+must_drop(order, "input", inp, forged, lambda p: "VRRP from %s" % (
+    "any host on %s but the standby" % p["iif"] if p["iif"] == env["LAN_IF"] else who(p)))
 
 fwd = chain("forward")
-limit = forward_limit(fwd)
-if limit is None:
-    out.append("FAIL could not find both 'iifname \"wg0\" accept' and the bridge accept in forward")
-drops = {"meta l4proto 112 drop": lambda r: vrrp(r) and r.endswith("drop") and "daddr" not in r,
-         # Every container reaches the router as PI_LAN_IP, which the router
-         # cannot tell from the host; none has business with the router itself.
-         "iifname { <the gw-* bridges> } ip daddr %s drop" % router:
-             lambda r: r.startswith("iifname {") and "ip daddr %s " % router in r + " " and r.endswith("drop")}
+must_drop(order, "forward", fwd, packets(peers + bridges, [lan], "vrrp", []), lambda p: "VRRP from %s" % who(p))
+# Every container reaches the router as PI_LAN_IP, which the router cannot
+# tell from the host; none has business with the router itself.
+must_drop(order, "forward", fwd, packets(bridges, host(router), "tcp", ["1-65535"]) +
+          packets(bridges, host(router), "udp", ["1-65535"]) + packets(bridges, host(router), "icmp", []),
+          lambda p: "%s to the router, %s" % (who(p), to(p)))
 if failover:
-    drops.update({
-        "ip daddr %s tcp dport 22 drop" % standby:
-            lambda r: "ip daddr %s " % standby in r and "tcp dport 22 " in r and r.endswith("drop"),
-        "ip daddr %s tcp dport 22 drop" % vip:
-            lambda r: "ip daddr %s " % vip in r and "tcp dport 22 " in r and r.endswith("drop"),
-        'ip daddr %s tcp dport 3000 iifname != "gw-dns" drop' % standby:
-            lambda r: "ip daddr %s " % standby in r and "tcp dport 3000 " in r
-                      and 'iifname != "gw-dns"' in r and r.endswith("drop"),
-        "ip saddr %s ip daddr @docker_nets tcp dport { 80, 443 } drop" % standby:
-            lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
-                      and "tcp dport { 80, 443 } " in r and r.endswith("drop"),
-        "ip saddr %s ip daddr @docker_nets udp dport 443 drop" % standby:
-            lambda r: "ip saddr %s " % standby in r and "ip daddr @docker_nets " in r
-                      and "udp dport 443 " in r and r.endswith("drop"),
-    })
-for want, pred in drops.items():
-    at = first(fwd, pred)
-    if at is None:
-        out.append("FAIL forward has no '%s'" % want)
-    elif limit is not None and at > limit:
-        out.append("FAIL '%s' comes after the wg0 or bridge accept in forward, so it never matches "
-                   "what it exists to stop" % want)
-print("\n".join(dict.fromkeys(out)))
+    # The standby takes PI_LAN_IP for the Pi, and everything forwarded here
+    # leaves as PI_LAN_IP: peers and containers alike.
+    must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s" % to(p))
+    must_drop(order, "forward", fwd, packets(peers + bridges, host(standby), "tcp", [22]) +
+              packets(peers + bridges, host(vip), "tcp", [22]) +
+              packets(peers + [b for b in bridges if b[0] != "gw-dns"], host(standby), "tcp", [3000]),
+              lambda p: "%s to %s" % (who(p), to(p)))
+    must_drop(order, "forward", fwd, [p for p in stops_fwd if p["iif"] == env["LAN_IF"]],
+              lambda p: "the standby to %s, and so wg-easy's login through Traefik" % to(p))
+out.extend("FAIL " + o for o in order)
+print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
+
+# Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
+# for Traefik, so only this Pi can tell a peer from a route.
+media = []
+must_drop(media, "forward", fwd, packets(peers, host(env["VM_MEDIA_HOST"]), "tcp", ["1-21", "23-65535"]) +
+          packets(peers, host(env["VM_MEDIA_HOST"]), "udp", ["1-21", "23-65535"]),
+          lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
+print("\n".join("MEDIA " + m for m in media))
+
+# Nothing is published, so a caller from outside the LAN on LAN_IF can only
+# have come through a forward put back on the router.
+public = []
+must_drop(public, "forward", fwd, packets([(env["LAN_IF"], outside)], docker, "tcp", [80, 443], "gw-edge") +
+          packets([(env["LAN_IF"], outside)], docker, "udp", [443], "gw-edge"),
+          lambda p: "callers from outside the LAN to Traefik's %s" % to(p).split(" ", 1)[1])
+print("\n".join("PUBLIC %s, so a forward put back on the router publishes every route" % m for m in public))
+
+# The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
+# the routing decision: granted in forward or not at all, and above every drop
+# that would take them.
+dmz = [(env["DMZ_IF"], [ipaddress.ip_network(env["DMZ_SUBNET"], strict=False)])]
+for pkt in packets(dmz, docker, "udp", [53], "gw-edge") + packets(dmz, docker, "tcp", [53], "gw-edge") + \
+        packets(dmz, docker, "tcp", [80, 443], "gw-edge") + packets(dmz, docker, "udp", [443], "gw-edge"):
+    verdict, at = walk(fwd, pkt, grant=True)
+    if verdict != "accept":
+        print("DMZ forward %s the DMZ's %s to the containers%s" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
 ORDERPY
   )"; then
-    order="FAIL the VRRP rule-order check did not run to completion - unverified, not passed"
+    bad "the firewall rule-order check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${order}" | sed '/^$/d;s/^/      /' | head -n 20
+    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
+    order+=$'\nPUBLIC the drop of outside callers to Traefik is unverified'
+    order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
   fi
+  dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
+  media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
+  public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
+  order="$(sed -n 's/^ORDER //p' <<<"${order}")"
+
+  # Published container ports are DNAT'd before the routing decision, so they
+  # are filtered in `forward`. Granting them in `input` instead reads as correct
+  # and enforces nothing - which is exactly how the DMZ lost its DNS and Traefik
+  # access while appearing to have it - and so does a grant below a drop.
+  if [[ -z "${dmz}" ]]; then
+    pass "the DMZ's container services are granted in the forward chain, above every drop that would take them"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${dmz}"
+  fi
+
   if [[ -z "${order//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
     pass "VRRP is judged before conntrack and admitted from the standby alone, every standby drop precedes the accept it guards, and no container reaches the router"
   elif [[ -z "${order//[[:space:]]/}" ]]; then
@@ -1212,12 +1791,8 @@ ORDERPY
   # Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
   # for Traefik, so only this Pi can tell a peer from a route. Below the wg0
   # accept the drop never matches, and every peer reaches the apps unguarded.
-  media_drop="$(grep -nE "^[[:space:]]*iifname \"wg0\" ip daddr ${VM_MEDIA_HOST//./\\.} .* drop( |$)" <<<"${fwd}" | head -n1 | cut -d: -f1)"
-  wg_accept="$(grep -nE '^[[:space:]]*iifname "wg0" accept' <<<"${fwd}" | head -n1 | cut -d: -f1)"
-  if [[ -z "${media_drop}" ]]; then
-    bad "forward drops nothing from wg0 to VM_MEDIA_HOST, so WireGuard peers reach the media apps around Traefik and chain-admin"
-  elif [[ -z "${wg_accept}" || ${media_drop} -gt ${wg_accept} ]]; then
-    bad "the wg0 drop to VM_MEDIA_HOST is not above 'iifname \"wg0\" accept', which admits the peers first"
+  if [[ -n "${media}" ]]; then
+    bad "${media}"
   else
     pass "WireGuard peers reach the media VM through Traefik only, SSH aside"
   fi
@@ -1225,12 +1800,8 @@ ORDERPY
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
   # have come through a forward put back on the router. Below the bridge
   # accept, which admits every published port, the drop never matches.
-  public_drop="$(grep -nE "^[[:space:]]*iifname \"${LAN_IF//./\\.}\" ip saddr != @lan_nets ip daddr @docker_nets .*th dport \{ 80, 443 \} drop( |$)" <<<"${fwd}" | head -n1 | cut -d: -f1)"
-  bridge_accept="$(grep -nE '^[[:space:]]*oifname \{[^}]*\} accept' <<<"${fwd}" | head -n1 | cut -d: -f1)"
-  if [[ -z "${public_drop}" ]]; then
-    bad "forward does not drop callers from outside the LAN to Traefik on LAN_IF, so a forward put back on the router publishes every route"
-  elif [[ -z "${bridge_accept}" || ${public_drop} -gt ${bridge_accept} ]]; then
-    bad "the drop of outside callers to Traefik is not above the bridge accept, which admits them first"
+  if [[ -n "${public}" ]]; then
+    bad "${public}"
   else
     pass "callers from outside the LAN stop in forward before Traefik, whatever the router forwards"
   fi
@@ -1350,114 +1921,363 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Invariant 2: every router carries exactly one chain. A router with no
-# middlewares is an unprotected route, whatever it points at.
+# The routers Traefik will serve, read the way it reads them, once, for every
+# check below that names a router. Reading the stack files' text instead saw a
+# commented-out label as live, never saw compose.override.yaml, a profiled
+# service, a key in other case or the router Traefik makes for an enabled
+# container with none; and globbing *.yaml at the top of the dynamic directory
+# missed the .yml, .toml and subdirectory files Traefik loads as well. So:
+# labels from Compose's own merged model, every profile on; files walked as
+# collectFileConfigs walks them at v3.7.13, the first definition of a name
+# winning as ResourceStrategySkipDuplicates has it; field names folded as
+# paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
-: > "${RENDERED}/.routers"
-for f in "${RENDERED}"/traefik/dynamic/*.yaml; do
-  [[ -f "${f}" ]] || continue
-  grep -q '^  routers:' "${f}" || continue
-  awk -v file="$(basename "${f}")" '
-    function flush() {
-      if (cur != "" && !mw) { printf "      %s: router %s has no middlewares\n", file, cur }
-      cur=""; mw=0
-    }
-    /^[^ ]/              { flush(); inr=0; next }
-    /^  routers:[ \t]*$/ { flush(); inr=1; next }
-    /^  [^ ]/            { flush(); inr=0; next }
-    !inr                 { next }
-    /^    [A-Za-z0-9_.-]+:[ \t]*$/ {
-      flush(); cur=$0; sub(/^ +/, "", cur); sub(/:.*/, "", cur); next
-    }
-    /^      middlewares:/ { mw=1 }
-    END { flush() }
-  ' "${f}" >> "${RENDERED}/.routers"
-done
+TRAEFIK_MODEL="${RENDERED}/.traefik.json"
+profiles=()
+while IFS= read -r profile; do
+  [[ -n "${profile}" ]] && profiles+=(--profile "${profile}")
+done < <(compose config --profiles 2>/dev/null)
+compose "${profiles[@]}" config --format json >"${RENDERED}/.compose-all.json" 2>/dev/null
+if command -v python3 >/dev/null && python3 -c 'import yaml' 2>/dev/null; then
+  if ! traefik_model="$(python3 - "${RENDERED}/traefik/dynamic" "${RENDERED}/traefik/traefik.yaml" \
+                         "${RENDERED}/.compose-all.json" "${TRAEFIK_MODEL}" 2>&1 <<'TRAEFIKPY'
+import json, os, re, sys, yaml
 
-# The same rule for routers declared as Compose labels.
-for f in stacks/*.yaml; do
-  while read -r name; do
-    [[ -n "${name}" ]] || continue
-    grep -q "traefik\.http\.routers\.${name}\.middlewares" "${f}" ||
-      printf '      %s: router %s has no middlewares\n' "$(basename "${f}")" "${name}"
-  done < <(grep -o 'traefik\.http\.routers\.[A-Za-z0-9_-]*\.rule' "${f}" | cut -d. -f4 | sort -u)
-done >> "${RENDERED}/.routers"
+dynamic, static, composed, out_path = sys.argv[1:5]
+problems = []
+KINDS = {"http": ("routers", "middlewares", "services"), "tcp": ("routers", "middlewares", "services"),
+         "udp": ("routers", "services")}
+model = {proto: {kind: {} for kind in kinds} for proto, kinds in KINDS.items()}
 
-router_count="$(grep -ohE '^    [A-Za-z0-9_.-]+:[[:space:]]*$' "${RENDERED}"/traefik/dynamic/*.yaml 2>/dev/null | wc -l)"
-if [[ -s "${RENDERED}/.routers" ]]; then
-  bad "a router is defined without a chain (AGENTS.md invariant 2):"
-  cat "${RENDERED}/.routers"
-elif [[ "${router_count}" -eq 0 ]]; then
-  bad "invariant 2 matched no routers at all — the scan is broken, not the configuration"
+
+class Strict(yaml.SafeLoader):
+    # yaml.v3 refuses a mapping that repeats a key; PyYAML keeps the last.
+    # Compared as yaml.v3 compares them, as the parse check above does.
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            ident = (key_node.id, key_node.value if key_node.id == "scalar" else "")
+            if ident in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, "mapping key %r already defined" % (ident[1],), key_node.start_mark)
+            seen.add(ident)
+        return super().construct_mapping(node, deep)
+
+
+def fold(value, where):
+    # paerser matches every field name with EqualFold; only the names of
+    # routers, middlewares and services are map keys it keeps as written.
+    if isinstance(value, dict):
+        folded = {}
+        for k, v in value.items():
+            low = str(k).lower()
+            if low in folded:
+                problems.append("%s sets %r twice, in different case, and Traefik reads only one" % (where, low))
+            folded[low] = fold(v, where)
+        return folded
+    if isinstance(value, list):
+        return [fold(v, where) for v in value]
+    return value
+
+
+def section(doc, *path):
+    node = doc
+    for key in path:
+        node = (node or {}).get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else {}
+
+
+def files(directory):
+    # os.ReadDir order, a directory read where it sorts: what
+    # collectFileConfigs walks at v3.7.13. Extensions as isFileSupported.
+    try:
+        entries = sorted(os.scandir(directory), key=lambda e: e.name)
+    except OSError as exc:
+        problems.append("cannot read %s: %s" % (directory, exc))
+        return
+    for e in entries:
+        if e.is_dir(follow_symlinks=False):
+            yield from files(e.path)
+        elif os.path.splitext(e.name)[1].lower() in (".yaml", ".yml", ".toml"):
+            yield e.path
+
+
+origin = {}
+for path in files(dynamic):
+    rel = os.path.relpath(path, dynamic)
+    try:
+        text = open(path).read()
+        if path.lower().endswith(".toml"):
+            import tomllib
+            doc = tomllib.loads(text)
+        else:
+            doc = yaml.load(text, Loader=Strict)
+    except Exception as exc:
+        problems.append("%s cannot be read the way Traefik reads it, and one such file empties the whole file "
+                        "provider at its next start: %s" % (rel, str(exc).splitlines()[0] if str(exc) else exc))
+        continue
+    if "{{" in text:
+        problems.append("%s holds '{{', which Traefik runs as a Go template before reading it, and this check "
+                        "does not" % rel)
+    if doc is not None and not isinstance(doc, dict):
+        problems.append("%s is not a mapping, and one such file empties the whole file provider" % rel)
+    doc = {str(k).lower(): v for k, v in doc.items()} if isinstance(doc, dict) else {}
+    for proto, kinds in KINDS.items():
+        top = {str(k).lower(): v for k, v in section(doc, proto).items()}
+        for kind in kinds:
+            for name, body in (top.get(kind) or {}).items():
+                key = "%s@file" % name
+                if key in model[proto][kind]:
+                    # ResourceStrategySkipDuplicates: the first file wins.
+                    problems.append("%s %s %s is defined in %s and again in %s, and Traefik serves the first"
+                                    % (proto.upper(), kind[:-1], name, origin[proto, kind, key], rel))
+                    continue
+                origin[proto, kind, key] = rel
+                model[proto][kind][key] = dict(fold(body or {}, "%s %s %s" % (rel, kind[:-1], name)),
+                                               source=rel)
+
+try:
+    providers = fold(section(yaml.load(open(static), Loader=Strict) or {}, "providers"), "traefik.yaml")
+    exposed = str((providers.get("docker") or {}).get("exposedbydefault", True)).lower() in ("1", "t", "true")
+except Exception as exc:
+    problems.append("cannot read the docker provider from the rendered traefik.yaml: %s" % exc)
+    exposed = True
+
+TRUE = ("1", "t", "T", "TRUE", "true", "True")
+# What DecodeConfiguration and extractDockerLabels read, matched with EqualFold.
+FILTERS = ("traefik.http", "traefik.tcp", "traefik.udp", "traefik.tls.stores.default", "traefik.docker.",
+           "traefik.enable")
+try:
+    compose = json.load(open(composed))
+    services, project = compose["services"], compose.get("name") or ""
+except (OSError, ValueError, KeyError) as exc:
+    problems.append("cannot read the merged Compose configuration, every profile and any override "
+                    "included: %s" % exc)
+    services, project = {}, ""
+
+for cname, svc in sorted(services.items()):
+    labels = svc.get("labels") or {}
+    if isinstance(labels, list):
+        labels = dict(str(l).split("=", 1) if "=" in str(l) else (str(l), "") for l in labels)
+    where = "service %s" % cname
+    keys = sorted(k for k in labels if k.lower().startswith(FILTERS))
+    if any(k.split(".")[0] != "traefik" for k in keys):
+        # DecodeToNode compares the root exactly, after filtering on EqualFold.
+        problems.append("%s has a label rooted 'Traefik' in other case, so Traefik drops every label it has"
+                        % where)
+        continue
+    enable = labels.get("traefik.enable", next((v for k, v in labels.items() if k.lower() == "traefik.enable"),
+                                                None))
+    if not (exposed if enable is None else enable in TRUE):
+        continue
+    found = {proto: {kind: {} for kind in kinds} for proto, kinds in KINDS.items()}
+    spelling = {}
+    for key in keys:
+        parts = key.split(".")
+        if len(parts) < 5 or parts[1].lower() not in found or parts[2].lower() not in found[parts[1].lower()]:
+            continue
+        proto, kind = parts[1].lower(), parts[2].lower()
+        # Children merge with EqualFold, and keys are read in sorted order, so a
+        # router's name is the spelling of its first key.
+        name = spelling.setdefault((proto, kind, parts[3].lower()), parts[3])
+        node = found[proto][kind].setdefault(name, {})
+        path = [p.lower() for p in parts[4:]]
+        # A node can carry a value and children at once: tls=true beside
+        # tls.certresolver. The value is kept as "_value".
+        for p in path[:-1]:
+            m = re.fullmatch(r"(.+)\[(\d+)\]", p)
+            for step in ((m.group(1), int(m.group(2))) if m else (p,)):
+                if not isinstance(node.get(step), dict):
+                    node[step] = {} if step not in node else {"_value": node[step]}
+                node = node[step]
+        if isinstance(node.get(path[-1]), dict):
+            node[path[-1]]["_value"] = labels[key]
+        else:
+            node[path[-1]] = labels[key]
+    http = found["http"]
+    tcp_or_udp = any(found["tcp"][k] for k in ("routers", "services")) or any(found["udp"].values())
+    if not (tcp_or_udp and not any(http.values())) and not http["routers"]:
+        if len(http["services"]) <= 1:
+            # BuildRouterConfiguration: no router, so one named after the
+            # service, on the default rule and with no middleware at all.
+            http["routers"][re.sub(r"[^0-9A-Za-z]+", "-", "%s_%s" % (cname, project)).strip("-")] = {
+                "_default": True}
+    for proto in found:
+        for kind, entries in found[proto].items():
+            for name, body in entries.items():
+                body = dict(body, source=where)
+                for field in ("middlewares", "entrypoints"):
+                    if field in body:
+                        body[field] = [v.strip() for v in str(body[field]).split(",")]
+                tls = body.get("tls")
+                if isinstance(tls, dict) and isinstance(tls.get("domains"), dict):
+                    tls["domains"] = [dict(d, sans=[s.strip() for s in str(d.get("sans", "")).split(",") if s.strip()])
+                                      for n, d in sorted(tls["domains"].items(), key=lambda kv: str(kv[0]))
+                                      if isinstance(n, int)]
+                for sub in ("chain", "ipallowlist"):
+                    leaf = "middlewares" if sub == "chain" else "sourcerange"
+                    if isinstance(body.get(sub), dict) and leaf in body[sub]:
+                        body[sub][leaf] = [v.strip() for v in str(body[sub][leaf]).split(",")]
+                if kind == "services":
+                    server = ((body.get("loadbalancer") or {}).get("server") or {})
+                    body["urls"] = ["%s://%s:%s" % (server.get("scheme", "http"), cname, server["port"])] \
+                        if "port" in server else []
+                key = "%s@docker" % name
+                if key in model[proto][kind]:
+                    problems.append("%s %s %s is defined by %s and %s; Traefik drops it unless both agree"
+                                    % (proto.upper(), kind[:-1], name, model[proto][kind][key]["source"], where))
+                model[proto][kind][key] = body
+    for name in found["http"]["routers"]:
+        router = model["http"]["routers"]["%s@docker" % name]
+        if not router.get("service") and len(found["http"]["services"]) == 1:
+            router["service"] = next(iter(found["http"]["services"]))
+
+# The monitors, access.yaml and every message here name a router bare.
+for proto in model:
+    bare = {}
+    for key in model[proto]["routers"]:
+        bare.setdefault(key.rsplit("@", 1)[0], []).append(key)
+    for name, keys in sorted(bare.items()):
+        if len(keys) > 1:
+            problems.append("%s router %s is defined by both the file provider and a label; every check that names "
+                            "a router, and every monitor, would mean either" % (proto.upper(), name))
+
+json.dump(model, open(out_path, "w"), indent=1)
+print("\n".join("FAIL " + p for p in dict.fromkeys(problems)))
+TRAEFIKPY
+  )"; then
+    rm -f "${TRAEFIK_MODEL}"
+    bad "the routers Traefik would serve could not be read - every router check below is unverified:"
+    printf '%s\n' "${traefik_model}" | sed 's/^/      /' | head -n 20
+  elif [[ -z "${traefik_model//[[:space:]]/}" ]]; then
+    pass "Traefik's routers read from Compose's merged model and every file it loads, each name defined once"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "traefik: ${line#FAIL }"
+    done <<<"${traefik_model}"
+  fi
 else
-  pass "every router carries a middleware chain"
+  note "PyYAML absent — Traefik's routers NOT read, so invariants 2, 3, 12 and 13 are NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
+# Invariant 2: every router carries exactly one chain. A router with no
+# middlewares is an unprotected route, whatever it points at, and one on a bare
+# lan-only or admin-only has no headers and no Authentik.
+#
 # Invariant 3: no router is reachable from the internet. The router forwards
 # the WireGuard port alone, and every route must refuse the internet by itself
 # as well: each router's middlewares, chains expanded, must carry lan-only or
 # admin-only. A route without one would be public the day a forward came back.
+#
+# chain-identity is Authentik's alone, by router: on anything else it serves
+# every lan-only source with no session.
 # ---------------------------------------------------------------------------
-if python3 -c 'import yaml' 2>/dev/null; then
-  inv3="$(python3 - "${RENDERED}/traefik/dynamic" stacks/*.yaml <<'PY'
-import glob, os, re, sys, yaml
+if [[ -s "${TRAEFIK_MODEL}" ]]; then
+  if ! routes="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'ROUTESPY'
+import ipaddress, json, re, sys
 
-GUARDS = {"lan-only", "admin-only"}
-middlewares, routers, problems = {}, {}, []
+model = json.load(open(sys.argv[1]))
+http, tcp = model["http"], model["tcp"]
+GUARDS = {"lan-only@file", "admin-only@file"}
+IDENTITY = {"authentik@docker", "authentik-outpost@file"}
+out = []
 
-for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
-    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
-    middlewares.update(http.get("middlewares") or {})
-    for name, r in (http.get("routers") or {}).items():
-        routers[name] = (os.path.basename(path), [str(m) for m in (r.get("middlewares") or [])])
 
-for path in sys.argv[2:]:
-    text = open(path).read()
-    for name in sorted(set(re.findall(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule", text))):
-        m = re.search(r"traefik\.http\.routers\.%s\.middlewares:\s*(.+)" % re.escape(name), text)
-        value = m.group(1).strip().strip("\"'") if m else ""
-        routers[name] = (os.path.basename(path), [v.strip() for v in value.split(",") if v.strip()])
+def qualify(ref, provider):
+    # A reference without @ names a middleware of the referrer's own provider.
+    return ref if "@" in ref else "%s@%s" % (ref, provider)
 
-def leaves(name, seen=()):
-    name = name.split("@")[0]
-    chain = (middlewares.get(name) or {}).get("chain")
-    if not chain or name in seen:
+
+def reach(ref, provider, seen=()):
+    name = qualify(ref, provider)
+    chain = (http["middlewares"].get(name) or {}).get("chain")
+    if not isinstance(chain, dict) or name in seen:
         return {name}
-    out = set()
+    found = {name}
     for m in chain.get("middlewares") or []:
-        out |= leaves(str(m), seen + (name,))
-    return out
+        found |= reach(str(m), name.rsplit("@", 1)[1], seen + (name,))
+    return found
 
-for name, (fname, mws) in sorted(routers.items()):
-    held = set().union(*(leaves(m) for m in mws)) if mws else set()
+
+def ranges(entry):
+    try:
+        return {ipaddress.ip_network(str(r), strict=False)
+                for r in ((entry or {}).get("ipallowlist") or {}).get("sourcerange") or []}
+    except ValueError:
+        return None
+
+
+for key, r in sorted(http["routers"].items()):
+    name, provider = key.rsplit("@", 1)
+    where = "%s: router %s" % (r["source"], name)
+    mws = [str(m) for m in r.get("middlewares") or []]
+    carries = ", ".join(mws) or "no middleware"
+    if r.get("_default"):
+        out.append("2 %s is exposed to Traefik and has no router, so Traefik makes %s, on Host(`%s`) with no "
+                   "middleware at all" % (r["source"], name, name))
+    elif not r.get("rule"):
+        out.append("2 %s has no rule%s" % (where, ", so Traefik gives it the default Host() rule"
+                                            if provider == "docker" else ""))
+    chains = [qualify(m, provider) for m in mws]
+    if not r.get("_default") and (
+            len(chains) != 1 or not re.fullmatch(r"chain-[^@]+@file", chains[0])
+            or not isinstance((http["middlewares"].get(chains[0]) or {}).get("chain"), dict)):
+        out.append("2 %s carries %s, not exactly one chain-* defined by the file provider (AGENTS.md §4)"
+                   % (where, carries))
+    held = set().union(*(reach(m, provider) for m in mws)) if mws else set()
     if not held & GUARDS:
-        problems.append("%s: router %s would answer the internet - %s carries neither lan-only nor admin-only"
-                        % (fname, name, ", ".join(mws) or "no middleware"))
+        out.append("3 %s would answer the internet: %s" % (where, "%s, chains expanded, holds neither lan-only "
+                                                            "nor admin-only" % carries if mws else "it has no middleware"))
+    if "chain-identity@file" in held and key not in IDENTITY:
+        out.append("I %s is on chain-identity, which only Authentik's own two routes may use: it serves "
+                   "every lan-only source without a session" % where)
 
-if not routers:
-    problems.append("no routers were parsed at all - the check is broken, not the configuration")
-print("\n".join(problems))
-print("COUNT=%d" % len(routers))
-PY
-)"
-  inv3_count="${inv3##*COUNT=}"
-  inv3="${inv3%COUNT=*}"
-  if [[ -z "${inv3//[[:space:]]/}" ]]; then
-    pass "all ${inv3_count} routers refuse the internet by themselves: each carries lan-only or admin-only"
+# A TCP router has no chains and a UDP router no middlewares at all: one on
+# the same entry points as everything else answers the LAN, wg0 and the DMZ
+# with nothing of §4 in front of it.
+allowed = [ranges(http["middlewares"].get(g)) for g in sorted(GUARDS)]
+for key, r in sorted(tcp["routers"].items()):
+    name, provider = key.rsplit("@", 1)
+    held = [ranges(tcp["middlewares"].get(qualify(str(m), provider))) for m in r.get("middlewares") or []]
+    if not any(h and h in allowed for h in held):
+        out.append("3 %s: TCP router %s carries no ipAllowList equal to lan-only's or admin-only's range"
+                   % (r["source"], name))
+for key, r in sorted(model["udp"]["routers"].items()):
+    out.append("3 %s: UDP router %s can carry no middleware, so nothing can refuse the internet on it"
+               % (r["source"], key.rsplit("@", 1)[0]))
+
+print("\n".join(dict.fromkeys(out)))
+print("COUNT %d %d" % (len(http["routers"]), len(tcp["routers"]) + len(model["udp"]["routers"])))
+ROUTESPY
+  )" || [[ "${routes}" != *"COUNT "* ]]; then
+    bad "the router checks did not run to completion - invariants 2 and 3 are unverified, not passed:"
+    printf '%s\n' "${routes}" | sed 's/^/      /' | head -n 20
   else
-    bad "a router would answer the internet (AGENTS.md invariant 3):"
-    printf '%s\n' "${inv3}" | sed '/^$/d;s/^/      /'
+    read -r http_routers stream_routers <<<"${routes##*COUNT }"
+    routes="${routes%COUNT *}"
+    inv2="$(sed -n 's/^2 /      /p' <<<"${routes}")"
+    inv3="$(sed -n 's/^3 /      /p' <<<"${routes}")"
+    strayid="$(sed -n 's/^I /      /p' <<<"${routes}")"
+    if [[ -n "${inv2}" ]]; then
+      bad "a router is defined without exactly one chain (AGENTS.md invariant 2):"
+      printf '%s\n' "${inv2}"
+    elif [[ "${http_routers}" -eq 0 ]]; then
+      bad "invariant 2 matched no routers at all — the scan is broken, not the configuration"
+    else
+      pass "each of the ${http_routers} HTTP routers carries exactly one chain"
+    fi
+    if [[ -n "${inv3}" ]]; then
+      bad "a router would answer the internet (AGENTS.md invariant 3):"
+      printf '%s\n' "${inv3}"
+    elif [[ "${http_routers}" -gt 0 ]]; then
+      pass "all $((http_routers + stream_routers)) routers refuse the internet by themselves: each carries lan-only or admin-only"
+    fi
+    if [[ -n "${strayid}" ]]; then
+      bad "chain-identity is reserved for Authentik's own routes:"
+      printf '%s\n' "${strayid}"
+    fi
   fi
-else
-  note "PyYAML absent — invariant 3 NOT verified"
-fi
-
-strayid="$(grep -l 'chain-identity' "${RENDERED}"/traefik/dynamic/*.yaml stacks/*.yaml 2>/dev/null |
-           grep -v -e 'middlewares\.yaml$' -e 'authentik\.yaml$' -e 'identity\.yaml$' || true)"
-if [[ -n "${strayid}" ]]; then
-  bad "chain-identity is reserved for Authentik's own routes:"
-  printf '%s\n' "${strayid}" | sed 's/^/      /'
 fi
 
 # ---------------------------------------------------------------------------
@@ -1533,7 +2353,7 @@ if python3 -c 'import yaml' 2>/dev/null; then
     bad "the Authentik blueprints could not be read:"
     sed 's/^/      /' "${RENDERED}/.authentik.err"
   else
-    access="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/.authentik.json" "${RENDERED}/traefik/dynamic" \
+    access="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
 import glob, json, os, re, sys, yaml
 
@@ -1541,19 +2361,12 @@ declared = json.load(open(sys.argv[1]))
 domain = os.environ["DOMAIN"]
 problems = []
 
-middlewares, routers = {}, {}
-for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
-    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
-    middlewares.update(http.get("middlewares") or {})
-    for name, r in (http.get("routers") or {}).items():
-        routers[name] = (str(r.get("rule") or ""), [str(m) for m in (r.get("middlewares") or [])])
-for path in sys.argv[5:]:
-    text = open(path).read()
-    for name in sorted(set(re.findall(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule", text))):
-        rule = re.search(r"traefik\.http\.routers\.%s\.rule:\s*(.+)" % re.escape(name), text).group(1)
-        m = re.search(r"traefik\.http\.routers\.%s\.middlewares:\s*(.+)" % re.escape(name), text)
-        value = m.group(1).strip().strip("\"'") if m else ""
-        routers[name] = (rule.replace("${DOMAIN}", domain), [v.strip() for v in value.split(",") if v.strip()])
+# Traefik's routers as the router checks above read them; a name in both
+# providers already failed there, so a bare name is one router.
+http = json.load(open(sys.argv[2]))["http"]
+middlewares = {k.rsplit("@", 1)[0]: v for k, v in http["middlewares"].items() if k.endswith("@file")}
+routers = {k.rsplit("@", 1)[0]: (str(r.get("rule") or ""), [str(m) for m in r.get("middlewares") or []])
+           for k, r in http["routers"].items()}
 
 
 def leaves(name, seen=()):
@@ -1694,7 +2507,7 @@ if python3 -c 'import yaml' 2>/dev/null; then
     bad "the Uptime Kuma monitors could not be read:"
     sed 's/^/      /' "${RENDERED}/.kuma.err"
   else
-    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${RENDERED}/traefik/dynamic" \
+    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
                  scripts/schedule.sh config/templates/uptime-kuma stacks/*.yaml 2>&1 <<'KUMAPY'
 import glob, json, os, re, sys, yaml
 from urllib.parse import urlsplit
@@ -1710,39 +2523,20 @@ def origin(url):
     return "%s://%s:%s" % (u.scheme, (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme))
 
 
-# Each router, and the servers behind the service it forwards to.
+# Each router, and the servers behind the service it forwards to, as the
+# router checks above read them.
+http = json.load(open(sys.argv[2]))["http"]
 routers, services = {}, {}
-for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
-    http = (yaml.safe_load(open(path)) or {}).get("http") or {}
-    for name, svc in (http.get("services") or {}).items():
-        servers = ((svc or {}).get("loadBalancer") or {}).get("servers") or []
-        services[name + "@file"] = [str(x.get("url")) for x in servers]
-    for name, r in (http.get("routers") or {}).items():
-        svc = str(r.get("service") or "")
-        routers[name] = svc if "@" in svc else svc + "@file"
+for key, svc in http["services"].items():
+    servers = ((svc or {}).get("loadbalancer") or {}).get("servers") or []
+    services[key] = [str(x.get("url")) for x in servers] if key.endswith("@file") else svc.get("urls") or []
+for key, r in http["routers"].items():
+    name, provider = key.rsplit("@", 1)
+    svc = str(r.get("service") or "")
+    routers[name] = svc if "@" in svc else "%s@%s" % (svc, provider)
 pinned = {}
 for path in stacks:
     for cname, c in ((yaml.safe_load(open(path)) or {}).get("services") or {}).items():
-        labels = c.get("labels") or {}
-        if isinstance(labels, list):
-            labels = dict(str(l).split("=", 1) for l in labels)
-        own = {}
-        for key, value in labels.items():
-            m = re.match(r"traefik\.http\.services\.([A-Za-z0-9_-]+)\.loadbalancer\.server\.port$", key)
-            if m:
-                scheme = labels.get("traefik.http.services.%s.loadbalancer.server.scheme" % m.group(1), "http")
-                own[m.group(1)] = "%s://%s:%s" % (scheme, cname, value)
-        for key in labels:
-            m = re.match(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule$", key)
-            if not m:
-                continue
-            svc = str(labels.get("traefik.http.routers.%s.service" % m.group(1), ""))
-            if not svc and len(own) == 1:
-                svc = next(iter(own))
-            if "@" not in svc:
-                services[svc + "@docker"] = [own[svc]] if svc in own else []
-                svc += "@docker"
-            routers[m.group(1)] = svc
         if cname == "uptime-kuma":
             for entry in c.get("extra_hosts") or []:
                 host, _, address = str(entry).replace("${DOMAIN}", domain).replace("${PI_LAN_IP}", pi).partition(":")
@@ -1977,17 +2771,20 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
                  VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
-                 python3 - "${RENDERED}/traefik/dynamic/middlewares.yaml" <<'CHAINPY'
-import ipaddress, os, re, sys, yaml
+                 python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
+import ipaddress, json, os, re, sys
 
-mw = ((yaml.safe_load(open(sys.argv[1])) or {}).get("http") or {}).get("middlewares") or {}
+# The definitions Traefik serves: the first of each name across every file it
+# loads, not whichever middlewares.yaml happens to hold.
+mw = {k.rsplit("@", 1)[0]: v for k, v in json.load(open(sys.argv[1]))["http"]["middlewares"].items()
+      if k.endswith("@file")}
 out = []
 
 def chain(name):
     return [str(m).split("@")[0] for m in ((mw.get(name) or {}).get("chain") or {}).get("middlewares", [])]
 
 def ranges(name):
-    return ((mw.get(name) or {}).get("ipAllowList") or {}).get("sourceRange") or []
+    return ((mw.get(name) or {}).get("ipallowlist") or {}).get("sourcerange") or []
 
 # Traefik v3 parses each entry with net.ParseIP then net.ParseCIDR, so a
 # decimal prefix length is the only accepted suffix and host bits are masked
@@ -2122,41 +2919,33 @@ fi
 # entrypoint model is ever renamed or misrendered.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
-  certs="$(python3 - "${RENDERED}/traefik/dynamic" stacks <<'CERTPY'
-import glob, os, re, sys, yaml
+  if ! certs="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'CERTPY'
+import json, sys
 
+# Compose labels declare routers too, and the first version of this check read
+# only the rendered directory - so it printed a pass while three label routers
+# were ordering per-hostname certificates. A check that vouches for what it
+# cannot see is worse than no check: it reads the router checks' model.
+model = json.load(open(sys.argv[1]))
 out, seen = [], 0
-for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
-    http = ((yaml.safe_load(open(path)) or {}).get("http") or {})
-    for name, router in (http.get("routers") or {}).items():
+for proto in ("http", "tcp"):
+    for key, router in sorted(model[proto]["routers"].items()):
         tls = router.get("tls")
-        if not isinstance(tls, dict) or not tls.get("certResolver"):
+        if not isinstance(tls, dict) or not tls.get("certresolver"):
             continue
         seen += 1
         domains = tls.get("domains") or []
         if not domains:
             out.append("%s: router %r names a certResolver but no domains, so ACME "
-                       "orders a certificate for its own hostname" % (os.path.basename(path), name))
-# Compose labels declare routers too, and the first version of this check read
-# only the rendered directory - so it printed a pass while three label routers
-# were ordering per-hostname certificates. A check that vouches for what it
-# cannot see is worse than no check.
-label_resolver = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.certresolver")
-label_domain = re.compile(r"traefik\.http\.routers\.([A-Za-z0-9_-]+)\.tls\.domains\[0\]\.main")
-for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.yaml"))):
-    text = open(path).read()
-    resolvers = set(label_resolver.findall(text))
-    domains = set(label_domain.findall(text))
-    seen += len(resolvers)
-    for name in sorted(resolvers - domains):
-        out.append("%s: label router %r names a certResolver but no domains, so ACME "
-                   "orders a certificate for its own hostname" % (os.path.basename(path), name))
+                       "orders a certificate for its own hostname" % (router["source"], key.rsplit("@", 1)[0]))
 
 if not seen:
     out.append("no router names a certResolver at all - the check is broken, not the configuration")
 print("\n".join(out))
 CERTPY
-)"
+)"; then
+    certs="the certificate check did not run to completion - unverified, not passed: ${certs}"
+  fi
   if [[ -z "${certs//[[:space:]]/}" ]]; then
     pass "every certResolver router asks for the wildcard, not its own hostname"
   else
