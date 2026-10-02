@@ -241,8 +241,10 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.3). Jellyfin keeps one local administrator of its own for the same
-  reason (selfhost-media's docs/04-security.md).
+  2026.8.3). Once `akadmin` is deactivated, name your own administrator
+  instead: a deactivated account cannot sign in. Jellyfin keeps one local
+  administrator of its own for the same reason (selfhost-media's
+  docs/04-security.md).
 
 The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
 device, so a user binding through it must already have TOTP and append the

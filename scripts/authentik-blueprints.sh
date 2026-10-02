@@ -21,9 +21,13 @@
 # the stage, that the brand's sign-in flow runs it before it logs anyone in,
 # and that the policies there are upstream's own. Besides the blueprints, it
 # holds Authentik to having recorded its setup, which closes the initial-setup
-# flow, and to its bootstrap blueprint being disabled, which keeps a deleted
-# akadmin gone. Membership of the groups is Authentik's to keep, and is not
-# compared; their parents are, so one added in the UI is named until it is
+# flow, and to its bootstrap blueprint being disabled. That stops the worker
+# applying it on its own, not Authentik's events blueprint applying it on an
+# upgrade that changes that file, and then it makes a missing akadmin again.
+# So every account that can sign in as a superuser must be in gateway-admins,
+# and with --check have a second factor too; akadmin is deactivated, never
+# deleted or renamed. Membership of the groups is Authentik's to keep, and is
+# not compared; their parents are, so one added in the UI is named until it is
 # removed there or declared.
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
@@ -258,6 +262,20 @@ def scope(value, by_id):
     return "%s sha256:%s" % (e["attrs"].get("scope_name"), sha256(e["attrs"].get("expression")))
 
 
+# Instances that apply Authentik's bootstrap blueprint: itself, and the events
+# blueprint, whose first entry applies it by path (2026.8.3
+# blueprints/default/events-default.yaml).
+BOOTSTRAPS = {("name", "authentik Bootstrap"), ("path", "system/bootstrap.yaml"),
+              ("name", "Default - Events Transport & Rules"), ("path", "default/events-default.yaml")}
+
+
+def may_bootstrap(identifiers):
+    if not isinstance(identifiers, dict) or len(identifiers) != 1:
+        return True
+    (key, value), = identifiers.items()
+    return key not in ("name", "path") or not isinstance(value, str) or (key, value) in BOOTSTRAPS
+
+
 def declared():
     access = load("access.yaml")
     by_id = {e["id"]: e for e in access if e["id"]}
@@ -265,12 +283,15 @@ def declared():
             if e["model"] == "authentik_core.application" and isinstance(e["attrs"].get("provider"), tuple)}
     state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": None}
     # Every file is read for this: an apply of any of them that applies
-    # Authentik's bootstrap blueprint makes a missing akadmin again.
+    # Authentik's bootstrap blueprint makes a missing akadmin again. The
+    # instance is looked up by whatever its identifiers say, its path as
+    # readily as its name, and Authentik's own events blueprint applies it
+    # first; an entry that names an instance any other way may be either.
     files = {name: load(name) for name in ("access.yaml", "enrollment.yaml", "require-mfa.yaml")}
     state["bootstrap"] = {
-        "applied_by": sorted(name for name, entries in files.items() for e in entries
-                             if e["model"] == "authentik_blueprints.metaapplyblueprint"
-                             and (e["attrs"].get("identifiers") or {}).get("name") == "authentik Bootstrap")}
+        "applied_by": sorted({name for name, entries in files.items() for e in entries
+                              if e["model"] == "authentik_blueprints.metaapplyblueprint"
+                              and may_bootstrap(e["attrs"].get("identifiers"))})}
     for e in access:
         model, ident, attrs = e["model"], e["identifiers"], e["attrs"]
         app = apps.get(e["id"])
@@ -363,10 +384,11 @@ def gate_drift(where, want, have, out, label):
             out.append((label, "the code of %s, which decides whether %s runs, is not what is declared" % (name, what)))
 
 
-def compare(want, have):
+def compare(want, have, check=False):
     """Each difference, as (the blueprint that declares it, bootstrap for the
     one the script puts right itself, or - for one only a person can, and what
-    it means)."""
+    it means). With check, also what an install leaves until its first sign-in,
+    which make smoke reports and a converge must not stop at."""
     out = []
     auth = (want["outpost"] or {}).get("authentik_host") or "auth.<domain>"
     # Until Authentik records its setup, / sends every visitor to the
@@ -384,13 +406,32 @@ def compare(want, have):
             out.append(("-", "Authentik has not recorded its setup, so %s/ sends everyone to its initial-setup "
                              "flow: docker compose up -d --force-recreate authentik-worker records it" % auth))
     wb, hb = want["bootstrap"], have.get("bootstrap") or {}
+    # Only a person can put this right, by editing the file: applying it is
+    # exactly what makes akadmin again.
     for name in wb["applied_by"]:
-        out.append((name, "%s applies Authentik's bootstrap blueprint, which makes a missing akadmin again: a "
-                          "superuser with AUTHENTIK_BOOTSTRAP_PASSWORD and no second factor" % name))
+        out.append(("-", "%s may apply Authentik's bootstrap blueprint, which makes a missing akadmin again: a "
+                         "superuser with AUTHENTIK_BOOTSTRAP_PASSWORD and no second factor" % name))
     if hb.get("enabled"):
         out.append(("bootstrap", "Authentik's bootstrap blueprint is enabled, so the next upgrade that changes it "
                                    "makes a deleted or renamed akadmin again, a superuser with "
                                    "AUTHENTIK_BOOTSTRAP_PASSWORD"))
+    # Disabled, it still runs: Authentik's events blueprint applies it by path
+    # whenever an upgrade changes that file, and a restore of an older dump into
+    # a newer image does the same. It makes akadmin, if no account has that
+    # name, in authentik Admins and nowhere else, with no device, so whoever
+    # holds the password enrols the first. That is a superuser outside
+    # gateway-admins, which nothing here makes, whatever its name. Until
+    # access.yaml has made that group, with akadmin in it, nobody is in it.
+    for su in have["superusers"]:
+        if not su["gateway_admin"] and "gateway-admins" in have["groups"]:
+            out.append(("-", "%s can sign in as a superuser and is not in gateway-admins, as an akadmin Authentik's "
+                             "bootstrap blueprint made again would be: if it is not meant, deactivate it under "
+                             "Directory, Users, never delete or rename it; if it is, add it to gateway-admins"
+                        % su["username"]))
+        elif check and not su["device"]:
+            out.append(("-", "%s can sign in as a superuser and has no second factor enrolled, so whoever signs in "
+                             "first with its password enrols one: sign in as it and enrol, or deactivate it"
+                        % su["username"]))
     for names in have.get("same_name") or []:
         out.append(("-", "the users %s differ only in case, and Jellyfin's SSO plugin signs them all in as one "
                          "Jellyfin account; rename all but one in Authentik" % ", ".join(names)))
@@ -528,7 +569,7 @@ def compare(want, have):
 if sys.argv[1] == "declared":
     print(json.dumps(declared(), indent=2, sort_keys=True))
 else:
-    drift = compare(declared(), json.loads(open(sys.argv[2]).read()))
+    drift = compare(declared(), json.loads(open(sys.argv[2]).read()), sys.argv[3:] == ["check"])
     print("\n".join("%s\t%s" % d for d in drift))
 PY
 )"
@@ -542,6 +583,7 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.brands.utils import get_brand_for_request
 from authentik.core.apps import Setup
 from authentik.core.models import Application, Group, User
+from authentik.stages.authenticator import devices_for_user
 from authentik.crypto.models import CertificateKeyPair
 from authentik.flows.models import Flow, FlowStageBinding
 from authentik.lib.config import CONFIG
@@ -640,6 +682,11 @@ akadmin = User.objects.filter(username="akadmin").first()
 state["setup"] = bool(Setup.get())
 state["akadmin"] = "usable" if akadmin and akadmin.has_usable_password() else ("unusable" if akadmin else None)
 state["bootstrap"] = {"enabled": BlueprintInstance.objects.filter(path="system/bootstrap.yaml", enabled=True).exists()}
+# Every account that can sign in as a superuser, through any group it inherits.
+state["superusers"] = sorted(
+    ({"username": u.username, "gateway_admin": u.all_groups().filter(name="gateway-admins").exists(),
+      "device": next(devices_for_user(u), None) is not None}
+     for u in User.objects.filter(is_active=True) if u.is_superuser), key=lambda su: su["username"])
 # Usernames Jellyfin would take for one account: it compares them upper-cased.
 same = {}
 for name in User.objects.values_list("username", flat=True):
@@ -773,6 +820,10 @@ PY
 
 # Applied, Authentik's bootstrap blueprint makes a missing akadmin again, and
 # the worker applies it whenever an upgrade changes it unless it is disabled.
+# Disabled, Authentik's events blueprint still applies it by path whenever an
+# upgrade changes that one: the meta entry never asks whether an instance is
+# enabled (apply_blueprint.py at 2026.8.3; observed). The account it makes is
+# what compare() then names.
 # A blueprint cannot disable it: an entry for the instance must name its path,
 # and the serializer then waits on a worker task the open transaction hides
 # (ResultTimeout, observed). One row, outside any apply: inside access.yaml's,
@@ -825,7 +876,7 @@ unread() {
 
 if [[ ${MODE} == check ]]; then
   live_state "${state}" || { echo "could not read Authentik: $(unread)"; exit 2; }
-  drift="$(declared_py compare "${state}")" || { echo "could not compare Authentik with the blueprints"; exit 2; }
+  drift="$(declared_py compare "${state}" check)" || { echo "could not compare Authentik with the blueprints"; exit 2; }
   [[ -z "${drift}" ]] && exit 0
   cut -f2- <<<"${drift}"
   exit 1

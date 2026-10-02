@@ -931,7 +931,10 @@ esac
 # DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET reaches Authentik only through make
 # reload. So what it holds is read back and compared with what they declare:
 # every forward-auth route and exactly its bindings, the outpost, Jellyfin's
-# client, the invitation flow, and the second factor.
+# client, the invitation flow, and the second factor. Every account that can
+# sign in as a superuser must be in gateway-admins and have a device enrolled:
+# Authentik makes akadmin again, with neither, whenever its bootstrap blueprint
+# runs and no account has that name.
 # ---------------------------------------------------------------------------
 akcheck="$("${ROOT}/scripts/authentik-blueprints.sh" --check 2>&1)"
 case $? in

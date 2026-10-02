@@ -621,18 +621,60 @@ for p in lapi:
                         % (p.get("host_ip") or "every address", p.get("published")))
 if "crowdsecurity/whitelists" not in ((svc.get("environment") or {}).get("DISABLE_PARSERS") or "").split():
     problems.append("crowdsec does not disable crowdsecurity/whitelists, which spares every RFC 1918 source, the DMZ included")
+# Read as CrowdSec reads it, as YAML: every document, and every node nested
+# under one, may carry a whitelist. A line pattern missed an entry with a
+# trailing comment, a quoted one and a flow list, and read a file it found
+# nothing in as clean.
 try:
+    import yaml
     dmz = ipaddress.ip_network(os.environ["DMZ_SUBNET"], strict=False)
-    text = open(os.path.join(rendered, "crowdsec", "whitelists.yaml")).read()
-except (OSError, ValueError) as exc:
+    with open(os.path.join(rendered, "crowdsec", "whitelists.yaml")) as f:
+        docs = list(yaml.safe_load_all(f))
+except ImportError:
+    problems.append("PyYAML is missing, so the CrowdSec whitelist was NOT compared with DMZ_SUBNET")
+except (OSError, ValueError, yaml.YAMLError) as exc:
     problems.append("could not compare the CrowdSec whitelist with DMZ_SUBNET: %s" % exc)
 else:
-    for entry in re.findall(r"^\s*-\s*\"?([0-9a-fA-F.:/]+)\"?\s*$", text, re.M):
-        try:
-            if ipaddress.ip_network(entry, strict=False).overlaps(dmz):
-                problems.append("the CrowdSec whitelist entry %s covers DMZ_SUBNET, so no DMZ host can be banned" % entry)
-        except ValueError:
-            problems.append("the CrowdSec whitelist entry %r is not an address range" % entry)
+    found = []
+    def sections(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "whitelist":
+                    found.append(value)
+                else:
+                    sections(value)
+        elif isinstance(node, list):
+            for value in node:
+                sections(value)
+    for doc in docs:
+        sections(doc)
+    if not found:
+        problems.append("the rendered CrowdSec whitelist holds no whitelist section, so what it spares was NOT read")
+    for wl in found:
+        if not isinstance(wl, dict):
+            problems.append("a CrowdSec whitelist section is %r, not a mapping, so what it spares was NOT read" % (wl,))
+            continue
+        for key in sorted(set(wl) - {"reason", "ip", "cidr", "expression"}):
+            problems.append("the CrowdSec whitelist has a key %r this check does not read, so what it spares was NOT read" % key)
+        # An expression can spare the DMZ in a way no address comparison sees.
+        if wl.get("expression"):
+            problems.append("the CrowdSec whitelist has an expression, which may spare DMZ_SUBNET where no address shows it: %r"
+                            % (wl["expression"],))
+        for key in ("ip", "cidr"):
+            entries = wl.get(key)
+            if entries is None:
+                continue
+            if not isinstance(entries, list):
+                problems.append("the CrowdSec whitelist gives %s as %r, not a list" % (key, entries))
+                continue
+            for entry in entries:
+                try:
+                    if not isinstance(entry, str):
+                        raise ValueError
+                    if ipaddress.ip_network(entry.strip(), strict=False).overlaps(dmz):
+                        problems.append("the CrowdSec whitelist entry %s covers DMZ_SUBNET, so no DMZ host can be banned" % entry)
+                except ValueError:
+                    problems.append("the CrowdSec whitelist entry %r is not an address range" % (entry,))
 print("\n".join(problems) or "CLEAN")
 ' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
   )"
@@ -1826,11 +1868,48 @@ must_drop(public, "forward", fwd, packets([(env["LAN_IF"], outside)], docker, "t
           packets([(env["LAN_IF"], outside)], docker, "udp", [443], "gw-edge"),
           lambda p: "callers from outside the LAN to Traefik's %s" % to(p).split(" ", 1)[1])
 print("\n".join("PUBLIC %s, so a forward put back on the router publishes every route" % m for m in public))
+# Nor a DMZ host: the router reaches the DMZ through its static route via this
+# Pi and keeps the source, so a port forward to a DMZ address arrives on LAN_IF
+# from outside the LAN, a DMZ address worn from that side included, and only
+# the LAN's own addresses may pass.
+dmz_net = [ipaddress.ip_network(env["DMZ_SUBNET"], strict=False)]
+published = []
+must_drop(published, "forward", fwd, packets([(env["LAN_IF"], outside)], dmz_net, "tcp", ["1-65535"], env["DMZ_IF"]) +
+          packets([(env["LAN_IF"], outside)], dmz_net, "udp", ["1-65535"], env["DMZ_IF"]),
+          lambda p: "callers from outside the LAN to the DMZ's %s" % to(p).split(" ", 1)[1])
+print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host" % m for m in published))
+
+# The host's own services, sshd and wg-easy's API, whose admin account is root
+# on the host network namespace (AGENTS.md §5). Their audience is trusted_admin,
+# WireGuard peers and loopback, and gw_edge reaching wg-easy at PI_LAN_IP for
+# Traefik's route and Kuma's monitor. Every other container, every caller from
+# outside the LAN and the VPN, and the DMZ stop, whichever of the Pi's
+# addresses they ask. A container on any bridge reached the API while its
+# accept named @docker_nets, and a check that read only the rules spelling
+# 51821 passed one naming a range, or no port at all.
+services = []
+wg = ipaddress.ip_network(env["WG_SUBNET"], strict=False)
+edge = [b for b in bridges if b[0] == "gw-edge"]
+strangers = [n for o in outside for n in addr_cut(o, wg)]
+for label, senders, ports, daddr in (
+        (None, [b for b in bridges if b[0] != "gw-edge"], (22, 51821), [anyone]),
+        # An ad-hoc `docker run` lands on docker0, whose subnet nothing here sets.
+        ("containers on docker0", [("docker0", strangers)], (22, 51821), [anyone]),
+        (None, edge, (22,), [anyone]),
+        ("containers on gw-edge, at any address but PI_LAN_IP,", edge, (51821,),
+         list(anyone.address_exclude(host(env["PI_LAN_IP"])[0]))),
+        ("callers on %s from outside the LAN and the VPN" % env["LAN_IF"], [(env["LAN_IF"], strangers)],
+         (22, 51821), [anyone]),
+        ("the DMZ", [(env["DMZ_IF"], dmz_net)], (22, 51821), [anyone])):
+    for port in ports:
+        must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
+                  lambda p: "%s to the host's tcp %d" % (label or who(p), port))
+print("\n".join("HOST " + m for m in services))
 
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
 # the routing decision: granted in forward or not at all, and above every drop
 # that would take them.
-dmz = [(env["DMZ_IF"], [ipaddress.ip_network(env["DMZ_SUBNET"], strict=False)])]
+dmz = [(env["DMZ_IF"], dmz_net)]
 for pkt in packets(dmz, docker, "udp", [53], "gw-edge") + packets(dmz, docker, "tcp", [53], "gw-edge") + \
         packets(dmz, docker, "tcp", [80, 443], "gw-edge") + packets(dmz, docker, "udp", [443], "gw-edge"):
     verdict, at = walk(fwd, pkt, grant=True)
@@ -1844,12 +1923,14 @@ ORDERPY
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
-    order+=$'\nPUBLIC the drop of outside callers to Traefik is unverified'
+    order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
+    order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
+  services="$(sed -n 's/^HOST //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -1887,26 +1968,40 @@ ORDERPY
 
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
   # have come through a forward put back on the router. Below the bridge
-  # accept, which admits every published port, the drop never matches.
+  # accept, which admits every published port, the drop never matches; and an
+  # accept into the DMZ that does not name the LAN publishes its hosts.
   if [[ -n "${public}" ]]; then
-    bad "${public}"
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${public}"
   else
-    pass "callers from outside the LAN stop in forward before Traefik, whatever the router forwards"
+    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, whatever the router forwards"
+  fi
+
+  # wg-easy's admin account is root on the host network namespace, and sshd is
+  # the host: whatever reaches either from a container, the DMZ or outside the
+  # LAN and the VPN fails here, read as the chain walks, not as a rule is spelt.
+  if [[ -n "${services}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${services}"
+  else
+    pass "no container, DMZ host or caller from outside the LAN and the VPN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
   # DMZ host can wear a LAN address unless the first rule of each chain refuses
-  # it; the router can bring the internet to the DMZ unless the LAN's accept
-  # names the LAN; and a container on any bridge reached wg-easy's API while
-  # the accept named @docker_nets. Containers and the DMZ stay off the router's
-  # WAN side under CGNAT too, as far as an address can say (AGENTS.md §5).
-  if ! sources="$(DMZ_IF="${DMZ_IF}" DMZ_SUBNET="${DMZ_SUBNET}" LAN_IF="${LAN_IF}" PI_LAN_IP="${PI_LAN_IP}" \
+  # it, and the LAN cannot administer the DMZ without an accept from LAN_IF.
+  # Containers and the DMZ stay off the router's WAN side under CGNAT too, as
+  # far as an address can say (AGENTS.md §5). Who reaches the DMZ and the host's
+  # services from where is walked above.
+  if ! sources="$(DMZ_IF="${DMZ_IF}" DMZ_SUBNET="${DMZ_SUBNET}" LAN_IF="${LAN_IF}" \
                   python3 - "${NFT_LOADED}" <<'SOURCEPY'
 import os, re, sys
 
 text = open(sys.argv[1]).read()
 dmz, dmz_net = os.environ["DMZ_IF"], os.environ["DMZ_SUBNET"]
-lan, pi = os.environ["LAN_IF"], os.environ["PI_LAN_IP"]
+lan = os.environ["LAN_IF"]
 out = []
 
 def chain(name):
@@ -1942,12 +2037,6 @@ elif bridges is not None and cgnat > bridges:
 if not any(r.startswith('iifname "%s" ip daddr {' % dmz) and "100.64.0.0/10" in r and r.endswith("drop") for r in fwd):
     out.append("FAIL the DMZ's private-range drop leaves out 100.64.0.0/10")
 
-for r in chain("input"):
-    if not re.search(r"dport (\{[^}]*\b51821\b[^}]*\}|51821)\b", r) or not r.endswith("accept"):
-        continue
-    if "@docker_nets" in r or not (r.startswith("ip saddr @trusted_admin ")
-                                   or r.startswith('iifname "gw-edge" ip daddr %s ' % pi)):
-        out.append("FAIL '%s' admits wg-easy's API beyond trusted_admin and gw_edge's route to %s" % (r, pi))
 print("\n".join(list(dict.fromkeys(out)) + ["DONE"]))
 SOURCEPY
   )" || [[ "${sources}" != *DONE ]]; then
@@ -1956,7 +2045,7 @@ SOURCEPY
     sources="${sources%DONE}"
   fi
   if [[ -z "${sources//[[:space:]]/}" ]]; then
-    pass "the DMZ speaks only from DMZ_SUBNET, the LAN's DMZ accept names the LAN, wg-easy's API admits gw_edge alone, and nothing reaches 100.64.0.0/10"
+    pass "the DMZ speaks only from DMZ_SUBNET, the LAN may administer it, and nothing reaches 100.64.0.0/10"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -2726,8 +2815,8 @@ if mfa not in stages or enrol["login_stage"] not in stages or stages.index(mfa) 
     problems.append("the household-enrollment flow logs a new account in before %s makes it enrol a second factor" % mfa)
 
 for name in declared["bootstrap"]["applied_by"]:
-    problems.append("%s applies Authentik's bootstrap blueprint, which makes a deleted or renamed akadmin again"
-                    % name)
+    problems.append("%s may apply Authentik's bootstrap blueprint, by name or path or through Authentik's events "
+                    "blueprint, which makes a deleted or renamed akadmin again" % name)
 
 files = sorted(os.path.basename(f) for f in glob.glob(os.path.join(sys.argv[3], "*.yaml")))
 listed = re.search(r"^BLUEPRINTS=\(([^)]*)\)", open(sys.argv[4]).read(), re.M)

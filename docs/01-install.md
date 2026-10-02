@@ -306,11 +306,13 @@ bound to them:
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
-- `AUTHENTIK_BOOTSTRAP_PASSWORD`: Authentik reads it only on a database it
-  has not set up, and nothing here applies the blueprint that reads it again,
-  so a deleted `akadmin` stays deleted. Change `akadmin`'s password in
-  Authentik, and this line if you keep it as the record. It cannot be emptied:
-  Compose requires it;
+- `AUTHENTIK_BOOTSTRAP_PASSWORD`: while an account named `akadmin` exists,
+  Authentik never reads it again. Change `akadmin`'s password in Authentik,
+  and this line if you keep it as the record. If no account has that name,
+  Authentik's own events blueprint makes `akadmin` again with this password
+  on an upgrade that changes that blueprint, whatever this repository does,
+  so deactivate `akadmin` rather than delete or rename it (step 4 of
+  [Post-install](#post-install)). It cannot be emptied: Compose requires it;
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
@@ -475,8 +477,9 @@ openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
-Authentik's own bootstrap blueprint on a database it has not set up and never
-read again. It is required even so: started on an empty database without it,
+Authentik's own bootstrap blueprint on a database it has not set up, and again
+only if no account named `akadmin` exists when an upgrade runs that blueprint.
+It is required even so: started on an empty database without it,
 Authentik would offer `akadmin`'s password to whoever opened
 `https://auth.<domain>/` first. An install that predates it sets any generated
 value, which its `akadmin` never sees. `JELLYFIN_OIDC_CLIENT_SECRET` is the
@@ -1018,9 +1021,17 @@ ahead of the code.
    Directory, Groups: the blueprint set that group's members once, when it
    created it, and never again. Add the person; never make their group a
    child of it, which makes every member of that group an administrator, and
-   which `make smoke` names for a household group. Add recovery codes from
-   the user's own settings, and keep `ak create_recovery_key 15 akadmin` in
-   mind for the day a device is lost (docs/03-security.md). `make smoke`
+   which `make smoke` names for a household group. An administrator of
+   Authentik itself, in `authentik Admins`, belongs in `gateway-admins` too:
+   `make smoke` names any account that can sign in as a superuser outside it,
+   and any with no second factor. Once you have one of your own, deactivate
+   `akadmin` under Directory, Users; never delete or rename it. Authentik's
+   bootstrap blueprint, which its events blueprint applies on any upgrade
+   that changes that one, makes `akadmin` again whenever no account has the
+   name: a superuser with `AUTHENTIK_BOOTSTRAP_PASSWORD` and no device yet.
+   Add recovery codes from the user's own settings, and keep
+   `ak create_recovery_key 15 <administrator>` in mind for the day a device
+   is lost (docs/03-security.md). `make smoke`
    compares what Authentik holds with the blueprints and names each difference;
    `./scripts/authentik-blueprints.sh` applies them again. A route added
    later needs its provider in `access.yaml` too, and `make validate` fails

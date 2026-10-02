@@ -82,8 +82,31 @@ chmod 0700 "$(volume_path gw_adguard_work)"
 # to exist before anything creates that container — 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render
 # only runs at start. It is re-rendered on every 'up' regardless.
+#
+# Rendered aside and installed only where it differs. The stack step takes a
+# reader started after its files were last written to have read them, so an
+# identical file rewritten here, on every reload, had it recreate CrowdSec at
+# the first reload after each reboot or restart, for nothing.
 mkdir -p "${ROOT}/config/rendered/crowdsec"
-render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
+whitelist="$(mktemp -d "${ROOT}/config/rendered/.crowdsec.XXXXXX")"
+trap 'rm -rf "${whitelist}"' EXIT
+# Explicit, not left to set -e: the prune below would take the live whitelist
+# with it if a failed render ever carried on.
+render_trees "${ROOT}" "${whitelist}" crowdsec >/dev/null || exit 1
+# What render.sh would have pruned first: a file with no template behind it.
+for existing in "${ROOT}/config/rendered/crowdsec"/*; do
+  if [[ -f "${existing}" && "${existing}" != *.rendering && ! -e "${whitelist}/crowdsec/${existing##*/}" ]]; then
+    rm -f "${existing}"
+  fi
+done
+for staged in "${whitelist}"/crowdsec/*; do
+  [[ -f "${staged}" ]] || continue
+  dest="${ROOT}/config/rendered/crowdsec/${staged##*/}"
+  if ! cmp -s "${staged}" "${dest}" || [[ "$(stat -c %a "${staged}")" != "$(stat -c %a "${dest}")" ]]; then
+    mv -f "${staged}" "${dest}"
+  fi
+done
+rm -rf "${whitelist}"
 
 # Restarting Docker takes the whole gateway down, so it happens only when the
 # configuration actually changes. This script is meant to be safe to re-run,
