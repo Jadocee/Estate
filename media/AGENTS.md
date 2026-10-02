@@ -177,6 +177,7 @@ The contract, all of it:
 | qBittorrent's **account seeded before its first start**, PBKDF2 as 5.2.3 stores it | Its password otherwise exists only in a log line, and every consumer needs it. The hash is `PBKDF2-HMAC-SHA512`, 100000 iterations, 16-byte salt, 64-byte key (`src/base/utils/password.cpp`); a login with the seeded password was accepted and a wrong one refused | Letting qBittorrent generate one means copying it out of the log into four places |
 | qBittorrent **bound to `wg0`**, localhost authentication **on** | Belt and braces inside the namespace. The namespace's loopback is shared by every member, FlareSolverr's browser included, so an auth bypass for localhost would hand qBittorrent to anything that browser runs | Enabling "bypass authentication for localhost" to save a password entry |
 | The port-forward hook **returns at once** | gluetun runs the up command synchronously before it starts the port's keep-alive (`portforward/service/start.go`); a ProtonVPN mapping lapses within a minute without one. The retries run detached, writing to gluetun's own stdout, because gluetun also waits for the command's pipes to close. Measured: 82 ms | A hook that waits for qBittorrent can lose the forwarded port it is waiting to set |
+| **No seeding by default**: one global share limit, a ratio of `QBITTORRENT_SEED_RATIO`, 0, with the action Stop and both time limits off, converged through qBittorrent's API by `qbittorrent-seeding.sh` | qBittorrent 5.2.3 applies share limits as a torrent finishes and every ten seconds after (`sessionimpl.cpp`, `processTorrentShareLimits`), and every finished torrent has reached a ratio of 0. Stop, because Sonarr 4.0.20 counts a stopped torrent past its limit as done with: it imports by moving and, with Remove Completed on, removes the torrent and its data (`QBittorrent.cs`, `CanMoveFiles`), while its client test refuses Remove outright. The ratio is the only global limit because the \*arrs give a torrent only what its indexer sets and leave the rest to the globals (`QBittorrentProxyV2.cs`, `AddTorrentSeedingFormParameters`), the inactive limit always; at 0, the one field a private indexer needs is its Seed Ratio, which the script checks for in Prowlarr. A force-started torrent ignores every limit, so one seeding fails the check | A global time limit of 0, instead or as well, turns every private indexer that sets only a ratio into a hit-and-run; Remove, or Remove with content, takes the torrent before an \*arr imports it, and Sonarr then refuses the client; a limit set only in qBittorrent's options has nothing to put it back |
 | **Profile-aware configs rendered on every `up`** by a one-shot `config-render` | Decluttarr v2.1.0 exits at start when any instance it was given does not answer (`_instances.py`, `wait_and_exit`), so its list must follow `COMPOSE_PROFILES`. The renderer is the gateway's pattern: one list of variables, an unset one fails the render | Listing every app always crash-loops Decluttarr whenever a profile is off |
 | Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun` | An "autoheal" container with the socket; or nothing, and members that stay without a network |
@@ -259,6 +260,12 @@ make smoke
 7. **Intro Skipper's detection was not run on real episodes**: the test
    library held none. Its install, its load, its scheduled tasks and every
    converge path were.
+8. **autobrr's seeding limits are not read.** `qbittorrent-seeding.sh` checks
+   each private indexer's Seed Ratio in Prowlarr; a torrent autobrr pushes
+   straight to qBittorrent takes its limits from the autobrr action, which
+   nothing here reads. Prowlarr's side was tested with its indexers enabled in
+   its database, because it tests an indexer on saving and the trackers were
+   out of reach.
 
 ---
 
@@ -338,6 +345,29 @@ no DNS over TLS and no Cloudflare.
   Eight mutations of the codec lists and of `compose.gpu-nvidia.yaml` each
   made `validate.sh` fail, and the toolkit's absence failed setup's
   preflight.
+- Seeding, against qBittorrent 5.2.3 with Prowlarr 2.6.5 and Sonarr 4.0.20
+  in its namespace:
+  - `qbittorrent-seeding.sh` converged qBittorrent's defaults, then drift
+    set through its API as the options page sets it (a time limit, an
+    inactive limit, Remove), and `--check` failed each first; ratios of 1.5,
+    empty and absent converged too, and the limit survived a restart in
+    `qBittorrent.conf`;
+  - a 24 MiB episode downloaded from a stand-in seeder stopped in the second
+    it finished, having uploaded nothing ("Torrent reached the share ratio
+    limit. Torrent stopped."). Started again by hand, it was stopped within
+    ten seconds; force-started, it seeded on and the check failed; given a
+    ratio of its own, it seeded and the check noted it;
+  - Prowlarr's answers for an enabled private indexer failed the check with
+    no Seed Ratio and with 0, and passed with 1.0; an enabled public one and
+    a disabled private one were passed over. A refused key, and a stopped
+    Prowlarr or qBittorrent, each failed with the cause named;
+  - Sonarr's client test passed with Stop and refused Remove ("qBittorrent is
+    configured to remove torrents when they reach their Share Ratio Limit").
+    Its debug log tracked the stopped torrent as `Completed`, free to move
+    and remove, under the global 0, and as `Completed (readonly)` under a
+    ratio of its own;
+  - the `seeding` step ran from `setup.sh` as the operator, and `validate.sh`
+    failed seven malformed ratios.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

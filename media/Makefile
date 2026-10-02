@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check check-tags plugins sso transcode
+        backup drill restore firewall firewall-check check-tags seeding plugins sso transcode
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -62,6 +62,9 @@ firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 
 firewall-check: ## Compare the loaded firewall with what .env renders
 	@sudo ./scripts/firewall.sh --check
+
+seeding: ## Converge qBittorrent's share limit: by default, no seeding
+	@./scripts/qbittorrent-seeding.sh
 
 plugins: ## Install and converge Jellyfin's pinned plugins: Intro Skipper
 	@sudo ./scripts/jellyfin-plugins.sh

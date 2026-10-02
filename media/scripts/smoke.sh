@@ -161,6 +161,13 @@ if [[ "${qbt_anon}" == "403" && -n "${qbt_prefs}" ]]; then
   [[ "${iface}" == "wg0" ]] \
     && pass "qBittorrent is bound to wg0" \
     || bad "qBittorrent is bound to '${iface}', not wg0 - scripts/seed.sh seeds it"
+  if seeding_out="$("${ROOT}/scripts/qbittorrent-seeding.sh" --check 2>&1)"; then
+    while IFS= read -r line; do pass "${line#OK    }"; done < <(grep '^OK' <<<"${seeding_out}")
+    printf '%s\n' "${seeding_out}" | grep '^note' | sed 's/^/      /'
+  else
+    bad "qBittorrent's seeding differs from .env - make seeding:"
+    printf '%s\n' "${seeding_out}" | grep -v '^OK' | sed 's/^/      /'
+  fi
 else
   bad "qBittorrent: anonymous ${qbt_anon}, and the .env API key was $([[ -n "${qbt_prefs}" ]] || echo "not ")accepted"
 fi

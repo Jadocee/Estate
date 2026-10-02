@@ -206,6 +206,11 @@ if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
     fail("JELLYSTAT_JWT_SECRET is shorter than 32 characters")
 if env.get("JELLYFIN_INTRO_SKIPPER", "true") not in ("true", "false"):
     fail("JELLYFIN_INTRO_SKIPPER must be true or false")
+seed_ratio = env.get("QBITTORRENT_SEED_RATIO", "0")
+if seed_ratio and not re.fullmatch(r"[0-9]+(\.[0-9]+)?", seed_ratio):
+    fail("QBITTORRENT_SEED_RATIO must be a share ratio such as 0 or 1.5, or empty for no limit")
+elif not seed_ratio:
+    note("QBITTORRENT_SEED_RATIO is empty: qBittorrent seeds every torrent without limit")
 for k in ("DECLUTTARR_TEST_RUN", "JANITORR_DRY_RUN"):
     if env.get(k) not in ("true", "false"):
         fail(f"{k} must be true or false")

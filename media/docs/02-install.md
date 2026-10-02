@@ -74,6 +74,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
+| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`) for the gateway's Authentik to answer, saying what stands in the way |
 | `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
@@ -94,8 +95,9 @@ Authentik session first and then for the app's own login.
    with `QBITTORRENT_PASSWORD`. The save path, the `wg0` binding and the
    reverse-proxy settings are seeded. Add the categories `tv`, `movies`,
    `music` and `books`; with automatic torrent management on, each lands in
-   `/data/torrents/<category>`. Set share limits if Decluttarr is to clear
-   finished torrents.
+   `/data/torrents/<category>`. Leave Options, BitTorrent, Seeding Limits
+   alone: the `seeding` step sets them from `QBITTORRENT_SEED_RATIO`, and the
+   next `make reload` would put them back.
 2. **Sonarr, Radarr, Lidarr, Bookshelf** - each asks for its own username and
    password on first visit (Forms authentication is fixed in `.env`; the API
    key already is). Then in each:
@@ -103,14 +105,18 @@ Authentik session first and then for the app's own login.
      `books`), and "Use hardlinks instead of copy" left on.
    - Download Clients: qBittorrent, named `qBittorrent`, host `localhost`,
      port `8080`, the qBittorrent account, category `tv` (`movies`, `music`,
-     `books`).
+     `books`). Leave Initial State at Started and Remove Completed on: with
+     qBittorrent's share limit, they import each download by moving it and
+     then remove the torrent (docs/03-services.md, seeding).
    - Connect: Jellyfin at `jellyfin:8096`, with an API key made in Jellyfin
      (step 4), so new imports appear without a library scan.
 3. **Prowlarr** - its own login, then Settings, Apps: add each \*arr with
    Prowlarr server `http://prowlarr:9696`, the app at `http://sonarr:8989` (and
    so on) and the app's key from `.env`. With the `flaresolverr` profile on,
    add an indexer proxy of type FlareSolverr at `http://localhost:8191` and tag
-   the indexers that need it.
+   the indexers that need it. Give every private indexer a Seed Ratio, or its
+   torrents stop as they complete, a hit-and-run (docs/03-services.md,
+   seeding).
 4. **Jellyfin** - `https://media.${DOMAIN}`: the wizard, then libraries at
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
    the wizard makes stays the one local administrator, with a long password:
