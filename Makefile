@@ -25,6 +25,10 @@ validate: ## Pre-flight checks: variables, rendering, Compose, nftables, invaria
 up: validate ## Start the full stack
 	$(COMPOSE) up -d
 
+# Each of these applies configuration too, re-rendering it or installing units
+# from .env, so each passes the same gate as up.
+render restart update schedule: validate
+
 down: ## Stop the stack, leaving volumes intact
 	$(COMPOSE) down
 

@@ -15,19 +15,21 @@ you start again. Run it as the user who owns the checkout; the steps that need
 root escalate individually, which keeps `docker compose` out of root's hands.
 
 That user needs Docker without sudo, which means the socket's `docker` group.
-Membership is root-equivalent, so the preflight asks before adding you, then
-stops: it reaches only logins that start afterwards. Log in again, or run
-`newgrp docker`, and resume from `preflight`. Do not run the install under
+Membership is root-equivalent, so setup asks before adding you, then stops: it
+reaches only logins that start afterwards. The env step asks first, because it
+must look in Docker for an earlier install's volumes before it generates
+secrets; otherwise the preflight does. Log in again, or run `newgrp docker`,
+and resume from the step it names. Do not run the install under
 sudo instead, because `.env` would then be created owned by root, and every
 later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
+| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
-| `stack` | no | `docker compose up -d`, then recreates any container whose rendered configuration changed |
+| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it |
 | `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
@@ -90,6 +92,8 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives;
+- `.env` is readable by its owner alone, mode 600, as the env step creates it.
+  A restore decrypted with a redirect, or a copy, leaves it at the umask;
 - every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
   value or the `=`, no `export`, no ` #` comment and no CRLF ending. Compose
   reads each of those one way and the scripts, which parse `.env` literally,
@@ -478,7 +482,7 @@ without disarming the other.
 
 ## Reinstalling
 
-A new `.env` gets new secrets, and three volumes keep state bound to the old
+A new `.env` gets new secrets, and four volumes keep state bound to the old
 ones:
 
 | Volume | Holds | Bound to |
@@ -486,17 +490,19 @@ ones:
 | `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD` |
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
+| `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
 
 Deleting the checkout leaves them in place, and so do `docker volume prune`
 without `-a` and `docker system prune --volumes`, which leave named volumes
 alone, and `docker compose down -v`, which never removes an external one.
 `setup.sh`'s env step therefore refuses to generate secrets while any of the
-three exists. Either keep the old state, by putting back the `.env` that made
-it and resuming with `./scripts/setup.sh --from preflight`, or start clean:
+four exists, or while Docker cannot be asked. Either keep the old state, by
+putting back the `.env` that made it and resuming with
+`./scripts/setup.sh --from preflight`, or start clean:
 
 ```bash
 docker ps -aq --filter name=^gw- | xargs -r docker rm -f
-docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data
+docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma
 ./scripts/setup.sh
 ```
 
@@ -511,6 +517,10 @@ If one is missed, it shows up later:
   container never created the account;
 - `gw_crowdsec_data`: the bouncer step finds the LAPI refusing a key and
   registers that key again, so this one repairs itself;
+- `gw_uptime_kuma`: the monitors step says Uptime Kuma refused the login.
+  Its monitors are declared and its history expendable, so remove the volume:
+  `docker compose rm -sf uptime-kuma && docker volume rm gw_uptime_kuma &&
+  sudo ./scripts/host-prep.sh && make up`;
 - `gw_authentik_db`: `gw-authentik-server` and `gw-authentik-worker` restart
   with `password authentication failed for user "authentik"`. Put back the old
   `PG_PASS`, or, with nothing in Authentik yet, start it afresh:
@@ -618,7 +628,7 @@ list of variable names is recorded and the script says so.
 ```bash
 age-keygen -o ~/.age/gateway.key      # keep the private key OFF the Pi
 # BACKUP_AGE_RECIPIENT=age1...        # the public half goes in .env
-age -d -i ~/.age/gateway.key env.age > .env   # when restoring
+(umask 077; age -d -i ~/.age/gateway.key -o .env env.age)   # when restoring
 ```
 
 The drill is the part that matters. It verifies the checksums, checks every

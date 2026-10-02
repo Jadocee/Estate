@@ -28,6 +28,18 @@ if ! python3 -c 'import yaml' 2>/dev/null; then
   bad "PyYAML is missing: sudo apt install python3-yaml. The checks below that read YAML cannot run, and the authentik and monitors steps fail without it"
 fi
 
+# Every secret here is in .env. The env step makes it 600, but a restore
+# decrypted with a redirect, or a copy, leaves it at the umask: readable by
+# every local account, for the life of the install.
+envmode="$(stat -L -c %a .env 2>/dev/null)"
+if [[ -z "${envmode}" ]]; then
+  bad "could not read the mode of .env"
+elif (( 8#${envmode} & 8#077 )); then
+  bad ".env is mode ${envmode}, so other local accounts can read every secret in it: chmod 600 .env"
+else
+  pass ".env is readable by its owner alone (mode ${envmode})"
+fi
+
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET

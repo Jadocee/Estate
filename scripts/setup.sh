@@ -36,10 +36,10 @@ source "${ROOT}/scripts/lib.sh"
 # name|needs root|description
 STEPS=(
   "env|no|Create .env from the example and generate the secrets it needs"
-  "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and .env against this LAN"
+  "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
-  "stack|no|Start the containers, and recreate any whose rendered configuration changed"
+  "stack|no|Start the containers, and recreate any still running on an older render"
   "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
   "monitors|no|Converge Uptime Kuma on its declared monitors and alert channel (scripts/uptime-kuma.sh)"
   "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
@@ -82,13 +82,25 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-step_names() { local e; for e in "${STEPS[@]}"; do echo "${e%%|*}"; done; }
-if [[ -n "${ONLY}" ]] && ! step_names | grep -qx "${ONLY}"; then
+# A loop, not a pipe into 'grep -q': under pipefail grep's early exit could
+# fail the writer with SIGPIPE, rejecting a real step about once in a thousand.
+is_step() { local e; for e in "${STEPS[@]}"; do [[ "${e%%|*}" == "$1" ]] && return 0; done; return 1; }
+if [[ -n "${ONLY}" ]] && ! is_step "${ONLY}"; then
   echo "No such step: ${ONLY}" >&2; list_steps >&2; exit 1
 fi
-if [[ -n "${FROM}" ]] && ! step_names | grep -qx "${FROM}"; then
+if [[ -n "${FROM}" ]] && ! is_step "${FROM}"; then
   echo "No such step: ${FROM}" >&2; list_steps >&2; exit 1
 fi
+
+# What a stopped or failed run says to resume with. It keeps this run's flags,
+# so following it after a dry run is another dry run, not the real install.
+RESUME="./scripts/setup.sh"
+[[ ${RELOAD} -eq 1 ]] && RESUME+=" --reload"
+[[ ${RENUMBER} -eq 1 ]] && RESUME+=" --renumber"
+[[ ${DRY_RUN} -eq 1 ]] && RESUME+=" --dry-run"
+resume_at() {
+  if [[ -n "${ONLY}" ]]; then echo "${RESUME} --only $1"; else echo "${RESUME} --from $1"; fi
+}
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 skip() { printf '    skipped: %s\n' "$1"; }
@@ -124,19 +136,32 @@ step_env() {
 
   # The secrets below are new, and an earlier install's volumes keep state bound
   # to that install's: wg-easy's account to its WG_ADMIN_PASSWORD, Postgres's
-  # role to its PG_PASS, CrowdSec's bouncers to its two keys. Each would refuse
-  # the new value later, in a step that cannot see why. The volumes outlive
-  # 'docker volume prune' without -a and 'docker system prune --volumes', which
-  # leave named volumes alone, and 'docker compose down -v', which never removes
-  # an external one.
-  local vol kept=()
-  if docker volume ls -q >/dev/null 2>&1; then
-    for vol in gw_wg_easy gw_authentik_db gw_crowdsec_data; do
-      docker volume inspect "${vol}" >/dev/null 2>&1 && kept+=("${vol}")
-    done
-  else
-    printf '    note: Docker is not reachable yet, so volumes from an earlier install were not looked for\n'
+  # role to its PG_PASS, CrowdSec's bouncers to its two keys, Uptime Kuma's
+  # account to its UPTIME_KUMA_PASSWORD. Each would refuse the new value later,
+  # in a step that cannot see why. The volumes outlive 'docker volume prune'
+  # without -a and 'docker system prune --volumes', which leave named volumes
+  # alone, and 'docker compose down -v', which never removes an external one.
+  # Unable to ask Docker is not the same as Docker having none, so Docker
+  # access comes first here, offered as the preflight offers it.
+  local vol vols kept=()
+  if ! vols="$(docker volume ls -q 2>/dev/null)"; then
+    docker_access_ok env || return $?
+    if ! vols="$(docker volume ls -q 2>/dev/null)"; then
+      if [[ ${DRY_RUN} -eq 1 ]]; then
+        printf '    would stop: Docker is not answering, so volumes from an earlier install cannot be looked for\n'
+        return 0
+      fi
+      cat >&2 <<'NODOCKER'
+    Docker is not answering, so whether an earlier install's volumes survive
+    cannot be checked, and secrets generated over them would be refused later.
+    Install or start Docker ('systemctl status docker'), then run this step again.
+NODOCKER
+      return 1
+    fi
   fi
+  for vol in gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma; do
+    grep -qx "${vol}" <<<"${vols}" && kept+=("${vol}")
+  done
   if [[ ${#kept[@]} -gt 0 ]]; then
     if [[ ${DRY_RUN} -eq 1 ]]; then
       printf '    would stop: %s survive from an earlier install\n' "${kept[*]}"
@@ -145,8 +170,8 @@ step_env() {
     cat <<LEFT
     These volumes survive from an earlier install: ${kept[*]}
     They hold that install's secrets and .env would get new ones, which
-    wg-easy, Postgres and CrowdSec would each refuse. Either put back the .env
-    that made them and resume:
+    wg-easy, Postgres, CrowdSec and Uptime Kuma would each refuse. Either put
+    back the .env that made them and resume:
 
       ./scripts/setup.sh --from preflight
 
@@ -166,7 +191,9 @@ LEFT
     return 0
   fi
 
-  cp .env.example .env
+  # Made at 600 rather than narrowed to it: a reader that opened it while it
+  # was wider would keep that descriptor, and read the secrets written below.
+  ( umask 077 && cp .env.example .env ) || { rm -f .env; return 1; }
   chmod 600 .env
 
   # Generated here so the placeholders validate.sh rejects are never the thing
@@ -238,6 +265,7 @@ NEXT
 
 step_preflight() {
   local missing=0 tool
+  env_private || return 1
   for tool in docker python3; do
     command -v "${tool}" >/dev/null || { echo "    missing: ${tool}"; missing=1; }
   done
@@ -260,14 +288,35 @@ step_preflight() {
   lan_matches_env
 }
 
+# .env holds every secret here. The env step makes it 600, but a restore
+# decrypted with a redirect, or a copy from another machine, leaves it at the
+# umask, readable by every local account, and an install resumed from here
+# never passes the env step again. No other account has a reason to read it.
+env_private() {
+  local mode
+  [[ -f .env ]] || return 0
+  mode="$(stat -L -c %a .env)" || return 1
+  (( 8#${mode} & 8#077 )) || return 0
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: chmod 600 .env, which other local accounts can read at mode %s\n' "${mode}"
+  elif chmod 600 .env 2>/dev/null; then
+    echo "    .env was mode ${mode}, readable by other local accounts; it is 600 now"
+  else
+    echo "    .env is mode ${mode}, readable by other local accounts, and belongs to $(stat -L -c %U .env)," >&2
+    echo "    not $(id -un), who runs every later step: sudo chown $(id -un): .env && chmod 600 .env" >&2
+    return 1
+  fi
+}
+
 # Every step that runs docker does so as this user, and so do the make targets
 # after the install. A fresh install run under sudo instead creates .env, at
 # mode 600, owned by root, and every later command as this user cannot read it.
 # The way in is the socket's group, which Docker documents as root-equivalent,
 # so it is offered, never assumed - and membership reaches only sessions that
-# start after it, which is why the run stops once it is granted.
+# start after it, which is why the run stops once it is granted, saying to
+# resume at the step that asked.
 docker_access_ok() {
-  local sock=/var/run/docker.sock me grp reply
+  local from="${1:-preflight}" sock=/var/run/docker.sock me grp reply
   docker info >/dev/null 2>&1 && return 0
   if [[ ! -S "${sock}" ]]; then
     echo "    WARNING: the Docker daemon is not answering on ${sock}; 'systemctl status docker'"
@@ -286,7 +335,7 @@ docker_access_ok() {
   fi
   if [[ " $(id -nG "${me}") " == *" ${grp} "* ]]; then
     echo "    ${me} is in the ${grp} group, but this session began before it was. Log out and"
-    echo "    back in, or run 'newgrp ${grp}', then resume: ./scripts/setup.sh --from preflight"
+    echo "    back in, or run 'newgrp ${grp}', then resume: $(resume_at "${from}")"
     return 10
   fi
   if [[ ${DRY_RUN} -eq 1 ]]; then
@@ -303,7 +352,7 @@ docker_access_ok() {
   fi
   as_root usermod -aG "${grp}" "${me}" || return 1
   echo "    Added. It reaches sessions that start from now: log out and back in, or run"
-  echo "    'newgrp ${grp}', then resume: ./scripts/setup.sh --from preflight"
+  echo "    'newgrp ${grp}', then resume: $(resume_at "${from}")"
   return 10
 }
 
@@ -400,16 +449,46 @@ step_vpn() {
 # services whose own Compose configuration changed. The others go on with what
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
 # Traefik with its static file and the LAPI key - its routes it watches. So a
-# changed .env or template reached the routes and nothing else. The stack step
-# therefore compares what config-render wrote before this run with what it
-# writes now, through the service's own mounts, and recreates each reader whose
-# files changed unless 'up' has just started it. Each tree is named after the
-# service that reads it.
+# changed .env or template reached the routes and nothing else, and after a
+# plain 'make up' it still does. The stack step recreates each reader whose
+# files now differ from what it started with. That is recorded in READ_RECORD
+# at the end of every stack step, against the container and the moment it
+# started. A reader started since by anything else - a reboot, 'make up',
+# 'make restart' - read what its files held just before this 'up', provided
+# nothing rewrote them after it started; otherwise what it read is not known,
+# and it is recreated. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
+READ_RECORD="${ROOT}/config/rendered/.readers"
 
-rendered_fingerprint() {
-  docker compose run --rm --no-deps -T config-render sh -c \
-    'cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort | xargs -r sha256sum' 2>/dev/null
+# One line per rendered file, its hash and path, then one per file, '@', its
+# mtime in seconds and as a date to the nanosecond, and its path.
+rendered_state() {
+  docker compose run --rm --no-deps -T config-render sh -c '
+    cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort > /tmp/files &&
+      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null
+}
+
+# A reader's tree in a rendered_state listing, without Traefik's dynamic
+# routes, which it watches: the hash of its files, and its newest mtime in
+# nanoseconds, nineteen digits compared as strings so awk loses none of them.
+tree_hash() {
+  awk -v t="./$2/" '$1 != "@" && index($2, t) == 1 && $2 !~ /^\.\/traefik\/dynamic\// {print $1, $2}' <<<"$1" |
+    sha256sum | cut -d' ' -f1
+}
+tree_written() {
+  awk -v t="./$2/" '$1 == "@" && index($6, t) == 1 && $6 !~ /^\.\/traefik\/dynamic\// {
+      f = $4; sub(/^[^.]*\.?/, "", f); v = $2 substr(f "000000000", 1, 9) ""
+      if (m == "" || v > m) m = v
+    } END {print (m == "" ? 0 : m)}' <<<"$1"
+}
+
+# Each reader has now read this render: started by the 'up', recreated, or
+# found to be on it already.
+record_readers() {
+  local line
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] || printf '%s %s\n' "${line}" "$(tree_hash "$2" "${line%% *}")"
+  done <<<"$1"
 }
 
 reader_state() {
@@ -421,37 +500,49 @@ reader_state() {
 }
 
 step_stack() {
-  local after state_before state_after svc stale=()
+  local before after state_before state_after line svc seen start_ns stale=() why=()
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: docker compose up -d, then recreate any of %s whose rendered configuration changed\n' "${READERS[*]}"
+    printf '    would run: docker compose up -d, then recreate any of %s still running on an older render\n' "${READERS[*]}"
     return 0
   fi
+  before="$(rendered_state)"
   state_before="$(reader_state)"
   docker compose up -d || return 1
-  if [[ -z "${RENDER_BEFORE}" ]]; then
-    [[ ${RELOAD} -eq 1 ]] &&
-      echo "    note: what config-render wrote before this run could not be read, so nothing was recreated for it; 'make render' recreates every service that reads it"
-    return 0
-  fi
-  after="$(rendered_fingerprint)"
+  after="$(rendered_state)"
   if [[ -z "${after}" ]]; then
     echo "    could not read what config-render wrote: docker compose run --rm config-render ls -R /out" >&2
     return 1
   fi
   state_after="$(reader_state)"
-  for svc in $(comm -3 <(sort <<<"${RENDER_BEFORE}") <(sort <<<"${after}") |
-                 awk '{print $NF}' | grep -v '^\./traefik/dynamic/' | cut -d/ -f2 | sort -u); do
-    [[ " ${READERS[*]} " == *" ${svc} "* ]] || continue
-    if [[ "$(grep "^${svc} " <<<"${state_before}")" == "$(grep "^${svc} " <<<"${state_after}")" ]]; then
-      stale+=("${svc}")
+  for svc in "${READERS[@]}"; do
+    line="$(grep "^${svc} " <<<"${state_after}")"
+    # Absent, or started by this 'up', after config-render had finished.
+    [[ -z "${line}" || "${line}" != "$(grep "^${svc} " <<<"${state_before}")" ]] && continue
+    seen="$(awk -v k="${line}" '$1 " " $2 " " $3 == k {print $4}' "${READ_RECORD}" 2>/dev/null)"
+    if [[ -z "${seen}" && -n "${before}" ]]; then
+      start_ns="$(date -d "${line##* }" +%s%N 2>/dev/null)"
+      if [[ "${start_ns}" =~ ^[0-9]{19}$ && "$(tree_written "${before}" "${svc}")" -le ${start_ns} ]]; then
+        seen="$(tree_hash "${before}" "${svc}")"
+      fi
+    fi
+    if [[ -z "${seen}" ]]; then
+      stale+=("${svc}"); why+=("${svc}: started before its files were last written, and what it read then is not recorded")
+    elif [[ "${seen}" != "$(tree_hash "${after}" "${svc}")" ]]; then
+      stale+=("${svc}"); why+=("${svc}: its rendered configuration changed since it started")
     fi
   done
   if [[ ${#stale[@]} -eq 0 ]]; then
     echo "    every service that reads rendered configuration has read the current render"
-    return 0
+  else
+    printf '    %s\n' "${why[@]}"
+    echo "    recreating ${stale[*]}"
+    docker compose up -d --force-recreate --no-deps "${stale[@]}" || return 1
+    state_after="$(reader_state)"
   fi
-  echo "    rendered configuration changed for ${stale[*]}; recreating them"
-  docker compose up -d --force-recreate --no-deps "${stale[@]}"
+  if ! { record_readers "${state_after}" "${after}" > "${READ_RECORD}.new" &&
+         mv -f "${READ_RECORD}.new" "${READ_RECORD}"; } 2>/dev/null; then
+    echo "    note: ${READ_RECORD} could not be written, so the next stack step may recreate a reader that is already current"
+  fi
 }
 
 # In a reload the firewall step runs only when what it would install differs
@@ -546,9 +637,6 @@ step_smoke() {
 
 # --- driver -----------------------------------------------------------------
 
-# The steps this run takes are settled before any of them runs, so that the
-# stack step can compare against what config-render wrote before anything in
-# this run changed it: the host step re-renders CrowdSec's whitelist itself.
 SELECTED=()
 started=0
 [[ -z "${FROM}" ]] && started=1
@@ -561,14 +649,6 @@ for entry in "${STEPS[@]}"; do
   SELECTED+=("${entry}")
 done
 
-RENDER_BEFORE=""
-for entry in "${SELECTED[@]}"; do
-  [[ "${entry%%|*}" == stack && ${DRY_RUN} -eq 0 ]] && RENDER_BEFORE="$(rendered_fingerprint)"
-done
-
-RESUME="./scripts/setup.sh"
-[[ ${RELOAD} -eq 1 ]] && RESUME+=" --reload"
-[[ ${RENUMBER} -eq 1 ]] && RESUME+=" --renumber"
 if [[ ${RELOAD} -eq 1 ]]; then
   echo "Applying .env to the running install. The env, preflight and filters steps"
   echo "belong to an install and are left out."
@@ -594,7 +674,7 @@ for entry in "${SELECTED[@]}"; do
   if [[ ${rc} -ne 0 ]]; then
     echo
     echo "Step '${name}' failed (exit ${rc}). Fix it, then resume with:" >&2
-    echo "  ${RESUME} --from ${name}" >&2
+    echo "  $(resume_at "${name}")" >&2
     status=1
     break
   fi

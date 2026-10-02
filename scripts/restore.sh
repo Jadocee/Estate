@@ -752,7 +752,8 @@ cat <<'DONE'
 Restored. Two things are not in the backup and may need attention:
 
   - .env, unless BACKUP_AGE_RECIPIENT was set when the backup was taken
-    (decrypt with: age -d -i <key> env.age > .env)
+    (decrypt with: (umask 077; age -d -i <key> -o .env env.age), which
+    creates it readable by its owner alone)
   - the router's configuration, which lives on the router: router.age, when
     MANIFEST records one, is its last export (age -d -i <key> router.age >
     router.cfg, then restore it in the router's UI, docs/05-router.md §11)
