@@ -77,6 +77,36 @@ through `qbittorrent-port.sh` and qBittorrent's API key.
 releases said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API key
 (`QBITTORRENT_API_KEY`) opens the API but not the web UI.
 
+**Seeding.** None, by default. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent
+one share limit, a ratio of 0, with the action Stop, so each torrent stops the
+moment it completes. Sonarr and Radarr then find it complete and past its
+limit: they import it by moving the file, a rename on the one filesystem, and,
+with Remove Completed on as it is by default, remove the torrent and whatever
+is left of it. A ratio of 1 would seed each torrent until it had uploaded its
+own size; empty seeds without limit. `make seeding` applies a change and
+`make smoke` compares it daily. On a running install, whatever was seeding
+stops within ten seconds, and the \*arrs then remove the torrents they
+grabbed; the library keeps its hardlinked copies.
+
+- **Private trackers** count seeding against the account, and a torrent that
+  stops as it completes is a hit-and-run. Give each private indexer a Seed
+  Ratio in Prowlarr (Indexers, edit), and a Seed Time too to stop at whichever
+  comes first. Prowlarr syncs both to the \*arrs, which hand them to
+  qBittorrent with each torrent, and that torrent seeds to them. A Seed Time
+  alone is not enough, since a blank ratio falls back to the global 0, and
+  `make seeding` fails while an enabled private indexer has no Seed Ratio.
+  autobrr, which pushes straight to qBittorrent, sets the same in each
+  action's Limits.
+- **A force-started torrent** ignores every share limit. Keep the \*arrs'
+  qBittorrent client at Initial State "Started"; the check fails while one
+  seeds.
+- **The time limits stay off**, and are switched off again if set in
+  qBittorrent's options. The \*arrs pass only what an indexer sets, and never
+  the inactive-seeding limit, so a global time limit would cut a private
+  tracker's seeding short whatever its indexer says.
+- Uploading while a torrent downloads is how BitTorrent trades pieces, not
+  seeding; capping it would slow every download.
+
 **Bookshelf** is the maintained fork of Readarr, which was retired upstream in
 2025. It still reports itself as Readarr, which is what Decluttarr and
 Unpackerr expect.

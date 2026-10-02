@@ -16,7 +16,7 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall seed stack plugins sso transcode schedule smoke)
+STEPS=(preflight env validate host firewall seed stack seeding plugins sso transcode schedule smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
@@ -25,13 +25,14 @@ declare -A WHAT=(
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account and key, Jellyfin's known proxy (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
+  [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper (root)"
   [sso]="Jellyfin's sign-in through Authentik, once its client ID is in .env (root)"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
   [schedule]="the heal, backup, drill and smoke timers (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall seed stack plugins sso transcode schedule)
+RELOAD_STEPS=(env validate host firewall seed stack seeding plugins sso transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -228,6 +229,7 @@ step_stack() {
   # namespace members follow gluetun through depends_on restart: true.
   docker compose up -d --remove-orphans --wait --wait-timeout 600
 }
+step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
 step_transcode() { ./scripts/jellyfin-transcode.sh; }
