@@ -14,9 +14,9 @@
 # while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only apart from one cached fetch through Squid and one throwaway
-# container on gw_socket, which asks the socket proxy what it serves; safe to
-# re-run.
+# Read-only apart from one cached fetch through Squid, one throwaway container
+# on gw_socket, which asks the socket proxy what it serves, and, under --strict
+# as root, the time it listed the containers; safe to re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
@@ -83,18 +83,38 @@ need docker || { echo "docker is not installed — run this on the Pi, after 'ma
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
 # healthy between restarts. Squid now runs under Pebble, which restarts it
 # inside a container Docker still reports as running, so a Squid failure never
-# shows here at all; the :3128 check below is what catches it. Health status is read as well as RestartCount,
-# because the count resets on every `docker compose up` and the restart backoff
-# resets after ten minutes of uptime, so `make up && make smoke` is precisely
-# the window in which a slow crash loop shows a low count.
+# shows here at all; the :3128 check below is what catches it.
+#
+# RestartCount rises at every restart the policy makes and falls back to 0 only
+# when the container is started or restarted by hand, recreated, or restored by
+# the daemon at boot (moby docker-v29.8.1 daemon/monitor.go:125,
+# daemon/start.go:182-183, daemon/restart.go:69, daemon/daemon.go:671). An
+# unchanged container survives `docker compose up`, so the count of a restart
+# that healed itself, such as Traefik's after a power cut (AGENTS.md §5), stays
+# above 0 for good. The daily run therefore records when it listed the
+# containers, and a count above 0 is reported only when the container last
+# started after that: once per restart, and at every run for a crash loop,
+# which starts again after each one. Health is read as well, because a
+# container `make up` has just recreated starts at 0, so `make up && make
+# smoke` is the window in which a slow crash loop shows the lowest count.
 # ---------------------------------------------------------------------------
+listed_file=/var/lib/gateway-smoke/containers-listed
+listed_prev="$(cat "${listed_file}" 2>/dev/null)"
+listed_now="$(date +%s)"
+# The daemon zeroes every count when it restores the containers at boot, so a
+# listing from before this boot covers nothing. That also keeps a restart made
+# while the clock was still stale after a power cut from dating itself before
+# the listing: neither board has a real-time clock.
+boot="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
+[[ "${listed_prev}" =~ ^[0-9]+$ && "${boot}" =~ ^[0-9]+$ &&
+   "${listed_prev}" -ge "${boot}" && "${listed_prev}" -le "${listed_now}" ]] || listed_prev=0
 names="$(docker compose ps -a --format '{{.Name}}' 2>/dev/null)"
 if [[ -z "${names//[[:space:]]/}" ]]; then
   bad "the Compose project has no containers — start it with 'make up' first"
   echo; echo "Nothing else can be checked."; exit 1
 fi
 
-restarting=""; notrunning=""; unhealthy=""; total=0
+restarting=""; reported=""; notrunning=""; unhealthy=""; total=0
 while read -r name; do
   [[ -n "${name}" ]] || continue
   # The standby sync's `compose run` container comes and goes every fifteen
@@ -106,9 +126,23 @@ while read -r name; do
   state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || echo unknown)"
   count="$(docker inspect -f '{{.RestartCount}}' "${name}" 2>/dev/null || echo 0)"
   health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${name}" 2>/dev/null)"
+  # Unreadable counts as just now, so a restart is never passed for want of a
+  # date. date -d reads an empty string as midnight, hence the pattern first.
+  started="$(docker inspect -f '{{.State.StartedAt}}' "${name}" 2>/dev/null)"
+  [[ "${started}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && started="$(date -d "${started}" +%s 2>/dev/null)" ||
+    started="${listed_now}"
   case "${state}" in
     running)
-      [[ "${count}" -gt 0 ]] && restarting+="${name}(${count}) "
+      # Started again within the hour is a loop in progress, whatever an
+      # earlier listing saw; that matters to a run by hand soon after one.
+      if [[ "${count}" -gt 0 ]] &&
+         [[ "${started}" -gt "${listed_prev}" || $((listed_now - started)) -lt 3600 ]]; then
+        up=$(( (listed_now - started) / 60 ))
+        [[ ${up} -lt 120 ]] && up="${up} min" || up="$((up / 60)) h"
+        restarting+="${name}(${count}, up ${up}) "
+      elif [[ "${count}" -gt 0 ]]; then
+        reported+="${name}(${count}) "
+      fi
       [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
       ;;
     exited)
@@ -122,16 +156,29 @@ while read -r name; do
   esac
 done <<<"${names}"
 
+since_text=""
+[[ "${listed_prev}" -gt 0 ]] &&
+  since_text=" since the daily run at $(date -d "@${listed_prev}" '+%F %H:%M')"
+# Only the unattended run records its listing, so a run by hand never keeps
+# the next daily one from reporting a restart.
+if [[ ${STRICT} -eq 1 && ${EUID} -eq 0 ]]; then
+  { mkdir -p "${listed_file%/*}" && echo "${listed_now}" >"${listed_file}"; } 2>/dev/null ||
+    note "could not record this listing in ${listed_file}, so the next run reports these restarts again"
+fi
+
 if [[ -n "${notrunning}" ]]; then
   bad "containers not running: ${notrunning}"
 elif [[ -n "${unhealthy}" ]]; then
   bad "containers running but unhealthy: ${unhealthy}"
 elif [[ -n "${restarting}" ]]; then
   bad "containers have restarted, which reads as running: ${restarting}"
-  printf '      a crash loop is the failure this catches — check their logs\n'
+  printf '      a crash loop is the failure this catches — check their logs. One that has healed is\n'
+  printf '      not reported again by the next daily run; docker restart <name> clears its count now\n'
 else
-  pass "${total} containers up, none restarted, none unhealthy"
+  pass "${total} containers up, none restarted${since_text}, none unhealthy"
 fi
+[[ -n "${reported}" ]] &&
+  note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}— docker restart <name> clears the count"
 
 # ---------------------------------------------------------------------------
 # DNS end to end. Resolving proves AdGuard answered; the rewrite proves the
@@ -287,6 +334,20 @@ else
   ka_log=""
   [[ -n "${inv}" ]] &&
     ka_log="$(journalctl -q -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${inv}" 2>/dev/null)"
+  # Nor does a line from before the last reload, which keeps the invocation:
+  # `make failover` reloads, so a complaint it has since fixed would otherwise
+  # fail every run until a restart. The VRRP child logs a bare "Reloading" and
+  # then reads the whole configuration again (keepalived 2.3.3
+  # keepalived/vrrp/vrrp_daemon.c:824, 2.2.7 :785). The parent's own
+  # "Reloading ..." is no boundary: when it refuses a change it signals no
+  # child, and they run on as before (core/main.c reload_config, do_reload).
+  # The template starts no checker or BFD child, whose reloads log the same
+  # word. The state is kept across a reload, so it is read from the whole run.
+  ka_loaded="${ka_log}"; ka_reloaded=0
+  if grep -qx 'Reloading' <<<"${ka_log}"; then
+    ka_reloaded=1
+    ka_loaded="$(awk '$0 == "Reloading" { kept = "" } { kept = kept $0 "\n" } END { printf "%s", kept }' <<<"${ka_log}")"
+  fi
   # PID 1's lines are readable only with the whole system journal. On a long
   # run the journal's size cap rotates away keepalived's start-up lines, and
   # the checks on them could not run; that is not an unreadable journal.
@@ -304,14 +365,15 @@ else
   else
     # After rotation a complaint that survived is still a complaint, but the
     # absence of one proves nothing: the lines that would carry it are gone.
-    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_log}" | sort -u | head -n 5)"
+    # A reload line that survived means everything after it did too.
+    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_loaded}" | sort -u | head -n 5)"
     if [[ -n "${dropped}" ]]; then
       bad "keepalived is active but dropped part of its configuration, and runs on without it:"
       printf '%s\n' "${dropped}" | sed 's/^/      /'
-    elif [[ -z "${covered}" ]]; then
+    elif [[ -z "${covered}" && ${ka_reloaded} -eq 0 ]]; then
       note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
     else
-      pass "keepalived is active and its journal shows no dropped script, track file or VIP"
+      pass "keepalived is active and its journal shows no dropped script, track file or VIP$( ((ka_reloaded)) && printf ' since its last reload')"
     fi
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
@@ -1063,9 +1125,14 @@ else
     wan="$(curl -sS --max-time 8 "${svc}" 2>/dev/null | tr -d '[:space:]')"
     [[ "${wan}" =~ ^[0-9.]+$ ]] && break || wan=""
   done
-  public="$(dig +short +time=3 +tries=1 "${WG_HOST}" @1.1.1.1 2>/dev/null | tail -n1)"
+  # dig prints its own errors on stdout, ";; no servers could be reached" last
+  # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
+  # answers and dig's status says whether 1.1.1.1 replied at all (ask, above).
+  public="$(ask "${WG_HOST}" 1.1.1.1)"; pub_rc=$?
 
-  if [[ -z "${public}" ]]; then
+  if [[ ${pub_rc} -ne 0 ]]; then
+    skip "public DNS record — 1.1.1.1 did not answer for ${WG_HOST} (dig exit ${pub_rc})"
+  elif [[ -z "${public}" ]]; then
     bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
   elif [[ -z "${wan}" ]]; then
     skip "public record comparison — could not determine this connection's WAN address"
@@ -1100,21 +1167,24 @@ raise SystemExit(1)
 
   # The private zone. AdGuard answers every name in DOMAIN, and a public record
   # for one points the internet at a gateway that serves it nothing: it only
-  # says the name exists. The random label catches a wildcard. WG_HOST's own
-  # answer above is the control that 1.1.1.1 was reachable to ask.
-  if [[ -z "${public}" ]]; then
-    skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for WG_HOST to compare with"
+  # says the name exists. The random label catches a wildcard. Each name's own
+  # dig status is the control that 1.1.1.1 was asked: no reply is not "no
+  # record".
+  if [[ ${pub_rc} -ne 0 ]]; then
+    skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for WG_HOST, so it was not asked"
   else
-    leaked=""
+    leaked=""; unasked=""
     for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
-      addr="$(dig +short +time=3 +tries=1 A "${name}" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1)"
+      addr="$(ask "${name}" 1.1.1.1)" || { unasked+="${name} "; continue; }
       [[ -n "${addr}" ]] && leaked+="${name} -> ${addr}; "
     done
-    if [[ -z "${leaked}" ]]; then
-      pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
-    else
+    if [[ -n "${leaked}" ]]; then
       bad "the private zone resolves publicly: ${leaked%; }"
       printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
+    elif [[ -n "${unasked}" ]]; then
+      skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for ${unasked% }"
+    else
+      pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
     fi
   fi
 fi
