@@ -44,7 +44,8 @@ only releases with the pinned Jellyfin's ABI.
 - a `MANIFEST` of checksums over all of it.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library is not
-backed up here; docs/01-proxmox.md section 4 covers the VM as a whole.
+backed up here; docs/01-proxmox.md section 4 covers rebuilding the VM from
+the archive.
 
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
 archive into a scratch directory, verifies every checksum, runs
@@ -105,7 +106,8 @@ kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
 `/mnt/hdd1/media` at `/data` for the \*arrs and at `/media` for Jellyfin.
 
 1. **Stop the old stack**, and back up both trees.
-2. **Library.** Mount the old disk at `DATA_ROOT` (docs/01-proxmox.md, 2a), and
+2. **Library.** Mount the old disk at `DATA_ROOT`, without formatting it
+   (docs/01-proxmox.md, 2a), and
    move its contents into `torrents/` and `media/`. On one filesystem, `mv`
    is instant. Then `sudo chown -R PUID:PGID` the tree, or set `PUID` and
    `PGID` to the old owner's IDs.
