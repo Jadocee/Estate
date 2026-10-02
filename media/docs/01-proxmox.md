@@ -27,7 +27,7 @@ gateway's docs/08-proxmox.md, section 10).
 | Memory (Memory) | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, no VLAN tag, *Firewall* unticked | the VM filters for itself; two firewalls on one path is two places to look |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns, and consistent backups (section 4) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
 
 Then, in the VM:
 
@@ -50,27 +50,28 @@ space and no time, and `link()` refuses to cross filesystems: across two, every
 import silently becomes a full copy. `host-prep.sh` refuses a split tree and
 proves a hardlink works before the stack starts.
 
-This host has three disks, and each has one job:
+This host has three disks:
 
 | Disk | Holds | Set up in |
 |---|---|---|
 | the 250 GB SSD | Proxmox VE, and every VM's OS disk (`local-lvm`) | the gateway's docs/08-proxmox.md |
-| the larger HDD | `DATA_ROOT`: `torrents/`, `media/` and `transcode/`, passed whole to this VM | option a, below |
-| the other HDD | the host's `backup` storage: Proxmox's VM backups, and the disk `BACKUP_DEST` lives on | section 4 |
+| one HDD | this VM's library, `DATA_ROOT`, and on a partition of its own the nightly archives, `BACKUP_DEST` | option a, below |
+| the other HDD | nothing of this stack's: it is yours, and nothing here touches it | |
 
-Losing any one disk then costs one thing:
+The archives sit on the HDD rather than beside `CONFIG_ROOT` on the SSD, so
+that either disk's loss is recovered from the other:
 
-- **The SSD:** restored from the second HDD.
-- **The second HDD:** only the backup history.
-- **The library's HDD:** the library itself, which has no copy. It is also
-  the one thing that can be fetched again: Sonarr's and Radarr's databases,
-  backed up on the second HDD, list everything it held.
+- **The SSD:** reinstall, rebuild this VM, and restore its newest archive from
+  the HDD (section 4).
+- **The HDD:** the library and the archives go. The configuration lives on,
+  on the SSD, and Sonarr's and Radarr's databases list everything the library
+  held, to search for again.
 
 Three ways to give the VM that filesystem, in order of preference:
 
 **a. Pass a whole disk through.** The simplest and the fastest. The VM owns
-the disk outright; the host stops using it. On this host, it is the larger
-HDD.
+the disk outright; the host stops using it. On this host, it is the HDD you
+give the library; the other stays yours.
 
 **1. Find the disk, and what it holds.** On the node, **Disks** lists each
 disk with its model, serial, size, usage and S.M.A.R.T. health. The disk for
@@ -90,36 +91,42 @@ step is a command, in the same Shell:
 qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0
 ```
 
-`backup=0` keeps a multi-terabyte library out of Proxmox's VM backups
-(section 4). An HDD has no TRIM, so `discard=on` buys nothing here; add it
-for an SSD.
+`backup=0` keeps the multi-terabyte disk out of any Proxmox backup of the VM,
+should you ever take one (section 4 says why this host does not). An HDD has
+no TRIM, so `discard=on` buys nothing here; add it for an SSD.
 
-**3. In the VM, the disk is `/dev/sdb`.** What comes next depends on what
-`lsblk -f` showed.
-
-- **Empty, or holding nothing you want:** make the filesystem. This erases
-  the disk.
-
-  ```bash
-  mkfs.ext4 -L media /dev/sdb
-  ```
-
-- **The old library**, such as the old stack's `/mnt/hdd1`: **do not format
-  it**.
-  - **If it is ext4 or XFS**, which keep hardlinks and Linux ownership, use
-    its filesystem as it is. Label it, so that the mount below finds it:
-    `e2label /dev/sdb1 media`, or `xfs_admin -L media /dev/sdb1`, naming the
-    partition `lsblk -f` showed in the VM (`/dev/sdb1` as a rule). Then
-    rearrange its tree as docs/05-operations.md describes.
-  - **If it is NTFS or exFAT**, it cannot serve: copy the library off,
-    format the disk, and copy the library back.
-
-**4. Mount it at `DATA_ROOT`.**
+**3. In the VM, the disk is `/dev/sdb`.** Give it two partitions: 200 GiB for
+the nightly archives, and the rest for the library. This erases the disk.
 
 ```bash
-echo 'LABEL=media /srv/media/data ext4 defaults,noatime 0 2' >> /etc/fstab   # xfs, for an XFS disk
-mkdir -p /srv/media/data && mount /srv/media/data
+printf 'label: gpt\nsize=200GiB, name=backup\nname=media\n' | sfdisk /dev/sdb
+mkfs.ext4 -L backup /dev/sdb1
+mkfs.ext4 -L media /dev/sdb2
 ```
+
+They are two filesystems on purpose. The \*arrs mount `DATA_ROOT` whole, and
+an archive holds every app's keys, so the archives stay outside it. 200 GiB
+leaves room for `BACKUP_KEEP`'s fourteen archives as Jellyfin's metadata
+grows; `df -h /srv/backup` shows how much is left.
+
+A disk that already holds a library worth keeping, on ext4 or XFS, needs no
+formatting. Label its filesystem `media` instead (`e2label`, or
+`xfs_admin -L`), give the archives room elsewhere, and rearrange its tree as
+docs/05-operations.md describes. On NTFS or exFAT a library cannot serve:
+copy it off, format the disk, and copy it back.
+
+**4. Mount both.**
+
+```bash
+cat >> /etc/fstab <<'EOF'
+LABEL=media  /srv/media/data ext4 defaults,noatime 0 2
+LABEL=backup /srv/backup     ext4 defaults,noatime 0 2
+EOF
+mkdir -p /srv/media/data /srv/backup && mount -a
+```
+
+`DATA_ROOT=/srv/media/data` and `BACKUP_DEST=/srv/backup/media`, the
+defaults, are then both on the HDD.
 
 The host still sees the physical disk, so it goes on watching its
 S.M.A.R.T. health in the same **Disks** list. Its notifications report a
@@ -346,68 +353,32 @@ GPU workers; a Dispatcharr stream profile whose FFmpeg arguments use
 | `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `apt install libnvidia-encode1 libnvcuvid1` |
 | `make transcode`: `the card refused it` | the card cannot decode that codec: take it out of `JELLYFIN_HW_DECODE` |
 
-## 4. Backups at the Proxmox level
+## 4. Backups, and rebuilding the VM
 
-Two layers, for two failures. Inside the VM, `backup.sh` writes a consistent
-copy of `CONFIG_ROOT` every night (docs/05-operations.md). Outside it,
-Proxmox's own backup of the OS disk brings back the whole VM - Debian, Docker,
-images, configuration - in one restore.
+Inside the VM, `backup.sh` writes a consistent copy of `CONFIG_ROOT` every
+night to `BACKUP_DEST`, on the HDD (docs/05-operations.md). That archive and
+this repository are everything the VM needs to be rebuilt.
 
-**Both layers land on the second HDD**, apart from the SSD they protect and
-from the library:
+**Proxmox's own backups are left out on this host.**
 
-1. **Make it a storage.** On the node, **Disks > Directory > Create**: the
-   second HDD, filesystem `ext4`, name `backup`, with **Add Storage** ticked.
-   The disk must be unused. If it holds anything, look at what it holds
-   before **Disks > Wipe Disk**, which erases it.
-2. **Let it hold both kinds.** **Datacenter > Storage > backup > Edit**:
-   Content **Backup** and **Disk image**.
-3. **Give the VM's own archives a disk there.** On the VM, **Hardware > Add >
-   Hard Disk**:
-   - storage `backup`;
-   - 200 GiB, as qcow2, which grows only as it fills;
-   - **Backup** unticked, so that Proxmox does not back up the backups.
+- The only storage that could hold them, `local`, is on the SSD they would
+  protect, in the host's small root filesystem.
+- A VM with a whole disk passed through cannot be snapshotted either, since
+  Proxmox snapshots only when every disk can be.
 
-   In the VM it is `/dev/sdc`:
+**Keep `.env` where a lost SSD cannot take it with it:** in your password
+manager, or set `BACKUP_AGE_RECIPIENT` so that each archive carries it
+encrypted (docs/05-operations.md).
 
-   ```bash
-   mkfs.ext4 -L backup /dev/sdc
-   echo 'LABEL=backup /srv/backup ext4 defaults,noatime 0 2' >> /etc/fstab
-   mkdir -p /srv/backup && mount /srv/backup
-   ```
+**After a lost SSD:**
 
-   `BACKUP_DEST=/srv/backup/media`, the default, is then on the HDD.
-4. **Point Proxmox's backup job at it**, below.
-
-After a reinstall of the host, mount the disk again and add the storage
-without formatting anything. **Disks > Directory > Create** would format the
-disk, so instead, in the Shell:
-
-```bash
-mkdir -p /mnt/pve/backup
-echo "UUID=$(blkid -s UUID -o value /dev/sdc1) /mnt/pve/backup ext4 defaults 0 2" >> /etc/fstab
-mount /mnt/pve/backup
-```
-
-Then add it under **Datacenter > Storage > Add > Directory**: ID `backup`,
-directory `/mnt/pve/backup`, the same two contents. Use the second HDD's own
-device name, from `lsblk -f`; `/dev/sdc1` above is only an example.
-
-- Snapshot mode with the guest agent: Proxmox freezes the filesystem for the
-  instant of the snapshot, so the databases are captured consistent rather
-  than torn.
-- Keep the data disk out (`backup=0`, above). virtiofs and NFS mounts are
-  never included.
-- Schedule it after the VM's own backup, 04:00 or later, so each Proxmox
-  backup also carries that night's archive if `BACKUP_DEST` is on the OS disk.
-
-In the web UI: **Datacenter > Backup > Add**:
-
-- Storage `backup`;
-- Schedule `04:30`;
-- Selection mode *Include selected VMs*, with this VM ticked;
-- Mode **Snapshot**;
-- on the Retention tab, *Keep Last* `7`.
+1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).
+2. Create this VM again (section 1) and pass the HDD to it: section 2a,
+   steps 1 and 2. **Skip step 3**, which would erase the archives and the
+   library. Then mount both (step 4).
+3. Install the stack with your `.env` (docs/02-install.md, section 3).
+4. Restore the newest archive:
+   `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`.
 
 ## 5. The way back in
 

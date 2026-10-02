@@ -44,7 +44,8 @@ only releases with the pinned Jellyfin's ABI.
 - a `MANIFEST` of checksums over all of it.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library is not
-backed up here; docs/01-proxmox.md section 4 covers the VM as a whole.
+backed up here; docs/01-proxmox.md section 4 covers rebuilding the VM from
+the archive.
 
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
 archive into a scratch directory, verifies every checksum, runs
