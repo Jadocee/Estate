@@ -601,9 +601,13 @@ standby. That is expected, and it is the same alert a real outage sends.
 ### 9.2 Restart, update, restore, reboot
 
 - **`make restart` and `make update` wrap it.** They hand over, run Compose,
-  and reclaim. The reclaim runs even when Compose fails, so the Pi is never
-  left demoted. A refused handover is printed, and the command carries on with
-  the old gap: the LAN has no DNS while AdGuard is recreated.
+  and reclaim. The reclaim is an `EXIT` trap in the shell that runs Compose,
+  so it runs when Compose fails, on a Ctrl-C and when the SSH session drops,
+  and `failover-ctl.sh` puts the flag back itself if it is interrupted during
+  its 15 s wait. The Pi is left demoted only if the reclaim's `sudo` cannot
+  run, and then the command says to run `make reclaim`. A refused handover is
+  printed, and the command carries on with the old gap: the LAN has no DNS
+  while AdGuard is recreated.
 - **`restore.sh` hands over before `docker compose down`, and refuses** if the
   standby does not take the address. `--no-standby` accepts the outage instead:
 

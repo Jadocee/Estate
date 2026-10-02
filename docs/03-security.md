@@ -2,20 +2,20 @@
 
 ## CrowdSec
 
-Three signal sources feed one agent:
+Two signal sources feed one agent:
 
 | Source | Acquisition | Detects |
 |---|---|---|
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
-| Authentik server log | docker, via socket proxy | failed logins against the IdP |
-| Host `auth.log` | file, read-only bind of `/var/log` | SSH brute force against the Pi itself |
 | AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
 
-The host log is mounted as a directory rather than a single file: bind-mounting
-`/var/log/auth.log` directly makes Docker create a *directory* of that name on a
-host where rsyslog is absent, which breaks SSH logging outright. `host-prep.sh`
-installs rsyslog if the file is missing, because a journald-only host gives
-CrowdSec nothing to parse and the firewall bouncer nothing to enforce.
+Two that look like sources are not. The Authentik server log has no parser in
+the CrowdSec hub, so failed logins against the IdP produce no decision. The
+host's `auth.log` is not read either: only `@trusted_admin` reaches sshd, and
+every address in it is whitelisted, so SSH brute force could ban no one, and
+making those ranges bannable would let a mistyped password cut the operator
+off DNS and the recovery tools. CrowdSec therefore mounts no host log
+(AGENTS.md §5).
 
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
@@ -28,8 +28,10 @@ loaded via `experimental.plugins` and mounted into `chain-authenticated` and
 before Authentik, rate limiting or any backend is touched. Nothing is
 published, so every caller that reaches those chains normally sits in
 `clientTrustedIPs` and passes uninspected; the plugin is a tripwire for the
-caller from outside, who arrives only through a forward put back on the
-router, and whom `lan-only` refuses in any case.
+caller from outside the trusted ranges. That is a DMZ host, which `gateway.nft`
+lets reach Traefik, or one from the internet arriving through a forward put
+back on the router. CrowdSec can ban either, and `lan-only` refuses both in
+any case.
 
 ```mermaid
 flowchart TB
@@ -39,7 +41,7 @@ flowchart TB
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
   TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
-  TRUST -->|"no — reachable only through<br/>a forward put back on the router"| DEC
+  TRUST -->|"no — a DMZ host, or a caller through<br/>a forward put back on the router"| DEC
 
   DEC{"does the streamed decision<br/>cache hold this source?"}
   DEC -->|"yes"| B403(["403"])
@@ -86,7 +88,12 @@ preferred to picking a side between them.
 Internal sources are whitelisted twice over: at the bouncer via
 `clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
 misbehaving LAN device generates no decision at all rather than one that is
-merely ignored.
+merely ignored. The engine's list is `whitelists.yaml.tmpl` alone:
+`DISABLE_PARSERS` removes the image's `crowdsecurity/whitelists`, which spares
+every RFC 1918 address. The DMZ is in neither list, on purpose. It is the
+segment trusted least, so a DMZ host that probes Traefik earns a decision like
+any outside caller, and the host bouncer then cuts it off from everything
+through the Pi, its own routes included.
 
 ### Operating it
 
@@ -124,8 +131,8 @@ ruleset, and drops banned sources before any gateway rule can accept them.
 
 ```mermaid
 flowchart LR
-  LAPI[("CrowdSec LAPI<br/>127.0.0.1:8080, loopback only")]
-  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DMZ_SUBNET}, ${DOCKER_SUBNET}"]
+  LAPI[("CrowdSec LAPI<br/>127.0.0.1:808, loopback only")]
+  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DOCKER_SUBNET}, loopback; not ${DMZ_SUBNET}"]
   BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
   TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
   DROP(["DROP — the source loses HTTP, DNS,<br/>WireGuard, SSH and Squid at once"])
@@ -144,16 +151,20 @@ loosens the HTTP layer and leaves the kernel layer exactly as it was.
 sudo ./scripts/bouncer-setup.sh
 ```
 
-The script adds the CrowdSec repository if the package is not already
-available, renders `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
+The script offers to add the CrowdSec repository if the package is not already
+available, and on Debian 13 prints the steps to add it by hand instead, since
+upstream's installer writes a source whose index is empty there. It renders
+`/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
 mode 0600 from `config/templates/bouncer/`, enables the service and prints the
 LAPI's view of its own bouncers. Re-run it after changing the key or upgrading
 the package. Three things make it work:
 
-- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:8080:8080`.
+- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:808:8080`.
   The bouncer is not a container and cannot use `gw_security`; loopback keeps
   the decision API off every real interface, which matters because that API can
-  add and delete bans.
+  add and delete bans. The port is below 1024 because the bouncer, as root,
+  enforces whatever answers there: while CrowdSec is down only root can take
+  it, and the script sends no key unless `ss` says Docker holds it.
 - **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
   plugin's, registered from `BOUNCER_KEY_firewall`, so revoking one bouncer
   does not disarm the other. `bouncer-setup.sh` checks the key with the LAPI

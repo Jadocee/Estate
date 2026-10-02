@@ -287,10 +287,11 @@ switched and never enters the `forward` chain, so no rule in `gateway.nft` can
 separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 `http://${DMZ_API_HOST}:8080` directly — no Traefik, no TLS, no rate limit, no
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
-It would also whitelist the least-trusted device in CrowdSec, and run VLAN 20
-untagged to a living-room wall port, moving the DMZ's physical perimeter out of
-the cupboard. `validate.sh` cannot see any of this: invariant 3 checks that no
-route answers the internet, never who else shares the DMZ's VLAN.
+It would also make the TV bannable in CrowdSec, as every DMZ host is, and run
+VLAN 20 untagged to a living-room wall port, moving the DMZ's physical
+perimeter out of the cupboard. `validate.sh` cannot see any of this: invariant
+3 checks that no route answers the internet, never who else shares the DMZ's
+VLAN.
 
 That leaves a genuine trade, and it is a trade rather than a rule. The fork is
 not "segment or not" — that question is settled above, and the answer is not yet

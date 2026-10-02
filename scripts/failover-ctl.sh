@@ -144,6 +144,13 @@ REFUSE
 FORCED
   fi
 
+  # Interrupted before the standby has taken over - a Ctrl-C, or a dropped SSH
+  # session - the flag would stay at 1 and hand DNS_VIP over later, unasked.
+  # The handler ignores further signals, so a second Ctrl-C cannot cut it short.
+  trap 'trap "" INT TERM HUP PIPE
+        printf "0\n" >"${FLAG}"
+        echo "Interrupted: the handover flag is back at 0, so this Pi keeps DNS_VIP." >&2
+        exit 130' INT TERM HUP
   printf '1\n' >"${FLAG}"
   local waited=0
   while holds_vip && [[ ${waited} -lt ${WAIT} ]]; do
@@ -161,8 +168,10 @@ FORCED
       echo "It failed its probes too, so it is most likely down." >&2
     fi
     echo "The handover flag is back at 0; this Pi keeps DNS_VIP." >&2
+    trap - INT TERM HUP
     return 1
   fi
+  trap - INT TERM HUP
   echo
   echo "Handed over after ${waited} s. DNS_VIP is held by $(vip_holder)."
   echo "When the work is done: make reclaim"

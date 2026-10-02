@@ -717,6 +717,35 @@ else
   bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
 fi
 
+# The host bouncer runs as root and enforces whatever answers at its api_url,
+# so that port must be one only root can bind while CrowdSec is down, and Docker
+# must be what holds it now (AGENTS.md §5). ss names another user's process
+# only to root.
+lapi_port="$(sed -n 's|^api_url: http://127\.0\.0\.1:\([0-9]\{1,5\}\)/$|\1|p' config/templates/bouncer/firewall-bouncer.yaml.tmpl)"
+unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null)"
+if [[ -z "${lapi_port}" || ! "${unpriv}" =~ ^[0-9]+$ ]]; then
+  skip "who may take the LAPI's loopback port — the bouncer's api_url or ip_unprivileged_port_start is unreadable"
+elif (( unpriv <= lapi_port )); then
+  bad "ip_unprivileged_port_start is ${unpriv}: any local account may take 127.0.0.1:${lapi_port} while CrowdSec is down and answer the host bouncer as the LAPI"
+elif ! need ss; then
+  skip "who holds 127.0.0.1:${lapi_port} — ss is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then ssq=(ss); else ssq=(sudo -n ss); fi
+  if ! held="$("${ssq[@]}" -Hltnp "sport = :${lapi_port}" 2>/dev/null)"; then
+    skip "who holds 127.0.0.1:${lapi_port} — ss needs root to name it; re-run with sudo"
+  else
+    owners="$(grep -oE '\("[^"]+",pid=' <<<"${held}" | cut -d'"' -f2 | sort -u)"
+    if [[ -z "${held}" ]]; then
+      bad "nothing listens on 127.0.0.1:${lapi_port}, so the host bouncer has no LAPI to pull from"
+    elif [[ -n "${owners}" ]] && ! grep -qvxE 'dockerd|docker-proxy' <<<"${owners}"; then
+      pass "127.0.0.1:${lapi_port} is held by Docker (${owners//$'\n'/, }), below ip_unprivileged_port_start ${unpriv}"
+    else
+      owners="${owners//$'\n'/, }"
+      bad "127.0.0.1:${lapi_port} is held by ${owners:-a process ss cannot name}, not by Docker — the host bouncer is pulling from something other than the LAPI"
+    fi
+  fi
+fi
+
 # Registered is not pulling. A bouncer whose key the LAPI does not hold - a
 # database kept from an earlier install, or a key changed in .env since - fails
 # quietly for Traefik: its plugin carries on, and AppSec's 401 becomes a 403 for

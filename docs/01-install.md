@@ -58,7 +58,7 @@ ${EDITOR:-nano} .env
 ```
 
 The order is not arbitrary. `bouncer` registers against the LAPI that
-`stacks/security.yaml` publishes on `127.0.0.1:8080`, so the stack has to be up
+`stacks/security.yaml` publishes on `127.0.0.1:808`, so the stack has to be up
 first; it refuses to proceed rather than installing a bouncer that silently
 enforces nothing. `failover` comes after `firewall`: keepalived hears the
 standby only through `standby.nft`'s VRRP accept, and without it each node

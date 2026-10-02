@@ -163,8 +163,8 @@ that was supposed to authenticate them.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
    hop on every request — material on a Pi 4. With nothing published it screens
-   only callers from outside the trusted ranges, which reach Traefik through a
-   mistake at the router alone: a tripwire now, not the front door. CrowdSec
+   only callers from outside the trusted ranges: DMZ hosts, and anyone a
+   mistake at the router lets in. A tripwire now, not the front door. CrowdSec
    itself only needs to be reachable on `gw_security`, which is why that
    network is not `internal`: the agent requires egress for hub updates and the
    community blocklist.

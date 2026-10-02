@@ -29,13 +29,14 @@ down: ## Stop the stack, leaving volumes intact
 	$(COMPOSE) down
 
 # DNS_VIP moves to the standby first when it answers, so recreating AdGuard
-# costs the LAN nothing. A refused handover is printed and the restart goes on;
-# the flag is cleared again even when the restart fails, or this Pi would stay
+# costs the LAN nothing. A refused handover is printed and the restart goes on.
+# The reclaim is an EXIT trap in the same shell, so the flag is cleared when the
+# restart fails, is interrupted, or loses its terminal, or this Pi would stay
 # demoted after it recovered. With failover off both calls say so and return.
+RECLAIM_ON_EXIT := trap 'trap "" INT TERM HUP; sudo ./scripts/failover-ctl.sh reclaim || echo "The handover flag may still be 1: make reclaim" >&2' EXIT; trap 'exit 130' INT TERM HUP
 restart: ## Recreate every service; DNS moves to a healthy standby meanwhile, if failover is on
-	-@sudo ./scripts/failover-ctl.sh handover
-	$(COMPOSE) up -d --force-recreate || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
-	-@sudo ./scripts/failover-ctl.sh reclaim
+	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
+	$(COMPOSE) up -d --force-recreate
 
 render: ## Re-render configuration after editing a template
 	$(COMPOSE) up -d --force-recreate config-render traefik squid vector crowdsec
@@ -79,9 +80,8 @@ pull: ## Fetch newer images without applying them
 	$(COMPOSE) --profile standby-sync pull
 
 update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile, if failover is on
-	-@sudo ./scripts/failover-ctl.sh handover
-	$(COMPOSE) up -d || { sudo ./scripts/failover-ctl.sh reclaim; exit 1; }
-	-@sudo ./scripts/failover-ctl.sh reclaim
+	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
+	$(COMPOSE) up -d
 	docker image prune -f
 
 backup: ## Snapshot volumes, Postgres and a checksummed manifest

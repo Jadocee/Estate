@@ -464,9 +464,18 @@ for k, v in env.items():
     printf '      invariant 4 is unverified; do not treat this run as a pass\n'
   fi
   if [[ ${#render_env[@]} -gt 0 ]]; then
-    if env -i PATH="${PATH}" "${render_env[@]}" \
-         RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}/scoped" \
-         sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.scoped-err"; then
+    # Exported in a subshell emptied of every other variable, not handed to
+    # env(1): an argument list is readable in /proc by every local account, and
+    # this one carries CROWDSEC_BOUNCER_KEY and LOG_REMOTE_TOKEN.
+    if (
+         render_env+=(RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}/scoped")
+         render_sh="${ROOT}/scripts/render.sh"
+         while IFS= read -r v; do
+           [[ "${v}" == PATH ]] || unset "${v}" 2>/dev/null
+         done < <(compgen -e)
+         export "${render_env[@]}"
+         exec sh "${render_sh}"
+       ) >/dev/null 2>"${RENDERED}/.scoped-err"; then
       pass "config-render passes every variable its templates use"
     else
       bad "config-render is missing a variable used by a container-side template:"
@@ -475,6 +484,64 @@ for k, v in env.items():
   fi
 else
   note "python3 absent — skipping the config-render variable coverage check"
+fi
+
+# CrowdSec's two loopback and whitelist facts (AGENTS.md §5). The host bouncer
+# runs as root and enforces whatever answers at its api_url, so the LAPI must be
+# published there, on loopback alone and below 1024, where no local account but
+# root can take the port while CrowdSec is down. And the DMZ must stay bannable:
+# neither the rendered whitelist nor the image's crowdsecurity/whitelists, which
+# spares every RFC 1918 address, may cover DMZ_SUBNET.
+if command -v python3 >/dev/null; then
+  crowdsec_problems="$(
+    compose config --format json 2>/dev/null |
+    DMZ_SUBNET="${DMZ_SUBNET:-}" python3 -c '
+import ipaddress, json, os, re, sys
+rendered, tmpl = sys.argv[1], sys.argv[2]
+try:
+    svc = json.load(sys.stdin)["services"]["crowdsec"]
+except (ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+problems = []
+m = re.search(r"^api_url: http://127\.0\.0\.1:(\d+)/$", open(tmpl).read(), re.M)
+api_port = int(m.group(1)) if m else None
+lapi = [p for p in svc.get("ports") or [] if str(p.get("target")) == "8080"]
+loop = [p for p in lapi if p.get("host_ip") == "127.0.0.1"]
+if api_port is None:
+    problems.append("the bouncer template names no api_url on 127.0.0.1")
+elif api_port >= 1024:
+    problems.append("the bouncer looks for the LAPI on 127.0.0.1:%d, a port any local account may take while CrowdSec is down" % api_port)
+if len(loop) != 1 or str(loop[0].get("published")) != str(api_port):
+    problems.append("stacks/security.yaml publishes the LAPI on %s, not on 127.0.0.1:%s where the bouncer looks"
+                    % (", ".join("%s:%s" % (p.get("host_ip") or "0.0.0.0", p.get("published")) for p in loop) or "no loopback port", api_port))
+for p in lapi:
+    if p.get("host_ip") != "127.0.0.1":
+        problems.append("stacks/security.yaml publishes the LAPI on %s:%s - anyone who reaches it may add and delete decisions"
+                        % (p.get("host_ip") or "every address", p.get("published")))
+if "crowdsecurity/whitelists" not in ((svc.get("environment") or {}).get("DISABLE_PARSERS") or "").split():
+    problems.append("crowdsec does not disable crowdsecurity/whitelists, which spares every RFC 1918 source, the DMZ included")
+try:
+    dmz = ipaddress.ip_network(os.environ["DMZ_SUBNET"], strict=False)
+    text = open(os.path.join(rendered, "crowdsec", "whitelists.yaml")).read()
+except (OSError, ValueError) as exc:
+    problems.append("could not compare the CrowdSec whitelist with DMZ_SUBNET: %s" % exc)
+else:
+    for entry in re.findall(r"^\s*-\s*\"?([0-9a-fA-F.:/]+)\"?\s*$", text, re.M):
+        try:
+            if ipaddress.ip_network(entry, strict=False).overlaps(dmz):
+                problems.append("the CrowdSec whitelist entry %s covers DMZ_SUBNET, so no DMZ host can be banned" % entry)
+        except ValueError:
+            problems.append("the CrowdSec whitelist entry %r is not an address range" % entry)
+print("\n".join(problems) or "CLEAN")
+' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
+  )"
+  case "${crowdsec_problems}" in
+    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision" ;;
+    UNREADABLE|"") bad "could not read crowdsec from 'docker compose config' — the LAPI's port and the DMZ's CrowdSec standing are unverified" ;;
+    *) while IFS= read -r line; do bad "${line}"; done <<<"${crowdsec_problems}" ;;
+  esac
+else
+  note "python3 absent — skipping the LAPI port and CrowdSec whitelist checks"
 fi
 
 # Dozzle's setup wizard may write any setting not fixed by environment, without

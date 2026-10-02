@@ -248,18 +248,4 @@ systemctl restart systemd-timesyncd 2>/dev/null || true
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf
 
-# CrowdSec parses /var/log/auth.log for SSH brute force. A journald-only host
-# has nothing there to parse, and the firewall bouncer then has no host-side
-# decisions to enforce.
-if [[ ! -f /var/log/auth.log ]]; then
-  if command -v apt-get >/dev/null; then
-    echo "No /var/log/auth.log — installing rsyslog so CrowdSec can see SSH activity."
-    apt-get update -qq && apt-get install -y -qq rsyslog
-    systemctl enable --now rsyslog
-  else
-    echo "WARNING: no /var/log/auth.log and no apt-get. CrowdSec will not see SSH" >&2
-    echo "         activity, so the firewall bouncer has no host-side decisions." >&2
-  fi
-fi
-
 echo "Host preparation complete."

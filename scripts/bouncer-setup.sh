@@ -18,16 +18,47 @@ load_env "${ROOT}/.env"
 
 BOUNCER_CONF=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
 SERVICE=crowdsec-firewall-bouncer
+PACKAGE=crowdsec-firewall-bouncer-nftables
 
 [[ -n "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]] ||
   { echo "CROWDSEC_FIREWALL_BOUNCER_KEY is unset in .env." >&2; exit 1; }
 
 command -v nft >/dev/null ||
   { echo "Install nftables first: apt install nftables" >&2; exit 1; }
+command -v ss >/dev/null ||
+  { echo "Install iproute2 first: without ss nothing can say who holds the LAPI's port." >&2; exit 1; }
+
+# The bouncer's own api_url, so this script and the bouncer cannot disagree on
+# where the LAPI is; validate.sh compares it with what stacks/security.yaml
+# publishes.
+LAPI="$(sed -n 's|^api_url: http://\(127\.0\.0\.1:[0-9]\{1,5\}\)/$|\1|p' \
+          "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl")"
+[[ -n "${LAPI}" ]] ||
+  { echo "config/templates/bouncer/firewall-bouncer.yaml.tmpl names no api_url on 127.0.0.1." >&2; exit 1; }
+LAPI_PORT="${LAPI##*:}"
+
+# The bouncer runs as root, speaks plain HTTP, sends its key on every pull and
+# enforces whatever decisions come back; nothing authenticates the server. So
+# whoever holds this port while gw-crowdsec does not - at boot, during a
+# recreate or a restore - is the LAPI to it. Below ip_unprivileged_port_start
+# only root can take it (AGENTS.md §5).
+unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || true)"
+if [[ ! "${unpriv}" =~ ^[0-9]+$ ]] || (( unpriv <= LAPI_PORT )); then
+  cat >&2 <<ERR
+net.ipv4.ip_unprivileged_port_start is ${unpriv:-unreadable}, so any local account may bind
+${LAPI} whenever gw-crowdsec is not holding it, and answer this bouncer, which
+runs as root, as the LAPI. Put it back to the kernel's default and remove
+whatever lowered it:
+
+  grep -rs ip_unprivileged_port_start /etc/sysctl.conf /etc/sysctl.d /usr/lib/sysctl.d
+  sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024
+ERR
+  exit 1
+fi
 
 # The bouncer talks to the LAPI published on loopback by stacks/security.yaml.
 # Without that binding it starts, fails to authenticate and enforces nothing.
-if ! timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null; then
+if ! timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "${LAPI_PORT}" 2>/dev/null; then
   # A container that exists but does not listen needs a different answer from
   # one that was never started: its first start installs the hub collections
   # and registers with the online API, so it restarts until containers can
@@ -35,7 +66,7 @@ if ! timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null; then
   state="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' gw-crowdsec 2>/dev/null || true)"
   if [[ -n "${state}" ]]; then
     cat >&2 <<ERR
-Nothing is listening on 127.0.0.1:8080, and gw-crowdsec is ${state% *} after ${state#* } restarts.
+Nothing is listening on ${LAPI}, and gw-crowdsec is ${state% *} after ${state#* } restarts.
 
 Its first start installs the hub collections and registers with the online API,
 which needs DNS and HTTPS from inside containers and can take a minute. The log
@@ -44,8 +75,8 @@ says which it is:
   docker logs --tail 20 gw-crowdsec
 ERR
   else
-    cat >&2 <<'ERR'
-Nothing is listening on 127.0.0.1:8080.
+    cat >&2 <<ERR
+Nothing is listening on ${LAPI}.
 
 The CrowdSec LAPI must be published on loopback before the host bouncer can
 register. Bring the stack up first:
@@ -53,6 +84,24 @@ register. Bring the stack up first:
   docker compose up -d crowdsec
 ERR
   fi
+  exit 1
+fi
+
+# While the container runs Docker holds a published port itself: dockerd keeps
+# a listening socket on it behind a filter that drops every connection, so the
+# DNAT rule takes them to the container (listenTCP in osallocator_linux.go and
+# mapPorts in port_mapping_linux.go at docker-v29.8.1), and docker-proxy holds
+# it instead when the userland proxy is on. Anything else there is not the LAPI,
+# and is sent no key.
+owners="$(ss -Hltnp "sport = :${LAPI_PORT}" | grep -oE '\("[^"]+",pid=' | cut -d'"' -f2 | sort -u || true)"
+if [[ -z "${owners}" ]] || grep -qvxE 'dockerd|docker-proxy' <<<"${owners}"; then
+  owners="${owners//$'\n'/, }"
+  cat >&2 <<ERR
+${LAPI} is held by ${owners:-a process ss cannot name}, not by Docker, so it is not the LAPI,
+and no key has been sent to it. See what it is:
+
+  sudo ss -ltnp 'sport = :${LAPI_PORT}'
+ERR
   exit 1
 fi
 
@@ -70,7 +119,7 @@ lapi_status() {
   key="${key//\"/\\\"}"
   curl -sS -o /dev/null -w '%{http_code}' -I --max-time 5 \
     --config <(printf 'header = "X-Api-Key: %s"\n' "${key}") \
-    http://127.0.0.1:8080/v1/decisions/stream 2>/dev/null
+    "http://${LAPI}/v1/decisions/stream" 2>/dev/null
 }
 
 converge_key() {  # converge_key NAME VARIABLE
@@ -87,9 +136,12 @@ converge_key() {  # converge_key NAME VARIABLE
   # the old key arrived from another address, which would keep it working.
   out="$(docker exec gw-crowdsec cscli bouncers delete --ignore-missing "${name}" 2>&1)" ||
     { echo "${out}" >&2; return 1; }
-  # cscli takes a key only as an argument, as CrowdSec's own entrypoint passes
-  # it; it reaches the container through docker exec's environment, so it stays
-  # off the host's command line.
+  # The key reaches the container through docker exec's environment, which
+  # keeps it out of docker's argv. cscli takes it only as --key (clibouncer/
+  # add.go at v1.8.1), as CrowdSec's own entrypoint passes it, so for the
+  # moment cscli runs it is in an argv that every local account can read in
+  # the host's /proc. That happens only when a key is registered again, and
+  # the key reads decisions; it cannot change them (AGENTS.md §5).
   CS_BOUNCER_KEY="${key}" docker exec -e CS_BOUNCER_KEY gw-crowdsec \
     sh -c 'cscli bouncers add "$1" -k "${CS_BOUNCER_KEY}" >/dev/null' sh "${name}"
   code="$(lapi_status "${key}")" || true
@@ -105,24 +157,50 @@ REREGISTERED=0
 converge_key firewall CROWDSEC_FIREWALL_BOUNCER_KEY
 converge_key traefik CROWDSEC_BOUNCER_KEY
 
-if ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
-  if ! apt-cache show crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
+# dpkg -s also answers for a package removed but not purged, whose unit
+# survives as a conffile under /etc/systemd/system while its binary does not.
+if ! dpkg-query -W -f='${Status}' "${PACKAGE}" 2>/dev/null | grep -q 'install ok installed' ||
+   [[ ! -x /usr/bin/crowdsec-firewall-bouncer ]]; then
+  # A source added by hand, or by an earlier run, means nothing to apt-cache
+  # until its index has been fetched.
+  if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1 &&
+     grep -rqsF packagecloud.io/crowdsec/crowdsec /etc/apt/sources.list /etc/apt/sources.list.d; then
+    apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} anyway." >&2
+  fi
+  if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1; then
+    cat <<HAND
+
+apt finds no ${PACKAGE}: the CrowdSec package repository is not
+configured on this host, or its index for this release is empty. To add it by
+hand, with the distribution-neutral source, and then re-run this script:
+
+  sudo install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor |
+    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg >/dev/null
+  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
+    sudo tee /etc/apt/sources.list.d/crowdsec_crowdsec.list
+HAND
+    # Upstream's installer writes a source naming this host's release. For
+    # trixie packagecloud's index is empty and its InRelease answers 404
+    # (observed 2026-10-02), so that source installs nothing and fails every
+    # apt-get update after it, host-prep.sh's included.
+    if [[ "$(. /etc/os-release 2>/dev/null && echo "${VERSION_CODENAME:-}")" == trixie ]]; then
+      cat <<'TRIXIE'
+
+Upstream's installer is not offered on Debian 13: the source it writes names
+trixie, whose index is empty. The last command above replaces that source if
+an earlier run of the installer left one.
+TRIXIE
+      exit 1
+    fi
     # Upstream's documented method is to pipe a script from the network into a
     # root shell. That is a real supply-chain step, so it is never taken
-    # silently: confirm it, or add the repository yourself and re-run.
+    # silently: confirm it, or add the repository as above.
     cat <<'ASK'
 
-The CrowdSec package repository is not configured on this host.
-
-Adding it upstream's way runs a remote script as root:
+Or add it upstream's way, which runs a remote script as root:
 
     curl -fsSL https://install.crowdsec.net | bash
-
-If you would rather not, add the repository by hand and re-run this script.
-On Debian 13 use the distribution-neutral line; packagecloud's trixie index
-is empty and its InRelease returns 404 (checked 2026-09-25):
-
-    deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main
 ASK
     if [[ "${BOUNCER_ASSUME_YES:-}" != "1" ]]; then
       read -r -p "Run it now? [y/N] " reply
@@ -132,7 +210,10 @@ ASK
   fi
   # The package name is the one part of this deployment not pinned by the
   # repository; it differs between distributions and occasionally releases.
-  DEBIAN_FRONTEND=noninteractive apt-get install -y crowdsec-firewall-bouncer-nftables
+  # --reinstall also puts back a binary deleted from an installed package.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${PACKAGE}"
+  [[ -x /usr/bin/crowdsec-firewall-bouncer ]] ||
+    { echo "${PACKAGE} is installed, but /usr/bin/crowdsec-firewall-bouncer is not." >&2; exit 1; }
 fi
 
 # The package's own registration attempt looks for a local cscli and fails,
@@ -152,14 +233,18 @@ install -m 0600 -o root -g root "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUN
 # configuration, a key registered again, or a bouncer that is not running, and
 # not for a re-run that changes nothing.
 systemctl enable "${SERVICE}"
+# The unit is Type=notify and tests its configuration in ExecStartPre, so a
+# bad configuration or a refused first pull fails the restart itself; under
+# errexit that would end the script before the bouncer's own log is shown.
+restart_rc=0
 if [[ ${CHANGED} -eq 1 || ${REREGISTERED} -eq 1 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
-  systemctl restart "${SERVICE}"
+  systemctl restart "${SERVICE}" || restart_rc=$?
   sleep 3
 else
   echo "Bouncer configuration unchanged and the bouncer running; not restarting it."
 fi
 
-if ! systemctl is-active --quiet "${SERVICE}"; then
+if [[ ${restart_rc} -ne 0 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
   echo "The bouncer did not start. Recent log:" >&2
   journalctl -u "${SERVICE}" -n 30 --no-pager >&2
   # With log_mode file only fatal lines reach the journal; the rest, the
