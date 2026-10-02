@@ -49,6 +49,13 @@ table inet gateway {
   chain input {
     type filter hook input priority filter; policy drop;
 
+    # Nothing checks a source address on its way in: rp_filter is off or loose
+    # on every interface here. The DMZ is the one segment whose source is known,
+    # so anything else from it is forged - a LAN address, typically, posing as
+    # a household device to AdGuard's per-client rate limit, or riding a LAN
+    # client's connection as "established". First, ahead of every grant.
+    iifname "${DMZ_IF}" ip saddr != ${DMZ_SUBNET} drop comment "nothing from the DMZ but the DMZ's own addresses"
+
     # VRRP is judged per packet, ahead of conntrack: the standby's adverts would
     # otherwise ride this Pi's own outbound adverts back in as "established" and
     # skip the source and TTL tests. With failover off nothing is admitted.
@@ -77,7 +84,14 @@ table inet gateway {
     # here never matched, and reading them implied a source restriction that
     # did not exist. Their access is governed by the forward chain and by the
     # addresses they publish on.
-    ip saddr @docker_nets tcp dport 51821 accept comment "containers reach the wg-easy API"
+    #
+    # Traefik's route to vpn.${DOMAIN} and Uptime Kuma's monitor ask wg-easy at
+    # ${PI_LAN_IP} from gw_edge, the one network both are on and the one their
+    # default route leaves by; no other bridge has a reason to. The rest of
+    # gw_edge - Squid, AdGuard, Authentik's server, Dozzle, Vector - is not told
+    # apart here: that needs pinned addresses (AGENTS.md §5, the wg-easy admin
+    # account row).
+    iifname "gw-edge" ip daddr ${PI_LAN_IP} tcp dport 51821 accept comment "Traefik's route and Kuma's monitor reach the wg-easy API"
 
     # The standby sits inside trusted_admin by address, so its drops come first.
     jump standby_input
@@ -92,6 +106,9 @@ table inet gateway {
   chain forward {
     type filter hook forward priority filter - 10; policy drop;
 
+    # As in input: first, so a forged source is not judged by any grant below,
+    # nor admitted as part of a LAN client's established connection.
+    iifname "${DMZ_IF}" ip saddr != ${DMZ_SUBNET} drop comment "nothing from the DMZ but the DMZ's own addresses"
     ct state invalid drop
     ct state established,related accept
 
@@ -116,13 +133,16 @@ table inet gateway {
     # router cannot tell one from the host, and none has a reason to speak to
     # the router itself: their DNS goes to public resolvers, and their traffic
     # only passes through it. A compromised one gets no admin page, SSH or UPnP
-    # to try (docs/05-router.md §11).
+    # to try (docs/05-router.md §11). Under CGNAT the router's WAN address is in
+    # 100.64.0.0/10, which nothing here has business with either; a public WAN
+    # address cannot be named here, so the router must refuse by source.
     iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
 
     # Egress is an allowlist by exclusion: everything private is dropped first,
     # so a private range that is not one of the sets above cannot slip through
     # the accept below.
-    iifname "${DMZ_IF}" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "DMZ egress is internet-only"
+    iifname "${DMZ_IF}" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "DMZ egress is internet-only"
     # The DMZ is the one segment the Pi actually routes, so it is the only place
     # AdGuard can be enforced rather than merely advertised. The accepts above
     # already permit it to AdGuard; these deny every other resolver before the
@@ -150,7 +170,11 @@ table inet gateway {
     iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"
     oifname "wg0" accept
 
-    iifname "${LAN_IF}" oifname "${DMZ_IF}" accept comment "LAN administers the DMZ"
+    # The LAN's own addresses only. The router reaches the DMZ through its
+    # static route via this Pi and keeps the source, so a port forward or a
+    # "DMZ host" setting on it would otherwise publish a DMZ host to the
+    # internet past everything Traefik applies. Peers arrive on wg0 above.
+    iifname "${LAN_IF}" oifname "${DMZ_IF}" ip saddr @lan_nets accept comment "LAN administers the DMZ"
 
     # Named, not `br-*`. The wildcard also matched any bridge Docker happened to
     # create - another Compose project's default network, a hand-made one - and

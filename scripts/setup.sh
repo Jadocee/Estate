@@ -466,6 +466,15 @@ firewall_current() {
         same=0
       fi
     done
+    # Without nftables.service's own stop, an nftables upgrade flushes Docker's
+    # tables and every ban; an install from before dmz-setup.sh wrote it lacks it.
+    for f in "gateway-stop.nft|/etc/nftables-gateway-stop.nft" \
+             "nftables.service.d/gateway.conf|/etc/systemd/system/nftables.service.d/gateway.conf"; do
+      if ! cmp -s "${ROOT}/config/static/nftables/${f%%|*}" "${f#*|}"; then
+        echo "    ${f#*|} is missing or differs from config/static/nftables/${f%%|*}"
+        same=0
+      fi
+    done
     if [[ ${same} -eq 1 ]] && ! as_root nft list table inet gateway >/dev/null 2>&1; then
       echo "    the installed ruleset matches, but table inet gateway is not loaded"
       same=0

@@ -1154,6 +1154,119 @@ ORDERPY
   else
     pass "callers from outside the LAN stop in forward before Traefik, whatever the router forwards"
   fi
+
+  # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
+  # DMZ host can wear a LAN address unless the first rule of each chain refuses
+  # it; the router can bring the internet to the DMZ unless the LAN's accept
+  # names the LAN; and a container on any bridge reached wg-easy's API while
+  # the accept named @docker_nets. Containers and the DMZ stay off the router's
+  # WAN side under CGNAT too, as far as an address can say (AGENTS.md §5).
+  if ! sources="$(DMZ_IF="${DMZ_IF}" DMZ_SUBNET="${DMZ_SUBNET}" LAN_IF="${LAN_IF}" PI_LAN_IP="${PI_LAN_IP}" \
+                  python3 - "${NFT_LOADED}" <<'SOURCEPY'
+import os, re, sys
+
+text = open(sys.argv[1]).read()
+dmz, dmz_net = os.environ["DMZ_IF"], os.environ["DMZ_SUBNET"]
+lan, pi = os.environ["LAN_IF"], os.environ["PI_LAN_IP"]
+out = []
+
+def chain(name):
+    blocks = re.findall(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
+    rules = [l.split(' comment "')[0].strip() for b in blocks for l in b.splitlines()]
+    return [r for r in rules if r and not r.startswith("#") and not r.startswith("type ")]
+
+spoof = 'iifname "%s" ip saddr != %s drop' % (dmz, dmz_net)
+for name in ("input", "forward"):
+    rules = chain(name)
+    grant = next((i for i, r in enumerate(rules) if r.endswith("accept") or r.startswith("jump ")), None)
+    if spoof not in rules:
+        out.append("FAIL %s has no '%s', so a DMZ host can wear a LAN address" % (name, spoof))
+    elif grant is not None and rules.index(spoof) > grant:
+        out.append("FAIL '%s' comes after '%s' in %s, which judges a forged source first"
+                   % (spoof, rules[grant], name))
+
+fwd = chain("forward")
+to_dmz = [r for r in fwd if r.startswith('iifname "%s" oifname "%s"' % (lan, dmz)) and r.endswith("accept")]
+if not to_dmz:
+    out.append("FAIL forward has no accept from %s to %s, so the LAN cannot administer the DMZ" % (lan, dmz))
+for r in to_dmz:
+    if "ip saddr @lan_nets" not in r:
+        out.append("FAIL '%s' admits any source, so a router port forward publishes the DMZ" % r)
+
+bridges = next((i for i, r in enumerate(fwd) if re.match(r"(iif|oif)name \{[^}]*\} accept$", r)), None)
+cgnat = next((i for i, r in enumerate(fwd) if r.startswith("iifname {")
+              and re.search(r"ip daddr (\{[^}]*\b)?100\.64\.0\.0/10\b", r) and r.endswith("drop")), None)
+if cgnat is None:
+    out.append("FAIL forward drops nothing from the container bridges to 100.64.0.0/10, the router's WAN side under CGNAT")
+elif bridges is not None and cgnat > bridges:
+    out.append("FAIL the containers' drop to 100.64.0.0/10 comes after the bridge accept, which admits them first")
+if not any(r.startswith('iifname "%s" ip daddr {' % dmz) and "100.64.0.0/10" in r and r.endswith("drop") for r in fwd):
+    out.append("FAIL the DMZ's private-range drop leaves out 100.64.0.0/10")
+
+for r in chain("input"):
+    if not re.search(r"dport (\{[^}]*\b51821\b[^}]*\}|51821)\b", r) or not r.endswith("accept"):
+        continue
+    if "@docker_nets" in r or not (r.startswith("ip saddr @trusted_admin ")
+                                   or r.startswith('iifname "gw-edge" ip daddr %s ' % pi)):
+        out.append("FAIL '%s' admits wg-easy's API beyond trusted_admin and gw_edge's route to %s" % (r, pi))
+print("\n".join(dict.fromkeys(out)))
+SOURCEPY
+  )"; then
+    sources="FAIL the source-address check did not run to completion - unverified, not passed"
+  fi
+  if [[ -z "${sources//[[:space:]]/}" ]]; then
+    pass "the DMZ speaks only from DMZ_SUBNET, the LAN's DMZ accept names the LAN, wg-easy's API admits gw_edge alone, and nothing reaches 100.64.0.0/10"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line#FAIL }"
+    done <<<"${sources}"
+  fi
+fi
+
+# nftables.service stops, and so is try-restarted by every nftables upgrade,
+# with Debian's `flush ruleset` unless dmz-setup.sh's drop-in replaces it. The
+# stop must remove exactly the tables gateway.nft owns, and no script may flush
+# the whole ruleset: Docker's tables and the bouncer's bans are not ours.
+if ! nftstop="$(python3 - <<'STOPPY'
+import pathlib, re
+out = []
+tmpl = pathlib.Path("config/templates/nftables/gateway.nft.tmpl").read_text()
+stop = pathlib.Path("config/static/nftables/gateway-stop.nft").read_text()
+dropin = pathlib.Path("config/static/nftables/nftables.service.d/gateway.conf").read_text()
+setup = pathlib.Path("scripts/dmz-setup.sh").read_text()
+code = lambda t: [l.split("#")[0].strip() for l in t.splitlines() if l.split("#")[0].strip()]
+owned = set(re.findall(r"^table (\w+ \w+) \{", tmpl, re.M))
+deleted = set(re.findall(r"^delete table (\w+ \w+)$", "\n".join(code(stop)), re.M))
+if not owned or owned != deleted:
+    out.append("FAIL gateway-stop.nft deletes %s, but gateway.nft owns %s"
+               % (sorted(deleted) or "nothing", sorted(owned)))
+if [l for l in code(stop) if not re.fullmatch(r"(delete )?table \w+ \w+", l)]:
+    out.append("FAIL gateway-stop.nft does more than create and delete the gateway's tables")
+stops = [l for l in code(dropin) if l.startswith("ExecStop=")]
+if stops != ["ExecStop=", "ExecStop=-/usr/sbin/nft -f /etc/nftables-gateway-stop.nft"]:
+    out.append("FAIL the nftables.service drop-in does not clear Debian's ExecStop and run "
+               "/etc/nftables-gateway-stop.nft in its place: %s" % stops)
+for src, dst in (("gateway-stop.nft", "/etc/nftables-gateway-stop.nft"),
+                 ("nftables.service.d/gateway.conf", "/etc/systemd/system/nftables.service.d/gateway.conf")):
+    if not re.search(r"install [^\n]*config/static/nftables/%s\"[ \\\n]*%s\b" % (re.escape(src), re.escape(dst)), setup):
+        out.append("FAIL dmz-setup.sh does not install config/static/nftables/%s as %s" % (src, dst))
+for f in sorted(pathlib.Path("scripts").glob("*.sh")):
+    if f.name == "validate.sh":
+        continue
+    for n, l in enumerate(f.read_text().splitlines(), 1):
+        if re.search(r"\bnft\b[^#\n]*\bflush ruleset\b", l.split("#")[0]):
+            out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
+print("\n".join(out))
+STOPPY
+)"; then
+  nftstop="FAIL the nftables.service stop check did not run to completion - unverified, not passed"
+fi
+if [[ -z "${nftstop//[[:space:]]/}" ]]; then
+  pass "nftables.service stops on the gateway's own tables, and no script flushes the whole ruleset"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${nftstop}"
 fi
 
 # ---------------------------------------------------------------------------

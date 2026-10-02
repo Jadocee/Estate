@@ -163,8 +163,10 @@ the package. Three things make it work:
   therefore evaluated before any accept rule. The corollary is invariant 9:
   **never `nft flush ruleset`** to reload policy, or every active ban is
   discarded until the next refresh. `gateway.nft` deletes and recreates only its
-  own tables, and `dmz-setup.sh`'s revert restores a full snapshot, so both
-  paths are safe.
+  own tables, `dmz-setup.sh`'s revert snapshots and restores those two alone,
+  and `nftables.service`, whose Debian unit stops with a full flush on every
+  package upgrade, stops through a drop-in that deletes only them. `make smoke`
+  fails while the unit still flushes.
 
 Verify enforcement rather than assuming it — a bouncer that registered but is
 not banning looks identical to one that works:

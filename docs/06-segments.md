@@ -359,12 +359,14 @@ iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets counter drop
 ```
 
 The router-side deny list has one rule readers omit: the router holds the
-static route `${DMZ_SUBNET}` via `${PI_LAN_IP}`, and `gateway.nft`'s
-`iifname "${LAN_IF}" oifname "${DMZ_IF}" accept` admits it on interface alone,
-under a comment reading "LAN administers the DMZ". Without an explicit deny for
-`${DMZ_SUBNET}` — which a network-typed selection misses, because it is a
-static-route destination and not one of the router's own networks — the TV
-segment reaches every DMZ host through the Pi.
+static route `${DMZ_SUBNET}` via `${PI_LAN_IP}`. `gateway.nft`'s
+`iifname "${LAN_IF}" oifname "${DMZ_IF}" ip saddr @lan_nets accept` refuses a
+TV segment outside `${LAN_SUBNET}` on the Pi; it used to admit it on interface
+alone. Keep an explicit deny for `${DMZ_SUBNET}` on the router anyway — a
+network-typed selection misses it, because it is a static-route destination and
+not one of the router's own networks — so that the DMZ does not depend on one
+rule, and never let the segment in by adding it to `lan_nets`, which also
+widens the anti-publish drop's notion of the LAN.
 
 And be honest about coverage: under a router-routed VLAN, **nothing on the Pi
 backstops TV → `${PROXMOX_HOST}` or TV → any LAN host.** That direction never

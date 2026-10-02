@@ -35,15 +35,78 @@ read -r -p "Proceed? [y/N] " reply
 [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
 
 STAGE="$(mktemp -d)"
-BACKUP="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
+
+# standby.nft renders only while failover is configured, and fills the chains
+# gateway.nft declares empty. Loaded as one file, neither is ever live without
+# the other, and /etc/nftables.conf holds exactly what was loaded. Checked
+# before anything is touched, so a candidate nft rejects never needs a revert.
+CANDIDATE="${STAGE}/candidate.nft"
+cat "${STAGE}/nftables/gateway.nft" >"${CANDIDATE}"
+if [[ -f "${STAGE}/nftables/standby.nft" ]]; then
+  cat "${STAGE}/nftables/standby.nft" >>"${CANDIDATE}"
+fi
+nft -c -f "${CANDIDATE}"
 
 # Snapshot BEFORE touching anything. The auto-revert used to cover only the
 # ruleset, but switching ${LAN_IF} from DHCP to static is the likelier way to
 # lose the box, and enabling systemd-networkd can drop the link on its own.
-ROLLBACK="${BACKUP}/nft-rollback.rules"
-nft list ruleset > "${ROLLBACK}"
+BACKUP="$(mktemp -d)"
+
+# Only the gateway's own two tables are taken, and only they are put back. The
+# whole ruleset, flushed and reloaded, also carried Docker's iptables-nft
+# tables, which came back re-encoded so that iptables-nft could no longer find
+# its own rules, and the bouncer's ban sets, which came back as they were at
+# the snapshot: bans made in the window vanished and lifted ones returned
+# (AGENTS.md §5). Each table is created before it is deleted, so a table that
+# did not exist before comes back as not existing.
+ROLLBACK="${BACKUP}/gateway-rollback.nft"
+tables="$(nft list tables)"
+{
+  for t in "inet gateway" "ip gateway_nat"; do
+    printf 'table %s\ndelete table %s\n' "${t}" "${t}"
+  done
+  for t in "inet gateway" "ip gateway_nat"; do
+    if grep -qxF "table ${t}" <<<"${tables}"; then
+      # shellcheck disable=SC2086  # family and name are two words
+      nft list table ${t}
+    fi
+  done
+} >"${ROLLBACK}"
+# What nft lists has to load again, or a revert would leave the candidate in
+# place. Found out now, while nothing has changed.
+if ! nft -c -f "${ROLLBACK}"; then
+  echo "The gateway's loaded tables do not load again as nft lists them, so a revert could" >&2
+  echo "not put them back. Nothing was changed; ${ROLLBACK} holds the listing." >&2
+  exit 1
+fi
+
+# networkd never deletes a netdev, nor an address or route it added, when it
+# stops or its files go, so the revert takes down by hand what this run's units
+# bring up and was not there before: the DMZ's VLAN link, PI_LAN_IP, DMZ_PI_IP
+# and the default route via ROUTER_IP. Named exactly, so nothing keepalived, a
+# DHCP client or anyone else adds in the window is touched - DNS_VIP above all.
+addresses() {  # DEV
+  ip -4 -o addr show dev "$1" 2>/dev/null | awk '{print $4}' || true
+}
+gateway_routes() {  # networkd's, with the flags ip prints but will not take back
+  ip -4 route show table main dev "${LAN_IF}" 2>/dev/null |
+    awk -v gw="${ROUTER_IP}" '
+      $1 == "default" && $2 == "via" && $3 == gw && / proto static( |$)/ {
+        r = ""
+        for (i = 1; i <= NF; i++)
+          if ($i !~ /^(linkdown|dead|pervasive|offload|trap|rt_offload|rt_trap|rt_offload_failed)$/)
+            r = r (r == "" ? "" : " ") $i
+        print r
+      }' || true
+}
+DMZ_EXISTED=0
+ip link show dev "${DMZ_IF}" >/dev/null 2>&1 && DMZ_EXISTED=1
+LAN_ADDRS="$(addresses "${LAN_IF}")"
+DMZ_ADDRS="$(addresses "${DMZ_IF}")"
+GW_ROUTES="$(gateway_routes)"
+
 mkdir -p "${BACKUP}/network"
 cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
 NETWORKD_WAS_ENABLED=0
@@ -62,39 +125,72 @@ if [[ -f "${NM_CONF}" ]]; then
   NM_HAD_CONF=1
 fi
 
+undo_address() {  # DEV ADDRESS ADDRESSES-BEFORE
+  grep -qxF "$2" <<<"$3" && return 0
+  grep -qxF "$2" <<<"$(addresses "$1")" || return 0
+  ip addr del "$2" dev "$1" || failed+=("removing $2 from $1")
+}
+
 revert() {
   # Never let the revert re-enter itself, and ignore rather than reset: a
   # second Ctrl-C or hang-up must not cut it short.
   trap - ERR
   trap '' INT TERM HUP PIPE
   # Every step is attempted: the terminal may already be gone, and a failed
-  # echo must not end the revert half way.
+  # echo must not end the revert half way. Each failure is named at the end.
   set +e
+  failed=()
   echo
   echo "Reverting."
-  # The ruleset is restored wholesale, which includes the firewall bouncer's
-  # own 'crowdsec' table, so active bans survive the revert.
-  nft flush ruleset
-  nft -f "${ROLLBACK}"
+  # A DMZ link this run created goes first, so it is never up while the
+  # candidate's policy is gone and the old one, on a first run none, is back.
+  if [[ "${DMZ_EXISTED}" -eq 0 ]] && ip link show dev "${DMZ_IF}" >/dev/null 2>&1; then
+    ip link delete dev "${DMZ_IF}" || failed+=("deleting ${DMZ_IF}, which this run created")
+  fi
+  # One transaction, so a failure leaves the candidate loaded rather than none.
+  nft -f "${ROLLBACK}" ||
+    failed+=("restoring the gateway's nftables tables: the candidate ruleset is still loaded")
 
   rm -f /etc/systemd/network/*.netdev /etc/systemd/network/*.network
-  cp -a "${BACKUP}/network/." /etc/systemd/network/ 2>/dev/null || true
+  cp -a "${BACKUP}/network/." /etc/systemd/network/ ||
+    failed+=("restoring the units in /etc/systemd/network")
   if [[ "${NM_PRESENT}" -eq 1 ]]; then
     if [[ "${NM_HAD_CONF}" -eq 1 ]]; then
-      cp -a "${BACKUP}/nm-unmanaged.conf" "${NM_CONF}"
+      cp -a "${BACKUP}/nm-unmanaged.conf" "${NM_CONF}" || failed+=("restoring ${NM_CONF}")
     else
       rm -f "${NM_CONF}"
     fi
-    systemctl reload NetworkManager || true
+    if systemctl is-active --quiet NetworkManager; then
+      systemctl reload NetworkManager || failed+=("reloading NetworkManager")
+    fi
   fi
   if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
-    systemctl restart systemd-networkd || true
+    systemctl restart systemd-networkd || failed+=("restarting systemd-networkd")
   else
-    systemctl disable --now systemd-networkd || true
+    systemctl disable --now systemd-networkd || failed+=("stopping systemd-networkd")
   fi
 
-  rm -rf "${BACKUP}"
-  echo "Ruleset, network units and systemd-networkd restored to their previous state."
+  if [[ "${DMZ_EXISTED}" -eq 1 ]]; then
+    undo_address "${DMZ_IF}" "${DMZ_PI_IP}/24" "${DMZ_ADDRS}"
+  fi
+  undo_address "${LAN_IF}" "${PI_LAN_IP}/24" "${LAN_ADDRS}"
+  while IFS= read -r route; do
+    [[ -n "${route}" ]] || continue
+    grep -qxF "${route}" <<<"${GW_ROUTES}" && continue
+    # shellcheck disable=SC2086  # a route is a list of words
+    ip route del ${route} dev "${LAN_IF}" table main ||
+      failed+=("removing the route '${route}' from ${LAN_IF}")
+  done <<<"$(gateway_routes)"
+
+  if [[ ${#failed[@]} -eq 0 ]]; then
+    rm -rf "${BACKUP}"
+    echo "The gateway's tables, the network units, systemd-networkd and what this run"
+    echo "brought up on ${LAN_IF} and ${DMZ_IF} are back as they were."
+  else
+    echo "The revert did NOT finish. These steps failed:"
+    printf '  - %s\n' "${failed[@]}"
+    echo "The previous units and the gateway's tables as they were are kept in ${BACKUP}."
+  fi
   echo "Review .env — particularly LAN_IF, PI_LAN_IP and ROUTER_IP — and retry."
 }
 
@@ -125,15 +221,6 @@ systemctl enable --now systemd-networkd
 # applies changed ones (KeepConfiguration among them) inside the 120 s window.
 networkctl reload
 
-# standby.nft renders only while failover is configured, and fills the chains
-# gateway.nft declares empty. Loaded as one file, neither is ever live without
-# the other, and /etc/nftables.conf holds exactly what was loaded.
-CANDIDATE=/run/gateway.nft
-install -m 0600 "${STAGE}/nftables/gateway.nft" "${CANDIDATE}"
-if [[ -f "${STAGE}/nftables/standby.nft" ]]; then
-  cat "${STAGE}/nftables/standby.nft" >>"${CANDIDATE}"
-fi
-nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
 # SSH from the LAN survives a wrong gateway, so the check asked of the operator
@@ -160,7 +247,6 @@ if ! gateway_answers; then
   echo "this would leave the Pi reachable from the LAN and cut off from everything past it." >&2
   trap - ERR INT TERM HUP
   revert
-  rm -f "${CANDIDATE}"
   exit 1
 fi
 
@@ -172,14 +258,20 @@ if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
   trap - ERR INT TERM HUP
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
+  # Debian's unit stops by flushing the whole ruleset, and its package
+  # try-restarts the unit on every upgrade. The drop-in stops it on the
+  # gateway's own tables, the only ones /etc/nftables.conf puts back.
+  install -m 0644 "${ROOT}/config/static/nftables/gateway-stop.nft" /etc/nftables-gateway-stop.nft
+  install -D -m 0644 "${ROOT}/config/static/nftables/nftables.service.d/gateway.conf" \
+    /etc/systemd/system/nftables.service.d/gateway.conf
+  systemctl daemon-reload
   systemctl enable nftables
-  rm -f "${CANDIDATE}"
   rm -rf "${BACKUP}"
-  echo "Ruleset persisted to /etc/nftables.conf; network units kept."
+  echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone;"
+  echo "network units kept."
 else
   trap - ERR INT TERM HUP
   revert
-  rm -f "${CANDIDATE}"
   exit 1
 fi
 
