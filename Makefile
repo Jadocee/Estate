@@ -72,8 +72,8 @@ client-env: ## Print the addressing a LAN client needs to run scripts/client-che
 inventory: ## Who is on the LAN, what it grants them, and what has appeared since the baseline
 	@sudo ./scripts/lan-inventory.sh
 
-inventory-baseline: ## Record the current LAN membership as the baseline to compare against
-	@sudo ./scripts/lan-inventory.sh --baseline
+inventory-baseline: ## Record the current LAN membership as the baseline (FORCE=1 records it with a source down)
+	@sudo ./scripts/lan-inventory.sh --baseline $(if $(filter 1,$(FORCE)),--force)
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

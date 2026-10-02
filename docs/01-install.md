@@ -378,7 +378,7 @@ Both are questions a client has to answer for itself:
 
 ```bash
 make client-env                     # on the Pi: prints seven addressing values, nothing secret
-eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"   # on a laptop, wired or wireless
+eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
 

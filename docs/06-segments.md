@@ -650,7 +650,7 @@ LAN device is not also using a hardcoded DoH endpoint.**
 ```bash
 # From a wireless client, all of it at once: membership, one layer-2 hop, one
 # DHCP server, one resolver, the rewrite, filtering, and the chain split
-./scripts/client-check.sh                    # after: eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"
+./scripts/client-check.sh                    # after: eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"
 
 # The same things by hand
 ip -4 addr                                   # an address inside ${LAN_SUBNET}

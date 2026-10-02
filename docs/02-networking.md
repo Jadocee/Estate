@@ -190,9 +190,13 @@ make inventory             # who is here, what it grants them, what is new since
 It reports every address the Pi can see — AdGuard's persistent clients,
 auto-clients and query stats, its own neighbour table, and wg0's peers — and
 for each, the grants above that the address actually holds. Those grants are
-read out of the templates on every run rather than restated in the script, so
-widening `lan-only` shows up in the next report instead of silently making the
-tool wrong.
+read out of the templates, as `render.sh` renders them, on every run rather
+than restated in the script, so widening `lan-only` — by a variable or a
+literal range — shows up in the next report instead of silently making the
+tool wrong. A grant it cannot read as address ranges fails the run rather than
+printing less than the truth. The baseline is refused while any source did not
+answer, because the next run that reaches it would report everything it sees
+as new; `make inventory-baseline FORCE=1` records it anyway.
 
 Two limits, both structural. The Pi is not the LAN's default gateway, so every
 source is a device *volunteering* something: a device that never queries

@@ -730,11 +730,20 @@ runs is worse than no step.
     from its own neighbour table, and from wg0's peers — and for each one, the
     grants it actually holds. Those grants are **parsed from the templates**,
     not restated here: widen `lan-only` and the next run says so, because it
-    read the file rather than a copy of it. A template whose shape changed
-    enough to break the parse is a failure, since an empty grant list would
-    read as "entitled to nothing", the opposite of the truth. `--baseline`
+    read the file rather than a copy of it. It reads them as `render.sh`
+    renders them with `.env`, because it used to resolve five subnet variables
+    itself and kept only `${VAR}` tokens: a literal range or any other variable
+    added to `lan-only` left the device it admitted reported as holding
+    nothing (reproduced with both). A template whose shape changed enough to
+    break the parse, or a member that is not an address range, is a failure,
+    since a grant list read short says less than the truth and an empty one
+    reads as "entitled to nothing", the opposite of it. `--baseline`
     records the set and later runs name what has appeared or gone, which is the
-    detection half of this gap.
+    detection half of this gap. A baseline is refused while any source did not
+    answer, unless `make inventory-baseline FORCE=1`, because every later run
+    that reaches the missing source would list what it sees as NEW. wg0's
+    peers are read through `gw-wg-easy`'s own `wg` when the host has none,
+    which nothing here installs.
     **What is still open, and is not closable here:** the Pi is not the LAN's
     default gateway, so every source is a device *volunteering* something — a
     DNS query, a packet addressed to the Pi, a handshake. A device that does
@@ -799,7 +808,15 @@ runs is worse than no step.
     cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
     If the ISP or the router ever enables it on the LAN, devices acquire a
     resolver this deployment does not filter and a path its firewall does not
-    police — see §7.2.
+    police — see §7.2. `client-check.sh` now notices the resolver half from a
+    client: it reads NetworkManager's IPv6 servers, `/etc/resolv.conf` and
+    every systemd-resolved default-route link, and fails an address beside the
+    advertised one. On a NetworkManager client it used to read IPv4 alone, and
+    passed with an RDNSS resolver in use (reproduced against a stub `nmcli`).
+    A loopback forwarder in `resolv.conf` with no manager's list behind it is
+    a skip, whatever is listed beside it: nothing read says where it forwards,
+    and judging the other lines alone passed one in front of an unseen
+    upstream (reproduced).
 19. **Partly closed: the standby reports a Pi whose DNS has gone.**
     `OnFailure=` reports a unit that ran and failed; it cannot
     report a unit that never ran, a Pi that is powered down, or a WAN outage —
@@ -1110,6 +1127,8 @@ later with the images run.
 | Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `schedule.sh`, which bakes it into the timer |
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
+| `make inventory-baseline` says no baseline was written: not every source answered | A source was skipped or failed, and the run names it: usually `ADGUARD_USER` and `ADGUARD_PASSWORD` missing from `.env`, or wg-easy down. Fix it and run again. `FORCE=1` records what was seen, and every later run then reports what the missing source sees as NEW |
+| `make inventory` says it could not read the membership of a grant | A member of that grant, as rendered, is not an address range — a host name, an nft variable, a CrowdSec `expression`, a Squid `http_access allow` by something other than a `src` acl — or the file's shape changed. The script will not print grants it would understate; fix the template, or teach the parse the new shape |
 | apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
 | DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
 | LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
