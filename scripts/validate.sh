@@ -184,7 +184,7 @@ done
 # and the one the host bouncer presents. Each spelling was compared with
 # Compose 5.1.1. '$' is checked above, for the variables where it bites.
 if command -v python3 >/dev/null; then
-  envsyntax="$(python3 - .env <<'ENVPY'
+  if ! envsyntax="$(python3 - .env 2>&1 <<'ENVPY'
 import re, sys
 out = []
 for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
@@ -212,9 +212,13 @@ for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
         out.append("%s (line %d) has ' #' in it: Compose reads the rest as a comment, the scripts as the value" % (key, n))
 print("\n".join(out) if out else "CLEAN")
 ENVPY
-)"
-  if [[ "${envsyntax}" == CLEAN ]]; then
+)"; then
+    bad "the .env syntax check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${envsyntax}" | sed 's/^/      /' | head -n 20
+  elif [[ "${envsyntax}" == CLEAN ]]; then
     pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
+  elif [[ -z "${envsyntax//[[:space:]]/}" ]]; then
+    bad "the .env syntax check did not run to completion - unverified, not passed"
   else
     bad ".env has lines Compose and the scripts read differently — write each as KEY=value, unquoted:"
     printf '%s\n' "${envsyntax}" | sed 's/^/      /'
@@ -427,10 +431,12 @@ for name, subnet, _, _ in rows:
         out.append("FAIL host-prep.sh puts %s on %s, outside DOCKER_SUBNET %s - Squid's internal_dst deny "
                    "and the firewall's docker_nets miss its containers" % (name, net, docker))
 
-print("\n".join(out))
+print("\n".join(out + ["DONE"]))
 ADDRPY
-  )"; then
+  )" || [[ "${addrs}" != *DONE ]]; then
   addrs="FAIL the LAN address check did not run to completion - unverified, not passed"
+else
+  addrs="${addrs%DONE}"
 fi
 if [[ -z "${addrs//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
   pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
@@ -545,8 +551,15 @@ except ValueError:
 env = doc.get("services", {}).get("config-render", {}).get("environment", {}) or {}
 for k, v in env.items():
     print("%s=%s" % (k, "" if v is None else v))
+print("DONE")
 '
   )
+  # DONE is the last line only when the listing ran to its end.
+  if [[ ${#render_env[@]} -gt 0 && "${render_env[-1]}" == DONE ]]; then
+    unset 'render_env[-1]'
+  else
+    render_env=()
+  fi
   if [[ ${#render_env[@]} -eq 0 ]]; then
     bad "could not read config-render's environment from 'docker compose config' —"
     printf '      invariant 4 is unverified; do not treat this run as a pass\n'
@@ -994,9 +1007,16 @@ fi
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
 # last; so a repeat is refused here, in every rendered file.
-if python3 -c 'import yaml' 2>/dev/null; then
-  if find "${RENDERED}" \( -iname '*.yaml' -o -iname '*.yml' \) -not -path '*/scoped/*' -print0 |
-     xargs -0 -r python3 -c '
+yaml_count="$(find "${RENDERED}" \( -iname '*.yaml' -o -iname '*.yml' \) -not -path '*/scoped/*' | wc -l)"
+if ! python3 -c 'import yaml' 2>/dev/null; then
+  note "PyYAML absent — skipping the rendered YAML syntax check"
+elif [[ "${yaml_count}" -eq 0 ]]; then
+  bad "no rendered YAML file was found to parse - the render is broken, not the configuration"
+else
+  # Each run counts the files it parsed, so one that stopped part way, or never
+  # started, does not read as every file parsing.
+  yaml_out="$(find "${RENDERED}" \( -iname '*.yaml' -o -iname '*.yml' \) -not -path '*/scoped/*' -print0 |
+              xargs -0 -r python3 -c '
 import sys, yaml
 
 class Strict(yaml.SafeLoader):
@@ -1012,23 +1032,30 @@ class Strict(yaml.SafeLoader):
             seen.add(ident)
         return super().construct_mapping(node, deep)
 
-bad = 0
+bad = parsed = 0
 for path in sys.argv[1:]:
     try:
         list(yaml.load_all(open(path), Loader=Strict))
+        parsed += 1
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         print("      %s: %s%s" % (path.rsplit("/", 2)[-1], str(exc).splitlines()[0],
                                   " (line %d)" % (mark.line + 1) if mark else ""))
         bad = 1
+print("PARSED %d" % parsed)
 sys.exit(bad)
-'; then
-    pass "every rendered YAML file parses, with no key given twice"
+' 2>&1)"; yaml_rc=$?
+  parsed="$(sed -n 's/^PARSED \([0-9][0-9]*\)$/\1/p' <<<"${yaml_out}" | awk '{n += $1} END {print n + 0}')"
+  yaml_bad="$(grep '^      ' <<<"${yaml_out}")"
+  if [[ ${yaml_rc} -eq 0 && "${parsed}" -eq "${yaml_count}" ]]; then
+    pass "all ${yaml_count} rendered YAML files parse, with no key given twice"
+  elif [[ -n "${yaml_bad}" ]]; then
+    bad "a rendered configuration file is not valid YAML:"
+    printf '%s\n' "${yaml_bad}"
   else
-    bad "a rendered configuration file is not valid YAML"
+    bad "the YAML syntax check did not run to completion (${parsed} of ${yaml_count} files read) - unverified, not passed:"
+    grep -v '^PARSED ' <<<"${yaml_out}" | sed 's/^/      /' | head -n 20
   fi
-else
-  note "PyYAML absent — skipping the rendered YAML syntax check"
 fi
 
 # ForwardAuth overwrites only the dashed form of X-authentik-*; at Traefik's
@@ -1753,10 +1780,11 @@ for pkt in packets(dmz, docker, "udp", [53], "gw-edge") + packets(dmz, docker, "
         print("DMZ forward %s the DMZ's %s to the containers%s" % (
             {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
             to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+print("DONE")
 ORDERPY
-  )"; then
+  )" || [[ "${order}" != *DONE ]]; then
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
-    printf '%s\n' "${order}" | sed '/^$/d;s/^/      /' | head -n 20
+    printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
@@ -1791,6 +1819,8 @@ ORDERPY
   # Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
   # for Traefik, so only this Pi can tell a peer from a route. Below the wg0
   # accept the drop never matches, and every peer reaches the apps unguarded.
+  # It must stop every port but SSH, over TCP and UDP alike: any narrower drop
+  # leaves some app reachable around Traefik.
   if [[ -n "${media}" ]]; then
     bad "${media}"
   else
@@ -1860,10 +1890,12 @@ for r in chain("input"):
     if "@docker_nets" in r or not (r.startswith("ip saddr @trusted_admin ")
                                    or r.startswith('iifname "gw-edge" ip daddr %s ' % pi)):
         out.append("FAIL '%s' admits wg-easy's API beyond trusted_admin and gw_edge's route to %s" % (r, pi))
-print("\n".join(dict.fromkeys(out)))
+print("\n".join(list(dict.fromkeys(out)) + ["DONE"]))
 SOURCEPY
-  )"; then
+  )" || [[ "${sources}" != *DONE ]]; then
     sources="FAIL the source-address check did not run to completion - unverified, not passed"
+  else
+    sources="${sources%DONE}"
   fi
   if [[ -z "${sources//[[:space:]]/}" ]]; then
     pass "the DMZ speaks only from DMZ_SUBNET, the LAN's DMZ accept names the LAN, wg-easy's API admits gw_edge alone, and nothing reaches 100.64.0.0/10"
@@ -1907,10 +1939,12 @@ for f in sorted(pathlib.Path("scripts").glob("*.sh")):
     for n, l in enumerate(f.read_text().splitlines(), 1):
         if re.search(r"\bnft\b[^#\n]*\bflush ruleset\b", l.split("#")[0]):
             out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
-print("\n".join(out))
+print("\n".join(out + ["DONE"]))
 STOPPY
-)"; then
+)" || [[ "${nftstop}" != *DONE ]]; then
   nftstop="FAIL the nftables.service stop check did not run to completion - unverified, not passed"
+else
+  nftstop="${nftstop%DONE}"
 fi
 if [[ -z "${nftstop//[[:space:]]/}" ]]; then
   pass "nftables.service stops on the gateway's own tables, and no script flushes the whole ruleset"
@@ -1933,11 +1967,26 @@ fi
 # paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
 TRAEFIK_MODEL="${RENDERED}/.traefik.json"
+# Every profile on, or a profiled service's labels, networks and volumes go
+# unread. A listing that fails would leave the list empty and every check that
+# reads this model judging only the unprofiled services, so it fails instead;
+# an empty model then makes each of them say it did not run.
 profiles=()
-while IFS= read -r profile; do
-  [[ -n "${profile}" ]] && profiles+=(--profile "${profile}")
-done < <(compose config --profiles 2>/dev/null)
-compose "${profiles[@]}" config --format json >"${RENDERED}/.compose-all.json" 2>/dev/null
+if ! profile_list="$(compose config --profiles 2>"${RENDERED}/.profiles.err")"; then
+  bad "Compose could not list its profiles, so the checks that read every service are unverified:"
+  sed 's/^/      /' "${RENDERED}/.profiles.err" | head -n 5
+  : >"${RENDERED}/.compose-all.json"
+else
+  while IFS= read -r profile; do
+    [[ -n "${profile}" ]] && profiles+=(--profile "${profile}")
+  done <<<"${profile_list}"
+  if ! compose "${profiles[@]}" config --format json >"${RENDERED}/.compose-all.json" \
+       2>"${RENDERED}/.compose-all.err"; then
+    bad "Compose could not render its configuration with every profile on, so the checks that read every service are unverified:"
+    sed 's/^/      /' "${RENDERED}/.compose-all.err" | head -n 5
+    : >"${RENDERED}/.compose-all.json"
+  fi
+fi
 if command -v python3 >/dev/null && python3 -c 'import yaml' 2>/dev/null; then
   if ! traefik_model="$(python3 - "${RENDERED}/traefik/dynamic" "${RENDERED}/traefik/traefik.yaml" \
                          "${RENDERED}/.compose-all.json" "${TRAEFIK_MODEL}" 2>&1 <<'TRAEFIKPY'
@@ -2142,14 +2191,15 @@ for proto in model:
             problems.append("%s router %s is defined by both the file provider and a label; every check that names "
                             "a router, and every monitor, would mean either" % (proto.upper(), name))
 
-json.dump(model, open(out_path, "w"), indent=1)
-print("\n".join("FAIL " + p for p in dict.fromkeys(problems)))
+with open(out_path, "w") as f:
+    json.dump(model, f, indent=1)
+print("\n".join(["FAIL " + p for p in dict.fromkeys(problems)] + ["DONE"]))
 TRAEFIKPY
-  )"; then
+  )" || [[ "${traefik_model}" != *DONE ]]; then
     rm -f "${TRAEFIK_MODEL}"
     bad "the routers Traefik would serve could not be read - every router check below is unverified:"
     printf '%s\n' "${traefik_model}" | sed 's/^/      /' | head -n 20
-  elif [[ -z "${traefik_model//[[:space:]]/}" ]]; then
+  elif traefik_model="${traefik_model%DONE}"; [[ -z "${traefik_model//[[:space:]]/}" ]]; then
     pass "Traefik's routers read from Compose's merged model and every file it loads, each name defined once"
   else
     while IFS= read -r line; do
@@ -2278,6 +2328,8 @@ ROUTESPY
       printf '%s\n' "${strayid}"
     fi
   fi
+else
+  note "Traefik's routers were not read (see above) — invariants 2 and 3 NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
@@ -2287,7 +2339,7 @@ fi
 # looks. A missing host directory would mount empty and enforce nothing.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
-  mfa="$(python3 - config/static/authentik/blueprints/require-mfa.yaml stacks/identity.yaml <<'MFAPY'
+  if ! mfa="$(python3 - config/static/authentik/blueprints/require-mfa.yaml stacks/identity.yaml 2>&1 <<'MFAPY'
 import sys, yaml
 
 class Loader(yaml.SafeLoader):
@@ -2305,8 +2357,13 @@ try:
 except (OSError, yaml.YAMLError) as exc:
     sys.exit(print("FAIL the MFA blueprint cannot be read: %s" % exc))
 
-stage = [e for e in doc.get("entries") or []
-         if e.get("model") == "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+# Entries in a list, or grouped under names as access.yaml writes them: the
+# worker and authentik-blueprints.sh read both.
+entries = doc.get("entries") or []
+if isinstance(entries, dict):
+    entries = [e for group in entries.values() for e in (group or [])]
+stage = [e for e in entries if isinstance(e, dict)
+         and e.get("model") == "authentik_stages_authenticator_validate.authenticatorvalidatestage"
          and (e.get("identifiers") or {}).get("name") == "default-authentication-mfa-validation"]
 if len(stage) != 1:
     problems.append("the blueprint does not set default-authentication-mfa-validation, the stage the default flow runs")
@@ -2327,8 +2384,10 @@ if not any(v.startswith("../config/static/authentik/blueprints:/blueprints/") fo
     problems.append("authentik-worker does not mount config/static/authentik/blueprints under /blueprints")
 print("\n".join("FAIL " + p for p in problems) or "OK")
 MFAPY
-)"
-  if [[ "${mfa}" == OK ]]; then
+)" || [[ "${mfa}" != OK && "${mfa}" != FAIL* ]]; then
+    bad "the second-factor check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${mfa}" | sed 's/^/      /' | head -n 20
+  elif [[ "${mfa}" == OK ]]; then
     pass "Authentik's blueprint makes every login enrol and present a second factor, and the worker mounts it"
   else
     while IFS= read -r line; do
@@ -2353,6 +2412,7 @@ if python3 -c 'import yaml' 2>/dev/null; then
     bad "the Authentik blueprints could not be read:"
     sed 's/^/      /' "${RENDERED}/.authentik.err"
   else
+    access_rc=0
     access="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
 import glob, json, os, re, sys, yaml
@@ -2380,24 +2440,158 @@ def leaves(name, seen=()):
     return out
 
 
-guarded = {}
+# Whether a rule can match a request for a host, as Traefik v3.7 reads it:
+# Host without regard to case and a leading *. as one label, HostRegexp as an
+# unanchored search, any other matcher as satisfiable for every host, and &&,
+# || and ! with Go's precedence, which the rule parser takes from go/parser.
+# Each answer is True, False or None for "may"; a rule this cannot parse may
+# match any host.
+def parse_rule(rule):
+    toks, i = [], 0
+    while i < len(rule):
+        if rule[i].isspace():
+            i += 1
+        elif rule.startswith(("&&", "||"), i):
+            toks.append(rule[i:i + 2])
+            i += 2
+        elif rule[i] in "!()":
+            toks.append(rule[i])
+            i += 1
+        else:
+            m = re.match(r"([A-Za-z]+)\(\s*((?:`[^`]*`\s*,?\s*)*)\)", rule[i:])
+            if not m:
+                raise ValueError(rule[i:])
+            toks.append(("m", m.group(1), re.findall(r"`([^`]*)`", m.group(2))))
+            i += m.end()
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def take():
+        pos[0] += 1
+        return toks[pos[0] - 1]
+
+    def expr():
+        node = term()
+        while peek() == "||":
+            take()
+            node = ("or", node, term())
+        return node
+
+    def term():
+        node = factor()
+        while peek() == "&&":
+            take()
+            node = ("and", node, factor())
+        return node
+
+    def factor():
+        tok = take() if peek() is not None else None
+        if tok == "!":
+            return ("not", factor())
+        if tok == "(":
+            node = expr()
+            if take() != ")":
+                raise ValueError("unbalanced")
+            return node
+        if isinstance(tok, tuple):
+            return tok
+        raise ValueError("expected a matcher")
+
+    node = expr()
+    if peek() is not None:
+        raise ValueError("trailing")
+    return node
+
+
+def host_only(node):
+    if node[0] == "m":
+        return node[1] in ("Host", "HostRegexp")
+    return all(host_only(n) for n in node[1:])
+
+
+def can_match(node, host):
+    kind = node[0]
+    if kind == "m":
+        name, args = node[1], node[2]
+        if name == "Host":
+            if len(args) != 1:
+                return None
+            want = args[0].strip().lower()
+            label = host[:-len(want) + 1] if want.startswith("*.") and host.endswith(want[1:]) else ""
+            return want == host or bool(label) and "." not in label
+        if name == "HostRegexp":
+            if len(args) != 1:
+                return None
+            try:
+                return re.search(args[0], host) is not None
+            except re.error:
+                return None
+        return True
+    if kind == "not":
+        if not host_only(node[1]):
+            return True
+        inner = can_match(node[1], host)
+        return None if inner is None else not inner
+    a, b = can_match(node[1], host), can_match(node[2], host)
+    if kind == "and":
+        return False if False in (a, b) else True if (a, b) == (True, True) else None
+    return True if True in (a, b) else False if (a, b) == (False, False) else None
+
+
+def answers_for(name, host):
+    try:
+        return can_match(parse_rule(routers[name][0]), host) is not False
+    except (ValueError, IndexError):
+        return True
+
+
+# Every router on a host, not the last one read: providers are per host, so
+# every route to a name shares its one application and its bindings.
+guarded, admin_hosts, named, on_admin = {}, {}, {}, {}
 for name, (rule, mws) in sorted(routers.items()):
     held = set().union(*(leaves(m) for m in mws)) if mws else set()
+    hosts = named[name] = [h.strip().lower() for h in re.findall(r"\bHost\(`([^`]+)`\)", rule)]
+    on_admin[name] = {"authentik", "admin-only"} <= held
+    if on_admin[name]:
+        for host in hosts:
+            admin_hosts.setdefault(host, []).append(name)
     if "authentik" not in held:
         continue
-    hosts = re.findall(r"Host\(`([^`]+)`\)", rule)
     if len(hosts) != 1:
         problems.append("router %s carries forward auth and names %d hosts; access.yaml gives one host one provider"
                         % (name, len(hosts)))
         continue
-    guarded[hosts[0]] = (name, "admin-only" in held)
+    guarded.setdefault(hosts[0], []).append((name, "admin-only" in held))
+
+# A path on an admin host carried by a looser chain is an exemption (AGENTS.md
+# §5): it answers the whole LAN, and with forward auth its bindings are the
+# admin route's own, so a household binding added for it opens both. Only
+# Authentik's own outpost prefix, on chain-identity, may answer every host.
+for name, (rule, mws) in sorted(routers.items()):
+    if on_admin[name] or [m.split("@")[0] for m in mws] == ["chain-identity"]:
+        continue
+    shared = {host: ", ".join(sorted(admin)) for host, admin in sorted(admin_hosts.items())
+              if answers_for(name, host)}
+    if len(shared) == 1:
+        (host, admin), = shared.items()
+        problems.append("router %s answers for %s, which %s serves on chain-admin, and is not on chain-admin "
+                        "itself%s" % (name, host, admin, "" if host in named[name]
+                                      else ": its rule, %s, matches that name" % rule))
+    elif shared:
+        problems.append("router %s answers for %d hosts that chain-admin routes serve, and is not on chain-admin "
+                        "itself: its rule, %s, matches %s" % (name, len(shared), rule, "; ".join(
+                            "%s (%s)" % kv for kv in shared.items())))
 
 providers = {}
 for pname, p in declared["forward_auth"].items():
-    providers[re.sub(r"^https://", "", p["external_host"] or "").rstrip("/")] = (pname, p)
+    providers[re.sub(r"^https://", "", p["external_host"] or "").rstrip("/").lower()] = (pname, p)
 
 admin_routes = 0
-for host, (router, admin) in sorted(guarded.items()):
+for host, routes in sorted(guarded.items()):
+    admins = [name for name, on in routes if on]
+    router, admin = ", ".join(admins or [name for name, _ in routes]), bool(admins)
     if host not in providers:
         problems.append("router %s carries forward auth, and access.yaml has no provider for %s: it answers 404"
                         % (router, host))
@@ -2405,7 +2599,7 @@ for host, (router, admin) in sorted(guarded.items()):
     pname, p = providers[host]
     others = sorted(set(p["bindings"]) - {"group:gateway-admins"})
     if admin:
-        admin_routes += 1
+        admin_routes += len(routes)
         if "group:gateway-admins" not in p["bindings"]:
             problems.append("router %s is on chain-admin, and %s's application is not bound to gateway-admins: "
                             "anyone who can sign in reaches it" % (router, pname))
@@ -2443,6 +2637,28 @@ if not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
 if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
     problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
 
+# A group binding admits the members of every group below the bound one
+# (User.all_groups at 2026.8.3), so where the household lands must not be
+# gateway-admins or under it, however the blueprints write the relation.
+def ancestors(group, seen=()):
+    found = set()
+    for parent in declared["parents"].get(group) or {}:
+        if parent not in seen:
+            found |= {parent} | ancestors(parent, seen + (group,))
+    return found
+
+
+# Binding gateway-admins itself to Jellyfin, so administrators can use it, is
+# no harm; an invitation that lands a stranger in it is.
+if enrol["group"] == "gateway-admins":
+    problems.append("an invitation puts people in gateway-admins itself, so each of them passes every chain-admin "
+                    "binding")
+household = {enrol["group"]} | {b.split(":", 1)[1] for b in oidc.get("bindings", []) if b.startswith("group:")}
+for group in sorted(household):
+    if "gateway-admins" in ancestors(group):
+        problems.append("%s, where invitations put people or which Jellyfin admits, inherits gateway-admins: each "
+                        "of its members passes every chain-admin binding" % group)
+
 stages = [s.split(" ", 1)[1] for s in enrol["stages"]]
 if enrol["without_invitation"] or not stages or stages[0] != enrol["invitation_stage"]:
     problems.append("the household-enrollment flow does not begin with an invitation it insists on: anyone who "
@@ -2475,14 +2691,16 @@ for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
 print("\n".join("FAIL " + p for p in problems) if problems else
-      "OK %d routes carry forward auth, each with its own provider in the embedded outpost; the %d on chain-admin "
-      "admit gateway-admins alone, and invitations lead to Jellyfin through a second factor"
-      % (len(guarded), admin_routes))
+      "OK %d routes carry forward auth, each host with its own provider in the embedded outpost; the %d on "
+      "chain-admin admit gateway-admins alone and share no host with a looser route, and invitations lead to "
+      "Jellyfin, outside gateway-admins, through a second factor" % (sum(len(r) for r in guarded.values()), admin_routes))
 ACCESSPY
-)"
-    case "${access}" in
-      OK*) pass "${access#OK }" ;;
-      *FAIL*)
+)" || access_rc=$?
+    # A traceback is neither OK nor FAIL, and its exit status says so even when
+    # its message happens to contain either word.
+    case "${access_rc}:${access}" in
+      0:OK*) pass "${access#OK }" ;;
+      0:*FAIL*)
         while IFS= read -r line; do
           [[ "${line}" == FAIL* ]] && bad "access: ${line#FAIL }"
         done <<<"${access}" ;;
@@ -2507,6 +2725,7 @@ if python3 -c 'import yaml' 2>/dev/null; then
     bad "the Uptime Kuma monitors could not be read:"
     sed 's/^/      /' "${RENDERED}/.kuma.err"
   else
+    watched_rc=0
     watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
                  scripts/schedule.sh config/templates/uptime-kuma stacks/*.yaml 2>&1 <<'KUMAPY'
 import glob, json, os, re, sys, yaml
@@ -2623,10 +2842,10 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "that alerts on failure reports success to one of the %d push monitors (%d monitors, %d set aside for a media "
       "profile that is off)" % (len(routers), pushes, len(declared["monitors"]), len(declared["skipped"])))
 KUMAPY
-)"
-    case "${watched}" in
-      OK*) pass "${watched#OK }" ;;
-      *FAIL*)
+)" || watched_rc=$?
+    case "${watched_rc}:${watched}" in
+      0:OK*) pass "${watched#OK }" ;;
+      0:*FAIL*)
         while IFS= read -r line; do
           [[ "${line}" == FAIL* ]] && bad "monitors: ${line#FAIL }"
         done <<<"${watched}" ;;
@@ -2644,15 +2863,16 @@ fi
 # section 'Service', ignoring." and still exits 0 — so a misplaced line looks
 # installed and alerts about nothing. systemd will not catch this; this does.
 # ---------------------------------------------------------------------------
-onfail="$(python3 - scripts/schedule.sh <<'ONFAILPY'
+if ! onfail="$(python3 - scripts/schedule.sh 2>&1 <<'ONFAILPY'
 import re, sys
 
 text = open(sys.argv[1]).read()
-problems = []
+problems, alerting = [], 0
 # Each unit is written by a heredoc; walk them and track the current section.
 for body in re.findall(r"<<'?[A-Z]+'?\n(.*?)\n[A-Z]+\n", text, re.S):
     if "OnFailure" not in body and "${ONFAILURE}" not in body:
         continue
+    alerting += 1
     section = None
     for line in body.splitlines():
         line = line.strip()
@@ -2660,14 +2880,18 @@ for body in re.findall(r"<<'?[A-Z]+'?\n(.*?)\n[A-Z]+\n", text, re.S):
             section = line
         elif (line.startswith("OnFailure=") or line == "${ONFAILURE}") and section != "[Unit]":
             problems.append("OnFailure appears in %s, where systemd ignores it" % (section or "no section"))
-print("\n".join(problems))
+if not alerting:
+    problems.append("found no unit with OnFailure= in schedule.sh - the pattern this check reads has changed")
+print("\n".join(problems + ["DONE"]))
 ONFAILPY
-)"
-if [[ -z "${onfail//[[:space:]]/}" ]]; then
+)" || [[ "${onfail}" != *DONE ]]; then
+  bad "the OnFailure= placement check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${onfail}" | sed 's/^/      /' | head -n 20
+elif [[ -z "${onfail%DONE}" ]]; then
   pass "every OnFailure= schedule.sh writes is in [Unit]"
 else
   bad "an OnFailure= would be silently ignored:"
-  printf '%s\n' "${onfail}" | sed 's/^/      /'
+  printf '%s\n' "${onfail%DONE}" | sed '/^$/d;s/^/      /'
 fi
 
 # ---------------------------------------------------------------------------
@@ -2887,10 +3111,12 @@ for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
         out.append("FAIL admin-only contains %s (%s) - a host that chain-admin protects must not "
                    "be inside the range that reaches it" % (name, value))
 
-print("\n".join(out))
+print("\n".join(out + ["DONE"]))
 CHAINPY
-  )"; then
+  )" || [[ "${chains}" != *DONE ]]; then
     chains="FAIL the chain-admin check did not run to completion - unverified, not passed"
+  else
+    chains="${chains%DONE}"
   fi
   if [[ -z "${chains//[[:space:]]/}" ]]; then
     pass "chain-admin is narrower than chain-internal, and not vacuously so"
@@ -2917,57 +3143,138 @@ fi
 # blocks are kept and filled in rather than removed, because a router with no
 # tls at all falls off the TLS mux and serves cleartext on :443 if the
 # entrypoint model is ever renamed or misrendered.
+#
+# Any other domains do the same: a router naming its own host, or a second
+# wildcard, orders a certificate of its own. So each must ask for exactly the
+# one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
+# case, as paerser v0.2.2, Traefik v3.7.13's decoder, matches them
+# (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
+# on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------
-if python3 -c 'import yaml' 2>/dev/null; then
-  if ! certs="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'CERTPY'
-import json, sys
+if [[ -s "${TRAEFIK_MODEL}" ]]; then
+  if ! certs="$(DOMAIN="${DOMAIN}" python3 - "${TRAEFIK_MODEL}" 2>&1 <<'CERTPY'
+import json, os, sys
 
 # Compose labels declare routers too, and the first version of this check read
 # only the rendered directory - so it printed a pass while three label routers
 # were ordering per-hostname certificates. A check that vouches for what it
-# cannot see is worse than no check: it reads the router checks' model.
+# cannot see is worse than no check: it reads the router checks' model, whose
+# option names are already folded and whose label sans are already lists.
 model = json.load(open(sys.argv[1]))
+domain = os.environ["DOMAIN"].strip().lower()
+WILDCARD = [(domain, ["*." + domain])]
 out, seen = [], 0
+
+
+def asked(tls):
+    """The (main, sans) pairs a router orders, in its order; None when the
+    block has a shape this does not read, which counts as a failure."""
+    domains = tls.get("domains")
+    if domains in (None, "", [], {}):
+        return []
+    if not isinstance(domains, list):
+        return None
+    pairs = []
+    for d in domains:
+        if not isinstance(d, dict):
+            return None
+        sans = d.get("sans")
+        sans = [] if sans in (None, "") else [sans] if isinstance(sans, str) else sans
+        if not isinstance(sans, list) or set(d) - {"main", "sans"}:
+            return None
+        pairs.append((str(d.get("main") or "").strip().lower(), [str(s).strip().lower() for s in sans]))
+    return pairs
+
+
 for proto in ("http", "tcp"):
     for key, router in sorted(model[proto]["routers"].items()):
         tls = router.get("tls")
         if not isinstance(tls, dict) or not tls.get("certresolver"):
             continue
         seen += 1
-        domains = tls.get("domains") or []
-        if not domains:
-            out.append("%s: router %r names a certResolver but no domains, so ACME "
-                       "orders a certificate for its own hostname" % (router["source"], key.rsplit("@", 1)[0]))
+        where = "%s: router %r" % (router["source"], key.rsplit("@", 1)[0])
+        pairs = asked(tls)
+        if pairs == []:
+            out.append("%s names a certResolver but no domains, so ACME orders a certificate for its own "
+                       "hostname" % where)
+        elif pairs is None:
+            out.append("%s names a certResolver with domains this check cannot read, so what ACME orders for "
+                       "it is unverified" % where)
+        elif pairs != WILDCARD:
+            out.append("%s asks for %s, not %s with *.%s alone, so ACME orders a certificate of its own"
+                       % (where, "; ".join((m or "no main") + (" with " + ", ".join(s) if s else "")
+                                           for m, s in pairs), domain, domain))
 
 if not seen:
     out.append("no router names a certResolver at all - the check is broken, not the configuration")
-print("\n".join(out))
+print("\n".join(out + ["DONE"]))
 CERTPY
-)"; then
-    certs="the certificate check did not run to completion - unverified, not passed: ${certs}"
-  fi
-  if [[ -z "${certs//[[:space:]]/}" ]]; then
-    pass "every certResolver router asks for the wildcard, not its own hostname"
+)" || [[ "${certs}" != *DONE ]]; then
+    bad "the certificate check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${certs}" | sed 's/^/      /' | head -n 20
+  elif [[ -z "${certs%DONE}" ]]; then
+    pass "every certResolver router asks for the one wildcard certificate, ${DOMAIN} with *.${DOMAIN}"
   else
-    bad "a router would order a per-hostname certificate:"
-    printf '%s\n' "${certs}" | sed '/^$/d;s/^/      /'
+    bad "a router would order a certificate of its own, which Certificate Transparency publishes:"
+    printf '%s\n' "${certs%DONE}" | sed '/^$/d;s/^/      /'
   fi
+else
+  note "Traefik's routers were not read (see above) — the routers' certificates NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
 # Invariant 5: networks and volumes are external, so host-prep.sh must create
 # everything the stacks expect. A missing one fails at 'up', not here, unless
-# this check exists.
+# this check exists. One that is not external at all is worse: Compose creates
+# it empty, Authentik or AdGuard starts on it while backup.sh keeps archiving
+# the real one, and `docker compose down -v` deletes it. So each is read from
+# Compose's merged model, every profile on, where neither the order a stack
+# writes name: and external: in nor an override file can hide one; a service
+# with no networks: key shows here as the project's default network, which is
+# Compose's own.
 # ---------------------------------------------------------------------------
-missing=""
-while read -r resource; do
-  [[ -n "${resource}" ]] || continue
-  grep -qE "(^|[^a-z_])${resource}([^a-z_]|$)" scripts/host-prep.sh || missing+="${resource} "
-done < <(grep -h -A1 'external: true' stacks/*.yaml | grep -o 'gw_[a-z_]*' | sort -u)
-if [[ -z "${missing}" ]]; then
-  pass "host-prep.sh creates every external network and volume"
+if ! external="$(python3 - "${RENDERED}/.compose-all.json" 2>&1 <<'EXTERNALPY'
+import json, pathlib, re, sys
+
+prep = pathlib.Path("scripts/host-prep.sh").read_text()
+
+
+def created(array):
+    m = re.search(r"^%s=\((.*?)^\)" % array, prep, re.S | re.M)
+    return {word.strip('"').split("|")[0] for line in (m.group(1).splitlines() if m else [])
+            for word in line.split("#")[0].split()}
+
+
+try:
+    model = json.load(open(sys.argv[1]))
+except (OSError, ValueError) as exc:
+    sys.exit("cannot read Compose's merged configuration: %s" % exc)
+problems, count = [], 0
+for kind, array in (("network", "NETWORKS"), ("volume", "VOLUMES")):
+    made = created(array)
+    if not made:
+        problems.append("no names found in host-prep.sh's %s array" % array)
+    for key, spec in sorted((model.get(kind + "s") or {}).items()):
+        count += 1
+        name = (spec or {}).get("name") or key
+        if (spec or {}).get("external") is not True:
+            problems.append("%s %s (%s) is not external, so Compose creates it, and %s deletes it"
+                            % (kind, key, name, "down" if kind == "network" else "down -v"))
+        elif name not in made:
+            problems.append("%s %s is %s, which host-prep.sh's %s does not create" % (kind, key, name, array))
+if not count:
+    problems.append("Compose's merged configuration has no networks or volumes - the check is broken, not the "
+                    "configuration")
+print("\n".join(problems + ["COUNT=%d" % count]))
+EXTERNALPY
+)" || [[ ! "${external}" =~ COUNT=([0-9]+)$ ]]; then
+  bad "the invariant-5 check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${external}" | sed 's/^/      /' | head -n 20
+elif [[ -z "${external%COUNT=*}" ]]; then
+  pass "all ${BASH_REMATCH[1]} networks and volumes are external, and host-prep.sh creates each of them"
 else
-  bad "host-prep.sh does not create: ${missing}"
+  bad "a network or volume is not one host-prep.sh creates (AGENTS.md invariant 5):"
+  printf '%s\n' "${external%COUNT=*}" | sed '/^$/d;s/^/      /'
 fi
 
 # The Postgres image and its volume mount move together. From 18 the image
@@ -3008,54 +3315,82 @@ fi
 # that nothing else connects. A name in one and not the other is not a syntax
 # error and `nft -c` cannot see it: the ruleset loads, and the containers on
 # the missing bridge lose every forwarded packet.
+#
+# Rule by rule, not as one pool of names. A set that names any bridge names all
+# five: one short of them, in an accept, cuts that network off; in a drop, such
+# as the one keeping containers off the router, it exempts that network. And no
+# accept may name an interface by wildcard, by exclusion or by a name nothing
+# here creates, or it re-opens what naming the bridges closed.
 # ---------------------------------------------------------------------------
-bridges="$(python3 - <<'BRIDGEPY'
-import pathlib, re
+if ! bridges="$(python3 - config/templates/nftables/gateway.nft.tmpl config/templates/nftables/standby.nft.tmpl \
+                 2>&1 <<'BRIDGEPY'
+import pathlib, re, sys
 
 prep = pathlib.Path("scripts/host-prep.sh").read_text()
 block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
 declared = set()
 if block:
     for line in block.group(1).splitlines():
-        row = line.strip().strip('"')
+        row = line.split("#")[0].strip().strip('"')
         if row.count("|") == 3:
             declared.add(row.split("|")[3])
 
-nft = pathlib.Path("config/templates/nftables/gateway.nft.tmpl").read_text()
-accepted = set()
-for kind in ("iifname", "oifname"):
-    for m in re.finditer(kind + r'\s*\{([^}]*)\}', nft):
-        accepted |= set(re.findall(r'"([^"]+)"', m.group(1)))
-# Single-name matches on a gw-* bridge, `!=` included: after a rename, the
-# standby's admin-port exception would name no interface, and the sync would be
-# dropped with everything else.
-named = set(re.findall(r'(?:iif|oif)name\s*(?:!=\s*)?"(gw-[^"]+)"', nft))
+# Interfaces this design accepts traffic from or to besides the bridges.
+OTHERS = {"lo", "wg0", "docker0", "${LAN_IF}", "${DMZ_IF}"}
+problems, sets = [], {"iifname": 0, "oifname": 0}
+for path in sys.argv[1:]:
+    text = re.sub(r"#[^\n]*", "", re.sub(r'comment "[^"]*"', "", pathlib.Path(path).read_text()))
+    for m in re.finditer(r'\b((?:iif|oif)(?:name)?)\s+(!=\s*)?(\{[^}]*\}|"[^"]*"|[^\s;]+)', text):
+        kind, negated, operand = m.groups()
+        names = re.findall(r'"([^"]*)"', operand) if operand[0] in '{"' else [operand]
+        rule = " ".join(text[text.rfind("\n", 0, m.start()) + 1:text.find("\n", m.end())].split())
+        where = "%s:%d (%s)" % (pathlib.Path(path).name, text.count("\n", 0, m.start()) + 1, rule)
+        accepts = re.search(r"\baccept$", rule) is not None
+        if operand in ("vmap", "map"):
+            # The verdict is picked per interface from the map, which this does
+            # not read: it may accept any name in it.
+            problems.append("%s picks its verdict by interface from a map, which this check cannot read" % where)
+            continue
+        if operand[0] == "{" and any(n.startswith("gw-") for n in names):
+            if set(names) != declared:
+                problems.append("%s names %s of the bridges host-prep.sh creates, not all %d: %s"
+                                % (where, len(set(names) & declared), len(declared), ", ".join(sorted(
+                                    ["missing " + n for n in declared - set(names)]
+                                    + ["unknown " + n for n in set(names) - declared]))))
+            elif accepts and not negated and rule == "%s %s accept" % (kind, " ".join(operand.split())):
+                sets[kind] += 1
+        for name in names:
+            if name.startswith("gw-") and name not in declared:
+                problems.append("%s matches %s, which no network creates" % (where, name))
+            elif accepts and ("*" in name or name not in declared | OTHERS):
+                problems.append("%s accepts %s, which is %s" % (where, name, "a wildcard" if "*" in name
+                                                                  else "no interface this design names"))
+        if accepts and negated:
+            problems.append("%s accepts every interface but %s" % (where, ", ".join(names)))
+for kind, count in sorted(sets.items()):
+    if count != 1:
+        problems.append("gateway.nft has %d '%s { <every bridge> } accept' rules, not one" % (count, kind))
 
-problems = []
 if not declared:
     problems.append("no bridge names found in host-prep.sh's NETWORKS array")
-if not accepted:
-    problems.append("no interface-name set found in gateway.nft.tmpl")
-for name in sorted(declared - accepted):
-    problems.append("%s is created by host-prep.sh but never accepted in gateway.nft" % name)
-for name in sorted(accepted - declared):
-    problems.append("%s is accepted in gateway.nft but no network creates it" % name)
-for name in sorted(named - declared):
-    problems.append("%s is matched by name in gateway.nft but no network creates it" % name)
 for name in sorted(declared):
     if len(name) > 15:
         problems.append("%s is %d characters; the kernel caps an interface name at 15" % (name, len(name)))
 print("\n".join("      " + p for p in problems))
 print("COUNT=%d" % len(declared))
 BRIDGEPY
-)"
-bridge_count="${bridges##*COUNT=}"
-bridge_problems="$(printf '%s' "${bridges%%COUNT=*}" | sed '/^[[:space:]]*$/d')"
-if [[ -z "${bridge_problems}" ]]; then
-  pass "${bridge_count} container bridges are named identically in host-prep.sh and gateway.nft"
+)" || [[ ! "${bridges}" =~ COUNT=([0-9]+)$ ]]; then
+  bad "the bridge-name check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${bridges}" | sed 's/^/      /' | head -n 20
 else
-  bad "the container bridge names have drifted between host-prep.sh and gateway.nft:"
-  printf '%s\n' "${bridge_problems}"
+  bridge_count="${BASH_REMATCH[1]}"
+  bridge_problems="$(printf '%s' "${bridges%COUNT=*}" | sed '/^[[:space:]]*$/d')"
+  if [[ -z "${bridge_problems}" ]]; then
+    pass "${bridge_count} container bridges are named identically in host-prep.sh and every rule of gateway.nft, and every accept names its interfaces outright"
+  else
+    bad "the container bridge names have drifted between host-prep.sh and gateway.nft:"
+    printf '%s\n' "${bridge_problems}"
+  fi
 fi
 
 # A malformed line in the blocklist file drops that list silently - the applier
@@ -3084,7 +3419,7 @@ fi
 # library, which has no business on a Pi; these are the failures that can be
 # caught without it.
 # ---------------------------------------------------------------------------
-mermaid="$(python3 - README.md AGENTS.md docs/*.md <<'MERMAIDPY'
+if ! mermaid="$(python3 - README.md AGENTS.md docs/*.md 2>&1 <<'MERMAIDPY'
 import pathlib, re, sys
 
 # GitHub renders these. Anything else - a typo in the type, or a diagram kind
@@ -3134,14 +3469,18 @@ for path in sys.argv[1:]:
 print("\n".join("      " + p for p in sorted(set(problems))))
 print("COUNT=%d" % blocks)
 MERMAIDPY
-)"
-mermaid_count="${mermaid##*COUNT=}"
-mermaid_problems="$(printf '%s' "${mermaid%%COUNT=*}" | sed '/^[[:space:]]*$/d')"
-if [[ -z "${mermaid_problems}" ]]; then
-  pass "${mermaid_count} mermaid diagrams are well formed and name only real variables"
+)" || [[ ! "${mermaid}" =~ COUNT=([0-9]+)$ ]]; then
+  bad "the diagram check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${mermaid}" | sed 's/^/      /' | head -n 20
 else
-  bad "the documentation diagrams have problems:"
-  printf '%s\n' "${mermaid_problems}"
+  mermaid_count="${BASH_REMATCH[1]}"
+  mermaid_problems="$(printf '%s' "${mermaid%COUNT=*}" | sed '/^[[:space:]]*$/d')"
+  if [[ -z "${mermaid_problems}" ]]; then
+    pass "${mermaid_count} mermaid diagrams are well formed and name only real variables"
+  else
+    bad "the documentation diagrams have problems:"
+    printf '%s\n' "${mermaid_problems}"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -3479,7 +3818,7 @@ fi
 # the moment it reads, and lasts until timeout kills it: the authentik step's
 # every probe did, taking its whole bound each time. Its stdin must be
 # /dev/null or a pipe.
-ttyread="$(python3 - scripts/*.sh <<'TTYPY'
+if ! ttyread="$(python3 - scripts/*.sh 2>&1 <<'TTYPY'
 import re, sys
 
 
@@ -3513,13 +3852,15 @@ for path in sys.argv[1:]:
             continue
         if "</dev/null" not in command_from(text, m.start()):
             found.append("%s:%d" % (path, text.count("\n", 0, m.start()) + 1))
-print(" ".join(found))
+print(" ".join(found + ["DONE"]))
 TTYPY
-)"
-if [[ -z "${ttyread}" ]]; then
+)" || [[ "${ttyread}" != *DONE ]]; then
+  bad "the terminal-stdin check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${ttyread}" | sed 's/^/      /' | head -n 20
+elif [[ "${ttyread}" == DONE ]]; then
   pass "no script runs a docker command that reads stdin under timeout with the terminal on stdin"
 else
-  bad "these run docker compose exec or run, or docker exec -i, under timeout with the terminal on stdin, which stops them until killed: ${ttyread} (give each </dev/null)"
+  bad "these run docker compose exec or run, or docker exec -i, under timeout with the terminal on stdin, which stops them until killed: ${ttyread% DONE} (give each </dev/null)"
 fi
 
 # ---------------------------------------------------------------------------

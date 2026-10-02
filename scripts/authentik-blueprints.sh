@@ -12,7 +12,9 @@
 # The comparison covers what decides who reaches what: every forward-auth
 # provider, its host, its application and exactly its bindings, and that none
 # lets a path through, shares its cookie or signs in by a flow of its own; the
-# embedded outpost's providers and sign-in address; the three groups;
+# embedded outpost's providers and sign-in address; the three groups, the
+# parents of every group a blueprint declares, and that no group the household
+# lands in sits under gateway-admins, whatever the blueprints say;
 # Jellyfin's client, its secret and its profile scope compared by hash, and
 # that no two usernames differ only in case; the invitation flow and every
 # policy that decides whether one of its stages runs; and the second factor:
@@ -21,7 +23,8 @@
 # holds Authentik to having recorded its setup, which closes the initial-setup
 # flow, and to its bootstrap blueprint being disabled, which keeps a deleted
 # akadmin gone. Membership of the groups is Authentik's to keep, and is not
-# compared.
+# compared; their parents are, so one added in the UI is named until it is
+# removed there or declared.
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
 # permissions for all of its providers, and queues the worker a task that
@@ -125,6 +128,7 @@ def load(name):
     if isinstance(raw, dict):
         raw = [e for section in raw.values() for e in (section or [])]
     return [{"model": e.get("model"), "id": e.get("id"),
+             "state": resolve(e.get("state", "present"), context), "conditions": e.get("conditions"),
              "identifiers": resolve(e.get("identifiers") or {}, context),
              "attrs": resolve(e.get("attrs") or {}, context)} for e in raw]
 
@@ -138,10 +142,97 @@ def label(value, by_id):
     return value
 
 
+# Every binding on the application access.yaml declares as target_id, however
+# it names the application, in the form LIVE_PY reads one back: '!' when
+# negated, and none when disabled or deleted. One whose effect cannot be told
+# from the file is refused, not guessed at. Bindings cannot be made to expire
+# from a blueprint: expiring and expires are read-only in PolicyBindingSerializer
+# at 2026.8.3. An application's bindings are kept in access.yaml beside it, the
+# file the comparison applies when one differs; one in another blueprint is
+# refused rather than missed.
+def application(target, ids):
+    if isinstance(target, tuple) and target[0] == "ref":
+        entry = ids.get(target[1]) or {}
+        if entry.get("model") == "authentik_core.application":
+            return ("slug", entry["identifiers"].get("slug"))
+    elif isinstance(target, tuple) and target[0] == "find" and target[1] == "authentik_core.application":
+        return target[2:4]
+    return None
+
+
 def bindings(entries, by_id, target_id):
-    return sorted("group:%s" % label(e["identifiers"].get("group"), by_id) for e in entries
-                  if e["model"] == "authentik_policies.policybinding"
-                  and e["identifiers"].get("target") == ("ref", target_id))
+    for blueprint in ("enrollment.yaml", "require-mfa.yaml"):
+        own = others(blueprint)
+        ids = {e["id"]: e for e in own if e["id"]}
+        for e in own:
+            if e["model"] == "authentik_policies.policybinding" \
+                    and application(dict(e["attrs"], **e["identifiers"]).get("target"), ids):
+                sys.exit("%s binds an application: its bindings belong in access.yaml, beside it" % blueprint)
+    app = by_id[target_id]
+    names = {"slug": app["identifiers"].get("slug"), "name": app["attrs"].get("name")}
+    out = []
+    for e in entries:
+        if e["model"] != "authentik_policies.policybinding":
+            continue
+        b = dict(e["attrs"], **e["identifiers"])
+        target = application(b.get("target"), by_id)
+        if target is None:
+            continue
+        if target[0] not in names:
+            sys.exit("access.yaml binds an application found by %s, which cannot be compared" % target[0])
+        if target[1] != names[target[0]]:
+            continue
+        if e["conditions"] or e["state"] not in ("present", "created", "must_created", "absent") \
+                or not isinstance(b.get("enabled", True), bool) or not isinstance(b.get("negate", False), bool):
+            sys.exit("access.yaml binds %s only under a condition or a tag, which cannot be judged before "
+                     "Authentik applies it: bind it outright" % names["slug"])
+        if e["state"] == "absent" or not b.get("enabled", True):
+            continue
+        kind = next((k for k in ("group", "user", "policy") if b.get(k)), None)
+        out.append(("!" if b.get("negate") else "") + "%s:%s" % (kind, label(b.get(kind), by_id)))
+    return sorted(out)
+
+
+_others = {}
+
+
+def others(blueprint):
+    if blueprint not in _others:
+        _others[blueprint] = load(blueprint)
+    return _others[blueprint]
+
+
+# Each group a blueprint declares, and those it inherits from. A group binding
+# admits the members of every descendant (User.all_groups at 2026.8.3), so a
+# household group under gateway-admins passes every chain-admin binding. The
+# relation is read only as the child's parents, the field Authentik reads back:
+# a group's children are refused, since whether a blueprint can set them was
+# never verified, and a relation the comparison cannot see would be drift on
+# every run, or none where there is some.
+def parents():
+    out = {}
+    for blueprint in ("access.yaml", "enrollment.yaml", "require-mfa.yaml"):
+        own = others(blueprint)
+        ids = {e["id"]: e for e in own if e["id"]}
+        for e in own:
+            if e["model"] != "authentik_core.group":
+                continue
+            group = e["identifiers"].get("name")
+            if "children" in e["attrs"]:
+                sys.exit("%s gives group %s children; write the relation as each child's parents, which this "
+                         "script compares" % (blueprint, group))
+            out.setdefault(group, {}).update((label(p, ids), blueprint) for p in e["attrs"].get("parents") or [])
+    return out
+
+
+def ancestors(group, parents):
+    seen, todo = set(), list(parents.get(group) or [])
+    while todo:
+        g = todo.pop()
+        if g not in seen:
+            seen.add(g)
+            todo.extend(parents.get(g) or [])
+    return seen
 
 
 # Of code as Authentik keeps it: its serializers trim the ends of every string.
@@ -212,6 +303,7 @@ def declared():
                 "app": app["identifiers"]["slug"] if app else None,
                 "bindings": bindings(access, by_id, app["id"]) if app else []}
     state["groups"].sort()
+    state["parents"] = parents()
 
     enrol = load("enrollment.yaml")
     by_id = {e["id"]: e for e in enrol if e["id"]}
@@ -337,6 +429,25 @@ def compare(want, have):
             out.append(("access.yaml", "%s lacks its %s binding" % (app, missing)))
     for name in sorted(set(want["groups"]) - set(have["groups"])):
         out.append(("access.yaml", "group %s does not exist" % name))
+    # Who inherits from whom decides who passes a group binding as surely as the
+    # bindings do: compared for every group a blueprint declares, and judged
+    # for the groups the household lands in, whatever the blueprints say.
+    for group, declared_parents in sorted(want["parents"].items()):
+        if group not in have["parents"]:
+            continue
+        for parent, blueprint in sorted(declared_parents.items()):
+            if parent not in have["parents"][group]:
+                out.append((blueprint, "group %s does not inherit from %s" % (group, parent)))
+        for parent in sorted(set(have["parents"][group]) - set(declared_parents)):
+            out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares; remove that "
+                                       "parent in Authentik" % (group, parent)))
+    household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
+    household |= {b.split(":", 1)[1] for o in (want["oidc"], have["oidc"]) for b in (o or {}).get("bindings", [])
+                  if b.startswith("group:")}
+    for group in sorted(household - {None, "gateway-admins"}):
+        if "gateway-admins" in ancestors(group, have["parents"]):
+            out.append(("access.yaml", "group %s inherits gateway-admins, so each of its members passes every "
+                                       "chain-admin binding; remove that parent in Authentik" % group))
     wo, ho = want["outpost"], have["outpost"]
     if not ho:
         out.append(("access.yaml", "there is no embedded outpost, so every forward-auth route answers 404"))
@@ -382,7 +493,12 @@ def compare(want, have):
     if not hm:
         out.append(("require-mfa.yaml", "there is no %s stage: the default flow was replaced" % wm["name"]))
     else:
-        if hm["not_configured_action"] != wm["not_configured_action"]:
+        # Judged as well as compared: a require-mfa.yaml that itself says skip
+        # would otherwise apply, and then compare clean.
+        if wm["not_configured_action"] != "configure":
+            out.append(("require-mfa.yaml", "require-mfa.yaml sets the MFA stage to %r, not 'configure': a login "
+                        "with no second factor gets through" % wm["not_configured_action"]))
+        elif hm["not_configured_action"] != wm["not_configured_action"]:
             out.append(("require-mfa.yaml", "the MFA stage says %r, not %r: a login with no second factor "
                         "gets through" % (hm["not_configured_action"], wm["not_configured_action"])))
         for key in ("device_classes", "configuration_stages"):
@@ -515,6 +631,7 @@ state = {
     "unapplied": BlueprintInstance.objects.filter(enabled=True, status="unknown").count(),
     "groups": sorted(Group.objects.filter(name__in=["gateway-admins", "jellyfin-users", "jellyfin-admins"])
                      .values_list("name", flat=True)),
+    "parents": {g.name: sorted(p.name for p in g.parents.all()) for g in Group.objects.prefetch_related("parents")},
     "outpost": {"authentik_host": embedded.config.authentik_host,
                 "providers": sorted(p.name for p in embedded.providers.all())} if embedded else None,
     "forward_auth": {}, "oidc": None, "enrollment": None, "mfa": None,

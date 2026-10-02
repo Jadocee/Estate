@@ -281,9 +281,15 @@ flowchart LR
 `api.${DOMAIN}`, whose chain means anyone who can sign in. `make validate`
 fails a `chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
-observed - and a provider with no router. `make smoke` compares Authentik's
-live bindings with the file, so a binding added in the UI is named; an apply
-adds bindings and never removes one, so such a binding is removed by hand.
+observed - and a provider with no router. It also fails a route on a looser
+chain that shares a host with a `chain-admin` route, since both share that
+host's provider and bindings, and a household group placed under
+`gateway-admins`: a group binding admits the members of every group below the
+bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
+member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3).
+`make smoke` compares Authentik's live bindings and group parents with the
+files, so a binding or a parent added in the UI is named; an apply adds them
+and never removes one, so such a binding or parent is removed by hand.
 Tested against 2026.8.3: a member of `jellyfin-users` alone was refused
 Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
 `gateway-admins` alone, was admitted to Sonarr and Proxmox and refused

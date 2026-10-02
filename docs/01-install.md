@@ -1013,10 +1013,12 @@ ahead of the code.
 
    To make someone an administrator, add them to `gateway-admins` under
    Directory, Groups: the blueprint set that group's members once, when it
-   created it, and never again. Add recovery codes from the user's own
-   settings, and keep `ak create_recovery_key 15 akadmin` in mind for the day
-   a device is lost (docs/03-security.md). `make smoke` compares what
-   Authentik holds with the blueprints and names each difference;
+   created it, and never again. Add the person; never make their group a
+   child of it, which makes every member of that group an administrator, and
+   which `make smoke` names for a household group. Add recovery codes from
+   the user's own settings, and keep `ak create_recovery_key 15 akadmin` in
+   mind for the day a device is lost (docs/03-security.md). `make smoke`
+   compares what Authentik holds with the blueprints and names each difference;
    `./scripts/authentik-blueprints.sh` applies them again. A route added
    later needs its provider in `access.yaml` too, and `make validate` fails
    until it has one.
