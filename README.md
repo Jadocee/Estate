@@ -186,8 +186,8 @@ that was supposed to authenticate them.
    taken through the online-backup API, because both run in rollback-journal
    mode and a plain copy of either restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
    an age recipient and each night's backup is encrypted and copied off the
-   device too — `copyto`, never `sync`, so this host cannot erase the copy that
-   is meant to outlive it.
+   device too, with a storage key that cannot delete, which every push checks
+   on a probe, so the copy can outlive a compromise of this host.
 10. **Monitoring is declared, and asks the backend.** Uptime Kuma's monitors
     live in `config/templates/uptime-kuma`, and `scripts/uptime-kuma.sh` makes
     Kuma hold exactly those on every install and reload, through the same

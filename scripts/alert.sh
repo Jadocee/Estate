@@ -82,9 +82,13 @@ fi
 # How stale the backups are is the number that decides how alarming a backup or
 # drill failure is: last night's failure with a good archive behind it is a
 # smaller thing than four days of silence.
+# A generation is a stamp-named directory with a MANIFEST, as backup.sh defines
+# it; '20*' let a stray folder of the operator's pass for the newest backup.
 age="unknown"
-newest="$(find "${BACKUP_DEST:-/srv/backup/gateway}" -maxdepth 1 -type d -name '20*' 2>/dev/null |
-          sort -r | head -n1)"
+generation='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
+mapfile -d '' generations < <(find "${BACKUP_DEST:-/srv/backup/gateway}" -mindepth 1 -maxdepth 1 -type d \
+                                -name "${generation}" -exec test -f '{}/MANIFEST' ';' -print0 2>/dev/null | sort -rz)
+newest="${generations[0]:-}"
 if [[ -n "${newest}" ]]; then
   secs=$(( $(date +%s) - $(stat -c %Y "${newest}" 2>/dev/null || echo 0) ))
   age="$(( secs / 3600 ))h"

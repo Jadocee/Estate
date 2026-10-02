@@ -562,7 +562,7 @@ flowchart TB
   NAMES --> OUT
 
   OUT[".partial-STAMP/ — MANIFEST,<br/>then SHA256SUMS over everything in it"]
-  OUT -->|"mv: only now does it match the<br/>drill's 20* glob and become a backup"| GEN["BACKUP_DEST/STAMP"]
+  OUT -->|"mv: only now is it named like a<br/>generation, and so a backup"| GEN["BACKUP_DEST/STAMP"]
   GEN --> PRUNE["retention — the newest fifteen kept"]
   GEN -.->|"only when BACKUP_OFFBOX_REMOTE and a<br/>recipient are both set; off by default"| PUSH["backup-push.sh<br/>tar, age, rclone copyto"]
   GEN --> DRILL{{"restore.sh --drill, weekly:<br/>checksums, every archive, crowdsec.db and wg-easy.db<br/>integrity, wg-easy setup closed, and the dump<br/>replayed into a throwaway Postgres"}}
@@ -620,6 +620,10 @@ The drill is the part that matters. It verifies the checksums, checks every
 volume archive is readable, then replays the Authentik dump into a throwaway
 Postgres on a `none` network and asserts the schema and `authentik_core_user`,
 `authentik_core_application` and `authentik_flows_flow` came back populated.
+It replays exactly as a real restore does — into a cluster the image has just
+initialised, in one transaction, then the same assertions — so a pass is a
+statement about the restore. It also reports `env.age`, which it cannot open,
+as present and matching `SHA256SUMS`.
 Nothing running is touched, so it runs unattended every Sunday via the timer
 `schedule.sh` installs — an hour after the nightly backup the same script
 schedules, which is what gives the drill something to verify. Check both with:
@@ -634,6 +638,35 @@ database and brings everything back up:
 
 ```bash
 make restore FROM=/srv/backup/gateway/20260101-030000
+```
+
+The database is never replayed over the live one. A dump's `--clean` drops
+only what it names, so a table added by a later Authentik stays behind, and
+rolling back an upgrade used to stop half way with the gateway down. Instead
+the restore first replays the dump into a throwaway Postgres, as the drill
+does, while the gateway still runs, and stops there if it fails. Then it
+copies `gw_authentik_db` to `gw_authentik_db_prerestore`, empties it, lets the
+image initialise a cluster, replays the dump in one transaction and checks it
+again. The copy is the way back. A restore that
+stops part way says so; run it again and it keeps that copy and starts the
+database from empty. Until it finishes, the nightly backup refuses to run.
+Once Authentik works on the restored database, remove the copy; the next
+restore refuses while it exists:
+
+```bash
+docker volume rm gw_authentik_db_prerestore
+```
+
+Going back to the copy instead puts back the database alone: the other volumes
+stay as the backup had them, and after a Postgres major bump the image has to
+go back first too.
+
+```bash
+docker compose down
+docker run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to alpine:3.24 \
+  sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
+sudo rm -f /var/lib/gateway-restore/unfinished
+make up
 ```
 
 Stopping the stack stops AdGuard, so the restore first hands `DNS_VIP` to the
@@ -684,7 +717,7 @@ which encrypts each night's backup and copies it off at 03:45:
 ```bash
 # .env
 BACKUP_AGE_RECIPIENT=age1...              # the public half; see above
-BACKUP_OFFBOX_REMOTE=b2:house/gateway     # any rclone remote and path
+BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
 ```
 
 ```bash
@@ -693,6 +726,53 @@ sudo rclone config                        # as root: the timer runs as root
 sudo ./scripts/schedule.sh                # installs the timer
 make backup-push                          # send the newest one now
 ```
+
+**The key must not be able to delete.** `copyto` stops the push deleting
+anything, but root on a compromised Pi reads the same `rclone.conf`, so what
+keeps the off-box copies is the key's scope. Every run, after the upload or
+on finding the newest generation already pushed, the push writes a probe of a
+few bytes beside the backups, `.gateway-delete-probe-<time>`, and tries to
+delete it for good. If it can, the unit fails, after the copy itself has been
+made and recorded. The name is new each run because a hard delete on B2
+removes only the newest version, so under one name the first night's probe
+would answer for every later key. A probe the key could not delete stays, one
+a night; a lifecycle rule on that prefix, set with a credential other than
+the Pi's, clears them. The key each provider needs:
+
+- **Backblaze B2:** an application key restricted to the bucket, with
+  `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
+  `deleteFiles`, `writeBuckets` or the file-lock capabilities. `readFiles`
+  is needed because rclone 1.60.1 looks an object up with a HEAD on its
+  download URL and treats any answer but 404 or 400 as an error
+  (`backend/b2/b2.go`, `getMetaData`); the objects are encrypted to a key
+  that is not on the Pi. Any key that can write can also *hide* a file, which
+  keeps its versions, so set the bucket's lifecycle with the master key to
+  keep hidden versions for longer than a compromise could go unnoticed. The
+  probe exercises `deleteFiles` alone, so confirm the rest in the key's
+  capability list: `writeBuckets` could set a lifecycle rule that deletes.
+- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
+  the Pi's user allowing `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`
+  on the bucket and nothing else. In particular it must not allow
+  `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+  `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
+  is there because rclone 1.60.1 reads an object's head before it replaces
+  it, and stops on any answer but 404 (`fs/operations/operations.go`,
+  `copyFile`). Lifecycle rules are set with another credential. The probe
+  asks for `DeleteObject` with no version, which is what rclone sends
+  (`backend/s3/s3.go`, `Remove`); the deny on `DeleteObjectVersion` it does
+  not exercise, so check that once by hand, with the Pi's credential:
+  `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
+  must be refused.
+
+A remote with no credential that can write without deleting — OneDrive,
+Google Drive, Dropbox, a plain SFTP account — is not supported: the push makes
+the copy and then fails, every night, and alerts (AGENTS.md §5). After the
+update that brought the probe, that alert on such a remote is expected.
+
+Name the remote in `rclone.conf`. An inline connection string
+(`:s3,…:bucket`) or a `remote,key=value:` override carries the key into
+rclone's command line, which any local account can read while it uploads, and
+into the journal and syslog, so `make validate` and the push refuse both.
 
 Four things about it are deliberate:
 
@@ -707,9 +787,9 @@ Four things about it are deliberate:
   `BACKUP_AGE_RECIPIENT`, and `make validate` fails if you set one variable and
   not the other, because that combination silently installs no timer at all.
 - **`copyto`, never `sync`.** A sync makes the far side mirror this host, so a
-  compromised Pi could erase the one copy meant to survive it. Nothing here
-  ever deletes remotely; retention off-box belongs to the provider's lifecycle
-  rules or object versioning, where the Pi's credential cannot reach it.
+  wrong Pi would erase the one copy meant to survive it. Nothing here ever
+  deletes remotely; retention off-box belongs to the provider's lifecycle
+  rules or object versioning, set with a credential the Pi does not hold.
 - **`BACKUP_DEST` is never the remote.** Pointing it at a mounted share means a
   link that drops mid-run leaves no local copy, and the drill has nothing to
   verify.
@@ -724,6 +804,14 @@ rclone copyto b2:house/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
 age -d -i ~/.age/gateway.key 20260101-030000.tar.age | tar xf -
 sudo ./scripts/restore.sh --drill --from ./20260101-030000
 ```
+
+`BACKUP_DEST` need not exist on a rebuilt Pi for that. The drill proves a
+fetched backup restores, not who wrote it: age to a public recipient says
+nothing about the sender, and `SHA256SUMS` travels inside the envelope. If the
+Pi was compromised, restore a generation older than the compromise, listed
+with `rclone lsl --b2-versions` or `--s3-versions` in case a newer object was
+written over it. The drill and the restore treat everything a backup supplies
+as data, so a forged one fails them rather than running anything.
 
 ## Keeping the pins honest
 

@@ -258,7 +258,12 @@ PUSHTIMER
 
   systemctl daemon-reload
   systemctl enable --now gateway-backup-push.timer
-  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${BACKUP_OFFBOX_REMOTE}"
+  # Not repeated when it is a connection string, which carries the credential;
+  # the push refuses one, and so the unit will fail until it is named.
+  offbox_to="${BACKUP_OFFBOX_REMOTE}"
+  [[ "${offbox_to}" == *:* && -n "${offbox_to%%:*}" && "${offbox_to%%:*}" != *[,=]* ]] ||
+    offbox_to="a connection string, not shown, which backup-push.sh refuses"
+  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${offbox_to}"
 else
   # Removed rather than left behind: a timer still firing at a remote the
   # operator has since removed from .env fails every night for a reason that is

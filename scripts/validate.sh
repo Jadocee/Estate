@@ -1750,9 +1750,15 @@ if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     printf '      installs no off-box timer, so nothing is being copied off the Pi.\n'
     printf '      A backup is entirely credentials and is never pushed in the clear.\n'
   elif [[ "${BACKUP_OFFBOX_REMOTE}" != *:* ]]; then
-    bad "BACKUP_OFFBOX_REMOTE is '${BACKUP_OFFBOX_REMOTE}', which has no remote name."
+    # Not echoed either: 'b2,key=…' has no colon and is still the credential.
+    bad "BACKUP_OFFBOX_REMOTE has no 'remote:' before its path."
     printf '      rclone wants remote:path — a bare path is a directory on this Pi,\n'
     printf '      which is the one place an off-box copy must not be.\n'
+  elif [[ -z "${BACKUP_OFFBOX_REMOTE%%:*}" || "${BACKUP_OFFBOX_REMOTE%%:*}" == *[,=]* ]]; then
+    # Not echoed: the value is the credential.
+    bad "BACKUP_OFFBOX_REMOTE is an inline rclone connection string or carries ',key=value'"
+    printf '      overrides, which put the credential in rclone'"'"'s argv, the journal and syslog.\n'
+    printf '      Name a remote configured with sudo rclone config; backup-push.sh refuses this.\n'
   else
     pass "off-box backup configured: ${BACKUP_OFFBOX_REMOTE} (age-encrypted)"
   fi
