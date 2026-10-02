@@ -211,6 +211,15 @@ stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP, and completed;
 an edit to the stage was caught by the smoke check and undone by
 `scripts/authentik-blueprints.sh`.
 
+The stage only asks where it runs, so the check reads that too: the brand
+answering for `auth.${DOMAIN}` must sign people in through
+`default-authentication-flow`, which must run the stage before it logs anyone
+in, and every policy on that flow or its stages must be the one Authentik's
+own blueprint binds there, code and all. A binding deleted, a policy edited to
+`return False` or the brand pointed at another flow each left every login
+without a second factor while the old check passed; each is now named, and an
+apply restores all but an added policy, which is removed by hand.
+
 Two consequences to plan for:
 
 - **The worker applies the blueprint when its file changes, not otherwise.**
@@ -253,7 +262,7 @@ flowchart LR
   B -->|"gateway-admins, and not a member"| NO(["access denied"])
   B -->|"none: api.${DOMAIN} alone"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and nothing else"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and api.${DOMAIN}"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
@@ -272,17 +281,26 @@ Jellyfin.
 Every provider also has `intercept_header_auth` off. On, the outpost takes an
 `Authorization` header as credentials, and an app password there signs in
 without the second factor. Off, the header reaches the application, which is
-what the \*arrs' and Proxmox's own logins need.
+what the \*arrs' and Proxmox's own logins need. And every provider states no
+unauthenticated paths, no cookie domain and no sign-in flow of its own: a
+path in `skip_path_regex` is answered with no session at all, a cookie domain
+hands one host's session to every name under it, and a provider's own flow
+replaces the brand's. `make smoke` fails any of the three, whoever set it.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy,
-enrols a second factor, and joins `jellyfin-users`, which admits Jellyfin and
-nothing else. Tested: without an invitation, with an expired one, and with one
-already opened, the flow refused; a weak password was refused at the prompt.
-The link is spent when it is first opened, so a preview that fetched it would
-spend it - but the flow's page is a script that fetches nothing until a
-browser runs it, and no one outside the house can resolve its name.
+enrols a second factor, and joins `jellyfin-users`, which Jellyfin admits;
+like every account, it also passes forward auth on `api.${DOMAIN}`, which is
+bound to no group. Its username is lower-case and unlike any other ignoring
+case, and Jellyfin knows it as `sso-<username>`: the SSO plugin signs a name
+in as whichever Jellyfin account bears it, ignoring case, so a bare name could
+land on another member's account or on Jellyfin's local administrator. Tested:
+without an invitation, with an expired one, and with one already opened, the
+flow refused; a weak password was refused at the prompt. The link is spent
+when it is first opened, so a preview that fetched it would spend it - but the
+flow's page is a script that fetches nothing until a browser runs it, and no
+one outside the house can resolve its name.
 
 ## Authenticating services on the Proxmox host
 

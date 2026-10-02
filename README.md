@@ -305,7 +305,7 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
-make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and nothing else
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and api.<domain>
 make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template

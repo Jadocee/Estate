@@ -173,7 +173,16 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw jf kuma
+  local secret pg csb csf wgpw akpw jf kuma value written=0
+  # Nothing below stops on its own failure, and a half-written .env is skipped
+  # by the next run, so every failure removes it. An empty
+  # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
+  # with its initial-setup flow open to the first visitor.
+  if ! command -v openssl >/dev/null || ! command -v python3 >/dev/null; then
+    rm -f .env
+    echo "    openssl and python3 generate the secrets; install them and run this step again" >&2
+    return 1
+  fi
   secret="$(openssl rand -base64 60 | tr -d '\n')"
   pg="$(openssl rand -base64 36 | tr -d '\n')"
   csb="$(openssl rand -hex 32)"
@@ -197,7 +206,16 @@ for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("UPTIME_KUMA_PASSWORD", kuma)):
     s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
-'
+' && written=1
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$kuma"; do
+    [[ -n "${value}" ]] || written=0
+  done
+  if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
+     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env; then
+    rm -f .env
+    echo "    the secrets were not all generated and written, so .env was removed; run this step again" >&2
+    return 1
+  fi
 
   cat <<'NEXT'
     .env created at mode 600, with the eight generated secrets filled in.

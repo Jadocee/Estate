@@ -834,8 +834,9 @@ case $? in
   2) bad "${akcheck}" ;;
   *) bad "Authentik differs from its blueprints:"
      printf '%s\n' "${akcheck}" | sed 's/^/      /'
-     printf '      ./scripts/authentik-blueprints.sh applies them again. A binding named above as one no\n'
-     printf '      blueprint declares is removed in Authentik: an apply never removes one.\n' ;;
+     printf '      ./scripts/authentik-blueprints.sh applies them again, but for a line that says what to do\n'
+     printf '      instead. A binding named above as one no blueprint declares is removed in Authentik: an\n'
+     printf '      apply never removes one.\n' ;;
 esac
 
 # ---------------------------------------------------------------------------

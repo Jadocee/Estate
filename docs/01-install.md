@@ -281,9 +281,11 @@ bound to them:
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
-- `AUTHENTIK_BOOTSTRAP_PASSWORD`: Authentik reads it on an empty database
-  only. Change `akadmin`'s password in Authentik, and this line if you keep it
-  as the record;
+- `AUTHENTIK_BOOTSTRAP_PASSWORD`: Authentik reads it only on a database it
+  has not set up, and nothing here applies the blueprint that reads it again,
+  so a deleted `akadmin` stays deleted. Change `akadmin`'s password in
+  Authentik, and this line if you keep it as the record. It cannot be emptied:
+  Compose requires it;
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
@@ -442,14 +444,17 @@ openssl rand -base64 36          # PG_PASS
 openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
-openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD  (a fresh install only)
+openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
-Authentik's own bootstrap blueprint on an empty database and never read again.
-An install that predates it leaves it empty. `JELLYFIN_OIDC_CLIENT_SECRET` is
-the secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
+Authentik's own bootstrap blueprint on a database it has not set up and never
+read again. It is required even so: started on an empty database without it,
+Authentik would offer `akadmin`'s password to whoever opened
+`https://auth.<domain>/` first. An install that predates it sets any generated
+value, which its `akadmin` never sees. `JELLYFIN_OIDC_CLIENT_SECRET` is the
+secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
 value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 `make validate` compares the two when that checkout sits beside this one. To
 rotate it, change it in both, then `make reload` here and `make sso` there.
@@ -967,10 +972,15 @@ ahead of the code.
      it from there;
    - the invitation flow. `make invite FOR=<name>` prints a link that works
      once and expires after `DAYS`, seven unless given. Whoever opens it
-     chooses a username and a password, which Authentik's password policy
-     checks, enrols a second factor, and joins `jellyfin-users`. The link is
-     spent the moment it is opened, so it is finished in one browser; revoke
-     an unused one under Directory, Invitations.
+     chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
+     unlike any existing one ignoring case, and a password, which Authentik's
+     password policy checks, enrols a second factor, and joins
+     `jellyfin-users`. Jellyfin knows the account as `sso-<username>`, so no
+     chosen name can land on a local Jellyfin account; name none of those
+     `sso-` anything. The link is spent the moment it is opened, so it is
+     finished in one browser; revoke an unused one under Directory,
+     Invitations. The account also passes forward auth on every route bound
+     to no group, `api.<domain>` today, which `make invite` names.
 
    To make someone an administrator, add them to `gateway-admins` under
    Directory, Groups: the blueprint set that group's members once, when it
@@ -982,9 +992,10 @@ ahead of the code.
    later needs its provider in `access.yaml` too, and `make validate` fails
    until it has one.
 
-   An install from before the blueprints keeps `akadmin` as it is: leave
-   `AUTHENTIK_BOOTSTRAP_PASSWORD` empty, add `JELLYFIN_OIDC_CLIENT_SECRET`,
-   and `make reload`. A provider or application made by hand under the same
+   An install from before the blueprints keeps `akadmin` as it is: set
+   `AUTHENTIK_BOOTSTRAP_PASSWORD` to a generated value, which a database
+   Authentik has set up never reads, add `JELLYFIN_OIDC_CLIENT_SECRET`, and
+   `make reload`. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for

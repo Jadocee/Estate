@@ -38,7 +38,7 @@ required=(
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
-  UPTIME_KUMA_PASSWORD
+  AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -93,8 +93,9 @@ jfsecret="${JELLYFIN_OIDC_CLIENT_SECRET:-}"
 if [[ -n "${jfsecret}" && "${jfsecret}" != generate-with* && ! "${jfsecret}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
   bad "JELLYFIN_OIDC_CLIENT_SECRET must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
 fi
-# Read once, by Authentik, on an empty database; the admin account it makes is
-# the one that administers everything else.
+# Read by Authentik on a database it has not set up, where empty would leave
+# its initial-setup flow open to the first visitor; the admin account it makes
+# is the one that administers everything else.
 akpw="${AUTHENTIK_BOOTSTRAP_PASSWORD:-}"
 if [[ -n "${akpw}" && ${#akpw} -lt 16 ]]; then
   bad "AUTHENTIK_BOOTSTRAP_PASSWORD is ${#akpw} characters; akadmin administers everything, so use at least 16"
@@ -1525,6 +1526,9 @@ for host, (router, admin) in sorted(guarded.items()):
     if p["intercept_header_auth"]:
         problems.append("%s takes an Authorization header as credentials, which signs in without the second factor"
                         % pname)
+    if (p.get("skip_path_regex") or "").strip() or (p.get("cookie_domain") or "").strip() or p.get("authentication_flow"):
+        problems.append("%s sets skip_path_regex, cookie_domain or authentication_flow: a path through with no "
+                        "session, a cookie shared across names, or a sign-in without the brand's second factor" % pname)
 for host, (pname, p) in sorted(providers.items()):
     if host not in guarded:
         problems.append("access.yaml has a provider for %s (%s), and no router with forward auth answers for it"
@@ -1554,6 +1558,10 @@ if enrol["without_invitation"] or not stages or stages[0] != enrol["invitation_s
 mfa = declared["mfa"]["name"]
 if mfa not in stages or enrol["login_stage"] not in stages or stages.index(mfa) > stages.index(enrol["login_stage"]):
     problems.append("the household-enrollment flow logs a new account in before %s makes it enrol a second factor" % mfa)
+
+for name in declared["bootstrap"]["applied_by"]:
+    problems.append("%s applies Authentik's bootstrap blueprint, which makes a deleted or renamed akadmin again"
+                    % name)
 
 files = sorted(os.path.basename(f) for f in glob.glob(os.path.join(sys.argv[3], "*.yaml")))
 listed = re.search(r"^BLUEPRINTS=\(([^)]*)\)", open(sys.argv[4]).read(), re.M)
