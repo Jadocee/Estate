@@ -50,31 +50,81 @@ space and no time, and `link()` refuses to cross filesystems: across two, every
 import silently becomes a full copy. `host-prep.sh` refuses a split tree and
 proves a hardlink works before the stack starts.
 
+This host has three disks, and each has one job:
+
+| Disk | Holds | Set up in |
+|---|---|---|
+| the 250 GB SSD | Proxmox VE, and every VM's OS disk (`local-lvm`) | the gateway's docs/08-proxmox.md |
+| the larger HDD | `DATA_ROOT`: `torrents/`, `media/` and `transcode/`, passed whole to this VM | option a, below |
+| the other HDD | the host's `backup` storage: Proxmox's VM backups, and the disk `BACKUP_DEST` lives on | section 4 |
+
+Losing any one disk then costs one thing:
+
+- **The SSD:** restored from the second HDD.
+- **The second HDD:** only the backup history.
+- **The library's HDD:** the library itself, which has no copy. It is also
+  the one thing that can be fetched again: Sonarr's and Radarr's databases,
+  backed up on the second HDD, list everything it held.
+
 Three ways to give the VM that filesystem, in order of preference:
 
 **a. Pass a whole disk through.** The simplest and the fastest. The VM owns
-the disk outright; the host stops using it.
+the disk outright; the host stops using it. On this host, it is the larger
+HDD.
 
-The web UI has no field for a whole disk, so this one is a command, in the
-node's Shell:
+**1. Find the disk, and what it holds.** On the node, **Disks** lists each
+disk with its model, serial, size, usage and S.M.A.R.T. health. The disk for
+the VM must show no usage by the host: no LVM, no ZFS and no directory storage
+on it. Then, in the node's Shell, get its stable name and its contents:
+
+```bash
+ls -l /dev/disk/by-id/ | grep -v part   # ata-<model>_<serial> -> ../../sdb
+lsblk -f /dev/sdb                       # the name above; FSTYPE and LABEL: empty, or an old library?
+```
+
+**2. Pass it to the VM.** The web UI has no field for a whole disk, so this
+step is a command, in the same Shell:
 
 ```bash
 # by-id, never /dev/sdX, which can change at boot
-ls -l /dev/disk/by-id/ | grep -v part
-qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0,discard=on
-```
-
-```bash
-# in the VM
-mkfs.ext4 -L media /dev/sdb
-echo 'LABEL=media /srv/media/data ext4 defaults,noatime 0 2' >> /etc/fstab
-mkdir -p /srv/media/data && mount /srv/media/data
+qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0
 ```
 
 `backup=0` keeps a multi-terabyte library out of Proxmox's VM backups
-(section 4). The old stack's single `/mnt/hdd1` disk fits this option as it
-is: pass it through and mount it at `DATA_ROOT`, and migrate the tree as
-docs/05-operations.md describes.
+(section 4). An HDD has no TRIM, so `discard=on` buys nothing here; add it
+for an SSD.
+
+**3. In the VM, the disk is `/dev/sdb`.** What comes next depends on what
+`lsblk -f` showed.
+
+- **Empty, or holding nothing you want:** make the filesystem. This erases
+  the disk.
+
+  ```bash
+  mkfs.ext4 -L media /dev/sdb
+  ```
+
+- **The old library**, such as the old stack's `/mnt/hdd1`: **do not format
+  it**.
+  - **If it is ext4 or XFS**, which keep hardlinks and Linux ownership, use
+    its filesystem as it is. Label it, so that the mount below finds it:
+    `e2label /dev/sdb1 media`, or `xfs_admin -L media /dev/sdb1`, naming the
+    partition `lsblk -f` showed in the VM (`/dev/sdb1` as a rule). Then
+    rearrange its tree as docs/05-operations.md describes.
+  - **If it is NTFS or exFAT**, it cannot serve: copy the library off,
+    format the disk, and copy the library back.
+
+**4. Mount it at `DATA_ROOT`.**
+
+```bash
+echo 'LABEL=media /srv/media/data ext4 defaults,noatime 0 2' >> /etc/fstab   # xfs, for an XFS disk
+mkdir -p /srv/media/data && mount /srv/media/data
+```
+
+The host still sees the physical disk, so it goes on watching its
+S.M.A.R.T. health in the same **Disks** list. Its notifications report a
+failing disk (the gateway's docs/08-proxmox.md, section 9). Inside the VM the
+disk is virtual, and reports no health of its own.
 
 **b. virtiofs**, when the host must keep the filesystem - a ZFS dataset, or a
 disk another guest also reads. Proxmox VE 8.4 and later configure it in the
@@ -303,6 +353,46 @@ copy of `CONFIG_ROOT` every night (docs/05-operations.md). Outside it,
 Proxmox's own backup of the OS disk brings back the whole VM - Debian, Docker,
 images, configuration - in one restore.
 
+**Both layers land on the second HDD**, apart from the SSD they protect and
+from the library:
+
+1. **Make it a storage.** On the node, **Disks > Directory > Create**: the
+   second HDD, filesystem `ext4`, name `backup`, with **Add Storage** ticked.
+   The disk must be unused. If it holds anything, look at what it holds
+   before **Disks > Wipe Disk**, which erases it.
+2. **Let it hold both kinds.** **Datacenter > Storage > backup > Edit**:
+   Content **Backup** and **Disk image**.
+3. **Give the VM's own archives a disk there.** On the VM, **Hardware > Add >
+   Hard Disk**:
+   - storage `backup`;
+   - 200 GiB, as qcow2, which grows only as it fills;
+   - **Backup** unticked, so that Proxmox does not back up the backups.
+
+   In the VM it is `/dev/sdc`:
+
+   ```bash
+   mkfs.ext4 -L backup /dev/sdc
+   echo 'LABEL=backup /srv/backup ext4 defaults,noatime 0 2' >> /etc/fstab
+   mkdir -p /srv/backup && mount /srv/backup
+   ```
+
+   `BACKUP_DEST=/srv/backup/media`, the default, is then on the HDD.
+4. **Point Proxmox's backup job at it**, below.
+
+After a reinstall of the host, mount the disk again and add the storage
+without formatting anything. **Disks > Directory > Create** would format the
+disk, so instead, in the Shell:
+
+```bash
+mkdir -p /mnt/pve/backup
+echo "UUID=$(blkid -s UUID -o value /dev/sdc1) /mnt/pve/backup ext4 defaults 0 2" >> /etc/fstab
+mount /mnt/pve/backup
+```
+
+Then add it under **Datacenter > Storage > Add > Directory**: ID `backup`,
+directory `/mnt/pve/backup`, the same two contents. Use the second HDD's own
+device name, from `lsblk -f`; `/dev/sdc1` above is only an example.
+
 - Snapshot mode with the guest agent: Proxmox freezes the filesystem for the
   instant of the snapshot, so the databases are captured consistent rather
   than torn.
@@ -311,9 +401,13 @@ images, configuration - in one restore.
 - Schedule it after the VM's own backup, 04:00 or later, so each Proxmox
   backup also carries that night's archive if `BACKUP_DEST` is on the OS disk.
 
-In the web UI: **Datacenter > Backup > Add**, the storage that holds backups,
-Schedule `04:30`, Selection mode *Include selected VMs* with this VM ticked,
-and Mode **Snapshot**.
+In the web UI: **Datacenter > Backup > Add**:
+
+- Storage `backup`;
+- Schedule `04:30`;
+- Selection mode *Include selected VMs*, with this VM ticked;
+- Mode **Snapshot**;
+- on the Retention tab, *Keep Last* `7`.
 
 ## 5. The way back in
 
