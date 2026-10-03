@@ -481,6 +481,29 @@ else
     fi
   fi
 fi
+# The sync trusts the standby's own certificate alone and stops at its expiry,
+# so its last 30 days fail here, daily, while there is time to renew it. The
+# file is held to validate.sh's shape first: openssl reads DER, which the sync
+# cannot, and only the first of several certificates, where the sync trusts each.
+if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  :
+elif [[ -z "${STANDBY_ADGUARD_CERT:-}" || ! -r "${STANDBY_ADGUARD_CERT}" ]]; then
+  bad "STANDBY_ADGUARD_CERT is unset or unreadable — the sync cannot verify the standby (docs/07-standby.md §8)"
+elif sb_mode="$(stat -L -c %a "${STANDBY_ADGUARD_CERT}")" && (( (8#${sb_mode} & 8#004) == 0 )); then
+  bad "STANDBY_ADGUARD_CERT is mode ${sb_mode}, not readable by all, and the sync reads it as uid 1001: chmod 644 it"
+elif [[ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "${STANDBY_ADGUARD_CERT}")" != 1 ]] ||
+     grep -q -- 'PRIVATE KEY-----' "${STANDBY_ADGUARD_CERT}"; then
+  bad "STANDBY_ADGUARD_CERT is not one PEM certificate and nothing else — make validate says what is wrong"
+elif ! need openssl; then
+  skip "the standby's certificate — openssl is not installed"
+elif ! sb_end="$(openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -enddate 2>/dev/null)"; then
+  bad "STANDBY_ADGUARD_CERT is not a certificate openssl can read — the sync cannot verify the standby"
+elif ! openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+  bad "the standby's certificate ends ${sb_end#notAfter=}, within 30 days or already: make adguard on the"
+  printf '      standby renews it; copy its tls/adguard.crt to STANDBY_ADGUARD_CERT. The sync stops at expiry\n'
+else
+  pass "the standby's certificate, which the sync pins, is good until ${sb_end#notAfter=}"
+fi
 
 # ---------------------------------------------------------------------------
 # AdGuard's own settings: the ones the probes above depend on and the sync

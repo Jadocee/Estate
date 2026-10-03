@@ -733,7 +733,8 @@ Setup complete. What is not automated, because it needs a browser or a router:
                To turn it on: set both, then make reload; then build
                selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and
-               STANDBY_ADGUARD_PASSWORD, and make reload again.
+               STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here and
+               name it as STANDBY_ADGUARD_CERT, and make reload again.
                docs/07-standby.md §8
 
 Then confirm the parts that fail silently:

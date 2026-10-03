@@ -736,13 +736,16 @@ migrates forward only.
 Two things are outside the backup by design: `.env` unless you encrypted it,
 and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`,
 `failover-setup.sh` and `schedule.sh` after rebuilding a Pi, then, with
-failover on, `make standby-sync`, which pushes the restored AdGuard's settings to the
-standby and proves the restored AdGuard still accepts `ADGUARD_USER` and
-`ADGUARD_PASSWORD`. The standby itself is not backed up at all: it is rebuilt
-from its repository and the first sync. A freshly rebuilt standby holds only
-its `adguard-setup.sh` seeds, and the sync recognises that and pushes. One
-that was only partly reset, or whose blocklists changed, is refused as
-changed on the standby, and its first push is `make standby-sync FORCE=1`
+failover on, copy the standby's certificate back to the path
+`STANDBY_ADGUARD_CERT` names, which the backup does not hold either
+([07-standby.md](07-standby.md) §8 step 4), and run `make standby-sync`, which
+pushes the restored AdGuard's settings to the standby and proves the restored
+AdGuard still accepts `ADGUARD_USER` and `ADGUARD_PASSWORD`. The standby
+itself is not backed up at all: it is rebuilt from its repository and the
+first sync. A freshly rebuilt standby holds only its `adguard-setup.sh` seeds,
+and the sync recognises that and pushes. One that was only partly reset, or
+whose blocklists changed, is refused as changed on the standby, and its first
+push is `make standby-sync FORCE=1`
 ([07-standby.md](07-standby.md) §10).
 
 Losing `gw_authentik_db` without a dump means rebuilding every provider,

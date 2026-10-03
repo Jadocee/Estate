@@ -3,5 +3,6 @@ vms/*/.env
 *.bak
 *.tmp
 acme.json
+/standby-adguard.crt
 config/rendered/**
 !config/rendered/**/.gitkeep

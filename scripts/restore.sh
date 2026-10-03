@@ -763,7 +763,10 @@ Restored. Two things are not in the backup and may need attention:
       sudo ./scripts/failover-setup.sh
 
 And, with failover on, push the restored AdGuard settings to the standby, which
-also proves the restored AdGuard still accepts ADGUARD_USER/ADGUARD_PASSWORD:
+also proves the restored AdGuard still accepts ADGUARD_USER/ADGUARD_PASSWORD.
+On a new card, first copy the standby's tls/adguard.crt to the path
+STANDBY_ADGUARD_CERT names, which the backup does not hold (docs/07-standby.md
+§8 step 4):
 
   make standby-sync
 DONE

@@ -265,12 +265,70 @@ elif [[ -n "${STANDBY_ADGUARD_USER:-}" ]] &&
   bad "STANDBY_ADGUARD_* is set but ADGUARD_USER/ADGUARD_PASSWORD are not — the sync reads"
   printf '      the Pi'"'"'s own AdGuard with them, so schedule.sh installs nothing\n'
 fi
-# The push is plain HTTP on the LAN, so the standby's password is on the wire
-# every fifteen minutes. The Pi's own must never travel with it.
+# The standby holds its own password, on a lesser box. The Pi's own must never
+# be there with it.
 if [[ -n "${STANDBY_ADGUARD_PASSWORD:-}" &&
       "${STANDBY_ADGUARD_PASSWORD}" == "${ADGUARD_PASSWORD:-}" ]]; then
-  bad "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD — the standby's password crosses the"
-  printf '      LAN in cleartext on every sync, so reusing it hands out the Pi'"'"'s AdGuard too\n'
+  bad "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD — the standby holds its password, so reusing"
+  printf '      it puts the Pi'"'"'s AdGuard login on the Zero\n'
+fi
+
+# The sync reaches the standby over HTTPS alone, trusting the certificate its
+# adguard-setup.sh made and nothing else, so the file named here is the whole
+# of that trust. A CA would admit whatever it signs for the standby's address,
+# a second certificate would be trusted too, and a key has no business on
+# this Pi. The sync reads the file as its image's USER 1001, not as root
+# (adguardhome-sync v0.9.3 Dockerfile L57). Expiry fails every sync, which
+# alerts; here it is only a note, so a lapse on the optional standby never
+# holds up this Pi's make up, restart or update.
+sb_cert="${STANDBY_ADGUARD_CERT:-}"
+if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_LAN_IP:-}" ]]; then
+  :
+elif [[ -z "${sb_cert}" ]]; then
+  bad "STANDBY_ADGUARD_CERT is unset — the sync reaches the standby only over HTTPS, trusting the"
+  printf '      certificate its adguard-setup.sh made, tls/adguard.crt there (docs/07-standby.md §8)\n'
+elif [[ "${sb_cert}" != /* ]]; then
+  bad "STANDBY_ADGUARD_CERT is ${sb_cert}, not an absolute path — Compose would resolve it from stacks/"
+elif [[ ! -f "${sb_cert}" || ! -r "${sb_cert}" ]]; then
+  bad "STANDBY_ADGUARD_CERT ${sb_cert} is missing or unreadable — copy tls/adguard.crt from the standby (docs/07-standby.md §8)"
+elif sb_mode="$(stat -L -c %a "${sb_cert}")" && (( (8#${sb_mode} & 8#004) == 0 )); then
+  bad "STANDBY_ADGUARD_CERT ${sb_cert} is mode ${sb_mode}, not readable by all — the sync reads it as uid 1001"
+  printf '      in its container, not as root, and a public certificate needs no secrecy: chmod 644 it\n'
+elif ! command -v openssl >/dev/null; then
+  note "openssl absent — STANDBY_ADGUARD_CERT was not checked, so the sync's trust in the standby is unverified"
+else
+  sb_certs="$(grep -c -- '-----BEGIN CERTIFICATE-----' "${sb_cert}")"
+  sb_names="$(openssl x509 -in "${sb_cert}" -noout -ext subjectAltName 2>/dev/null |
+              grep -oE '(IP Address|DNS|email|URI):[^, ]+' | tr '\n' ' ')"
+  sb_names="${sb_names% }"
+  if grep -q -- 'PRIVATE KEY-----' "${sb_cert}"; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} holds a private key — only the standby's certificate belongs"
+    printf '      on this Pi: delete the file and copy tls/adguard.crt alone\n'
+  elif [[ "${sb_certs}" == 0 ]]; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} holds no PEM certificate — it is empty, DER or another PEM type,"
+    printf '      and the sync would trust nothing: copy tls/adguard.crt from the standby as it is\n'
+  elif [[ "${sb_certs}" != 1 ]]; then
+    bad "STANDBY_ADGUARD_CERT holds ${sb_certs} certificates, not one — the sync would trust each of them"
+  elif ! openssl x509 -in "${sb_cert}" -noout 2>/dev/null; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} is not a certificate openssl can read"
+  elif openssl x509 -in "${sb_cert}" -noout -ext basicConstraints 2>/dev/null | grep -q 'CA:TRUE'; then
+    bad "STANDBY_ADGUARD_CERT is a CA certificate — the sync would trust anything it signs for ${STANDBY_LAN_IP}"
+  elif [[ "${sb_names}" != "IP Address:${STANDBY_LAN_IP}" ]]; then
+    bad "STANDBY_ADGUARD_CERT names ${sb_names:-nothing}, not IP Address:${STANDBY_LAN_IP} alone — it is"
+    printf '      not the certificate the standby'"'"'s adguard-setup.sh makes for STANDBY_LAN_IP\n'
+  else
+    sb_end="$(openssl x509 -in "${sb_cert}" -noout -enddate 2>/dev/null | cut -d= -f2)"
+    sb_fp="$(openssl x509 -in "${sb_cert}" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+    if ! openssl x509 -in "${sb_cert}" -noout -checkend 0 >/dev/null 2>&1; then
+      note "the standby's certificate expired on ${sb_end}, so every sync fails until make adguard on the"
+      printf '      standby makes a new one and its tls/adguard.crt is copied to %s (docs/07-standby.md §9.6)\n' "${sb_cert}"
+    else
+      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}; SHA-256 ${sb_fp}"
+      if ! openssl x509 -in "${sb_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+        note "the standby's certificate expires within 30 days: make adguard on the standby renews it, then copy tls/adguard.crt here"
+      fi
+    fi
+  fi
 fi
 
 # Compose reads COMPOSE_PROFILES from .env, and `up -d` would then start the
@@ -975,8 +1033,9 @@ fi
 # is read with its profile. Each rule below is a way the sync goes wrong quietly.
 if command -v python3 >/dev/null; then
   compose --profile standby-sync config --format json >"${RENDERED}/.compose-sync.json" 2>/dev/null
-  syncsvc="$(python3 - "${RENDERED}/.compose-sync.json" 2>&1 <<'SYNCPY'
-import json, re, sys
+  syncsvc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" STANDBY_ADGUARD_CERT="${STANDBY_ADGUARD_CERT:-}" \
+             python3 - "${RENDERED}/.compose-sync.json" 2>&1 <<'SYNCPY'
+import json, os, re, sys
 
 try:
     svc = json.load(open(sys.argv[1]))["services"]["adguardhome-sync"]
@@ -1020,6 +1079,52 @@ for key in sorted(env):
                         "replica, and the README's doubled names are never read" % key)
 if "PRINT_CONFIG_ONLY" in env or str(env.get("LOG_LEVEL", "")).lower() == "debug":
     problems.append("PRINT_CONFIG_ONLY or LOG_LEVEL=debug is set - both write the passwords to the journal")
+# HTTPS to the standby, trusting its own certificate alone. Go 1.27 reads
+# SSL_CERT_FILE in place of the system bundle but still reads every file in
+# /etc/ssl/certs, where this image keeps the public roots, unless SSL_CERT_DIR
+# names another directory (crypto/x509 root.go L153-L204).
+want_url = "https://%s:3443" % os.environ.get("STANDBY_LAN_IP", "")
+if env.get("REPLICA1_URL") != want_url:
+    problems.append("REPLICA1_URL is %r, not %r - the standby's API is HTTPS on 3443, its firewall admits "
+                    "nothing else, and plain HTTP would carry its password in clear" % (env.get("REPLICA1_URL"), want_url))
+pin_dir = "/etc/standby-adguard"
+if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR") != pin_dir:
+    problems.append("SSL_CERT_FILE is %r and SSL_CERT_DIR %r, not %s/adguard.crt and %s - Go would trust "
+                    "the image's public roots as well as the standby's certificate"
+                    % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
+# The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
+# file or a flag (--replica-insecure-skip-verify) switches verification off
+# where nothing above would see it (v0.9.3 Dockerfile L52-L53,
+# internal/config/file.go L12-L25, flags.go L72-L76); Go reads every file in
+# SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
+for key in ("command", "entrypoint"):
+    if svc.get(key):
+        problems.append("%s is %s - the image's own CMD is the one verified, and a flag such as "
+                        "--replica-insecure-skip-verify would switch the pin off unseen" % (key, svc[key]))
+for key in ("volumes_from", "configs", "secrets"):
+    if svc.get(key):
+        problems.append("%s is set - the tool needs no file but the pin: one at "
+                        "/config/adguardhome-sync.yaml is its configuration, and one in %s is trusted"
+                        % (key, pin_dir))
+pins = svc.get("volumes") or []
+want_src = os.environ.get("STANDBY_ADGUARD_CERT") or "/dev/null"
+if [v.get("target") for v in pins] != [pin_dir + "/adguard.crt"]:
+    problems.append("the service mounts %s, not %s/adguard.crt alone - a file at "
+                    "/config/adguardhome-sync.yaml is the tool's configuration, and whatever else is in "
+                    "%s is trusted too" % ([v.get("target") for v in pins], pin_dir, pin_dir))
+elif pins[0].get("type") != "bind" or not pins[0].get("read_only") or \
+        (pins[0].get("bind") or {}).get("create_host_path") is not False:
+    problems.append("%s/adguard.crt is not a read-only bind with create_host_path false" % pin_dir)
+elif pins[0].get("source") != want_src:
+    problems.append("%s/adguard.crt is mounted from %r, not STANDBY_ADGUARD_CERT (%r)"
+                    % (pin_dir, pins[0].get("source"), want_src))
+for key in sorted(env):
+    if key.endswith("INSECURE_SKIP_VERIFY"):
+        problems.append("%s is set - the tool would accept any certificate, from anyone who answers for "
+                        "the standby's address" % key)
+if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
+    problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
+                    "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
 if svc.get("depends_on"):
     problems.append("depends_on is set - compose run would start, and could recreate, gw-adguardhome")
 if svc.get("ports"):
@@ -1032,7 +1137,7 @@ print("\n".join(problems) if problems else "CLEAN")
 SYNCPY
 )"
   if [[ "${syncsvc}" == CLEAN ]]; then
-    pass "the standby sync runs once, exits, and leaves blocklists, query log and stats to the standby"
+    pass "the standby sync runs once, exits, leaves blocklists, query log and stats to the standby, and reaches it over HTTPS trusting its certificate alone"
   elif [[ "${syncsvc}" == UNREADABLE ]]; then
     bad "could not read the adguardhome-sync service from 'docker compose --profile standby-sync config' — its settings are unverified"
   else
@@ -1812,7 +1917,7 @@ forged = packets([(env["LAN_IF"], list(anyone.address_exclude(host(standby)[0]))
 # What each standby chain stops, from its own address or any LAN host's.
 stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) + \
     packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [51821])
-stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000]) + \
+stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000, 3443]) + \
     packets([(env["LAN_IF"], sb)], docker, "tcp", [80, 443], "gw-edge") + \
     packets([(env["LAN_IF"], sb)], docker, "udp", [443], "gw-edge")
 for target, rules, stops, what in (
@@ -1875,9 +1980,12 @@ if failover:
     # The standby takes PI_LAN_IP for the Pi, and everything forwarded here
     # leaves as PI_LAN_IP: peers and containers alike.
     must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s" % to(p))
+    # Plain HTTP to the standby's AdGuard from anything forwarded, gw_dns
+    # included: the sync speaks HTTPS on 3443, and only gw_dns may.
     must_drop(order, "forward", fwd, packets(peers + bridges, host(standby), "tcp", [22]) +
               packets(peers + bridges, host(vip), "tcp", [22]) +
-              packets(peers + [b for b in bridges if b[0] != "gw-dns"], host(standby), "tcp", [3000]),
+              packets(peers + bridges, host(standby), "tcp", [3000]) +
+              packets(peers + [b for b in bridges if b[0] != "gw-dns"], host(standby), "tcp", [3443]),
               lambda p: "%s to %s" % (who(p), to(p)))
     must_drop(order, "forward", fwd, [p for p in stops_fwd if p["iif"] == env["LAN_IF"]],
               lambda p: "the standby to %s, and so wg-easy's login through Traefik" % to(p))
@@ -3181,7 +3289,7 @@ else
   logs="${RENDERED}/synclogs"
   mkdir -p "${logs}"
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
-  pair='"from":"adguardhome:3000","to":"192.0.2.3:3000"'
+  pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:36\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.3\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:187\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
@@ -3915,6 +4023,36 @@ else:
               "MASTERs, and differing scripts break the priority order: %s" % ", ".join(diff))
     else:
         print("OK   VRRP version, router id, advert interval, VIP and health scripts agree")
+
+# Where the sync pushes: REPLICA1_URL here, and on the standby the port it
+# publishes on STANDBY_LAN_IP, its forward grant from the Pi, and the port
+# adguard-setup.sh gives AdGuard's HTTPS.
+dns = (read(gw / "stacks/dns.yaml") or b"").decode(errors="replace")
+url = re.search(r"(?m)^\s*REPLICA1_URL:\s*[\"']?https://\$\{STANDBY_LAN_IP[^}]*\}:(\d+)[\"']?\s*$", dns)
+if not url:
+    print("FAIL stacks/dns.yaml has no REPLICA1_URL of https://${STANDBY_LAN_IP}:<port>")
+else:
+    port = url.group(1)
+    compose_sb = (read(sb / "compose.yaml") or b"").decode(errors="replace")
+    nft_sb = "\n".join(re.sub(r"#.*", "", l) for l in (read(sb / "config/templates/nftables/standby.nft.tmpl")
+                                                         or b"").decode(errors="replace").splitlines())
+    setup_sb = (read(sb / "scripts/adguard-setup.sh") or b"").decode(errors="replace")
+    pub = re.findall(r"(?m)^\s*-\s*[\"']?\$\{STANDBY_LAN_IP[^}]*\}:%s:(\d+)/tcp[\"']?\s*$" % port, compose_sb)
+    missing = []
+    if len(pub) != 1:
+        missing.append("compose.yaml publishes ${STANDBY_LAN_IP}:%s/tcp %d times, not once" % (port, len(pub)))
+    elif not re.search(r"[\"']port_https[\"']:\s*%s\b" % pub[0], setup_sb):
+        missing.append("adguard-setup.sh does not set port_https to %s, where compose.yaml forwards %s"
+                       % (pub[0], port))
+    if not re.search(r"(?m)\bct status dnat tcp dport %s ip saddr \$\{PI_LAN_IP\} accept\b" % port, nft_sb):
+        missing.append("standby.nft.tmpl has no 'ct status dnat tcp dport %s ip saddr ${PI_LAN_IP} accept'"
+                       % port)
+    if missing:
+        print("FAIL the standby does not serve the sync as this Pi pushes it, to https://STANDBY_LAN_IP:%s "
+              "from PI_LAN_IP alone: %s" % (port, "; ".join(missing)))
+    else:
+        print("OK   the standby publishes, admits from the Pi and serves HTTPS on %s, where REPLICA1_URL "
+              "pushes" % port)
 print("DONE")
 PARITYPY
 )"
