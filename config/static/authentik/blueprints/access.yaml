@@ -27,9 +27,12 @@ context:
   forward_auth: &forward-auth
     <<: *provider-flows
     mode: forward_single
-    # On, an Authorization header is taken as credentials, and an app password
-    # there signs in without the second factor. Off, it reaches the application
-    # untouched, for the logins the *arrs and Proxmox keep of their own.
+    # Off, as upstream advises where the application reads Authorization
+    # itself, as the *arrs and Proxmox do. It does not stop an app password
+    # signing in without the second factor: the 2026.8.3 outpost takes the
+    # header either way, and this picks only a 401 over the sign-in redirect.
+    # What stops it is Traefik sending the outpost no Authorization at all
+    # (authRequestHeaders, and the outpost router leaving out /auth/).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
     # through with no session at all; a cookie domain hands this host's

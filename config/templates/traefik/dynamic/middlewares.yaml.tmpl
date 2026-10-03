@@ -52,6 +52,15 @@ http:
         # the read is uncapped and Traefik warns once per router on every
         # reload. Over the cap it answers 401: closed, not open.
         maxResponseBodySize: 65536
+        # The outpost is sent the session cookie and, with trustForwardHeader,
+        # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
+        # 2026.8.3 outpost signs in an app password with no second factor,
+        # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
+        # 226-269). Empty, the list sends every header. The application still
+        # receives Authorization: Traefik forwards the request, not this list.
+        authRequestHeaders:
+          - Cookie
+          - User-Agent
         authResponseHeaders:
           - X-authentik-username
           - X-authentik-groups

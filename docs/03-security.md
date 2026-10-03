@@ -396,14 +396,22 @@ Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
 `gateway-admins` alone, was admitted to Sonarr and Proxmox and refused
 Jellyfin.
 
-Every provider also has `intercept_header_auth` off. On, the outpost takes an
-`Authorization` header as credentials, and an app password there signs in
-without the second factor. Off, the header reaches the application, which is
-what the \*arrs' and Proxmox's own logins need. And every provider states no
-unauthenticated paths, no cookie domain and no sign-in flow of its own: a
-path in `skip_path_regex` is answered with no session at all, a cookie domain
-hands one host's session to every name under it, and a provider's own flow
-replaces the brand's. `make smoke` fails any of the three, whoever set it.
+Every provider also has `intercept_header_auth` off, as upstream advises where
+the application reads `Authorization` itself, which the \*arrs' and Proxmox's
+own logins do. That setting does not decide who signs in: the 2026.8.3 outpost
+takes an `Authorization` header as credentials either way, and a Basic app
+password there signs in with no second factor
+(`src/outpost/proxy/auth.rs:226-269`; run, with the setting off). So Traefik
+never sends the outpost one. The `authentik` middleware passes it the session
+cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers alone, and the
+outpost's router leaves the forward-auth endpoints under
+`/outpost.goauthentik.io/auth/` to each host's own router, where a client's
+header would otherwise reach them directly. The application still receives the
+header. `make validate` fails either undone. And every provider states no
+unauthenticated paths, no cookie domain and no sign-in flow of its own: a path
+in `skip_path_regex` is answered with no session at all, a cookie domain hands
+one host's session to every name under it, and a provider's own flow replaces
+the brand's. `make smoke` fails any of the three, whoever set it.
 
 That compares settings. `make smoke` also asks the outpost itself, at
 `authentik-server:9000` with the forwarded headers the `authentik` middleware

@@ -514,8 +514,9 @@ def compare(want, have, check=False):
         if h["mode"] != w["mode"]:
             out.append(("access.yaml", "%s is in mode %s, not %s" % (name, h["mode"], w["mode"])))
         if h["intercept_header_auth"] != w["intercept_header_auth"]:
-            out.append(("access.yaml", "%s takes an Authorization header as credentials, which passes "
-                                       "without the second factor" % name))
+            out.append(("access.yaml", "%s has intercept_header_auth %s, not %s as access.yaml states"
+                        % (name, "on" if h["intercept_header_auth"] else "off",
+                           "on" if w["intercept_header_auth"] else "off")))
         # Each is wrong whatever a blueprint says, so the value is judged and
         # not compared.
         if h["skip_path_regex"].strip():
