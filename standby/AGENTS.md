@@ -298,10 +298,12 @@ sudo ./scripts/validate.sh  # on the Zero: adds nft -c and keepalived --config-t
 make smoke                  # on the Zero, after the change is live
 ```
 
-Then, in the gateway checkout beside this one, run its `make validate`: parity
-with the gateway is checked only there. Firewall changes go through
-`make firewall`, which auto-reverts after 120 seconds unless confirmed; never
-apply nftables to this host by any other route.
+Then, in the gateway checkout beside this one, run
+`STANDBY_REPO=../selfhost-gateway-failover make validate`: parity with the
+gateway is checked only there, and a run that finds no checkout at
+`STANDBY_REPO` only notes that it did not check, which fails nothing. Firewall
+changes go through `make firewall`, which auto-reverts after 120 seconds
+unless confirmed; never apply nftables to this host by any other route.
 
 ---
 

@@ -15,9 +15,9 @@ host has. When the Pi recovers it takes the address back. The rest of the time
 this host answers its own probes, the gateway's sync and anyone who asks
 `STANDBY_LAN_IP` directly, and nothing else.
 
-It is called the *standby* in code and prose because *backup* already means the
-gateway's backups (`backup.sh`, `gateway-backup.timer`); the repository's name
-is the one exception.
+It is called the *standby* in code and prose, never the *backup*, because
+*backup* already means the gateway's backups (`backup.sh`,
+`gateway-backup.timer`).
 
 **The runbook is in the gateway repository:**
 [docs/07-standby.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md) — how the failover
@@ -269,7 +269,10 @@ Pins move here first, then on the gateway, while the Pi 4 holds `DNS_VIP`.
 rendered ruleset and `keepalived --config-test`. What this host cannot check —
 that its pins, Unbound configuration, probes and VRRP parameters match the
 gateway's — the gateway's `make validate` checks against a checkout of this
-repository beside its own.
+repository beside its own, named in `STANDBY_REPO`:
+`STANDBY_REPO=../selfhost-gateway-failover make validate` there. A run that
+finds no checkout at `STANDBY_REPO` only notes that parity was not checked,
+which fails nothing.
 
 ## Repository layout
 
