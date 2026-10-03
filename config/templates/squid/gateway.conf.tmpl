@@ -3,10 +3,12 @@ acl wg src ${WG_SUBNET}
 acl containers src ${DOCKER_SUBNET}
 
 # Squid sits on gw_edge, the network Traefik and every routed service share, so
-# it can resolve and reach containers directly. Without this deny, a LAN client
-# could proxy to gw-dozzle or authentik-server by name and arrive behind the
-# Traefik chain that is supposed to authenticate them. This proxy exists to
-# cache packages from the internet; private destinations are never its job.
+# it can reach containers directly by address; not by name, since
+# dns_nameservers below replaces Docker's resolver. Without this deny, a LAN
+# client could proxy to gw-dozzle's or authentik-server's address and arrive
+# behind the Traefik chain that is supposed to authenticate them. This proxy
+# exists to cache packages from the internet; private destinations are never
+# its job.
 acl internal_dst dst ${DOCKER_SUBNET}
 acl internal_dst dst ${LAN_SUBNET}
 acl internal_dst dst ${WG_SUBNET}

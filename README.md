@@ -119,14 +119,17 @@ flowchart LR
   NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
 
   SQ["squid"] --- NEDGE{{"gw_edge"}}
-  NEDGE -.->|"so Squid can resolve and reach every other<br/>container by name — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
+  NEDGE -.->|"so Squid can reach every other container<br/>by address — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
 ```
 
 `gw_security` is deliberately not `internal`: sealing it would break detection
 rather than harden it. And Squid sitting on `gw_edge` is why its configuration
 has to deny `internal_dst` — without that deny a LAN client could proxy to
-`gw-dozzle` or `authentik-server` by name and arrive behind the Traefik chain
-that was supposed to authenticate them.
+a container's `gw_edge` address and arrive behind the Traefik chain that was
+supposed to authenticate them. Container names do not resolve through Squid:
+`dns_nameservers ${PI_LAN_IP}` replaces Docker's resolver, and AdGuard holds
+no container names. The deny would refuse them anyway, since a `dst` ACL
+matches the resolved address.
 
 ## Design decisions
 
