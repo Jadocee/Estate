@@ -201,7 +201,7 @@ flowchart LR
   TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
   DROP(["DROP — an Ip-scoped ban: the source loses HTTP,<br/>DNS, WireGuard, SSH and Squid at once,<br/>and nothing here can reach it either"])
 
-  WL -.->|"the engine never issues a decision for these,<br/>which is the ONLY thing sparing an internal source:<br/>the bouncer has no trusted-IP concept of its own"| LAPI
+  WL -.->|"the engine's detections never ban these, which is<br/>the ONLY thing sparing an internal source: it filters no<br/>cscli, console or Central API decision, and the bouncer<br/>has no trusted-IP concept of its own"| LAPI
   LAPI --> BNC --> TBL --> DROP
 ```
 

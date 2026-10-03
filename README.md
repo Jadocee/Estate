@@ -327,7 +327,8 @@ make failover-status  # who holds DNS_VIP, the handover flag, and whether the st
 make handover     # hand DNS_VIP to the standby for planned work, if it answers (FORCE=1 overrides)
 make reclaim      # take it back
 make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
-make ban IP=x     # add a CrowdSec decision
+make ban IP=x     # add a CrowdSec decision; refuses a whitelisted address, and restarts the host
+                  # bouncer when the address is already in its sets, so the longer ban holds
 make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores

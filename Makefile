@@ -134,8 +134,48 @@ schedule: ## Install log rotation, pruning, the nightly backup, weekly drill, st
 decisions: ## List active CrowdSec bans
 	$(COMPOSE) exec crowdsec cscli decisions list
 
+# The engine's whitelist spares a source in the logs CrowdSec reads, never a
+# decision added here, and the host bouncer would drop a whitelisted address's
+# DNS, SSH and WireGuard in the kernel (AGENTS.md §5): one is refused. Read from
+# the rendered whitelist, not restated.
+define BAN_GUARD
+import ipaddress, sys
+try:
+    import yaml
+    ip = ipaddress.ip_address(sys.argv[1])
+    wl = (yaml.safe_load(open(sys.argv[2])) or {}).get("whitelist") or {}
+    nets = [ipaddress.ip_network(str(c), strict=False) for c in wl.get("cidr") or []]
+    nets += [ipaddress.ip_network(str(a)) for a in wl.get("ip") or []]
+except OSError as exc:
+    sys.exit("make ban: cannot read the rendered whitelist (%s); make reload renders it" % exc)
+except Exception as exc:
+    sys.exit("make ban: %s" % exc)
+if not nets:
+    sys.exit("make ban: the rendered whitelist names no network, so nothing can be judged; make reload renders it")
+# The host bouncer bans an IPv4-mapped address as plain IPv4 (nftables.go:184-235
+# at v0.0.36), so it is judged in that form, and must be given in it for
+# make unban and the restart below to find it.
+plain = getattr(ip, "ipv4_mapped", None) or ip
+hit = [str(n) for n in nets if plain in n]
+if hit:
+    sys.exit("make ban: %s is whitelisted (%s), and the host bouncer would still drop its DNS, SSH and WireGuard; refusing" % (ip, hit[0]))
+if plain != ip:
+    sys.exit("make ban: %s is IPv4-mapped, and the host bouncer bans it as %s; give it in that form" % (ip, plain))
+endef
+export BAN_GUARD
+
+# The host bouncer adds nothing for an address already in one of its sets, so
+# a longer ban keeps the earlier timeout in the kernel, and the LAPI never sends
+# it again (nftables.go at v0.0.36). Restarting it re-applies every decision at
+# its longest from its first pull, at the cost of a second without kernel bans.
 ban: ## Ban an address: make ban IP=203.0.113.10 [DURATION=24h]
+	@python3 -c "$$BAN_GUARD" "$(IP)" config/rendered/crowdsec/whitelists.yaml
 	$(COMPOSE) exec crowdsec cscli decisions add --ip $(IP) --duration $(or $(DURATION),24h)
+	@if systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null && \
+	    sudo nft list table ip crowdsec 2>/dev/null | grep -Fqw -- "$(IP)"; then \
+	  echo "$(IP) was already in the host bouncer's sets, which keep the earlier timeout: restarting it"; \
+	  sudo systemctl restart crowdsec-firewall-bouncer; \
+	fi
 
 unban: ## Remove a ban: make unban IP=203.0.113.10
 	$(COMPOSE) exec crowdsec cscli decisions delete --ip $(IP)
