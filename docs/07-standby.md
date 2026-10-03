@@ -442,8 +442,9 @@ a drop for every other source.
 
 **The standby is not an administrator here.** Its address is inside
 `lan-only`, and inside `trusted_admin` unless `TRUSTED_ADMIN_NARROW=1`. The
-Pi's `input` chain drops it to 22 and 51821 above the `trusted_admin`
-accepts, and the `forward` chain drops it to
+Pi's `input` chain drops it to 22 and 51821 above the `trusted_admin` accepts,
+and `make validate` holds that drop there with the switch on as well, judging
+it as the switch cleared would load it. The `forward` chain drops it to
 everything Traefik publishes, TCP 80 and 443 and UDP 443. Without the second,
 it would reach wg-easy's login through `https://vpn.${DOMAIN}`, which
 `chain-internal` admits from the LAN, and that login is root on the Pi's host

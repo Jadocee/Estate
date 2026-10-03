@@ -1637,7 +1637,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" \
                 python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
-import ipaddress, os, re, sys
+import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
 env = os.environ
@@ -2288,6 +2288,24 @@ forged = packets([(env["LAN_IF"], others)] + peers + bridges +
 if standby:
     forged += packets([(Besides([env["LAN_IF"]]), sb)], [anyone], "vrrp", [], ct=CT_STATES) + \
         packets([(env["LAN_IF"], sb)], [anyone], "vrrp", [], ct=CT_STATES, ttl=("0-254",))
+
+
+@contextlib.contextmanager
+def cleared():
+    # Narrowed, trusted_admin leaves the standby out, so input's policy stops it
+    # at 22 and 51821 wherever standby_input sits and whatever that holds. The
+    # way back from a lockout clears the switch through `make dmz`, which checks
+    # nothing (AGENTS.md §8), so what keeps the standby out is judged with the
+    # whole LAN in the set, as the switch cleared renders it.
+    kept = SETS.get("trusted_admin")
+    SETS["trusted_admin"] = None if kept is None else kept + [env["LAN_SUBNET"]]
+    try:
+        yield
+    finally:
+        SETS["trusted_admin"] = kept
+
+
+later = " (or will once TRUSTED_ADMIN_NARROW is cleared)" if env["NARROW"] == "1" else ""
 # What each standby chain stops, from its own address or any LAN host's.
 stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) + \
     packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [51821])
@@ -2296,7 +2314,7 @@ stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges,
     packets([(env["LAN_IF"], sb)], docker, "udp", [443], "gw-edge")
 for target, rules, stops, what in (
         ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
-        ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first"),
+        ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first" + later),
         ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
@@ -2305,8 +2323,9 @@ for target, rules, stops, what in (
         guard = min((at for pkt in from_sb for verdict, at in [walk(rules, pkt, grant=True, raw=True)]
                      if at is not None), default=None)
     else:
-        guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt, raw=True)]
-                     if verdict in ("accept", "maybe") and at is not None), default=None)
+        with cleared():
+            guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt, raw=True)]
+                         if verdict in ("accept", "maybe") and at is not None), default=None)
     if len(jumps) != 1:
         out.append("FAIL %s jumps to %s %d times, not once" % (base, target, len(jumps)))
     elif guard is not None and guard < jumps[0]:
@@ -2365,7 +2384,8 @@ must_drop(order, "forward", fwd, packets(bridges, host(router), "tcp", ["1-65535
 if failover:
     # The standby takes PI_LAN_IP for the Pi, and everything forwarded here
     # leaves as PI_LAN_IP: peers and containers alike.
-    must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s" % to(p))
+    with cleared():
+        must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s%s" % (to(p), later))
     # Plain HTTP to the standby's AdGuard from anything forwarded, gw_dns
     # included: the sync speaks HTTPS on 3443, and only gw_dns may.
     must_drop(order, "forward", fwd, packets(peers + bridges, host(standby), "tcp", [22]) +

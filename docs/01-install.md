@@ -165,16 +165,17 @@ Individual steps, when something needs redoing:
   failover off nothing accepts VRRP. With it on, the VRRP accept comes before
   `ct state established`, no VRRP drop comes before it, and every drop that
   keeps the standby and this Pi apart comes before any accept that could admit
-  what it stops: the standby's way to this Pi's SSH and wg-easy, its own SSH
-  at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
-  `gw-dns`, and its traffic to Traefik. The ruleset is read as `nft` reads it,
-  quotes, comments and braces included, and a standby chain is read in place
-  of its jump, up to sixteen chains deep; a rule the check cannot read, such
-  as a verdict map, a `$variable`, everything after a word it does not know,
-  such as `ct original`, or a protocol, connection state or interface pattern
-  it does not recognise, counts as one that may admit, and a ruleset it cannot
-  read, such as one with an `insert rule` or an `include`, fails every order
-  check as unverified;
+  what it stops: the standby's way to this Pi's SSH and wg-easy, judged with
+  `trusted_admin` holding the whole LAN even when `TRUSTED_ADMIN_NARROW=1`,
+  its own SSH at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from
+  anything but `gw-dns`, and its traffic to Traefik. The ruleset is read as
+  `nft` reads it, quotes, comments and braces included, and a standby chain is
+  read in place of its jump, up to sixteen chains deep; a rule the check
+  cannot read, such as a verdict map, a `$variable`, everything after a word
+  it does not know, such as `ct original`, or a protocol, connection state or
+  interface pattern it does not recognise, counts as one that may admit, and a
+  ruleset it cannot read, such as one with an `insert rule` or an `include`,
+  fails every order check as unverified;
 - with a checkout of selfhost-gateway-backup beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
