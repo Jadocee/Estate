@@ -138,17 +138,17 @@ Individual steps, when something needs redoing:
 - `DNS_VIP` and `STANDBY_LAN_IP` are both set or both empty, and when set are
   two distinct addresses inside a /24 `LAN_SUBNET`, clear of every declared
   host and outside `ADMIN_SUBNET` and the DMZ. The standby's AdGuard account
-  needs `STANDBY_LAN_IP`, its password is not the Pi's, no AdGuard credential
-  contains a `$`, and `COMPOSE_PROFILES` names no profile but `ddns`;
-- `CF_DDNS_API_TOKEN` and `ddns` in `COMPOSE_PROFILES` are set together or not
-  at all, and the token is not `CF_DNS_API_TOKEN`. Whether or not it is on, the
-  DDNS updater's service, read from Compose's model with its profile on, keeps
-  `WG_HOST`'s A record and no other, with `PROXIED` exactly `"false"`, IPv4
-  alone, its own token, `DELETE_ON_STOP` off, as `65534:65534` with no
-  capability on a read-only root, on `gw_ddns` alone; `gw-ddns` reaches
-  public addresses on 443 and 53 and nothing else, by any protocol and through
-  any interface, walked as the chain walks; and while the updater runs, an
-  Uptime Kuma monitor asks a public resolver for `WG_HOST`;
+  needs `STANDBY_LAN_IP`, its password is not the Pi's, and no AdGuard
+  credential contains a `$`;
+- `COMPOSE_PROFILES` names no profile but `ddns`, and names it exactly when
+  `CF_DDNS_API_TOKEN` is set, a token that is not `CF_DNS_API_TOKEN`. Whether
+  or not the DDNS updater is on, its service, read from Compose's model with
+  its profile on, keeps `WG_HOST`'s A record and no other, with `PROXIED`
+  exactly `"false"`, IPv4 alone, its own token, `DELETE_ON_STOP` off, as
+  `65534:65534` with no capability on a read-only root, on `gw_ddns` alone;
+  `gw-ddns` reaches public addresses on 443 and 53 and nothing else, by any
+  protocol and through any interface, walked as the chain walks; and while the
+  updater runs, an Uptime Kuma monitor asks a public resolver for `WG_HOST`;
 - AdGuard publishes 53 on `PI_LAN_IP`, on `DNS_VIP` too with failover on, and
   nowhere else, and Unbound sits at `172.28.1.53`, AdGuard's upstream. With
   failover on, on the gateway itself, `net.ipv4.ip_nonlocal_bind` is 1, and
