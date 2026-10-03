@@ -113,6 +113,21 @@ if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" &&
       "${CROWDSEC_BOUNCER_KEY:-}" == "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]]; then
   bad "CROWDSEC_BOUNCER_KEY and CROWDSEC_FIREWALL_BOUNCER_KEY must differ — one key per bouncer"
 fi
+# CrowdSec registers each key as Compose interpolates it, '$' included, and
+# bouncer-setup.sh holds each as load_env reads it, literally. Traefik's key
+# file is rendered in config-render from the interpolated value, so
+# bouncer-setup.sh finds the literal key refused and registers it in place of
+# the one Traefik holds. The host bouncer's configuration is rendered on the
+# host, literally, so it is refused until bouncer-setup.sh registers the literal
+# key again; even then the bouncer expands '$NAME' in it once more, from its
+# own environment (csstring.StrictExpand in its Execute, at v0.0.36), and
+# presents another key whenever that name is set there.
+if [[ "${CROWDSEC_BOUNCER_KEY:-}" == *'$'* ]]; then
+  bad "CROWDSEC_BOUNCER_KEY contains '\$': Compose interpolates it into the key CrowdSec registers and the one Traefik reads, and load_env does not, so bouncer-setup.sh would register a key Traefik does not hold"
+fi
+if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
+  bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': Compose interpolates it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
+fi
 
 # wg-easy takes the password once, on its first start, and INIT bypasses the
 # login form's own length rule - so a short one creates an account that can
@@ -743,6 +758,61 @@ print("\n".join(problems) or "CLEAN")
   esac
 else
   note "python3 absent — skipping the LAPI port and CrowdSec whitelist checks"
+fi
+
+# The host bouncer reads its configuration into fixed structs with yaml.v2 and
+# drops any key they lack without a word, so a misspelt option is its default:
+# the package's own example still carries log_compression and log_max_backups,
+# which nothing reads. These are the keys v0.0.36 parses (pkg/cfg/config.go
+# and logging.go, and go-cs-bouncer v0.0.21's StreamBouncer); a key added here
+# is checked against the installed version's source first, and smoke.sh fails
+# an installed version the audit has not read.
+if python3 -c 'import yaml' 2>/dev/null; then
+  bouncer_rc=0
+  bouncer_keys="$(python3 - "${RENDERED}/bouncer/firewall-bouncer.yaml" 2>&1 <<'BOUNCERPY'
+import sys, yaml
+top = {"mode", "pid_dir", "update_frequency", "daemonize", "disable_ipv6", "disable_ipv4",
+       "deny_action", "deny_log", "deny_log_prefix", "blacklists_ipv4", "blacklists_ipv6",
+       "ipset_type", "ipset_size", "ipset_disable_timeouts", "iptables_chains",
+       "iptables_v4_chains", "iptables_v6_chains", "iptables_add_rule_comments",
+       "supported_decisions_types", "nftables", "nftables_hooks", "pf", "prometheus",
+       "log_level", "log_mode", "log_dir", "log_max_size", "log_max_files", "log_max_age",
+       "compress_logs", "api_key", "api_url", "insecure_skip_verify", "cert_path", "key_path",
+       "ca_cert_path", "retry_initial_connect", "scopes", "scenarios_containing",
+       "scenarios_not_containing", "origins"}
+family = {"enabled", "set-only", "table", "chain", "priority"}
+nested = {"nftables": {"ipv4", "ipv6"}, "pf": {"anchor_name", "batch_size"},
+          "prometheus": {"enabled", "listen_addr", "listen_port"}}
+try:
+    conf = yaml.safe_load(open(sys.argv[1]))
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered firewall-bouncer.yaml: {exc}")
+if not isinstance(conf, dict):
+    sys.exit("the rendered firewall-bouncer.yaml is not a mapping")
+def unknown(found, known):
+    return sorted(str(k) for k in set(found) - known)
+unread = unknown(conf, top)
+for key, known in nested.items():
+    if isinstance(conf.get(key), dict):
+        unread += ["%s.%s" % (key, k) for k in unknown(conf[key], known)]
+        if key == "nftables":
+            for fam in ("ipv4", "ipv6"):
+                if isinstance(conf[key].get(fam), dict):
+                    unread += ["nftables.%s.%s" % (fam, k) for k in unknown(conf[key][fam], family)]
+if unread:
+    print("UNREAD " + " ".join(unread))
+BOUNCERPY
+)" || bouncer_rc=$?
+  # Only a run that exits 0 is a verdict, so neither an error message nor a
+  # key that happens to spell one is mistaken for a list of keys.
+  case "${bouncer_rc}:${bouncer_keys}" in
+    0:) pass "every key in the host bouncer's configuration is one crowdsec-firewall-bouncer v0.0.36 reads" ;;
+    "0:UNREAD "*) bad "the host bouncer ignores these keys, so each is silently its default: ${bouncer_keys#UNREAD }" ;;
+    *) bad "the host bouncer's key check did not run to completion - unverified, not passed:"
+       printf '%s\n' "${bouncer_keys}" | sed 's/^/      /' ;;
+  esac
+else
+  note "PyYAML absent — the host bouncer's keys were not checked"
 fi
 
 # Dozzle's setup wizard may write any setting not fixed by environment, without

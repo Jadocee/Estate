@@ -63,11 +63,14 @@ flowchart TB
   TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
 ```
 
-Order is the part the box diagram has to earn. The bouncer's `crowdsec` table
-hooks at priority `-20`, below the gateway table's own hooks, so a ban is
-enforced before any gateway rule can accept the packet — and because it hooks
-`forward` as well as `input`, one decision costs the source DNS and Squid too,
-not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
+Order is what the diagram's boxes cannot show: it decides what each table
+sees, and in which hook. The bouncer's `crowdsec` table hooks at priority
+`-20`, below the gateway table's own hooks, so a ban is the first verdict a
+packet meets. Being first keeps banned sources out of the gateway's counters
+and drop log; the ban itself would hold at any priority, since an accept hands
+the packet on to the next base chain and a drop is final. Because the bouncer
+hooks `forward` as well as `input`, one decision costs the source DNS and Squid
+too, not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
 time a packet for a published port reaches a filter hook its destination is
 already the container's address and it is being *forwarded*, which is why
 Traefik, AdGuard and Squid are granted in `forward` and a rule for them in

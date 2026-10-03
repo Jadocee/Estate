@@ -2,8 +2,8 @@
 
 # Only the gateway tables are replaced. The firewall bouncer owns a separate
 # `crowdsec` table hooked at priority -20, ahead of everything below; never
-# flush the whole ruleset to apply this file or every active ban is discarded
-# until the bouncer's next refresh.
+# flush the whole ruleset to apply this file or every active ban is gone until
+# the bouncer restarts, since it builds its table only when it starts.
 
 table inet gateway
 delete table inet gateway

@@ -358,7 +358,7 @@ broken quietly.
 | **Each scheduled job reports success to a push monitor**, from `ExecStartPost`, with a token derived from `UPTIME_KUMA_PASSWORD` and the unit's name | `OnFailure=` cannot report a job that never ran; silence past the monitor's interval can. A derived token is the same at the unit and the monitor with no file of tokens to keep, and it reaches Kuma through `docker compose exec` on stdin, since an argument is readable by every local user. Kuma publishes no port | A unit without `${KUMAPUSH}` leaves its monitor down for good, and `validate.sh` fails one that has `${ONFAILURE}` without it. A stored token would be one more credential to rotate |
 | **`MEDIA_PROFILES` copies the media VM's `COMPOSE_PROFILES`**, and gates the optional media monitors | This repository cannot see which optional services the VM runs. A monitor on one switched off is red for good, which teaches everyone to ignore red. `validate.sh` compares the copy with the sibling checkout's `.env`, each monitor's profile with its service's, and its path with that service's healthcheck | Watching every optional service makes a permanent red; watching none leaves them unwatched |
 | **Kuma's volume is not backed up, and its own two-factor stays off** | Its monitors are declared and its history is expendable: on an empty volume the monitors step makes the account and every monitor again. The monitors step signs in as `admin` and cannot answer a TOTP, and Authentik has already asked for a second factor before Kuma is reached | Kuma's two-factor on fails every monitors step and every smoke test at the login |
-| Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1`; `copytruncate` leaves it writing at its old offset into a fresh file, producing a sparse file and gaps | Switching to `copytruncate` to avoid the host dependency corrupts the log CrowdSec parses |
+| Access log rotated by **signal, not `copytruncate`** | Traefik reopens on `USR1` (`listenSignals` in `pkg/server/server_signals.go` and the access log's `Rotate` at v3.7.13), so the stanza renames the log and signals. `copytruncate` is for a program that cannot be told to reopen, and loses what is written between the copy and the truncation (logrotate(8) at 3.22.0). Run under trixie's logrotate 3.22.0 against v3.7.13: after the rotation every request went to the new file, and without the postrotate every one went on into `access.log.1`. This row once said `copytruncate` leaves a sparse file; Traefik opens the log `O_APPEND`, and in the same run a truncated one stayed dense | Switching to `copytruncate` to drop the host dependency copies the day's log on the Pi's storage at every rotation and loses what is written in its window. Dropping the postrotate leaves CrowdSec reading an empty file |
 | Restore drill restores into a **throwaway Postgres**, by **the path a real restore takes** | Proves the dump replays and Authentik's tables come back populated, without stopping the gateway, so it can run unattended every week. It proves the restore only because the two share one path in `restore.sh`: an empty volume the image initialises, readiness asked over TCP, the dump replayed with `psql -1`, and the same assertions afterwards. Until they did, the drill replayed into an empty cluster while a restore replayed over the live one, a path no drill ever ran. A real restore also runs the drill's replay first, into a throwaway of its own, before it stops anything: a dump that fails there leaves the gateway running, where it used to fail after the stack was down and the database set aside (observed with a dump ending in a division by zero). Readiness is TCP because on an empty volume the entrypoint's temporary init server listens on the socket alone: `pg_isready` there said ready before the database existed, and a query straight after it failed every time in ten on 18.6 when polled at 50 ms | A drill that touches the live database will not be run, and an untested backup is a belief. Giving the restore a path of its own again makes every Sunday's pass a statement about a path nobody restores by. Dropping the restore's own throwaway replay takes the gateway down for a backup the drill would have failed. Probing the socket again fails a sound backup at random, at high priority |
 | CrowdSec plugin is **`maxlerebourg/...`**, v1.7.1 | The previously pinned `maxlanternier/...` does not exist — 404 on the Go module proxy, absent from the Traefik catalogue. Traefik treats an unresolvable plugin as fatal, so the gateway could not start, and the `crowdsec` middleware every public chain references would not exist | "Correcting" the spelling back, or pinning a fork, silently removes the bouncer from every internet-facing route |
 | Squid caches **plain HTTP only**; no TLS interception | Repositories that still serve plain HTTP — Debian, Ubuntu, Proxmox — are the traffic worth caching, and their packages are signed. Caching HTTPS needs SSL-bump: a private CA on every device, broken pinning, and a gateway that can read every session | Enabling `ssl_bump` to "improve the hit rate" converts the proxy into an interception device and silently widens exposure further than any other change in this repository |
@@ -502,10 +502,14 @@ broken quietly.
   2.2.7, bookworm's, built from its tag (§5), every adguardhome-sync variable
   against v0.9.3's source, its trust store against Go 1.27.1's `crypto/x509`,
   every AdGuard API call the scripts make against v0.107.79's handlers and
-  `openapi.yaml`, and every Traefik static and dynamic option against
-  v3.7.13, run as well as read; an option the software silently ignores is
-  indistinguishable from one that works — which is how a Redis container ran
-  here for a version of Authentik that had stopped using one.
+  `openapi.yaml`, every key of the host bouncer's template against
+  crowdsec-firewall-bouncer v0.0.36 and go-cs-bouncer v0.0.21, which
+  `make validate` now holds it to, while `make smoke` fails an installed
+  release other than v0.0.36 or v0.0.38, the logrotate stanza against
+  logrotate 3.22.0, trixie's, and every Traefik static and dynamic option
+  against v3.7.13, run as well as read; an option the software silently
+  ignores is indistinguishable from one that works — which is how a Redis
+  container ran here for a version of Authentik that had stopped using one.
 - **Pinning**: every image has an explicit tag, which `make check-tags` fails
   without, and it reports drift against the registries — across tag shapes as
   well as within one, and with every `stacks/` image required to publish
@@ -684,7 +688,8 @@ runs is worse than no step.
    (`updateMaxFailure: "0"` possibly failing closed, the AppSec body limit,
    `crowdsecAppsecUnreachableBlock`), the Authentik acquisition having no
    parser and several documentation claims. Two are struck: the logrotate
-   item does not describe this stanza, which uses `maxsize`, not `size`, and
+   item does not describe this stanza, which rotates daily and uses neither
+   `size` nor `maxsize` (`scripts/schedule.sh`, audited in §7.8), and
    Vector's fingerprinting was confirmed and fixed (see §5). Each is a specific,
    checkable assertion — work through them rather than re-running a broad audit.
 8. **The rendered options have been audited against the pinned versions, and
@@ -697,10 +702,44 @@ runs is worse than no step.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
    `dns_v4_first` is `TYPE: obsolete` in Squid 6.6, and Vector's default
-   fingerprinting is `checksum`. The host surface — bouncer and logrotate —
-   was never audited, Unbound only as far as its own `unbound-checkconf` at
-   1.26.1 goes, and the independent re-check of every other
-   finding did not run, so the items in §7a are reported rather than
+   fingerprinting is `checksum`. The host surface is now audited as well:
+   crowdsec-firewall-bouncer v0.0.36, what packagecloud's `any` index serves
+   (§8), with go-cs-bouncer v0.0.21 and go-cs-lib v0.0.25 (v0.0.38, tagged
+   2026-09-17, differs only in its iptables and pf backends), its systemd unit
+   and maintainer scripts, and logrotate 3.22.0, trixie's 3.22.0-1, with the
+   unit it ships. Each was read at its tag; the bouncer was also built and run
+   in a network namespace against a stand-in LAPI, and the stanza run by
+   trixie's logrotate against Traefik v3.7.13. Every key in the bouncer's
+   template is one it reads, and `validate.sh` now fails one it does not;
+   nothing pins the release apt installs, so `smoke.sh` fails any but v0.0.36
+   and v0.0.38, the cue to read the next before that key check is trusted
+   again; the table, chains, sets, priority and drop are as `smoke.sh` and the
+   docs expect; every directive in the stanza does what it is there for, and
+   Traefik reopens its log on `USR1` (§5, the rotation row). Fixed:
+   `validate.sh` refuses a `$` in either bouncer key: Compose interpolates it
+   and `bouncer-setup.sh` registers it literally, which leaves Traefik holding
+   a key the LAPI refuses, and the host bouncer expands its own again from its
+   environment (`csstring.StrictExpand`, run); `bouncer-setup.sh` keeps its
+   configuration through dpkg's conffile question, which without a terminal
+   failed the install outright (dpkg 1.22.22, run); and the comments and docs
+   that said a flush lasts until the bouncer's next refresh, that priority −20
+   is what makes a ban hold (a drop in any base chain is final and an accept is
+   not, `nf_hook_slow` in the kernel's `net/netfilter/core.c`), and that
+   `copytruncate` leaves a sparse file. Recorded rather than fixed: a range
+   decision is enforced at its first address alone, which the host bouncer
+   drops, because the Traefik plugin matches exact addresses only (v1.7.1,
+   run), and a v6 one not at all while IPv6 is off; a bouncer that starts while
+   the LAPI is down exits, and holds no table until it answers; `-t` run by
+   hand removes the live table, and an upgrade stops the bouncer, which a
+   conffile prompt answered Y leaves stopped (§8); and a
+   `crowdsec-firewall-bouncer.yaml.local` beside the rendered file overrides
+   any key in it (`cfg.MergedConfig`), which nothing here checks. Not run: the
+   postrotate's docker CLI under the logrotate unit's `MemoryDenyWriteExecute`
+   and `RestrictNamespaces`, for want of systemd here; its `logger` reaches the
+   journal through the `/dev/log` link systemd 257 makes in a private `/dev`
+   (`mount_private_dev`). Unbound is audited only as far as its own
+   `unbound-checkconf` at 1.26.1 goes, and the independent re-check of every
+   other finding did not run, so the items in §7a are reported rather than
    established. First bring-up should still read the logs of Traefik, Squid and
    Vector specifically.
 9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
@@ -1237,6 +1276,9 @@ later with the images run.
 | CrowdSec sees no SSH activity | Expected: nothing reads `auth.log`, because no source that can reach sshd could be banned (§5) |
 | `bouncer-setup.sh` refuses: "127.0.0.1:808 is held by …, not by Docker" | A root process other than Docker holds the LAPI's loopback port, and no key was sent to it. `sudo ss -ltnp 'sport = :808'` names it. Stop it, then `docker compose up -d crowdsec`, which cannot publish the port while it is taken |
 | `bouncer-setup.sh` or `make smoke` says `ip_unprivileged_port_start` is at or below 808 | Something lowered it, often for a rootless container tool, and any local account may then pose as the LAPI to the root bouncer while CrowdSec is down (§5). `grep -rs ip_unprivileged_port_start /etc/sysctl.conf /etc/sysctl.d /usr/lib/sysctl.d` finds it; remove it and set 1024 |
+| `make smoke` says `table ip crowdsec does not exist` while the bouncer is active and pulling | Its table was removed under it, and it builds one only when it starts, so nothing is enforced until `sudo systemctl restart crowdsec-firewall-bouncer`. Either something flushed the ruleset, or `crowdsec-firewall-bouncer -c … -t`, the configuration test, was run by hand while the service ran: at v0.0.36 `-t` sets up the nftables backend before it tests, and on exit deletes `table ip crowdsec`, the live one (run in a namespace: the daemon ran on with no table). `-T` prints the merged configuration and touches nothing |
+| After `apt upgrade`, `crowdsec-firewall-bouncer` is inactive, and its configuration names `127.0.0.1:8080` and `<API_KEY>` | dpkg asked whether to keep `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml`, because the new version ships a changed default, and the maintainer's version was taken. Its `postinst` then finds no key and no local `cscli`, and does not start the bouncer (`set_api_key` in `_bouncer.sh` at v0.0.36; read, not run). `sudo ./scripts/bouncer-setup.sh` installs the rendered one again and restarts it; at the prompt, N, the default, is the answer. Any upgrade stops the bouncer in `prerm` and starts it in `postinst`, so every ban is out of the kernel until its first pull |
+| A range decision (`cscli decisions add --range`) stops only the range's first address: HTTP, DNS, SSH and Squid all still answer the rest | Neither bouncer matches an address against a range, and the LAPI sends both of them ranges (`ip,range`, `decisions.go` at v1.8.1). The Traefik plugin in stream mode caches a decision under its value as written and looks a request up by its exact address (`handleStreamCache` and `ServeHTTP` in `bouncer.go` at v1.7.1): with `10.66.0.16/28` and `10.66.0.40` banned, Traefik v3.7.13 answered 200 to `10.66.0.20` and to `10.66.0.16` itself and 403 to `10.66.0.40`. CrowdSec's AppSec consults no decisions; it uses the LAPI only to check the plugin's key (`appsec/config.go` at v1.8.1). The host bouncer's set holds single addresses (`ipv4_addr`, no intervals), and at v0.0.36 it cuts a value at its `/`, so `198.51.100.0/24` drops `198.51.100.0` alone, on every port (`normalizedDecisions`; run in a namespace). Ban the addresses that matter one by one |
 | The host bouncer stops pulling after an update, and `make smoke` says it last pulled minutes ago | The LAPI moved from `127.0.0.1:8080` to `127.0.0.1:808` (§5), and the installed `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` still names the old port: `make up` recreated CrowdSec, but only `make reload` or `sudo ./scripts/bouncer-setup.sh` rewrites the bouncer's file. Until then nothing holds 8080, and any local account could |
 | A DMZ host's route answers 502 or 504, and the host loses DNS and the internet at the same moment | It earned a CrowdSec decision: the DMZ is deliberately not whitelisted (§5), and the host bouncer drops everything it sends through the Pi, replies to Traefik included. `docker compose exec crowdsec cscli decisions list` names it. Find out what it sent before `cscli decisions delete --ip` |
 | Access log grows without bound | `schedule.sh` was never run, so nothing signals Traefik to rotate |

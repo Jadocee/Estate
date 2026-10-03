@@ -127,7 +127,7 @@ The plugin only sees traffic that traverses Traefik. WireGuard (UDP 51820),
 DNS (53), SSH (22) and Squid (3128) do not, so a decision used to mean "banned
 from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
 that: it runs on the host, because a container cannot sensibly own the Pi's
-ruleset, and drops banned sources before any gateway rule can accept them.
+ruleset, and drops banned sources before any gateway rule sees them.
 
 ```mermaid
 flowchart LR
@@ -145,7 +145,10 @@ The two enforcement points do not fail alike, and that asymmetry is deliberate.
 When CrowdSec is unreachable the plugin keeps serving — `updateMaxFailure: "-1"`
 — while the host bouncer goes on enforcing the set it already holds, because a
 loaded nftables set needs nothing running to keep working. An outage therefore
-loosens the HTTP layer and leaves the kernel layer exactly as it was.
+loosens the HTTP layer and leaves the kernel layer as it was, unless the
+bouncer restarts during it: its first pull then fails, it exits and removes
+its table, and systemd starts it again every 10 s until the LAPI answers. A
+reboot is such a restart, so the kernel holds no ban until CrowdSec is up.
 
 ```bash
 sudo ./scripts/bouncer-setup.sh
@@ -171,9 +174,11 @@ the package. Three things make it work:
   before starting the bouncer, which otherwise exits on `access forbidden`.
 - **Its own table, hooked first.** The bouncer owns `table crowdsec` at priority
   −20; the gateway's own chains sit at 0 (input) and −10 (forward). A ban is
-  therefore evaluated before any accept rule. The corollary is invariant 9:
-  **never `nft flush ruleset`** to reload policy, or every active ban is
-  discarded until the next refresh. `gateway.nft` deletes and recreates only its
+  therefore the first verdict, though it would hold at any priority: an accept
+  hands a packet on to the next base chain, and a drop is final. The corollary
+  is invariant 9: **never `nft flush ruleset`** to reload policy, or every
+  active ban is gone until the bouncer restarts, because it builds its table
+  only when it starts. `gateway.nft` deletes and recreates only its
   own tables, `dmz-setup.sh`'s revert snapshots and restores those two alone,
   and `nftables.service`, whose Debian unit stops with a full flush on every
   package upgrade, stops through a drop-in that deletes only them. `make smoke`
@@ -560,10 +565,11 @@ Rotation of the live access log is a host job, installed by
 `scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
 access log on `SIGUSR1`, and the only way to send that signal is
 `docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`) — as it
-should. `copytruncate` would avoid the host dependency and is the wrong answer:
-Traefik would keep writing at its old offset into a fresh file, producing a
-sparse file with a hole where the last hour of requests used to be. Both
-CrowdSec and Vector follow the new inode by themselves.
+should. `copytruncate` would avoid the host dependency, but it exists for a
+program that cannot be told to reopen its log, and it loses whatever is written
+between the copy and the truncation. Traefik appends, so a truncated file stays
+dense; it is that window, not a sparse file, that rules it out. Both CrowdSec
+and Vector follow the new file by themselves.
 
 The same script installs the archive prune timer (`LOG_RETENTION_DAYS`) and the
 weekly restore drill. Raising the retention means re-running it, because the

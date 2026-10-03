@@ -49,9 +49,10 @@ CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/li
 # failing the job it reports on.
 KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
-# Rotation, not truncation: copytruncate would leave Traefik writing at its old
-# offset into a fresh file. Traefik reopens its access log on USR1, and both
-# CrowdSec and Vector follow the new inode of their own accord.
+# Rotation, not truncation: Traefik reopens its access log on USR1
+# (listenSignals and the access log's Rotate at v3.7.13), and copytruncate
+# loses whatever it writes between the copy and the truncation. CrowdSec and
+# Vector follow the new file of their own accord.
 cat >/etc/logrotate.d/gateway-traefik <<ROTATE
 ${TRAEFIK_LOGS}/access.log {
     daily

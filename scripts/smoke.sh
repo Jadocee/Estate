@@ -1127,6 +1127,27 @@ print(" ".join(str(int(a in got)) for a in sys.argv[1:3]))
   if [[ -n "${ban_trap}" ]]; then trap -- "${ban_trap}" EXIT; else trap - EXIT; fi
 fi
 
+# validate.sh holds the bouncer's configuration to the keys one release reads,
+# and nothing pins the release apt installs. Another may read a key
+# differently, or not at all, while every check above still passes. dpkg also
+# gives the version of a package removed but not purged; one held is installed.
+BOUNCER_AUDITED=(0.0.36 0.0.38)
+if ! need dpkg-query; then
+  skip "the host bouncer's release — dpkg-query is not available"
+elif ! bouncer_pkg="$(dpkg-query -W -f='${db:Status-Status} ${Version}' crowdsec-firewall-bouncer-nftables 2>/dev/null)" ||
+     [[ "${bouncer_pkg%% *}" != installed ]]; then
+  bad "crowdsec-firewall-bouncer-nftables is not installed${bouncer_pkg:+ (dpkg: ${bouncer_pkg%% *})}: sudo ./scripts/bouncer-setup.sh"
+else
+  bouncer_ver="${bouncer_pkg#* }"
+  bouncer_up="${bouncer_ver#*:}"; bouncer_up="${bouncer_up%%-*}"
+  if [[ " ${BOUNCER_AUDITED[*]} " == *" ${bouncer_up} "* ]]; then
+    pass "crowdsec-firewall-bouncer ${bouncer_ver} is a release its configuration was audited against"
+  else
+    bad "crowdsec-firewall-bouncer ${bouncer_ver} is installed, a release its configuration was not audited against (audited: ${BOUNCER_AUDITED[*]})"
+    printf '      audit the template and the key list in validate.sh at that tag, then add it to BOUNCER_AUDITED (AGENTS.md §7.8)\n'
+  fi
+fi
+
 # Debian's nftables.service stops with `nft flush ruleset`, and its package
 # try-restarts the unit on every upgrade: unless dmz-setup.sh's drop-in replaced
 # that stop, an apt run takes Docker's tables and every ban above with it, and

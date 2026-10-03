@@ -216,7 +216,12 @@ ASK
   # The package name is the one part of this deployment not pinned by the
   # repository; it differs between distributions and occasionally releases.
   # --reinstall also puts back a binary deleted from an installed package.
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${PACKAGE}"
+  # A package removed but not purged keeps this script's configuration; when
+  # the new version ships a changed default, dpkg asks which to keep and,
+  # without a terminal, fails ("end of file on stdin at conffile prompt", dpkg
+  # 1.22.22). Ours is kept, and is installed again below in any case.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${PACKAGE}"
   [[ -x /usr/bin/crowdsec-firewall-bouncer ]] ||
     { echo "${PACKAGE} is installed, but /usr/bin/crowdsec-firewall-bouncer is not." >&2; exit 1; }
 fi
