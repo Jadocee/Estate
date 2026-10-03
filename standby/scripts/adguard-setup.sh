@@ -3,7 +3,7 @@
 # Runs as the checkout's owner, after the firewall and the stack (setup.sh), and
 # is idempotent: a second run changes nothing that is already right.
 #
-# The gateway's AGENTS.md (§5, the row on applying blocklists through the API)
+# The gateway's AGENTS.md (§5, the row on configuring AdGuard through the API)
 # once called the wizard "a browser step nothing here can automate". At
 # v0.107.79 it is one unauthenticated POST, /control/install/configure, which
 # exists only until the first account is made. Here it is automated because it
