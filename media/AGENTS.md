@@ -192,6 +192,7 @@ The contract, all of it:
 | **Profile-aware configs rendered on every `up`** by a one-shot `config-render` | Decluttarr v2.1.0 exits at start when any instance it was given does not answer (`_instances.py`, `wait_and_exit`), so its list must follow `COMPOSE_PROFILES`. The renderer is the gateway's pattern: one list of variables, an unset one fails the render | Listing every app always crash-loops Decluttarr whenever a profile is off |
 | Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
 | **`make reload` recreates every container once `daemon.json` has changed** since it started | `host-prep.sh` restarts Docker when `daemon.json` changes, and with `live-restore` the containers run on through it. One restored that way keeps the DNS servers it started with: Docker skips rebuilding its resolver configuration on a restore (moby docker-v29.6.2, `sandbox_dns_unix.go`, `startResolver`). No stack file names `DNS_SERVERS`, so Compose sees nothing to recreate, and the firewall's DNS exception follows the new value. The stack step therefore recreates the stack whenever a running `media-*` container started before `daemon.json` was last written | Without it, a new `DNS_SERVERS` leaves Jellyfin and Seerr forwarding DNS to a server the firewall then drops, with every step passing; recreating on every reload restarts the namespace for nothing |
+| **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for | Going back to `Requires=` loses the archives exactly while the host is being repaired; dropping `After=` starts the backup beside a Docker still coming up |
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
 | **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
 | **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
@@ -358,6 +359,15 @@ make smoke
     moves once both scripts read that shape and it is decided which tag to
     pin: a `-ls<N>` tag holds one build, so `make update` would no longer
     bring linuxserver's weekly rebuilds in.
+15. **A scheduled unit cancelled because Docker would not start is reported
+    with its previous result.** Heal, drill and smoke require Docker, and
+    systemd runs their `OnFailure=` handler for a start that failed as a
+    dependency, but only a start resets `Result`, which `alert.sh` reports:
+    observed on systemd 257.13, the alert said `success`. And a Docker that
+    never reports itself started, which moby's own unit allows indefinitely
+    (`TimeoutStartSec=0` in `contrib/init/systemd/docker.service`; the
+    docker-ce package's unit was not read), holds the backup behind `After=`
+    for as long.
 
 ---
 
@@ -903,6 +913,13 @@ model `COMPOSE_FILE` starts.
   moved to 192.0.2.2 and Docker restarted, while a new one had 192.0.2.2.
   The previous stack step's `up -d` left it so; the stack step now recreated
   it onto 192.0.2.2, and a second run recreated nothing.
+- The scheduled units, on Debian 13's systemd 257.13 as PID 1 in a
+  container, with stand-ins for `docker.service`, `backup.sh` and
+  `alert.sh`: with Docker failing to start, the previous units' backup job
+  ended "failed with result 'dependency'", wrote nothing, and alerted with
+  result `success`; with `Wants=` the backup ran and nothing alerted. A
+  stopped Docker that took two seconds to start was started first, and the
+  backup ran after it.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
