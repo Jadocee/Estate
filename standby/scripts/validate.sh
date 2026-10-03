@@ -808,7 +808,8 @@ fi
 # heartbeat.sh adds /fail and /log to it, so it must end at the check itself
 # (healthchecks v4.4 hc/api/urls.py), and hands it to curl's config on stdin
 # inside quotes, where a quote or '#' in the host sends every ping to the
-# server's root instead.
+# server's root instead. An '@' is refused only before the path, where it
+# would make what follows it the host; in the path curl sends it as path.
 #
 # It is the alert that does not depend on the house, so its host must not be in
 # it (invariant 4): a name under DOMAIN is AdGuard's rewrite to the gateway,
@@ -866,7 +867,7 @@ elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
   printf '      anyone on the path could report this standby healthy with it\n'
 elif [[ ! "${HEARTBEAT_URL}" =~ ${heartbeat_shape} ]]; then
   bad "HEARTBEAT_URL is not a ping URL heartbeat.sh can extend: it needs a path with no empty segment,"
-  printf "      and no query, fragment, '@', space, quote or backslash (https://hc-ping.com/<uuid>)\n"
+  printf "      and no query, fragment, space, quote or backslash, nor an '@' before the path (https://hc-ping.com/<uuid>)\n"
 elif [[ "${HEARTBEAT_URL%/}" =~ /(fail|start|log|[0-9]+)$ ]]; then
   bad "HEARTBEAT_URL ends in /${BASH_REMATCH[1]}, a healthchecks endpoint: give the check's own URL,"
   printf '      to which heartbeat.sh adds /fail and /log itself\n'
