@@ -172,7 +172,7 @@ Individual steps, when something needs redoing:
   `nft` reads it, quotes, comments and braces included, and a standby chain is
   read in place of its jump, up to sixteen chains deep; a rule the check
   cannot read, such as a verdict map, a `$variable`, everything after a word
-  it does not know, such as `ct original`, or a protocol, connection state or
+  it does not know, such as `ct reply`, or a protocol, connection state or
   interface pattern it does not recognise, counts as one that may admit, and a
   ruleset it cannot read, such as one with an `insert rule` or an `include`,
   fails every order check as unverified;
