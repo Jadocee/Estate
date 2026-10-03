@@ -1,0 +1,12 @@
+# requires: CF_DDNS_API_TOKEN
+# The record the DDNS updater keeps, as the internet resolves it: a deleted
+# record, a zone moved or lapsed. Kuma cannot know the WAN address, so a stale
+# record still answers here; make smoke compares it with the address the
+# updater last set, and fails a cycle the updater could not finish.
+monitors:
+  wg-host:
+    name: WireGuard endpoint, public record
+    group: gateway
+    type: dns
+    hostname: ${WG_HOST}
+    server: 1.1.1.1

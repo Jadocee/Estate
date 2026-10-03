@@ -79,9 +79,11 @@ check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh
 
 # The sync service sits behind a profile, so a plain pull would leave its
-# image to be fetched inside the timer's five-minute window.
+# image to be fetched inside the timer's five-minute window. A --profile
+# replaces COMPOSE_PROFILES rather than adding to it, so the DDNS updater's is
+# named too.
 pull: ## Fetch newer images without applying them
-	$(COMPOSE) --profile standby-sync pull
+	$(COMPOSE) --profile standby-sync --profile ddns pull
 
 update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile, if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \

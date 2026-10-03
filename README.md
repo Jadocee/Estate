@@ -15,10 +15,11 @@ Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN and WireGuard peers under
 `${DOMAIN}`, a private zone with no public records, whose names only AdGuard
 resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
-zone of its own. Every Authentik login presents a second factor, and
-Authentik itself is declared rather than clicked together: which group reaches
-each route, Jellyfin's OpenID client, and sign-up by single-use invitation
-alone.
+zone of its own, which an optional Cloudflare DDNS updater, with a token of
+its own, keeps at a dynamic WAN address. Every Authentik login presents a
+second factor, and Authentik itself is declared rather than clicked together:
+which group reaches each route, Jellyfin's OpenID client, and sign-up by
+single-use invitation alone.
 
 ## Topology
 
@@ -102,6 +103,7 @@ rules for one; nothing covers DNS while the Pi's AdGuard is down.
 | `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
+| `gw_ddns` | the DDNS updater alone; `gateway.nft` lets it reach public addresses on 443 and 53 and nothing else | no |
 
 The table gives membership. Three things it cannot show are worth a picture,
 and drawing the full membership graph on top of them only produces crossings:
@@ -212,7 +214,7 @@ that was supposed to authenticate them.
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
-│   ├── access.yaml           wg-easy, Squid
+│   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
 │   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status)
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output

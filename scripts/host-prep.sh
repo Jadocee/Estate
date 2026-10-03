@@ -22,6 +22,7 @@ NETWORKS=(
   "gw_identity|172.28.2.0/24|true|gw-identity"
   "gw_socket|172.28.3.0/24|true|gw-socket"
   "gw_security|172.28.4.0/24|false|gw-security"
+  "gw_ddns|172.28.5.0/24|false|gw-ddns"
 )
 
 VOLUMES=(

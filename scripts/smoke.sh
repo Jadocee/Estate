@@ -1512,12 +1512,71 @@ ROUTERPY
 fi
 
 # ---------------------------------------------------------------------------
-# The public record. Nothing here creates it, every other check passes without
-# it, and only someone away from the house can see it fail — which is exactly
-# why it belongs in a check that runs at home. Comparing against the WAN
-# address as seen from outside is what catches the stale record; comparing
-# against Cloudflare's ranges is what catches the proxied one.
+# The public record. Nothing here creates it but the optional DDNS updater,
+# every other check passes without it, and only someone away from the house
+# can see it fail — which is exactly why it belongs in a check that runs at
+# home. Comparing against the WAN address as seen from outside is what catches
+# the stale record; comparing against Cloudflare's ranges is what catches the
+# proxied one. With the updater on, the record must also hold what the updater
+# last set, read from its own log, and its last cycle must have finished: it
+# keeps a record's proxy status as it finds it (AGENTS.md §5), so a record
+# proxied by hand stays proxied, and only this says so.
 # ---------------------------------------------------------------------------
+# Why WG_HOST answers an address it should not. A Cloudflare address means the
+# record is proxied, which WireGuard cannot cross; anything else, the second
+# argument says.
+explain_record() {  # explain_record ADDRESS OTHERWISE
+  local cf
+  need python3 || return 0
+  cf="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
+  if [[ -n "${cf}" ]] && printf '%s' "${cf}" | python3 -c '
+import ipaddress, sys
+a = ipaddress.ip_address(sys.argv[1])
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        if a in ipaddress.ip_network(line):
+            raise SystemExit(0)
+    except ValueError:
+        continue
+raise SystemExit(1)
+' "$1" 2>/dev/null; then
+    printf '      That is a Cloudflare address: the record is proxied. WireGuard cannot\n'
+    printf '      work through it, CrowdSec will ban the edge, and HTTP/3 is inert.\n'
+    printf '      Set the record to DNS-only (grey cloud).\n'
+    [[ -n "${CF_DDNS_API_TOKEN:-}" ]] &&
+      printf '      The DDNS updater keeps the proxy status it finds, so it will not.\n'
+  else
+    printf '      %s\n' "$2"
+  fi
+  return 0
+}
+
+# What the DDNS updater last set, from its log, as state|address|line: the
+# address of the last cycle that confirmed WG_HOST's A record, and whether the
+# newest cycle did (ok), is under way (pending) or failed. favonia 1.17.1
+# opens each cycle with its detection and closes it with one of three lines
+# on the record (internal/updater/updater.go, internal/setter/setter.go), read
+# here without its name: it keeps WG_HOST's alone, which make validate
+# requires, and prints the name as it reads it, end dots dropped and an xn--
+# label in Unicode (internal/domain/fqdn.go), not as .env spells it. Its
+# failures begin "Failed to" or "Could not". EMOJI is false in the stack.
+ddns_state() {
+  docker logs --tail 400 gw-cloudflare-ddns 2>&1 | awk '
+    { line = tolower($0) }
+    match($0, /Detected IPv4 address: [0-9.]+$/) {
+      seen = substr($0, RSTART + 23); state = "pending"; why = ""; next
+    }
+    line ~ /^[^a-z]*(the a records for .* are already up to date|updated an outdated a record for |added a new a record for )/ {
+      if (state != "failed") { set = seen; state = "ok" }
+      next
+    }
+    line ~ /^[^a-z]*(failed to|could not|no valid ipv4)/ { state = "failed"; why = $0 }
+    END { print state "|" set "|" why }'
+}
+
 if ! need dig || ! need curl; then
   skip "public DNS record — dig and curl are both needed"
 else
@@ -1533,39 +1592,43 @@ else
   # is this record's failure; a REFUSED is about the asker, not the name.
   ask "${WG_HOST}" 1.1.1.1; pub_rc=$?; public="${dns_addr}"
 
+  ddns_set=""
+  if [[ -n "${CF_DDNS_API_TOKEN:-}" ]]; then
+    IFS='|' read -r ddns_now ddns_set ddns_why <<<"$(ddns_state)"
+    case "${ddns_now}" in
+      ok) ;;
+      pending) [[ -n "${ddns_set}" ]] ||
+        skip "the DDNS updater's first cycle — it has detected an address and not yet confirmed ${WG_HOST}" ;;
+      failed)
+        bad "the DDNS updater's last cycle did not confirm ${WG_HOST}'s record:"
+        printf '      %s\n' "${ddns_why}"
+        printf '      docker logs gw-cloudflare-ddns says why. "Invalid access token": make a new token\n'
+        printf '      (docs/01-install.md). "No valid IPv4 addresses": it reached neither Cloudflare nor DNS;\n'
+        printf '      make reload loads the gw-ddns rules if they are missing, and restarts it only then;\n'
+        printf '      docker restart gw-cloudflare-ddns runs a cycle at once\n' ;;
+      *) bad "gw-cloudflare-ddns has logged no cycle — the DDNS updater is not running: docker logs gw-cloudflare-ddns" ;;
+    esac
+  fi
+
   if [[ ${pub_rc} -ne 0 && "${dns_status}" != SERVFAIL ]]; then
     skip "public DNS record — 1.1.1.1 gave no answer for ${WG_HOST} (${dns_status})"
   elif [[ -z "${public}" ]]; then
     bad "${WG_HOST} does not resolve publicly (1.1.1.1 answers ${dns_status}) — no peer outside the house can find wg0"
+  elif [[ -n "${ddns_set}" && "${public}" != "${ddns_set}" ]]; then
+    bad "${WG_HOST} resolves to ${public}, but the DDNS updater last set ${ddns_set}."
+    explain_record "${public}" "Changed outside the updater, or 1.1.1.1 still holds the old answer for up to its TTL."
   elif [[ -z "${wan}" ]]; then
     skip "public record comparison — could not determine this connection's WAN address"
+  elif [[ "${public}" == "${wan}" && -n "${ddns_set}" ]]; then
+    pass "${WG_HOST} resolves to ${public}, the address the DDNS updater last set and this connection's WAN address"
   elif [[ "${public}" == "${wan}" ]]; then
     pass "${WG_HOST} resolves to ${public}, which is this connection's WAN address"
+  elif [[ -n "${ddns_set}" ]]; then
+    bad "${WG_HOST} resolves to ${public}, which the DDNS updater set, but this connection's WAN address is ${wan}."
+    printf '      Cloudflare'"'"'s trace, which the updater reads, and %s disagree about it.\n' "${svc}"
   else
     bad "${WG_HOST} resolves to ${public}, but this connection's WAN address is ${wan}."
-    if need python3; then
-      cf="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
-      if [[ -n "${cf}" ]] && printf '%s' "${cf}" | python3 -c '
-import ipaddress, sys
-a = ipaddress.ip_address(sys.argv[1])
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        if a in ipaddress.ip_network(line):
-            raise SystemExit(0)
-    except ValueError:
-        continue
-raise SystemExit(1)
-' "${public}" 2>/dev/null; then
-        printf '      That is a Cloudflare address: the record is proxied. WireGuard cannot\n'
-        printf '      work through it, CrowdSec will ban the edge, and HTTP/3 is inert.\n'
-        printf '      Set the record to DNS-only (grey cloud).\n'
-      else
-        printf '      The record is stale — it points at a WAN address you no longer have.\n'
-      fi
-    fi
+    explain_record "${public}" "The record is stale — it points at a WAN address you no longer have."
   fi
 
   # The private zone. AdGuard answers every name in DOMAIN, and a public record

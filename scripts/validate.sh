@@ -65,7 +65,7 @@ done
 # like: the example once carried a real-looking DOMAIN and WG_HOST that no
 # pattern here matched, so an unedited copy passed and every peer configuration
 # made from it dialled someone else's host.
-placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
+placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
@@ -103,8 +103,19 @@ fi
 # DOMAIN is the private zone: AdGuard answers every name in it, and publicly
 # it holds no address records at all. The WireGuard endpoint is the one name
 # the internet must find, so a WG_HOST inside DOMAIN would need the public
-# record the private zone exists not to have.
-wg_host="${WG_HOST:-}"; wg_host="${wg_host,,}"; zone="${DOMAIN:-}"; zone="${zone,,}"
+# record the private zone exists not to have. The DDNS updater publishes the
+# name as UTS #46 maps it (favonia 1.17.1, internal/domain/domain.go;
+# observed): case folded, a full-width letter or dot made ASCII, a final dot
+# or an empty final xn-- label dropped without a word, and leading or further
+# final dots with a notice. So WG_HOST is held to labels of ASCII letters,
+# digits and inner hyphens, a final dot at most, which the mapping changes
+# only in case, and the test reads it folded.
+wg_host="${WG_HOST:-}"; zone="${DOMAIN:-}"
+if [[ -n "${wg_host}" ]] &&
+   ! LC_ALL=C grep -qxE '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.?' <<<"${wg_host}"; then
+  bad "WG_HOST ${wg_host} is not a host name: labels of letters, digits and inner hyphens, none empty, a final dot at most — write an IDN in its xn-- form"
+fi
+wg_host="$(sed 's/^\.*//; s/\.*$//' <<<"${wg_host,,}")"; zone="$(sed 's/^\.*//; s/\.*$//' <<<"${zone,,}")"
 if [[ -n "${wg_host}" && -n "${zone}" && ( "${wg_host}" == "${zone}" || "${wg_host}" == *".${zone}" ) ]]; then
   bad "WG_HOST ${WG_HOST} is inside DOMAIN, the private zone, which publishes no records — give it a name in the public zone"
 fi
@@ -346,11 +357,38 @@ else
   fi
 fi
 
-# Compose reads COMPOSE_PROFILES from .env, and `up -d` would then start the
-# standby sync as a long-running service outside its timer and its checks.
-if grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES[[:space:]]*=' .env; then
-  bad "COMPOSE_PROFILES is set in .env — 'make up' would start the standby sync, which runs"
-  printf '      only from gateway-standby-sync.timer through scripts/standby-sync.sh\n'
+# Compose reads COMPOSE_PROFILES from .env and starts what it names at every
+# `up -d`. Never the standby sync, which would run as a long-lived service
+# outside its timer and its checks. The DDNS updater is the one profile .env
+# names, and only together with its token: the profile alone starts it with
+# none, and the token alone starts nothing. Read from the file as Compose
+# reads it, the last line winning and an export prefix allowed, which
+# load_env skips.
+ddns_profile=0
+compose_profiles="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES[[:space:]]*=' .env | tail -n1)"
+IFS=',' read -ra listed <<<"${compose_profiles#*=}"
+for profile in "${listed[@]}"; do
+  profile="${profile//[[:space:]]/}"
+  case "${profile}" in
+    "") ;;
+    ddns) ddns_profile=1 ;;
+    standby-sync)
+      bad "COMPOSE_PROFILES names standby-sync — 'make up' would start the standby sync, which runs"
+      printf '      only from gateway-standby-sync.timer through scripts/standby-sync.sh\n' ;;
+    *) bad "COMPOSE_PROFILES names ${profile}, which is not ddns, the one profile .env may name here" ;;
+  esac
+done
+# The updater's token is its own, scoped to WG_HOST's zone. The ACME token
+# edits the private zone; shared, either container could rewrite the other's
+# zone, and revoking one would stop both.
+ddns_token="${CF_DDNS_API_TOKEN:-}"
+if [[ -n "${ddns_token}" && "${ddns_token}" == "${CF_DNS_API_TOKEN:-}" ]]; then
+  bad "CF_DDNS_API_TOKEN equals CF_DNS_API_TOKEN — the DDNS updater needs a token of its own, on WG_HOST's zone alone"
+fi
+if [[ -n "${ddns_token}" && ${ddns_profile} -eq 0 ]]; then
+  bad "CF_DDNS_API_TOKEN is set but COMPOSE_PROFILES does not name ddns — 'make up' would not start the updater"
+elif [[ -z "${ddns_token}" && ${ddns_profile} -eq 1 ]]; then
+  bad "COMPOSE_PROFILES names ddns but CF_DDNS_API_TOKEN is empty — the updater would start with no token"
 fi
 
 if [[ ! "${LOG_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]]; then
@@ -1283,6 +1321,104 @@ else
   note "python3 absent — the standby sync's settings were not checked"
 fi
 
+# The DDNS updater, favonia/cloudflare-ddns 1.17.1, read from Compose's model
+# with its profile on, whether or not .env turns it on, so a Pi that turns it
+# on later starts what was checked. PROXIED is a fallback at that tag: a record
+# it creates takes it, while one that exists keeps its own proxy status, so a
+# proxied value here would be the only thing that makes a new WG_HOST proxied,
+# and nothing would put it back. WireGuard is UDP, which Cloudflare's proxy
+# does not carry. The rest keep it to WG_HOST's A record, IPv4 alone, its own
+# token and its own bridge, unprivileged on a read-only root.
+if command -v python3 >/dev/null; then
+  compose --profile ddns config --format json >"${RENDERED}/.compose-ddns.json" 2>/dev/null
+  ddnssvc="$(ACME="${CF_DNS_API_TOKEN:-}" OWN="${CF_DDNS_API_TOKEN:-}" HOST="${WG_HOST:-}" \
+               python3 - "${RENDERED}/.compose-ddns.json" 2>&1 <<'DDNSPY'
+import json, os, re, sys
+
+try:
+    model = json.load(open(sys.argv[1]))
+    svc = model["services"]["cloudflare-ddns"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+env = svc.get("environment") or {}
+problems = []
+
+image = svc.get("image") or ""
+if not re.fullmatch(r"favonia/cloudflare-ddns:\d+\.\d+\.\d+", image):
+    problems.append("image %r is not favonia/cloudflare-ddns:X.Y.Z - its behaviour was verified against "
+                    "one release" % image)
+if svc.get("profiles") != ["ddns"]:
+    problems.append("profiles is %r, not ['ddns'] - every Pi would start it, with a token or not"
+                    % svc.get("profiles"))
+token = env.get("CLOUDFLARE_API_TOKEN")
+if token != os.environ["OWN"]:
+    problems.append("CLOUDFLARE_API_TOKEN is not CF_DDNS_API_TOKEN from .env")
+if token and token == os.environ["ACME"]:
+    problems.append("CLOUDFLARE_API_TOKEN is CF_DNS_API_TOKEN, the ACME token, which edits the private zone")
+for key in ("CF_API_TOKEN", "CLOUDFLARE_API_TOKEN_FILE", "CF_API_TOKEN_FILE"):
+    if key in env:
+        problems.append("%s is set - the token is CF_DDNS_API_TOKEN, passed as CLOUDFLARE_API_TOKEN alone" % key)
+if env.get("PROXIED") != "false":
+    problems.append("PROXIED is %r, not \"false\" - a record it creates would be proxied, which WireGuard "
+                    "cannot cross, and it keeps an existing record's proxy status, so nothing puts it back"
+                    % env.get("PROXIED"))
+# A name as the updater reads it, case folded and its end dots dropped
+# (internal/domain/domain.go); WG_HOST may hold nothing else it would map.
+def name(s):
+    return s.strip(".").lower()
+
+
+if name(env.get("IP4_DOMAINS") or "") != name(os.environ["HOST"]) or not name(os.environ["HOST"]):
+    problems.append("IP4_DOMAINS is %r, not WG_HOST (%s) - the updater keeps that one record"
+                    % (env.get("IP4_DOMAINS"), os.environ["HOST"]))
+for key in ("DOMAINS", "IP6_DOMAINS", "WAF_LISTS"):
+    if env.get(key):
+        problems.append("%s is set - the updater keeps WG_HOST's A record and nothing else" % key)
+if env.get("IP6_PROVIDER") != "none":
+    problems.append("IP6_PROVIDER is %r, not none - IPv6 is off end to end (AGENTS.md §7.2)"
+                    % env.get("IP6_PROVIDER"))
+if env.get("IP4_PROVIDER") != "cloudflare.trace":
+    problems.append("IP4_PROVIDER is %r, not cloudflare.trace - the address is read from the party that "
+                    "holds the record, and from no one else" % env.get("IP4_PROVIDER"))
+if env.get("DELETE_ON_STOP") != "false":
+    problems.append("DELETE_ON_STOP is %r, not \"false\" - a make down would delete WG_HOST"
+                    % env.get("DELETE_ON_STOP"))
+if str(env.get("QUIET", "false")).lower() not in ("false", "f", "0"):
+    problems.append("QUIET is set - make smoke reads the address the updater set from its info lines")
+if svc.get("read_only") is not True:
+    problems.append("read_only is not true - it writes nothing")
+if "ALL" not in [str(c).upper() for c in svc.get("cap_drop") or []] or svc.get("cap_add") or svc.get("privileged"):
+    problems.append("it keeps a capability - it needs none")
+if "no-new-privileges:true" not in (svc.get("security_opt") or []):
+    problems.append("security_opt lacks no-new-privileges:true")
+if svc.get("user") != "65534:65534":
+    problems.append("user is %r, not \"65534:65534\" - nobody: not root, and not the image's 1000, which is "
+                    "the first login account on Raspberry Pi OS" % svc.get("user"))
+if svc.get("ports") or svc.get("volumes") or svc.get("network_mode"):
+    problems.append("it publishes a port, mounts a volume or sets network_mode - it needs none of them")
+nets = sorted((svc.get("networks") or {}).keys())
+named = [((model.get("networks") or {}).get(n) or {}).get("name") for n in nets]
+if named != ["gw_ddns"]:
+    problems.append("networks are %s, not gw_ddns alone - gateway.nft narrows gw-ddns to HTTPS and DNS, "
+                    "and no other bridge" % named)
+print("\n".join(problems) if problems else "CLEAN")
+DDNSPY
+)"
+  if [[ "${ddnssvc}" == CLEAN && -n "${ddns_token}" ]]; then
+    pass "the DDNS updater keeps WG_HOST's A record alone, DNS-only, IPv4 only, with its own token, unprivileged on its own bridge"
+  elif [[ "${ddnssvc}" == CLEAN ]]; then
+    pass "the DDNS updater is off (CF_DDNS_API_TOKEN is empty), and would keep WG_HOST's A record alone, DNS-only, if turned on"
+  elif [[ "${ddnssvc}" == UNREADABLE ]]; then
+    bad "could not read the cloudflare-ddns service from 'docker compose --profile ddns config' — its settings are unverified"
+  else
+    bad "the DDNS updater is misconfigured, or the check itself failed:"
+    printf '%s\n' "${ddnssvc}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — the DDNS updater's settings were not checked"
+fi
+
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
 # directory (v3.7.13): a running Traefik logs it and keeps its old routes, and
 # at its next start - a power cut, an image bump - every file router is gone
@@ -2044,7 +2180,7 @@ def who(pkt):
 
 
 def to(pkt):
-    p = {1: "icmp", 6: "tcp", 17: "udp", 112: "VRRP"}.get(pkt["proto"], pkt["proto"])
+    p = {1: "icmp", 6: "tcp", 17: "udp", 112: "VRRP"}.get(pkt["proto"], "protocol %d" % pkt["proto"])
     d = ",".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in pkt["dport"])
     return "%s %s%s" % (",".join(map(str, pkt["daddr"])), p, " " + d if d else "")
 
@@ -2338,6 +2474,51 @@ for pkt in packets(dmz, docker, "udp", [53], "gw-edge", dnat=True, orig=publishe
         print("DMZ forward %s the DMZ's %s to the containers%s" % (
             {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
             to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+
+# gw-ddns holds the DDNS updater and its Cloudflare token: HTTPS and DNS to
+# public addresses, and nothing else, read as the chain walks. Any accept above
+# its drops - the wg0 accepts, the bridge accept - admits what they exist to
+# stop, and a grant below them never matches. What it must reach it addresses
+# itself: it is asked of the internet less this network, loopback and
+# 224.0.0.0/3, the same addresses as the peers' internet above, and not
+# DNAT'd. What it must not reach is asked DNAT'd or not, since a connection to
+# a port published on one of the host's addresses is DNAT'd onto another
+# bridge.
+egress = []
+updater = [b for b in bridges if b[0] == "gw-ddns"]
+private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12",
+                                             "192.168.0.0/16", "169.254.0.0/16")]
+internet = [anyone]
+for net in private:
+    internet = [piece for h in internet for piece in addr_cut(h, net)]
+routable = internet
+for net in ("0.0.0.0/8", "127.0.0.0/8", "224.0.0.0/3"):
+    routable = [piece for h in routable for piece in addr_cut(h, ipaddress.ip_network(net))]
+if not updater:
+    egress.append("host-prep.sh creates no gw-ddns bridge, so the DDNS updater's egress is unverified")
+
+
+def every(daddr, oif=None, tcp=("1-65535",), udp=("1-65535",)):
+    # tcp and udp on these ports, icmp, and every other protocol number, any of
+    # which a rule may name.
+    return packets(updater, daddr, "tcp", list(tcp), oif) + packets(updater, daddr, "udp", list(udp), oif) + \
+        [dict(p, proto=n) for n in range(256) if n not in (6, 17) for p in packets(updater, daddr, "icmp", [], oif)]
+
+
+for pkts in [every([lan], env["LAN_IF"]), every(dmz_net, env["DMZ_IF"]), every([wg], "wg0"),
+             every(private, env["LAN_IF"]), every(private, "docker0"),
+             [p for b, _ in bridges for p in every(docker, b)]]:
+    must_drop(egress, "forward", fwd, pkts, lambda p: "the DDNS updater to %s via %s" % (to(p), p["oif"]))
+must_drop(egress, "forward", fwd, every(internet, tcp=("1-52", "54-442", "444-65535"), udp=("1-52", "54-65535")),
+          lambda p: "the DDNS updater to public addresses over %s" % to(p).split(" ", 1)[1])
+for pkt in packets(updater, routable, "tcp", [443], dnat=False) + \
+        packets(updater, routable, "tcp", [53], dnat=False) + packets(updater, routable, "udp", [53], dnat=False):
+    verdict, at = walk(fwd, pkt, grant=True)
+    if verdict != "accept":
+        egress.append("forward %s the DDNS updater's %s to public addresses%s" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+print("\n".join("DDNS " + e for e in egress))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
@@ -2348,8 +2529,10 @@ ORDERPY
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
+    order+=$'\nDDNS the DDNS updater\'s egress is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
+  ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
   media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
   services="$(sed -n 's/^HOST //p' <<<"${order}")"
@@ -2426,6 +2609,17 @@ ORDERPY
     done <<<"${direct}"
   else
     pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the DMZ and the internet"
+  fi
+
+  # The DDNS updater holds a token that edits WG_HOST's zone and needs only
+  # Cloudflare and DNS, so its bridge reaches public addresses on 443 and 53
+  # and nothing else: not the LAN, the DMZ, a peer or another container.
+  if [[ -n "${ddns}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${ddns}"
+  else
+    pass "gw-ddns reaches public addresses on HTTPS and DNS alone, and no private address by any protocol"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
@@ -3536,9 +3730,10 @@ if python3 -c 'import yaml' 2>/dev/null; then
     sed 's/^/      /' "${RENDERED}/.kuma.err"
   else
     watched_rc=0
-    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
+    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" WG_HOST="${WG_HOST:-}" DDNS="${ddns_token:+on}" \
+                 python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
                  scripts/schedule.sh config/templates/uptime-kuma stacks/*.yaml 2>&1 <<'KUMAPY'
-import glob, json, os, re, sys, yaml
+import glob, ipaddress, json, os, re, sys, yaml
 from urllib.parse import urlsplit
 
 declared = json.load(open(sys.argv[1]))
@@ -3612,6 +3807,23 @@ missing = sorted(set(routers) - set(covered) - set(unmonitored))
 if missing:
     problems.append("no monitor watches %s, and unmonitored gives no reason: a route added without its monitor is "
                     "one nobody hears fail" % ", ".join(missing))
+
+# The DDNS updater has no route and no unit. What it keeps is watched instead,
+# as the internet resolves it, while it runs: from a resolver of the gateway's
+# own, AdGuard may answer WG_HOST with a rewrite to PI_LAN_IP.
+def is_public(server):
+    try:
+        return ipaddress.ip_address(server).is_global
+    except ValueError:
+        return False
+
+
+if os.environ.get("DDNS") and not any(
+        m["type"] == "dns" and str(m.get("hostname", "")).lower() == os.environ["WG_HOST"].lower()
+        and is_public(str(m.get("server", ""))) for m in declared["monitors"].values()):
+    problems.append("the DDNS updater runs, and no dns monitor asks a public resolver for WG_HOST (%s): a "
+                    "record deleted or a zone lapsed is heard only when a peer away from home fails"
+                    % os.environ["WG_HOST"])
 
 names = {}
 for key, m in watched.items():
@@ -4297,13 +4509,13 @@ fi
 
 # ---------------------------------------------------------------------------
 # gateway.nft accepts container traffic by interface NAME now, not by the
-# `br-*` wildcard, so the five bridge names have to be identical in two files
+# `br-*` wildcard, so the six bridge names have to be identical in two files
 # that nothing else connects. A name in one and not the other is not a syntax
 # error and `nft -c` cannot see it: the ruleset loads, and the containers on
 # the missing bridge lose every forwarded packet.
 #
 # Rule by rule, not as one pool of names. A set that names any bridge names all
-# five: one short of them, in an accept, cuts that network off; in a drop, such
+# six: one short of them, in an accept, cuts that network off; in a drop, such
 # as the one keeping containers off the router, it exempts that network. And no
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.

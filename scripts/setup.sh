@@ -508,7 +508,7 @@ reader_state() {
 }
 
 step_stack() {
-  local before after state_before state_after line svc seen start_ns stale=() why=()
+  local before after state_before state_after line svc seen start_ns active stale=() why=()
   if [[ ${DRY_RUN} -eq 1 ]]; then
     printf '    would run: docker compose up -d, then recreate any of %s still running on an older render\n' "${READERS[*]}"
     return 0
@@ -516,6 +516,15 @@ step_stack() {
   before="$(rendered_state)"
   state_before="$(reader_state)"
   docker compose up -d || return 1
+  # Compose leaves a container running when its profile is switched off, down
+  # included, so a DDNS updater whose token was cleared would go on writing
+  # WG_HOST with it.
+  active="$(docker compose config --services 2>/dev/null)" || active=""
+  if [[ -n "${active}" ]] && ! grep -qx cloudflare-ddns <<<"${active}" &&
+     docker inspect gw-cloudflare-ddns >/dev/null 2>&1; then
+    echo "    removing gw-cloudflare-ddns: COMPOSE_PROFILES no longer names ddns"
+    docker rm -f gw-cloudflare-ddns >/dev/null || return 1
+  fi
   after="$(rendered_state)"
   if [[ -z "${after}" ]]; then
     echo "    could not read what config-render wrote: docker compose run --rm config-render ls -R /out" >&2
@@ -609,7 +618,15 @@ step_firewall() {
     skip "the ruleset and the network units already match .env, and the ruleset is loaded"
     return 0
   fi
-  run as_root ./scripts/dmz-setup.sh
+  run as_root ./scripts/dmz-setup.sh || return
+  # The DDNS updater's last cycle ran under the ruleset this one replaced - on
+  # the reload that first loads gw-ddns's rules, a first cycle that reached
+  # nothing - and its next is five minutes away, after the smoke step reads it.
+  # Restarted, it runs one now.
+  if [[ ${DRY_RUN} -eq 0 && "$(docker inspect -f '{{.State.Running}}' gw-cloudflare-ddns 2>/dev/null)" == true ]]; then
+    echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
+    docker restart gw-cloudflare-ddns >/dev/null || return 1
+  fi
 }
 
 # Blocklists need AdGuard's admin account, which only exists once the setup
@@ -699,8 +716,10 @@ Reload complete. What .env also names, and no script here can change:
   Router      PI_LAN_IP: its reservation, the WireGuard forward, the
               advertised DNS and the static route to the DMZ. WG_PORT: the
               one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
-  Public DNS  WG_HOST: an A record at the WAN address, DNS-only. DOMAIN:
-              no address records at all, publicly
+  Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
+              gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set; its
+              proxy status stays as you leave it. DOMAIN: no address records
+              at all, publicly
   AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
               DOMAIN, if peers at home should reach wg0 directly
               (docs/01-install.md, Changing .env after the install)

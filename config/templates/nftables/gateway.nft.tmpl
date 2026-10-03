@@ -147,8 +147,20 @@ table inet gateway {
     # to try (docs/05-router.md §11). Under CGNAT the router's WAN address is in
     # 100.64.0.0/10, which nothing here has business with either; a public WAN
     # address cannot be named here, so the router must refuse by source.
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
+
+    # gw_ddns holds the DDNS updater alone, and it needs two things: Cloudflare
+    # over HTTPS, and DNS, which Docker's embedded resolver forwards from inside
+    # the container's namespace to the resolvers host-prep.sh sets, so through
+    # here (moby docker-v29.8.1 daemon/libnetwork/resolver.go L483-L499). It
+    # holds a token that edits WG_HOST's zone, and reaches nothing else: no
+    # private address, no other port. Above the wg0 and bridge accepts, which
+    # would admit what these drop.
+    iifname "gw-ddns" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "the DDNS updater reaches no private address"
+    iifname "gw-ddns" oifname "${LAN_IF}" tcp dport 443 accept comment "the DDNS updater asks Cloudflare"
+    iifname "gw-ddns" oifname "${LAN_IF}" meta l4proto { tcp, udp } th dport 53 accept comment "and resolves through Docker's DNS"
+    iifname "gw-ddns" drop comment "and does nothing else"
 
     # Egress is an allowlist by exclusion: everything private is dropped first,
     # so a private range that is not one of the sets above cannot slip through
@@ -192,30 +204,32 @@ table inet gateway {
     # Named, not `br-*`. The wildcard also matched any bridge Docker happened to
     # create - another Compose project's default network, a hand-made one - and
     # handed its containers the same forwarded-traffic trust as the gateway's
-    # own. host-prep.sh pins these five names and validate.sh fails if the two
+    # own. host-prep.sh pins these six names and validate.sh fails if the two
     # lists drift apart. Adding a network is now a deliberate act in both places.
     #
-    # All five, including the `internal` ones: container-to-container traffic on
+    # All six, including the `internal` ones: container-to-container traffic on
     # one bridge still traverses this chain with iifname == oifname, so leaving
-    # gw-identity out would cut Authentik off from its own database.
+    # gw-identity out would cut Authentik off from its own database. gw-ddns
+    # meets its own drop above first, so here it gains nothing.
     #
     # Into a bridge from anywhere else, only what Docker DNAT'd from a published
     # port. The rest was routed at a container's own address - by a LAN host
     # with a route to DOCKER_SUBNET via this Pi, say. Docker drops that itself on
-    # the internal networks in every configuration, and on the other three for
+    # the internal networks in every configuration, and on the other four for
     # an unpublished port unless gateway mode is nat-unprotected, but a
     # published port, the LAPI's 8080 included, is stopped there only by its
-    # raw drop, which can be turned off (AGENTS.md §7.21). Spell the test
-    # `ct status dnat` and nothing else: with `!=`, `==` or braces nft compares
-    # the whole status word, which on a DNAT'd flow holds other bits besides, so
-    # `!= dnat` matches it and `== dnat` never does.
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "container egress and same-bridge traffic"
-    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
+    # raw drop, which can be turned off (AGENTS.md §7.21). The DDNS updater
+    # publishes none, so from outside the bridges nothing reaches it. Spell the
+    # test `ct status dnat` and nothing else: with `!=`, `==` or braces nft
+    # compares the whole status word, which on a DNAT'd flow holds other bits
+    # besides, so `!= dnat` matches it and `== dnat` never does.
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } accept comment "container egress and same-bridge traffic"
+    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
     # docker0 stays: an ad-hoc `docker run` for troubleshooting lands there, and
     # unlike `br-*` it is one named interface rather than a pattern. Nothing in
     # this deployment uses it - backup.sh and restore.sh mount volumes and need
     # no network - so it can be removed if that trade is ever worth making.
-    # Into it, as into the five, only a published port.
+    # Into it, as into the six, only a published port.
     iifname "docker0" accept
     oifname "docker0" ct status dnat accept
 

@@ -474,6 +474,11 @@ Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the standby cannot tell
 a VPN peer from the Pi (AGENTS.md §5). Anything not listed is dropped and
 rate-limit logged.
 
+One bridge is narrower than the rest: `gw-ddns`, which holds the optional DDNS
+updater and its token, reaches public addresses on 443 and 53 and nothing
+else, by drops of its own above the VPN and bridge accepts. From outside the
+bridges only what Docker DNAT'd enters it, and the updater publishes nothing.
+
 ### Interaction with Docker
 
 Docker manages its own `iptables` rules, through iptables-nft, in tables of its

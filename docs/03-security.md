@@ -634,6 +634,13 @@ stays paused.
   on only where Kuma can look the TLD up.
 - AdGuard's rewrite and its recursion are asked at `${PI_LAN_IP}:53`, the
   address the LAN uses; with failover on, at `${DNS_VIP}` and the standby too.
+- While `CF_DDNS_API_TOKEN` is set, `${WG_HOST}` is asked at `1.1.1.1`, a
+  public resolver, since AdGuard may answer it with a rewrite: a record
+  deleted, or its zone moved or lapsed, shows there and not at home. Kuma
+  cannot know the WAN address, so a stale record still answers; `make smoke`
+  compares it with the address the DDNS updater last set. `make validate`
+  fails the updater turned on without a dns monitor that asks a public
+  resolver for `WG_HOST`.
 - A media monitor waits for its profile in `MEDIA_PROFILES`, selfhost-media's
   `COMPOSE_PROFILES` copied here, and asks what that service's own healthcheck
   asks. `make validate` compares both against a sibling checkout.

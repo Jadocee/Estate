@@ -124,7 +124,8 @@ Individual steps, when something needs redoing:
   twice failing. A TCP router must carry an allowlist of `lan-only`'s or
   `admin-only`'s range, and a UDP router, which can carry none, fails.
   `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
-  outside the private `${DOMAIN}`;
+  outside the private `${DOMAIN}`, read as the DDNS updater reads it, its
+  labels ASCII letters, digits and inner hyphens with a final dot at most;
 - `LAN_SUBNET`, `WG_SUBNET`, `DMZ_SUBNET` and `DOCKER_SUBNET` do not overlap,
   `DOCKER_SUBNET` holds every network `host-prep.sh` makes, and
   `LOG_REMOTE_URL`, when set, is https;
@@ -138,7 +139,16 @@ Individual steps, when something needs redoing:
   two distinct addresses inside a /24 `LAN_SUBNET`, clear of every declared
   host and outside `ADMIN_SUBNET` and the DMZ. The standby's AdGuard account
   needs `STANDBY_LAN_IP`, its password is not the Pi's, no AdGuard credential
-  contains a `$`, and `.env` sets no `COMPOSE_PROFILES`;
+  contains a `$`, and `COMPOSE_PROFILES` names no profile but `ddns`;
+- `CF_DDNS_API_TOKEN` and `ddns` in `COMPOSE_PROFILES` are set together or not
+  at all, and the token is not `CF_DNS_API_TOKEN`. Whether or not it is on, the
+  DDNS updater's service, read from Compose's model with its profile on, keeps
+  `WG_HOST`'s A record and no other, with `PROXIED` exactly `"false"`, IPv4
+  alone, its own token, `DELETE_ON_STOP` off, as `65534:65534` with no
+  capability on a read-only root, on `gw_ddns` alone; `gw-ddns` reaches
+  public addresses on 443 and 53 and nothing else, by any protocol and through
+  any interface, walked as the chain walks; and while the updater runs, an
+  Uptime Kuma monitor asks a public resolver for `WG_HOST`;
 - AdGuard publishes 53 on `PI_LAN_IP`, on `DNS_VIP` too with failover on, and
   nowhere else, and Unbound sits at `172.28.1.53`, AdGuard's upstream. With
   failover on, on the gateway itself, `net.ipv4.ip_nonlocal_bind` is 1, and
@@ -239,12 +249,12 @@ changes only what differs:
 | Step | In a reload |
 |---|---|
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
-| `host` | this host's resolvers, sysctls and Docker settings |
-| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes |
+| `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater |
+| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` reaches Jellyfin's client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
-| `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always |
+| `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always, then restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
 | `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
 | `failover`, `schedule` | rewritten, and reloaded where their inputs changed |
 | `smoke` | the whole deployment, checked afterwards |
@@ -281,15 +291,19 @@ following is done by hand:
 
 **`WG_HOST` is in the public zone.** It names the WireGuard endpoint and
 nothing else, and it is the one public record: `${DOMAIN}` is private, and
-`make validate` refuses a `WG_HOST` inside it. wg-easy's admin UI stays at
-`https://vpn.${DOMAIN}`, under the wildcard certificate, and the endpoint
-needs no certificate at all, so the Cloudflare token and DNS-01 are
-unaffected. Two things follow:
+`make validate` refuses a `WG_HOST` inside it in any spelling the DDNS
+updater would publish there: it drops a final dot or an empty final `xn--`
+label and folds capitals, full-width letters and dots without a word, so each
+label of `WG_HOST` is ASCII letters, digits and inner hyphens, an IDN in its
+`xn--` form. wg-easy's admin UI stays at `https://vpn.${DOMAIN}`, under the
+wildcard certificate, and the endpoint needs no certificate at all, so the
+Cloudflare token and DNS-01 are unaffected. Two things follow:
 
 - **its public record is its own.** Give it an A record at the WAN address,
-  DNS-only if it is on Cloudflare, or let a DDNS client keep it; the ER7206's
-  own DDNS client serves here, since no certificate is involved. `make smoke`
-  checks that it resolves publicly to this connection's WAN address;
+  DNS-only if it is on Cloudflare, or, where that address is not static, let
+  the optional DDNS updater keep it (Post-install, step 6). `make smoke`
+  checks that it resolves publicly to this connection's WAN address, and with
+  the updater on, to the address the updater last set;
 - **AdGuard's `*.${DOMAIN}` rewrite no longer covers it.** At home it resolves
   to the WAN address, where `vpn.${DOMAIN}` resolved to `${PI_LAN_IP}`, so a
   peer at home reaches wg0 only if the router sends traffic for its own WAN
@@ -358,8 +372,9 @@ admin account that opens with its password alone, that Uptime Kuma holds
 exactly
 its declared monitors, that the router offers the Pi no UPnP, NAT-PMP, SNMP,
 SSH, Telnet or web UI (docs/05-router.md §11), that `${WG_HOST}` resolves
-publicly to this connection's WAN address and not to a Cloudflare proxy, and
-that `${DOMAIN}` resolves publicly to nothing at all. What Kuma's monitors
+publicly to this connection's WAN address and not to a Cloudflare proxy — with
+the DDNS updater on, to the address it last set, its newest cycle finished —
+and that `${DOMAIN}` resolves publicly to nothing at all. What Kuma's monitors
 report at that moment, down or paused, is printed as a note: telling you is
 Kuma's job, through `ALERT_URL`.
 
@@ -1253,15 +1268,16 @@ ahead of the code.
    key pair first and ignores the token silently.
 
 6. **Public DNS records** — exactly one. Nothing in this repository creates
-   it, and the install completes without it, because DNS-01 only ever writes a
-   `_acme-challenge` TXT record. Create an A record for `${WG_HOST}`, in the
-   public zone, pointing at the WAN address and set to **DNS-only (grey
-   cloud)**, or let a DDNS client keep it. `${DOMAIN}` is the private zone:
-   give it **no** address records, and delete any `${DOMAIN}` or
-   `*.${DOMAIN}` record left from before, because every name in it is
-   answered by AdGuard alone, on the LAN and over WireGuard. The zone itself
-   must still be on Cloudflare, since the certificate's DNS-01 challenge
-   writes into it. `make smoke` fails if it resolves publicly.
+   it but the optional DDNS updater below, and the install completes without
+   it, because DNS-01 only ever writes a `_acme-challenge` TXT record. Create
+   an A record for `${WG_HOST}`, in the public zone, pointing at the WAN
+   address and set to **DNS-only (grey cloud)**, or let the updater keep it.
+   `${DOMAIN}` is the private zone: give it **no** address records, and
+   delete any `${DOMAIN}` or `*.${DOMAIN}` record left from before, because
+   every name in it is answered by AdGuard alone, on the LAN and over
+   WireGuard. The zone itself must still be on Cloudflare, since the
+   certificate's DNS-01 challenge writes into it. `make smoke` fails if it
+   resolves publicly.
 
    Proxying is Cloudflare's dashboard default, so the wrong setting is the one
    you land on by doing nothing. A proxied `${WG_HOST}` resolves, so every
@@ -1271,9 +1287,44 @@ ahead of the code.
    If the WAN address is not static the record goes stale at the next lease,
    and **every check inside the house still passes**; only a peer away from
    home finds the tunnel gone. `make smoke` compares the record with the WAN
-   address for that reason. Decide now whether the address is static or
-   whether a DDNS updater is needed; the ER7206's own DDNS provider list does
-   not include Cloudflare.
+   address for that reason. The ER7206's own DDNS provider list does not
+   include Cloudflare, so where the address is not static, the optional
+   `gw-cloudflare-ddns` keeps the record (AGENTS.md §5). It needs a **second
+   token**, never `CF_DNS_API_TOKEN`:
+
+   - Create a custom API token with `Zone:DNS:Edit` and `Zone:Zone:Read`,
+     its zone resources **the one zone that holds `${WG_HOST}`**, and nothing
+     at account level. The updater finds that zone with the same
+     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.17.1
+     `internal/api/cloudflare_records.go`, `listZoneMeta`, observed against a
+     stand-in for the API), and Cloudflare's own API schema accepts only
+     `Zone Zone Read` for it (cloudflare/api-schemas `openapi.json`, the
+     `x-api-token-group` of `GET /zones`), whatever the updater's README says
+     of the "Edit zone DNS" template. Not verified against Cloudflare itself.
+     A client IP filter on the token cannot help: the address it would name
+     is the one that moves.
+   - Put it in `.env` as `CF_DDNS_API_TOKEN`, set `COMPOSE_PROFILES=ddns`, and
+     run `make reload`. The stack step starts `gw-cloudflare-ddns`, whose
+     first cycle runs at once. On an install from before the DDNS updater,
+     the first reload, with the updater on or off, also creates `gw_ddns` in
+     the host step and loads its rules in the firewall step; if that reload
+     turns the updater on, its first cycle ran before those rules and reached
+     nothing, so the firewall step, once you answer `keep`, restarts it
+     rather than leave the next cycle five minutes away, after the reload's
+     own `make smoke`. Once the rules are loaded, the first cycle reaches
+     Cloudflare. `make validate` refuses the token equal to `CF_DNS_API_TOKEN`,
+     either line without the other, and any proxied setting.
+   - It creates the record DNS-only when there is none, and corrects only
+     its address after that: a record proxied by hand **stays proxied**, and
+     the updater only logs that it differs. Leave it grey. `make smoke` fails
+     a proxied `${WG_HOST}`, a record that is not what the updater last set,
+     and an updater whose last cycle failed, a revoked token among them.
+
+   Two tokens keep the blast radius apart only while `${DOMAIN}` and
+   `${WG_HOST}` are two Cloudflare zones, as `.env.example` lays them out: a
+   `${WG_HOST}` inside the zone that holds `${DOMAIN}` gives either token the
+   other's records. To turn it off, empty both lines and `make reload`; the
+   record stays as the updater last left it.
 
    **Check `acme.json` after first issuance.** Every router asks for the same
    `${DOMAIN}` + `*.${DOMAIN}` pair, so ACME should deduplicate them into a
