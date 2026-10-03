@@ -149,13 +149,14 @@ fi
 # chain-authenticated is left unbuilt, auth.DOMAIN and the outpost path
 # included. The key is held to what openssl writes, narrower than that: '$'
 # and quotes are kept out because Compose rewrites them and load_env, which
-# bouncer-setup.sh registers from, does not, and the rest with them.
+# bouncer-setup.sh registers from, does not, and the rest with them. A '$' the
+# plugin would take is left to the check above, which says what it does here.
 csbkey="${CROWDSEC_BOUNCER_KEY:-}"
 plugin_key=$'^[A-Za-z0-9 !#$%&\'*+,./=^_`|~-]*$'
 if [[ -n "${csbkey}" && "${csbkey}" != generate-with* && ! "${csbkey}" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
   if [[ ! "${csbkey}" =~ ${plugin_key} ]]; then
     bad "CROWDSEC_BOUNCER_KEY holds a character Traefik's CrowdSec plugin refuses, and the plugin takes auth.${DOMAIN:-DOMAIN} down with it: use A-Z a-z 0-9 . _ ~ + / = - alone (openssl rand -hex 32)"
-  else
+  elif [[ "${csbkey}" != *'$'* ]]; then
     bad "CROWDSEC_BOUNCER_KEY must use only A-Z a-z 0-9 . _ ~ + / = - (openssl rand -hex 32): the plugin admits more, but this repository holds the key to what openssl writes, since Compose rewrites '\$' and quotes and load_env does not"
   fi
 fi
