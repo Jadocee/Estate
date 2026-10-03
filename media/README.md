@@ -86,6 +86,13 @@ Three properties carry the design, each enforced twice:
   `PI_LAN_IP` too, so the admin apps keep their own logins behind Authentik:
   the \*arrs take Forms authentication from `.env` and cannot be switched to
   "disabled for local addresses".
+- **What does not need the internet cannot reach it, and nothing reaches the
+  LAN.** Five declared networks with pinned bridge names give four egress
+  classes: tunnel, internet-only, none and internal. A bridge Docker invents
+  for an undeclared network is dropped both ways.
+
+Two more carry what the household meets:
+
 - **One identity for Jellyfin.** `make sso` installs the SSO plugin at a
   pinned release, refused unless its SHA-256 matches, and points it at
   Authentik: members of one group may sign in, of another are administrators,
@@ -99,10 +106,6 @@ Three properties carry the design, each enforced twice:
   mapping included, and only then sets Jellyfin to exactly those. A codec the
   card cannot do is named, never enabled, and `make smoke` repeats the proof
   daily.
-- **What does not need the internet cannot reach it, and nothing reaches the
-  LAN.** Five declared networks with pinned bridge names give four egress
-  classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
