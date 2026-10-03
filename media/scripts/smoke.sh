@@ -31,6 +31,18 @@ PROBE=docker.io/library/alpine:3.24.2
 TRACE="${SMOKE_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}"
 probe() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" >/dev/null 2>&1; }
 probe_out() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+# A probe that must fail prints its command's status from inside the container,
+# so a container that never started (a missing network, say) is not read as a
+# block.
+no_egress() {
+  local rc
+  rc="$(docker run --rm --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
+  case "${rc}" in
+    0) bad "$2" ;;
+    [1-9]*) pass "$3" ;;
+    *) bad "no probe ran on $1, so whether it has egress is unverified" ;;
+  esac
+}
 trace_ip() { sed -n 's/^ip=//p'; }
 
 # --- containers -------------------------------------------------------------
@@ -111,18 +123,11 @@ else
   else
     pass "the namespace egresses as ${tunnel_ip}, not the home address"
   fi
-  probe media_vpn "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
-    || pass "media_vpn carries the tunnel and nothing else - the second kill switch holds"
-  probe media_ingress "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "media_ingress reached the internet" \
-    || pass "media_ingress has no egress"
-  probe media_apps "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "media_apps reached the internet" \
-    || pass "media_apps has no egress"
-  probe media_db "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "media_db reached the internet" \
-    || pass "media_db has no egress"
+  no_egress media_vpn "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
+    "media_vpn carries the tunnel and nothing else - the second kill switch holds"
+  no_egress media_ingress "media_ingress reached the internet" "media_ingress has no egress"
+  no_egress media_apps "media_apps reached the internet" "media_apps has no egress"
+  no_egress media_db "media_db reached the internet" "media_db has no egress"
 fi
 if probe media_direct "nslookup one.one.one.one"; then
   pass "media_direct resolves through DNS_SERVERS"

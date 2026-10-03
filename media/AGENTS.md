@@ -120,7 +120,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 ## 4. Relationship to the gateway
 
 This repository was `vms/media/` inside selfhost-gateway until it outgrew it;
-the gateway now points here, as it does to `selfhost-gateway-backup` for the
+the gateway now points here, as it does to `selfhost-gateway-failover` for the
 standby, and compares what it must agree with from its own `validate.sh` when
 this checkout sits beside it (`MEDIA_REPO`, default `../selfhost-media`).
 
@@ -970,8 +970,13 @@ model `COMPOSE_FILE` starts.
   `media_ingress` and `media_apps` only. With `media_db` made without
   `--internal`, the previous block said nothing of it; it now fails "media_db
   reached the internet", and with the network internal, as `host-prep.sh`
-  makes it, passes it. As with the three probes beside it, a network Docker
-  does not have reads as no egress.
+  makes it, passes it. A network Docker does not have used to read as no
+  egress, for it and the three probes beside it alike; each now prints its
+  command's status from inside the container, so with a stand-in `docker`
+  that could not start the probe, the old block passed "media_db has no
+  egress" and the new one fails "no probe ran on media_db, so whether it has
+  egress is unverified", while a blocked probe still passes and an open one
+  fails.
 - `firewall.sh` in a scratch network namespace, with `/etc` an overlay and a
   stand-in `systemctl`: after a kept apply, `systemctl disable nftables`, the
   drop-in removed or altered, and an apply cut short by a hangup between
@@ -1251,7 +1256,8 @@ model `COMPOSE_FILE` starts.
   70 were confirmed. The fix stage reproduced each again on 0b97487 before
   fixing it, except M5-23, which cba3591 had already fixed, and M5-59,
   half of which 0b97487 had. Each is listed with the commits that fixed or
-  recorded it; every one of them names it, but cba3591.
+  recorded it; every one of them names it, but cba3591 and 0b97487, which
+  came before the audit's fixes.
   - M5-01, `backup.sh`: its header said Proxmox backs up the VM's disks,
     which section 5 rules out. 195d270.
   - M5-02, `backup.sh`: Dispatcharr's recordings were archived every night.
