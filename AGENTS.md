@@ -845,9 +845,17 @@ runs is worse than no step.
    all — and whether a wireless client is a real LAN member or sits behind a
    box still NATting or relaying. Whether Traefik loaded the CrowdSec plugin
    is now covered too: both bouncers must have pulled decisions in the last two
-   minutes, which also proves the LAPI accepts each key. ~~What remains
-   uncovered: whether the bouncer drops a real packet end to end, and whether
-   Authentik accepts the outpost. Those still need the procedures in docs/.~~
+   minutes, which also proves the LAPI accepts each key. So is detection
+   itself, which `cscli lapi status` never showed: the agent must have parsed
+   the Traefik lines it read, the last of them must yield its client as
+   `source_ip`, and AppSec must answer the plugin's key on 7422 with virtual
+   patches enabled, unless `crowdsecAppsecEnabled` is false, as the README's
+   way to switch AppSec off leaves it, when a note says so instead. Each was
+   failed on purpose against v1.8.1: an unparsable line, a line whose
+   `ClientHost` Traefik had renamed (counted as parsed), a refused key and
+   nothing listening. ~~What remains uncovered: whether the bouncer drops a
+   real packet end to end, and whether Authentik accepts the outpost. Those
+   still need the procedures in docs/.~~
    Both are covered now, by `scripts/smoke.sh`. A two-minute decision for
    `203.0.113.250` (RFC 5737, inside none of the four segments, which the run
    checks) must reach a set in `table ip crowdsec` within three of the
@@ -1621,6 +1629,7 @@ revisited later with the images run.
 | One internet address times out from the Pi, a container or a DMZ host while everything else works; through Squid a page hangs that loads from a LAN device directly; Unbound answers SERVFAIL for a zone whose every nameserver is listed | The address is under a decision, often from the community blocklist (origin CAPI), and the host bouncer drops by source address, replies to this site's own connections included (docs/03-security.md). `sudo nft list table ip crowdsec \| grep <address>`, or `docker compose exec crowdsec cscli decisions list -a --ip <address>`. An accept in `gateway.nft` cannot override the bouncer's drop; a CrowdSec allowlist can |
 | `bouncer-setup.sh` refuses, or `make smoke` fails, on `crowdsec-firewall-bouncer.yaml.local` | The bouncer deep-merges that file over the one `bouncer-setup.sh` writes (`cfg.MergedConfig`, go-cs-lib `csyaml` at v0.0.36), and upstream's documentation recommends it for local changes. Every check here reads the template, so an `api_url` there on a port above 1023 undoes §5's privileged LAPI port unseen (run: the bouncer pulled from 8080, bound by `nobody`, and enforced its decision). Fold what it sets into `config/templates/bouncer/`, then remove it; `crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml -T` prints the merged result |
 | A scan during a `gw-crowdsec` restart, or across midnight's rotation, produced no ban | CrowdSec reads the access log from its end at each start and never reads what Traefik wrote between logrotate's rename and its `USR1` (§5, the two rows on the access log). Replay the window from `access.log` or `access.log.1` with `crowdsec -dsn file://… -type traefik -no-api` inside `gw-crowdsec` |
+| HTTP abuse earns no decision; `make smoke` says CrowdSec parsed few of the Traefik lines it read, or that the last one yields no `source_ip` | The acquisition's `type` label, the hub's `traefik-logs` (which floats, §5) or Traefik's field names stopped matching, and everything else about CrowdSec looks healthy. `docker compose exec crowdsec cscli metrics show acquisition` counts the unparsed lines; `cscli explain --file <a copy of one line> --type traefik -v` shows which stage drops it, or which field is missing. Run against v1.8.1: a label of `treafik` left 4 of 4 lines unparsed, and a renamed `ClientHost` left them parsed with no `source_ip`, both with the container healthy |
 | The host bouncer stops pulling after an update, and `make smoke` says it last pulled minutes ago | The LAPI moved from `127.0.0.1:8080` to `127.0.0.1:808` (§5), and the installed `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` still names the old port: `make up` recreated CrowdSec, but only `make reload` or `sudo ./scripts/bouncer-setup.sh` rewrites the bouncer's file. Until then nothing holds 8080, and any local account could |
 | A DMZ host's route answers 502 or 504, and the host loses DNS and the internet at the same moment | It earned a CrowdSec decision, four hours long by the image's default profile (§5): the DMZ is deliberately not whitelisted (§5), and the host bouncer drops everything it sends through the Pi, replies to Traefik included. `docker compose exec crowdsec cscli decisions list -a --ip <address>` names it; without `-a`, decisions from the community blocklist are hidden. Find out what it sent before `cscli decisions delete --ip` |
 | Access log grows without bound | `schedule.sh` was never run, so nothing signals Traefik to rotate |

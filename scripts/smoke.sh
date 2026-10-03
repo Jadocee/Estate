@@ -900,6 +900,110 @@ else
   bad "could not find the context option in CrowdSec's console status — whether it shares alert context is unknown"
 fi
 
+# Detection itself, which nothing above shows: cscli lapi status passes with
+# every Traefik line unparsed, and a missing AppSec listener reads to the plugin
+# as unreachable, which crowdsecAppsecUnreachableBlock "false" lets through. A
+# load error in either ends the agent instead, which the restart check catches.
+# Traefik's log is read from its end at each start, so a CrowdSec that started
+# minutes ago may not have seen a line yet; Uptime Kuma writes one a minute.
+if ! need python3; then
+  skip "whether CrowdSec parses Traefik's log and AppSec answers — python3 is not installed"
+else
+  cs_up=0
+  cs_started="$(docker inspect -f '{{.State.StartedAt}}' gw-crowdsec 2>/dev/null)"
+  cs_start_s="$(date -d "${cs_started}" +%s 2>/dev/null)" && cs_up=$(( $(date +%s) - cs_start_s ))
+  acq="$(docker compose exec -T crowdsec cscli metrics show acquisition -o json 2>/dev/null)"
+  verdict="$(python3 -c '
+import json, sys
+try:
+    m = (json.load(sys.stdin) or {}).get("acquisition") or {}
+except ValueError:
+    raise SystemExit(print("UNREADABLE"))
+s = m.get("file:/var/log/traefik/access.log")
+if s is None:
+    raise SystemExit(print("NONE"))
+r, p, u = (int(s.get(k) or 0) for k in ("reads", "parsed", "unparsed"))
+# A stray line costs nothing; a label or parser that stopped matching costs all.
+print("IDLE" if r == 0 else "OK %d" % r if p and not u else
+      "SOME %d %d %d" % (r, p, u) if p and u * 100 <= r else "BAD %d %d %d" % (r, p, u))
+' <<<"${acq}" 2>/dev/null)"
+  case "${verdict}" in
+    NONE|IDLE)
+      if (( cs_up > 0 && cs_up < 300 )); then
+        skip "whether CrowdSec parses Traefik's log — it started ${cs_up} s ago and has read no line yet"
+      else
+        bad "CrowdSec has read no line of Traefik's access log since it started: its acquisition is gone, or Traefik writes elsewhere"
+      fi ;;
+    OK*) pass "CrowdSec parsed every one of the ${verdict#OK } Traefik log lines it read" ;;
+    SOME*)
+      read -r _ reads parsed unparsed <<<"${verdict}"
+      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started; ${unparsed} it could not" ;;
+    BAD*)
+      read -r _ reads parsed unparsed <<<"${verdict}"
+      bad "CrowdSec read ${reads} lines of Traefik's access log and parsed ${parsed} (${unparsed} not): its type label or the hub's parser no longer matches" ;;
+    *) bad "could not read CrowdSec's acquisition metrics — whether it parses Traefik's log is unknown" ;;
+  esac
+
+  # Parsed is not attributed: a field Traefik renamed is counted as parsed and
+  # leaves no source_ip for any scenario. The line goes to cscli by file, never
+  # as an argument, since an access-log line can carry a token in its query.
+  explained="$(docker compose exec -T crowdsec sh -c 'l=/tmp/smoke-explain.log
+    tail -n 1 /var/log/traefik/access.log > "$l" && cat "$l" && echo "--explain--" &&
+      cscli explain --file "$l" --type traefik -v 2>&1; rm -f "$l"' 2>/dev/null)"
+  attributed="$(python3 -c '
+import json, re, sys
+line, _, out = sys.stdin.read().partition("--explain--")
+if not line.strip():
+    raise SystemExit(print("EMPTY"))
+try:
+    host = json.loads(line).get("ClientHost") or ""
+except ValueError:
+    raise SystemExit(print("NOTJSON"))
+got = re.findall(r"evt\.Meta\.source_ip : (\S+)", out)
+print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (host, got[0] if got else "nothing"))
+' <<<"${explained}" 2>/dev/null)"
+  case "${attributed}" in
+    OK*) pass "CrowdSec attributes the last Traefik log line to its client, ${attributed#OK }" ;;
+    EMPTY) skip "whether CrowdSec attributes a Traefik line to its client — the access log is empty" ;;
+    NOHOST) bad "the last Traefik log line carries no ClientHost: its format changed, and CrowdSec can name no source" ;;
+    BAD*)
+      read -r _ host got <<<"${attributed}"
+      bad "CrowdSec parses the last Traefik log line to source_ip ${got}, not its ClientHost ${host}: no HTTP scenario can name a source" ;;
+    *) bad "could not have CrowdSec explain the last Traefik log line (${attributed:-no answer})" ;;
+  esac
+
+  # The README switches AppSec off with crowdsecAppsecEnabled "false", the
+  # plugin's default when unset (configuration.go:137 at v1.7.1); the plugin
+  # then asks nothing on 7422, and silence there is no fault. Traefik matches
+  # the key in any case and reads the value with strconv.ParseBool, so the key
+  # spelt any way with a value ParseBool takes for true means it asks.
+  cs_tmpl=config/templates/traefik/dynamic/crowdsec.yaml.tmpl
+  appsec_opt="$(sed -nE "s/^[[:space:]]*[\"']?crowdsecAppsecEnabled[\"']?:[[:space:]]*//Ip" "${cs_tmpl}" 2>/dev/null)"
+  if [[ -f "${cs_tmpl}" ]] && ! grep -Eq "^[\"']?(1|t|T|true|True|TRUE)[\"']?[[:space:]]*(#.*)?$" <<<"${appsec_opt}"; then
+    if grep -Eq "^source:[[:space:]]*[\"']?appsec" config/static/crowdsec/acquis.yaml; then
+      note "Traefik's plugin asks AppSec nothing, and acquis.yaml still runs it: the README's way to switch it off is half done"
+    else
+      note "AppSec is switched off: Traefik's plugin asks it nothing and acquis.yaml runs none, so no request is inspected"
+    fi
+  else
+    # AppSec asked as the plugin asks, with the plugin's key. The key reaches nc
+    # on stdin, from the shell's printf builtin, so it is in no process's argv.
+    appsec="$(docker compose exec -T crowdsec sh -c 'printf "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Crowdsec-Appsec-Api-Key: %s\r\nX-Crowdsec-Appsec-Ip: 127.0.0.1\r\nX-Crowdsec-Appsec-Host: smoke.invalid\r\nX-Crowdsec-Appsec-Verb: GET\r\nX-Crowdsec-Appsec-Uri: /\r\nX-Crowdsec-Appsec-User-Agent: gateway-smoke\r\nConnection: close\r\n\r\n" "${BOUNCER_KEY_traefik}" |
+      nc -w 5 127.0.0.1 7422 | head -n 1' 2>/dev/null | tr -d '\r')"
+    rules="$(docker compose exec -T crowdsec cscli appsec-rules list -o raw 2>/dev/null | awk -F, 'NR > 1 && $2 == "enabled" && $1 ~ /vpatch-/' | wc -l)"
+    if [[ "${appsec}" == "HTTP/1.1 200"* && "${rules}" -gt 0 ]]; then
+      pass "AppSec answers Traefik's key on 7422, with ${rules} virtual patches enabled"
+    elif [[ "${appsec}" == "HTTP/1.1 401"* ]]; then
+      bad "AppSec refuses Traefik's key (401), so the plugin answers 403 to every request it should inspect"
+      printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+    elif [[ -z "${appsec}" ]]; then
+      bad "nothing answered on CrowdSec's 7422: Traefik's plugin passes uninspected what it cannot reach"
+    else
+      bad "AppSec answered '${appsec}' on 7422 with ${rules:-0} virtual patches enabled — whether it inspects anything is unknown"
+    fi
+  fi
+fi
+
 # The host bouncer runs as root and enforces whatever answers at its api_url,
 # so that port must be one only root can bind while CrowdSec is down, and Docker
 # must be what holds it now (AGENTS.md §5). ss names another user's process
