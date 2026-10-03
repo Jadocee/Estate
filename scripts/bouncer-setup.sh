@@ -28,6 +28,18 @@ command -v nft >/dev/null ||
 command -v ss >/dev/null ||
   { echo "Install iproute2 first: without ss nothing can say who holds the LAPI's port." >&2; exit 1; }
 
+# The bouncer merges ${BOUNCER_CONF}.local over the file this script writes
+# (cfg.MergedConfig at v0.0.36), so a key left there by a hand install, or by
+# upstream's documented override, silently replaces the rendered one - api_url
+# included, which would undo the privileged port (AGENTS.md §5). Refused before
+# anything is registered, installed or restarted, since the package's postinst
+# starts the bouncer too (debian/*.postinst at v0.0.36).
+if [[ -e "${BOUNCER_CONF}.local" ]]; then
+  echo "${BOUNCER_CONF}.local exists, and crowdsec-firewall-bouncer merges it over the file this" >&2
+  echo "script writes. Move it aside, or fold what it sets into config/templates/bouncer/." >&2
+  exit 1
+fi
+
 # The bouncer's own api_url, so this script and the bouncer cannot disagree on
 # where the LAPI is; validate.sh compares it with what stacks/security.yaml
 # publishes.

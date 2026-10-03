@@ -1196,6 +1196,17 @@ else
   fi
 fi
 
+# The bouncer merges a .yaml.local over its configuration (cfg.MergedConfig at
+# v0.0.36), and every check here reads the rendered template, not what the
+# bouncer runs: api_url there would undo the port only root can bind, silently.
+bouncer_conf=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+if [[ -e "${bouncer_conf}.local" ]]; then
+  bad "${bouncer_conf}.local exists and overrides the rendered bouncer configuration —"
+  printf '      fold what it sets into config/templates/bouncer/, then remove it\n'
+elif [[ -e "${bouncer_conf}" ]]; then
+  pass "no .yaml.local overrides the host bouncer's rendered configuration"
+fi
+
 # Debian's nftables.service stops with `nft flush ruleset`, and its package
 # try-restarts the unit on every upgrade: unless dmz-setup.sh's drop-in replaced
 # that stop, an apt run takes Docker's tables and every ban above with it, and
