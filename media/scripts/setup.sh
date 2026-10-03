@@ -140,9 +140,12 @@ GEN
   }
   put() {
     local key="$1" value="$2"
-    python3 - .env "${key}" "${value}" <<'PUT'
-import sys
-path, key, value = sys.argv[1:]
+    # In the environment, which /proc shows only to this account and root; as
+    # an argument, every local account could read it while python ran.
+    PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
+import os, sys
+path, key = sys.argv[1:]
+value = os.environ["PUT_VALUE"]
 lines = open(path).read().splitlines()
 for i, line in enumerate(lines):
     if line.startswith(key + "="):

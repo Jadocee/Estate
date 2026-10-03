@@ -920,6 +920,11 @@ model `COMPOSE_FILE` starts.
   result `success`; with `Wants=` the backup ran and nothing alerted. A
   stopped Docker that took two seconds to start was started first, and the
   backup ran after it.
+- `setup.sh --only env` as the operator, on an `.env` with every secret
+  empty, while a second account polled `/proc/*/cmdline`: it read all
+  eleven generated secrets from the command lines of the python3 runs that
+  wrote them. With each value passed in the environment, it saw the same
+  runs and none of the secrets.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
