@@ -630,6 +630,12 @@ model `COMPOSE_FILE` starts.
     to two minutes, as the `transcode` step's do, and the install passed; a
     stand-in answering 503 throughout failed after two minutes, named as
     still starting.
+  - the plugin page's three "(Insecure)" switches, `DisableHttps`,
+    `DoNotValidateEndpoints` and `DoNotValidateIssuerName`, each turn off a
+    check of the discovery document (`SSOController.cs`, `Policy.Discovery`).
+    Set together, or each alone with a seeded account link, `--check` passed
+    them and a converge left them on; each now fails `--check` by name, a
+    converge puts it back keeping the link, and the next `--check` passes.
 - The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
   Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
   another LAN host's 443.

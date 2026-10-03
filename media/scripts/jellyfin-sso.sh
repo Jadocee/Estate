@@ -178,6 +178,9 @@ def converge():
             "roleClaim": "groups", "oidScopes": [],
             "defaultUsernameClaim": "preferred_username", "schemeOverride": "https",
             "defaultProvider": env["PROVIDER"],
+            # The plugin page's "(Insecure)" switches, each a check of the
+            # discovery document left undone (SSOController.cs, Policy.Discovery).
+            "disableHttps": False, "doNotValidateEndpoints": False, "doNotValidateIssuerName": False,
         }
         have = lower((lower(call("GET", "/sso/OID/Get")) or {}).get("authentik"))
         wrong = sorted(k for k, v in want.items() if have.get(k.lower()) != v)
