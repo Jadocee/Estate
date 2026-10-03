@@ -627,9 +627,10 @@ both exist, and `make reload` puts the second into Authentik. Authentik's
 configuration is changed in those files, never in its UI, where the next
 reload or smoke run reports it as drift.
 
-Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the ruleset
-and **auto-reverts after 120 seconds** unless confirmed. Never apply nftables
-changes to this host by any other route; it is remote and headless.
+Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the
+gateway's two tables and **auto-reverts after 120 seconds** unless confirmed.
+Never apply nftables changes to this host by any other route; it is remote and
+headless.
 
 Installing, or resuming an install:
 
