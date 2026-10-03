@@ -158,7 +158,7 @@ in the commit that names the ID.
 | ~~G7~~ | `scripts/smoke.sh`, `scripts/failover-setup.sh` | A refused keepalived reload passed both | Done: both fail on it |
 | ~~G8~~ | `scripts/bouncer-setup.sh` | The Debian 13 hand steps needed `gpg` | Done: the armoured key is kept as `.asc`, proved against trixie's apt 3.0.3 and sqv. It sits in `/etc/apt/keyrings`, where `sources.list(5)` puts a keyring the operator manages, not `/usr/share/keyrings` |
 | ~~G9~~ | `scripts/host-prep.sh` | The `daemon.json` merge kept keys that contradict the design | Done: each is refused with its reason |
-| ~~G10~~ | `scripts/lan-inventory.sh` | The grant list omitted `lan_nets` | Done: grants are read from the loaded ruleset |
+| ~~G10~~ | `scripts/lan-inventory.sh` | The grant list omitted `lan_nets` | Done: grants are read from every rule of the ruleset `dmz-setup.sh` loads, rendered from `.env` |
 | ~~G11~~ | `config/static/authentik/blueprints/access.yaml` | The Jellyfin profile mapping's copy could drift from upstream's | Done: `authentik-blueprints.sh --check` compares them by hash and names a difference |
 | ~~G12~~ | `config/templates/nftables/gateway.nft.tmpl` | A tailnet `ALERT_URL` or `LOG_REMOTE_URL` met the containers' `100.64.0.0/10` drop | Done: `validate.sh` refuses every container destination in the range, naming the drop |
 | ~~G13~~ | `docs/01-install.md` | The S3 policy omitted `s3:AbortMultipartUpload` | Done, with a lifecycle rule for incomplete uploads |

@@ -944,35 +944,36 @@ runs is worse than no step.
     peers — and for each one, the grants it actually holds. Those grants are
     **parsed from the templates**, not restated here: widen `lan-only` and the
     next run says so, because it read the file rather than a copy of it. The
-    firewall's are read by `nft_grants()` from every rule in the loaded ruleset
-    that admits by source: an accept naming one, and a drop or reject of every
-    source outside one, which leaves the rules after it to that range, as the
-    LAN's gate on Traefik does. A hand-kept list of sets had left `lan_nets`
-    out, and with it a LAN address's reach into the DMZ. Any other rule naming
-    a source must drop, reject or masquerade it; one the parse cannot read — a
-    negated accept, a jump, a verdict map — fails the run, naming `gateway.nft`
-    or `standby.nft`. An accept by interface names no address, so a peer's line
-    omits what wg0's own accepts give it. Nor is a drop of every other source
-    that matches nothing but the interface a grant: `${DMZ_IF}`'s says which
-    addresses arrive there, not what they reach, and an earlier draft that read
-    it as one labelled every DMZ host `input`, a chain that offers the DMZ
-    nothing. It reads the grants as `render.sh` renders them with `.env`,
-    because it used to resolve five subnet variables itself and kept only
-    `${VAR}` tokens: a literal range or any other variable added to `lan-only`
-    left the device it admitted reported as holding nothing (reproduced with
-    both). `trusted_admin` renders with the LAN half `scripts/trusted-admin.sh`
-    derives, as `dmz-setup.sh` loads it, so with `TRUSTED_ADMIN_NARROW=1` an
-    address outside `${ADMIN_SUBNET}` is reported without it (§7.10; observed
-    with the neighbour table stubbed). A template whose shape changed enough to
-    break the parse, or a member that is not an address range, is a failure,
-    since a grant list read short says less than the truth and an empty one
-    reads as "entitled to nothing", the opposite of it. `--baseline` records
-    the set and later runs name what has appeared or gone, which is the
-    detection half of this gap. A baseline is refused while any source did not
-    answer, unless `make inventory-baseline FORCE=1`, because every later run
-    that reaches the missing source would list what it sees as NEW. wg0's peers
-    are read through `gw-wg-easy`'s own `wg` when the host has none, which
-    nothing here installs.
+    firewall's are read by `nft_grants()` from the ruleset `dmz-setup.sh` would
+    load, rendered from `.env` rather than read from the kernel, taking every
+    rule that admits by source: an accept naming one, and a drop or reject of
+    every source outside one, which leaves the rules after it to that range, as
+    the LAN's gate on Traefik does. A hand-kept list of sets had left
+    `lan_nets` out, and with it a LAN address's reach into the DMZ. Any other
+    rule naming a source must drop, reject or masquerade it; one the parse
+    cannot read — a negated accept, a jump, a verdict map — fails the run,
+    naming `gateway.nft` or `standby.nft`. An accept by interface names no
+    address, so a peer's line omits what wg0's own accepts give it. Nor is a
+    drop of every other source that matches nothing but the interface a grant:
+    `${DMZ_IF}`'s says which addresses arrive there, not what they reach, and
+    an earlier draft that read it as one labelled every DMZ host `input`, a
+    chain that offers the DMZ nothing. It reads the grants as `render.sh`
+    renders them with `.env`, because it used to resolve five subnet variables
+    itself and kept only `${VAR}` tokens: a literal range or any other variable
+    added to `lan-only` left the device it admitted reported as holding nothing
+    (reproduced with both). `trusted_admin` renders with the LAN half
+    `scripts/trusted-admin.sh` derives, as `dmz-setup.sh` loads it, so with
+    `TRUSTED_ADMIN_NARROW=1` an address outside `${ADMIN_SUBNET}` is reported
+    without it (§7.10; observed with the neighbour table stubbed). A template
+    whose shape changed enough to break the parse, or a member that is not an
+    address range, is a failure, since a grant list read short says less than
+    the truth and an empty one reads as "entitled to nothing", the opposite of
+    it. `--baseline` records the set and later runs name what has appeared or
+    gone, which is the detection half of this gap. A baseline is refused while
+    any source did not answer, unless `make inventory-baseline FORCE=1`,
+    because every later run that reaches the missing source would list what it
+    sees as NEW. wg0's peers are read through `gw-wg-easy`'s own `wg` when the
+    host has none, which nothing here installs.
     **What is still open, and is not closable here:** the Pi is not the LAN's
     default gateway, so every source is a device *volunteering* something — a
     DNS query, a packet addressed to the Pi, a handshake. A device that does
