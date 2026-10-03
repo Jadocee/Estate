@@ -72,16 +72,52 @@ def verifies(stored):
     salt, key = base64.b64decode(m.group(1)), base64.b64decode(m.group(2))
     return hmac.compare_digest(pbkdf2(password, salt), key)
 
+# Each file's directory is its application's, and so is anything planted in
+# it. Nothing there is followed: a link in the directory's place or the
+# file's fails, and one at the temporary name is removed, rather than take
+# root's read, write or chown to wherever it leads on the host.
+def refuse(path, exc):
+    sys.exit(f"FAIL     {path} was left alone: {exc.strerror}, and root follows no link its application could put there")
+
+def opendir(path):
+    return os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+def read(path):
+    try:
+        dfd = opendir(path)
+        try:
+            fd = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        refuse(path, exc)
+    with os.fdopen(fd) as fh:
+        return fh.read()
+
 def write(path, text, mode_bits):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".seeding"
-    with open(tmp, "w") as fh:
-        fh.write(text)
-    os.chmod(tmp, mode_bits)
-    os.chown(tmp, uid, gid)
-    os.replace(tmp, path)
-    for d in (os.path.dirname(path),):
-        os.chown(d, uid, gid)
+    name = os.path.basename(path)
+    tmp = name + ".seeding"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dfd = opendir(path)
+        try:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except FileNotFoundError:
+                pass
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode_bits, dir_fd=dfd)
+            with os.fdopen(fd, "w") as fh:
+                os.fchmod(fd, mode_bits)
+                os.fchown(fd, uid, gid)
+                fh.write(text)
+            os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            os.fchown(dfd, uid, gid)
+        finally:
+            os.close(dfd)
+    except OSError as exc:
+        refuse(path, exc)
 
 problems = []
 
@@ -114,15 +150,15 @@ WebUI\\ReverseProxySupportEnabled=true
 WebUI\\TrustedReverseProxiesList={pi}
 """
 
-if not os.path.exists(qbt_conf):
+qbt_text = read(qbt_conf)
+if qbt_text is None:
     if mode == "check":
         problems.append(f"{qbt_conf} does not exist yet; setup.sh seeds it before the first start")
     else:
         write(qbt_conf, SEEDED_QBT.replace("{hash}", hash_line()), 0o600)
         print(f"seeded   {qbt_conf}")
 else:
-    with open(qbt_conf) as fh:
-        lines = fh.read().splitlines()
+    lines = qbt_text.splitlines()
     section, found = None, {}
     for i, line in enumerate(lines):
         if line.startswith("[") and line.endswith("]"):
@@ -176,16 +212,15 @@ SEEDED_NET = f"""<?xml version="1.0" encoding="utf-8"?>
 </NetworkConfiguration>
 """
 
-if not os.path.exists(jf_net):
+jf_text = read(jf_net)
+if jf_text is None:
     if mode == "check":
         problems.append(f"{jf_net} does not exist yet; setup.sh seeds it before the first start")
     else:
         write(jf_net, SEEDED_NET, 0o640)
         print(f"seeded   {jf_net}")
-else:
-    with open(jf_net) as fh:
-        if f"<string>{pi}</string>" not in fh.read():
-            print(f"note     Jellyfin's known proxies do not list {pi}: Dashboard -> Networking")
+elif f"<string>{pi}</string>" not in jf_text:
+    print(f"note     Jellyfin's known proxies do not list {pi}: Dashboard -> Networking")
 
 for p in problems:
     print("FAIL     " + p, file=sys.stderr)

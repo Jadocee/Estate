@@ -1071,6 +1071,20 @@ model `COMPOSE_FILE` starts.
     each entry from its directory's descriptor, the form kept, nothing hung
     or passed in 300 and 200 runs, the sparse file failed in 25 ms, and 13
     trees, both pins' among them, hashed as before.
+- `scripts/seed.sh`:
+  - as root in a Debian 13 container, with a file and a directory of root's
+    standing for the host's, and links made as Jellyfin's and qBittorrent's
+    account, uid 2000: with `qBittorrent.conf.seeding`, or
+    `network.xml.seeding`, a link to the host's file, the plain seed step
+    wrote qBittorrent's settings, or Jellyfin's network XML, into that file
+    and gave it to 2000:2000, 0600 or 0640; with qBittorrent's directory a
+    link to the host's, it wrote `qBittorrent.conf` there and gave the
+    directory to 2000:2000; with `qBittorrent.conf` a link to `/etc/shadow`,
+    `--converge` wrote shadow's lines into a `qBittorrent.conf` of uid
+    2000's, and `--check` read it. Now a link at the temporary name is
+    removed, any other fails naming the file, and the host's file and
+    directory were unchanged; a fresh seed, `--check` and a converged
+    account leave the same files, owners and modes as before.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
