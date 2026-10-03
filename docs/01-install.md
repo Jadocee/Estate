@@ -796,19 +796,98 @@ the Pi's, clears them. The key each provider needs:
   keep hidden versions for longer than a compromise could go unnoticed. The
   probe exercises `deleteFiles` alone, so confirm the rest in the key's
   capability list: `writeBuckets` could set a lifecycle rule that deletes.
-- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
-  the Pi's user allowing `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`
-  on the bucket and nothing else. In particular it must not allow
-  `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+- **S3:** versioning on, or Object Lock in compliance mode, and this policy
+  for the Pi's user and nothing else, with the bucket's name for `<bucket>`:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::<bucket>"
+      },
+      {
+        "Effect": "Allow",
+        "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+        "Resource": "arn:aws:s3:::<bucket>/*"
+      }
+    ]
+  }
+  ```
+
+  In particular it must not allow `s3:DeleteObject`,
+  `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
   is there because rclone 1.60.1 reads an object's head before it replaces
   it, and stops on any answer but 404 (`fs/operations/operations.go`,
-  `copyFile`). Lifecycle rules are set with another credential. The probe
-  asks for `DeleteObject` with no version, which is what rclone sends
+  `copyFile`). `AbortMultipartUpload` is there because rclone sends a backup
+  of 200 MiB or more in parts and, when that upload fails or is stopped with
+  `SIGINT` or `SIGTERM`, abandons it with this call (`backend/s3/s3.go`,
+  `uploadMultipart`, and `lib/atexit`). Refused, as it is when granted on
+  `arn:aws:s3:::<bucket>` rather than its objects, it says so only at debug
+  level, and the parts stay, billed and in no listing of the bucket's objects.
+  The call cannot remove a stored object or version: it names an upload in
+  progress by its ID, and AWS documents that after a successful complete "the
+  parts no longer exist", and that in a versioned bucket "completing a
+  multipart upload always creates a new version". The S3 API reference's list
+  of what to deny "to block users or accounts from removing or deleting
+  objects" is `s3:DeleteObject`, `s3:DeleteObjectVersion` and
+  `s3:PutLifecycleConfiguration` (`PutBucketLifecycleConfiguration`).
+  Lifecycle rules are set with another credential, one of them below. The
+  probe asks for `DeleteObject` with no version, which is what rclone sends
   (`backend/s3/s3.go`, `Remove`); the deny on `DeleteObjectVersion` it does
   not exercise, so check that once by hand, with the Pi's credential:
   `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
   must be refused.
+
+On S3, a push whose abort never arrives leaves its parts as well: one killed
+outright, by a power cut, `SIGKILL` or a hang-up, as when the SSH session
+running `make backup-push` drops, and one that failed because the uplink
+did, whose abort fails with it. A lifecycle rule ends any upload still
+incomplete a day after it began. systemd stops a timed push after two hours
+(`TimeoutStartSec=2h` in `gateway-backup-push.service`), so a day leaves a
+wide margin, and AWS documents that the rule "does not apply to objects, no
+objects are deleted by this lifecycle action". As `lifecycle.json`:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-multipart-uploads",
+      "Filter": { "Prefix": "" },
+      "Status": "Enabled",
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
+```
+
+Set with the bucket owner's credential, never the Pi's:
+
+```bash
+aws s3api get-bucket-lifecycle-configuration --bucket <bucket> --query '{Rules: Rules}'
+aws s3api get-bucket-lifecycle-configuration --bucket <bucket> \
+  --query TransitionDefaultMinimumObjectSize --output text
+aws s3api put-bucket-lifecycle-configuration --bucket <bucket> \
+  --lifecycle-configuration file://lifecycle.json \
+  --transition-default-minimum-object-size <what the second printed>
+```
+
+A put replaces the bucket's whole lifecycle configuration, and AWS's
+reference says to include in it whatever is to be kept. So add any rules the
+first command prints to the file's `Rules`, and pass back what the second
+prints with `--transition-default-minimum-object-size`: the CLI takes that
+setting only as its own option, and refuses it inside the file. Leave the
+option out if the second printed `None`, or if both answered
+`NoSuchLifecycleConfiguration`, which they do when the bucket has no rules.
+What S3 sets when a put leaves the option out has not been verified.
+The policy and the rule are as AWS documents them; check another
+S3-compatible service against its own documentation. MinIO, for one, refuses
+the rule (`internal/bucket/lifecycle/rule.go` at
+`RELEASE.2025-07-23T15-54-02Z`), and itself removes uploads older than its
+`stale_uploads_expiry`, a day by default.
 
 A remote with no credential that can write without deleting — OneDrive,
 Google Drive, Dropbox, a plain SFTP account — is not supported: the push makes
