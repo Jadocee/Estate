@@ -134,10 +134,16 @@ fi
 # writeBuckets, which could set a lifecycle rule that deletes on the key's
 # behalf, and S3's DeleteObjectVersion are not exercised. docs/01-install.md
 # names each, and the message below claims no more than the probe.
+#
+# --s3-no-check-bucket on this write and the upload's: without it rclone
+# 1.60.1 asks S3 to create the bucket before its first write to one it has not
+# yet seen (backend/s3/s3.go, makeBucket), a key scoped as docs/01-install.md
+# says is refused, and the push stopped there (observed against a MinIO
+# stand-in). A B2 remote ignores it, as an S3 one ignores --b2-hard-delete.
 probe_delete() {
   local probe probe_rc=0 probe_left
   probe="${BACKUP_OFFBOX_REMOTE%/}/.gateway-delete-probe-$(date -u +%Y%m%dT%H%M%S%N)"
-  if ! date -Is | rclone rcat "${probe}" --contimeout 60s --timeout 5m; then
+  if ! date -Is | rclone rcat "${probe}" --s3-no-check-bucket --contimeout 60s --timeout 5m; then
     echo "Could not write ${probe}, so whether this credential can delete is unknown." >&2
     return 1
   fi
@@ -198,7 +204,7 @@ echo "Uploading ${bytes} bytes to ${TARGET}"
 # a compromised Pi reads the same rclone.conf. What keeps the copies is a
 # credential that cannot delete, with retention set on the far side by another
 # one; the probe after the upload asks the remote whether that is so.
-rclone copyto "${STAGE}" "${TARGET}" \
+rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
   --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
   --stats-one-line --stats 5m
 

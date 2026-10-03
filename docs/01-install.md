@@ -822,7 +822,10 @@ the Pi's, clears them. The key each provider needs:
   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
   is there because rclone 1.60.1 reads an object's head before it replaces
   it, and stops on any answer but 404 (`fs/operations/operations.go`,
-  `copyFile`). `AbortMultipartUpload` is there because rclone sends a backup
+  `copyFile`). `s3:CreateBucket` is not, because the push passes
+  `--s3-no-check-bucket`: without it rclone 1.60.1 asks to create the bucket
+  before its first write to it, and stops on the refusal (`backend/s3/s3.go`,
+  `makeBucket`). `AbortMultipartUpload` is there because rclone sends a backup
   of 200 MiB or more in parts and, when that upload fails or is stopped with
   `SIGINT` or `SIGTERM`, abandons it with this call (`backend/s3/s3.go`,
   `uploadMultipart`, and `lib/atexit`). Refused, as it is when granted on
