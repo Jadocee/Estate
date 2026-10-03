@@ -9,13 +9,15 @@ Two signal sources feed one agent:
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
 | AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
 
-Two that look like sources are not. The Authentik server log has no parser in
-the CrowdSec hub, so failed logins against the IdP produce no decision. The
-host's `auth.log` is not read either: only `@trusted_admin` reaches sshd, and
-every address in it is whitelisted, so SSH brute force could ban no one, and
-making those ranges bannable would let a mistyped password cut the operator
-off DNS and the recovery tools. CrowdSec therefore mounts no host log
-(AGENTS.md §5).
+Two that look like sources are not, by decision. The Authentik server log is
+not read: the hub's one parser for it is a third-party author's, and no source
+outside the whitelist reaches Authentik — a DMZ host meets `lan-only` at
+Traefik first — so it could ban no one. Failed logins against the IdP produce
+no decision, and the second factor is the control. The host's `auth.log` is
+not read either: only `@trusted_admin` reaches sshd, and every address in it
+is whitelisted, so SSH brute force could ban no one, and making those ranges
+bannable would let a mistyped password cut the operator off DNS and the
+recovery tools. CrowdSec therefore mounts no host log (AGENTS.md §5).
 
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header

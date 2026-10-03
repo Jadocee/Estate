@@ -8,13 +8,14 @@ force_inotify: true
 labels:
   type: traefik
 ---
-# The Authentik container log is deliberately NOT acquired. There is no parser
-# in the CrowdSec hub for a 'type: authentik' stream, so the acquisition that
-# used to sit here produced no alert and no decision while reading as a
-# detection source. Adding one means adopting a third-party hub author, which
-# is a supply-chain decision recorded as open in AGENTS.md §7 rather than made
-# silently. Failed logins against the IdP remain visible in Dozzle and in the
-# Vector archive; they simply do not produce bans.
+# The Authentik container log is deliberately NOT acquired. The acquisition
+# that used to sit here had no parser, so it produced no alert and no decision
+# while reading as a detection source. The hub's one parser for it,
+# firix/authentik-logs (collection firix/authentik), is a third-party author's,
+# and adopting it was declined (AGENTS.md §5): no source outside the whitelist
+# reaches Authentik, so it could ban no one. Failed logins against the IdP
+# remain visible in Dozzle and in the Vector archive; they simply do not
+# produce bans.
 #
 # Nor is the host's auth.log, which read as SSH detection and could ban no one:
 # only trusted_admin reaches sshd, and every address in it is whitelisted.
