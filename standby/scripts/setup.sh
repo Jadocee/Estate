@@ -257,7 +257,8 @@ Setup complete. What is left happens on the gateway and the router:
 
   1. Gateway   in selfhost-gateway's .env, set STANDBY_ADGUARD_USER and
                STANDBY_ADGUARD_PASSWORD to this standby's ADGUARD_USER and
-               ADGUARD_PASSWORD, then on the Pi 4:
+               ADGUARD_PASSWORD, copy tls/adguard.crt (never a key) to the
+               Pi 4 and name it there as STANDBY_ADGUARD_CERT, then on the Pi 4:
                  sudo ./scripts/schedule.sh   (installs the 15-minute sync)
                  make standby-sync            (the first push, verified)
                From then on, edit AdGuard on the Pi, never here: the next

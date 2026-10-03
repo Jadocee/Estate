@@ -253,11 +253,11 @@ for p in ports:
     elif host not in (standby, vip):
         problems.append("sb-adguardhome publishes %s/%s on %s, which is neither STANDBY_LAN_IP nor DNS_VIP"
                         % (p.get("published"), p.get("protocol"), host))
-    if int(p.get("target") or 0) == 3000 and host != standby:
-        problems.append("sb-adguardhome's admin port is published on %s - only STANDBY_LAN_IP, where the "
-                        "gateway's sync reaches it and the firewall admits only the Pi" % (host or "every address"))
+    if int(p.get("target") or 0) in (3000, 3443) and host != standby:
+        problems.append("sb-adguardhome's admin port %s is published on %s - only STANDBY_LAN_IP, where "
+                        "the firewall admits the Pi to 3443 alone" % (p.get("target"), host or "every address"))
 for want in ((standby, 53, "udp"), (standby, 53, "tcp"), (vip, 53, "udp"), (vip, 53, "tcp"),
-             (standby, 3000, "tcp")):
+             (standby, 3000, "tcp"), (standby, 3443, "tcp")):
     if want not in have:
         problems.append("sb-adguardhome does not publish %s:%d/%s" % want)
 
@@ -362,7 +362,7 @@ fi
 if [[ -s "${NFT}" ]]; then
   if ! rules="$(PI_LAN_IP="${PI_LAN_IP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
                  LAN_IF="${LAN_IF:-}" python3 - "${NFT}" <<'NFTPY'
-import ipaddress, os, re, sys
+import ipaddress, os, re, socket, sys
 
 pi, standby, vip, lan_if = (os.environ[k] for k in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP", "LAN_IF"))
 raw = open(sys.argv[1]).read()
@@ -455,16 +455,89 @@ if fwd and not any(dport(r, 53) for r in dnat):
 for r in dnat:
     if 'iifname "%s"' % lan_if not in r:
         out.append("FAIL a published-port grant is not scoped iifname \"%s\": %s" % (lan_if, r))
+
+# AdGuard's API is the one grant whose port alone decides what crosses the LAN
+# in clear, so its ports are read as nft reads them: hex, octal, ranges, sets,
+# service names, negation, and no port test as every port (observed with nft
+# 1.0.9: 0xbb8 lists as 3000, 03000 as 1536). Anything unreadable counts as
+# admitting the port.
+def port(v):
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
+        return int(v, 16)
+    if re.fullmatch(r"0[0-7]*", v):
+        return int(v, 8)
+    if re.fullmatch(r"[1-9]\d*", v):
+        return int(v)
+    return socket.getservbyname(v, "tcp")
+
+def covers(r, n):
+    m = re.search(r"\bdport\s+(!=\s*)?(\{[^}]*\}|\S+)", r)
+    if not m:
+        return True
+    hit = False
+    for v in re.split(r"[\s,{}]+", m.group(2)):
+        if not v:
+            continue
+        lo, _, hi = v.partition("-")
+        try:
+            hit = hit or port(lo) <= n <= port(hi or lo)
+        except (OSError, ValueError):
+            return True
+    return hit != bool(m.group(1))
+
+def matches(r, key, want):
+    """Whether the rule's test of key can pass want: no test, a wildcard or set reference, or a list naming it."""
+    m = re.search(r'\b%s\s+(!=\s*)?("[^"]*"|\{[^}]*\}|\S+)' % key, r)
+    if not m or re.search(r"[*@$]", m.group(2)):
+        return True
+    return bool(set(want) & set(re.findall(r"[\w.-]+", m.group(2)))) != bool(m.group(1))
+
+def tcp(r):
+    if re.search(r"\b(udp|icmp|icmpv6|sctp|dccp|udplite)\s+(dport|sport|type|code)\b", r):
+        return False
+    m = re.search(r"\b(?:meta l4proto|ip protocol)\s+(!=\s*)?(\{[^}]*\}|\S+)", r)
+    vals = set(re.findall(r"\w+", m.group(2))) if m else set()
+    if m and m.group(1):
+        return not vals & {"tcp", "6"}
+    return not (vals and vals <= {"udp", "17", "icmp", "1", "vrrp", "112"})
+
+def opens(r, n):
+    """Whether a forward accept can admit a new TCP connection from the LAN to published port n."""
+    return (r.endswith("accept") and covers(r, n) and tcp(r) and matches(r, r"ct state", ["new"]) and
+            matches(r, r"iif(?:name)?", [lan_if]) and matches(r, r"oif(?:name)?", ["sb-dns"]))
+
+# A verdict map accepts as one rule per accept entry would, and a named map,
+# being unread, as accepting everything. A jump or goto hands the verdict to a
+# chain this check does not walk, so forward may have none.
+def entries(r):
+    m = re.search(r"\bvmap\s+(@\w+|\{([^}]*)\})", r)
+    if not m:
+        return [r]
+    head = r[:m.start()].rstrip()
+    if m.group(2) is None:
+        return [head + " accept"]
+    return ["%s %s accept" % (head, k.strip()) for k, _, v in
+            (e.partition(":") for e in m.group(2).split(",")) if v.strip() == "accept"]
+
 for r in fwd:
-    if r.endswith("accept") and dport(r, 3000) and "ip saddr %s " % pi not in r + " ":
-        out.append("FAIL forward admits AdGuard's admin port from more than the Pi (%s): %s" % (pi, r))
+    if re.search(r"\b(jump|goto)\b", r):
+        out.append("FAIL forward hands the verdict to another chain, whose accepts this check does not "
+                   "read for AdGuard's ports: %s" % r)
+    if any(opens(e, 3443) and "ip saddr %s " % pi not in e + " " for e in entries(r)):
+        out.append("FAIL forward admits AdGuard's HTTPS API from more than the Pi (%s): %s" % (pi, r))
+    if any(opens(e, 3000) for e in entries(r)):
+        out.append("FAIL forward admits AdGuard's plain-HTTP port 3000, where the sync's Basic "
+                   "authentication would cross the LAN in clear: %s" % r)
+if fwd and not any(dport(r, 3443) and "ip saddr %s " % pi in r + " " for r in dnat):
+    out.append("FAIL forward has no 'ct status dnat' accept for tcp dport 3443 from %s - the gateway's "
+               "sync cannot reach AdGuard's API" % pi)
 print("\n".join(out))
 NFTPY
   )"; then
     rules="FAIL the standby.nft structure check did not run to completion - unverified, not passed"
   fi
   if [[ -z "${rules//[[:space:]]/}" ]]; then
-    pass "standby.nft owns only its table, judges VRRP before conntrack, grants published ports on ct status dnat, and admits the Pi's SSH only at STANDBY_LAN_IP"
+    pass "standby.nft owns only its table, judges VRRP before conntrack, grants published ports on ct status dnat, admits the Pi's SSH only at STANDBY_LAN_IP, and AdGuard's API only over HTTPS"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -866,7 +939,7 @@ for script in scripts/*.sh; do
   [[ "${script}" == scripts/lib.sh || -x "${script}" ]] || bad "${script} is not executable"
 done
 
-note "pin, gateway.conf, dns-health.sh, lib.sh, render.sh and VRRP parity with the gateway is checked by the gateway's validate.sh, not here"
+note "pin, gateway.conf, dns-health.sh, lib.sh, render.sh, VRRP and sync-port parity with the gateway is checked by the gateway's validate.sh, not here"
 
 if [[ ${fail} -eq 0 ]]; then
   echo "All checks passed."

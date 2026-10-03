@@ -6,9 +6,10 @@
 # could take DNS over from the Pi 4 at any moment: that both containers stayed
 # up inside their memory limit, that AdGuard answers the split-horizon rewrite
 # and reaches Unbound, that its setup wizard is closed, that it carries the
-# settings the gateway mirrors and the lean blocklists it owns, that the host
-# has the memory, the single LAN address, the clock and the power it needs, and
-# that keepalived is running with every probe it was configured with.
+# settings the gateway mirrors, the lean blocklists it owns and the certificate
+# the gateway pins, that the host has the memory, the single LAN address, the
+# clock and the power it needs, and that keepalived is running with every probe
+# it was configured with.
 #
 # Read-only apart from the record of container restart counts and the marker
 # that has alert.sh report a restart at once; safe to re-run. Every check
@@ -223,7 +224,7 @@ else
   agh_user="${ADGUARD_USER//\\/\\\\}"; agh_user="${agh_user//\"/\\\"}"
   agh_pass="${ADGUARD_PASSWORD//\\/\\\\}"; agh_pass="${agh_pass//\"/\\\"}"
   agh_failed=""
-  for ep in dns_info filtering/status rewrite/settings rewrite/list querylog/config stats/config; do
+  for ep in dns_info filtering/status rewrite/settings rewrite/list querylog/config stats/config tls/status; do
     agh_code="$(printf 'user = "%s:%s"\n' "${agh_user}" "${agh_pass}" |
                 curl -sS -K - -o "${agh_dir}/${ep//\//_}.json" -w '%{http_code}' --max-time 10 \
                   "http://${agh_ip}:3000/control/${ep}" 2>/dev/null)"
@@ -234,23 +235,28 @@ else
   done
   if [[ -n "${agh_failed}" ]]; then
     bad "could not read AdGuard's settings: ${agh_failed} — 401 means ADGUARD_USER/ADGUARD_PASSWORD"
-    printf '      no longer match its account, 000 that nothing answered on %s:3000\n' "${agh_ip}"
+    printf '      no longer match its account, 000 that nothing answered on %s:3000, 307 that\n' "${agh_ip}"
+    printf '      force_https is on (make adguard turns it off)\n'
   else
-    verdict="$(python3 - "${agh_dir}" "${DOMAIN}" "${PI_LAN_IP}" "${LISTS}" 2>&1 <<'AGHPY'
-import json, os, sys
+    verdict="$(python3 - "${agh_dir}" "${DOMAIN}" "${PI_LAN_IP}" "${LISTS}" "${STANDBY_LAN_IP}" \
+                 "${ROOT}/tls/adguard.crt" 2>&1 <<'AGHPY'
+import base64, datetime, json, os, socket, ssl, sys
 
 where, domain, pi, lists = sys.argv[1], sys.argv[2].lower().rstrip("."), sys.argv[3], sys.argv[4]
+standby, cert = sys.argv[5], sys.argv[6]
 BUDGET = 320000
 QUERYLOG_MS = 6 * 3600 * 1000
+HTTPS_PORT = 3443
+RENEW_DAYS = 30
 
 def load(name):
     with open(os.path.join(where, name + ".json")) as fh:
         return json.load(fh)
 
 try:
-    dns, filtering, rw_settings, rw_list, querylog, stats = (
+    dns, filtering, rw_settings, rw_list, querylog, stats, tls = (
         load(n) for n in ("dns_info", "filtering_status", "rewrite_settings", "rewrite_list",
-                          "querylog_config", "stats_config"))
+                          "querylog_config", "stats_config", "tls_status"))
 except (OSError, ValueError) as exc:
     sys.exit("could not parse AdGuard's answers: %s" % exc)
 
@@ -312,8 +318,8 @@ check(not default,
       "adguard-setup.sh disables it" % sum(int(f.get("rules_count") or 0) for f in default))
 # Nothing else compares this standby's blocklists: the gateway's sync never
 # pushes them and its divergence guard never reads them. A list added with this
-# AdGuard's password - which crosses the LAN in Basic authentication - can answer
-# any name with any address, hosts-style, for the whole LAN during a takeover.
+# AdGuard's password - which the gateway's .env holds too - can answer any name
+# with any address, hosts-style, for the whole LAN during a takeover.
 try:
     with open(lists, encoding="utf-8") as fh:
         named = {line.partition("\t")[2].strip() for line in fh
@@ -344,6 +350,56 @@ for label, does, doesnt, cfg in (("the query log", "ignores", "does not ignore",
           "%s %s both probe names" % (label, does),
           "%s %s %s - keepalived's probe lands there every two seconds"
           % (label, doesnt, " or ".join(missing) or "the probe names (ignored_enabled is false)"))
+
+# The certificate the gateway's sync pins, which adguard-setup.sh makes. The
+# sync stops at its expiry until the gateway holds a new one, so its last 30
+# days fail here, daily, while there is time to renew it and copy it across.
+check(tls.get("enabled") is True and tls.get("port_https") == HTTPS_PORT
+      and not tls.get("port_dns_over_tls") and not tls.get("port_dns_over_quic")
+      and not tls.get("port_dnscrypt") and tls.get("force_https") is False
+      and tls.get("serve_plain_dns") is True,
+      "AdGuard's API answers HTTPS on %d, with plain DNS on and no DoT, DoQ, DNSCrypt or forced "
+      "redirect" % HTTPS_PORT,
+      "AdGuard's TLS settings are not adguard-setup.sh's (enabled %s, port_https %s, DoT %s, DoQ %s, "
+      "DNSCrypt %s, force_https %s, serve_plain_dns %s) - make adguard puts them back"
+      % tuple(json.dumps(tls.get(k)) for k in ("enabled", "port_https", "port_dns_over_tls",
+                                               "port_dns_over_quic", "port_dnscrypt", "force_https",
+                                               "serve_plain_dns")))
+served = base64.b64decode(tls.get("certificate_chain") or "").decode(errors="replace")
+try:
+    with open(cert) as fh:
+        kept = fh.read()
+except OSError:
+    kept = ""
+check(kept and kept == served,
+      "tls/adguard.crt is the certificate AdGuard serves",
+      "tls/adguard.crt %s - make adguard writes it from what AdGuard serves, and the gateway must "
+      "hold that one" % ("is missing" if not kept else "differs from the certificate AdGuard serves"))
+try:
+    left = (datetime.datetime.fromisoformat(str(tls.get("not_after")).replace("Z", "+00:00"))
+            - datetime.datetime.now(datetime.timezone.utc)).days
+except ValueError:
+    left = None
+check(left is not None and left >= RENEW_DAYS,
+      "the certificate is valid for %s more days" % left,
+      "the certificate %s - renew it with make adguard, then copy tls/adguard.crt to the gateway's "
+      "STANDBY_ADGUARD_CERT; its sync stops at expiry"
+      % ("has no readable expiry" if left is None else
+         "expired %d days ago" % -left if left < 0 else "expires in %d days" % left))
+if "BEGIN CERTIFICATE" in kept:
+    # Trusting this file alone, as the gateway's sync does; an empty cadata
+    # would have loaded the system's roots instead.
+    refused = None
+    try:
+        with socket.create_connection((standby, HTTPS_PORT), timeout=8) as sock:
+            with ssl.create_default_context(cadata=kept).wrap_socket(sock, server_hostname=standby):
+                pass
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        refused = exc
+    check(refused is None,
+          "a TLS handshake with %s:%d verifies against tls/adguard.crt alone" % (standby, HTTPS_PORT),
+          "a TLS handshake with %s:%d, trusting tls/adguard.crt alone, failed: %s - the gateway's sync "
+          "fails the same way" % (standby, HTTPS_PORT, refused))
 print("DONE")
 AGHPY
 )"

@@ -76,7 +76,7 @@ flowchart TB
   VIP -->|"on this node: Docker's DNAT, then<br/>ct status dnat, port 53 from ${LAN_SUBNET}"| FWD
   KAPI -->|"VRRP adverts, unicast, TTL 255"| INP
   INP -->|"from ${PI_LAN_IP} only"| KASB
-  SYNC -->|"HTTP to port 3000, admitted from ${PI_LAN_IP} alone"| FWD
+  SYNC -->|"HTTPS to port 3443, pinning this host's certificate;<br/>admitted from ${PI_LAN_IP} alone"| FWD
   FWD --> AGH
   AGH -->|"upstream 172.28.1.53:53"| UB
   UB --> ROOT(["root servers"])
@@ -158,7 +158,7 @@ Leave the advertised DNS server alone until the end.
 | `host` | yes | `scripts/host-prep.sh`: Docker's settings and firewall backend, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes |
 | `firewall` | yes | `scripts/firewall-setup.sh`: static `STANDBY_LAN_IP` under systemd-networkd and `table inet standby`; asks first, and reverts after 120 seconds unless you type `keep` |
 | `stack` | no | `docker compose up -d`, once `sudo nft` confirms `table inet standby` is loaded; refuses otherwise |
-| `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics |
+| `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
 | `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes; fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
 | `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, and `standby-alert@.service` when `ALERT_URL` is set |
 | `smoke` | no | `scripts/smoke.sh`, advisory at this point |
@@ -184,7 +184,19 @@ Wi-Fi radio possibly still holding a `LAN_SUBNET` address; `make smoke` reports
    `STANDBY_ADGUARD_PASSWORD` to this host's `ADGUARD_USER` and
    `ADGUARD_PASSWORD`. `DNS_VIP` and `STANDBY_LAN_IP` must already be the same
    on both.
-2. On the Pi 4:
+2. Copy this host's certificate, never its key, to the Pi 4, and name it in
+   the gateway's `.env` as `STANDBY_ADGUARD_CERT`. Over SSH, which checks both
+   hosts' keys, from a machine that reaches both:
+
+   ```bash
+   ssh <standby> cat /opt/standby/tls/adguard.crt |
+     ssh <pi> 'cat > /opt/gateway/standby-adguard.crt && chmod 644 /opt/gateway/standby-adguard.crt'
+   ```
+
+   It stays readable by all: the sync's container reads it as uid 1001.
+   `adguard-setup.sh` printed its SHA-256 fingerprint, and the gateway's
+   `make validate` prints the one it holds: they must match.
+3. On the Pi 4:
 
    ```bash
    make failover                 # if keepalived is not installed there yet
@@ -192,9 +204,9 @@ Wi-Fi radio possibly still holding a `LAN_SUBNET` address; `make smoke` reports
    make standby-sync             # the first push, verified on both sides
    ```
 
-3. On the router, set the DHCP DNS server to `DNS_VIP` and nothing else (the
+4. On the router, set the DHCP DNS server to `DNS_VIP` and nothing else (the
    gateway's docs/05-router.md §2). Clients move over as their leases renew.
-4. Confirm: `make failover-status` on the Pi says who holds `DNS_VIP` and
+5. Confirm: `make failover-status` on the Pi says who holds `DNS_VIP` and
    whether this standby answers; `make smoke` passes on both; `make status`
    here. Then run the acceptance drills in the gateway's
    [docs/07-standby.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md)
@@ -309,4 +321,12 @@ between, and one rebuilt while the Pi itself holds nothing beyond those seeds
 but has moved a mirrored setting, such as the DNS cache size, from a fresh
 install's value. In each of those the first push is
 `make standby-sync FORCE=1`. The one secret, the AdGuard account, is also in
-the gateway's `.env` as `STANDBY_ADGUARD_*`.
+the gateway's `.env` as `STANDBY_ADGUARD_*`. A rebuild also makes a new
+certificate, so copy `tls/adguard.crt` to the Pi again (step 2 above).
+
+The certificate is valid for two years. `make smoke` fails here, and on the
+Pi, from 30 days before it expires; `make adguard` then makes a new one, and
+`RENEW=1 make adguard` makes one at any time. Each new certificate stops the
+gateway's sync until the Pi holds it, so copy it across straight away. An
+expired one stops the sync too, loudly: nothing falls back to plain HTTP, which
+this host's firewall no longer admits from the LAN.

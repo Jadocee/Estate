@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gives ${LAN_IF} its static address under systemd-networkd and loads
 # standby.nft: default-drop input and forward, admitting VRRP from the gateway,
-# DNS from the LAN, the gateway's sync on :3000 and SSH from the admin range.
+# DNS from the LAN, the gateway's sync on :3443 and SSH from the admin range.
 # setup.sh runs it before the stack, so AdGuard's unauthenticated setup wizard
 # is never reachable from the LAN.
 #

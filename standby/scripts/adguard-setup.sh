@@ -9,9 +9,10 @@
 # exists only until the first account is made. Here it is automated because it
 # has to be: this host publishes AdGuard's port 3000 on the LAN, and whoever
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
-# :3000 from PI_LAN_IP alone), and this script claims the wizard from the host
-# itself, at STANDBY_LAN_IP:3000 - host-originated traffic takes Docker's OUTPUT
-# DNAT and never meets the forward chain - then proves it is closed.
+# nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
+# script claims the wizard from the host itself, at STANDBY_LAN_IP:3000 -
+# host-originated traffic takes Docker's OUTPUT DNAT and never meets the
+# forward chain - then proves it is closed.
 #
 # Two owners, one AdGuard. The gateway owns the DNS server settings, rewrites,
 # rules, allowlists, clients and the filtering switches; its sync pushes them
@@ -20,6 +21,15 @@
 # script or from the sync), so the standby answers correctly before the first
 # push and a later run of this script never undoes one. The standby owns its
 # blocklists, query log and statistics, and every run sets those.
+#
+# It also owns the certificate the sync pins. The sync reaches this AdGuard over
+# HTTPS on STANDBY_LAN_IP:3443, with a self-signed certificate made here for that
+# address alone; only its public half, tls/adguard.crt, goes to the gateway, and
+# its key exists only inside AdGuard. A run makes a new one when there is none,
+# when it names another address, within 30 days of its expiry, or with RENEW=1.
+#
+#   ./scripts/adguard-setup.sh           idempotent
+#   RENEW=1 ./scripts/adguard-setup.sh   also replace the certificate
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,6 +42,8 @@ for var in STANDBY_LAN_IP PI_LAN_IP DOMAIN; do
 done
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
+command -v openssl >/dev/null ||
+  { echo "openssl is not installed; it makes the certificate the gateway's sync pins." >&2; exit 1; }
 
 # No prompt: the account made here is the one the gateway's .env must name, so
 # it has to be written down before it exists.
@@ -46,8 +58,10 @@ fi
 
 # Everything below talks to AdGuard from Python. The credentials reach it
 # through the environment load_env exported, never through argv.
-AGH_URL="http://${STANDBY_LAN_IP}:3000" LISTS="${LISTS}" python3 - <<'SETUPPY'
-import base64, json, os, sys, time, urllib.error, urllib.request
+AGH_URL="http://${STANDBY_LAN_IP}:3000" LISTS="${LISTS}" CERT="${ROOT}/tls/adguard.crt" \
+  python3 - <<'SETUPPY'
+import base64, hashlib, json, os, re, shutil, ssl, subprocess, sys, tempfile, time
+import urllib.error, urllib.request
 
 base = os.environ["AGH_URL"]
 user, password = os.environ["ADGUARD_USER"], os.environ["ADGUARD_PASSWORD"]
@@ -69,6 +83,21 @@ FILTER_1 = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
 # 90-day file on the SD card; statistics keep AdGuard's own 24 hours.
 OWNED = {"querylog": {"enabled": True, "anonymize_client_ip": False, "interval": 6 * 3600 * 1000},
          "stats": {"enabled": True, "interval": 24 * 3600 * 1000}}
+# HTTPS for the gateway's sync, on a port of its own: AdGuard v0.107.79 refuses
+# port_https equal to its web port (internal/home/web.go validatePorts). No
+# DNS-over-TLS, -QUIC or DNSCrypt, no server_name, and no forced redirect, which
+# would answer only after the credentials had crossed in plain HTTP; port 3000
+# stays plain, for this host alone. serve_plain_dns is sent, never left to
+# AdGuard's carry-over, because port 53 is what this host is for.
+standby = os.environ["STANDBY_LAN_IP"]
+CERT = os.environ["CERT"]
+TLS = {"enabled": True, "server_name": "", "force_https": False, "port_https": 3443,
+       "port_dns_over_tls": 0, "port_dns_over_quic": 0, "port_dnscrypt": 0,
+       "dnscrypt_config_file": "", "certificate_path": "", "private_key_path": "",
+       "serve_plain_dns": True}
+# Two years, replaced in its last 30 days. Both smoke tests fail from then on,
+# because the gateway's sync stops at expiry until it holds the new one.
+DAYS, RENEW_WITHIN = 730, 30 * 86400
 
 failures = []
 
@@ -113,7 +142,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+plain = opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 auth = "Basic " + base64.b64encode(("%s:%s" % (user, password)).encode()).decode()
 
 
@@ -206,6 +235,28 @@ if first_run:
         die("POST /control/install/configure: HTTP %d %s" % (status, text(raw)))
 else:
     note("setup wizard already completed; logging in")
+
+# force_https, which nothing here sets, makes AdGuard redirect every plain
+# request, this script's included. The certificate it pinned still opens HTTPS,
+# and the TLS step below turns the redirect off again.
+try:
+    status, raw = request("GET", "/control/status")
+except (urllib.error.URLError, OSError):
+    status = 0
+if status == 307:
+    try:
+        with open(CERT) as fh:
+            pinned = fh.read()
+    except OSError:
+        pinned = ""
+    if "BEGIN CERTIFICATE" not in pinned:
+        die("AdGuard redirects plain HTTP to HTTPS (force_https) and %s is missing, so this script "
+            "cannot reach it: turn force_https off in its UI (ssh -L to ports 3000 and 3443)" % CERT)
+    base = "https://%s:%d" % (standby, TLS["port_https"])
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), NoRedirect,
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=pinned)))
+    note("AdGuard redirects plain HTTP (force_https): working over HTTPS with tls/adguard.crt")
 
 version = call("GET", "/control/status").get("version")
 ok("AdGuard %s accepts ADGUARD_USER" % version)
@@ -330,6 +381,149 @@ rules = sum(int(f.get("rules_count") or 0) for f in filtering.get("filters") or 
 ok("blocklists: %d added, %d already present, %d rules enabled now "
    "(make smoke fails above 320000)" % (added, kept_lists, rules))
 
+# --- the certificate the gateway's sync pins -----------------------------------------
+# Made here, handed to AdGuard through this host's own API, and kept nowhere
+# else: the key never leaves this host, and only the certificate does, as
+# tls/adguard.crt. Never the gateway's wildcard key: this host is not trusted
+# with it.
+def openssl(*args, data=None):
+    try:
+        return subprocess.run(("openssl",) + args, input=data, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        die("openssl %s: %s" % (args[0], exc))
+
+
+def unfit(pem):
+    """Why the certificate in pem cannot stay; empty if it can."""
+    if "BEGIN CERTIFICATE" not in pem:
+        return ["there is none"]
+    san = openssl("x509", "-noout", "-ext", "subjectAltName", data=pem.encode())
+    if san.returncode != 0:
+        return ["openssl cannot read it"]
+    names = re.findall(r"(?:IP Address|DNS):([^,\s]+)", san.stdout.decode(errors="replace"))
+    why = []
+    if names != [standby]:
+        why.append("it names %s, not %s alone" % (", ".join(names) or "no address", standby))
+    if openssl("x509", "-noout", "-checkend", str(RENEW_WITHIN), data=pem.encode()).returncode != 0:
+        why.append("it expires within %d days" % (RENEW_WITHIN // 86400))
+    return why
+
+
+def new_pair():
+    work = tempfile.mkdtemp()
+    try:
+        key, crt = os.path.join(work, "key.pem"), os.path.join(work, "cert.pem")
+        made = openssl("req", "-x509", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                       "-nodes", "-sha256", "-days", str(DAYS), "-subj", "/CN=standby AdGuard %s" % standby,
+                       "-keyout", key, "-out", crt,
+                       "-addext", "subjectAltName=IP:%s" % standby,
+                       "-addext", "basicConstraints=critical,CA:FALSE",
+                       "-addext", "keyUsage=critical,digitalSignature",
+                       "-addext", "extendedKeyUsage=serverAuth")
+        if made.returncode != 0:
+            die("openssl could not make the certificate: %s" % made.stderr.decode(errors="replace").strip()[:300])
+        with open(crt) as fh:
+            cert_pem = fh.read()
+        with open(key) as fh:
+            key_pem = fh.read()
+        return cert_pem, key_pem
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+tls = call("GET", "/control/tls/status")
+served = base64.b64decode(tls.get("certificate_chain") or "").decode(errors="replace")
+replace = unfit(served)
+if tls.get("enabled") and not (tls.get("valid_cert") and tls.get("valid_key") and tls.get("valid_pair")):
+    replace.append("AdGuard holds it with an invalid key or pair")
+if os.environ.get("RENEW") == "1":
+    replace.append("RENEW=1")
+drift = sorted(k for k, v in TLS.items() if (tls.get(k) or type(v)()) != v)
+if replace:
+    note("making a new certificate for %s: %s" % (standby, "; ".join(dict.fromkeys(replace))))
+    cert_pem, key_pem = new_pair()
+    body = dict(TLS, certificate_chain=b64(cert_pem), private_key=b64(key_pem), private_key_saved=False)
+elif drift:
+    note("AdGuard's TLS settings differ in %s; putting them back with the same certificate" % ", ".join(drift))
+    body = dict(TLS, certificate_chain=tls["certificate_chain"], private_key="", private_key_saved=True)
+else:
+    body = None
+if body:
+    # AdGuard v0.107.79 starts HTTPS on config.TLS.PortHTTPS (web.go L459-L467),
+    # which the configure handler writes only in a deferred call, after it has
+    # set the restart going (web.go L778-L782, L846-L848; config.go L895-L898).
+    # Turning HTTPS on, or moving it, can so bind the port it had before, 443 on
+    # a fresh install, while reporting the new one: observed on 2 of 26 fresh
+    # installs. The same settings sent disabled first put the port in place
+    # before anything starts: 26 of 26.
+    steps = [body]
+    if not tls.get("enabled") or tls.get("port_https") != TLS["port_https"]:
+        steps.insert(0, dict(body, enabled=False))
+    for step in steps:
+        # A 200 is not acceptance: AdGuard answers 200 with the status, and keeps
+        # the old configuration, when it cannot load the pair.
+        raw = call("POST", "/control/tls/configure", step, timeout=60)
+        try:
+            got = json.loads(raw)
+        except ValueError:
+            die("POST /control/tls/configure did not return JSON: %s" % text(raw))
+        if bool(got.get("enabled")) != step["enabled"] or not (
+                got.get("valid_cert") and got.get("valid_key") and got.get("valid_pair")):
+            die("AdGuard did not take the TLS configuration: %s" % (got.get("warning_validation") or text(raw)))
+    # Plain HTTP again, with force_https off: the HTTPS server is restarting.
+    base, opener = os.environ["AGH_URL"], plain
+    tls = call("GET", "/control/tls/status")
+    served = base64.b64decode(tls.get("certificate_chain") or "").decode(errors="replace")
+    drift = sorted(k for k, v in TLS.items() if (tls.get(k) or type(v)()) != v)
+    if drift or unfit(served):
+        fail("AdGuard's TLS settings still differ after configuring them: %s" % ", ".join(
+            drift + unfit(served)))
+
+# AdGuard restarts its HTTPS server after it answers, so the first handshakes
+# may find nothing listening. An empty cadata would load the system's roots.
+if "BEGIN CERTIFICATE" not in served:
+    die("AdGuard holds no certificate after configuring one")
+https_url = "https://%s:%d/control/status" % (standby, TLS["port_https"])
+tls_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), NoRedirect,
+    urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=served)))
+deadline, answered = time.monotonic() + 20, None
+while answered is None:
+    req = urllib.request.Request(https_url)
+    req.add_header("Authorization", auth)
+    try:
+        with tls_opener.open(req, timeout=10) as resp:
+            answered = json.loads(resp.read()).get("version")
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        if time.monotonic() > deadline:
+            fail("%s does not answer with the certificate AdGuard holds: %s\n      If nothing "
+                 "listens there, AdGuard bound HTTPS elsewhere: make restart, while the "
+                 "gateway holds DNS_VIP, then make adguard" % (https_url, getattr(exc, "reason", exc)))
+            break
+        time.sleep(2)
+
+try:
+    with open(CERT) as fh:
+        kept = fh.read()
+except OSError:
+    kept = ""
+if kept != served:
+    os.makedirs(os.path.dirname(CERT), exist_ok=True)
+    with open(CERT + ".tmp", "w") as fh:
+        fh.write(served)
+    os.chmod(CERT + ".tmp", 0o644)
+    os.replace(CERT + ".tmp", CERT)
+fingerprint = ":".join("%02X" % b for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(served)).digest())
+if answered:
+    ok("AdGuard %s answers HTTPS on %s:%d with tls/adguard.crt, valid until %s"
+       % (answered, standby, TLS["port_https"], tls.get("not_after")))
+print("      SHA-256 %s" % fingerprint)
+changed = kept != served
+
 # --- the wizard must be closed, whatever happened above ----------------------------
 try:
     still_open = wizard_open()
@@ -344,6 +538,14 @@ if failures:
     print("\n%d problem(s) above; AdGuard is not ready to stand in for the gateway." % len(failures))
     sys.exit(1)
 print("\nThe standby's AdGuard is ready. On the gateway, set STANDBY_ADGUARD_USER and\n"
-      "STANDBY_ADGUARD_PASSWORD to this .env's ADGUARD_USER and ADGUARD_PASSWORD, then run\n"
-      "make schedule there to install the sync, and make standby-sync for the first push.")
+      "STANDBY_ADGUARD_PASSWORD to this .env's ADGUARD_USER and ADGUARD_PASSWORD, copy\n"
+      "tls/adguard.crt there and name it in STANDBY_ADGUARD_CERT, then run make schedule\n"
+      "there to install the sync, and make standby-sync for the first push.")
+if changed:
+    print("\ntls/adguard.crt is new (SHA-256 above). Until the gateway holds it, every sync\n"
+          "fails. From a machine that reaches both over SSH:\n"
+          "  ssh <standby> cat %s |\n"
+          "    ssh <pi> 'cat > <STANDBY_ADGUARD_CERT> && chmod 644 <STANDBY_ADGUARD_CERT>'\n"
+          "then, on the Pi, make validate (it prints the same fingerprint) and make standby-sync."
+          % CERT)
 SETUPPY

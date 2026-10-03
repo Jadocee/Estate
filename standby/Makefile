@@ -77,7 +77,7 @@ failover: ## Install keepalived: take DNS_VIP whenever the Pi 4 cannot hold it
 schedule: ## Install the five-minute takeover watch, the daily smoke test and alerts
 	@sudo ./scripts/schedule.sh
 
-adguard: ## Close AdGuard's setup wizard and apply the standby's own settings (idempotent)
+adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and certificate (idempotent; RENEW=1 replaces the certificate)
 	@./scripts/adguard-setup.sh
 
 status: ## keepalived's state, whether this standby holds DNS_VIP, and the containers
