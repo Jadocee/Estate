@@ -280,7 +280,7 @@ flowchart LR
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
   R -->|"dashboard, adguard, wireguard, dmz-web,<br/>jellyfin, seerr"| CINT
-  R -->|"pve, apps, dozzle,<br/>every other media route"| CADM
+  R -->|"pve, apps, dozzle, status,<br/>every other media route"| CADM
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB

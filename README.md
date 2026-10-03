@@ -54,9 +54,9 @@ flowchart TB
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
-  GW -->|"forward — oifname gw-*"| TFK
-  GW -->|"forward — oifname gw-*"| AG
-  GW -->|"forward — oifname gw-*"| SQ
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| TFK
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| AG
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| SQ
   GW -->|"input — udp ${WG_PORT}"| WGE
   GW -->|"input — VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
   KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
