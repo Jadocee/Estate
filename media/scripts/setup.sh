@@ -62,7 +62,7 @@ step_preflight() {
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
-    echo "Missing: ${missing[*]}. docs/02-install.md, step 1, installs them." >&2
+    echo "Missing: ${missing[*]}. docs/02-install.md, section 1, installs them." >&2
     return 1
   fi
   local v

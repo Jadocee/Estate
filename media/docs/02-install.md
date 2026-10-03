@@ -140,8 +140,8 @@ Authentik session first and then for the app's own login.
    waits for that, up to fifteen minutes, and says each minute what it is
    waiting on: a name that does not resolve, nothing listening, a
    certificate not yet issued, Authentik starting, or Authentik without the
-   `jellyfin` application the gateway's blueprints declare. A refusal or a wrong issuer
-   ends the wait at once, since waiting cannot fix either.
+   `jellyfin` application the gateway's blueprints declare. A 403 refusal or
+   a wrong issuer ends the wait at once, since waiting cannot fix either.
 
    People join by invitation: on the Pi, `make invite FOR=<name>` prints a
    link that works once and expires. Whoever opens it chooses a username and

@@ -12,7 +12,7 @@ require_root
 load_env "${ROOT}/.env"
 
 for tool in docker nft python3; do
-  command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, step 1)." >&2; exit 1; }
+  command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
   echo "note: qemu-guest-agent is not installed. Proxmox then cannot shut the VM"

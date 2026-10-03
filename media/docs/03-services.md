@@ -171,9 +171,10 @@ Authentik's `jellyfin` provider, maps `JELLYFIN_SSO_USER_GROUP` and
 Authentik" to the login page. The provider's settings are the script's: change
 them in `.env`, not on the plugin's page, where a rewrite would undo them. A
 rewrite carries the plugin's links from Authentik accounts to Jellyfin users
-with it, because the plugin replaces a provider's configuration whole. Browsers sign in through
-Authentik; television and phone apps by Quick Connect, approved from a signed-in
-browser; Seerr through Jellyfin, by the same Quick Connect.
+with it, because the plugin replaces a provider's configuration whole.
+Browsers sign in through Authentik; television and phone apps by Quick
+Connect, approved from a signed-in browser; Seerr through Jellyfin, by the
+same Quick Connect.
 
 **Single-sign-on accounts** appear in Jellyfin as `sso-<username>`: the
 Authentik username, prefixed. The gateway's Authentik adds the prefix to the
