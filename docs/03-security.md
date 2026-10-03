@@ -266,10 +266,10 @@ Two consequences to plan for:
   administrator of its own for the same reason (selfhost-media's
   docs/04-security.md).
 
-The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
-device, so a user binding through it must already have TOTP and append the
-code to the password (`password;123456`). With Jellyfin on the SSO plugin
-instead, the outpost is not needed.
+selfhost-media's LDAP outpost, whose binds could not enrol a device, is
+retired: Jellyfin signs in through its SSO plugin, and devices by Quick
+Connect. What an install made for it in Authentik is deleted by hand
+(docs/01-install.md, Post-install, step 4).
 
 ## Who reaches what
 

@@ -1135,6 +1135,23 @@ ahead of the code.
    `make reload`. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
+
+   An install that served selfhost-media's LDAP outpost, now retired, still
+   holds its outpost, application and provider, made by hand outside the
+   blueprints, which nothing removes. Delete each under Applications: the
+   outpost first, under Outposts, which also deletes its service account
+   `ak-outpost-<uuid>` and with it the token selfhost-media kept as
+   `AUTHENTIK_LDAP_TOKEN`; then its application, under Applications; then its
+   provider, under Providers. If the provider's Bind Flow was made for it,
+   rather than `default-authentication-flow`, delete that flow too, under
+   Flows and Stages, Flows: a flow runs in any browser at
+   `https://auth.<domain>/if/flow/<slug>/` unless its Authentication setting
+   requires an outpost, and signs in whoever passes its stages, second factor
+   or not. Delete any account made only for Jellyfin's LDAP plugin to bind
+   with, under Directory, Users, and take `ldap` out of `MEDIA_PROFILES`:
+   `make validate` fails it once the selfhost-media checkout beside it
+   (`../selfhost-media`, or `MEDIA_REPO`) no longer runs it, and without one
+   only notes that the parity was not checked.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for
    `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
    and nothing in the public zone needs one. DNS-01 is used so no port needs
