@@ -2358,8 +2358,9 @@ fi
 
 # nftables.service stops, and so is try-restarted by every nftables upgrade,
 # with Debian's `flush ruleset` unless dmz-setup.sh's drop-in replaces it. The
-# stop must remove exactly the tables gateway.nft owns, and no script may flush
-# the whole ruleset: Docker's tables and the bouncer's bans are not ours.
+# stop must remove exactly the tables gateway.nft owns, and no script or
+# nftables file may flush the whole ruleset: Docker's tables and the bouncer's
+# bans are not ours.
 if ! nftstop="$(python3 - <<'STOPPY'
 import pathlib, re
 out = []
@@ -2375,20 +2376,161 @@ if not owned or owned != deleted:
                % (sorted(deleted) or "nothing", sorted(owned)))
 if [l for l in code(stop) if not re.fullmatch(r"(delete )?table \w+ \w+", l)]:
     out.append("FAIL gateway-stop.nft does more than create and delete the gateway's tables")
-stops = [l for l in code(dropin) if l.startswith("ExecStop=")]
+# systemd 257 ends a line at a newline, a carriage return or a NUL, and takes
+# a comment only as a whole line (v257.13 src/basic/fileio.c:1453-1465,
+# src/shared/conf-parser.c:358-360).
+unit = [l.strip(" \t") for l in re.split(r"[\n\r\0]", dropin) if l.strip(" \t")[:1] not in ("", "#", ";")]
+stops = [l for l in unit if l.startswith("ExecStop=")]
 if stops != ["ExecStop=", "ExecStop=-/usr/sbin/nft -f /etc/nftables-gateway-stop.nft"]:
     out.append("FAIL the nftables.service drop-in does not clear Debian's ExecStop and run "
                "/etc/nftables-gateway-stop.nft in its place: %s" % stops)
+if unit != ["[Service]"] + stops:
+    out.append("FAIL the nftables.service drop-in sets more than [Service]'s ExecStop, and nothing reads "
+               "the rest for a flush: %s" % unit)
 for src, dst in (("gateway-stop.nft", "/etc/nftables-gateway-stop.nft"),
                  ("nftables.service.d/gateway.conf", "/etc/systemd/system/nftables.service.d/gateway.conf")):
     if not re.search(r"install [^\n]*config/static/nftables/%s\"[ \\\n]*%s\b" % (re.escape(src), re.escape(dst)), setup):
         out.append("FAIL dmz-setup.sh does not install config/static/nftables/%s as %s" % (src, dst))
-for f in sorted(pathlib.Path("scripts").glob("*.sh")):
-    if f.name == "validate.sh":
-        continue
-    for n, l in enumerate(f.read_text().splitlines(), 1):
-        if re.search(r"\bnft\b[^#\n]*\bflush ruleset\b", l.split("#")[0]):
-            out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
+# What would reach nft is not knowable from the text: a variable may name it,
+# a pipe, a heredoc or another shell may feed it. So `flush ruleset` fails
+# wherever a script's code holds it, a message included, and quoted apart inside
+# a `python3 -c` or `sh -c` string too. This is a tripwire for this repository's
+# own files, not a reading of bash: invariant 9 in AGENTS.md says what it reads
+# and what it leaves to review.
+flush = re.compile(r"""\bflush[\s,{}"'\\]+ruleset\b""")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\.|[^\s;&|<>()'"\\])+)""")
+WORD = re.compile(r"[^\s;&|<>()]*")
+COMMAND = ("$(", "$((", "((")
+CLOSE = {"'": "'", "$'": "'", '"': '"', "${": "}"}
+
+
+def shell(text):
+    """The script with comments, quotes, escapes and continuations gone but
+    for a quote inside another, a newline that ends a command a `;`, each
+    heredoc body as it stands but for its quotes, and a [[ ]] test's pattern
+    left out; and the line each character came from."""
+    kept, at, heredocs, inword, line, i = [], [], [], set(), 1, 0
+    # What is open, innermost last: a quote, a `${`, or a command - the script,
+    # a `$(` or arithmetic - with its depth of `(`, whether a [[ ]] test is open
+    # in it, and whether the test's next word is a pattern. `skip` is where the
+    # pattern being left out began; `inword` holds each character that ends no
+    # word: an escaped one, and the `)` that closes a `$(` or a `$((`.
+    stack, skip = [["$(", 0, False, False]], None
+
+    def keep(chars):
+        if skip is None:
+            kept.extend(chars)
+            at.extend([line] * len(chars))
+
+    def eol(i):
+        end = text.find("\n", i)
+        return len(text) if end < 0 else end
+
+    while i < len(text):
+        c, ctx = text[i], stack[-1]
+        kind = ctx[0]
+        if kind in COMMAND:
+            j = i - 1
+            while j in inword and text[j] == "\n":
+                j -= 2
+            if skip and (len(stack), ctx[1]) == skip and c in " \t\n;&<>)":
+                skip = None
+            if skip is None and not c.isspace() and (j < 0 or text[j] in " \t\n;&|()<>" and j not in inword):
+                if c == "#":
+                    i = eol(i)
+                    continue
+                word = WORD.match(text, i).group()
+                if ctx[3]:
+                    ctx[3], skip = False, None if c in ";&|<>" else (len(stack), ctx[1])
+                elif text.startswith("((", i):
+                    keep("((")
+                    stack.append(["((", 0, False, False])
+                    i += 2
+                    continue
+                elif word in ("[[", "]]"):
+                    ctx[2] = word == "[["
+                elif ctx[2] and word in ("=", "==", "!=", "=~"):
+                    ctx[3] = True
+        if c == "\\" and kind != "'":
+            if text[i + 1:i + 2] == "\n":
+                line += 1
+            else:
+                keep(text[i:i + 2] if kind == "$'" or kind == '"' and text[i + 1:i + 2] not in '$`"\\'
+                     else text[i + 1:i + 2])
+            inword.add(i + 1)
+            i += 2
+            continue
+        if c == CLOSE.get(kind):
+            keep(c * (kind == "${"))
+            stack.pop()
+            i += 1
+            continue
+        if kind in COMMAND + ('"', "${") and text.startswith(("$(", "${"), i):
+            n = 2 + text.startswith("$((", i)
+            keep(text[i:i + n])
+            stack.append([text[i:i + n], 0, False, False])
+            # A command substitution in a pattern runs, so it is read.
+            skip = None if text[i + 1] == "(" else skip
+            i += n
+            continue
+        if kind in ("'", "$'", '"'):
+            keep(c)
+            line += c == "\n"
+            i += 1
+            continue
+        if c in "'\"":
+            stack.append(["$'" if c == "'" and text[i - 1:i] == "$" and i - 1 not in inword else c])
+            i += 1
+            continue
+        if c == ")" and kind in COMMAND and not ctx[1] and len(stack) > 1:
+            n = 1 + (kind != "$(" and text.startswith("))", i))
+            keep(text[i:i + n])
+            stack.pop()
+            if kind != "((":
+                inword.add(i + n - 1)
+            skip = skip if skip and skip[0] <= len(stack) else None
+            i += n
+            continue
+        ctx[1] += (c == "(") - (c == ")" and ctx[1] > 0)
+        if (kind == "$(" and text.startswith("<<", i) and not text.startswith("<<<", i)
+                and (text[i - 1:i] != "<" or i - 1 in inword)):
+            heredoc = HEREDOC.match(text, i)
+            if heredoc:
+                heredocs.append((heredoc.group(1), re.sub(r"[\"'\\]", "", heredoc.group(2))))
+        # A newline in the script's own code ends the command, outside an
+        # array's list or a subshell; in quotes or a heredoc body, Python or
+        # another shell may read it as a blank.
+        keep(";" if c == "\n" and kind in COMMAND and not ctx[1] else c)
+        i += 1
+        if c == "\n":
+            line += 1
+            for dash, delim in heredocs:
+                while i < len(text):
+                    end = eol(i)
+                    row, i = text[i:end], end + 1
+                    if (row.lstrip("\t") if dash else row) == delim:
+                        line += 1
+                        break
+                    keep(re.sub(r"[\"']", "", row) + "\n")
+                    line += 1
+            heredocs = []
+    return "".join(kept), at
+
+
+def flushes(text):
+    code, at = shell(text)
+    return sorted({at[m.start()] for m in flush.finditer(code)})
+
+
+scripts = [f for f in sorted(pathlib.Path("scripts").glob("*.sh")) if f.name != "validate.sh"]
+for f in scripts + sorted(pathlib.Path("config").rglob("*.sh")) + [pathlib.Path("Makefile")]:
+    for n in flushes(f.read_text()):
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
+for f in sorted(pathlib.Path("config").rglob("*.nft")) + sorted(pathlib.Path("config").rglob("*.nft.tmpl")):
+    text = re.sub(r'"[^"]*"|#[^\n]*', lambda m: " " + "\n" * m.group().count("\n"), f.read_text())
+    for m in flush.finditer(text):
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban"
+                   % (f, text.count("\n", 0, m.start()) + 1))
 print("\n".join(out + ["DONE"]))
 STOPPY
 )" || [[ "${nftstop}" != *DONE ]]; then
@@ -2397,7 +2539,7 @@ else
   nftstop="${nftstop%DONE}"
 fi
 if [[ -z "${nftstop//[[:space:]]/}" ]]; then
-  pass "nftables.service stops on the gateway's own tables, and no script flushes the whole ruleset"
+  pass "nftables.service stops on the gateway's own tables and its drop-in sets nothing else, and no script or nftables file spells out a flush of the whole ruleset"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
