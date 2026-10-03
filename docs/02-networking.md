@@ -556,7 +556,8 @@ dangerous.
 
 | Traffic | Cacheable | Why |
 |---|---|---|
-| Debian, Ubuntu, Proxmox repositories | **yes** | still plain HTTP by default; packages are signed, so transport encryption buys little |
+| Debian, Ubuntu and Proxmox repositories as their installers and container images write them | **yes** | plain HTTP: `archive` and `security.ubuntu.com`, `deb.debian.org` from Debian's container images (read from `debian:trixie`) and netinst (its documented default, not checked against the installer: unverified), Proxmox's No-Subscription repositories (docs/08-proxmox.md §6). Packages are signed, so transport encryption buys little |
+| Debian's official cloud images; Proxmox's enterprise repositories | no | HTTPS by default. The cloud images read `https://deb.debian.org` from `/etc/apt/mirrors/debian.list` and `debian-security.list`, as two GitHub copies of `debian-cloud-images` have it; salsa.debian.org, its home, could not be reached, so this is unverified upstream. The enterprise repositories also need a subscription |
 | HTTP ISO and image downloads | **yes** | plain HTTP |
 | Container image pulls | no | HTTPS; Squid sees `CONNECT registry-1.docker.io:443` and can only relay the tunnel |
 | Alpine `apk`, most language package managers | no | HTTPS by default |
@@ -593,6 +594,14 @@ export http_proxy=http://<PI_LAN_IP>:3128
 
 Do not set `Acquire::https::Proxy` expecting cache hits — HTTPS repositories
 tunnel through and are only proxied, never stored.
+
+A VM made from Debian's cloud images (`genericcloud`, `nocloud`) names its
+mirrors in `/etc/apt/mirrors/debian.list` and `debian-security.list`, as
+`https://` (unverified upstream, as above: read the VM's own files). For cache
+hits, change both to `http://`
+(`sudo sed -i 's#^https://#http://#' /etc/apt/mirrors/debian*.list`); apt still
+verifies the signed Release files. Left as they are, the VM's updates tunnel
+through Squid and nothing is stored.
 
 ### Tuning, and why
 
