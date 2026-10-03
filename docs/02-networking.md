@@ -176,9 +176,9 @@ and seven rendered enumerations treat that as a credential:
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1` |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
+| `admin-only` | every `chain-admin` route — keyed on `${ADMIN_SUBNET}`, so LAN membership alone does not buy it |
 | CrowdSec whitelist | decisions are never raised against the address |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
-| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
 Nothing in this repository *decides* membership — the router's DHCP does that —
@@ -220,8 +220,8 @@ household's alone and is rotated if it is ever shared: AGENTS.md §5), and
 standby resolver at `${STANDBY_LAN_IP}`, an always-on member while failover
 is on. `standby.nft`, loaded then, drops it to sshd and wg-easy's UI, above the
 `trusted_admin` accepts, and to
-everything Traefik publishes, so the `lan-only`, `clientTrustedIPs` and
-`forwardedHeadersTrustedIPs` rows reach nothing for it. Without that drop it
+everything Traefik publishes, so the `lan-only` and `clientTrustedIPs` rows
+reach nothing for it. Without that drop it
 would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
 standby's own firewall confines its containers' egress to the internet, so a
 compromised AdGuard or Unbound there cannot use the rest of the table. The

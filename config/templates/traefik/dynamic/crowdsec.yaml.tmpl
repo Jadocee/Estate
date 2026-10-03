@@ -60,8 +60,18 @@ http:
           # it does.
           defaultDecisionSeconds: "60"
           httpTimeoutSeconds: "10"
-          forwardedHeadersTrustedIPs:
-            - "${LAN_SUBNET}"
+          # forwardedHeadersTrustedIPs is deliberately absent. No entry point
+          # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
+          # caller before any middleware runs (forwarded_header.go:117-120 at
+          # v3.7.13) and the plugin judges the TCP peer, as lan-only does. The
+          # option names X-Forwarded-For entries to skip, not callers allowed
+          # to send one (pkg/ip/ip.go:96-116 at v1.7.1): were the header ever
+          # let through, any caller could name a WG_SUBNET address and pass
+          # both the bouncer and the WAF. forwardedHeadersCustomName would do
+          # the same through a header Traefik leaves alone: with no trusted
+          # IPs the plugin takes its rightmost value whoever sent it
+          # (ip.go:23-43, 96-129). make validate fails an entry point that sets
+          # forwardedHeaders, and either option here.
           # A trusted client is not inspected AT ALL, not merely exempt from
           # bans: ServeHTTP returns at `if isTrusted` before the AppSec branch,
           # so the WAF never sees these ranges on any chain carrying this

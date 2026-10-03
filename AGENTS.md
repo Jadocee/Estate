@@ -437,6 +437,7 @@ how an invariant is broken quietly.
 | `crowdsecAppsecBodyLimit: "65536"`, deliberately **small** | Every caller the plugin inspects is outside `clientTrustedIPs`, which are `lan-only`'s ranges, and `lan-only` refuses it two middlewares later (§4), so AppSec decides bans here, not what reaches a backend. The plugin reads a body up to the limit before it asks AppSec, holds it twice, in a `bytes.Buffer` and in `io.ReadAll`'s slice, and passes the rest on uninspected (`LimitReader`, `TeeReader`, `MultiReader`, `bouncer.go:762-772` at v1.7.1). At the default, 10485760 (`configuration.go:141`), 50 parallel 10 MiB uploads from one address outside the trusted ranges took Traefik v3.7.13 from 102 MB to 2.2 GB and CrowdSec v1.8.1 from 137 MB to 1.1 GB before `lan-only` refused all 50; at 65536 the same load cost Traefik 12 MB, AppSec still inspected all 50, and a pyLoad CVE-2023-0297 payload in a body's first bytes was still blocked (run). The default never let the engine drop an oversized body either, which this row used to imply: the engine drops only a body *longer* than its own 10485760 (`readRequestBody`, `pkg/appsec/request.go:338` at v1.8.1), the plugin sends it at most that, and a 12 MiB body with its payload at the end reached the backend (run) | Restoring the default, or raising the limit to inspect big uploads, lets one DMZ host exhaust the Pi's memory with a few dozen parallel uploads and inspects nothing more that reaches a backend. `0` is not unlimited: it sends AppSec the headers alone. A chain that carried `crowdsec` without `lan-only` after it would pass a body's tail uninspected at any limit; there a buffering middleware with `maxRequestBodyBytes` ahead of it is the bound |
 | Both halves of the CrowdSec middleware **fail open on an outage** | LAPI and AppSec are the same container, so one outage takes out both. Having the IP bouncer fail closed while the WAF failed open meant the same event produced opposite behaviours, neither documented | Changing one without the other reintroduces the split. Note the limit, verified in bouncer.go at v1.7.1: unreachability (refused, DNS, TLS, timeout, 502/503/504) is governed by `crowdsecAppsecUnreachableBlock` and fails open; a 500 from an engine that is up is governed by `crowdsecAppsecFailureBlock` and fails closed. That is deliberate — an engine answering with an error has inspected nothing — but it is a second posture, not the same one |
 | The bouncer key is read from a **file**, not inlined | `api@internal` serves plugin option values and the dashboard is on `chain-internal`, so an inlined key is readable by every LAN and WireGuard client. This row previously recorded the opposite conclusion — "the plugin has no key-file option, checked against its v1.7.1 README" — and that premise was wrong: `crowdsecLapiKeyFile` is declared at configuration.go:72, and `GetVariable()` checks `<option>File` *before* the inline field and reads it. The README not documenting an option is not evidence the option is absent | Inlining the key again to "keep the configuration in one file" republishes it to every LAN and VPN client through the dashboard. Moving the dashboard to `chain-admin` instead makes a DNS or identity outage unrecoverable through the web, which is what §4's recovery property exists to prevent |
+| **No entry point trusts `X-Forwarded-For`**, and the plugin's `forwardedHeadersTrustedIPs` is deliberately absent | With no `forwardedHeaders` on an entry point, Traefik deletes `X-Forwarded-For` and its underscore variants from every caller before any middleware runs (`forwarded_header.go:117-120`, wired at `server_entrypoint_tcp.go:661`, HTTP/3 reusing the handler, at v3.7.13), so the CrowdSec plugin falls back to the TCP peer (`GetRemoteIP`, `pkg/ip/ip.go:119-128` at v1.7.1), the address `lan-only` judges too. `forwardedHeadersTrustedIPs: [${LAN_SUBNET}]` was therefore inert, while the "what LAN membership grants" tables and `make inventory` credited every LAN address with declaring its own client address. None could: run against v3.7.13 with the plugin at DEBUG, a LAN client sending `X-Forwarded-For: 198.51.100.7` was logged as itself, and removing the option changed nothing in nine probes. It was misread as well: it names `X-Forwarded-For` entries to skip, not callers allowed to send one (`getIP`, `ip.go:96-116`) | Setting `forwardedHeaders.insecure`, or a `trustedIPs` that covers a caller, on an entry point — for a proxy put in front, say — lets that caller name its address to the plugin: one naming a `${WG_SUBNET}` address skipped the bouncer and the WAF, and one naming an outside address had AppSec file its alert, and the ban it raises, against that address (both run). The plugin's own `forwardedHeadersCustomName` does the same through a header Traefik leaves alone: with no `forwardedHeadersTrustedIPs` its pool is empty, and `getIP` takes the header's rightmost value whoever sent it (`ip.go:23-43, 96-129`). `make validate` fails an entry point that sets `forwardedHeaders`, and a plugin middleware that sets either option. A proxy in front means re-deriving this row, not adding `trustedIPs` |
 | Failures are reported by **`OnFailure=` on the units**, not by anything inside the stack | An alert that depends on the thing it reports on is no alert. Vector's off-box sink, CrowdSec's notification plugins and Authentik's mailer are all containers, so they are down in exactly the failure classes worth hearing about — the same argument `schedule.sh` already makes about the backup not depending on the stack. The handler is a *template*, `gateway-alert@%n.service`: systemd drops every `MONITOR_*` variable when several units name one shared handler, so a single handler could not say which unit it was reporting | Consolidating the four instances into one `gateway-alert.service` looks tidier and silently produces alerts that do not name the unit. Putting `OnFailure=` on the `.timer` instead of the `.service` is worse: a failing service sends the timer back to waiting, so the timer never fails and the alert never fires |
 | **An off-box heartbeat on healthchecks.io**: `HEARTBEAT_URL`, pinged every five minutes by `gateway-heartbeat.timer`, and the standby's own `HEARTBEAT_URL`, a separate check, by its `standby-heartbeat.timer`. Hosted, outside the house's power and WAN | The owner's decision of 2026-10-03 (D8). `OnFailure=` cannot report a Pi that is off, a power cut or a WAN outage, and Kuma cannot report itself (§7.19): that needs something elsewhere that expects a check-in and complains at its absence. A hosted service is the one place a house power cut or WAN outage cannot reach, which a cron on another machine at home is not, and healthchecks is open source, so an instance hosted elsewhere takes the same URL. The ping means healthy, not powered: `heartbeat.sh` sends it only while AdGuard answers keepalived's rewrite probe and Unbound its TTL-0 record on `${PI_LAN_IP}:53`, Traefik answers HTTPS on `:443`, both bouncers pulled within two minutes, and Kuma stored a check within five. Kuma publishes no port, so that is read from its SQLite database, whose newest `heartbeat` row every check writes (uptime-kuma 2.5.5 `server/model/monitor.js` L459-L461, L1070). Otherwise the reasons go to `/fail`, which alerts at once; a first failed run goes to `/log`, which changes no state (healthchecks v4.4 `hc/api/models.py` L517-L539), so a `make restart` pages nobody. The unit fails only when the check could not be told, and `alert.sh` reports the second miss. It is a POST, which a check limited to POST still counts (`hc/api/views.py` L216-L217), with the URL on curl's stdin and each attempt bounded at 10 s. It leaves from the host through the router: `gateway.nft`'s `output` chain accepts, and the host's last resolver is public, so a Pi whose AdGuard is down still reports it. The body is the reasons, naming variables, never values; healthchecks keeps the WAN address and curl's version with each ping (`hc/api/models.py` L553-L557). A check is created with a 5-minute period and a 10-minute grace (docs/01-install.md) | One check pinged by both hosts stays up while either lives and hides the other's silence. A ping sent before the probes, or from an `ExecStartPost=` that runs whatever they found, turns the check into a power light. A grace shorter than a period and a run pages for every held failure, and dropping the hold pages at every restart. Failing the unit on a failed probe as well pages twice, through `ALERT_URL` and the check. An instance on the Pi, or behind it, goes down with what it watches: `validate.sh` fails a `HEARTBEAT_URL` whose host is under `DOMAIN` or an address on `LAN_SUBNET`, `DMZ_SUBNET` or `DOCKER_SUBNET`, but a name in another zone that resolves into the house it cannot place |
 | Every scheduled oneshot sets **`TimeoutStartSec=`** | `Type=oneshot` disables the start timeout by default, so a wedged `docker`, a hung `pg_dump` or an SD card that stopped answering leaves the unit in `activating` forever. It never reaches `failed`, so no `OnFailure=` can fire and `systemctl list-timers` shows the timer as running. That is the most likely real failure of a headless Pi, and it was the one the alerting could not have seen | Removing the timeouts restores a class of failure that alerts about nothing and looks, from every command in the documentation, like work in progress |
@@ -873,32 +874,32 @@ runs is worse than no step.
     `chain-internal` cannot be narrowed at all while Jellyfin is on it and the
     recovery property stands. See docs/06-segments.md §2.1.
 11. **Partly closed: `scripts/lan-inventory.sh` records who is on the LAN and
-    what it grants them.** Eight rendered enumerations key on `${LAN_SUBNET}`
-    (the seventh, `admin-only`, arrived with §2.1's split, and the eighth,
-    `lan_nets`, with the LAN's accept into the DMZ, §5), and nothing recorded
-    who held that credential. The script reports every address the Pi can see,
-    from AdGuard's persistent clients, auto-clients and query stats, from its
-    own neighbour table, and from wg0's peers — and for each one, the grants it
-    actually holds. Those grants are **parsed from the templates**, not
-    restated here: widen `lan-only` and the next run says so, because it read
-    the file rather than a copy of it. The firewall's are read by
-    `nft_grants()` from every rule in the loaded ruleset that admits by source:
-    an accept naming one, and a drop or reject of every source outside one,
-    which leaves the rules after it to that range, as the LAN's gate on Traefik
-    does. A hand-kept list of sets had left `lan_nets` out, and with it a LAN
-    address's reach into the DMZ. Any other rule naming a source must drop,
-    reject or masquerade it; one the parse cannot read — a negated accept, a
-    jump, a verdict map — fails the run, naming `gateway.nft` or `standby.nft`.
-    An accept by interface names no address, so a peer's line omits what wg0's
-    own accepts give it. Nor is a drop of every other source that matches
-    nothing but the interface a grant: `${DMZ_IF}`'s says which addresses
-    arrive there, not what they reach, and an earlier draft that read it as one
-    labelled every DMZ host `input`, a chain that offers the DMZ nothing. It
-    reads the grants as `render.sh` renders them with `.env`, because it used
-    to resolve five subnet variables itself and kept only `${VAR}` tokens: a
-    literal range or any other variable added to `lan-only` left the device it
-    admitted reported as holding nothing (reproduced with both).
-    `trusted_admin` renders with the LAN half `scripts/trusted-admin.sh`
+    what it grants them.** Seven rendered enumerations key on `${LAN_SUBNET}`
+    (`admin-only` arrived with §2.1's split, `lan_nets` with the LAN's accept
+    into the DMZ, §5, and `forwardedHeadersTrustedIPs`, which granted nothing,
+    went, §5), and nothing recorded who held that credential. The script
+    reports every address the Pi can see, from AdGuard's persistent clients,
+    auto-clients and query stats, from its own neighbour table, and from wg0's
+    peers — and for each one, the grants it actually holds. Those grants are
+    **parsed from the templates**, not restated here: widen `lan-only` and the
+    next run says so, because it read the file rather than a copy of it. The
+    firewall's are read by `nft_grants()` from every rule in the loaded ruleset
+    that admits by source: an accept naming one, and a drop or reject of every
+    source outside one, which leaves the rules after it to that range, as the
+    LAN's gate on Traefik does. A hand-kept list of sets had left `lan_nets`
+    out, and with it a LAN address's reach into the DMZ. Any other rule naming
+    a source must drop, reject or masquerade it; one the parse cannot read — a
+    negated accept, a jump, a verdict map — fails the run, naming `gateway.nft`
+    or `standby.nft`. An accept by interface names no address, so a peer's line
+    omits what wg0's own accepts give it. Nor is a drop of every other source
+    that matches nothing but the interface a grant: `${DMZ_IF}`'s says which
+    addresses arrive there, not what they reach, and an earlier draft that read
+    it as one labelled every DMZ host `input`, a chain that offers the DMZ
+    nothing. It reads the grants as `render.sh` renders them with `.env`,
+    because it used to resolve five subnet variables itself and kept only
+    `${VAR}` tokens: a literal range or any other variable added to `lan-only`
+    left the device it admitted reported as holding nothing (reproduced with
+    both). `trusted_admin` renders with the LAN half `scripts/trusted-admin.sh`
     derives, as `dmz-setup.sh` loads it, so with `TRUSTED_ADMIN_NARROW=1` an
     address outside `${ADMIN_SUBNET}` is reported without it (§7.10; observed
     with the neighbour table stubbed). A template whose shape changed enough to
@@ -955,7 +956,7 @@ runs is worse than no step.
     Sits beside §7.4.
 15. ~~**No guest access policy.** The only honest current answer is that handing
     out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan_nets`,
-    `lan-only`, the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and
+    `lan-only`, the CrowdSec whitelist, `clientTrustedIPs` and Squid, and
     nothing here mitigates it.~~ **Closed by decision** — see §5's guest-access
     row. There is no guest access: the passphrase is the household's alone and
     is rotated if it is ever shared (docs/06-segments.md §3.2). Nothing here can

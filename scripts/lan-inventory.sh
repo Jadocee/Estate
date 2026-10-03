@@ -8,7 +8,7 @@
 #   sudo ./scripts/lan-inventory.sh --strict     a new address, or a source that
 #                                                could not run, exits non-zero
 #
-# AGENTS.md §7.11: eight rendered enumerations treat presence on ${LAN_SUBNET}
+# AGENTS.md §7.11: seven rendered enumerations treat presence on ${LAN_SUBNET}
 # as a credential, and nothing recorded who held it or could notice a new
 # holder. This is the record. It does not decide membership - the router's DHCP
 # does that - it reports it, and says what each address is thereby entitled to.
@@ -403,7 +403,6 @@ SOURCES += [
     ("admin-only",        "chain-admin routes, with a session",   lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "admin-only")),
     ("crowdsec-whitelist","never earns a CrowdSec decision",      lambda: whitelist("crowdsec/whitelists.yaml")),
     ("clientTrustedIPs",  "skips the IP bouncer AND the WAF",     lambda: crowdsec_option("traefik/dynamic/crowdsec.yaml", "clientTrustedIPs")),
-    ("forwardedHeaders",  "may declare its own client address",   lambda: crowdsec_option("traefik/dynamic/crowdsec.yaml", "forwardedHeadersTrustedIPs")),
     ("squid",             "the forward proxy is offered",         lambda: squid_allowed("squid/gateway.conf")),
 ]
 

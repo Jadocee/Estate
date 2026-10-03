@@ -50,7 +50,6 @@ rendered enumerations key on LAN membership:
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | decisions are never raised against the address |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
-| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
 docs/02-networking.md explains at length why LAN and VPN sources are trusted.
@@ -62,8 +61,8 @@ identically either way.
 One member is this deployment's own: the standby resolver at
 `${STANDBY_LAN_IP}` (docs/07-standby.md). It is the exception with written
 limits. `gateway.nft` drops it to 22 and 51821 above the `trusted_admin`
-accepts, and to everything Traefik publishes, so the `lan-only`,
-`clientTrustedIPs` and `forwardedHeadersTrustedIPs` rows reach nothing for it.
+accepts, and to everything Traefik publishes, so the `lan-only` and
+`clientTrustedIPs` rows reach nothing for it.
 Its own firewall keeps its containers' egress off every private address, so
 what it runs cannot use the rest of this table. The host keeps the CrowdSec
 whitelist and Squid rows, and the `lan_nets` row's reach into every DMZ host,

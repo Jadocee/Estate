@@ -1543,6 +1543,73 @@ else
   note "PyYAML absent — Traefik's aliasHeadersStrategy was not checked"
 fi
 
+# No entry point may trust a caller's X-Forwarded-For. Traefik deletes it from
+# every caller outside forwardedHeaders.trustedIPs, and with none set that is
+# every caller, so the CrowdSec plugin judges the TCP peer as lan-only does.
+# Trusted, the header reaches the plugin, which takes the client from it
+# whatever the sender (pkg/ip/ip.go at v1.7.1): a caller naming a WG_SUBNET
+# address would skip the bouncer and the WAF, and AppSec would file its alerts,
+# and the bans they raise, against an address of the caller's choosing. The
+# plugin's forwardedHeadersCustomName reaches the same end through a header
+# Traefik leaves alone: with no forwardedHeadersTrustedIPs its pool is empty,
+# and getIP takes the rightmost value whoever sent it (ip.go:23-43, 96-129).
+if python3 -c 'import yaml' 2>/dev/null; then
+  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${RENDERED}/traefik/dynamic" 2>&1 <<'FWDPY'
+import os, sys, yaml
+try:
+    eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered traefik.yaml: {exc}")
+if not eps:
+    sys.exit("the rendered traefik.yaml declares no entry points")
+trusting = [name for name, ep in eps.items()
+            if isinstance(ep, dict) and any(str(k).lower() == "forwardedheaders" for k in ep)]
+if trusting:
+    print("EP " + " ".join(trusting))
+# Traefik hands a plugin its options through mapstructure, which matches them
+# without regard to case.
+if not os.path.isdir(sys.argv[2]):
+    sys.exit("the rendered traefik/dynamic is missing")
+for root, _, names in sorted(os.walk(sys.argv[2])):
+    for f in sorted(n for n in names if n.endswith((".yaml", ".yml"))):
+        try:
+            doc = yaml.safe_load(open(os.path.join(root, f))) or {}
+        except (OSError, yaml.YAMLError) as exc:
+            sys.exit(f"could not read the rendered {f}: {exc}")
+        http = {str(k).lower(): v for k, v in doc.items()}.get("http") if isinstance(doc, dict) else None
+        mws = {str(k).lower(): v for k, v in http.items()}.get("middlewares") if isinstance(http, dict) else None
+        for name, mw in (mws or {}).items():
+            plugin = {str(k).lower(): v for k, v in mw.items()}.get("plugin") if isinstance(mw, dict) else None
+            for conf in (plugin or {}).values():
+                for key in (conf or {}) if isinstance(conf, dict) else ():
+                    if str(key).lower() in ("forwardedheaderscustomname", "forwardedheaderstrustedips"):
+                        print("MW %s %s" % (name, key))
+print("CLEAN")
+FWDPY
+)"
+  if [[ "${forwarding}" == CLEAN ]]; then
+    pass "no Traefik entry point trusts a caller's X-Forwarded-For, and no plugin middleware names a forwarded header"
+  elif [[ "${forwarding}" =~ ^((EP|MW) [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
+    while read -r kind what; do
+      case "${kind}" in
+        EP)
+          bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
+          printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
+          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
+        MW)
+          bad "middleware ${what% *} sets ${what##* } - the CrowdSec plugin must judge the TCP peer, as lan-only"
+          printf '      does; a header it took the client from would let a caller name a trusted address\n'
+          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
+      esac
+    done <<<"${forwarding%CLEAN}"
+  else
+    bad "the Traefik forwardedHeaders check itself failed:"
+    printf '%s\n' "${forwarding}" | sed 's/^/      /'
+  fi
+else
+  note "PyYAML absent — Traefik's forwardedHeaders was not checked"
+fi
+
 # What dmz-setup.sh loads: gateway.nft, then standby.nft into the chains it
 # declares empty, when failover is configured. Checked as that one file.
 NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
