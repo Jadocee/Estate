@@ -75,10 +75,14 @@ operator should see, so the request is refused.
 
 The module path is worth checking if you ever edit it. This repository
 previously named `maxlanternier/...`, which does not exist — it 404s on the Go
-module proxy and is absent from the Traefik plugin catalogue. Traefik treats an
-unresolvable plugin as a fatal startup error, so the gateway would not have
-come up at all; and had it been merely optional, every public route would have
-been serving without an IPS while appearing to be configured for one.
+module proxy and is absent from the Traefik plugin catalogue. Traefik downloads
+the plugin at every start, and `traefik.yaml` sets `abortOnPluginFailure:
+true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
+fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
+when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
+running, and every router whose chain names `crowdsec` fails to build and
+answers 404 (v3.7.13 `cmd/traefik/traefik.go:248-255`): the routes break rather
+than serve without the bouncer.
 `chain-internal` deliberately omits it: LAN and VPN sources are already
 constrained by `ipAllowList`, and banning yourself from the Traefik dashboard
 is an unpleasant way to learn about `crowdsecMode`.
