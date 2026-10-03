@@ -209,10 +209,16 @@ The two enforcement points do not fail alike, and that asymmetry is deliberate.
 When CrowdSec is unreachable the plugin keeps serving — `updateMaxFailure: "-1"`
 — while the host bouncer goes on enforcing the set it already holds, because a
 loaded nftables set needs nothing running to keep working. An outage therefore
-loosens the HTTP layer and leaves the kernel layer as it was, unless the
-bouncer restarts during it: its first pull then fails, it exits and removes
-its table, and systemd starts it again every 10 s until the LAPI answers. A
-reboot is such a restart, so the kernel holds no ban until CrowdSec is up.
+loosens the HTTP layer and leaves the kernel layer as it was, each ban ending
+at its decision's own expiry, unless the bouncer restarts during it. Stopping
+it removes its table; the new process builds an empty one, its first pull
+fails, and it removes that too and exits, so systemd starts it again every
+10 s until the LAPI answers. A reboot, a package upgrade (its `prerm` stops the
+unit) and a crash are such restarts, and after one the kernel holds no ban
+until CrowdSec answers. Do not restart the bouncer while CrowdSec is down, and
+never run `crowdsec-firewall-bouncer -t` on the live host: the configuration
+test builds the same table and deletes it on exit, and the running bouncer
+does not make it again.
 
 ```bash
 sudo ./scripts/bouncer-setup.sh
