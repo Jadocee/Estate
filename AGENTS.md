@@ -835,34 +835,34 @@ runs is worse than no step.
    a key the LAPI refuses, and the host bouncer expands its own again from its
    environment (`csstring.StrictExpand`, run); `bouncer-setup.sh` keeps its
    configuration through dpkg's conffile question, which without a terminal
-   failed the install outright (dpkg 1.22.22, run); and the comments and docs
-   that said a flush lasts until the bouncer's next refresh, that priority −20
-   is what makes a ban hold (a drop in any base chain is final and an accept is
-   not, `nf_hook_slow` in the kernel's `net/netfilter/core.c`), and that
-   `copytruncate` leaves a sparse file. Recorded rather than fixed: a range
-   decision is enforced at its first address alone, which the host bouncer
-   drops, because the Traefik plugin matches exact addresses only (v1.7.1,
-   run), and a v6 one not at all while IPv6 is off; a bouncer that starts while
-   the LAPI is down exits, and holds no table until it answers; `-t` run by
-   hand removes the live table, and an upgrade stops the bouncer, which a
-   conffile prompt answered Y leaves stopped (§8); and a
-   `crowdsec-firewall-bouncer.yaml.local` beside the rendered file overrides
-   any key in it (`cfg.MergedConfig`), which nothing here checks. Not run: the
-   postrotate's docker CLI under the logrotate unit's `MemoryDenyWriteExecute`
-   and `RestrictNamespaces`, for want of systemd here; its `logger` reaches the
-   journal through the `/dev/log` link systemd 257 makes in a private `/dev`
-   (`mount_private_dev`). §7a's Third pass took the host surface up as well:
-   the bouncer's sets, restarts and dropped replies against cs-firewall-bouncer
-   v0.0.36 (agent-03, agent-12, agent-27, docs-03), its `.yaml.local` against
-   go-cs-lib v0.0.25 (agent-26), and the rotation window against logrotate
-   3.22.0 (agent-15), each read at the tag and most run. Unbound was audited
-   only as far as its own `unbound-checkconf` at 1.26.1 goes. Of the Third
-   pass's 80 entries, 79 carry a second agent's verdict and are established;
-   agent-17's verifier did not finish, and it stays unverified until the Pi
-   test in §7.7 is run. The independent re-check of the items above them in
-   §7a did not run, so those are reported rather than established. First
-   bring-up should still read the logs of Traefik, Squid and Vector
-   specifically.
+   failed the install outright (dpkg 1.22.22, run), and refuses a
+   `crowdsec-firewall-bouncer.yaml.local` beside the rendered file, which would
+   override any key in it (`cfg.MergedConfig`), as `make smoke` fails one (§7a,
+   agent-26); and the comments and docs that said a flush lasts until the
+   bouncer's next refresh, that priority −20 is what makes a ban hold (a drop
+   in any base chain is final and an accept is not, `nf_hook_slow` in the
+   kernel's `net/netfilter/core.c`), and that `copytruncate` leaves a sparse
+   file. Recorded rather than fixed: a range decision is enforced at its first
+   address alone, which the host bouncer drops, because the Traefik plugin
+   matches exact addresses only (v1.7.1, run), and a v6 one not at all while
+   IPv6 is off; a bouncer that starts while the LAPI is down exits, and holds
+   no table until it answers; and `-t` run by hand removes the live table, and
+   an upgrade stops the bouncer, which a conffile prompt answered Y leaves
+   stopped (§8). Not run: the postrotate's docker CLI under the logrotate
+   unit's `MemoryDenyWriteExecute` and `RestrictNamespaces`, for want of
+   systemd here; its `logger` reaches the journal through the `/dev/log` link
+   systemd 257 makes in a private `/dev` (`mount_private_dev`). §7a's Third
+   pass took the host surface up as well: the bouncer's sets, restarts and
+   dropped replies against cs-firewall-bouncer v0.0.36 (agent-03, agent-12,
+   agent-27, docs-03), its `.yaml.local` against go-cs-lib v0.0.25 (agent-26),
+   and the rotation window against logrotate 3.22.0 (agent-15), each read at
+   the tag and most run. Unbound was audited only as far as its own
+   `unbound-checkconf` at 1.26.1 goes. Of the Third pass's 80 entries, 79 carry
+   a second agent's verdict and are established; agent-17's verifier did not
+   finish, and it stays unverified until the Pi test in §7.7 is run. The
+   independent re-check of the items above them in §7a did not run, so those
+   are reported rather than established. First bring-up should still read the
+   logs of Traefik, Squid and Vector specifically.
 9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
    asserts what only a live system can show — no container crash-looping, DNS
    answering with the split-horizon rewrite in place, one wildcard in
