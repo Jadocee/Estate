@@ -197,5 +197,8 @@ nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
 Edit `.env`, then `make reload`: it re-runs the install order without the
 install-only steps, applies the firewall only when what it would load differs
 from what is loaded, and lets Compose recreate whatever the change touched.
+A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
+recreates every container: one that kept running through Docker's restart
+keeps the DNS servers it started with.
 Every `up` also re-renders the profile-aware configurations, so switching a
 profile on or off updates Decluttarr's and Unpackerr's lists with it.

@@ -141,8 +141,8 @@ else
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter name=^media- 2>/dev/null)" ]]; then
-    echo "Existing media-* containers keep their old settings until recreated:"
-    echo "  docker compose up -d --force-recreate"
+    echo "Running media-* containers keep their old DNS servers until recreated,"
+    echo "which the stack step of make reload or make setup does."
   fi
 fi
 rm -f "${candidate}"

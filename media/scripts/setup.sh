@@ -227,7 +227,19 @@ step_stack() {
   docker compose pull --quiet
   # Compose recreates whatever a changed .env or stack file touched; the
   # namespace members follow gluetun through depends_on restart: true.
-  docker compose up -d --remove-orphans --wait --wait-timeout 600
+  # It cannot see daemon.json: a container live-restore kept running through
+  # host-prep's restart of Docker keeps the DNS servers it started with, which
+  # the firewall stops admitting once DNS_SERVERS changes.
+  local since name started stale=() recreate=()
+  since="$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 0)"
+  while read -r name started; do
+    if (( $(date -d "${started}" +%s) < since )); then stale+=("${name#/}"); fi
+  done < <(docker ps -q --filter name=^media- | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}')
+  if (( ${#stale[@]} )); then
+    echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
+    recreate=(--force-recreate)
+  fi
+  docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
 }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
