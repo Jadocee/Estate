@@ -16,8 +16,10 @@ struck: done, or done in code with its operator step in section 0. Every
 Decision is answered and recorded in AGENTS.md §5. The work is on branch
 `ccr-62698136-0x3sli` in all three repositories, and lands together: the
 gateway's `make validate` checks the standby's and the media repository's
-parity. What is left is the operator's, in one ordered list in section 0, and
-nothing in it has yet run on the Pi, the Zero or the media VM.
+parity. What is left is the operator's: section 0 orders this pass's steps,
+and section 1's bring-up, M4, section 3's first-run checks on the VM and
+section 7's settings stand as before. None of it has yet run on the Pi, the
+Zero or the media VM.
 
 ---
 
@@ -206,7 +208,7 @@ in the commit that names the ID.
 | ~~M2~~ | Agent | Nothing failed on a local `sso-…` account | Done: `jellyfin-sso.sh --check` fails one, and its converge seals each single-sign-on account with a random password |
 | ~~M3~~ | Decision | The LDAP outpost | Answered (D5): retired in both repositories; the operator deletes the hand-made provider (section 0 steps 6 and 8) |
 | M4 | Operator | Gateway parity with the media `.env` | `make validate` on the gateway, with `../selfhost-media` and its real `.env`, compares the client ID, secret and groups, and passes |
-| ~~M5~~ | Agent | selfhost-media's scripts had not been audited | Done: two lenses per script group, each finding confirmed by a verifier that did not find it; 70 confirmed and fixed, each reproduced again before its fix; recorded in its AGENTS.md §8 |
+| ~~M5~~ | Agent | selfhost-media's scripts had not been audited | Done: two lenses per script group; 65 findings confirmed by a verifier that had not reported them, and five more by the fix stage, which had not either; all 70 fixed, each reproduced again before its fix; the audit and every finding are recorded in its AGENTS.md §8 |
 | ~~M6~~ | Agent | autobrr's seeding limits were not read | Done: `qbittorrent-seeding.sh` reads autobrr's actions through `AUTOBRR_API_KEY` |
 | ~~M7~~ | Standing | The LDAP outpost's tag moving with `AUTHENTIK_TAG` | Moot: the outpost is retired (D5) |
 
