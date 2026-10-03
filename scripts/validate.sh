@@ -3849,6 +3849,99 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# forward drops everything the gw-* bridges send to 100.64.0.0/10, the router's
+# WAN side under CGNAT and a tailnet's addresses alike, and the drop stands
+# (AGENTS.md §5). Uptime Kuma sends ALERT_URL's notifications, Vector ships to
+# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS, adguardhome-sync and Kuma
+# reach the standby and DNS_VIP, and Traefik and Kuma reach the VMs, Proxmox
+# and the DMZ hosts, all from those bridges: an address there fails only when
+# it is first needed, and a LAN there takes every LAN host but this Pi.
+# alert.sh runs on the host, which the drop does not cover. An address in any
+# form inet_aton reads is caught, since glibc's getaddrinfo, which Kuma's axios
+# ends in, reads them all (2.39, observed), and so is an IPv6 literal mapping
+# one: Go dials it as IPv4 (1.24, observed), and Linux connects a dual-stack
+# TCP socket to it over IPv4 (v6.12 net/ipv6/tcp_ipv6.c:220-246; not observed,
+# as no kernel here has IPv6). A name is not resolved, so one whose public
+# record is in the range is not.
+# ---------------------------------------------------------------------------
+if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
+               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+               VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+               DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
+               STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
+               python3 - 2>&1 <<'CGNATPY'
+import csv, ipaddress, os, socket, urllib.parse
+
+env = os.environ
+out = []
+called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
+          ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
+# go-arg reads the variable as one CSV record (v1.6.1 parse.go), and Dozzle
+# v11.1.1 takes the URL before the first '|' of each (container/host.go).
+for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
+    if entry.strip():
+        called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))
+for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST", "DMZ_WEB_HOST", "DMZ_API_HOST"):
+    if env.get(name):
+        called.append((name, "Traefik's route and Kuma's monitor", "//" + env[name]))
+# REPLICA1_URL in stacks/dns.yaml, and uptime-kuma/failover.yaml.tmpl; DNS_VIP
+# is forwarded while the standby holds it.
+for name, who in (("STANDBY_LAN_IP", "adguardhome-sync and Kuma's monitor"), ("DNS_VIP", "Kuma's monitor")):
+    if env.get(name):
+        called.append((name, who, "//" + env[name]))
+cgnat = ipaddress.ip_network("100.64.0.0/10")
+try:
+    lan = ipaddress.ip_network(env.get("LAN_SUBNET", ""), strict=False)
+except ValueError:
+    lan = None
+if lan is not None and lan.overlaps(cgnat):
+    out.append("FAIL LAN_SUBNET %s overlaps 100.64.0.0/10, which forward drops from every gw-* container, so no "
+               "container reaches a LAN host but this Pi; the range is carrier-grade NAT's shared space (RFC 6598), "
+               "not a LAN's, so the drop stands (AGENTS.md §5): number the LAN outside it" % lan)
+for name, who, url in called:
+    if not url:
+        continue
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        host = ""
+    if not host:
+        out.append("NOTE %s holds no host this can read, so it was not checked against 100.64.0.0/10 - "
+                   "unverified, not passed" % name)
+        continue
+    try:
+        addr = ipaddress.IPv4Address(socket.inet_aton(host))
+    except OSError:
+        try:
+            addr = ipaddress.IPv6Address(host).ipv4_mapped
+        except ValueError:
+            if host == "ts.net" or host.endswith(".ts.net"):
+                out.append("NOTE %s names %s, a Tailscale name this does not resolve: the containers ask the public "
+                           "resolvers host-prep.sh gives Docker, never MagicDNS, and an answer in 100.64.0.0/10 is "
+                           "dropped (AGENTS.md §5)" % (name, host))
+            continue
+    if addr is not None and addr in cgnat:
+        out.append("FAIL %s names %s, inside 100.64.0.0/10, which forward drops from every gw-* container, so %s "
+                   "would never reach it; an exception would open that address to every container on the bridge, "
+                   "so the drop stands (AGENTS.md §5): use an address outside it"
+                   % (name, host if host == str(addr) else "%s (%s)" % (host, addr), who))
+if not [o for o in out if o.startswith("FAIL") or o.endswith("unverified, not passed")]:
+    out.append("OK   no address a container calls is in 100.64.0.0/10, which forward drops from the containers")
+print("\n".join(out + ["DONE"]))
+CGNATPY
+  )" || [[ "${cgnat}" != *DONE ]]; then
+  bad "the 100.64.0.0/10 destination check did not run to completion - unverified, not passed"
+else
+  while IFS= read -r line; do
+    case "${line}" in
+      OK*)   pass "${line#OK   }" ;;
+      FAIL*) bad "${line#FAIL }" ;;
+      NOTE*) note "${line#NOTE }" ;;
+    esac
+  done <<<"${cgnat%DONE}"
+fi
+
+# ---------------------------------------------------------------------------
 # The off-box copy is guarded on two variables, and half-configured is the
 # dangerous state: schedule.sh installs nothing, so the operator believes there
 # is a copy off the device and there is not. §7.4 is only closed when both are
