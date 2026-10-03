@@ -343,8 +343,10 @@ discovery() {
   case "${rc}" in
     0) ;;
     6)  echo "wait auth.${DOMAIN} does not resolve from Jellyfin: DNS_SERVERS, or AdGuard's *.${DOMAIN} rewrite on the Pi"; return ;;
-    7)  echo "wait nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down, or this VM's firewall exception for Jellyfin (make firewall-check)"; return ;;
-    28) echo "wait auth.${DOMAIN} did not answer within 10 seconds"; return ;;
+    7)  echo "wait nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down"; return ;;
+    # This VM's forward chain drops, never rejects, so a stale exception for
+    # Jellyfin shows as a timeout.
+    28) echo "wait auth.${DOMAIN} did not answer within 10 seconds: this VM's firewall drops Jellyfin's request unless its exception for Jellyfin is loaded as .env renders it (make firewall-check), or the gateway is not answering"; return ;;
     35|60) echo "wait Jellyfin does not trust the certificate auth.${DOMAIN} presents: the gateway's wildcard may still be being issued"; return ;;
     124|137) echo "wait Jellyfin's request was still open after 30 seconds"; return ;;
     *)  echo "wait Jellyfin could not ask: $(grep -m1 -E '^(curl: |Error)' <<<"${out}" || echo "exit ${rc}")"; return ;;
