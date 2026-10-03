@@ -149,17 +149,19 @@ each monitor's profile and path with the service it watches.
 
 ### Placement — resolved
 
-**The media VM stays on the LAN, behind `chain-internal`, reached from outside
-over WireGuard.** A media stack wants LAN storage, and the DMZ policy drops
-DMZ → LAN; placing it in the DMZ would force storage onto a virtual disk or a
-passthrough controller to avoid punching an SMB/NFS hole through the boundary.
-That is a large structural cost to make a service publicly reachable that has
-no business being publicly reachable.
+**The media VM stays on the LAN, reached from outside over WireGuard**, with
+Jellyfin and Seerr on `chain-internal` and every other UI on `chain-admin`. A
+media stack wants LAN storage, and the DMZ policy drops DMZ → LAN; placing it
+in the DMZ would force storage onto a virtual disk or a passthrough controller
+to avoid punching an SMB/NFS hole through the boundary, and would publish
+nothing: the DMZ answers the LAN and WireGuard peers only, like every route.
 
 Consequences, accepted deliberately:
 
 - Jellyfin is not on the public internet. Remote playback goes over the VPN,
-  where the tunnel is the authentication and no HTTP-layer auth is needed.
+  which is the way in, not the login: Jellyfin signs every client in itself,
+  through Authentik by its SSO plugin or by Quick Connect, and Traefik puts no
+  forward auth in front of it.
 - Jellyfin's **Known proxies** must hold `${PI_LAN_IP}`, or its logs and
   session list attribute every client to the Pi. selfhost-media's `seed` step
   sets it.
@@ -168,7 +170,7 @@ Consequences, accepted deliberately:
   with `chain-internal` there is no forward auth to get past. Every exempted
   prefix was a prefix trusted to the application and liable to drift between
   releases; deleting it removes a maintenance liability.
-- If you later want Jellyfin public, add Authentik as an OIDC provider inside
-  Jellyfin via its SSO plugin and move the VM to the DMZ with local storage.
-  Do not reach for forward auth — it will break every client that is not a
-  browser.
+- Making Jellyfin public is a reversal of "Nothing is public but WireGuard"
+  (AGENTS.md §5), not an edit, and moving the VM to the DMZ would not do it.
+  Its Authentik sign-in is already in place; do not reach for forward auth —
+  it will break every client that is not a browser.
