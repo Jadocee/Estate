@@ -773,7 +773,7 @@ runs is worse than no step.
    sshd's own settings are the control, and a failed login is in the journal
    alone. **Accepted by decision**, with (a), in the same row: `input` drops
    the DMZ before sshd, so no source a decision could name reaches it.
-7. **An adversarial audit left 34 findings unverified.** A nine-dimension audit
+7. ~~**An adversarial audit left 34 findings unverified.** A nine-dimension audit
    confirmed 14 defects (all fixed) and refuted 3, but its verification stage
    was cut short by a session limit, so 34 candidate findings have no verdict
    either way. They cluster on the CrowdSec plugin options
@@ -783,7 +783,29 @@ runs is worse than no step.
    item does not describe this stanza, which rotates daily and uses neither
    `size` nor `maxsize` (`scripts/schedule.sh`, audited in §7.8), and
    Vector's fingerprinting was confirmed and fixed (see §5). Each is a specific,
-   checkable assertion — work through them rather than re-running a broad audit.
+   checkable assertion — work through them rather than re-running a broad audit.~~
+   **Closed, by re-deriving the list by cluster**, since the 34 were never
+   committed. The three clusters became 80 specific candidates: 29 on the
+   plugin's options, 29 on the CrowdSec agent and the Authentik acquisition,
+   and 22 on the documentation's claims. Each was given a verdict by a second
+   agent against the pinned source and, for most, a run of the pinned images:
+   **58 confirmed, 21 refuted and 1 unverified**, one entry each under
+   "Third pass" in §7a. Every confirmed one is fixed or recorded where its
+   entry says, save the LDAP outpost's second factor, which goes with the
+   outpost (PLAN.md M3, D5). Of the options named above, `updateMaxFailure`
+   was already `"-1"`, the AppSec body limit is now 65536 (both §5), and
+   `crowdsecAppsecUnreachableBlock: "false"` was refuted as a defect: every
+   caller AppSec inspects is refused by `lan-only` anyway. The Authentik
+   acquisition's premise was wrong (§7.6 (a)). The unverified one is whether
+   a DMZ host can hold AppSec's one runner (`routines` is unset in
+   `acquis.yaml`, so 1: v1.8.1 `pkg/acquisition/modules/appsec/config.go:85-86`)
+   until the plugin's 10 s timeout passes other requests uninspected; with the
+   64 KiB body cap and `lan-only` after it, the cost would be a missed ban, not
+   a backend reached. It needs the Pi: from a DMZ host, hold 50 parallel
+   64 KiB POSTs to `https://auth.${DOMAIN}` and meanwhile send one request
+   carrying a virtual-patching payload; `cscli alerts list` must then show its
+   `appsec` alert. If it does not, set `routines` in `acquis.yaml` and repeat.
+   Then `cscli decisions delete --ip` the DMZ host, which the test bans.
 8. **The rendered options have been audited against the pinned versions, and
    the audit is only half-verified.** Five surfaces were checked against each
    project's own source at its pinned tag — Squid, Vector, the CrowdSec plugin,
@@ -829,11 +851,18 @@ runs is worse than no step.
    postrotate's docker CLI under the logrotate unit's `MemoryDenyWriteExecute`
    and `RestrictNamespaces`, for want of systemd here; its `logger` reaches the
    journal through the `/dev/log` link systemd 257 makes in a private `/dev`
-   (`mount_private_dev`). Unbound is audited only as far as its own
-   `unbound-checkconf` at 1.26.1 goes, and the independent re-check of every
-   other finding did not run, so the items in §7a are reported rather than
-   established. First bring-up should still read the logs of Traefik, Squid and
-   Vector specifically.
+   (`mount_private_dev`). §7a's Third pass took the host surface up as well:
+   the bouncer's sets, restarts and dropped replies against cs-firewall-bouncer
+   v0.0.36 (agent-03, agent-12, agent-27, docs-03), its `.yaml.local` against
+   go-cs-lib v0.0.25 (agent-26), and the rotation window against logrotate
+   3.22.0 (agent-15), each read at the tag and most run. Unbound was audited
+   only as far as its own `unbound-checkconf` at 1.26.1 goes. Of the Third
+   pass's 80 entries, 79 carry a second agent's verdict and are established;
+   agent-17's verifier did not finish, and it stays unverified until the Pi
+   test in §7.7 is run. The independent re-check of the items above them in
+   §7a did not run, so those are reported rather than established. First
+   bring-up should still read the logs of Traefik, Squid and Vector
+   specifically.
 9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
    asserts what only a live system can show — no container crash-looping, DNS
    answering with the split-horizon rewrite in place, one wildcard in
@@ -1308,6 +1337,7 @@ outcome under "Second pass" at the end of this section. **One remains open:**
 item 5 (the outpost `HostRegexp`) is rewritten and run against Traefik v3.7.13,
 and waits on the operator's test against the live deployment before it merges.
 Do not act on a struck item again; do not assume an unstruck one is wrong.
+§7.7's lost findings, re-derived, are recorded under "Third pass", last.
 
 1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
    against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
@@ -1571,6 +1601,271 @@ revisited later with the images run.
 - **10 (`docker_logs` has no checkpoint) — confirmed.** §5's Vector row now
   carries the limit.
 - **11 (`force_inotify`) — confirmed and fixed.** Added to `acquis.yaml`.
+
+### Third pass — §7.7 re-derived
+
+The 80 candidates §7.7 closes with, one entry each: the claim, the verdict, the
+source at the pinned tag, and where a confirmed one was fixed or recorded.
+Plugin v1.7.1, CrowdSec v1.8.1, cs-firewall-bouncer v0.0.36, Traefik v3.7.13,
+Authentik 2026.8.3 and Squid `SQUID_7_2` unless a line names another. A
+refuted one's mechanism is usually real and harmless here; the line says why.
+Do not act on these again.
+
+- **plugin-01, AppSec's 401 at start-up fails the WAF closed — refuted.** The
+  LAPI starts first in the same process and the entrypoint registers
+  `BOUNCER_KEY_*` before `exec crowdsec` (`cmd/crowdsec/serve.go:358-385`,
+  `build/docker/docker_start.sh:471-512`); the cold-cache case that does occur
+  is agent-18.
+- **plugin-02, the default 10 MiB body limit makes the engine drop an oversized
+  body — confirmed false.** Only the first 10485760 bytes reach AppSec
+  (`bouncer.go:762-772`; engine `pkg/appsec/request.go:338`). Fixed:
+  `crowdsecAppsecBodyLimit: "65536"` (§5).
+- **plugin-03, a request that outlasts the 10 s AppSec timeout passes
+  uninspected — refuted.** True (`bouncer.go:252-258, 790-796`), but `lan-only`
+  refuses every such caller and the engine still alerts and bans.
+- **plugin-04, an expiring decision deletes a longer one for the same address —
+  refuted.** The LAPI lists a value as deleted only when no longer decision for
+  it remains (`pkg/database/decisions.go:159-184`).
+- **plugin-05, `updateMaxFailure: "-1"` never resyncs after an outage, a restore
+  or a re-registration — refuted.** The per-bouncer cursor moves only on a
+  successful pull (`pkg/apiserver/controllers/v1/decisions.go:306-326`),
+  `restore.sh` restarts Traefik, and a re-registered key starts at cursor 0.
+- **plugin-06, the community blocklist's start-up pull always times out on a Pi
+  — refuted.** 15,000 decisions took 1.3-1.4 s at a quarter of a CPU
+  (`bouncer.go:250, 721`).
+- **plugin-07, `streamStartupBlock` stalls every route at boot — refuted.** The
+  LAPI refuses connections until it answers
+  (`pkg/apiserver/apiserver.go:367-411`); only a wedged one costs a single 10 s
+  stall per Traefik process.
+- **plugin-08, `forwardedHeadersTrustedIPs` let a LAN source declare its client
+  address — confirmed false.** The entry point deletes `X-Forwarded-For`
+  (`pkg/middlewares/forwardedheaders/forwarded_header.go`; plugin
+  `pkg/ip/ip.go:96-116`). Fixed: the option is gone from `crowdsec.yaml.tmpl`
+  (§5).
+- **plugin-09, the plugin would take a forged `X-Forwarded-For` once an entry
+  point trusts one — confirmed, latent.** Traefik
+  `forwarded_header.go:117-120`; plugin `pkg/ip/ip.go:96-129`. Fixed:
+  `validate.sh` fails an entry point that sets `forwardedHeaders`, and a plugin
+  middleware that sets `forwardedHeadersCustomName`, which reaches the same end
+  through a header Traefik leaves alone (`ip.go:23-43`), or
+  `forwardedHeadersTrustedIPs`.
+- **plugin-10, docs/03 and the README promise AppSec protection that no admitted
+  request gets — refuted.** The mechanism is real (agent-19,
+  `bouncer.go:355-358`), but those sentences were true.
+- **plugin-11, every untrusted body is buffered twice before `lan-only` refuses
+  it — confirmed.** `bouncer.go:763-772`; 50 parallel 10 MiB uploads took
+  Traefik to 2.2 GB. Fixed with plugin-02.
+- **plugin-12, no caller here can see §8's HTTP/3 `DELETE` 403 — confirmed.**
+  Only an untrusted caller reaches the refusal (`bouncer.go:341-358, 736-760`),
+  and HTTP/3 shares HTTP/2's handler (Traefik
+  `server_entrypoint_tcp_http3.go:67`). Recorded: §8's row and §7a item 8.
+- **plugin-13, at INFO the plugin logs no ban and no AppSec refusal —
+  confirmed.** `bouncer.go:443-472, 491`. Recorded: the §8 row and
+  `crowdsec.yaml.tmpl` say to read it at DEBUG.
+- **plugin-14, an outage keeps both protection and availability — confirmed
+  false.** With `updateMaxFailure: "-1"` the stream never turns unhealthy and
+  cached bans expire (`bouncer.go:393-399, 499-511`). Fixed:
+  docs/03-security.md says stream mode picks availability.
+- **plugin-15, AppSec inspects the Pi's own bridge-sourced requests — refuted.**
+  True (`bouncer.go:347-358`), but `lan-only` refuses them whatever AppSec says.
+- **plugin-16, only a forward put back on the router reaches the tripwire —
+  confirmed false.** DMZ hosts and the Pi's containers do too. Fixed:
+  `middlewares.yaml.tmpl`, §4, the README and docs/03.
+- **plugin-17, nothing holds `clientTrustedIPs` equal to `lan-only` — refuted.**
+  True, and no invariant asks it: a caller in one list alone is either refused
+  by `lan-only` uninspected or inspected and then admitted
+  (`bouncer.go:341-358`), and neither opens a route.
+- **plugin-18, unreadable bodies on methods other than POST, PUT, PATCH and
+  `DELETE` pass uninspected — refuted.** True (`bouncer.go:735-761`), but no
+  inspected caller reaches a backend.
+- **plugin-19, range decisions are not matched at the HTTP layer — confirmed,
+  and the host bouncer misses them too.** `bouncer.go:367, 672`. Recorded: §8's
+  range row and docs/03.
+- **plugin-20, a key outside the plugin's header pattern leaves every `crowdsec`
+  chain unbuilt — confirmed.** `pkg/configuration/configuration.go:380-386`.
+  Fixed: `validate.sh` holds `CROWDSEC_BOUNCER_KEY` to an alphabet narrower
+  than the pattern's (§5).
+- **plugin-21, option names might be matched by case and dropped — refuted.**
+  Traefik decodes with `strings.EqualFold` on field names
+  (`pkg/plugins/middlewareyaegi.go:94-98`, mapstructure 8508981c8b6c).
+- **plugin-22, the decision stream keeps the key Traefik started with —
+  confirmed.** `bouncer.go:300-324`. Fixed: §5's reload row, `setup.sh`'s
+  comment and `make smoke`'s message.
+- **plugin-23, the README's AppSec opt-out breaks the agent or saves nothing —
+  confirmed.** An acquisition naming an absent appsec-config ends the agent
+  (`pkg/acquisition/modules/appsec/config.go:248-262`), and leaving
+  `COLLECTIONS` removes nothing installed
+  (`build/docker/docker_start.sh:224-226`). Fixed: the README names all three
+  files.
+- **plugin-24, the v3.7.13 floor rested on a trailer path no backend sees —
+  confirmed.** The plugin reads a body only for an untrusted caller
+  (`bouncer.go:341-358, 762-772`), whom `lan-only` refuses; the trailer fix is
+  Traefik `pkg/proxy/httputil/proxy.go:110-121`. Fixed: the §5 Traefik row
+  rests it on CVE-2026-88009 and CVE-2026-88008.
+- **plugin-25, decisions other than ban are not enforced — refuted.** True
+  (`bouncer.go:662-672`), but nothing here makes another type, and a captcha
+  fails closed.
+- **plugin-26, the plugin's 403 carries no security headers — refuted.**
+  Deliberate and harmless (`bouncer.go:443-453`).
+- **plugin-27, usage metrics are refused and logged every 10 minutes —
+  refuted.** The LAPI accepts them; only the boot-time line is real
+  (`bouncer.go:513-533, 820-879`).
+- **plugin-28, `defaultDecisionSeconds` caps streamed decisions — refuted.**
+  Read only in live mode (`bouncer.go:536-596`).
+- **plugin-29, §7.7 called the plugin cluster unverified — confirmed.** Fixed:
+  §7.7 is closed.
+- **agent-01, the community blocklist is enforced on every port, WireGuard's
+  included, past the parser whitelist — confirmed.**
+  `pkg/apiserver/apic.go:850-878`. Recorded: docs/03, the README and a §8 row,
+  with the allowlist remedy.
+- **agent-02, a refused enrol key stops the agent at every start — confirmed.**
+  `build/docker/docker_start.sh:6, 425-438`. Fixed: `stacks/security.yaml` no
+  longer enrols (§5).
+- **agent-03, a bouncer restart during an outage drops every kernel ban —
+  confirmed, narrowed.** `cmd/root.go:188-192`,
+  `pkg/nftables/nftables_context.go:421-436`. Recorded: docs/03 and §8.
+- **agent-04, hub content floats under the pinned image — confirmed.**
+  `docker_start.sh` runs `cscli hub upgrade`. Recorded: a §5 row and §6.
+- **agent-05, an enrolled console can add decisions no whitelist sees —
+  confirmed.** `pkg/apiserver/papi.go`. Fixed with agent-02.
+- **agent-06, the agent runs offline without an enrol key — confirmed false.**
+  `pkg/apiserver/apic.go:36, 565-610`; `build/docker/docker_start.sh:414-438`.
+  Fixed: docs/03 says what the Central API sees.
+- **agent-07, the hub has no Authentik parser — confirmed false.**
+  `firix/authentik-logs`. Fixed: §7.6 (a), `acquis.yaml` and docs/03.
+- **agent-08, adopting it would ban no one — confirmed.** Every caller is
+  whitelisted (`pkg/parser/whitelist.go:40-70`; hub
+  `parsers/s01-parse/firix/authentik-logs.yaml`). Recorded: §7.6 (a).
+- **agent-09, third-party hub items already run here — confirmed.**
+  `ltsich/http-w00tw00t` and `LePresidente/http-generic-401-bf`, `-403-bf`.
+  Recorded: §7.6 (a).
+- **agent-10, the reason for keeping `crowdsecurity/linux` omitted `non-syslog`
+  — confirmed.** Fixed: `stacks/security.yaml` and its §5 row.
+- **agent-11, a whitelisted address can still be banned by hand — confirmed.**
+  `pkg/parser/whitelist.go:42-74` runs on parsed events only. Fixed: `make ban`
+  refuses one, in its IPv4-mapped spelling too (`Makefile`).
+- **agent-12, the host bouncer never lengthens a kernel ban — confirmed.**
+  `pkg/nftables/nftables.go:173-251`. Fixed: `make ban` restarts it when the
+  address is already banned.
+- **agent-13, the ban policy lives in the image's `profiles.yaml`, frozen by the
+  volume — confirmed.** `config/profiles.yaml`;
+  `build/docker/docker_start.sh:321-332` copies it once. Recorded: a §5 row.
+- **agent-14, CrowdSec reads the access log from its end at every start —
+  confirmed.** `pkg/acquisition/modules/file/run.go`. Recorded: a §5 row with
+  the replay command, and `acquis.yaml`.
+- **agent-15, lines between logrotate's rename and Traefik's reopen are never
+  read — confirmed.** logrotate 3.22.0 `logrotate.c:2206-2268`. Recorded:
+  `schedule.sh`, docs/03, §5 and §8.
+- **agent-16, nothing checked that CrowdSec parses, attributes and inspects —
+  confirmed, one mode refuted.** `pkg/acquisition/acquisition.go:319-412`,
+  `pkg/acquisition/modules/appsec/config.go:187-297`. Fixed: `make smoke`
+  checks all three, AppSec only while the plugin asks it (§7.9).
+- **agent-17, one AppSec runner can be held so other requests pass uninspected —
+  unverified.** Its verifier did not finish; §7.7 gives the test on the Pi.
+- **agent-18, AppSec answers 401 while its key cache is cold and the LAPI slow —
+  confirmed.** `pkg/acquisition/modules/appsec/config.go:389-436`. Recorded: the
+  §5 fail-open row, `crowdsec.yaml.tmpl` and docs/03.
+- **agent-19, AppSec stops no payload before a backend — confirmed.** A caller
+  `lan-only` admits returns before AppSec (`bouncer.go:355-358, 488-496`), and
+  both judge the TCP peer (Traefik `forwarded_header.go:117-120`). Fixed: §4,
+  the README and docs/03.
+- **agent-20, as plugin-23 — confirmed.** Fixed there.
+- **agent-21, enrolment shares query strings with the console — confirmed.**
+  `pkg/csconfig/console.go`. Fixed: hand enrolment with context off, which
+  `make smoke` checks.
+- **agent-22, metrics and pprof on 6060 leak to the bridge — refuted.** Real
+  (`cmd/crowdsec/metrics.go:92-94`), but whoever reaches it already holds what
+  it shows.
+- **agent-23, a caller's own PTR record spares it every ban — confirmed.**
+  `pkg/parser/enrich_dns.go`. Fixed: `stacks/security.yaml` disables
+  `seo-bots-whitelist`, which `validate.sh` checks; the two collections it
+  taints are no longer upgraded (`pkg/hubops/download.go:47-50`, §5).
+- **agent-24, `cdn-whitelist` spares Cloudflare's addresses — refuted.** None
+  reaches the logs CrowdSec reads (hub
+  `postoverflows/s01-whitelist/crowdsecurity/cdn-whitelist.yaml`; nothing is
+  published, and Traefik logs the TCP peer, `forwarded_header.go:118-119`).
+- **agent-25, a changed `acquis.yaml` never reaches the agent — confirmed.**
+  Acquisition is read at start and on SIGHUP alone (`cmd/crowdsec/serve.go:72,
+  263, 378`). Fixed: `setup.sh`'s `rendered_state` hashes `STATIC_READS`, and
+  `validate.sh` fails a mount it omits or lists outside the reader's own
+  directory.
+- **agent-26, a `.yaml.local` overrides the bouncer's file — confirmed.**
+  go-cs-lib v0.0.25 `csyaml`. Fixed: `bouncer-setup.sh` and `make smoke` refuse
+  one.
+- **agent-27, the host bouncer drops replies to the Pi's own connections —
+  confirmed.** `pkg/nftables/nftables_context.go:275-335`. Recorded: docs/03,
+  the README and §8.
+- **agent-28, v0.0.38 makes "0.0.36, the newest stable bouncer" stale —
+  refuted.** v0.0.38 is a pre-release the apt source does not serve.
+- **agent-29, Authentik may not log a failed login at INFO — refuted.**
+  `authentik/stages/password/stage.py:65-71`,
+  `authentik/events/signals.py:94-109`.
+- **docs-01, WireGuard peers reach the apps VM past Traefik — confirmed.**
+  Fixed: `gateway.nft.tmpl` drops them, and `validate.sh`'s walk requires it.
+- **docs-02, an outage leaves the kernel layer as it was — confirmed false.**
+  Fixed with agent-03.
+- **docs-03, a flush loses bans until the next refresh — confirmed false: until
+  the bouncer restarts.** The sets are built at start and only added to
+  (`cmd/root.go:183-192`, `pkg/nftables/nftables_context.go:393-419`). Fixed:
+  docs/03, `gateway.nft.tmpl` and §8.
+- **docs-04, as agent-06 — confirmed.** Fixed there.
+- **docs-05, as plugin-23 — confirmed.** Fixed there.
+- **docs-06, docs/02 listed `forwardedHeadersTrustedIPs` as a grant —
+  confirmed.** Fixed with plugin-08.
+- **docs-07, Squid resolves containers by name — confirmed false.**
+  `dns_nameservers` replaces Docker's resolver
+  (`src/dns_internal.cc:1602-1605`). Fixed: the README, `gateway.conf.tmpl`, §5
+  and §8.
+- **docs-08, DMZ and VPN clients pass through Squid — confirmed false.** Fixed:
+  docs/02, and `validate.sh` fails a DMZ grant to any other container port on
+  any bridge.
+- **docs-09, an unfetchable plugin is fatal, and otherwise serves without the
+  bouncer — confirmed false.** Fatal only with `abortOnPluginFailure`, else 404
+  (`cmd/traefik/traefik.go:248-255`). Fixed: docs/03 and the §5 module-path row.
+- **docs-10, the bouncer's package name is the one thing not pinned — confirmed
+  false: its version floats.** Fixed: docs/03 and `bouncer-setup.sh`.
+- **docs-11, the media VM sits behind `chain-internal` and the tunnel is its
+  login — confirmed false.** `media.yaml.tmpl` puts only `jellyfin` and `seerr`
+  on `chain-internal` and twelve routers on `chain-admin`. Fixed:
+  docs/04-services.md's placement section.
+- **docs-12, an LDAP bind appends a TOTP code — confirmed, conditional on the
+  hand-made provider.** Only with `mfa_support` on and the second factor in its
+  bind flow (Authentik `internal/outpost/flow/solvers_mfa.go:11-37`,
+  `internal/outpost/ldap/bind/direct/bind.go:17`). Recorded: answered by the
+  outpost's retirement (PLAN.md M3, D5).
+- **docs-13, `intercept_header_auth` off stops an app password skipping the
+  second factor — confirmed false.** The outpost signs the header in either way
+  (Authentik `src/outpost/proxy/auth.rs:214-269`). Fixed: `authRequestHeaders`
+  in `middlewares.yaml.tmpl`, `authentik-outpost` leaves out `/auth/`, and
+  `validate.sh` checks both, a list written as a string and every path under
+  `/auth/` included (§5).
+- **docs-14, CrowdSec loses the access log after a rotation — refuted.** It
+  follows the new file (nxadm/tail v1.4.11); the reopen window is agent-15.
+- **docs-15, `curl -sI` proves `chain-internal` admits the LAN — confirmed
+  false.** `api@internal` answers HEAD 405 (`pkg/api/dashboard/dashboard.go`).
+  Fixed: docs/02, docs/05 and docs/06 use a GET.
+- **docs-16, `make validate` fails every looser route sharing a host with
+  `chain-admin` — confirmed, bar `authentik-outpost`.** Fixed: docs/03,
+  invariant 12 and `validate.sh`'s message name it.
+- **docs-17, the Proxmox routes are on `chain-authenticated` and pass only on
+  200 — confirmed false.** `chain-admin`, any 2xx
+  (`pkg/middlewares/auth/forward.go:285`). Fixed: docs/03 and its first diagram.
+- **docs-18, the bouncer key is rendered into the middleware — confirmed
+  false.** Fixed: docs/03, and `validate.sh` fails a rendered `traefik/dynamic`
+  that carries it, and a key too short to tell from chance.
+- **docs-19, the hub has no Authentik parser — confirmed false.** Fixed with
+  agent-07.
+- **docs-20, Debian, Ubuntu and Proxmox repositories are plain HTTP by default —
+  confirmed false for Debian's cloud images and Proxmox's enterprise
+  repositories.** `debian-cloud-images`
+  `config_space/13/files/etc/apt/mirrors/`, read from GitHub copies,
+  salsa.debian.org being unreachable (unverified upstream); pve-docs
+  `pve-package-repos.adoc`. Fixed: docs/02 and the §5 Squid row.
+- **docs-21, package indexes fetched by hash escape revalidation — refuted.**
+  apt's `Cache-Control: max-age=0` still forces it (`src/refresh.cc:405-423`;
+  apt 3.0.3).
+- **docs-22, the plugin screens only DMZ hosts and router mistakes — confirmed
+  false: the Pi's containers too.** Fixed with plugin-16.
 
 ## 8. Failure modes worth knowing
 
