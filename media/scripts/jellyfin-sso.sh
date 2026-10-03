@@ -53,6 +53,13 @@ for var in JELLYFIN_SSO_CLIENT_ID JELLYFIN_SSO_CLIENT_SECRET JELLYFIN_API_KEY \
            JELLYFIN_SSO_USER_GROUP JELLYFIN_SSO_ADMIN_GROUP; do
   [[ -n "${!var:-}" ]] || { echo "${var} is empty; single sign-on needs it (docs/02-install.md)" >&2; exit 1; }
 done
+# Bash reads a variable's value as an expression in arithmetic, a command
+# substituted in a subscript included, and a leading 0 as octal.
+SSO_WAIT="${SSO_WAIT:-900}"
+if [[ ! "${SSO_WAIT}" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+  echo "SSO_WAIT must be a whole number of seconds" >&2
+  exit 2
+fi
 
 plugins="${CONFIG_ROOT}/jellyfin/data/plugins"
 endpoint="https://auth.${DOMAIN}/application/o/jellyfin/"
@@ -331,7 +338,6 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 # its first migrations, so a converge waits up to SSO_WAIT seconds for what
 # can clear by itself, and says what stands in the way meanwhile. What cannot
 # clear by itself ends the wait at once. A check asks once.
-SSO_WAIT="${SSO_WAIT:-900}"
 
 # One attempt, as "ok", "wait <cause>" or "stop <cause>".
 discovery() {
