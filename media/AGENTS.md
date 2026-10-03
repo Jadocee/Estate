@@ -619,6 +619,17 @@ model `COMPOSE_FILE` starts.
     read it, set a password only where none was stored, and marked it again;
     `--check` posted nothing. With Jellyfin answering 500 to the read, the
     account was marked again and the run failed.
+- `jellyfin-sso.sh` against Jellyfin 10.11.11 and plugin 4.0.0.4, through a
+  wrapper giving `docker` the test container's name and answering the
+  discovery fetch:
+  - after its own restart to load the plugin, `/health` answered 200 from the
+    setup server about a second in, and the API 503 until some eleven
+    seconds; with a stand-in for a health probe landing in that window, the
+    install failed at its first call ("Jellyfin answered HTTP 503 to
+    /Plugins"), stopping setup at `sso`. Its calls now wait that out for up
+    to two minutes, as the `transcode` step's do, and the install passed; a
+    stand-in answering 503 throughout failed after two minutes, named as
+    still starting.
 - The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
   Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
   another LAN host's 443.

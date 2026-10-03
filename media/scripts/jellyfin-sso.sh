@@ -86,21 +86,38 @@ api_out="$(API="http://${VM_MEDIA_HOST}:8096" KEY="${JELLYFIN_API_KEY}" MODE="${
   USERS="${JELLYFIN_SSO_USER_GROUP}" ADMINS="${JELLYFIN_SSO_ADMIN_GROUP}" \
   START="https://media.${DOMAIN}/sso/OID/start/authentik" \
   python3 - <<'PY'
-import json, os, secrets, urllib.error, urllib.request
+import json, os, secrets, sys, time, urllib.error, urllib.request
 
 env = os.environ
 check = env["MODE"] == "check"
 failed = False
+said = False
 
+# Jellyfin answers 503 for a while after it starts, even once /health passes,
+# and this runs straight after restarting it to load the plugin.
 def call(method, path, body=None):
-    request = urllib.request.Request(
-        env["API"] + path, method=method,
-        data=None if body is None else json.dumps(body).encode(),
-        headers={"Authorization": 'MediaBrowser Token="%s"' % env["KEY"],
-                 "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        raw = response.read()
-    return json.loads(raw) if raw.strip() else None
+    global said
+    deadline = time.monotonic() + 120
+    while True:
+        request = urllib.request.Request(
+            env["API"] + path, method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": 'MediaBrowser Token="%s"' % env["KEY"],
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                raw = response.read()
+            return json.loads(raw) if raw.strip() else None
+        except urllib.error.HTTPError as exc:
+            if exc.code != 503 or time.monotonic() > deadline:
+                raise
+        except (urllib.error.URLError, ConnectionError):
+            if time.monotonic() > deadline:
+                raise
+        if not said:
+            print("      Jellyfin is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+            said = True
+        time.sleep(5)
 
 def say(tag, text):
     print("%-5s %s" % (tag, text))
@@ -238,8 +255,9 @@ try:
     converge()
 except urllib.error.HTTPError as exc:
     failed = True
-    say("FAIL", "Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""),
-        " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys" if exc.code == 401 else ""))
+    hint = {401: " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+            503: " - Jellyfin is still starting: run this again once docker compose ps shows it healthy"}
+    say("FAIL", "Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
     failed = True
     say("FAIL", "Jellyfin's API could not be used: %s" % exc)
