@@ -68,7 +68,7 @@ command -v python3 >/dev/null || { echo "python3 is required to merge /etc/docke
 candidate="$(mktemp)"
 trap 'rm -f "${candidate}"' EXIT
 dockerd_args="$(systemctl show -p ExecStart --value docker.service 2>/dev/null || true)"
-changed="$(DOCKERD_ARGS="${dockerd_args}" python3 - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
+report="$(DOCKERD_ARGS="${dockerd_args}" python3 - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
 import json, os, re, sys
 
 path, out = sys.argv[1], sys.argv[2]
@@ -126,6 +126,10 @@ if have.get("iptables") is not True:
 refused += ['%s - Docker\'s default bridge gets IPv6, past a firewall and a bouncer with '
             'IPv4 rules alone (AGENTS.md §7.2)' % where
             for where, value in settings("ipv6") if go_true(value)]
+if have.get("firewall-backend") not in (None, "", "iptables"):
+    refused.append('"firewall-backend": %s - Docker\'s rules would leave the iptables-nft '
+                   'tables gateway.nft and the firewall step were run beside (AGENTS.md §5)'
+                   % json.dumps(have["firewall-backend"]))
 nopts = have.get("default-network-opts")
 for driver, opts in sorted(nopts.items()) if isinstance(nopts, dict) else []:
     if isinstance(opts, dict) and go_true(opts.get("com.docker.network.enable_ipv6")):
@@ -137,6 +141,15 @@ if refused:
              "Remove them, then restart Docker, which may already be running with them:\n"
              "  sudo systemctl restart docker\n"
              "and run this again." % (path, "\n  ".join(refused)))
+
+# With ip6tables off dockerd runs no ip6tables at all, so its build is checked
+# below only while this leaves it on (daemon/libnetwork/controller_linux.go:44-53,
+# drivers/bridge/bridge_linux.go:198; observed). It is read as iptables is above,
+# and where its settings disagree Go's map order picks one (config.go:622-633),
+# so it is off only when every one says so.
+ip6 = settings("ip6tables")
+print("off" if have.get("ip6tables") is not True and ip6
+      and not any(go_true(v) for _, v in ip6) else "on")
 
 def same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
@@ -166,6 +179,7 @@ for k in changes:
     print("  %s: %s -> %s" % (k, json.dumps(have[k]) if k in have else "unset", json.dumps(owned[k])))
 DAEMON
 )"
+{ read -r ip6tables; changed="$(cat)"; } <<<"${report}"
 if [[ ! -s "${candidate}" ]]; then
   echo "Docker daemon configuration already correct — not restarting."
 else
@@ -182,6 +196,73 @@ else
   fi
 fi
 rm -f "${candidate}"
+
+# gateway.nft, the firewall step's revert and nftables.service's stop were
+# written and run beside Docker's iptables backend through iptables-nft: its
+# DNAT and FORWARD rules in its own ip and ip6 tables, behind this host's
+# forward chain at filter - 10. The nftables backend moves Docker's rules into
+# tables none of that was run beside, and iptables-legacy takes them out of
+# nftables altogether, so either is refused rather than left to surprise the
+# firewall step. The standby's host-prep.sh asserts the same for IPv4; ip6tables
+# is checked too, while daemon.json leaves it on.
+#
+# An engine that reports no backend is taken as iptables only before 28.2. The
+# nftables backend came in 28.2, behind dockerd's DOCKER_FIREWALL_BACKEND, and
+# every engine since reports it when asked at API 1.49 or later (moby v28.2.0
+# libnetwork/firewall_linux.go:19-21, controller_linux.go:19-21; nothing calls
+# nftables.Enable in v28.1.1).
+docker info >/dev/null 2>&1 ||
+  { echo "The Docker daemon is not answering: systemctl status docker" >&2; exit 1; }
+backend="$(docker info --format '{{.FirewallBackend.Driver}}' 2>/dev/null)" || backend=""
+engine="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || engine=""
+IFS=. read -r major minor _ <<<"${engine}"
+if [[ "${backend}" == iptables ]]; then
+  echo "Docker's firewall backend: iptables."
+elif [[ -z "${backend}" && "${major}" =~ ^[0-9]+$ && "${minor}" =~ ^[0-9]+$ ]] &&
+     (( major < 28 || (major == 28 && minor < 2) )); then
+  echo "note: Docker ${engine} does not report its firewall backend; it predates 28.2,"
+  echo "      the first with the nftables backend, so iptables is the only one it has."
+elif [[ -z "${backend}" ]]; then
+  echo "Docker ${engine:-of unknown version} did not report its firewall backend, so it cannot be" >&2
+  echo "shown to be iptables. docker info --format '{{.FirewallBackend.Driver}}' says why." >&2
+  exit 1
+else
+  echo "Docker's firewall backend is '${backend}', not the iptables backend gateway.nft" >&2
+  echo "and the firewall step were run beside (AGENTS.md §5)." >&2
+  if [[ "${backend}" == nftables* ]]; then
+    echo "Remove --firewall-backend, or Docker 28's DOCKER_FIREWALL_BACKEND, from" >&2
+    echo "docker.service's drop-in." >&2
+  fi
+  if [[ "${backend}" == *+firewalld ]]; then
+    echo "Stop firewalld:" >&2
+    echo "  sudo systemctl disable --now firewalld" >&2
+  fi
+  echo "Restart Docker, then run this again:" >&2
+  echo "  sudo systemctl daemon-reload && sudo systemctl restart docker" >&2
+  exit 1
+fi
+legacy=()
+for cmd in iptables ip6tables; do
+  if [[ "${cmd}" == ip6tables && "${ip6tables}" == off ]]; then
+    echo "note: daemon.json turns ip6tables off, so Docker never runs it and its build is not checked."
+    continue
+  fi
+  version="$("${cmd}" -V 2>/dev/null)" || version=""
+  if [[ "${version}" == *"(nf_tables)"* ]]; then
+    echo "${cmd}: ${version}."
+  else
+    echo "${cmd} is '${version:-not installed}', not the nf_tables variant." >&2
+    legacy+=("${cmd}")
+  fi
+done
+if (( ${#legacy[@]} )); then
+  echo "Docker's rules would sit outside nftables, invisible to 'nft list ruleset'. Switch:" >&2
+  for cmd in "${legacy[@]}"; do
+    echo "  sudo update-alternatives --set ${cmd} /usr/sbin/${cmd}-nft" >&2
+  done
+  echo "  sudo systemctl restart docker" >&2
+  exit 1
+fi
 
 for entry in "${NETWORKS[@]}"; do
   IFS='|' read -r name subnet internal bridge <<<"$entry"

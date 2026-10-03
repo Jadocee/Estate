@@ -467,9 +467,12 @@ rate-limit logged.
 
 ### Interaction with Docker
 
-Docker manages its own `iptables` rules. The `inet gateway` table hooks
-`forward` at priority `filter - 10`, so it is evaluated before Docker's chains;
-a drop there is final, and an accept still leaves Docker's own policy to apply.
+Docker manages its own `iptables` rules, through iptables-nft, in tables of its
+own. `host-prep.sh` refuses Docker's nftables backend and iptables-legacy,
+because everything below was written beside those tables (AGENTS.md §5). The
+`inet gateway` table hooks `forward` at priority `filter - 10`, so it is
+evaluated before Docker's chains; a drop there is final, and an accept still
+leaves Docker's own policy to apply.
 
 **A published container port is filtered in `forward`, not in `input`.** This is
 the single most important thing to understand about this ruleset, and an earlier
