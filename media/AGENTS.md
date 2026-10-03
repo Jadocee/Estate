@@ -913,6 +913,14 @@ model `COMPOSE_FILE` starts.
     converge repairs names it: a time limit set in qBittorrent, which
     `make seeding` then put back, the next smoke test passing; Intro Skipper
     present under `JELLYFIN_INTRO_SKIPPER=false`; and the plugin missing.
+  - `jellyfin-sso.sh` against Jellyfin 10.11.11 with the pinned plugin: with
+    a second local administrator, which a converge leaves for the operator
+    to delete, the smoke test said single sign-on had drifted and sent the
+    operator to `sudo ./scripts/jellyfin-sso.sh`, which failed the same way.
+    Its header now says only that the check failed, and the drift a
+    converge repairs names `make sso`: Quick Connect off, and the provider's
+    authorisation switched off on the plugin's page, each of which
+    `make sso` put back, the next smoke test passing.
   - `jellyfin-transcode.sh`, run as it stands with a stand-in card
     answering in the probe's own terms: with the default
     `JELLYFIN_HW_DECODE`, the smoke test said the card did every codec

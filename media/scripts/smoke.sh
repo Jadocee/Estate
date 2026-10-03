@@ -232,7 +232,7 @@ if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
     pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, its accounts, the button, Quick Connect and discovery"
   else
-    bad "Jellyfin's single sign-on has drifted - sudo ./scripts/jellyfin-sso.sh:"
+    bad "Jellyfin's single sign-on fails its check:"
     printf '%s\n' "${sso_out}" | grep -v '^OK' | sed 's/^/      /'
   fi
 fi

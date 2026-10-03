@@ -139,7 +139,7 @@ def drift(text):
     global failed
     if check:
         failed = True
-        say("FAIL", text)
+        say("FAIL", "%s - make sso" % text)
         return False
     return True
 
