@@ -132,12 +132,12 @@ turns it on (AGENTS.md §5, §7.10). It is the dangerous half: the SSH session
 that applies it is established and survives the reload, so `dmz-setup.sh`'s
 120-second auto-revert passes while the next login fails. Turning it on
 requires, in order: a second way in proved first, a console on the Pi or a
-WireGuard peer, which `wg0`'s accept admits whatever the set holds; your admin
-machines reserved into `${ADMIN_SUBNET}`; the switch applied through
-`dmz-setup.sh`, never by hand; and, before typing `keep`, a fresh SSH login
-from `${ADMIN_SUBNET}` and another from the peer. `dmz-setup.sh` asks for both
-whenever the set changes and reverts on anything but `y`. It narrows the host's
-own ports only: wg-easy's login through `vpn.${DOMAIN}` stays on
+WireGuard peer, which `input`'s `iifname "wg0" accept` admits whatever the set
+holds; your admin machines reserved into `${ADMIN_SUBNET}`; the switch applied
+through `dmz-setup.sh`, never by hand; and, before typing `keep`, a fresh SSH
+login from `${ADMIN_SUBNET}` and another from the peer. `dmz-setup.sh` asks for
+both whenever the set changes and reverts on anything but `y`. It narrows the
+host's own ports only: wg-easy's login through `vpn.${DOMAIN}` stays on
 `chain-internal`, open to the LAN, for the recovery property.
 
 ### 2.2 Does it still go through AdGuard?
@@ -544,7 +544,8 @@ Wi-Fi.
 and passes LAN→WAN, and it does not know its WAN is your trusted LAN. So the
 direction nobody needed is blocked and the one that matters is wide open,
 masqueraded to a single address that inherits `lan-only`, `@trusted_admin`'s
-SSH and 51821 grants, `@lan_nets`'s reach into every DMZ host, Squid's
+SSH and 51821 grants (unless `TRUSTED_ADMIN_NARROW=1` keys that set on
+`${ADMIN_SUBNET}`, §2.1), `@lan_nets`'s reach into every DMZ host, Squid's
 `allow lan`, `clientTrustedIPs`, `forwardedHeadersTrustedIPs` and the CrowdSec
 whitelist. The ER7206 cannot filter it either: that address and the Pi are on
 one subnet, so the traffic is switched and never routed. The genuine fault is
