@@ -884,6 +884,22 @@ else
   bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
 fi
 
+# With context sharing on, every alert sent to a CrowdSec console carries the
+# paths of its requests, query strings and their tokens included. cscli console
+# enroll turns it on by default (cliconsole/console.go at v1.8.1), so a hand
+# enrolment without --disable context, or `cscli console enable -a`, would.
+# `-o raw` reads console.yaml and asks the Central API nothing.
+if ! console="$(docker compose exec -T crowdsec cscli console status -o raw 2>/dev/null)"; then
+  bad "could not read CrowdSec's console options — whether it shares alert context is unknown"
+elif grep -qx 'context,true' <<<"${console}"; then
+  bad "CrowdSec shares alert context with its console: every alert sent carries its requests' query strings"
+  printf '      docker compose exec crowdsec cscli console disable context, then docker compose restart crowdsec\n'
+elif grep -qx 'context,false' <<<"${console}"; then
+  pass "CrowdSec sends no alert context to a console"
+else
+  bad "could not find the context option in CrowdSec's console status — whether it shares alert context is unknown"
+fi
+
 # The host bouncer runs as root and enforces whatever answers at its api_url,
 # so that port must be one only root can bind while CrowdSec is down, and Docker
 # must be what holds it now (AGENTS.md §5). ss names another user's process

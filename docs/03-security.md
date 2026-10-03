@@ -129,9 +129,35 @@ outside the trusted ranges, which nobody at home sees. `bouncer-setup.sh`
 registers both keys again whenever the LAPI refuses one, and `make smoke`
 fails a bouncer that has not pulled decisions in the last two minutes.
 
-Set `CROWDSEC_ENROLL_KEY` to attach the instance to a CrowdSec console account
-— optional, and the agent works fully offline without it, though it then loses
-the community blocklist.
+**The Central API and the console.** Without a console account the agent is
+still online. `DISABLE_ONLINE_API: "false"` registers the instance with
+CrowdSec's Central API on its first start, and from then on it sends the alerts
+its hub scenarios raise — scenario, source address, decision — and usage
+metrics, and pulls the community blocklist every two hours. The list's size
+follows how much the instance contributes, not enrolment. Enrolling attaches
+the instance to a CrowdSec console account, which adds the console, the
+blocklists subscribed there and, on a paid plan, the console's power to add and
+delete decisions on this LAPI (AGENTS.md §5). It is a hand step, made once:
+
+```bash
+docker compose exec crowdsec cscli console enroll --disable context \
+  --name pi-gateway --tags raspberry-pi --tags gateway --tags traefik <key>
+# accept it in the console, then:
+docker compose restart crowdsec
+```
+
+Not through the environment: the image's entrypoint enrols again at every
+start, under `set -e`, so a key the console refuses, or a console error, stops
+CrowdSec before its Local API and AppSec start; and it enrols with context
+sharing on, which sends every alert's request paths, query strings included,
+to the console. `make smoke` fails while context sharing is on.
+
+Nor does the agent run offline either way. Every start asks
+`version.crowdsec.net` which hub branch to use and exits when it cannot, so
+CrowdSec restarts in a loop until the WAN returns; and a first start without
+egress leaves `online_api_credentials.yaml` empty and the Central API off for
+good. `cscli capi status` says so, and `cscli capi register -f
+/etc/crowdsec/online_api_credentials.yaml` followed by a restart repairs it.
 
 ### Beyond HTTP — the host bouncer
 

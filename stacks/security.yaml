@@ -29,9 +29,12 @@ services:
       DISABLE_PARSERS: crowdsecurity/whitelists
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
-      ENROLL_KEY: ${CROWDSEC_ENROLL_KEY:-}
-      ENROLL_INSTANCE_NAME: pi-gateway
-      ENROLL_TAGS: raspberry-pi gateway traefik
+      # No ENROLL_KEY. The entrypoint enrols again at every start, under set -e
+      # and with context sharing on (docker_start.sh and cscli console enroll
+      # at v1.8.1): a console that refuses the key or errors keeps the LAPI and
+      # AppSec down, and every alert it is sent carries its requests' query
+      # strings. Enrol once by hand instead (docs/03-security.md); the
+      # enrolment lasts in gw_crowdsec_config.
       DISABLE_ONLINE_API: "false"
     ports:
       # LAPI on loopback only, for the host firewall bouncer. Containers reach
