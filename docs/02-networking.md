@@ -559,9 +559,14 @@ dangerous.
 
 Three things follow, and none of them are faults to be fixed:
 
-1. **This does not speed up browsing.** LAN clients use the router as their
-   default gateway, so their traffic never reaches the Pi at all — only DMZ,
-   VPN and explicitly-configured clients pass through Squid.
+1. **This does not speed up browsing.** Nothing is intercepted: Squid has no
+   intercept port and the ruleset no redirect, so only a client configured to
+   use the proxy passes through it. LAN clients use the router as their
+   default gateway, so their traffic never reaches the Pi at all; VPN peers'
+   traffic crosses the Pi but is routed past Squid, not through it; and DMZ
+   hosts cannot use it even when configured, since `forward` grants the DMZ
+   only 53, 80 and 443 and `http_access` admits only `lan`, `wg` and
+   `containers`.
 2. **A transparent cache would require intercepting TLS.** SSL-bump means a
    private CA on every device, broken certificate pinning, and a gateway able
    to read every session. It is rejected; see AGENTS.md §5.

@@ -2733,6 +2733,16 @@ for pkt in packets(updater, routable, "tcp", [443], dnat=False) + \
             {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
             to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
 print("\n".join("DDNS " + e for e in egress))
+# And nothing else, on any bridge: Squid's 3128 among them, so a DMZ host
+# cannot use the proxy even when configured to.
+closed = []
+for name, net in bridges:
+    must_drop(closed, "forward", fwd, packets(dmz, net, "tcp", ["1-52", "54-79", "81-442", "444-65535"], name) +
+              packets(dmz, net, "udp", ["1-52", "54-442", "444-65535"], name),
+              lambda p: "the DMZ to the containers' %s on %s" % (to(p).split(" ", 1)[1], p["oif"]))
+    if closed:
+        break
+print("\n".join("DMZ " + m for m in closed))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
@@ -2761,7 +2771,7 @@ ORDERPY
   # and enforces nothing - which is exactly how the DMZ lost its DNS and Traefik
   # access while appearing to have it - and so does a grant below a drop.
   if [[ -z "${dmz}" ]]; then
-    pass "the DMZ's container services are granted in the forward chain, above every drop that would take them"
+    pass "the DMZ's container services are granted in the forward chain, above every drop that would take them, and no other container port is"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
