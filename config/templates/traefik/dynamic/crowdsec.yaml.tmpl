@@ -45,12 +45,16 @@ http:
           # out both, and because banning yourself out of your own ingress is a
           # worse day than serving a few minutes on a stale blocklist.
           updateMaxFailure: "-1"
-          # crowdsecAppsecBodyLimit is deliberately absent. The plugin defaults
-          # to 10485760, which is exactly CrowdSec's own AppSec body limit; the
-          # engine's over-limit action is `drop`, so setting a larger value here
-          # does not inspect bigger bodies - it buffers them twice in Traefik's
-          # memory on a Pi 4 and then has the engine reject them anyway.
-          #
+          # A body's first 64 KiB, not the plugin's 10485760. Every caller this
+          # middleware inspects is one lan-only refuses two middlewares later,
+          # so a body's tail protects nothing, and the plugin holds what it reads
+          # twice in Traefik's memory before asking AppSec (bouncer.go:762-772
+          # at v1.7.1). At the default, 50 parallel 10 MiB uploads from one DMZ
+          # address took Traefik to 2.2 GB and CrowdSec to 1.1 GB before
+          # lan-only refused them. The rest of a body goes on uninspected; the
+          # engine drops only a body longer than its own 10485760, so it never
+          # did at the default either. 0 sends AppSec the headers alone.
+          crowdsecAppsecBodyLimit: "65536"
           # defaultDecisionSeconds is live-mode only; it does not bound the
           # stream-mode cache, and is kept explicit so a reader does not assume
           # it does.
