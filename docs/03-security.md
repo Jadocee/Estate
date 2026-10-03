@@ -86,10 +86,16 @@ internal traffic is never evaluated against decisions.
 
 **Mode: `stream`, not `live`.** The bouncer holds a local copy of the decision
 list and refreshes it every 15 seconds, so a request never blocks on a LAPI
-round trip and a CrowdSec outage degrades to "decisions go stale" rather than
-"all ingress returns 403". Traefik therefore depends on CrowdSec only with
-`service_started` — protection and availability both hold, which is why this is
-preferred to picking a side between them.
+round trip. It is also the only mode that can keep serving when the LAPI cannot
+be reached: `live` answers a failed lookup with a ban, and `stream` does the
+same after `updateMaxFailure` failed polls, unless that is `-1`, as it is here.
+Traefik therefore depends on CrowdSec only with `service_started`. That is a
+side picked, not a trade-off avoided: during an outage availability holds and
+protection decays. Bans already held are enforced until they expire, and no new
+ones arrive; AppSec inspects nothing (`crowdsecAppsecUnreachableBlock:
+"false"`); and a Traefik restarted before CrowdSec is back starts with no bans
+at all. AGENTS.md §5's fail-open row and the comment in `crowdsec.yaml.tmpl`
+give the reasons.
 
 Internal sources are whitelisted twice over: at the bouncer via
 `clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
