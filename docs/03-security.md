@@ -49,7 +49,7 @@ flowchart TB
   TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
   TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
-  DEC{"does the streamed decision<br/>cache hold this source?"}
+  DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
   DEC -->|"yes"| B403(["403"])
   DEC -->|"no — or LAPI unreachable,<br/>which updateMaxFailure -1<br/>makes a non-event"| WAF
 
@@ -167,13 +167,39 @@ from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
 that: it runs on the host, because a container cannot sensibly own the Pi's
 ruleset, and drops banned sources before any gateway rule sees them.
 
+Three properties of that drop are easy to miss:
+
+- **It works both ways.** The bouncer matches the source address alone, in
+  `input` and `forward`, with no exemption for established connections
+  (`nftables_context.go:275-335` at v0.0.36), so nothing on the Pi, in its
+  containers or in the DMZ can reach a banned address either: a connection
+  opens, its replies are dropped, and it times out. That covers Squid's
+  fetches, Unbound's recursion and a DMZ host's egress.
+- **It enforces the community blocklist on every port.** With the online API
+  on, the Central API's 3,000 to 15,000 addresses are dropped here like local
+  bans, WireGuard's port included, so a roaming peer whose public address there
+  is on the list cannot connect from that network. `whitelists.yaml` cannot
+  spare it: it is a parser whitelist, which filters the logs CrowdSec reads and
+  never a decision pulled from the Central API, added by `cscli` or sent by the
+  console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.1). Only a LAPI
+  allowlist does: `cscli allowlists create roaming -d 'WireGuard peer egress'`,
+  then `cscli allowlists add roaming <address>`. `cscli decisions list` hides
+  the community blocklist; `-a` shows it.
+- **It enforces addresses, not ranges.** A `Range` decision — `cscli decisions
+  add --range`, a console blocklist, the image's `default_range_remediation`
+  profile — is cut at its `/` into its first address (`normalizedDecisions`,
+  `nftables.go:280`, into a set with no interval flag), and the Traefik plugin
+  looks a request up by its exact address (`bouncer.go:367` at v1.7.1), so
+  neither bouncer enforces the rest of the range. Ban the addresses that matter
+  one by one, or refuse a range in `gateway.nft`.
+
 ```mermaid
 flowchart LR
   LAPI[("CrowdSec LAPI<br/>127.0.0.1:808, loopback only")]
   WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DOCKER_SUBNET}, loopback; not ${DMZ_SUBNET}"]
   BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
   TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
-  DROP(["DROP — the source loses HTTP, DNS,<br/>WireGuard, SSH and Squid at once"])
+  DROP(["DROP — an Ip-scoped ban: the source loses HTTP,<br/>DNS, WireGuard, SSH and Squid at once,<br/>and nothing here can reach it either"])
 
   WL -.->|"the engine never issues a decision for these,<br/>which is the ONLY thing sparing an internal source:<br/>the bouncer has no trusted-IP concept of its own"| LAPI
   LAPI --> BNC --> TBL --> DROP

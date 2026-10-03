@@ -180,7 +180,9 @@ that was supposed to authenticate them.
 6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
    HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
    the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
-   Squid as well. The LAPI is published on loopback for it and nowhere else.
+   Squid as well, and nothing here can reach it either: its replies are dropped
+   too. It enforces addresses, never ranges. The LAPI is published on loopback
+   for it and nowhere else.
 7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
    Traefik exposes nothing without an explicit router; admin interfaces carry a
    source restriction regardless of whether authentication also protects them,
