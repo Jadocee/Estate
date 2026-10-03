@@ -471,13 +471,26 @@ step_vpn() {
 # and it is recreated. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
 READ_RECORD="${ROOT}/config/rendered/.readers"
+# What a reader mounts from config/static, by path under it. Read at its start
+# like its render, and no 'up' recreates it for a changed one, since a bind
+# mount's contents are not part of Compose's model: acquis.yaml changed by a
+# 'git pull' reached CrowdSec only at its next restart. Each counts as part of
+# its reader's tree, and only below the reader's own name, where tree_hash
+# looks; validate.sh fails a reader's static mount missing here or elsewhere.
+STATIC_READS=(crowdsec/acquis.yaml)
 
 # One line per rendered file, its hash and path, then one per file, '@', its
-# mtime in seconds and as a date to the nanosecond, and its path.
+# mtime in seconds and as a date to the nanosecond, and its path. Nothing when
+# config-render could not be read, so the caller's check of that still holds.
 rendered_state() {
-  docker compose run --rm --no-deps -T config-render sh -c '
+  local out
+  out="$(docker compose run --rm --no-deps -T config-render sh -c '
     cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort > /tmp/files &&
-      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null
+      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null)"
+  [[ -n "${out}" ]] || return 0
+  printf '%s\n' "${out}"
+  (cd "${ROOT}/config/static" && for f in "${STATIC_READS[@]}"; do
+     sha256sum "${f}" | sed 's|  |  ./|'; stat -c '@ %Y %y ./%n' "${f}"; done)
 }
 
 # A reader's tree in a rendered_state listing, without Traefik's dynamic

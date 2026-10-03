@@ -5360,6 +5360,51 @@ else
   bad "not referenced by setup.sh, and not listed as outside it: ${uncovered}"
 fi
 
+# The stack step recreates a reader whose files changed, and its files are its
+# render and what STATIC_READS names under its own name: tree_hash counts a
+# file for a reader only below ./<reader>/. A file a reader mounts from
+# config/static and that list omits, or holds elsewhere, reaches the running
+# container only at its next restart, as acquis.yaml once did.
+if command -v python3 >/dev/null; then
+  static_missing="$(
+    compose config --format json 2>/dev/null |
+    READERS="$(sed -n 's/^READERS=(\(.*\))$/\1/p' scripts/setup.sh)" \
+    STATIC_READS="$(sed -n 's/^STATIC_READS=(\(.*\))$/\1/p' scripts/setup.sh)" \
+    STATIC_DIR="${ROOT}/config/static" python3 -c '
+import json, os, sys
+try:
+    services = json.load(sys.stdin)["services"]
+except (ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+readers = os.environ["READERS"].split()
+if not readers:
+    sys.exit(print("UNREADABLE"))
+static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
+listed = set(os.environ["STATIC_READS"].split())
+missing = []
+for name in readers:
+    for vol in (services.get(name) or {}).get("volumes") or []:
+        src = os.path.realpath(vol.get("source") or "")
+        rel = src[len(static):]
+        if vol.get("type") != "bind" or not src.startswith(static):
+            continue
+        if rel not in listed:
+            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh omits" % (name, rel))
+        elif not rel.startswith(name + "/"):
+            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh lists outside "
+                           "config/static/%s/, the only place tree_hash counts it for %s" % (name, rel, name, name))
+print("\n".join(missing) or "CLEAN")
+'
+  )"
+  case "${static_missing}" in
+    CLEAN) pass "every file a reader mounts from config/static is in setup.sh's STATIC_READS, under its own name" ;;
+    UNREADABLE|"") bad "could not compare the readers' static mounts with STATIC_READS — unverified, not passed" ;;
+    *) while IFS= read -r line; do bad "${line}: make reload would not apply a change to it"; done <<<"${static_missing}" ;;
+  esac
+else
+  note "python3 absent — the readers' static mounts were not compared with STATIC_READS"
+fi
+
 # And every script it does name has to exist and be runnable.
 while read -r referenced; do
   [[ -n "${referenced}" ]] || continue
