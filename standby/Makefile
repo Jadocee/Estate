@@ -74,7 +74,7 @@ firewall: ## Apply the static address and default-drop policy (auto-reverts afte
 failover: ## Install keepalived: take DNS_VIP whenever the Pi 4 cannot hold it
 	@sudo ./scripts/failover-setup.sh
 
-schedule: ## Install the five-minute takeover watch, the daily smoke test and alerts
+schedule: ## Install the five-minute takeover watch, the daily smoke test, alerts and the heartbeat
 	@sudo ./scripts/schedule.sh
 
 adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and certificate (idempotent; RENEW=1 replaces the certificate)

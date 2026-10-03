@@ -40,9 +40,10 @@ restarting, rebooting, being restored and being maintained. It covers a power
 cut only if it — and the router and switch the LAN needs — still have power
 when the Pi 4 does not. On the Pi 4's supply, or on the same unprotected
 socket, a power cut takes both nodes down together: the LAN has no DNS, and
-nothing is left to send the alert. Under-voltage on a Zero shows first as the
-USB adapter dropping out, which reads as a flapping standby; `make smoke`
-reports `vcgencmd get_throttled`.
+nothing in the house is left to send the alert, so only the heartbeat checks
+outside it page, on each host whose `HEARTBEAT_URL` is set (AGENTS.md §7.3).
+Under-voltage on a Zero shows first as the USB adapter dropping out, which
+reads as a flapping standby; `make smoke` reports `vcgencmd get_throttled`.
 
 ## How it works
 
@@ -139,7 +140,11 @@ Leave the advertised DNS server alone until the end.
    `.env` says. `ALERT_URL` is optional: give it its own ntfy topic, never the
    gateway's, on a service outside the gateway such as ntfy.sh. The gateway
    drops this host's traffic to everything behind its Traefik, and an alert
-   that the Pi is down cannot depend on the Pi.
+   that the Pi is down cannot depend on the Pi. `HEARTBEAT_URL` is optional
+   too: a healthchecks.io check of this host's own, never the gateway's, with
+   a 5-minute period and a 10-minute grace, which pages when this host goes
+   quiet (the gateway's docs/07-standby.md §8). `make validate` refuses one
+   under `DOMAIN` or on `LAN_SUBNET`.
 5. **Install Docker Engine and the Compose plugin** from Docker's Debian
    repository (Debian's own `docker.io` is accepted too), never from
    get.docker.com. Nothing here installs them: `setup.sh` stops at `preflight`
@@ -160,7 +165,7 @@ Leave the advertised DNS server alone until the end.
 | `stack` | no | `docker compose up -d`, once `sudo nft` confirms `table inet standby` is loaded; refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
 | `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes; fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
-| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, and `standby-alert@.service` when `ALERT_URL` is set |
+| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-alert@.service` when `ALERT_URL` is set, and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is |
 | `smoke` | no | `scripts/smoke.sh`, advisory at this point |
 
 The firewall comes *before* the stack — the reverse of the gateway's order —
@@ -271,7 +276,7 @@ repository beside its own.
 ```
 .
 ├── compose.yaml              project "standby": sb-unbound and sb-adguardhome at the gateway's pins
-├── .env.example              this host's addresses, its own AdGuard account and ALERT_URL
+├── .env.example              this host's addresses, its own AdGuard account, ALERT_URL and HEARTBEAT_URL
 ├── Makefile                  common operations; up, restart and update need the firewall
 │                             loaded, and down, restart and update guard DNS_VIP
 ├── config/
@@ -295,9 +300,10 @@ repository beside its own.
 │   ├── firewall-setup.sh     static address and table inet standby, with 120 s auto-revert
 │   ├── adguard-setup.sh      AdGuard's wizard, first-sync seed, blocklists, query log, statistics
 │   ├── failover-setup.sh     keepalived, its probes, and proof that it kept them
-│   ├── schedule.sh           the watch and smoke timers, and the alert handler
+│   ├── schedule.sh           the watch, smoke and heartbeat timers, and the alert handler
 │   ├── standby-watch.sh      fails while this host holds DNS_VIP, or could not take it
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via OnFailure=
+│   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this host could take over, or why not
 │   ├── smoke.sh              post-deployment: could this standby take over now
 │   └── validate.sh           pre-flight checks — run before every change
 ├── AGENTS.md                 invariants, decisions, known gaps — read before changing anything

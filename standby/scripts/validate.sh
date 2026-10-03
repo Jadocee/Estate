@@ -803,6 +803,81 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# HEARTBEAT_URL is a healthchecks ping URL, and the UUID or ping key in it is
+# the credential: anyone holding it can report this standby healthy.
+# heartbeat.sh adds /fail and /log to it, so it must end at the check itself
+# (healthchecks v4.4 hc/api/urls.py), and hands it to curl's config on stdin
+# inside quotes, where a quote or '#' in the host sends every ping to the
+# server's root instead.
+#
+# It is the alert that does not depend on the house, so its host must not be in
+# it (invariant 4): a name under DOMAIN is AdGuard's rewrite to the gateway,
+# whose Traefik drops this host, and the gateway and every address on
+# LAN_SUBNET go down with the power and the WAN the check is there to watch.
+# ---------------------------------------------------------------------------
+heartbeat_shape='^https://[^/?#@[:space:]"\]+(/[^/?#[:space:]"\]+)+/?$'
+heartbeat_home=""
+if [[ "${HEARTBEAT_URL:-}" =~ ${heartbeat_shape} ]]; then
+  heartbeat_home="$(HEARTBEAT_URL="${HEARTBEAT_URL}" DOMAIN="${DOMAIN:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
+                    STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
+                    python3 - 2>/dev/null <<'HOMEPY'
+import ipaddress, os, urllib.parse
+
+env = os.environ
+host = (urllib.parse.urlsplit(env["HEARTBEAT_URL"]).hostname or "").rstrip(".")
+domain = env.get("DOMAIN", "").lower().rstrip(".")
+try:
+    addr = ipaddress.ip_address(host)
+except ValueError:
+    addr = None
+
+def inside():
+    for name in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP"):
+        try:
+            if addr == ipaddress.ip_address(env.get(name, "")):
+                return name
+        except ValueError:
+            pass
+    try:
+        if addr in ipaddress.ip_network(env.get("LAN_SUBNET", ""), strict=False):
+            return "on LAN_SUBNET"
+    except ValueError:
+        pass
+    return None
+
+where = inside() if addr is not None else None
+if not host:
+    print("could not be read")
+elif domain and (host == domain or host.endswith("." + domain)):
+    print("%s is under DOMAIN, which AdGuard answers with the gateway's address" % host)
+elif host == "localhost" or (addr is not None and addr.is_loopback):
+    print("%s is this host" % host)
+elif where:
+    print("%s is %s" % (host, where))
+else:
+    print("outside")
+HOMEPY
+)"
+fi
+if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+  note "HEARTBEAT_URL unset — this standby off, a power cut and a WAN outage tell nobody"
+elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
+  bad "HEARTBEAT_URL is not https — the check's UUID would cross the internet in clear, and"
+  printf '      anyone on the path could report this standby healthy with it\n'
+elif [[ ! "${HEARTBEAT_URL}" =~ ${heartbeat_shape} ]]; then
+  bad "HEARTBEAT_URL is not a ping URL heartbeat.sh can extend: it needs a path with no empty segment,"
+  printf "      and no query, fragment, '@', space, quote or backslash (https://hc-ping.com/<uuid>)\n"
+elif [[ "${HEARTBEAT_URL%/}" =~ /(fail|start|log|[0-9]+)$ ]]; then
+  bad "HEARTBEAT_URL ends in /${BASH_REMATCH[1]}, a healthchecks endpoint: give the check's own URL,"
+  printf '      to which heartbeat.sh adds /fail and /log itself\n'
+elif [[ "${heartbeat_home}" != outside ]]; then
+  bad "HEARTBEAT_URL's host ${heartbeat_home:-could not be read} — a check in the house goes"
+  printf '      down with the gateway, the power and the WAN it is there to report (invariant 4)\n'
+else
+  pass "HEARTBEAT_URL is an https ping URL, which standby-heartbeat.timer pings every five minutes"
+fi
+
+# ---------------------------------------------------------------------------
 # The diagrams are documentation that can break silently. A mermaid block that
 # does not parse renders as an error box, and a diagram naming a variable this
 # deployment does not have is the same defect as a check that cannot fail.
@@ -914,9 +989,10 @@ fi
 # not deliberately outside it, is a step someone will forget to run.
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced or called by other scripts, and the
-# work the timers run - standby-watch.sh from standby-watch.timer, alert.sh
-# from standby-alert@.service. smoke.sh and validate.sh are steps of their own.
-outside=(lib.sh render.sh setup.sh alert.sh standby-watch.sh)
+# work the timers run - standby-watch.sh from standby-watch.timer, heartbeat.sh
+# from standby-heartbeat.timer, alert.sh from standby-alert@.service. smoke.sh
+# and validate.sh are steps of their own.
+outside=(lib.sh render.sh setup.sh alert.sh standby-watch.sh heartbeat.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

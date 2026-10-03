@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the standby's scheduled checks: the five-minute takeover watch, the
-# daily smoke test, and the alert handler both report through.
+# daily smoke test, the alert handler both report through, and the off-site
+# heartbeat when HEARTBEAT_URL is set.
 #
 # The watch is the reason this exists. A Pi 4 that is off cannot say so, and
 # the standby quietly answering the LAN in its place looks, from any client,
@@ -16,7 +17,7 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
-for script in standby-watch.sh smoke.sh alert.sh; do
+for script in standby-watch.sh smoke.sh alert.sh heartbeat.sh; do
   [[ -x "${ROOT}/scripts/${script}" ]] ||
     { echo "scripts/${script} is missing or not executable." >&2; exit 1; }
 done
@@ -112,6 +113,53 @@ SMOKETIMER
 systemctl daemon-reload
 systemctl enable --now standby-smoke.timer
 
+# The off-site heartbeat, guarded on HEARTBEAT_URL: a ping every five minutes
+# that says this standby could take DNS over, or what is wrong, so that silence
+# from it - this host off, a power cut, the WAN down - is an alert raised
+# outside the house. Its own check, never the gateway's. At a minute past the
+# watch's, and clear of the gateway's sync at :07, :22, :37 and :52, which
+# rebuilds this AdGuard's filters. Persistent=false: a missed run is simply the
+# next one, which the check's grace time allows for.
+if [[ -n "${HEARTBEAT_URL:-}" ]]; then
+  cat >/etc/systemd/system/standby-heartbeat.service <<HEARTBEAT
+[Unit]
+Description=Tell HEARTBEAT_URL whether this standby could take DNS over
+Wants=network-online.target
+After=network-online.target
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/heartbeat.sh
+${CLEARCOUNT}
+TimeoutStartSec=2min
+HEARTBEAT
+
+  cat >/etc/systemd/system/standby-heartbeat.timer <<'HEARTBEATTIMER'
+[Unit]
+Description=Five-minute heartbeat to HEARTBEAT_URL
+
+[Timer]
+OnCalendar=*:01/5
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+HEARTBEATTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now standby-heartbeat.timer
+  HEARTBEAT="standby-heartbeat.timer               every 5 minutes to HEARTBEAT_URL: healthy, or what is wrong"
+else
+  # Removed rather than left behind: a timer pinging a check the operator has
+  # since deleted fails every five minutes for a reason nowhere in .env.
+  systemctl disable --now standby-heartbeat.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/standby-heartbeat.{service,timer}
+  systemctl daemon-reload
+  HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL, this host's own check: until then a dead standby tells nobody"
+fi
+
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
 # variable, because it cannot say which unit it is reporting on.
@@ -133,7 +181,7 @@ ExecStart=${ROOT}/scripts/alert.sh %i
 TimeoutStartSec=90s
 ALERT
   chmod 0644 /etc/systemd/system/standby-alert@.service
-  ALERTS="standby-alert@.service                to ALERT_URL: the watch after 2 runs, then hourly; smoke after 2 days, or at once for a container restart"
+  ALERTS="standby-alert@.service                to ALERT_URL: the watch and the heartbeat after 2 runs, then hourly; smoke after 2 days, or at once for a container restart"
 else
   # Removed rather than left behind: a handler reporting to a URL the operator
   # has since cleared fails every time for a reason nowhere in the configuration.
@@ -147,6 +195,7 @@ cat <<SUMMARY
 Installed:
   standby-watch.timer                   every 5 minutes: DNS_VIP held here, split-brain, keepalived
   standby-smoke.timer                   daily at 07:40, --strict
+  ${HEARTBEAT}
   ${ALERTS}
 
 Schedules:  systemctl list-timers 'standby-*'

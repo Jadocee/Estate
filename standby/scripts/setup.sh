@@ -37,7 +37,7 @@ STEPS=(
   "stack|no|Start the containers over the loaded firewall (docker compose up -d)"
   "adguard|no|Close AdGuard's setup wizard and apply the standby's settings (scripts/adguard-setup.sh)"
   "failover|yes|keepalived: take DNS_VIP whenever the Pi 4 cannot hold it (scripts/failover-setup.sh)"
-  "schedule|yes|Five-minute takeover watch, daily smoke test, alerts (scripts/schedule.sh)"
+  "schedule|yes|Five-minute takeover watch, daily smoke test, alerts, heartbeat (scripts/schedule.sh)"
   "smoke|no|Prove the standby actually works (scripts/smoke.sh)"
 )
 
@@ -148,6 +148,7 @@ PY
       STANDBY_LAN_IP      this Zero's own address
       DNS_VIP             the floating address the router's DHCP advertises
       ALERT_URL           optional: its own ntfy topic, not the gateway's
+      HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's
 
     Then, on the Pi 4, copy this file's ADGUARD_USER and ADGUARD_PASSWORD into
     the gateway's .env as STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD.
