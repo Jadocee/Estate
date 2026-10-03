@@ -54,7 +54,8 @@ change that widens exposure *silently* is not.
       (docs/07-standby.md). Off while `DNS_VIP` and `STANDBY_LAN_IP` are empty
 
 Remaining work is in §7. None of it is a hole in what is built; it is the
-next layer.
+next layer. `PLAN.md` orders it, with selfhost-media's, into items an agent
+can pick up; where the two disagree, this file wins.
 
 ---
 
