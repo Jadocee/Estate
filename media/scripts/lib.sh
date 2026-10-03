@@ -3,13 +3,15 @@
 
 # .env is a Compose env file, not a shell script. Sourcing it would execute
 # anything it contains and expand a doubled '$$' into a process ID, so every
-# script parses it literally through here - the same function the gateway's
-# scripts/lib.sh carries.
+# script parses it literally through here. The gateway's scripts/lib.sh
+# carries the same function without the test for '=', so it still exports a
+# bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
   [[ -f "${file}" ]] || { echo "Missing ${file} — copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ "${line}" == *=* ]] || continue
     key="${line%%=*}"
     value="${line#*=}"
     [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue

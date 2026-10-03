@@ -1018,6 +1018,14 @@ model `COMPOSE_FILE` starts.
   and passed. Each step now runs bare, under `set -e`, and both stop at the
   first failure, naming the step to resume from; the other runs above
   were repeated that way.
+- `scripts/lib.sh`:
+  - `load_env` exported a line with no `=`, such as a bare
+    `JELLYFIN_API_KEY`, as its own name, `JELLYFIN_API_KEY=JELLYFIN_API_KEY`,
+    and `jellyfin-plugins.sh --check` sent that to Jellyfin as the key and
+    failed on its 401, while `validate.sh` said the scripts skip the line.
+    It now skips it, as `validate.sh` says, and the plugins check skipped
+    the API for an empty key; `EMPTY=`, `EQ=a=b` and `PLAIN=v` read as
+    before, and `validate.sh` still fails the line.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
