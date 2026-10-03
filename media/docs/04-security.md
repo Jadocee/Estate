@@ -31,7 +31,7 @@ it. This repository does.
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus six, `no-new-privileges` | raw sockets, and privilege gained after start | `validate.sh`; every container passed its healthcheck under them |
 | qBittorrent sees `torrents/`; Jellyfin reads `media/` | the most exposed services damaging the library | `validate.sh` checks the mounts |
-| Firewall compared live, not by file | a rule deleted from the running table reading as correct | `firewall.sh --check`; smoke test |
+| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
 Every "smoke test" row was also run against a stand-in LAN and provider before
