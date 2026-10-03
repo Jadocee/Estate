@@ -247,7 +247,9 @@ repositories.
     `validate.sh` fails a router without its provider, a provider without its
     router, and a `chain-admin` application bound to anything else. It also
     fails a route on a looser chain that shares a host with a `chain-admin`
-    one, since both share that host's provider and bindings, and a household
+    one, since both share that host's provider and bindings
+    (`authentik-outpost`'s prefix, on `chain-identity` with no forward auth,
+    aside), and a household
     group placed under `gateway-admins`, whose members every group binding on
     `gateway-admins` admits.
 13. **Every Traefik router has an Uptime Kuma monitor, or a reason not to.**

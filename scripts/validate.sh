@@ -3991,8 +3991,8 @@ for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
-      "%d on chain-admin admit gateway-admins alone and share no host with a looser route, and invitations lead "
-      "to Jellyfin, outside gateway-admins, through a second factor"
+      "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
+      "prefix, and invitations lead to Jellyfin, outside gateway-admins, through a second factor"
       % (sum(len(r) for r in guarded.values()), admin_routes))
 ACCESSPY
 )" || access_rc=$?

@@ -384,8 +384,16 @@ fails a `chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
 chain that shares a host with a `chain-admin` route, since both share that
-host's provider and bindings, and a household group placed under
-`gateway-admins`: a group binding admits the members of every group below the
+host's provider and bindings. The one route exempt is `authentik-outpost`,
+which answers `/outpost.goauthentik.io/` on every host on `chain-identity`, so
+to the whole LAN; it carries no forward auth and needs no binding. There a
+forward-auth provider answers its sign-in, callback and sign-out endpoints,
+the forward-auth ones being left to the host's own router, and 404 for
+anything else: it passes nothing on to the application
+(`src/outpost/proxy/application/mod.rs:127-165` at 2026.8.3). A session it
+issues is used only through the host's own route, behind `admin-only`.
+`make validate` also fails a household group placed under `gateway-admins`:
+a group binding admits the members of every group below the
 bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
 member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3).
 `make smoke` compares Authentik's live bindings and group parents with the
