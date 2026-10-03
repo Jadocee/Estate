@@ -213,8 +213,8 @@ ASK
     fi
     curl -fsSL https://install.crowdsec.net | bash
   fi
-  # The package name is the one part of this deployment not pinned by the
-  # repository; it differs between distributions and occasionally releases.
+  # The name is fixed above; the version is whatever the CrowdSec source serves,
+  # with no apt pin, and AGENTS.md §5 read the bouncer's behaviour at 0.0.36.
   # --reinstall also puts back a binary deleted from an installed package.
   # A package removed but not purged keeps this script's configuration; when
   # the new version ships a changed default, dpkg asks which to keep and,

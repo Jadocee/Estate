@@ -289,8 +289,14 @@ If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
 enforcing regardless of what `cscli bouncers list` reports — registration and
 enforcement are different things.
 
-The package name is the one part of this deployment not pinned by the
-repository; it varies between distributions and occasionally between releases.
+The repository fixes the bouncer's package name, not its version:
+`bouncer-setup.sh` installs whatever `crowdsec-firewall-bouncer-nftables` the
+CrowdSec apt source serves (0.0.36 for `any/any` and bookworm on 2026-10-03),
+and `make check-tags`, which reads image tags, does not watch it. Its option
+names and its fatal first pull (AGENTS.md §5) were read at 0.0.36; after an
+upgrade, `crowdsec-firewall-bouncer -version` and `-T` show what is running.
+The Debian packages the host relies on — Docker, nftables, keepalived,
+logrotate — are likewise whatever the distribution ships.
 
 ## A second factor for every login
 
