@@ -155,6 +155,9 @@ else:
     lines.append(f"{key}={value}")
 open(path, "w").write("\n".join(lines) + "\n")
 PUT
+    # load_env exported the empty value, and the stack step's Compose takes
+    # this process's environment over .env.
+    export "${key}=${value}"
     changed=1
   }
   # Whether an app has left state at the path, asked as root and answered in

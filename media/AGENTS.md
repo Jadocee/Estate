@@ -934,7 +934,13 @@ model `COMPOSE_FILE` starts.
   the `seed.sh --converge` it named wrote an empty key, and the step refused
   again. The step now adopts the key such a configuration holds, or makes
   one, which the seed step then converges into it; it still refuses an empty
-  password beside an existing configuration.
+  password beside an existing configuration. Run on to the stack step in
+  the same process, with `docker compose pull` and `up` standing in as
+  `docker compose config -q`, a first install had failed there on "required
+  variable BOOKSHELF_API_KEY is missing a value", as had a reload adopting
+  only Sonarr's key, though `.env` held every value: `load_env` had exported
+  them empty, and Compose takes the environment over `.env`. Each value the
+  step writes is now exported too, and both runs pass the stack step.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
