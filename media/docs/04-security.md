@@ -22,7 +22,7 @@ it. This repository does.
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
 | `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | smoke test: a probe cannot open the Pi's port 80 |
 | Authentik's one way in: 443 on the Pi, from Jellyfin's fixed address | any other direct container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it - as an address, a prefix or a range short of the whole `/16`, not a raw payload match - to a service; tested with the neighbours refused |
-| Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor; a local `sso-` account an Authentik user would sign in as; an `sso-` account that takes a password, or a linked one an empty password; an Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test; the round trip in AGENTS.md section 8 |
+| Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's; another provider enabled in the plugin; a local `sso-` account an Authentik user would sign in as; an `sso-` account that takes a password, or a linked one an empty password; an Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test; the round trip in AGENTS.md section 8 |
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | smoke test, one probe per network |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
@@ -98,6 +98,11 @@ requires a second factor on every login.
   signed in keep playing, but no new sign-in works until it is back. Make no
   other local accounts: someone new joins through the gateway's
   `make invite`, as an Authentik account that enrols a second factor first.
+  `make smoke` fails a second local account, one that is not an
+  administrator, and one without a password; Janitorr's, named in
+  `JANITORR_JELLYFIN_USER`, may be the second. Add no other provider on the
+  plugin's page either: it would sign people in without Authentik, and
+  `make smoke` fails it.
   Never name a local account `sso-` anything: single sign-on would sign the
   Authentik user of that name in as it, and `make smoke` fails one. Nor link
   the administrator to Authentik on the plugin's `/SSOViews/linking` page.

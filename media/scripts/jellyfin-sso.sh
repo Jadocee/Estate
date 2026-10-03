@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Jellyfin's sign-in through the Authentik on the Pi, by the SSO plugin:
 #   the plugin     - the release pinned below, refused unless its SHA-256 matches
-#   the provider   - Authentik's OpenID provider, and the groups that may sign in
-#   the accounts   - every one named sso- is the plugin's, and none linked to
-#                    Authentik takes an empty password
+#   the provider   - Authentik's OpenID provider, the plugin's only one, and the
+#                    groups that may sign in
+#   the accounts   - every one named sso- is the plugin's, none linked to
+#                    Authentik takes an empty password, and none is local but
+#                    the administrator and Janitorr's
 #   the button     - "Sign in with Authentik" on Jellyfin's login page
 #   Quick Connect  - how a television or phone app signs in: it shows a code,
 #                    approved from a browser session Authentik opened
@@ -83,7 +85,7 @@ esac
 api_out="$(API="http://${VM_MEDIA_HOST}:8096" KEY="${JELLYFIN_API_KEY}" MODE="${mode}" \
   GUID="${SSO_GUID}" VERSION="${SSO_VERSION}" PROVIDER="${SSO_PROVIDER}" JELLYFIN="${JELLYFIN_PROVIDER}" ENDPOINT="${endpoint}" \
   CLIENT_ID="${JELLYFIN_SSO_CLIENT_ID}" CLIENT_SECRET="${JELLYFIN_SSO_CLIENT_SECRET}" \
-  USERS="${JELLYFIN_SSO_USER_GROUP}" ADMINS="${JELLYFIN_SSO_ADMIN_GROUP}" \
+  USERS="${JELLYFIN_SSO_USER_GROUP}" ADMINS="${JELLYFIN_SSO_ADMIN_GROUP}" JANITORR="${JANITORR_JELLYFIN_USER:-}" \
   START="https://media.${DOMAIN}/sso/OID/start/authentik" \
   python3 - <<'PY'
 import json, os, secrets, sys, time, urllib.error, urllib.request
@@ -182,7 +184,8 @@ def converge():
             # discovery document left undone (SSOController.cs, Policy.Discovery).
             "disableHttps": False, "doNotValidateEndpoints": False, "doNotValidateIssuerName": False,
         }
-        have = lower((lower(call("GET", "/sso/OID/Get")) or {}).get("authentik"))
+        configs = call("GET", "/sso/OID/Get") or {}
+        have = lower(configs.get("authentik"))
         wrong = sorted(k for k, v in want.items() if have.get(k.lower()) != v)
         if not wrong:
             say("OK", "the authentik provider points at %s for %s" % (env["ENDPOINT"], ", ".join(want["roles"])))
@@ -192,6 +195,19 @@ def converge():
             links = len(body["canonicalLinks"])
             say("SET", "the authentik provider (%s), keeping %d linked account%s"
                 % (", ".join(wrong), links, "" if links == 1 else "s"))
+
+        # The plugin signs in through any provider enabled on its page, by its
+        # name, and one without roles admits everyone its identity provider
+        # does (SSOController.cs, OidPost and SamlPost). Only Authentik asks
+        # for the second factor.
+        others = ["OpenID " + k for k, c in configs.items() if k != "authentik" and lower(c).get("enabled")]
+        others += ["SAML " + k for k, c in (call("GET", "/sso/SAML/Get") or {}).items() if lower(c).get("enabled")]
+        if others:
+            failed = True
+            say("FAIL", "the SSO plugin also signs in through %s, around Authentik: delete %s on the plugin's page"
+                % (", ".join(sorted(others)), "it" if len(others) == 1 else "them"))
+        else:
+            say("OK", "the SSO plugin signs in through Authentik and no other provider")
 
         # The Authentik user bob signs in as sso-bob, and the plugin takes any
         # Jellyfin account of that name, ignoring case. An unmarked one it has
@@ -206,6 +222,7 @@ def converge():
         # administrator, linked on the plugin's page.
         linked = {str(v).replace("-", "").lower() for v in (have.get("canonicallinks") or {}).values()}
         strays = False
+        local = []
         for user in call("GET", "/Users") or []:
             name, policy = user.get("Name") or "", user.get("Policy") or {}
             uid = str(user.get("Id", "")).replace("-", "").lower()
@@ -216,6 +233,8 @@ def converge():
                     seal(user, policy)
                 continue
             if not (name.upper().startswith("SSO-") or (uid in linked and not user.get("HasPassword"))):
+                if uid not in linked and not policy.get("IsDisabled"):
+                    local.append(user)
                 continue
             strays = True
             if uid not in linked:
@@ -228,6 +247,31 @@ def converge():
                 say("SET", "%s signs in through Authentik only" % name)
         if not strays:
             say("OK", "every account named sso- is the plugin's, and none linked to Authentik takes an empty password")
+
+        # A local account signs in with a password, around Authentik's second
+        # factor. One administrator stays, for the day Authentik is down, and
+        # Janitorr's account is a program's (AGENTS.md section 5).
+        janitorr = env["JANITORR"].lower()
+        people = [u for u in local if not janitorr or u["Name"].lower() != janitorr]
+        bare = [u["Name"] for u in local if not u.get("HasPassword")]
+        if len(people) > 1:
+            failed = True
+            say("FAIL", "%s are local accounts, which sign in around Authentik: keep one administrator, delete the "
+                "rest, and invite each person through the gateway's make invite" % ", ".join(u["Name"] for u in people))
+        elif people and not (people[0].get("Policy") or {}).get("IsAdministrator"):
+            failed = True
+            say("FAIL", "%s is a local account, which signs in around Authentik, and not an administrator: delete it, "
+                "and invite its person through the gateway's make invite" % people[0]["Name"])
+        if bare:
+            failed = True
+            say("FAIL", "the local account%s %s take%s an empty password: set one, or delete %s"
+                % ("s" if len(bare) > 1 else "", ", ".join(bare), "" if len(bare) > 1 else "s",
+                   "them" if len(bare) > 1 else "it"))
+        if len(people) <= 1 and all((u.get("Policy") or {}).get("IsAdministrator") for u in people) and not bare:
+            held = (["the administrator " + u["Name"] for u in people] +
+                    ["Janitorr's " + u["Name"] for u in local if u not in people])
+            say("OK", "no account is local but %s, with a password" % " and ".join(held) if held
+                else "no account is local: each signs in through Authentik")
 
         brand = call("GET", "/System/Configuration/branding") or {}
         button = ('<form action="%s"><button class="raised block emby-button button-submit">'
