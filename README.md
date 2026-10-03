@@ -350,17 +350,28 @@ docs/07-standby.md §8 has what surrounds it.
 ## Sizing and alternatives
 
 Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
-further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
-is comfortable, 4 GB is tight, 2 GB is not viable.
+further 100–400 MB with AppSec enabled (about 100 MB idle on amd64, more under
+load, not yet measured on the Pi), and Vector under 100 MB; an 8 GB Pi 4 is
+comfortable, 4 GB is tight, 2 GB is not viable.
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
 makes authentication depend on Proxmox being up — including the route you use
 to reach Proxmox when it is misbehaving. The gateway should not require the
 thing it is a gateway to. Budget for the 8 GB board.
 
-If genuinely constrained, drop the two AppSec collections and set
-`crowdsecAppsecEnabled: "false"`; IP-based detection is retained at a fraction
-of the memory cost. Vector can be scaled down by archiving only the Traefik
-access log — remove the `container_stream` input from the archive sink.
+If genuinely constrained, turn AppSec off in three places at once, or CrowdSec
+will not start: delete the `source: appsec` document from
+`config/static/crowdsec/acquis.yaml`; move `crowdsecurity/appsec-virtual-patching`
+and `crowdsecurity/appsec-generic-rules` from `COLLECTIONS` to
+`DISABLE_COLLECTIONS` in `stacks/security.yaml`; and set
+`crowdsecAppsecEnabled: "false"` in
+`config/templates/traefik/dynamic/crowdsec.yaml.tmpl`. CrowdSec v1.8.1 exits at
+start, its Local API with it, when the acquisition names an appsec-config that
+is not installed, and taking the collections out of `COLLECTIONS` alone
+uninstalls nothing from `gw_crowdsec_config`, so on an existing install it
+saves nothing. IP-based detection is retained. The saving is modest: about
+5 MiB idle and 25 MiB under load on amd64. Vector can be scaled down by
+archiving only the Traefik access log — remove the `container_stream` input
+from the archive sink.
 
 Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the
