@@ -66,13 +66,33 @@ need() { command -v "$1" >/dev/null 2>&1; }
 # must be no `|| echo` fallback here — that was the defect described above.
 http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
 
-# The first A answer from a server, returning dig's own status: 9 means nothing
-# replied at all, which is a different repair from a wrong answer.
+# Asks SERVER for NAME's A record, in this shell, leaving the first address in
+# the answer in dns_addr and the reply's own status in dns_status: NOERROR,
+# NXDOMAIN, SERVFAIL, REFUSED and so on, or "no reply". Only NOERROR and
+# NXDOMAIN say anything about the name, so only they return 0, and an empty
+# dns_addr with either means it has no address. 9 is dig's own: nothing
+# replied at all, which is a different repair from a wrong answer. Any other
+# reply is 1. dig +short printed nothing and exited 0 for SERVFAIL and REFUSED
+# alike (9.18.39, observed), which read as a name without an address. The
+# status is the ->>HEADER<<- comment line, printed alike by 9.18.39 and 9.20.18
+# (bin/dig/dig.c:841 and :881). -r keeps out the operator's ~/.digrc, which dig
+# reads before its command line (preparse_args, dig.c:2580-2586 and
+# :2949-2955): a +nottlid there drops the column the address is read from, and
+# a +short the status line.
 ask() {  # ask NAME SERVER
   local out rc
-  out="$(dig +short +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
-  grep -E '^[0-9.]+$' <<<"${out}" | head -n1
-  return "${rc}"
+  dns_addr=""; dns_status="no reply"
+  out="$(dig -r +noall +comments +answer +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+    [[ ${rc} -eq 9 ]] || dns_status="dig exit ${rc}"
+    return "${rc}"
+  fi
+  dns_status="$(sed -n 's/^;; ->>HEADER<<-.* status: \([A-Z0-9]*\),.*/\1/p' <<<"${out}" | tail -n1)"
+  case "${dns_status}" in
+    NOERROR|NXDOMAIN) ;;
+    *) dns_status="${dns_status:-a reply without a status line}"; return 1 ;;
+  esac
+  dns_addr="$(awk '$4 == "A" && $5 ~ /^[0-9.]+$/ { print $5; exit }' <<<"${out}")"
 }
 
 need docker || { echo "docker is not installed — run this on the Pi, after 'make up'." >&2; exit 1; }
@@ -205,7 +225,7 @@ if [[ ${agh_wizard} -eq 1 ]]; then
   printf '      until it is done. Run it at https://dns.%s (docs/01-install.md, Post-install), and\n' "${DOMAIN}"
   printf '      point the router at this Pi only after that. The DNS checks below wait for it.\n'
 elif need dig; then
-  public="$(ask example.com "${PI_LAN_IP}")"; rc=$?
+  ask example.com "${PI_LAN_IP}"; rc=$?; public="${dns_addr}"
   if [[ ${rc} -eq 9 ]]; then
     bad "nothing answers on ${PI_LAN_IP}:53 — gw-adguardhome is down, or is not publishing 53 there"
   else
@@ -220,7 +240,7 @@ elif need dig; then
     # has died. This is Unbound's own TTL-0 record, which no cache keeps while
     # AdGuard's cache_ttl_min is 0 (asserted below), so only a live Unbound
     # behind AdGuard can produce it.
-    alive="$(ask alive.gw-health "${PI_LAN_IP}")"
+    ask alive.gw-health "${PI_LAN_IP}"; alive="${dns_addr}"
     if [[ "${alive}" == 127.0.0.53 ]]; then
       pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
     else
@@ -228,7 +248,7 @@ elif need dig; then
       printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53 (docs/01-install.md, Post-install)\n'
     fi
 
-    rewrite="$(ask "media.${DOMAIN}" "${PI_LAN_IP}")"
+    ask "media.${DOMAIN}" "${PI_LAN_IP}"; rewrite="${dns_addr}"
     if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
       pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
     elif [[ -z "${rewrite}" ]]; then
@@ -276,8 +296,8 @@ fi
 standby_ok=0
 if [[ ${FAILOVER} -eq 1 ]]; then
   if need dig; then
-    vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
-    vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
+    ask "media.${DOMAIN}" "${DNS_VIP}"; vip_rc=$?; vip_rw="${dns_addr}"
+    ask alive.gw-health "${DNS_VIP}"; vip_alive="${dns_addr}"
     if [[ ${agh_wizard} -eq 1 && ${vip_rc} -eq 9 ]]; then
       note "DNS via DNS_VIP — nothing answers there while this Pi holds it and AdGuard's wizard is pending (above)"
     elif [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
@@ -290,8 +310,8 @@ if [[ ${FAILOVER} -eq 1 ]]; then
         "${vip_alive:-nothing}" "${PI_LAN_IP}"
     fi
 
-    sb_rw="$(ask "media.${DOMAIN}" "${STANDBY_LAN_IP}")"; sb_rc=$?
-    sb_alive="$(ask alive.gw-health "${STANDBY_LAN_IP}")"
+    ask "media.${DOMAIN}" "${STANDBY_LAN_IP}"; sb_rc=$?; sb_rw="${dns_addr}"
+    ask alive.gw-health "${STANDBY_LAN_IP}"; sb_alive="${dns_addr}"
     if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
       standby_ok=1
       pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
@@ -1176,13 +1196,15 @@ else
   done
   # dig prints its own errors on stdout, ";; no servers could be reached" last
   # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
-  # answers and dig's status says whether 1.1.1.1 replied at all (ask, above).
-  public="$(ask "${WG_HOST}" 1.1.1.1)"; pub_rc=$?
+  # answers, and the reply's status says whether 1.1.1.1 said anything about
+  # the name (ask, above). A SERVFAIL is 1.1.1.1 failing to resolve it, which
+  # is this record's failure; a REFUSED is about the asker, not the name.
+  ask "${WG_HOST}" 1.1.1.1; pub_rc=$?; public="${dns_addr}"
 
-  if [[ ${pub_rc} -ne 0 ]]; then
-    skip "public DNS record — 1.1.1.1 did not answer for ${WG_HOST} (dig exit ${pub_rc})"
+  if [[ ${pub_rc} -ne 0 && "${dns_status}" != SERVFAIL ]]; then
+    skip "public DNS record — 1.1.1.1 gave no answer for ${WG_HOST} (${dns_status})"
   elif [[ -z "${public}" ]]; then
-    bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
+    bad "${WG_HOST} does not resolve publicly (1.1.1.1 answers ${dns_status}) — no peer outside the house can find wg0"
   elif [[ -z "${wan}" ]]; then
     skip "public record comparison — could not determine this connection's WAN address"
   elif [[ "${public}" == "${wan}" ]]; then
@@ -1217,21 +1239,22 @@ raise SystemExit(1)
   # The private zone. AdGuard answers every name in DOMAIN, and a public record
   # for one points the internet at a gateway that serves it nothing: it only
   # says the name exists. The random label catches a wildcard. Each name's own
-  # dig status is the control that 1.1.1.1 was asked: no reply is not "no
+  # reply is the control that 1.1.1.1 was asked: only NOERROR and NXDOMAIN say
+  # whether it has a record, and no reply, a SERVFAIL or a REFUSED is not "no
   # record".
-  if [[ ${pub_rc} -ne 0 ]]; then
+  if [[ ${pub_rc} -eq 9 ]]; then
     skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for WG_HOST, so it was not asked"
   else
     leaked=""; unasked=""
     for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
-      addr="$(ask "${name}" 1.1.1.1)" || { unasked+="${name} "; continue; }
-      [[ -n "${addr}" ]] && leaked+="${name} -> ${addr}; "
+      ask "${name}" 1.1.1.1 || { unasked+="${name} (${dns_status}), "; continue; }
+      [[ -n "${dns_addr}" ]] && leaked+="${name} -> ${dns_addr}; "
     done
     if [[ -n "${leaked}" ]]; then
       bad "the private zone resolves publicly: ${leaked%; }"
       printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
     elif [[ -n "${unasked}" ]]; then
-      skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for ${unasked% }"
+      skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for ${unasked%, }"
     else
       pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
     fi
