@@ -304,9 +304,14 @@ a pass that means nothing. From an ordinary LAN machine outside
 `${ADMIN_SUBNET}`:
 
 ```bash
-curl -sI https://traefik.${DOMAIN}   # 200 or 302 — chain-internal admits the LAN
-curl -sI https://pve.${DOMAIN}       # 403       — chain-admin does not
+curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # 200 or 302 — chain-internal admits the LAN
+curl -sI https://pve.${DOMAIN}                                   # 403       — chain-admin does not
 ```
+
+The first is a GET because `api@internal` registers its routes for GET alone
+(Traefik v3.7.13 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+405 even for an admitted client. The 403 comes from `admin-only`, before any
+service, whatever the method.
 
 Both halves are needed: the first alone cannot tell a working allowlist from a
 missing route, and the second alone cannot tell a narrow `admin-only` from a

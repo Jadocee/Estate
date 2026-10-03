@@ -474,7 +474,7 @@ Against a freshly configured router, all of these should hold:
 nslookup traefik.${DOMAIN}          # Server: ${DNS_VIP}, or ${PI_LAN_IP} with failover off; -> ${PI_LAN_IP}
 dig +short traefik.${DOMAIN} @${STANDBY_LAN_IP}   # with failover on -> ${PI_LAN_IP}: the standby holds the same rewrite
 ip route get 10.20.0.11             # -> via ${ROUTER_IP}, which forwards to the Pi
-curl -I https://traefik.${DOMAIN}   # -> 200/302, not a router login page
+curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # -> 200/302, not a router login page
 
 # From a DMZ host
 ip route                            # default via ${DMZ_PI_IP}
@@ -493,7 +493,7 @@ nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 443   # times out — only WireGu
 nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out — SSH is never forwarded
 
 # The same phone with WireGuard on
-curl -sI https://traefik.${DOMAIN}      # -> 200/302: through the tunnel, resolved by AdGuard
+curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # -> 200/302: through the tunnel, resolved by AdGuard
 
 # On the Pi, then from a machine in ${ADMIN_SUBNET}
 make smoke                  # the router offers the Pi no UPnP, NAT-PMP, SNMP, SSH, Telnet or web UI

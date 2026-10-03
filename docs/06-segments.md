@@ -717,7 +717,7 @@ translating or still relaying DNS.
   nc -vz -w3 ${PI_LAN_IP} 22
   nc -vz -w3 ${PI_LAN_IP} 51821
   nc -vz -w3 ${PROXMOX_HOST} 8006
-  curl -sI https://traefik.${DOMAIN}
+  curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}
   ```
 
   With `TRUSTED_ADMIN_NARROW=1` the first two time out from a client outside
