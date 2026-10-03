@@ -7,7 +7,7 @@ Two signal sources feed one agent:
 | Source | Acquisition | Detects |
 |---|---|---|
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
-| AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
+| AppSec (WAF) | in-band, port 7422 | probes for known CVEs (the hub's `vpatch-*` virtual patches) and a few generic rules, from callers outside `clientTrustedIPs`; no CRS, so generic SQL injection, XSS and command injection pass. `lan-only` refuses every caller it sees, so it yields bans, not a filter in front of a backend |
 
 Two that look like sources are not, by decision. The Authentik server log is
 not read: the hub's one parser for it is a third-party author's, and no source
@@ -28,12 +28,16 @@ The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated` and
 `chain-identity` as the **first** middleware, so a banned address is dropped
 before Authentik, rate limiting or any backend is touched. Nothing is
-published, so every caller that reaches those chains normally sits in
-`clientTrustedIPs` and passes uninspected; the plugin is a tripwire for the
-caller from outside the trusted ranges. That is a DMZ host, which `gateway.nft`
-lets reach Traefik, or one from the internet arriving through a forward put
-back on the router. CrowdSec can ban either, and `lan-only` refuses both in
-any case.
+published, so every household caller sits in `clientTrustedIPs` and passes
+uninspected; the plugin inspects only callers from outside the trusted ranges.
+There are two kinds: a DMZ host, which `gateway.nft` lets reach Traefik, and
+the Pi's own containers, whose connections arrive from a `${DOCKER_SUBNET}`
+bridge address (Uptime Kuma's certificate monitor asks `auth.${DOMAIN}` every
+minute, and the engine's whitelist spares it). A caller from the internet
+through a forward put back on the router is dropped by `gateway.nft` before it
+reaches Traefik. CrowdSec can ban a DMZ host, and `lan-only` refuses both kinds
+in any case, so AppSec protects no backend here: it yields alerts and
+decisions.
 
 ```mermaid
 flowchart TB
@@ -43,7 +47,7 @@ flowchart TB
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
   TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
-  TRUST -->|"no — a DMZ host, or a caller through<br/>a forward put back on the router"| DEC
+  TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
   DEC{"does the streamed decision<br/>cache hold this source?"}
   DEC -->|"yes"| B403(["403"])

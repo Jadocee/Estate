@@ -30,7 +30,8 @@ change that widens exposure *silently* is not.
       administrators' group, Jellyfin's client and invitation-only sign-up
 - [x] Nothing public but WireGuard: every router refuses the internet by
       itself, and the private zone publishes no records
-- [x] CrowdSec IPS + AppSec WAF
+- [x] CrowdSec IPS + AppSec, the hub's virtual patches with no CRS, as a ban
+      source for callers outside the trusted ranges
 - [x] WireGuard remote access reaching the whole LAN
 - [x] Squid forward proxy
 - [x] Docker socket never exposed directly
@@ -302,15 +303,20 @@ decision is refused before the rate limiter, the header middleware and the
 compressor have done any work on its behalf. With nothing published it inspects
 only a caller from outside the trusted ranges — its `clientTrustedIPs` are
 `lan-only`'s. Such a caller is a DMZ host, which `gateway.nft` lets reach
-Traefik's 80 and 443, or one from the internet arriving through a forward put
-back on the router. Neither is whitelisted (§5), so CrowdSec can ban either,
-and `lan-only` refuses both anyway. First is not free for a caller with no
-decision, though: the plugin reads its body, up to `crowdsecAppsecBodyLimit`
-and twice over, and asks AppSec before `lan-only` refuses it. That is the price
-of the tripwire, and the body limit is what bounds it (§5). `chain-internal`
-and `chain-admin` put the `ipAllowList` second, immediately after the headers,
-for the same reason. This table listed CrowdSec last for two chains until the
-diagram was drawn against `middlewares.yaml.tmpl` and disagreed with it.
+Traefik's 80 and 443, or the Pi's own: Uptime Kuma's certificate monitor
+reaches `auth.${DOMAIN}` every minute from a `${DOCKER_SUBNET}` bridge address.
+One from the internet through a forward put back on the router gets no further
+than `gateway.nft`, which drops it before Traefik (invariant 3). The DMZ is not
+whitelisted (§5), so CrowdSec can ban a DMZ host; the bridge addresses are, so
+the Pi's own requests earn no decision; and `lan-only` refuses all of them
+anyway. AppSec therefore stands in front of no backend here: what it yields is
+alerts and bans. First is not free for a caller with no decision, though: the
+plugin reads its body, up to `crowdsecAppsecBodyLimit` and twice over, and asks
+AppSec before `lan-only` refuses it. That is the price of the tripwire, and the
+body limit is what bounds it (§5). `chain-internal` and `chain-admin` put the
+`ipAllowList` second, immediately after the headers, for the same reason. This
+table listed CrowdSec last for two chains until the diagram was drawn against
+`middlewares.yaml.tmpl` and disagreed with it.
 
 `chain-internal` deliberately omits CrowdSec: internal ranges are whitelisted
 anyway, and banning yourself out of the recovery tools is a bad failure mode.

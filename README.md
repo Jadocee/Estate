@@ -1,8 +1,9 @@
 # Raspberry Pi 4 Gateway Stack
 
-Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
-both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS, with
-an optional standby on a Pi Zero 2 W that takes the LAN's resolver address
+Containerised edge gateway: Traefik (ingress), CrowdSec (IPS, with AppSec's
+virtual patches as a ban source, enforced both in Traefik and in the host's
+nftables), AdGuard Home + Unbound (DNS, with an optional standby on a Pi
+Zero 2 W that takes the LAN's resolver address
 when they fail — [docs/07-standby.md](docs/07-standby.md)),
 Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
 access — it does nothing for a device that stays at home; see
@@ -168,11 +169,14 @@ that was supposed to authenticate them.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
    hop on every request — material on a Pi 4. With nothing published it screens
-   only callers from outside the trusted ranges: DMZ hosts, and anyone a
-   mistake at the router lets in. A tripwire now, not the front door. CrowdSec
-   itself only needs to be reachable on `gw_security`, which is why that
-   network is not `internal`: the agent requires egress for hub updates and the
-   community blocklist.
+   only callers from outside the trusted ranges: DMZ hosts, and the Pi's own
+   containers, which reach Traefik from a bridge address. `lan-only`, next in
+   the chain, refuses every one of them: a tripwire now, not the front door,
+   and AppSec a source of bans rather than a filter in front of a backend. A
+   forward put back on the router brings no one in, since `gateway.nft` drops
+   it before Traefik. CrowdSec itself only needs to be reachable on
+   `gw_security`, which is why that network is not `internal`: the agent
+   requires egress for hub updates and the community blocklist.
 6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
    HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
    the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
