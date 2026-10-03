@@ -43,11 +43,11 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only decides"])
+  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
-  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, rate-limit, and<br/>on chain-authenticated,<br/>authentik"])
   TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
   DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
@@ -457,10 +457,17 @@ one outside the house can resolve its name.
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the
-service runs. When a request matches `chain-authenticated`, Traefik on the Pi
-calls Authentik locally and only proxies onward once it receives a 200. The VM
-never sees an unauthenticated request and needs no Authentik awareness of its
-own; `apps.${DOMAIN}` on a VM is protected identically to a container on the Pi.
+service runs. Both routes to the Proxmox host and its apps VM, `pve` and
+`apps`, carry `chain-admin` (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`),
+so Traefik on the Pi first admits the source only from `${ADMIN_SUBNET}` or
+`${WG_SUBNET}`, then asks Authentik locally, and proxies onward on any 2xx
+answer (`pkg/middlewares/auth/forward.go:285` at v3.7.13). The outpost sends
+one, a bare 200, only for a request carrying a valid session for that host's
+provider, and `access.yaml` lets only `gateway-admins` obtain one for these
+applications; anything else gets a redirect to sign in, a 401 or an error. The
+VM never sees an unauthenticated request and needs no Authentik awareness of
+its own; `apps.${DOMAIN}` on a VM is protected identically to Dozzle or an
+\*arr UI on the Pi.
 
 Two conditions make that true rather than merely intended:
 
