@@ -637,7 +637,10 @@ step_smoke() {
   # Advisory, not fatal: several of its checks depend on the post-install
   # wizards in docs/01-install.md, which cannot be automated, so a first run
   # legitimately fails on AdGuard, which serves no DNS until its wizard is done,
-  # and on acme.json. The install has already happened by this point either way.
+  # on acme.json, and, as root or where sudo does not ask, on wg-easy's TOTP,
+  # which needs a code from the operator's authenticator, so no script here
+  # turns it on, and which goes on only after the vpn step above. The install
+  # has already happened by this point either way.
   ./scripts/smoke.sh ||
     echo "    smoke test not clean — finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
@@ -730,9 +733,11 @@ Setup complete. What is not automated, because it needs a browser or a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
-  3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
-               that no script can write to it: make reload names any value
-               to set by hand (docs/01-install.md)
+  3. wg-easy   https://vpn.<domain> — log in as admin, open Account and
+               Enable Two Factor Authentication; sudo make smoke and the
+               daily run fail until it is on. After that no script can
+               write to it: make reload names any value to set by hand
+               (docs/01-install.md)
   4. Authentik https://auth.<domain> — sign in as akadmin with
                AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
                routes, groups and Jellyfin's client are already there.

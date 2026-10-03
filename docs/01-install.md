@@ -258,11 +258,14 @@ device already imported.
 on its first start, into a database of its own. The vpn step sets them there
 through wg-easy's API. While the database already agrees with `.env` it
 changes nothing and needs no login, which is what keeps a reload working once
-TOTP is on; when a value differs and TOTP is on, the step stops and names the
-values to set by hand in the UI. A configuration is generated when it is
+TOTP is on. When a value differs, it reads TOTP from the database as well: with
+TOTP on it does not try a login wg-easy would refuse, but stops and names each
+value and where in the UI to set it. A configuration is generated when it is
 downloaded, so every download carries the new values at once, and every device
-that imported one earlier keeps the old ones until it imports again. The step
-lists those peers, and what each change means for them:
+that imported one earlier keeps the old ones until it imports again. When the
+step writes through the API, it lists those peers, and the public record or
+router forward that must move; with TOTP on it lists neither, and each of the
+following is done by hand:
 
 - `WG_HOST`: they keep dialling the old name, and connect for as long as it
   resolves publicly to the WAN address. Keep the old record until every peer
@@ -302,7 +305,8 @@ bound to them:
 - `WG_ADMIN_PASSWORD`: wg-easy hashes it once. Change the password in the UI,
   then in `.env`; or set the account to `.env`'s with
   `docker compose exec -it wg-easy cli db:admin:reset`, which also turns TOTP
-  off;
+  off, so turn it on again: `sudo make smoke` and the daily run fail until it
+  is;
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
@@ -346,10 +350,12 @@ private destinations, a LAN host's and a container's address alike, that the
 host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
 minutes, which proves each is loaded and holds a key the LAPI accepts, that a
-two-minute ban on a documentation address reaches the bouncer's set and drops
-a datagram forged from it (docs/03-security.md), that Authentik's MFA stage
-still forces enrolment and its outpost sends every forward-auth host to sign
-in when no one has, that Uptime Kuma holds exactly
+two-minute ban on a documentation address reaches the bouncer's set and drops a
+datagram forged from it (docs/03-security.md), that Authentik's MFA stage still
+forces enrolment and its outpost sends every forward-auth host to sign in when
+no one has, that wg-easy's database agrees with `.env` and holds no enabled
+admin account that opens with its password alone, that Uptime Kuma holds
+exactly
 its declared monitors, that the router offers the Pi no UPnP, NAT-PMP, SNMP,
 SSH, Telnet or web UI (docs/05-router.md §11), that `${WG_HOST}` resolves
 publicly to this connection's WAN address and not to a Cloudflare proxy, and
@@ -408,9 +414,11 @@ halves of the chain split — expecting the forward-auth redirect rather than a
 wireless: the wireless run is the test of the access point's bridging.
 
 A first run legitimately fails on AdGuard, which serves no DNS at all until
-its setup wizard is done, and on `acme.json`, because both depend on the
-post-install steps below. Run it again once those are done. `make setup` runs it last and treats the result as advisory for the
-same reason.
+its setup wizard is done, on `acme.json`, and, run as root or where sudo does
+not ask, on wg-easy's TOTP, which needs a code from the operator's
+authenticator and so no script here turns on. All three depend on the
+post-install steps below: run it again once those are done. `make setup` runs
+it last and treats the result as advisory for the same reason.
 
 It cannot see two things, and says so: whether any given device honours the
 advertised resolver, and anything resolving over DNS-over-HTTPS. Those are
@@ -1139,15 +1147,26 @@ ahead of the code.
    which sets the two things wg-easy 15 cannot take from the environment: the
    masquerade device (`${LAN_IF}`, where wg-easy's own default is `eth0`) and a
    peer keepalive of 25. Both must be in place **before the first peer is
-   created** — a peer copies the keepalive when it is made. Then log in at
-   `https://vpn.<domain>` as `admin` and **enable TOTP**: v15's Hooks tab runs
-   arbitrary shell as root in the host network namespace, so this account can
-   rewrite the firewall. `INIT_*` is applied once, so `make reload` is what
-   keeps wg-easy to `.env` afterwards. wg-easy refuses Basic authentication
-   for a TOTP account, so once TOTP is on a reload cannot write to it: while
-   wg-easy's database agrees with `.env` no login is needed, and when a value
-   differs the reload names what to set in the UI. `make smoke` reads the
-   database daily and names every value that no longer matches `.env`
+   created** — a peer copies the keepalive when it is made — and before TOTP,
+   because the script writes them through a login that TOTP refuses. Then
+   **turn on TOTP**: log in at `https://vpn.<domain>` as `admin`, open
+   **Account** from the menu under the account's name, choose **Enable Two
+   Factor Authentication**, add the key to an authenticator app, and confirm
+   it with a code. Until a code confirms it, TOTP is off, and `sudo make smoke`
+   and the daily run fail with these steps; an unprivileged `make smoke`
+   without a sudo that does not ask cannot read the database, and skips the
+   check. v15's Hooks tab runs arbitrary shell as root in the host network
+   namespace, so this account can rewrite the firewall, and every `gw_edge`
+   container reaches its login at `${PI_LAN_IP}:51821`. With TOTP on, the
+   password alone no longer opens it, but wg-easy 15.4.0 does not limit how
+   fast codes are tried, so a container that holds the password, as Dozzle and
+   Vector can, is slowed rather than stopped (AGENTS.md §5). `INIT_*` is
+   applied once, so `make reload` is what keeps wg-easy to `.env` afterwards.
+   wg-easy refuses Basic authentication for a TOTP account, so once TOTP is on
+   a reload cannot write to it: while wg-easy's database agrees with `.env` no
+   login is needed, and when a value differs the reload names each one and
+   where in the UI to set it. The daily `make smoke` reads the database, names
+   every value that no longer matches `.env`, and fails while TOTP is off
    ([Changing `.env` after the install](#changing-env-after-the-install)).
 4. **Authentik** — `https://auth.<domain>`, from the LAN or over WireGuard:
    Authentik is not public. Sign in as `akadmin` with

@@ -7,12 +7,13 @@
 # healthy node with a standby ready to take it and the sync keeping it current,
 # that Traefik holds one wildcard rather than a certificate per hostname, that
 # Squid denies private destinations, that a ban reaches the host bouncer and
-# drops a packet, that wg-easy's database still agrees with .env and its setup
-# wizard is closed, that Authentik holds what its blueprints declare and its
-# outpost refuses a request without a session, that Uptime Kuma holds the
-# monitors declared for it, that the router offers the Pi nothing to manage it
-# or open a port with, and that the one public record points where it should
-# while DOMAIN publishes none.
+# drops a packet, that wg-easy's database still agrees with .env, its setup
+# wizard is closed and no admin account opens with its password alone, that
+# Authentik holds what its blueprints declare and its outpost refuses a
+# request without a session, that Uptime Kuma holds the monitors declared for
+# it, that the router offers the Pi nothing to manage it or open a port with,
+# and that the one public record points where it should while DOMAIN publishes
+# none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, one throwaway container
@@ -1171,13 +1172,17 @@ fi
 # wg-easy. From 15 it keeps its configuration in its own database, seeded once
 # from INIT_*, so .env reaches it only through wg-easy-config.sh, which make
 # reload runs. The database is the truth, so it is read and compared, by that
-# script's --check, so the comparison is written once.
+# script's --check, so the comparison is written once. The admin account is
+# root in the host network namespace, and every gw_edge container reaches its
+# login, so its TOTP must be on (AGENTS.md §5); that is read there too, since
+# the API's Basic authentication answers a TOTP account as it answers a wrong
+# password.
 # ---------------------------------------------------------------------------
 wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
-  0) pass "wg-easy's database agrees with .env, and its setup is closed" ;;
-  2) skip "wg-easy's database — ${wgcheck}" ;;
-  *) bad "wg-easy's database disagrees with .env, or could not be read:"
+  0) pass "wg-easy's database agrees with .env, its setup is closed, and every enabled admin account with a password has TOTP on" ;;
+  2) skip "wg-easy's database and its admins' TOTP — ${wgcheck}" ;;
+  *) bad "wg-easy's database disagrees with .env or has an admin without TOTP, or could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 

@@ -17,7 +17,8 @@ Consequences of the change: the UI is routed by the file provider to
 reachable on the Pi's LAN interface directly — `gateway.nft` admits it from
 `@trusted_admin`, and from `gw_edge` to `<PI_LAN_IP>`, where Traefik's route
 and Uptime Kuma's monitor ask it; every other bridge is refused, though not
-every other `gw_edge` container (AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot
+every other `gw_edge` container, which is why the admin account must have TOTP
+on (AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot
 hold a login: the session cookie is `Secure`, as it must be for the
 `https://vpn.<domain>` route through `chain-internal`, and a browser discards
 it over plain HTTP. When Traefik itself is the thing that is down, the recovery
