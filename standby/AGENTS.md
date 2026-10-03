@@ -54,10 +54,10 @@ Remaining work is in §7.
 LAN clients ── the router's DHCP advertises DNS_VIP, and only DNS_VIP
    │
    ▼
-DNS_VIP 192.168.1.53 ── on exactly one node, moved by keepalived
+DNS_VIP 192.168.0.53 ── on exactly one node, moved by keepalived
    │                     (VRRP v2, unicast, VRID 53, advert_int 1, TTL 255)
-   ├─ Pi 4       192.168.1.2   priority 150, preempt_delay 30   selfhost-gateway
-   └─ Zero 2 W   192.168.1.3   priority 100                     this repository
+   ├─ Pi 4       192.168.0.2   priority 150, preempt_delay 30   selfhost-gateway
+   └─ Zero 2 W   192.168.0.3   priority 100                     this repository
         │
         ├── nftables ─ table inet standby    default-drop input and forward
         ├── keepalived + /etc/keepalived/dns-health.sh (adguard, unbound, clock)
