@@ -383,13 +383,28 @@ rc=0
   tee "${WORK}/sync.log" || rc=$?
 log_rc=0
 syncpy check-log "${WORK}/sync.log" || log_rc=1
+
+# --- record: what this push left on the standby, before it is judged ------------
+# The tool may have written some or all of the standby by the time a check
+# below fails. A record left at the push before would then show the Pi's next
+# change as an edit on the standby, refused until FORCE=1. Before the run, the
+# guard accepted every section the standby held, or FORCE=1 overrode it, so
+# what it holds now is this push's doing.
+read_back=0
+if syncpy snapshot replica "${WORK}/standby-after.json"; then
+  read_back=1
+  syncpy save "${WORK}/standby-after.json" "${SNAPSHOT}"
+  ok "recorded what the push left on the standby in ${SNAPSHOT}"
+else
+  note "the standby could not be read back, so ${SNAPSHOT} still describes the push before this one"
+fi
+
 [[ ${rc} -eq 0 ]] || die "docker compose run exited ${rc}"
 [[ ${log_rc} -eq 0 ]] || die "adguardhome-sync did not complete a clean pass"
 
 # --- post-verify: read both back, whatever the tool said ------------------------
 syncpy snapshot origin "${WORK}/pi-after.json" || die "cannot read this Pi's AdGuard after the push"
-syncpy snapshot replica "${WORK}/standby-after.json" ||
-  die "cannot read the standby's AdGuard after the push"
+[[ ${read_back} -eq 1 ]] || die "cannot read the standby's AdGuard after the push"
 syncpy compare "${WORK}/pi-after.json" "${WORK}/standby-after.json" ||
   die "the standby does not match this Pi after the push"
 
@@ -401,6 +416,3 @@ ok "the standby answers ${PROBE} with ${PI_LAN_IP}"
 sh "${HEALTH}" unbound "${STANDBY_LAN_IP}" ||
   die "after the push alive.gw-health through the standby does not answer 127.0.0.53"
 ok "alive.gw-health through the standby answers 127.0.0.53"
-
-syncpy save "${WORK}/standby-after.json" "${SNAPSHOT}"
-ok "recorded the standby's mirrored state in ${SNAPSHOT}"

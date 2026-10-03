@@ -14,7 +14,9 @@
 # while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only apart from one cached fetch through Squid, and safe to re-run.
+# Read-only apart from one cached fetch through Squid, one throwaway container
+# on gw_socket, which asks the socket proxy what it serves, and, under --strict
+# as root, the time it listed the containers; safe to re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
@@ -81,18 +83,38 @@ need docker || { echo "docker is not installed — run this on the Pi, after 'ma
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
 # healthy between restarts. Squid now runs under Pebble, which restarts it
 # inside a container Docker still reports as running, so a Squid failure never
-# shows here at all; the :3128 check below is what catches it. Health status is read as well as RestartCount,
-# because the count resets on every `docker compose up` and the restart backoff
-# resets after ten minutes of uptime, so `make up && make smoke` is precisely
-# the window in which a slow crash loop shows a low count.
+# shows here at all; the :3128 check below is what catches it.
+#
+# RestartCount rises at every restart the policy makes and falls back to 0 only
+# when the container is started or restarted by hand, recreated, or restored by
+# the daemon at boot (moby docker-v29.8.1 daemon/monitor.go:125,
+# daemon/start.go:182-183, daemon/restart.go:69, daemon/daemon.go:671). An
+# unchanged container survives `docker compose up`, so the count of a restart
+# that healed itself, such as Traefik's after a power cut (AGENTS.md §5), stays
+# above 0 for good. The daily run therefore records when it listed the
+# containers, and a count above 0 is reported only when the container last
+# started after that: once per restart, and at every run for a crash loop,
+# which starts again after each one. Health is read as well, because a
+# container `make up` has just recreated starts at 0, so `make up && make
+# smoke` is the window in which a slow crash loop shows the lowest count.
 # ---------------------------------------------------------------------------
+listed_file=/var/lib/gateway-smoke/containers-listed
+listed_prev="$(cat "${listed_file}" 2>/dev/null)"
+listed_now="$(date +%s)"
+# The daemon zeroes every count when it restores the containers at boot, so a
+# listing from before this boot covers nothing. That also keeps a restart made
+# while the clock was still stale after a power cut from dating itself before
+# the listing: neither board has a real-time clock.
+boot="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
+[[ "${listed_prev}" =~ ^[0-9]+$ && "${boot}" =~ ^[0-9]+$ &&
+   "${listed_prev}" -ge "${boot}" && "${listed_prev}" -le "${listed_now}" ]] || listed_prev=0
 names="$(docker compose ps -a --format '{{.Name}}' 2>/dev/null)"
 if [[ -z "${names//[[:space:]]/}" ]]; then
   bad "the Compose project has no containers — start it with 'make up' first"
   echo; echo "Nothing else can be checked."; exit 1
 fi
 
-restarting=""; notrunning=""; unhealthy=""; total=0
+restarting=""; reported=""; notrunning=""; unhealthy=""; total=0
 while read -r name; do
   [[ -n "${name}" ]] || continue
   # The standby sync's `compose run` container comes and goes every fifteen
@@ -104,9 +126,23 @@ while read -r name; do
   state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || echo unknown)"
   count="$(docker inspect -f '{{.RestartCount}}' "${name}" 2>/dev/null || echo 0)"
   health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${name}" 2>/dev/null)"
+  # Unreadable counts as just now, so a restart is never passed for want of a
+  # date. date -d reads an empty string as midnight, hence the pattern first.
+  started="$(docker inspect -f '{{.State.StartedAt}}' "${name}" 2>/dev/null)"
+  [[ "${started}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && started="$(date -d "${started}" +%s 2>/dev/null)" ||
+    started="${listed_now}"
   case "${state}" in
     running)
-      [[ "${count}" -gt 0 ]] && restarting+="${name}(${count}) "
+      # Started again within the hour is a loop in progress, whatever an
+      # earlier listing saw; that matters to a run by hand soon after one.
+      if [[ "${count}" -gt 0 ]] &&
+         [[ "${started}" -gt "${listed_prev}" || $((listed_now - started)) -lt 3600 ]]; then
+        up=$(( (listed_now - started) / 60 ))
+        [[ ${up} -lt 120 ]] && up="${up} min" || up="$((up / 60)) h"
+        restarting+="${name}(${count}, up ${up}) "
+      elif [[ "${count}" -gt 0 ]]; then
+        reported+="${name}(${count}) "
+      fi
       [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
       ;;
     exited)
@@ -120,16 +156,29 @@ while read -r name; do
   esac
 done <<<"${names}"
 
+since_text=""
+[[ "${listed_prev}" -gt 0 ]] &&
+  since_text=" since the daily run at $(date -d "@${listed_prev}" '+%F %H:%M')"
+# Only the unattended run records its listing, so a run by hand never keeps
+# the next daily one from reporting a restart.
+if [[ ${STRICT} -eq 1 && ${EUID} -eq 0 ]]; then
+  { mkdir -p "${listed_file%/*}" && echo "${listed_now}" >"${listed_file}"; } 2>/dev/null ||
+    note "could not record this listing in ${listed_file}, so the next run reports these restarts again"
+fi
+
 if [[ -n "${notrunning}" ]]; then
   bad "containers not running: ${notrunning}"
 elif [[ -n "${unhealthy}" ]]; then
   bad "containers running but unhealthy: ${unhealthy}"
 elif [[ -n "${restarting}" ]]; then
   bad "containers have restarted, which reads as running: ${restarting}"
-  printf '      a crash loop is the failure this catches — check their logs\n'
+  printf '      a crash loop is the failure this catches — check their logs. One that has healed is\n'
+  printf '      not reported again by the next daily run; docker restart <name> clears its count now\n'
 else
-  pass "${total} containers up, none restarted, none unhealthy"
+  pass "${total} containers up, none restarted${since_text}, none unhealthy"
 fi
+[[ -n "${reported}" ]] &&
+  note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}— docker restart <name> clears the count"
 
 # ---------------------------------------------------------------------------
 # DNS end to end. Resolving proves AdGuard answered; the rewrite proves the
@@ -285,6 +334,20 @@ else
   ka_log=""
   [[ -n "${inv}" ]] &&
     ka_log="$(journalctl -q -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${inv}" 2>/dev/null)"
+  # Nor does a line from before the last reload, which keeps the invocation:
+  # `make failover` reloads, so a complaint it has since fixed would otherwise
+  # fail every run until a restart. The VRRP child logs a bare "Reloading" and
+  # then reads the whole configuration again (keepalived 2.3.3
+  # keepalived/vrrp/vrrp_daemon.c:824, 2.2.7 :785). The parent's own
+  # "Reloading ..." is no boundary: when it refuses a change it signals no
+  # child, and they run on as before (core/main.c reload_config, do_reload).
+  # The template starts no checker or BFD child, whose reloads log the same
+  # word. The state is kept across a reload, so it is read from the whole run.
+  ka_loaded="${ka_log}"; ka_reloaded=0
+  if grep -qx 'Reloading' <<<"${ka_log}"; then
+    ka_reloaded=1
+    ka_loaded="$(awk '$0 == "Reloading" { kept = "" } { kept = kept $0 "\n" } END { printf "%s", kept }' <<<"${ka_log}")"
+  fi
   # PID 1's lines are readable only with the whole system journal. On a long
   # run the journal's size cap rotates away keepalived's start-up lines, and
   # the checks on them could not run; that is not an unreadable journal.
@@ -302,14 +365,15 @@ else
   else
     # After rotation a complaint that survived is still a complaint, but the
     # absence of one proves nothing: the lines that would carry it are gone.
-    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_log}" | sort -u | head -n 5)"
+    # A reload line that survived means everything after it did too.
+    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_loaded}" | sort -u | head -n 5)"
     if [[ -n "${dropped}" ]]; then
       bad "keepalived is active but dropped part of its configuration, and runs on without it:"
       printf '%s\n' "${dropped}" | sed 's/^/      /'
-    elif [[ -z "${covered}" ]]; then
+    elif [[ -z "${covered}" && ${ka_reloaded} -eq 0 ]]; then
       note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
     else
-      pass "keepalived is active and its journal shows no dropped script, track file or VIP"
+      pass "keepalived is active and its journal shows no dropped script, track file or VIP$( ((ka_reloaded)) && printf ' since its last reload')"
     fi
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
@@ -623,14 +687,97 @@ if need curl; then
     bad "Squid refused an external request (403) — this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
     int="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${PROXMOX_HOST}:8006/")"
-    if [[ "${int}" == "403" ]]; then
-      pass "Squid proxies outward and denies private destinations"
-    else
+    # And a container by address: Squid shares gw_edge with every admin UI, and
+    # the deny names DOCKER_SUBNET apart from the LAN. AdGuard's admin port
+    # answers anything but 403 when it is reached.
+    edge_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_edge").IPAddress}}' gw-adguardhome 2>/dev/null)"
+    ctr=""
+    [[ -n "${edge_ip}" ]] && ctr="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${edge_ip}:3000/")"
+    if [[ "${int}" != "403" ]]; then
       bad "Squid returned ${int} for an internal destination, not 403 — the internal_dst"
       printf '      deny is gone, and any LAN client can reach admin UIs behind the chains\n'
+    elif [[ -z "${edge_ip}" ]]; then
+      skip "Squid's deny of container addresses — gw-adguardhome has no gw_edge address to ask for"
+    elif [[ "${ctr}" == "403" ]]; then
+      pass "Squid proxies outward and denies private destinations, the containers' included"
+    elif [[ "${ctr}" == "000" ]]; then
+      # The deny answers before any connect, so silence is Squid itself.
+      bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${PROXMOX_HOST}"
+    else
+      bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
+      printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
     fi
   else
     bad "Squid returned ${ext} for an external request — the proxy is not working"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# The socket proxy, as Traefik, Dozzle and Vector see it. CONTAINERS=1 alone
+# also serves archive, export and attach/ws: any file in any container,
+# volumes included, and a stdin into one. The mounted template refuses them,
+# but a container started before it was mounted, or a template that lost its
+# block, still answers. So a throwaway container on gw_socket asks for each,
+# and for the four reads its readers need, which a deny that went too far
+# would break. Unconfined, Docker answered the first five 200 and attach/ws
+# 400 (observed), so a 403 is the template's.
+# ---------------------------------------------------------------------------
+proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
+if [[ -z "${proxy_image}" ]]; then
+  bad "gw-docker-socket-proxy does not exist — Traefik, Dozzle and Vector have no Docker API"
+else
+  # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
+  # and nothing in 'make reload' restarts the proxy for a changed template, so
+  # a tightened block can sit unread while the probes below still pass. The
+  # running render, its bind line aside, must be this checkout's file.
+  # shellcheck disable=SC2016
+  running_cfg="$(timeout 20 docker exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
+                 sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
+  if [[ -z "${running_cfg}" ]]; then
+    skip "whether the socket proxy runs this checkout's template — /tmp/haproxy.cfg could not be read in gw-docker-socket-proxy"
+  elif [[ "${running_cfg}" != "$(cat config/static/socket-proxy/haproxy.cfg.template)" ]]; then
+    bad "gw-docker-socket-proxy started from another template than config/static/socket-proxy/haproxy.cfg.template: docker compose up -d --force-recreate docker-socket-proxy"
+  else
+    pass "gw-docker-socket-proxy runs this checkout's template"
+  fi
+  # The proxy's own image, already here, has a busybox wget; ${c} and ${p} are
+  # the probe shell's own.
+  # shellcheck disable=SC2016
+  sockprobe="$(timeout 120 docker run --rm --pull never --network gw_socket --read-only \
+      --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
+    c=gw-docker-socket-proxy
+    for p in "/containers/${c}/archive?path=/etc/hostname" "/v1.44/containers/${c}/archive?path=/etc/hostname" \
+             "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
+             "/containers/${c}/attach/ws?stream=1&stdin=1" \
+             /containers/json "/containers/${c}/json" "/containers/${c}/logs?stdout=1&tail=1" \
+             "/containers/${c}/stats?stream=0&one-shot=1"; do
+      code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
+              sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
+      echo "${code:-000} ${p%%\?*}"
+    done' </dev/null 2>&1)"
+  if ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
+    skip "what the socket proxy serves under /containers — no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
+  else
+    served=""; refused=""; unreached=""
+    while read -r code path; do
+      case "${code} ${path}" in
+        "000 "*) unreached+="${path} " ;;
+        "403 "*/json|"403 "*/logs|"403 "*/stats) refused+="${path} " ;;
+        *" "*/json|*" "*/logs|*" "*/stats) [[ "${code}" == 200 ]] || refused+="${path}(${code}) " ;;
+        "403 "*) ;;
+        *) served+="${path}(${code}) " ;;
+      esac
+    done < <(grep -E '^[0-9]{3} /' <<<"${sockprobe}")
+    if [[ -n "${unreached}" ]]; then
+      bad "a container on gw_socket could not reach docker-socket-proxy:2375 for: ${unreached% }"
+    elif [[ -n "${served}" ]]; then
+      bad "the socket proxy hands every gw_socket member what it should refuse: ${served% }"
+      printf '      any file in any container, WireGuard keys included: make validate names what is wrong; docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
+    elif [[ -n "${refused}" ]]; then
+      bad "the socket proxy refuses what Traefik, Dozzle or Vector need: ${refused% }"
+    else
+      pass "the socket proxy refuses container archive, export, changes, top and attach, and serves the list, json, logs and stats"
+    fi
   fi
 fi
 
@@ -644,6 +791,35 @@ if docker compose exec -T crowdsec cscli lapi status >/dev/null 2>&1; then
   pass "CrowdSec LAPI is answering"
 else
   bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
+fi
+
+# The host bouncer runs as root and enforces whatever answers at its api_url,
+# so that port must be one only root can bind while CrowdSec is down, and Docker
+# must be what holds it now (AGENTS.md §5). ss names another user's process
+# only to root.
+lapi_port="$(sed -n 's|^api_url: http://127\.0\.0\.1:\([0-9]\{1,5\}\)/$|\1|p' config/templates/bouncer/firewall-bouncer.yaml.tmpl)"
+unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null)"
+if [[ -z "${lapi_port}" || ! "${unpriv}" =~ ^[0-9]+$ ]]; then
+  skip "who may take the LAPI's loopback port — the bouncer's api_url or ip_unprivileged_port_start is unreadable"
+elif (( unpriv <= lapi_port )); then
+  bad "ip_unprivileged_port_start is ${unpriv}: any local account may take 127.0.0.1:${lapi_port} while CrowdSec is down and answer the host bouncer as the LAPI"
+elif ! need ss; then
+  skip "who holds 127.0.0.1:${lapi_port} — ss is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then ssq=(ss); else ssq=(sudo -n ss); fi
+  if ! held="$("${ssq[@]}" -Hltnp "sport = :${lapi_port}" 2>/dev/null)"; then
+    skip "who holds 127.0.0.1:${lapi_port} — ss needs root to name it; re-run with sudo"
+  else
+    owners="$(grep -oE '\("[^"]+",pid=' <<<"${held}" | cut -d'"' -f2 | sort -u)"
+    if [[ -z "${held}" ]]; then
+      bad "nothing listens on 127.0.0.1:${lapi_port}, so the host bouncer has no LAPI to pull from"
+    elif [[ -n "${owners}" ]] && ! grep -qvxE 'dockerd|docker-proxy' <<<"${owners}"; then
+      pass "127.0.0.1:${lapi_port} is held by Docker (${owners//$'\n'/, }), below ip_unprivileged_port_start ${unpriv}"
+    else
+      owners="${owners//$'\n'/, }"
+      bad "127.0.0.1:${lapi_port} is held by ${owners:-a process ss cannot name}, not by Docker — the host bouncer is pulling from something other than the LAPI"
+    fi
+  fi
 fi
 
 # Registered is not pulling. A bouncer whose key the LAPI does not hold - a
@@ -716,6 +892,25 @@ else
   fi
 fi
 
+# Debian's nftables.service stops with `nft flush ruleset`, and its package
+# try-restarts the unit on every upgrade: unless dmz-setup.sh's drop-in replaced
+# that stop, an apt run takes Docker's tables and every ban above with it, and
+# nothing says so until a route is found dead.
+if ! need systemctl; then
+  skip "nftables.service's stop — systemctl is not available"
+else
+  nftstop="$(systemctl show -p ExecStop --value nftables.service 2>/dev/null)"
+  if [[ "${nftstop}" == *"flush ruleset"* ]]; then
+    bad "nftables.service still stops by flushing the whole ruleset, so an nftables upgrade takes Docker's tables and the bouncer's bans with it"
+    printf '      sudo ./scripts/dmz-setup.sh installs the drop-in that stops it on the gateway'"'"'s tables alone\n'
+  elif [[ "${nftstop}" == *"/etc/nftables-gateway-stop.nft"* ]] &&
+       cmp -s "${ROOT}/config/static/nftables/gateway-stop.nft" /etc/nftables-gateway-stop.nft; then
+    pass "nftables.service stops on the gateway's own tables, not the whole ruleset"
+  else
+    bad "nftables.service's stop is not the gateway's, or /etc/nftables-gateway-stop.nft differs from config/static/nftables/gateway-stop.nft: sudo ./scripts/dmz-setup.sh"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # wg-easy. From 15 it keeps its configuration in its own database, seeded once
 # from INIT_*, so .env reaches it only through wg-easy-config.sh, which make
@@ -736,7 +931,10 @@ esac
 # DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET reaches Authentik only through make
 # reload. So what it holds is read back and compared with what they declare:
 # every forward-auth route and exactly its bindings, the outpost, Jellyfin's
-# client, the invitation flow, and the second factor.
+# client, the invitation flow, and the second factor. Every account that can
+# sign in as a superuser must be in gateway-admins and have a device enrolled:
+# Authentik makes akadmin again, with neither, whenever its bootstrap blueprint
+# runs and no account has that name.
 # ---------------------------------------------------------------------------
 akcheck="$("${ROOT}/scripts/authentik-blueprints.sh" --check 2>&1)"
 case $? in
@@ -744,8 +942,9 @@ case $? in
   2) bad "${akcheck}" ;;
   *) bad "Authentik differs from its blueprints:"
      printf '%s\n' "${akcheck}" | sed 's/^/      /'
-     printf '      ./scripts/authentik-blueprints.sh applies them again. A binding named above as one no\n'
-     printf '      blueprint declares is removed in Authentik: an apply never removes one.\n' ;;
+     printf '      ./scripts/authentik-blueprints.sh applies them again, but for a line that says what to do\n'
+     printf '      instead. A binding named above as one no blueprint declares is removed in Authentik: an\n'
+     printf '      apply never removes one.\n' ;;
 esac
 
 # ---------------------------------------------------------------------------
@@ -929,9 +1128,14 @@ else
     wan="$(curl -sS --max-time 8 "${svc}" 2>/dev/null | tr -d '[:space:]')"
     [[ "${wan}" =~ ^[0-9.]+$ ]] && break || wan=""
   done
-  public="$(dig +short +time=3 +tries=1 "${WG_HOST}" @1.1.1.1 2>/dev/null | tail -n1)"
+  # dig prints its own errors on stdout, ";; no servers could be reached" last
+  # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
+  # answers and dig's status says whether 1.1.1.1 replied at all (ask, above).
+  public="$(ask "${WG_HOST}" 1.1.1.1)"; pub_rc=$?
 
-  if [[ -z "${public}" ]]; then
+  if [[ ${pub_rc} -ne 0 ]]; then
+    skip "public DNS record — 1.1.1.1 did not answer for ${WG_HOST} (dig exit ${pub_rc})"
+  elif [[ -z "${public}" ]]; then
     bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
   elif [[ -z "${wan}" ]]; then
     skip "public record comparison — could not determine this connection's WAN address"
@@ -966,21 +1170,24 @@ raise SystemExit(1)
 
   # The private zone. AdGuard answers every name in DOMAIN, and a public record
   # for one points the internet at a gateway that serves it nothing: it only
-  # says the name exists. The random label catches a wildcard. WG_HOST's own
-  # answer above is the control that 1.1.1.1 was reachable to ask.
-  if [[ -z "${public}" ]]; then
-    skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for WG_HOST to compare with"
+  # says the name exists. The random label catches a wildcard. Each name's own
+  # dig status is the control that 1.1.1.1 was asked: no reply is not "no
+  # record".
+  if [[ ${pub_rc} -ne 0 ]]; then
+    skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for WG_HOST, so it was not asked"
   else
-    leaked=""
+    leaked=""; unasked=""
     for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
-      addr="$(dig +short +time=3 +tries=1 A "${name}" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1)"
+      addr="$(ask "${name}" 1.1.1.1)" || { unasked+="${name} "; continue; }
       [[ -n "${addr}" ]] && leaked+="${name} -> ${addr}; "
     done
-    if [[ -z "${leaked}" ]]; then
-      pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
-    else
+    if [[ -n "${leaked}" ]]; then
       bad "the private zone resolves publicly: ${leaked%; }"
       printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
+    elif [[ -n "${unasked}" ]]; then
+      skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for ${unasked% }"
+    else
+      pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
     fi
   fi
 fi

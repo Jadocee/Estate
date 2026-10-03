@@ -287,10 +287,11 @@ switched and never enters the `forward` chain, so no rule in `gateway.nft` can
 separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 `http://${DMZ_API_HOST}:8080` directly — no Traefik, no TLS, no rate limit, no
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
-It would also whitelist the least-trusted device in CrowdSec, and run VLAN 20
-untagged to a living-room wall port, moving the DMZ's physical perimeter out of
-the cupboard. `validate.sh` cannot see any of this: invariant 3 checks that no
-route answers the internet, never who else shares the DMZ's VLAN.
+It would also make the TV bannable in CrowdSec, as every DMZ host is, and run
+VLAN 20 untagged to a living-room wall port, moving the DMZ's physical
+perimeter out of the cupboard. `validate.sh` cannot see any of this: invariant
+3 checks that no route answers the internet, never who else shares the DMZ's
+VLAN.
 
 That leaves a genuine trade, and it is a trade rather than a rule. The fork is
 not "segment or not" — that question is settled above, and the answer is not yet
@@ -359,12 +360,14 @@ iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets counter drop
 ```
 
 The router-side deny list has one rule readers omit: the router holds the
-static route `${DMZ_SUBNET}` via `${PI_LAN_IP}`, and `gateway.nft`'s
-`iifname "${LAN_IF}" oifname "${DMZ_IF}" accept` admits it on interface alone,
-under a comment reading "LAN administers the DMZ". Without an explicit deny for
-`${DMZ_SUBNET}` — which a network-typed selection misses, because it is a
-static-route destination and not one of the router's own networks — the TV
-segment reaches every DMZ host through the Pi.
+static route `${DMZ_SUBNET}` via `${PI_LAN_IP}`. `gateway.nft`'s
+`iifname "${LAN_IF}" oifname "${DMZ_IF}" ip saddr @lan_nets accept` refuses a
+TV segment outside `${LAN_SUBNET}` on the Pi; it used to admit it on interface
+alone. Keep an explicit deny for `${DMZ_SUBNET}` on the router anyway — a
+network-typed selection misses it, because it is a static-route destination and
+not one of the router's own networks — so that the DMZ does not depend on one
+rule, and never let the segment in by adding it to `lan_nets`, which also
+widens the anti-publish drop's notion of the LAN.
 
 And be honest about coverage: under a router-routed VLAN, **nothing on the Pi
 backstops TV → `${PROXMOX_HOST}` or TV → any LAN host.** That direction never
@@ -647,7 +650,7 @@ LAN device is not also using a hardcoded DoH endpoint.**
 ```bash
 # From a wireless client, all of it at once: membership, one layer-2 hop, one
 # DHCP server, one resolver, the rewrite, filtering, and the chain split
-./scripts/client-check.sh                    # after: eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"
+./scripts/client-check.sh                    # after: eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"
 
 # The same things by hand
 ip -4 addr                                   # an address inside ${LAN_SUBNET}

@@ -26,20 +26,64 @@ python3 -c 'import sqlite3' 2>/dev/null || {
   exit 1
 }
 
+# One backup or real restore at a time; restore.sh takes the same lock. A dump
+# taken while a restore replays its own is a generation that passes the drill
+# and holds none of the restored data. The drill and the off-box push read only
+# finished generations and lock separately, so a long upload never fails a
+# backup. Under /run, where only root can create it: in the world-writable
+# /run/lock any account could make the file first and hold it.
+LOCK_DIR=/run/gateway
+install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
+  { echo "Cannot create ${LOCK_DIR} as $(id -un) — run with sudo (make backup does)." >&2; exit 1; }
+exec 8>"${LOCK_DIR}/backup.lock"
+flock -n 8 || { echo "A backup or a restore is already running; try again once it has finished." >&2; exit 1; }
+
+# restore.sh writes this when it sets the live database aside and removes it
+# once the gateway is back up. In between, a failed replay may have left an
+# empty database, whose dump would become the newest generation.
+RESTORE_STATE=/var/lib/gateway-restore/unfinished
+if [[ -f "${RESTORE_STATE}" ]]; then
+  echo "A restore has not finished ($(tr '\n' ' ' < "${RESTORE_STATE}")); refusing to back up what it left." >&2
+  echo "Run it again to finish it. If the gateway is known good without that, remove ${RESTORE_STATE}." >&2
+  exit 1
+fi
+
+# A generation is a directory named like a stamp and holding a MANIFEST, here
+# and in restore.sh, backup-push.sh and alert.sh: '20*' also matched folders of
+# the operator's own, and a stray 2099-notes became the newest backup.
+GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
+
+mkdir -p "${DEST}"
+chmod 700 "${DEST}"
+# Only the lock holder writes a staging directory, so one that exists now was
+# left by a run killed outright - systemd's SIGKILL at TimeoutStartSec runs no
+# trap - and is a plaintext copy of every volume that no prune matches.
+find "${DEST}" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf -- {} +
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
-# Staged under a name the drill's '20*' glob cannot match, and renamed into
+# Staged under a name the generation pattern cannot match, and renamed into
 # place only once the manifest and checksums are written. An interrupted run
 # used to leave a half-finished directory that looked like the newest backup.
 OUT="${DEST}/.partial-${STAMP}"
 FINAL="${DEST}/${STAMP}"
 mkdir -p "${OUT}"
-chmod 700 "${DEST}" "${OUT}"
-trap 'rm -rf "${OUT}"' ERR INT TERM
+chmod 700 "${OUT}"
+# A signal ends the run as well as cleaning up. A trap that only removed OUT let
+# the loop carry on: Docker recreated the directory at the next bind, and the
+# run was promoted without every archive written before the signal.
+trap 'rm -rf "${OUT}"' ERR
+trap 'rm -rf "${OUT}"; exit 129' HUP
+trap 'rm -rf "${OUT}"; exit 130' INT
+trap 'rm -rf "${OUT}"; exit 143' TERM
+# --mount rather than -v: it refuses a source that is missing instead of
+# creating it, and the quoted field carries a comma in BACKUP_DEST.
+OUT_MOUNT="type=bind,\"src=${OUT//\"/\"\"}\",dst=/backup"
 
 # gw_authentik_db is deliberately absent: tarring a live Postgres data directory
 # produces a torn copy that is worse than useless, because it looks restorable.
-# The pg_dump below is the artefact that matters, and restore.sh empties the
-# volume so the image initdbs before replaying it.
+# The pg_dump below is the artefact that matters. A real restore moves the
+# volume's contents aside and replays the dump into a cluster the image has
+# just initialised, which is the path the drill takes too.
 #
 # gw_uptime_kuma is absent too, and nothing replaces it: every monitor is
 # declared in config/templates/uptime-kuma, and on an empty volume the monitors
@@ -72,7 +116,7 @@ for vol in "${VOLUMES[@]}"; do
   [[ -n "${VOL_EXCLUDE[${vol}]:-}" ]] && exclude=( --exclude="${VOL_EXCLUDE[${vol}]}" )
   docker run --rm \
     -v "${vol}:/data:ro" \
-    -v "${OUT}:/backup" \
+    --mount "${OUT_MOUNT}" \
     alpine:3.24 \
     tar czf "/backup/${vol}.tar.gz" -C /data "${exclude[@]}" .
 done
@@ -148,8 +192,9 @@ if [[ -f "${WG_EASY_DATA}/wg-easy.db" ]]; then
   EXTRA_ARTEFACTS+=(./wg-easy.db)
 fi
 
-# --clean --if-exists so the dump can be replayed over a populated database
-# without dropping it first, which is what makes the restore drill repeatable.
+# --clean --if-exists: restore.sh replays into an empty cluster, where the drops
+# are no-ops, but a dump replayed by hand over a populated database replaces
+# the objects it names rather than failing at the first CREATE.
 docker exec gw-authentik-postgres \
   pg_dump --clean --if-exists -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
 
@@ -170,8 +215,13 @@ if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && command -v age >/dev/null; then
   age -r "${BACKUP_AGE_RECIPIENT}" -o "${OUT}/env.age" "${ROOT}/.env"
   chmod 600 "${OUT}/env.age"
   env_state="encrypted to ${BACKUP_AGE_RECIPIENT}"
+  # Checksummed with the rest: the private key is not on the Pi, so the drill
+  # cannot decrypt it, and damage to it would otherwise surface only on the
+  # day it is needed.
+  EXTRA_ARTEFACTS+=(./env.age)
 else
   sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${ROOT}/.env" > "${OUT}/env.variables"
+  EXTRA_ARTEFACTS+=(./env.variables)
   env_state="omitted — only variable names recorded"
   echo "WARNING: .env was not archived. Set BACKUP_AGE_RECIPIENT (and install age)" >&2
   echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
@@ -227,11 +277,14 @@ MANIFEST
 # Only now does it become a backup, as far as the drill is concerned.
 mv "${OUT}" "${FINAL}"
 OUT="${FINAL}"
-trap - ERR INT TERM
+trap - ERR HUP INT TERM
 
 # Keep 15: tail -n +N starts printing at the Nth line, so deleting from +16
-# leaves fifteen. The documented count and this number must agree.
-find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | tail -n +16 | xargs -r rm -rf
+# leaves fifteen. The documented count and this number must agree. Only a
+# generation is a candidate, and the names travel NUL-separated: xargs split a
+# BACKUP_DEST with a space in it, so nothing was ever pruned and the disk filled.
+find "${DEST}" -mindepth 1 -maxdepth 1 -type d -name "${GENERATION}" -exec test -f '{}/MANIFEST' ';' -print0 |
+  sort -rz | tail -zn +16 | xargs -0r rm -rf --
 
 echo "Backup written to ${OUT}"
 echo "Verify it with: ./scripts/restore.sh --drill --from ${OUT}"

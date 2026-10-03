@@ -68,42 +68,112 @@ for tool in rclone age; do
     { echo "${tool} is not installed — apt install ${tool}" >&2; exit 1; }
 done
 
+# A named remote and a path, never a connection string. ':s3,…,secret_…=…:b'
+# or 'b2,key=…:bucket' carries the credential in the value, and from there into
+# rclone's argv for the length of the upload, where any local account reads it
+# in /proc, into this unit's journal and so the syslog CrowdSec mounts, and into
+# the marker below. In root's rclone.conf it reaches none of them. The value is
+# not repeated here for the same reason.
+REMOTE_NAME="${BACKUP_OFFBOX_REMOTE%%:*}"
+if [[ "${BACKUP_OFFBOX_REMOTE}" != *:* || -z "${REMOTE_NAME}" || "${REMOTE_NAME}" == *[,=]* ]]; then
+  echo "BACKUP_OFFBOX_REMOTE must be a named rclone remote and a path, such as b2:house/gateway." >&2
+  echo "An inline connection string or ',key=value' override puts the credential on rclone's" >&2
+  echo "command line and in the journal. Configure the remote with: sudo rclone config" >&2
+  exit 1
+fi
+
 [[ -d "${DEST}" ]] || { echo "No backup directory at ${DEST}." >&2; exit 1; }
-NEWEST="$(find "${DEST}" -maxdepth 1 -type d -name '20*' | sort -r | head -n1)"
+
+# One push at a time: two write the same staging file. So a staging file that
+# exists while this holds the lock was left by a push killed outright.
+LOCK_DIR=/run/gateway
+install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
+  { echo "Cannot create ${LOCK_DIR} as $(id -un) — run with sudo (make backup-push does)." >&2; exit 1; }
+exec 8>"${LOCK_DIR}/push.lock"
+flock -n 8 || { echo "Another push is running; try again once it has finished." >&2; exit 1; }
+find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name '.push-*.tar.age' -delete
+
+# backup.sh's definition of a generation; see there.
+GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
+mapfile -d '' generations < <(find "${DEST}" -mindepth 1 -maxdepth 1 -type d -name "${GENERATION}" \
+                                -exec test -f '{}/MANIFEST' ';' -print0 | sort -rz)
+NEWEST="${generations[0]:-}"
 [[ -n "${NEWEST}" ]] || { echo "No backup found under ${DEST} to push." >&2; exit 1; }
 STAMP="$(basename "${NEWEST}")"
 MARKER="${NEWEST}/.pushed-offbox"
 
+# A typo in the remote's name otherwise only shows up as a transfer failure
+# several minutes in. Captured, not piped into grep -q: under pipefail grep
+# exits at the first match, rclone takes SIGPIPE, and the pipeline reports
+# failure — so a remote that DOES exist would read as missing.
+remotes="$(rclone listremotes)"
+if ! grep -qx -- "${REMOTE_NAME}:" <<<"${remotes}"; then
+  echo "rclone has no remote named '${REMOTE_NAME}'." >&2
+  echo "Configure it as the same user this runs as: sudo rclone config" >&2
+  echo "Known remotes: ${remotes//$'\n'/ }" >&2
+  exit 1
+fi
+
+# Asked of the remote, not assumed: a probe is written beside the backups and
+# this credential tries to delete it for good. --b2-hard-delete, because B2's
+# default is to hide, which any key that can write may do and which keeps the
+# version; whether the key can destroy one is the question. The probe must
+# still be listed afterwards.
+#
+# A new name every run. rclone 1.60.1's hard delete removes the newest version
+# alone (backend/b2/b2.go, Remove and deleteByID), and an upload to a name
+# already there adds a version beside the old ones. Under one fixed name, the
+# probe a scoped key could not delete on its first night stood in for every
+# probe after it: a key that could delete removed its own write, the older
+# version became current, and the check passed for good (observed against a
+# versioned B2 stand-in). Each run therefore leaves one probe of a few bytes,
+# which the bucket's lifecycle rules can expire.
+#
+# What it asks: on B2, b2_delete_file_version, which needs deleteFiles; on S3,
+# a DeleteObject with no version id (backend/s3/s3.go, Remove). B2's
+# writeBuckets, which could set a lifecycle rule that deletes on the key's
+# behalf, and S3's DeleteObjectVersion are not exercised. docs/01-install.md
+# names each, and the message below claims no more than the probe.
+probe_delete() {
+  local probe probe_rc=0 probe_left
+  probe="${BACKUP_OFFBOX_REMOTE%/}/.gateway-delete-probe-$(date -u +%Y%m%dT%H%M%S%N)"
+  if ! date -Is | rclone rcat "${probe}" --contimeout 60s --timeout 5m; then
+    echo "Could not write ${probe}, so whether this credential can delete is unknown." >&2
+    return 1
+  fi
+  rclone deletefile --b2-hard-delete "${probe}" --contimeout 60s --timeout 5m >/dev/null 2>&1 || true
+  # rclone lists a missing object as a missing directory: exit 3, or nothing.
+  probe_left="$(rclone lsf "${probe}" --contimeout 60s --timeout 5m 2>/dev/null)" || probe_rc=$?
+  if [[ ${probe_rc} -eq 0 && -n "${probe_left}" ]]; then
+    echo "This credential could not delete the probe it wrote."
+  elif [[ ${probe_rc} -eq 0 || ${probe_rc} -eq 3 ]]; then
+    echo "This credential deleted the probe it had just written, so root on a compromised Pi" >&2
+    echo "could delete every off-box copy the same way. Give rclone a key that can write and" >&2
+    echo "list but not delete (docs/01-install.md, Copying it off the device)." >&2
+    return 1
+  else
+    echo "Could not tell whether the probe survived its deletion (rclone exit ${probe_rc})." >&2
+    return 1
+  fi
+}
+
 # The marker lives inside the backup it describes, not in a state file beside
 # the tree: the retention prune removes it with its own generation, so there is
 # nothing to go stale, and `ls -a` over the tree shows which generations made it
-# off the device.
+# off the device. A generation already pushed is probed again all the same: a
+# re-run after a failed probe, or a night with no new backup, otherwise
+# succeeded without asking, and its success cleared the alert's failure count.
 if [[ -f "${MARKER}" && ${FORCE} -eq 0 ]]; then
   echo "${STAMP} has already been pushed:"
   sed 's/^/    /' "${MARKER}"
   echo "Re-send it with --force."
+  probe_delete
   exit 0
 fi
 
-# A connection string (':s3,provider=…:bucket') configures its remote inline and
-# has no entry to look up. A named remote does, and a typo in it otherwise only
-# shows up as a transfer failure several minutes in.
-if [[ "${BACKUP_OFFBOX_REMOTE}" != :* ]]; then
-  # Captured, not piped into grep -q: under pipefail grep exits at the first
-  # match, rclone takes SIGPIPE, and the pipeline reports failure — so a remote
-  # that DOES exist would read as missing.
-  remotes="$(rclone listremotes)"
-  if ! grep -qx -- "${BACKUP_OFFBOX_REMOTE%%:*}:" <<<"${remotes}"; then
-    echo "rclone has no remote named '${BACKUP_OFFBOX_REMOTE%%:*}'." >&2
-    echo "Configure it as the same user this runs as: sudo rclone config" >&2
-    echo "Known remotes: ${remotes//$'\n'/ }" >&2
-    exit 1
-  fi
-fi
-
 TARGET="${BACKUP_OFFBOX_REMOTE%/}/${STAMP}.tar.age"
-# Staged with a leading dot so the drill's and this script's own '20*' globs
-# cannot mistake a half-written encryption for a backup.
+# Staged with a leading dot so no generation pattern can mistake a
+# half-written encryption for a backup.
 STAGE="${DEST}/.push-${STAMP}.tar.age"
 trap 'rm -f "${STAGE}"' EXIT
 
@@ -123,10 +193,11 @@ sha="$(sha256sum "${STAGE}" | cut -d' ' -f1)"
 
 echo "Uploading ${bytes} bytes to ${TARGET}"
 # copyto, never sync. sync makes the remote mirror this host, which means a
-# compromised or simply wrong Pi can delete every off-box copy — the one thing
-# an off-box copy exists to survive. Nothing here ever deletes remotely;
-# retention on the far side belongs to the provider's own lifecycle rules or
-# object versioning, where this host's credential cannot reach it.
+# wrong Pi deletes every off-box copy — the one thing an off-box copy exists to
+# survive. That stops this script deleting anything, and nothing more: root on
+# a compromised Pi reads the same rclone.conf. What keeps the copies is a
+# credential that cannot delete, with retention set on the far side by another
+# one; the probe after the upload asks the remote whether that is so.
 rclone copyto "${STAGE}" "${TARGET}" \
   --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
   --stats-one-line --stats 5m
@@ -154,5 +225,7 @@ MARKER
 chmod 600 "${MARKER}"
 
 echo "Pushed ${STAMP} (${bytes} bytes, sha256 ${sha:0:16}…)"
+
+probe_delete
 echo "Fetch it back with: rclone copyto ${TARGET} ./${STAMP}.tar.age"
 echo "Then:               age -d -i <private-key> ${STAMP}.tar.age | tar xf -"

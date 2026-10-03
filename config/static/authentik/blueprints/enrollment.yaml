@@ -1,9 +1,10 @@
 # How someone joins the household: by an invitation, and no other way.
 # make invite creates a link that works once and expires; this flow refuses
 # anyone who arrives without one. The account lands in jellyfin-users, which
-# Jellyfin's sign-in admits and nothing else does, and it enrols a second
-# factor before its first session begins, through the same stage every login
-# runs (require-mfa.yaml).
+# Jellyfin's sign-in admits and no other application names - though, like any
+# account, it passes forward auth on a route bound to no group, api.<domain>
+# today - and it enrols a second factor before its first session begins,
+# through the same stage every login runs (require-mfa.yaml).
 #
 # The link is https://auth.<domain>/if/flow/household-enrollment/?itoken=<id>,
 # so it opens from the LAN or over WireGuard only, like everything else here.
@@ -107,6 +108,29 @@ entries:
       placeholder: Password (repeat)
       placeholder_expression: false
       order: 4
+  # Jellyfin's SSO plugin signs a name in as whichever Jellyfin account holds
+  # it ignoring case (access.yaml's Jellyfin profile), so nobody joins under a
+  # name that differs only in case from an existing account's. Lower-case
+  # ASCII keeps Python's idea of case and Jellyfin's the same. The prompt's own
+  # check refuses an exact match only.
+  - model: authentik_policies_expression.expressionpolicy
+    id: username-policy
+    identifiers:
+      name: household-enrollment-username
+    attrs:
+      expression: |
+        import re
+        from authentik.core.models import User
+
+        name = (request.context.get("prompt_data") or {}).get("username") or ""
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", name):
+            ak_message("A username is up to 40 lower-case letters, digits, '.', '_' or '-', and begins with a letter or digit.")
+            return False
+        if any(taken.upper() == name.upper() for taken in User.objects.values_list("username", flat=True)):
+            ak_message("That username is taken.")
+            return False
+        return True
+
   - model: authentik_stages_prompt.promptstage
     id: prompt
     identifiers:
@@ -119,6 +143,7 @@ entries:
         - !KeyOf field-password
         - !KeyOf field-password-repeat
       validation_policies:
+        - !KeyOf username-policy
         - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
 
   - model: authentik_stages_user_write.userwritestage

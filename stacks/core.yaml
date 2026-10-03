@@ -71,6 +71,12 @@ services:
       POST: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Upstream's own template with one block added: CONTAINERS=1 alone also
+      # serves archive, export and attach/ws, every file in every container
+      # and a stdin into one. The entrypoint renders it at each start, so a
+      # change reaches the proxy only when it restarts, which `make reload`
+      # does not do (AGENTS.md §5).
+      - ../config/static/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks:
       - socket
     security_opt:

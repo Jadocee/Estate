@@ -2,20 +2,20 @@
 
 ## CrowdSec
 
-Three signal sources feed one agent:
+Two signal sources feed one agent:
 
 | Source | Acquisition | Detects |
 |---|---|---|
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
-| Authentik server log | docker, via socket proxy | failed logins against the IdP |
-| Host `auth.log` | file, read-only bind of `/var/log` | SSH brute force against the Pi itself |
 | AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
 
-The host log is mounted as a directory rather than a single file: bind-mounting
-`/var/log/auth.log` directly makes Docker create a *directory* of that name on a
-host where rsyslog is absent, which breaks SSH logging outright. `host-prep.sh`
-installs rsyslog if the file is missing, because a journald-only host gives
-CrowdSec nothing to parse and the firewall bouncer nothing to enforce.
+Two that look like sources are not. The Authentik server log has no parser in
+the CrowdSec hub, so failed logins against the IdP produce no decision. The
+host's `auth.log` is not read either: only `@trusted_admin` reaches sshd, and
+every address in it is whitelisted, so SSH brute force could ban no one, and
+making those ranges bannable would let a mistyped password cut the operator
+off DNS and the recovery tools. CrowdSec therefore mounts no host log
+(AGENTS.md §5).
 
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
@@ -28,8 +28,10 @@ loaded via `experimental.plugins` and mounted into `chain-authenticated` and
 before Authentik, rate limiting or any backend is touched. Nothing is
 published, so every caller that reaches those chains normally sits in
 `clientTrustedIPs` and passes uninspected; the plugin is a tripwire for the
-caller from outside, who arrives only through a forward put back on the
-router, and whom `lan-only` refuses in any case.
+caller from outside the trusted ranges. That is a DMZ host, which `gateway.nft`
+lets reach Traefik, or one from the internet arriving through a forward put
+back on the router. CrowdSec can ban either, and `lan-only` refuses both in
+any case.
 
 ```mermaid
 flowchart TB
@@ -39,7 +41,7 @@ flowchart TB
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
   TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
-  TRUST -->|"no — reachable only through<br/>a forward put back on the router"| DEC
+  TRUST -->|"no — a DMZ host, or a caller through<br/>a forward put back on the router"| DEC
 
   DEC{"does the streamed decision<br/>cache hold this source?"}
   DEC -->|"yes"| B403(["403"])
@@ -86,7 +88,12 @@ preferred to picking a side between them.
 Internal sources are whitelisted twice over: at the bouncer via
 `clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
 misbehaving LAN device generates no decision at all rather than one that is
-merely ignored.
+merely ignored. The engine's list is `whitelists.yaml.tmpl` alone:
+`DISABLE_PARSERS` removes the image's `crowdsecurity/whitelists`, which spares
+every RFC 1918 address. The DMZ is in neither list, on purpose. It is the
+segment trusted least, so a DMZ host that probes Traefik earns a decision like
+any outside caller, and the host bouncer then cuts it off from everything
+through the Pi, its own routes included.
 
 ### Operating it
 
@@ -124,8 +131,8 @@ ruleset, and drops banned sources before any gateway rule can accept them.
 
 ```mermaid
 flowchart LR
-  LAPI[("CrowdSec LAPI<br/>127.0.0.1:8080, loopback only")]
-  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DMZ_SUBNET}, ${DOCKER_SUBNET}"]
+  LAPI[("CrowdSec LAPI<br/>127.0.0.1:808, loopback only")]
+  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DOCKER_SUBNET}, loopback; not ${DMZ_SUBNET}"]
   BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
   TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
   DROP(["DROP — the source loses HTTP, DNS,<br/>WireGuard, SSH and Squid at once"])
@@ -144,16 +151,20 @@ loosens the HTTP layer and leaves the kernel layer exactly as it was.
 sudo ./scripts/bouncer-setup.sh
 ```
 
-The script adds the CrowdSec repository if the package is not already
-available, renders `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
+The script offers to add the CrowdSec repository if the package is not already
+available, and on Debian 13 prints the steps to add it by hand instead, since
+upstream's installer writes a source whose index is empty there. It renders
+`/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
 mode 0600 from `config/templates/bouncer/`, enables the service and prints the
 LAPI's view of its own bouncers. Re-run it after changing the key or upgrading
 the package. Three things make it work:
 
-- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:8080:8080`.
+- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:808:8080`.
   The bouncer is not a container and cannot use `gw_security`; loopback keeps
   the decision API off every real interface, which matters because that API can
-  add and delete bans.
+  add and delete bans. The port is below 1024 because the bouncer, as root,
+  enforces whatever answers there: while CrowdSec is down only root can take
+  it, and the script sends no key unless `ss` says Docker holds it.
 - **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
   plugin's, registered from `BOUNCER_KEY_firewall`, so revoking one bouncer
   does not disarm the other. `bouncer-setup.sh` checks the key with the LAPI
@@ -163,8 +174,10 @@ the package. Three things make it work:
   therefore evaluated before any accept rule. The corollary is invariant 9:
   **never `nft flush ruleset`** to reload policy, or every active ban is
   discarded until the next refresh. `gateway.nft` deletes and recreates only its
-  own tables, and `dmz-setup.sh`'s revert restores a full snapshot, so both
-  paths are safe.
+  own tables, `dmz-setup.sh`'s revert snapshots and restores those two alone,
+  and `nftables.service`, whose Debian unit stops with a full flush on every
+  package upgrade, stops through a drop-in that deletes only them. `make smoke`
+  fails while the unit still flushes.
 
 Verify enforcement rather than assuming it — a bouncer that registered but is
 not banning looks identical to one that works:
@@ -209,6 +222,15 @@ stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP, and completed;
 an edit to the stage was caught by the smoke check and undone by
 `scripts/authentik-blueprints.sh`.
 
+The stage only asks where it runs, so the check reads that too: the brand
+answering for `auth.${DOMAIN}` must sign people in through
+`default-authentication-flow`, which must run the stage before it logs anyone
+in, and every policy on that flow or its stages must be the one Authentik's
+own blueprint binds there, code and all. A binding deleted, a policy edited to
+`return False` or the brand pointed at another flow each left every login
+without a second factor while the old check passed; each is now named, and an
+apply restores all but an added policy, which is removed by hand.
+
 Two consequences to plan for:
 
 - **The worker applies the blueprint when its file changes, not otherwise.**
@@ -219,8 +241,10 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.3). Jellyfin keeps one local administrator of its own for the same
-  reason (selfhost-media's docs/04-security.md).
+  2026.8.3). Once `akadmin` is deactivated, name your own administrator
+  instead: a deactivated account cannot sign in. Jellyfin keeps one local
+  administrator of its own for the same reason (selfhost-media's
+  docs/04-security.md).
 
 The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
 device, so a user binding through it must already have TOTP and append the
@@ -251,7 +275,7 @@ flowchart LR
   B -->|"gateway-admins, and not a member"| NO(["access denied"])
   B -->|"none: api.${DOMAIN} alone"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and nothing else"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and api.${DOMAIN}"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
@@ -259,9 +283,15 @@ flowchart LR
 `api.${DOMAIN}`, whose chain means anyone who can sign in. `make validate`
 fails a `chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
-observed - and a provider with no router. `make smoke` compares Authentik's
-live bindings with the file, so a binding added in the UI is named; an apply
-adds bindings and never removes one, so such a binding is removed by hand.
+observed - and a provider with no router. It also fails a route on a looser
+chain that shares a host with a `chain-admin` route, since both share that
+host's provider and bindings, and a household group placed under
+`gateway-admins`: a group binding admits the members of every group below the
+bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
+member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3).
+`make smoke` compares Authentik's live bindings and group parents with the
+files, so a binding or a parent added in the UI is named; an apply adds them
+and never removes one, so such a binding or parent is removed by hand.
 Tested against 2026.8.3: a member of `jellyfin-users` alone was refused
 Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
 `gateway-admins` alone, was admitted to Sonarr and Proxmox and refused
@@ -270,17 +300,26 @@ Jellyfin.
 Every provider also has `intercept_header_auth` off. On, the outpost takes an
 `Authorization` header as credentials, and an app password there signs in
 without the second factor. Off, the header reaches the application, which is
-what the \*arrs' and Proxmox's own logins need.
+what the \*arrs' and Proxmox's own logins need. And every provider states no
+unauthenticated paths, no cookie domain and no sign-in flow of its own: a
+path in `skip_path_regex` is answered with no session at all, a cookie domain
+hands one host's session to every name under it, and a provider's own flow
+replaces the brand's. `make smoke` fails any of the three, whoever set it.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy,
-enrols a second factor, and joins `jellyfin-users`, which admits Jellyfin and
-nothing else. Tested: without an invitation, with an expired one, and with one
-already opened, the flow refused; a weak password was refused at the prompt.
-The link is spent when it is first opened, so a preview that fetched it would
-spend it - but the flow's page is a script that fetches nothing until a
-browser runs it, and no one outside the house can resolve its name.
+enrols a second factor, and joins `jellyfin-users`, which Jellyfin admits;
+like every account, it also passes forward auth on `api.${DOMAIN}`, which is
+bound to no group. Its username is lower-case and unlike any other ignoring
+case, and Jellyfin knows it as `sso-<username>`: the SSO plugin signs a name
+in as whichever Jellyfin account bears it, ignoring case, so a bare name could
+land on another member's account or on Jellyfin's local administrator. Tested:
+without an invitation, with an expired one, and with one already opened, the
+flow refused; a weak password was refused at the prompt. The link is spent
+when it is first opened, so a preview that fetched it would spend it - but the
+flow's page is a script that fetches nothing until a browser runs it, and no
+one outside the house can resolve its name.
 
 ## Authenticating services on the Proxmox host
 
@@ -457,6 +496,17 @@ which is an acceptable trade for having log access that does not involve
 `docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
 recorded here rather than buried.
 
+`CONTAINERS=1` is the larger one, and it used to be recorded as less than it
+was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
+`archive` and `export` there — any file in any container, volumes and bind
+mounts included — and `attach/ws`, a stdin into one. The proxy runs upstream's
+own template with one block added, refusing everything under `/containers` but
+the list and a container's `json`, `logs` and `stats`, which is all Traefik,
+Dozzle and Vector call. `make validate` holds the rest of the template to
+upstream's, and `make smoke` asks the running proxy (AGENTS.md §5). Inspect
+still returns each container's environment, so a secret passed as an
+environment variable is readable by all three.
+
 ## Vector — the archive Dozzle is not
 
 Dozzle is a live view over the Docker API. It stores nothing, so a container
@@ -499,7 +549,13 @@ DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
 a full host compromise waiting to happen, so the VM-side proxy must be bound to
 the VM address and firewalled to the Pi exactly as the service ports already
-are.
+are. Confine it the way the Pi's is: with the image's own template,
+`CONTAINERS=1` hands whatever reaches it every file in every container on the
+VM. The Pi's copy, `config/static/socket-proxy/haproxy.cfg.template`, fits only
+a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
+`bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
+`DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
+tag, with the marked block added.
 
 ## Uptime Kuma — what watches between the checks
 

@@ -97,11 +97,14 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       # Read by the blueprints, which only the worker applies, so the server
-      # is never given them. The bootstrap pair is Authentik's own: it creates
-      # akadmin with them on an empty database and ignores them after that.
+      # is never given them. The bootstrap pair is Authentik's own: the worker
+      # makes akadmin with them as it starts on a database Authentik has not
+      # set up, and ignores them after that. Empty there, akadmin gets no
+      # password and the initial-setup flow offers one to the first visitor,
+      # so the password is required rather than defaulted.
       GATEWAY_DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
       JELLYFIN_OIDC_CLIENT_SECRET: ${JELLYFIN_OIDC_CLIENT_SECRET:?JELLYFIN_OIDC_CLIENT_SECRET must be set in .env}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD must be set in .env}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
     volumes:
       - authentik-media:/data

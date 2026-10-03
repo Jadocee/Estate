@@ -67,8 +67,12 @@ else:
 PY
 )"
 
-result="$(docker compose exec -T -e INVITE_LABEL="${label}" -e INVITE_DAYS="${days}" authentik-worker \
-            ak shell -c "${INVITE_PY}" 2>/dev/null | sed -n 's/^INVITE=//p' | tail -n1)"
+# Bounded as authentik-blueprints.sh bounds its reads, and for the same
+# reasons: a database that accepts and never answers holds ak shell for ever,
+# and timeout puts the command where a read from the terminal stops it.
+result="$( ( timeout -k 10 200 docker compose exec -T -e INVITE_LABEL="${label}" -e INVITE_DAYS="${days}" \
+               authentik-worker timeout -k 5 180 ak shell -c "${INVITE_PY}" </dev/null 2>/dev/null |
+             sed -n 's/^INVITE=//p' | tail -n1 ) 2>/dev/null )"
 case "${result}" in
   "")
     echo "Could not reach Authentik: gw-authentik-worker is down, or ak shell failed." >&2
@@ -81,12 +85,22 @@ case "${result}" in
     exit 1 ;;
 esac
 
+# Forward auth admits anyone who can sign in wherever a route's application
+# is bound to no group, which is what chain-authenticated means; read from the
+# blueprints, so a route added there is named here too.
+open_routes="$(./scripts/authentik-blueprints.sh --expected 2>/dev/null | python3 -c '
+import json, sys
+fa = json.load(sys.stdin)["forward_auth"]
+print(" ".join(sorted(p["external_host"].replace("https://", "") for p in fa.values() if not p["bindings"])))
+' 2>/dev/null)"
+
 IFS='|' read -r token name expires <<<"${result}"
 cat <<DONE
 Invitation ${name}, for one use, until ${expires}:
 
   https://auth.${DOMAIN}/if/flow/household-enrollment/?itoken=${token}
 
-The account it makes joins jellyfin-users, which admits Jellyfin and nothing
-else, and enrols a passkey or an authenticator app before its first sign-in.
+The account it makes enrols a passkey or an authenticator app before its first
+sign-in, and joins jellyfin-users, which Jellyfin admits. So does every route
+whose application is bound to no group: ${open_routes:-each route on chain-authenticated (make validate lists the routers)}.
 DONE

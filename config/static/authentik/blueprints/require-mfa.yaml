@@ -2,8 +2,9 @@
 # flow's MFA stage waves through anyone who has none; this makes them enrol a
 # passkey or TOTP at their next login instead. The worker applies it when it
 # first finds it and whenever this file changes, not otherwise, so an edit to
-# the stage in Authentik's UI stands until then; make smoke reads the live
-# stage back and names the command that applies it again.
+# the stage in Authentik's UI stands until then; make smoke reads back the live
+# stage, the flow that runs it, the policies that decide whether it runs and
+# the brand that picks the flow, and names the command that applies it again.
 version: 1
 metadata:
   name: Gateway - Require a second factor
@@ -42,3 +43,13 @@ entries:
       configuration_stages:
         - !Find [authentik_stages_authenticator_webauthn.authenticatorwebauthnstage, [name, default-authenticator-webauthn-setup]]
         - !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+  # The stage asks only in the flow that runs it. The default brand answers
+  # for auth.<domain>, and its upstream blueprint sets its sign-in flow once and
+  # never again, so it is stated here, where an apply puts it back.
+  - model: authentik_brands.brand
+    identifiers:
+      default: true
+    conditions:
+      - !Find [authentik_brands.brand, [default, true]]
+    attrs:
+      flow_authentication: !Find [authentik_flows.flow, [slug, default-authentication-flow]]

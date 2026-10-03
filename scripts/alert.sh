@@ -47,6 +47,8 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # box rebooting or a `make restart` here, two in a row is a mirror that stopped.
 # After that it reminds hourly, not at every run: a standby that is off for a
 # day would otherwise send nearly a hundred alerts.
+# Each held unit's Uptime Kuma push monitor waits out the same hold
+# (config/templates/uptime-kuma), or Kuma pages for the failure held here.
 threshold=1
 repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
@@ -82,9 +84,13 @@ fi
 # How stale the backups are is the number that decides how alarming a backup or
 # drill failure is: last night's failure with a good archive behind it is a
 # smaller thing than four days of silence.
+# A generation is a stamp-named directory with a MANIFEST, as backup.sh defines
+# it; '20*' let a stray folder of the operator's pass for the newest backup.
 age="unknown"
-newest="$(find "${BACKUP_DEST:-/srv/backup/gateway}" -maxdepth 1 -type d -name '20*' 2>/dev/null |
-          sort -r | head -n1)"
+generation='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
+mapfile -d '' generations < <(find "${BACKUP_DEST:-/srv/backup/gateway}" -mindepth 1 -maxdepth 1 -type d \
+                                -name "${generation}" -exec test -f '{}/MANIFEST' ';' -print0 2>/dev/null | sort -rz)
+newest="${generations[0]:-}"
 if [[ -n "${newest}" ]]; then
   secs=$(( $(date +%s) - $(stat -c %Y "${newest}" 2>/dev/null || echo 0) ))
   age="$(( secs / 3600 ))h"
@@ -93,10 +99,13 @@ fi
 priority=default
 [[ "${UNIT}" == gateway-restore-drill.service ]] && priority=high
 [[ -z "${newest}" ]] && priority=high
+# Its age only: the path names this host's layout to the notification service.
+backup_field=NONE
+[[ -n "${newest}" ]] && backup_field="${age} old"
 
 body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s\n\nLook with: journalctl -u %s -n 40' \
   "${UNIT}" "$(hostname)" "${result:-unknown}" "${status:-unknown}" "${count}" \
-  "${newest:+${age} old}${newest:-NONE}" "${UNIT}")"
+  "${backup_field}" "${UNIT}")"
 
 # The URL goes in on stdin rather than argv: a topic or token in a URL is
 # readable from /proc/<pid>/cmdline by any local user while curl runs.

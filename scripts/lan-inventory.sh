@@ -2,7 +2,9 @@
 # Who is on the LAN, and what does being there grant them.
 #
 #   sudo ./scripts/lan-inventory.sh              report, and diff against the baseline
-#   sudo ./scripts/lan-inventory.sh --baseline   record the current set as the baseline
+#   sudo ./scripts/lan-inventory.sh --baseline   record the current set as the baseline,
+#                                                refused while a source did not run
+#   sudo ./scripts/lan-inventory.sh --baseline --force   record it anyway
 #   sudo ./scripts/lan-inventory.sh --strict     a new address, or a source that
 #                                                could not run, exits non-zero
 #
@@ -14,8 +16,11 @@
 # The grants are PARSED from the templates, never hardcoded here. A second copy
 # of that list would drift from the first, which is the failure this repository
 # keeps finding; if someone widens `lan-only`, the next run says so because it
-# read the file. A template whose shape changed enough to break the parse is
-# reported as a failure rather than an empty grant list.
+# read the file. They are read as render.sh renders them with this .env, so a
+# new variable or a literal range counts like any other, rather than being
+# resolved by a substitution of this script's own. A template whose shape
+# changed enough to break the parse, or a member that is not an address range,
+# is reported as a failure rather than an understated grant list.
 #
 # WHAT IT CANNOT SEE, and why that is not fixable here: the Pi is not the LAN's
 # default gateway, so LAN traffic never crosses it. A device that never queries
@@ -31,14 +36,17 @@ load_env "${ROOT}/.env"
 
 MODE=report
 STRICT=0
+FORCE=0
 for arg in "$@"; do
   case "${arg}" in
     --baseline) MODE=baseline ;;
     --strict) STRICT=1 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# *//'; exit 0 ;;
+    --force) FORCE=1 ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# *//'; exit 0 ;;
     *) echo "Unknown argument: ${arg}" >&2; exit 1 ;;
   esac
 done
+require_pyyaml "$(basename "$0")" || exit 2
 
 STATE_DIR=/var/lib/gateway-inventory
 BASELINE="${STATE_DIR}/baseline.tsv"
@@ -164,12 +172,25 @@ fi
 # WireGuard peers. They are not on ${LAN_SUBNET}, but ${WG_SUBNET} is in six of
 # the seven grants below, so a peer holds nearly everything a LAN device does.
 # ---------------------------------------------------------------------------
-if [[ ${EUID} -ne 0 ]]; then
-  skip "WireGuard peers — needs root to read the interface"
-elif ! need wg; then
-  skip "WireGuard peers — the wg tool is not installed on the host"
+# wg-easy runs in the host's network namespace, so the wg in its own image reads
+# the same wg0. Nothing here installs wireguard-tools on the host, and wg-easy
+# 15.4.0's image carries it: its Dockerfile adds the package, and its
+# healthcheck runs /usr/bin/wg.
+wg_show=()
+if [[ ${EUID} -eq 0 ]] && need wg; then
+  wg_show=(wg show wg0 allowed-ips)
+elif need docker; then
+  wg_show=(timeout 20 docker exec gw-wg-easy wg show wg0 allowed-ips)
+fi
+if [[ ${#wg_show[@]} -eq 0 ]]; then
+  skip "WireGuard peers — needs root and the wg tool, or docker to ask gw-wg-easy"
+# A failed read is not an empty one: with wg-easy down there is no wg0, and
+# reading that as "no peers configured" would drop every peer from the report.
+elif ! wg_out="$("${wg_show[@]}" 2>"${WORK}/wg.err" </dev/null)"; then
+  wg_err="$(head -n1 "${WORK}/wg.err")"
+  skip "WireGuard peers — '${wg_show[*]}' failed${wg_err:+: ${wg_err}}"
 else
-  peers="$(wg show wg0 allowed-ips 2>/dev/null |
+  peers="$(printf '%s\n' "${wg_out}" |
            awk '{for (i=2; i<=NF; i++) if ($i ~ /\//) {split($i, a, "/"); print a[1] "\twireguard\tpeer " substr($1,1,8) "..."}}')"
   if [[ -n "${peers}" ]]; then
     printf '%s\n' "${peers}" >> "${SIGHTINGS}"
@@ -179,19 +200,46 @@ else
   fi
 fi
 
+# A baseline from a run whose sources did not all answer lists less than the
+# LAN holds, and every later run that does reach them then reports what they
+# see as NEW, burying a real arrival among devices that were always there.
+if [[ ${MODE} == baseline && ${FORCE} -eq 0 ]] && (( fail || ${#skipped[@]} )); then
+  echo
+  echo "FAIL  no baseline written: not every source answered, so it would understate the LAN."
+  [[ ${#skipped[@]} -gt 0 ]] && printf '      - %s\n' "${skipped[@]}"
+  [[ ${fail} -ne 0 ]] && echo "      - a source failed above"
+  echo "      Fix the source and run it again, or record what was seen with --force"
+  echo "      (make inventory-baseline FORCE=1), knowing later runs will report the rest as NEW."
+  exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # The report. Grants are read out of the templates so this stays a mirror of
 # the configuration rather than a second copy of it.
 # ---------------------------------------------------------------------------
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 
-LAN_SUBNET="${LAN_SUBNET}" ADMIN_SUBNET="${ADMIN_SUBNET}" WG_SUBNET="${WG_SUBNET}" \
-DMZ_SUBNET="${DMZ_SUBNET}" DOCKER_SUBNET="${DOCKER_SUBNET}" MODE="${MODE}" \
-python3 - "${ROOT}" "${SIGHTINGS}" "${BASELINE}" <<'REPORTPY'
+RENDERED="${WORK}/rendered"
+render_trees "${ROOT}" "${RENDERED}" nftables traefik crowdsec squid > "${WORK}/render.log" 2>&1
+render_rc=$?
+# render.sh writes a credential at 0600 and everything else at 0644. Nothing
+# here reads one, so none is left on disk for the length of the run.
+find "${RENDERED}" -type f ! -perm -o=r -delete 2>/dev/null
+if [[ ${render_rc} -ne 0 ]]; then
+  bad "the templates did not render with this .env, so no grant can be read:"
+  grep -v '^rendered \|^skipped ' "${WORK}/render.log" | sed 's/^/      /'
+  report_rc=1
+else
+  LAN_SUBNET="${LAN_SUBNET}" ADMIN_SUBNET="${ADMIN_SUBNET}" WG_SUBNET="${WG_SUBNET}" \
+  DMZ_SUBNET="${DMZ_SUBNET}" DOCKER_SUBNET="${DOCKER_SUBNET}" MODE="${MODE}" \
+  python3 - "${RENDERED}" "${SIGHTINGS}" "${BASELINE}" <<'REPORTPY'
 import ipaddress, os, pathlib, re, sys
+import yaml
 
-root, sightings_path, baseline_path = sys.argv[1], sys.argv[2], sys.argv[3]
+rendered, sightings_path, baseline_path = sys.argv[1], sys.argv[2], sys.argv[3]
 mode = os.environ["MODE"]
+# These five only name the zone an address sits in. What it is GRANTED comes
+# from the rendered files below, whatever variables or literals they hold.
 subnets = {k: os.environ[k] for k in
            ("LAN_SUBNET", "ADMIN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET")}
 
@@ -202,56 +250,117 @@ def net(var):
         return None
 
 # --- the grants, parsed from the files that actually impose them -------------
-# Each entry: label -> (path, extractor). The extractor returns the set of
-# ${VAR} names the file lists. Returning an empty set is a PARSE FAILURE and is
-# reported as such: an empty grant list would otherwise read as "this address is
-# entitled to nothing", which is the opposite of the truth.
+# Each extractor returns the members its file lists, as written after
+# rendering, or raises Unread. A grant with no members, or with one that is not
+# an address range, is a PARSE FAILURE and is reported as such: a grant read
+# short would otherwise tell an address it holds less than it does, and an empty
+# one that it is entitled to nothing, the opposite of the truth.
+class Unread(Exception):
+    pass
+
 def read(rel):
-    p = pathlib.Path(root) / rel
-    return p.read_text() if p.exists() else ""
+    p = pathlib.Path(rendered) / rel
+    if not p.exists():
+        raise Unread("%s was not rendered" % rel)
+    return p.read_text()
 
-def nft_set(text, name):
-    # The element list is full of ${VAR} tokens, so a [^}]* capture would stop at
-    # the brace inside the FIRST variable and return nothing. Anchor on the brace
-    # that closes the line instead. (The empty result was caught by the parse
-    # check below, which is what that check is for.)
-    block = re.search(r"set\s+%s\s*\{(.*?)\n\s*\}" % name, text, re.S)
-    if not block:
-        return set()
-    m = re.search(r"elements\s*=\s*\{(.*?)\}\s*$", block.group(1), re.M)
-    return set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", m.group(1))) if m else set()
+def dig(doc, *keys):
+    for k in keys:
+        if not isinstance(doc, dict) or k not in doc:
+            raise Unread("no %s" % ".".join(keys))
+        doc = doc[k]
+    return doc
 
-def yaml_list_after(text, key):
-    m = re.search(re.escape(key) + r"\s*:\s*\n((?:\s*(?:#[^\n]*)?\n|\s*-\s*[^\n]*\n)+)", text)
-    return set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", m.group(1))) if m else set()
+def as_list(value, what):
+    if not isinstance(value, list):
+        raise Unread("%s is not a list" % what)
+    return [str(v) for v in value]
 
-def middleware_range(text, name):
-    m = re.search(re.escape(name) + r":\s*\n\s*ipAllowList:\s*\n\s*sourceRange:\s*\n((?:\s*-\s*[^\n]*\n)+)", text)
-    return set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", m.group(1))) if m else set()
+def nft_set(rel, name):
+    # The set's own elements, and any `add element ... NAME { }` beside it.
+    text, n = read(rel), re.escape(name)
+    lists = re.findall(r"\bset\s+%s\s*\{[^{}]*?\belements\s*=\s*\{([^{}]*)\}" % n, text)
+    if not lists:
+        raise Unread("no elements in set %s" % name)
+    lists += re.findall(r"\b(?:add|create)\s+element\s+(?:\S+\s+)?\S+\s+%s\s*\{([^{}]*)\}" % n, text)
+    return [e.strip() for l in lists for e in l.split(",") if e.strip()]
 
-def squid_allowed(text):
-    acl = dict(re.findall(r"^acl\s+(\S+)\s+src\s+\$\{([A-Za-z_][A-Za-z0-9_]*)\}", text, re.M))
-    return {acl[n] for n in re.findall(r"^http_access\s+allow\s+(\S+)", text, re.M) if n in acl}
+def ip_allow_list(rel, name):
+    return as_list(dig(yaml.safe_load(read(rel)), "http", "middlewares", name,
+                       "ipAllowList", "sourceRange"), name)
 
-nft  = read("config/templates/nftables/gateway.nft.tmpl")
-mid  = read("config/templates/traefik/dynamic/middlewares.yaml.tmpl")
-csec = read("config/templates/traefik/dynamic/crowdsec.yaml.tmpl")
-wl   = read("config/templates/crowdsec/whitelists.yaml.tmpl")
-sq   = read("config/templates/squid/gateway.conf.tmpl")
+def crowdsec_option(rel, option):
+    plugin = dig(yaml.safe_load(read(rel)), "http", "middlewares", "crowdsec", "plugin", "crowdsec")
+    return as_list(dig(plugin, option), option)
 
-GRANTS = [
-    ("trusted_admin",     "sshd on 22 and wg-easy's UI on 51821", nft_set(nft, "trusted_admin")),
-    ("lan-only",          "every chain-internal route",           middleware_range(mid, "lan-only")),
-    ("admin-only",        "chain-admin routes, with a session",   middleware_range(mid, "admin-only")),
-    ("crowdsec-whitelist","never earns a CrowdSec decision",      yaml_list_after(wl, "cidr")),
-    ("clientTrustedIPs",  "skips the IP bouncer AND the WAF",     yaml_list_after(csec, "clientTrustedIPs")),
-    ("forwardedHeaders",  "may declare its own client address",   yaml_list_after(csec, "forwardedHeadersTrustedIPs")),
-    ("squid",             "the forward proxy is offered",         squid_allowed(sq)),
+def whitelist(rel):
+    wl = dig(yaml.safe_load(read(rel)), "whitelist")
+    if not isinstance(wl, dict):
+        raise Unread("whitelist is not a mapping")
+    if wl.get("expression"):
+        raise Unread("an expression whitelist names no address range")
+    return [v for key in ("ip", "cidr") if key in wl for v in as_list(wl[key], key)]
+
+def squid_allowed(rel):
+    # Every `acl NAME src` line adds to NAME, and one line may list several
+    # ranges. An allow line that names no such acl admits by something other
+    # than source address, which cannot be expressed as a range here.
+    text = read(rel)
+    acls = {}
+    for name, values in re.findall(r"^acl\s+(\S+)\s+src\s+(.*)$", text, re.M):
+        acls.setdefault(name, []).extend(values.split())
+    members = []
+    for line in re.findall(r"^http_access\s+allow\s+(.*)$", text, re.M):
+        named = [n for n in line.split() if n in acls]
+        if not named:
+            raise Unread("`http_access allow %s` names no src acl" % line.strip())
+        for n in named:
+            members.extend(acls[n])
+    return members
+
+def networks(members):
+    nets, unread = [], []
+    for m in members:
+        s = m.strip().strip("\"'")
+        try:
+            if "-" in s:                           # an nft or Squid range, a-b
+                lo, hi = (ipaddress.ip_address(x.strip()) for x in s.split("-", 1))
+                nets.extend(ipaddress.summarize_address_range(lo, hi))
+            else:
+                nets.append(ipaddress.ip_network(s, strict=False))
+        except (TypeError, ValueError):
+            unread.append(s)
+    return nets, unread
+
+SOURCES = [
+    ("trusted_admin",     "sshd on 22 and wg-easy's UI on 51821", lambda: nft_set("nftables/gateway.nft", "trusted_admin")),
+    ("lan-only",          "every chain-internal route",           lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "lan-only")),
+    ("admin-only",        "chain-admin routes, with a session",   lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "admin-only")),
+    ("crowdsec-whitelist","never earns a CrowdSec decision",      lambda: whitelist("crowdsec/whitelists.yaml")),
+    ("clientTrustedIPs",  "skips the IP bouncer AND the WAF",     lambda: crowdsec_option("traefik/dynamic/crowdsec.yaml", "clientTrustedIPs")),
+    ("forwardedHeaders",  "may declare its own client address",   lambda: crowdsec_option("traefik/dynamic/crowdsec.yaml", "forwardedHeadersTrustedIPs")),
+    ("squid",             "the forward proxy is offered",         lambda: squid_allowed("squid/gateway.conf")),
 ]
 
-broken = [label for label, _, members in GRANTS if not members]
+GRANTS, broken = [], []
+for label, what, extract in SOURCES:
+    try:
+        members = extract()
+    except (Unread, yaml.YAMLError) as exc:
+        broken.append("%s (%s)" % (label, (str(exc).splitlines() or [type(exc).__name__])[0]))
+        continue
+    nets, unread = networks(members)
+    if unread:
+        broken.append("%s (not an address range: %s)" % (label, ", ".join(unread)))
+    elif not nets:
+        broken.append("%s (no members)" % label)
+    else:
+        GRANTS.append((label, what, nets))
+
 if broken:
-    print("FAIL  could not read the membership of: %s" % ", ".join(broken))
+    print("FAIL  could not read the membership of:")
+    for b in broken:
+        print("        %s" % b)
     print("      The grant columns below would understate what an address holds, so they are")
     print("      not printed. A template's shape changed; fix the parse in this script.")
     sys.exit(1)
@@ -283,14 +392,8 @@ def where(addr):
 
 def grants_for(addr):
     ip = ipaddress.ip_address(addr)
-    held = []
-    for label, _, members in GRANTS:
-        for var in members:
-            n = net(var)
-            if n and ip.version == n.version and ip in n:
-                held.append(label)
-                break
-    return held
+    return [label for label, _, nets in GRANTS
+            if any(ip.version == n.version and ip in n for n in nets)]
 
 # --- baseline -----------------------------------------------------------------
 current = set(seen)
@@ -306,19 +409,25 @@ if mode == "baseline":
     sys.exit(0)
 
 # --- report -------------------------------------------------------------------
+def order(addr):
+    # IPv4 and IPv6 addresses do not compare, and both kinds can sit outside
+    # every declared subnet, so they are ordered by version before value.
+    ip = ipaddress.ip_address(addr)
+    return (where(addr) or "zz", ip.version, int(ip))
+
 label_w = max((len(a) for a in current), default=8)
 print("\nInventory — %d addresses" % len(current))
 if not current:
     print("  nothing was seen at all. With AdGuard skipped above that is expected, not reassuring.")
 
-for addr in sorted(current, key=lambda a: (where(a) or "zz", ipaddress.ip_address(a))):
+for addr in sorted(current, key=order):
     rec = seen[addr]
     zone = where(addr)
     name = sorted(rec["names"])[0] if rec["names"] else "-"
     print("\n  %-*s  %-22s %s" % (label_w, addr, name[:22], "in ${%s}" % zone if zone else "outside every declared subnet"))
     print("      seen by: %s" % ", ".join("%s (%s)" % (s, d) for s, d in sorted(rec["sources"].items())))
     held = grants_for(addr)
-    print("      grants:  %s" % (", ".join(held) if held else "none — no declared subnet contains it"))
+    print("      grants:  %s" % (", ".join(held) if held else "none — no grant's range contains it"))
 
 # --- what changed -------------------------------------------------------------
 baseline = pathlib.Path(baseline_path)
@@ -334,7 +443,7 @@ else:
     for addr in new:
         held = grants_for(addr)
         print("  NEW   %-*s  %s" % (label_w, addr,
-              "holds " + ", ".join(held) if held else "in no declared subnet"))
+              "holds " + ", ".join(held) if held else "holds no grant"))
     for addr in gone:
         print("  GONE  %-*s" % (label_w, addr))
     if new:
@@ -343,7 +452,8 @@ else:
         print("  that matter (docs/05-router.md §1) is what makes this signal trustworthy.")
         sys.exit(2)
 REPORTPY
-report_rc=$?
+  report_rc=$?
+fi
 [[ ${report_rc} -eq 1 ]] && fail=1
 
 echo

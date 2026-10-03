@@ -571,9 +571,13 @@ TP-Link's ER7206 guide puts the account and remote management under
 come from the guide's contents, not from this unit. How a given firmware
 limits its own UI to a subnet is not something this repository has seen.
 Where it has no such setting, a rule in the router's access control denying
-TCP 22, 23, 80 and 443 to `${ROUTER_IP}` from everything but `${ADMIN_SUBNET}`
-does the same, provided the firmware applies such rules to traffic for the
-router itself. Whichever it is, `make smoke` shows whether it holds.
+TCP 22, 23, 80 and 443 to the router itself from everything but
+`${ADMIN_SUBNET}` does the same, provided the firmware applies such rules to
+traffic for the router itself. Key it on the source, not on `${ROUTER_IP}` as
+the destination: the router also answers on its WAN address, which a LAN host
+reaches through it, and the Pi's own drops name `${ROUTER_IP}` and, for a CGNAT
+WAN, `100.64.0.0/10`, never a public WAN address (AGENTS.md §5). Whichever it
+is, `make smoke` shows whether it holds for `${ROUTER_IP}`.
 
 ### Its configuration, backed up encrypted
 

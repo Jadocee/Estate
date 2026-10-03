@@ -15,19 +15,21 @@ you start again. Run it as the user who owns the checkout; the steps that need
 root escalate individually, which keeps `docker compose` out of root's hands.
 
 That user needs Docker without sudo, which means the socket's `docker` group.
-Membership is root-equivalent, so the preflight asks before adding you, then
-stops: it reaches only logins that start afterwards. Log in again, or run
-`newgrp docker`, and resume from `preflight`. Do not run the install under
+Membership is root-equivalent, so setup asks before adding you, then stops: it
+reaches only logins that start afterwards. The env step asks first, because it
+must look in Docker for an earlier install's volumes before it generates
+secrets; otherwise the preflight does. Log in again, or run `newgrp docker`,
+and resume from the step it names. Do not run the install under
 sudo instead, because `.env` would then be created owned by root, and every
 later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)) |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
+| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
-| `stack` | no | `docker compose up -d`, then recreates any container whose rendered configuration changed |
+| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it |
 | `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
@@ -58,7 +60,7 @@ ${EDITOR:-nano} .env
 ```
 
 The order is not arbitrary. `bouncer` registers against the LAPI that
-`stacks/security.yaml` publishes on `127.0.0.1:8080`, so the stack has to be up
+`stacks/security.yaml` publishes on `127.0.0.1:808`, so the stack has to be up
 first; it refuses to proceed rather than installing a bouncer that silently
 enforces nothing. `failover` comes after `firewall`: keepalived hears the
 standby only through `standby.nft`'s VRRP accept, and without it each node
@@ -90,10 +92,14 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives;
+- `.env` is readable by its owner alone, mode 600, as the env step creates it.
+  A restore decrypted with a redirect, or a copy, leaves it at the umask;
 - every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
   value or the `=`, no `export`, no ` #` comment and no CRLF ending. Compose
   reads each of those one way and the scripts, which parse `.env` literally,
   another, so a container and a script would disagree on the same password;
+- a value left as `.env.example` ships it is a placeholder too, and the example
+  ships only placeholders the check recognises by their look;
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
   seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
@@ -102,16 +108,26 @@ Individual steps, when something needs redoing:
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
   variable left behind and none silently blanked;
-- the rendered YAML parses, and the rendered nftables ruleset parses — the
+- the rendered YAML parses, with no key given twice in one mapping, which
+  Traefik's decoder refuses, and the rendered nftables ruleset parses — the
   latter needs root, so run under `sudo` to include it; unprivileged runs say
   the check was skipped rather than reporting the ruleset invalid;
 - `chain-admin` is genuinely narrower than `chain-internal` — it uses
   `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
   not cover `${LAN_SUBNET}`;
-- every router carries a middleware chain, and every router's chain, expanded,
-  carries `lan-only` or `admin-only`, so none would answer the internet even
-  if the router forwarded to it; `gateway.nft` drops such callers before
-  Traefik as well, and `WG_HOST` lies outside the private `${DOMAIN}`;
+- every router carries exactly one `chain-*` from the file provider, and every
+  router's chain, expanded, carries `lan-only` or `admin-only`, so none would
+  answer the internet even if the router forwarded to it. The routers are read
+  as Traefik reads them: labels from Compose's merged model, every profile and
+  any `compose.override.yaml` included, and every `.yaml`, `.yml` and `.toml`
+  file under the dynamic directory, subdirectories too, with a name defined
+  twice failing. A TCP router must carry an allowlist of `lan-only`'s or
+  `admin-only`'s range, and a UDP router, which can carry none, fails.
+  `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
+  outside the private `${DOMAIN}`;
+- `LAN_SUBNET`, `WG_SUBNET`, `DMZ_SUBNET` and `DOCKER_SUBNET` do not overlap,
+  `DOCKER_SUBNET` holds every network `host-prep.sh` makes, and
+  `LOG_REMOTE_URL`, when set, is https;
 - Authentik's blueprint makes its MFA stage force enrolment, and the worker
   mounts it;
 - `PI_LAN_IP` and `ROUTER_IP` are two distinct hosts on a /24 `LAN_SUBNET`.
@@ -133,13 +149,22 @@ Individual steps, when something needs redoing:
 - the standby sync makes one pass and exits, leaves blocklists, query log and
   statistics to the standby, and has a log verdict that catches each of three
   canned bad logs;
-- the empty standby chains are jumped to before the rules they must
-  precede, and the catch-all VRRP drop exists and comes before any other
-  accept. With failover off nothing accepts VRRP. With it on, the VRRP accept
-  comes before `ct state established`, no VRRP drop comes before it, and every
-  drop that protects the standby comes before the accept it guards: its SSH at
-  `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
-  `gw-dns`, and the standby's own traffic to Traefik;
+- the empty standby chains are jumped to before the rules they must precede,
+  and the catch-all VRRP drop exists and comes before any accept that could
+  admit VRRP from anyone else, `ct state established` among them. With
+  failover off nothing accepts VRRP. With it on, the VRRP accept comes before
+  `ct state established`, no VRRP drop comes before it, and every drop that
+  keeps the standby and this Pi apart comes before any accept that could admit
+  what it stops: the standby's way to this Pi's SSH and wg-easy, its own SSH
+  at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
+  `gw-dns`, and its traffic to Traefik. The ruleset is read as `nft` reads it,
+  quotes, comments and braces included, and a standby chain is read in place
+  of its jump, up to sixteen chains deep; a rule the check cannot read, such
+  as a verdict map, a `$variable`, everything after a word it does not know,
+  such as `ct original`, or a protocol, connection state or interface pattern
+  it does not recognise, counts as one that may admit, and a ruleset it cannot
+  read, such as one with an `insert rule` or an `include`, fails every order
+  check as unverified;
 - with a checkout of selfhost-gateway-backup beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
@@ -281,9 +306,13 @@ bound to them:
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
-- `AUTHENTIK_BOOTSTRAP_PASSWORD`: Authentik reads it on an empty database
-  only. Change `akadmin`'s password in Authentik, and this line if you keep it
-  as the record;
+- `AUTHENTIK_BOOTSTRAP_PASSWORD`: while an account named `akadmin` exists,
+  Authentik never reads it again. Change `akadmin`'s password in Authentik,
+  and this line if you keep it as the record. If no account has that name,
+  Authentik's own events blueprint makes `akadmin` again with this password
+  on an upgrade that changes that blueprint, whatever this repository does,
+  so deactivate `akadmin` rather than delete or rename it (step 4 of
+  [Post-install](#post-install)). It cannot be emptied: Compose requires it;
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
@@ -313,7 +342,8 @@ deployment is alive. It asserts what only a running system can show: that no
 container is crash-looping (the failure mode that presents as "running"), that
 AdGuard answers and the `*.${DOMAIN}` rewrite is in place, that `acme.json`
 holds one wildcard rather than a certificate per hostname, that Squid denies
-private destinations, that the host bouncer owns its nftables table, that it
+private destinations, a LAN host's and a container's address alike, that the
+host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
 minutes, which proves each is loaded and holds a key the LAPI accepts, that
 Authentik's MFA stage still forces enrolment, that Uptime Kuma holds exactly
@@ -353,7 +383,7 @@ Both are questions a client has to answer for itself:
 
 ```bash
 make client-env                     # on the Pi: prints seven addressing values, nothing secret
-eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"   # on a laptop, wired or wireless
+eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
 
@@ -442,14 +472,18 @@ openssl rand -base64 36          # PG_PASS
 openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
-openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD  (a fresh install only)
+openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
-Authentik's own bootstrap blueprint on an empty database and never read again.
-An install that predates it leaves it empty. `JELLYFIN_OIDC_CLIENT_SECRET` is
-the secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
+Authentik's own bootstrap blueprint on a database it has not set up, and again
+only if no account named `akadmin` exists when an upgrade runs that blueprint.
+It is required even so: started on an empty database without it,
+Authentik would offer `akadmin`'s password to whoever opened
+`https://auth.<domain>/` first. An install that predates it sets any generated
+value, which its `akadmin` never sees. `JELLYFIN_OIDC_CLIENT_SECRET` is the
+secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
 value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 `make validate` compares the two when that checkout sits beside this one. To
 rotate it, change it in both, then `make reload` here and `make sso` there.
@@ -460,9 +494,12 @@ neither.
 takes it once, on its first start, hashes it into its own database and never
 reads it again, so changing it in `.env` later changes nothing; reset it with
 `docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
-environment, which the socket proxy's `CONTAINERS=1` exposes to Traefik, Dozzle
-and Vector — the same class as `PG_PASS` today. Changing it in the UI after
-install leaves that copy inert.
+environment, which container inspect exposes to Traefik, Dozzle and Vector
+through the socket proxy — the same class as `PG_PASS` today. Changing it in
+the UI after install leaves that copy inert. The list, inspect, logs and
+stats are all the proxy serves them under `/containers`: its template
+refuses `archive`, `export` and `attach/ws`, which would hand out wg-easy's
+database, keys and all (AGENTS.md §5).
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
@@ -470,7 +507,7 @@ without disarming the other.
 
 ## Reinstalling
 
-A new `.env` gets new secrets, and three volumes keep state bound to the old
+A new `.env` gets new secrets, and four volumes keep state bound to the old
 ones:
 
 | Volume | Holds | Bound to |
@@ -478,17 +515,19 @@ ones:
 | `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD` |
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
+| `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
 
 Deleting the checkout leaves them in place, and so do `docker volume prune`
 without `-a` and `docker system prune --volumes`, which leave named volumes
 alone, and `docker compose down -v`, which never removes an external one.
 `setup.sh`'s env step therefore refuses to generate secrets while any of the
-three exists. Either keep the old state, by putting back the `.env` that made
-it and resuming with `./scripts/setup.sh --from preflight`, or start clean:
+four exists, or while Docker cannot be asked. Either keep the old state, by
+putting back the `.env` that made it and resuming with
+`./scripts/setup.sh --from preflight`, or start clean:
 
 ```bash
 docker ps -aq --filter name=^gw- | xargs -r docker rm -f
-docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data
+docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma
 ./scripts/setup.sh
 ```
 
@@ -503,6 +542,10 @@ If one is missed, it shows up later:
   container never created the account;
 - `gw_crowdsec_data`: the bouncer step finds the LAPI refusing a key and
   registers that key again, so this one repairs itself;
+- `gw_uptime_kuma`: the monitors step says Uptime Kuma refused the login.
+  Its monitors are declared and its history expendable, so remove the volume:
+  `docker compose rm -sf uptime-kuma && docker volume rm gw_uptime_kuma &&
+  sudo ./scripts/host-prep.sh && make up`;
 - `gw_authentik_db`: `gw-authentik-server` and `gw-authentik-worker` restart
   with `password authentication failed for user "authentik"`. Put back the old
   `PG_PASS`, or, with nothing in Authentik yet, start it afresh:
@@ -559,7 +602,7 @@ flowchart TB
   NAMES --> OUT
 
   OUT[".partial-STAMP/ — MANIFEST,<br/>then SHA256SUMS over everything in it"]
-  OUT -->|"mv: only now does it match the<br/>drill's 20* glob and become a backup"| GEN["BACKUP_DEST/STAMP"]
+  OUT -->|"mv: only now is it named like a<br/>generation, and so a backup"| GEN["BACKUP_DEST/STAMP"]
   GEN --> PRUNE["retention — the newest fifteen kept"]
   GEN -.->|"only when BACKUP_OFFBOX_REMOTE and a<br/>recipient are both set; off by default"| PUSH["backup-push.sh<br/>tar, age, rclone copyto"]
   GEN --> DRILL{{"restore.sh --drill, weekly:<br/>checksums, every archive, crowdsec.db and wg-easy.db<br/>integrity, wg-easy setup closed, and the dump<br/>replayed into a throwaway Postgres"}}
@@ -610,13 +653,17 @@ list of variable names is recorded and the script says so.
 ```bash
 age-keygen -o ~/.age/gateway.key      # keep the private key OFF the Pi
 # BACKUP_AGE_RECIPIENT=age1...        # the public half goes in .env
-age -d -i ~/.age/gateway.key env.age > .env   # when restoring
+(umask 077; age -d -i ~/.age/gateway.key -o .env env.age)   # when restoring
 ```
 
 The drill is the part that matters. It verifies the checksums, checks every
 volume archive is readable, then replays the Authentik dump into a throwaway
 Postgres on a `none` network and asserts the schema and `authentik_core_user`,
 `authentik_core_application` and `authentik_flows_flow` came back populated.
+It replays exactly as a real restore does — into a cluster the image has just
+initialised, in one transaction, then the same assertions — so a pass is a
+statement about the restore. It also reports `env.age`, which it cannot open,
+as present and matching `SHA256SUMS`.
 Nothing running is touched, so it runs unattended every Sunday via the timer
 `schedule.sh` installs — an hour after the nightly backup the same script
 schedules, which is what gives the drill something to verify. Check both with:
@@ -631,6 +678,35 @@ database and brings everything back up:
 
 ```bash
 make restore FROM=/srv/backup/gateway/20260101-030000
+```
+
+The database is never replayed over the live one. A dump's `--clean` drops
+only what it names, so a table added by a later Authentik stays behind, and
+rolling back an upgrade used to stop half way with the gateway down. Instead
+the restore first replays the dump into a throwaway Postgres, as the drill
+does, while the gateway still runs, and stops there if it fails. Then it
+copies `gw_authentik_db` to `gw_authentik_db_prerestore`, empties it, lets the
+image initialise a cluster, replays the dump in one transaction and checks it
+again. The copy is the way back. A restore that
+stops part way says so; run it again and it keeps that copy and starts the
+database from empty. Until it finishes, the nightly backup refuses to run.
+Once Authentik works on the restored database, remove the copy; the next
+restore refuses while it exists:
+
+```bash
+docker volume rm gw_authentik_db_prerestore
+```
+
+Going back to the copy instead puts back the database alone: the other volumes
+stay as the backup had them, and after a Postgres major bump the image has to
+go back first too.
+
+```bash
+docker compose down
+docker run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to alpine:3.24 \
+  sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
+sudo rm -f /var/lib/gateway-restore/unfinished
+make up
 ```
 
 Stopping the stack stops AdGuard, so the restore first hands `DNS_VIP` to the
@@ -681,7 +757,7 @@ which encrypts each night's backup and copies it off at 03:45:
 ```bash
 # .env
 BACKUP_AGE_RECIPIENT=age1...              # the public half; see above
-BACKUP_OFFBOX_REMOTE=b2:house/gateway     # any rclone remote and path
+BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
 ```
 
 ```bash
@@ -690,6 +766,53 @@ sudo rclone config                        # as root: the timer runs as root
 sudo ./scripts/schedule.sh                # installs the timer
 make backup-push                          # send the newest one now
 ```
+
+**The key must not be able to delete.** `copyto` stops the push deleting
+anything, but root on a compromised Pi reads the same `rclone.conf`, so what
+keeps the off-box copies is the key's scope. Every run, after the upload or
+on finding the newest generation already pushed, the push writes a probe of a
+few bytes beside the backups, `.gateway-delete-probe-<time>`, and tries to
+delete it for good. If it can, the unit fails, after the copy itself has been
+made and recorded. The name is new each run because a hard delete on B2
+removes only the newest version, so under one name the first night's probe
+would answer for every later key. A probe the key could not delete stays, one
+a night; a lifecycle rule on that prefix, set with a credential other than
+the Pi's, clears them. The key each provider needs:
+
+- **Backblaze B2:** an application key restricted to the bucket, with
+  `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
+  `deleteFiles`, `writeBuckets` or the file-lock capabilities. `readFiles`
+  is needed because rclone 1.60.1 looks an object up with a HEAD on its
+  download URL and treats any answer but 404 or 400 as an error
+  (`backend/b2/b2.go`, `getMetaData`); the objects are encrypted to a key
+  that is not on the Pi. Any key that can write can also *hide* a file, which
+  keeps its versions, so set the bucket's lifecycle with the master key to
+  keep hidden versions for longer than a compromise could go unnoticed. The
+  probe exercises `deleteFiles` alone, so confirm the rest in the key's
+  capability list: `writeBuckets` could set a lifecycle rule that deletes.
+- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
+  the Pi's user allowing `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`
+  on the bucket and nothing else. In particular it must not allow
+  `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+  `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
+  is there because rclone 1.60.1 reads an object's head before it replaces
+  it, and stops on any answer but 404 (`fs/operations/operations.go`,
+  `copyFile`). Lifecycle rules are set with another credential. The probe
+  asks for `DeleteObject` with no version, which is what rclone sends
+  (`backend/s3/s3.go`, `Remove`); the deny on `DeleteObjectVersion` it does
+  not exercise, so check that once by hand, with the Pi's credential:
+  `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
+  must be refused.
+
+A remote with no credential that can write without deleting — OneDrive,
+Google Drive, Dropbox, a plain SFTP account — is not supported: the push makes
+the copy and then fails, every night, and alerts (AGENTS.md §5). After the
+update that brought the probe, that alert on such a remote is expected.
+
+Name the remote in `rclone.conf`. An inline connection string
+(`:s3,…:bucket`) or a `remote,key=value:` override carries the key into
+rclone's command line, which any local account can read while it uploads, and
+into the journal and syslog, so `make validate` and the push refuse both.
 
 Four things about it are deliberate:
 
@@ -704,9 +827,9 @@ Four things about it are deliberate:
   `BACKUP_AGE_RECIPIENT`, and `make validate` fails if you set one variable and
   not the other, because that combination silently installs no timer at all.
 - **`copyto`, never `sync`.** A sync makes the far side mirror this host, so a
-  compromised Pi could erase the one copy meant to survive it. Nothing here
-  ever deletes remotely; retention off-box belongs to the provider's lifecycle
-  rules or object versioning, where the Pi's credential cannot reach it.
+  wrong Pi would erase the one copy meant to survive it. Nothing here ever
+  deletes remotely; retention off-box belongs to the provider's lifecycle
+  rules or object versioning, set with a credential the Pi does not hold.
 - **`BACKUP_DEST` is never the remote.** Pointing it at a mounted share means a
   link that drops mid-run leaves no local copy, and the drill has nothing to
   verify.
@@ -721,6 +844,14 @@ rclone copyto b2:house/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
 age -d -i ~/.age/gateway.key 20260101-030000.tar.age | tar xf -
 sudo ./scripts/restore.sh --drill --from ./20260101-030000
 ```
+
+`BACKUP_DEST` need not exist on a rebuilt Pi for that. The drill proves a
+fetched backup restores, not who wrote it: age to a public recipient says
+nothing about the sender, and `SHA256SUMS` travels inside the envelope. If the
+Pi was compromised, restore a generation older than the compromise, listed
+with `rclone lsl --b2-versions` or `--s3-versions` in case a newer object was
+written over it. The drill and the restore treat everything a backup supplies
+as data, so a forged one fails them rather than running anything.
 
 ## Keeping the pins honest
 
@@ -876,24 +1007,40 @@ ahead of the code.
      it from there;
    - the invitation flow. `make invite FOR=<name>` prints a link that works
      once and expires after `DAYS`, seven unless given. Whoever opens it
-     chooses a username and a password, which Authentik's password policy
-     checks, enrols a second factor, and joins `jellyfin-users`. The link is
-     spent the moment it is opened, so it is finished in one browser; revoke
-     an unused one under Directory, Invitations.
+     chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
+     unlike any existing one ignoring case, and a password, which Authentik's
+     password policy checks, enrols a second factor, and joins
+     `jellyfin-users`. Jellyfin knows the account as `sso-<username>`, so no
+     chosen name can land on a local Jellyfin account; name none of those
+     `sso-` anything. The link is spent the moment it is opened, so it is
+     finished in one browser; revoke an unused one under Directory,
+     Invitations. The account also passes forward auth on every route bound
+     to no group, `api.<domain>` today, which `make invite` names.
 
    To make someone an administrator, add them to `gateway-admins` under
    Directory, Groups: the blueprint set that group's members once, when it
-   created it, and never again. Add recovery codes from the user's own
-   settings, and keep `ak create_recovery_key 15 akadmin` in mind for the day
-   a device is lost (docs/03-security.md). `make smoke` compares what
-   Authentik holds with the blueprints and names each difference;
+   created it, and never again. Add the person; never make their group a
+   child of it, which makes every member of that group an administrator, and
+   which `make smoke` names for a household group. An administrator of
+   Authentik itself, in `authentik Admins`, belongs in `gateway-admins` too:
+   `make smoke` names any account that can sign in as a superuser outside it,
+   and any with no second factor. Once you have one of your own, deactivate
+   `akadmin` under Directory, Users; never delete or rename it. Authentik's
+   bootstrap blueprint, which its events blueprint applies on any upgrade
+   that changes that one, makes `akadmin` again whenever no account has the
+   name: a superuser with `AUTHENTIK_BOOTSTRAP_PASSWORD` and no device yet.
+   Add recovery codes from the user's own settings, and keep
+   `ak create_recovery_key 15 <administrator>` in mind for the day a device
+   is lost (docs/03-security.md). `make smoke`
+   compares what Authentik holds with the blueprints and names each difference;
    `./scripts/authentik-blueprints.sh` applies them again. A route added
    later needs its provider in `access.yaml` too, and `make validate` fails
    until it has one.
 
-   An install from before the blueprints keeps `akadmin` as it is: leave
-   `AUTHENTIK_BOOTSTRAP_PASSWORD` empty, add `JELLYFIN_OIDC_CLIENT_SECRET`,
-   and `make reload`. A provider or application made by hand under the same
+   An install from before the blueprints keeps `akadmin` as it is: set
+   `AUTHENTIK_BOOTSTRAP_PASSWORD` to a generated value, which a database
+   Authentik has set up never reads, add `JELLYFIN_OIDC_CLIENT_SECRET`, and
+   `make reload`. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for

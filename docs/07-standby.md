@@ -276,9 +276,10 @@ needs the standby's account on the Pi. A pull would need the Pi's admin
 account on the Zero, a lesser box that runs the same internet-facing parsers.
 The Pi's AdGuard password never leaves the Pi, but on the Pi it is exposed
 while each sync runs. `ADGUARD_PASSWORD` and `STANDBY_ADGUARD_PASSWORD` then
-sit in `gw-adguardhome-sync`'s environment as plain text, readable through the
-socket proxy's `CONTAINERS=1` by Traefik, Dozzle and Vector. That is the class
-`PG_PASS` and `WG_ADMIN_PASSWORD` are already in (AGENTS.md §5).
+sit in `gw-adguardhome-sync`'s environment as plain text, readable by Traefik,
+Dozzle and Vector through container inspect, which the socket proxy serves
+them. That is the class `PG_PASS` and `WG_ADMIN_PASSWORD` are already in
+(AGENTS.md §5).
 
 **The tool cannot report its own failure.** adguardhome-sync v0.9.3 exits 0
 after an origin it could not log in to, a standby that was off, or an action
@@ -304,7 +305,7 @@ unit:
    standby's split horizon away with the Pi's.
 2. **Divergence guard.** The standby's compared sections (§5) are checked
    against `/var/lib/gateway-standby-sync/last.json`, a record of what the
-   last good push left there. A section that differs from that record **and**
+   last push left there. A section that differs from that record **and**
    from what the Pi is about to send was changed on the standby, and the push
    would erase it. The script prints the difference and refuses. A section
    that differs from the record but already matches the Pi costs nothing and
@@ -331,15 +332,22 @@ unit:
    `.env`. The log fails the run on any line at `ERROR`, `DPANIC`, `PANIC` or
    `FATAL`, on any `Versions do not match`, or if no `Sync done` appears at
    `INFO`.
-4. **Post-verify.** Both AdGuards are read back and compared, whatever the
+4. **Record.** The standby is read back straight after the run, before
+   anything is judged, and its state, its blocklists included, goes to
+   `last.json`, at mode 0600, written atomically. A push that wrote and then
+   failed a later check is recorded as well. Otherwise the record would still
+   describe the push before it, and the Pi's next change would read as an edit
+   on the standby, refused until `FORCE=1`. Before the run the guard accepted
+   everything the standby held, or `FORCE=1` overrode it, so what it holds now
+   is this push's doing. An edit made on the standby during those seconds is
+   the exception, and the next push overwrites it.
+5. **Post-verify.** Both AdGuards are read back and compared, whatever the
    tool said. The sections are the AdGuard version, rewrites, the rewrite
    switch, custom rules, allowlists, the filtering switch and interval,
    clients by name and ID, blocked-service IDs, access lists and thirteen DNS
    settings. Blocklists are not among them, because each side owns its own.
    Then the standby must answer `vrrp-probe.${DOMAIN}` and `alive.gw-health`
    through its own AdGuard.
-5. **Record.** The standby's state, its blocklists included, goes to
-   `last.json`, at mode 0600, written atomically.
 
 The unit sets `TimeoutStartSec=5min`, and `ExecStopPost` removes a run
 container that a timeout left behind. It takes the script's own lock to do
@@ -600,9 +608,13 @@ standby. That is expected, and it is the same alert a real outage sends.
 ### 9.2 Restart, update, restore, reboot
 
 - **`make restart` and `make update` wrap it.** They hand over, run Compose,
-  and reclaim. The reclaim runs even when Compose fails, so the Pi is never
-  left demoted. A refused handover is printed, and the command carries on with
-  the old gap: the LAN has no DNS while AdGuard is recreated.
+  and reclaim. The reclaim is an `EXIT` trap in the shell that runs Compose,
+  so it runs when Compose fails, on a Ctrl-C and when the SSH session drops,
+  and `failover-ctl.sh` puts the flag back itself if it is interrupted during
+  its 15 s wait. The Pi is left demoted only if the reclaim's `sudo` cannot
+  run, and then the command says to run `make reclaim`. A refused handover is
+  printed, and the command carries on with the old gap: the LAN has no DNS
+  while AdGuard is recreated.
 - **`restore.sh` hands over before `docker compose down`, and refuses** if the
   standby does not take the address. `--no-standby` accepts the outage instead:
 

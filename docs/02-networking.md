@@ -15,7 +15,9 @@ so Docker's DNAT preserves the peer address end to end.
 Consequences of the change: the UI is routed by the file provider to
 `http://<PI_LAN_IP>:51821` rather than by Docker labels, and port 51821 is
 reachable on the Pi's LAN interface directly — `gateway.nft` admits it from
-`@trusted_admin` only. Since wg-easy 15 the raw port serves the page but cannot
+`@trusted_admin`, and from `gw_edge` to `<PI_LAN_IP>`, where Traefik's route
+and Uptime Kuma's monitor ask it; every other bridge is refused, though not
+every other `gw_edge` container (AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot
 hold a login: the session cookie is `Secure`, as it must be for the
 `https://vpn.<domain>` route through `chain-internal`, and a browser discards
 it over plain HTTP. When Traefik itself is the thing that is down, the recovery
@@ -188,9 +190,13 @@ make inventory             # who is here, what it grants them, what is new since
 It reports every address the Pi can see — AdGuard's persistent clients,
 auto-clients and query stats, its own neighbour table, and wg0's peers — and
 for each, the grants above that the address actually holds. Those grants are
-read out of the templates on every run rather than restated in the script, so
-widening `lan-only` shows up in the next report instead of silently making the
-tool wrong.
+read out of the templates, as `render.sh` renders them, on every run rather
+than restated in the script, so widening `lan-only` — by a variable or a
+literal range — shows up in the next report instead of silently making the
+tool wrong. A grant it cannot read as address ranges fails the run rather than
+printing less than the truth. The baseline is refused while any source did not
+answer, because the next run that reaches it would report everything it sees
+as new; `make inventory-baseline FORCE=1` records it anyway.
 
 Two limits, both structural. The Pi is not the LAN's default gateway, so every
 source is a device *volunteering* something: a device that never queries
@@ -338,7 +344,7 @@ entire point:
 
 | Direction | Policy | Rationale |
 |---|---|---|
-| LAN → DMZ | allow | administration, Traefik reaching backends |
+| LAN → DMZ | allow, from `${LAN_SUBNET}` only | administration; a forward put back on the router brings nothing in |
 | VPN → DMZ | allow | same, remotely |
 | DMZ → LAN | **drop** | the rule the whole design exists for |
 | DMZ → VPN | **drop** | as above |
@@ -346,6 +352,7 @@ entire point:
 | DMZ → internet | allow, masqueraded | updates, outbound API calls |
 | DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
 | DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
+| DMZ, from outside `${DMZ_SUBNET}` | **drop**, first in `input` and `forward` | forged: a DMZ host posing as a LAN device |
 | any → established | allow | replies to permitted flows |
 
 The table is a set of permissions; the ruleset is an ordered list, and the
@@ -353,13 +360,15 @@ order is where the enforcement actually lives.
 
 ```mermaid
 flowchart TB
-  P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R1
+  P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R0
+  R0{"from outside ${DMZ_SUBNET}?"} -->|"yes"| D0(["drop — forged, before<br/>even ct state established"])
+  R0 -->|"no"| R1
   R1{"to @docker_nets on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
   R1 -->|"no"| R2{"to @docker_nets on 80 or 443?"}
   R2 -->|"yes"| A2(["accept — Traefik, and nothing else on that network"])
   R2 -->|"no"| R3{"to @lan_nets, @vpn_nets,<br/>@docker_nets or ${ROUTER_IP}?"}
   R3 -->|"yes"| D1(["drop"])
-  R3 -->|"no"| R4{"to 10/8, 172.16/12,<br/>192.168/16 or 169.254/16?"}
+  R3 -->|"no"| R4{"to 10/8, 100.64/10, 172.16/12,<br/>192.168/16 or 169.254/16?"}
   R4 -->|"yes"| D2(["drop — egress is internet-only"])
   R4 -->|"no"| R5{"out ${LAN_IF}, to port 53 or 853?"}
   R5 -->|"yes"| D3(["drop — AdGuard or no resolver at all"])

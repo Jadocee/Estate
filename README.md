@@ -163,8 +163,8 @@ that was supposed to authenticate them.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
    hop on every request — material on a Pi 4. With nothing published it screens
-   only callers from outside the trusted ranges, which reach Traefik through a
-   mistake at the router alone: a tripwire now, not the front door. CrowdSec
+   only callers from outside the trusted ranges: DMZ hosts, and anyone a
+   mistake at the router lets in. A tripwire now, not the front door. CrowdSec
    itself only needs to be reachable on `gw_security`, which is why that
    network is not `internal`: the agent requires egress for hub updates and the
    community blocklist.
@@ -186,8 +186,8 @@ that was supposed to authenticate them.
    taken through the online-backup API, because both run in rollback-journal
    mode and a plain copy of either restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
    an age recipient and each night's backup is encrypted and copied off the
-   device too — `copyto`, never `sync`, so this host cannot erase the copy that
-   is meant to outlive it.
+   device too, with a storage key that cannot delete, which every push checks
+   on a probe, so the copy can outlive a compromise of this host.
 10. **Monitoring is declared, and asks the backend.** Uptime Kuma's monitors
     live in `config/templates/uptime-kuma`, and `scripts/uptime-kuma.sh` makes
     Kuma hold exactly those on every install and reload, through the same
@@ -227,6 +227,7 @@ that was supposed to authenticate them.
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's client, invitations, the second factor
+│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
@@ -304,7 +305,7 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
-make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and nothing else
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and api.<domain>
 make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template

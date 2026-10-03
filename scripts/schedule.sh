@@ -67,10 +67,17 @@ ${TRAEFIK_LOGS}/access.log {
         # container IS running, Traefik keeps writing to the rotated inode and
         # every HTTP detection stops - so that case is logged rather than
         # discarded. A container that is simply absent is not an error.
-        if /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null | grep -q true; then
-            /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
+        # Each docker call is bounded: logrotate runs this synchronously and
+        # saves its state only at the end, so a wedged daemon would otherwise
+        # stop every later log on the host from rotating.
+        running=\$(/usr/bin/timeout 20 /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
+        if [ \$? -eq 124 ]; then
+            logger -t gateway-logrotate -p daemon.err \
+                "docker did not answer within 20 s; Traefik is still writing to the rotated file"
+        elif [ "\${running}" = true ]; then
+            /usr/bin/timeout 20 /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
                 logger -t gateway-logrotate -p daemon.err \
-                    "USR1 to gw-traefik failed; Traefik is still writing to the rotated file"
+                    "USR1 to gw-traefik failed or timed out; Traefik is still writing to the rotated file"
         fi
     endscript
 }
@@ -258,7 +265,12 @@ PUSHTIMER
 
   systemctl daemon-reload
   systemctl enable --now gateway-backup-push.timer
-  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${BACKUP_OFFBOX_REMOTE}"
+  # Not repeated when it is a connection string, which carries the credential;
+  # the push refuses one, and so the unit will fail until it is named.
+  offbox_to="${BACKUP_OFFBOX_REMOTE}"
+  [[ "${offbox_to}" == *:* && -n "${offbox_to%%:*}" && "${offbox_to%%:*}" != *[,=]* ]] ||
+    offbox_to="a connection string, not shown, which backup-push.sh refuses"
+  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${offbox_to}"
 else
   # Removed rather than left behind: a timer still firing at a remote the
   # operator has since removed from .env fails every night for a reason that is

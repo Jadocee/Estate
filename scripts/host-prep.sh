@@ -82,8 +82,31 @@ chmod 0700 "$(volume_path gw_adguard_work)"
 # to exist before anything creates that container — 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render
 # only runs at start. It is re-rendered on every 'up' regardless.
+#
+# Rendered aside and installed only where it differs. The stack step takes a
+# reader started after its files were last written to have read them, so an
+# identical file rewritten here, on every reload, had it recreate CrowdSec at
+# the first reload after each reboot or restart, for nothing.
 mkdir -p "${ROOT}/config/rendered/crowdsec"
-render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
+whitelist="$(mktemp -d "${ROOT}/config/rendered/.crowdsec.XXXXXX")"
+trap 'rm -rf "${whitelist}"' EXIT
+# Explicit, not left to set -e: the prune below would take the live whitelist
+# with it if a failed render ever carried on.
+render_trees "${ROOT}" "${whitelist}" crowdsec >/dev/null || exit 1
+# What render.sh would have pruned first: a file with no template behind it.
+for existing in "${ROOT}/config/rendered/crowdsec"/*; do
+  if [[ -f "${existing}" && "${existing}" != *.rendering && ! -e "${whitelist}/crowdsec/${existing##*/}" ]]; then
+    rm -f "${existing}"
+  fi
+done
+for staged in "${whitelist}"/crowdsec/*; do
+  [[ -f "${staged}" ]] || continue
+  dest="${ROOT}/config/rendered/crowdsec/${staged##*/}"
+  if ! cmp -s "${staged}" "${dest}" || [[ "$(stat -c %a "${staged}")" != "$(stat -c %a "${dest}")" ]]; then
+    mv -f "${staged}" "${dest}"
+  fi
+done
+rm -rf "${whitelist}"
 
 # Restarting Docker takes the whole gateway down, so it happens only when the
 # configuration actually changes. This script is meant to be safe to re-run,
@@ -97,26 +120,75 @@ render_trees "${ROOT}" "${ROOT}/config/rendered" crowdsec >/dev/null
 # and CrowdSec's first start with it. No container needs the *.DOMAIN rewrite,
 # and Squid pins AdGuard itself. timeout:5 outlasts Docker's four seconds per
 # upstream, so a silent first resolver still fails over to the second.
+#
+# Only these six keys are this gateway's. They are merged into whatever the file
+# already holds, never written over it: a data-root moved to an SSD, or any
+# other key of the operator's, used to vanish at the next reload, and Docker
+# came back on an empty /var/lib/docker with every network and volume missing.
 mkdir -p /etc/docker
+command -v python3 >/dev/null || { echo "python3 is required to merge /etc/docker/daemon.json" >&2; exit 1; }
 candidate="$(mktemp)"
-cat >"${candidate}" <<'DAEMON'
-{
-  "userland-proxy": false,
-  "live-restore": true,
-  "dns": ["1.1.1.1", "9.9.9.9"],
-  "dns-opts": ["edns0", "timeout:5", "attempts:2"],
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "10m",
-    "max-file": "3"
-  }
+trap 'rm -f "${candidate}"' EXIT
+dockerd_args="$(systemctl show -p ExecStart --value docker.service 2>/dev/null || true)"
+changed="$(DOCKERD_ARGS="${dockerd_args}" python3 - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
+import json, os, re, sys
+
+path, out = sys.argv[1], sys.argv[2]
+owned = {
+    "userland-proxy": False,
+    "live-restore": True,
+    "dns": ["1.1.1.1", "9.9.9.9"],
+    "dns-opts": ["edns0", "timeout:5", "attempts:2"],
+    "log-driver": "json-file",
+    "log-opts": {"max-size": "10m", "max-file": "3"},
 }
+try:
+    text = open(path).read()
+except FileNotFoundError:
+    text = ""
+try:
+    have = json.loads(text) if text.strip() else {}
+except ValueError as exc:
+    sys.exit("%s is not valid JSON (%s), and dockerd would refuse it as well. "
+             "Correct it, then run this again." % (path, exc))
+if not isinstance(have, dict):
+    sys.exit("%s does not hold a JSON object; correct it, then run this again." % path)
+
+def same(a, b):
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+changes = [k for k, v in owned.items() if k not in have or not same(have[k], v)]
+if not changes:
+    sys.exit(0)
+
+# dockerd refuses to start when a setting is both a flag and a key in the file,
+# so a restart into that would take Docker down. Refused before anything moves.
+argv = re.search(r"argv\[\]=([^;]*)", os.environ.get("DOCKERD_ARGS", ""))
+flags = {re.sub(r"=.*", "", a)[2:] for a in (argv.group(1).split() if argv else [])
+         if a.startswith("--")}
+clash = sorted(flags & {"userland-proxy", "live-restore", "dns", "dns-opt",
+                        "log-driver", "log-opt"})
+if clash:
+    sys.exit("docker.service passes --%s to dockerd, and this gateway sets the same in %s; "
+             "dockerd would refuse to start with both. Remove the flag from the unit's "
+             "drop-in, then run this again." % (", --".join(clash), path))
+
+merged = dict(have)
+merged.update(owned)
+with open(out, "w") as f:
+    json.dump(merged, f, indent=2)
+    f.write("\n")
+for k in changes:
+    print("  %s: %s -> %s" % (k, json.dumps(have[k]) if k in have else "unset", json.dumps(owned[k])))
 DAEMON
-if cmp -s "${candidate}" /etc/docker/daemon.json; then
+)"
+if [[ ! -s "${candidate}" ]]; then
   echo "Docker daemon configuration already correct — not restarting."
 else
+  echo "Docker daemon configuration: setting this gateway's keys, keeping every other key;"
+  printf '%s\n' "${changed}"
+  echo "restarting docker."
   install -m 0644 "${candidate}" /etc/docker/daemon.json
-  echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
   # live-restore keeps containers running across the restart, with the settings
   # they were created with - resolvers included.
@@ -198,19 +270,5 @@ systemctl restart systemd-timesyncd 2>/dev/null || true
 
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf
-
-# CrowdSec parses /var/log/auth.log for SSH brute force. A journald-only host
-# has nothing there to parse, and the firewall bouncer then has no host-side
-# decisions to enforce.
-if [[ ! -f /var/log/auth.log ]]; then
-  if command -v apt-get >/dev/null; then
-    echo "No /var/log/auth.log — installing rsyslog so CrowdSec can see SSH activity."
-    apt-get update -qq && apt-get install -y -qq rsyslog
-    systemctl enable --now rsyslog
-  else
-    echo "WARNING: no /var/log/auth.log and no apt-get. CrowdSec will not see SSH" >&2
-    echo "         activity, so the firewall bouncer has no host-side decisions." >&2
-  fi
-fi
 
 echo "Host preparation complete."

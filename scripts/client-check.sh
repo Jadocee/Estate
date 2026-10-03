@@ -4,7 +4,7 @@
 # downstream access point - not on the gateway.
 #
 #   on the Pi:      make client-env        # prints the addressing; nothing secret
-#   on the client:  eval "$(ssh pi 'cd selfhost-gateway && make -s client-env')"
+#   on the client:  eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"
 #                   ./scripts/client-check.sh [--strict]
 #
 # Why a second script exists at all: the Pi is not the LAN's default gateway
@@ -303,9 +303,15 @@ if [[ "${OS}" == Linux && -n "${IFACE}" ]]; then
                    sed -n 's/.*dhcp_server_identifier = \([0-9.]*\).*/\1/p' | head -n1)"
   fi
   if [[ -z "${dhcp_server}" ]]; then
+    # networkd names each lease file by interface index and nothing inside it
+    # names the interface (systemd v257 src/network/networkd-link.c:2704), so
+    # only this interface's index may be read: a glob takes whichever sorts
+    # first, and "35" sorts before "4".
+    ifindex="$(cat "/sys/class/net/${IFACE}/ifindex" 2>/dev/null)"
     for lease in "/var/lib/dhcp/dhclient.${IFACE}.leases" /var/lib/dhcp/dhclient.leases \
-                 /var/lib/NetworkManager/dhclient-*-"${IFACE}".lease /run/systemd/netif/leases/*; do
-      [[ -r "${lease}" ]] || continue
+                 /var/lib/NetworkManager/dhclient-*-"${IFACE}".lease \
+                 "${ifindex:+/run/systemd/netif/leases/${ifindex}}"; do
+      [[ -f "${lease}" && -r "${lease}" ]] || continue
       # dhclient: the LAST lease block naming this interface. networkd: a flat
       # SERVER_ADDRESS= file, one per interface index.
       dhcp_server="$(awk -v i="${IFACE}" '
@@ -347,29 +353,54 @@ fi
 #    Pi's. systemd-resolved queries every default-route link's servers AND its
 #    global DNS= list in parallel, so both are "this device's resolvers".
 # ---------------------------------------------------------------------------
-resolvers=""; forwarder=0
+resolvers=""; beside=""; forwarder=0
 if [[ "${OS}" == Linux ]]; then
   if need nmcli && [[ -n "${IFACE}" ]]; then
-    resolvers="$(nmcli -g IP4.DNS dev show "${IFACE}" 2>/dev/null | tr '|' '\n' | tr -d ' ' | sed '/^$/d')"
+    # IPv6 too: an RDNSS resolver from the router's RA sits beside the IPv4
+    # one, and is the case the IPv6 advice below exists for. -e no, because
+    # terse output escapes every ':' in an address with a backslash
+    # (NetworkManager 1.52.1 src/nmcli/utils.c:1355-1364).
+    resolvers="$(for f in IP4.DNS IP6.DNS; do nmcli -e no -g "${f}" dev show "${IFACE}" 2>/dev/null; done |
+                 tr '|' '\n' | tr -d ' ' | sed '/^$/d')"
   fi
   if need resolvectl; then
-    global="$(resolvectl dns 2>/dev/null | sed -n 's/^Global: *//p' | tr ' ' '\n')"
-    link_dns=""
-    [[ -n "${IFACE}" ]] && link_dns="$(resolvectl dns "${IFACE}" 2>/dev/null | sed 's/^[^:]*: *//' | tr ' ' '\n')"
-    resolvers="$(printf '%s\n%s\n%s\n' "${resolvers}" "${link_dns}" "${global}" | sed '/^$/d' | sort -u)"
+    # A query no routing domain claims goes to the Global servers and to every
+    # link that is a default route (systemd v257 man/systemd-resolved.service.xml
+    # :219-221), so all of those count, beside this interface's own. A long
+    # list wraps onto lines indented under the first (src/resolve/resolvectl.c
+    # :1554-1580), so those are joined back first.
+    rdns="$(resolvectl dns 2>/dev/null | awk '/^[^ ]/ {if (l != "") print l; l = $0; next} {l = l $0} END {if (l != "") print l}')"
+    links="$(resolvectl default-route 2>/dev/null | sed -n 's/^Link [0-9]* (\(.*\)): yes$/\1/p')"
+    [[ -n "${IFACE}" ]] && links="$(printf '%s\n%s' "${links}" "${IFACE}")"
+    resolved_dns="$(
+      sed -n 's/^Global:\(.*\)/\1/p' <<<"${rdns}"
+      while IFS= read -r l; do
+        [[ -n "${l}" ]] && grep -F "(${l}):" <<<"${rdns}" | sed -n 's/^Link [0-9]* ([^)]*)://p'
+      done <<<"${links}")"
+    resolvers="$(printf '%s\n%s\n' "${resolvers}" "$(tr ' ' '\n' <<<"${resolved_dns}")" | sed '/^$/d')"
   fi
-  if [[ -z "${resolvers}" && -r /etc/resolv.conf ]]; then
-    if grep -q '^nameserver 127\.' /etc/resolv.conf; then
+  # libc asks what resolv.conf lists, whatever any manager says, so its servers
+  # are this device's too. A loopback line only forwards, and only a manager's
+  # list can say where to: with none read, the check cannot run, whatever else
+  # resolv.conf lists beside it.
+  if [[ -r /etc/resolv.conf ]]; then
+    beside="$(awk '/^nameserver/ && $2 !~ /^(127\.|::1$)/ {print $2}' /etc/resolv.conf)"
+    if [[ -z "${resolvers//[[:space:]]/}" ]] &&
+       awk '/^nameserver/ && $2 ~ /^(127\.|::1$)/ {f = 1} END {exit !f}' /etc/resolv.conf; then
       forwarder=1
     else
-      resolvers="$(awk '/^nameserver/ {print $2}' /etc/resolv.conf)"
+      resolvers="$(printf '%s\n%s\n' "${resolvers}" "${beside}")"
     fi
   fi
+  resolvers="$(sed '/^$/d' <<<"${resolvers}" | sort -u)"
 elif [[ "${OS}" == Darwin ]]; then
   resolvers="$(scutil --dns 2>/dev/null | awk '/^resolver #1/,/^resolver #2/' | awk '/nameserver\[/ {print $3}')"
 fi
 if [[ ${forwarder} -eq 1 ]]; then
-  skip "advertised resolver — a local forwarder (127.x) sits in front of the system resolver; check its upstream by hand"
+  skip "advertised resolver — a local forwarder (127.x or ::1) sits in front of the system resolver; check its upstream by hand"
+  if [[ -n "${beside}" ]]; then
+    printf '      resolv.conf also lists %s beside it, which this device may ask directly.\n' "${beside//$'\n'/ }"
+  fi
 elif [[ -z "${resolvers//[[:space:]]/}" ]]; then
   skip "advertised resolver — could not read the system resolver list on ${OS}"
 else
