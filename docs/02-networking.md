@@ -168,11 +168,12 @@ internet. Publishing anything again reverses a recorded decision (AGENTS.md
 ### What LAN membership grants
 
 The tables above say what a chain reaches. They do not say who is on the LAN,
-and six rendered enumerations treat that as a credential:
+and seven rendered enumerations treat that as a credential:
 
 | Where | What membership grants |
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
+| `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
 | CrowdSec whitelist | decisions are never raised against the address |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
@@ -193,10 +194,14 @@ for each, the grants above that the address actually holds. Those grants are
 read out of the templates, as `render.sh` renders them, on every run rather
 than restated in the script, so widening `lan-only` — by a variable or a
 literal range — shows up in the next report instead of silently making the
-tool wrong. A grant it cannot read as address ranges fails the run rather than
-printing less than the truth. The baseline is refused while any source did not
-answer, because the next run that reaches it would report everything it sees
-as new; `make inventory-baseline FORCE=1` records it anyway.
+tool wrong. From the nftables ruleset it reads every rule that admits by
+source — an accept naming one, or a drop of every source outside one that
+matches more than the interface, as the LAN's gate on Traefik does — so a new
+one is reported without a change to the script. A grant it cannot read as
+address ranges fails the run rather than printing less than the truth. The
+baseline is refused while any source did not answer, because the next run that
+reaches it would report everything it sees as new;
+`make inventory-baseline FORCE=1` records it anyway.
 
 Two limits, both structural. The Pi is not the LAN's default gateway, so every
 source is a device *volunteering* something: a device that never queries
@@ -217,8 +222,9 @@ everything Traefik publishes, so the `lan-only`, `clientTrustedIPs` and
 would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
 standby's own firewall confines its containers' egress to the internet, so a
 compromised AdGuard or Unbound there cannot use the rest of the table. The
-host itself still holds the CrowdSec whitelist and Squid rows. Note also
-what is not in the Pi's path at all: a LAN device reaching
+host itself still holds the CrowdSec whitelist and Squid rows, and the
+`lan_nets` row's reach into every DMZ host, which nothing drops for it. Note
+also what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
 here can see. For the Proxmox host, its own firewall can refuse it
 (docs/08-proxmox.md §8).

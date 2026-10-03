@@ -39,12 +39,13 @@ hostile, what could it reach, and what does closing that cost?*
 
 ### `${LAN_SUBNET}` is this deployment's credential
 
-The answer to "what could it reach" is unusually specific here, because six
+The answer to "what could it reach" is unusually specific here, because seven
 rendered enumerations key on LAN membership:
 
 | Where | What LAN membership grants |
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace |
+| `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | decisions are never raised against the address |
@@ -65,7 +66,8 @@ accepts, and to everything Traefik publishes, so the `lan-only`,
 `clientTrustedIPs` and `forwardedHeadersTrustedIPs` rows reach nothing for it.
 Its own firewall keeps its containers' egress off every private address, so
 what it runs cannot use the rest of this table. The host keeps the CrowdSec
-whitelist and Squid rows.
+whitelist and Squid rows, and the `lan_nets` row's reach into every DMZ host,
+which nothing drops for it.
 
 ### The direction nobody argues
 
@@ -506,7 +508,7 @@ box forwards.
 
 Bridging costs the incidental inbound barrier the downstream NAT provided.
 Every wireless device is now individually inside `${LAN_SUBNET}` and therefore
-inside all six enumerations in §1. That is the trade, stated plainly: legible
+inside all seven enumerations in §1. That is the trade, stated plainly: legible
 logs and one fewer undocumented policy, in exchange for a larger trusted set.
 The `lan-only` split in §2.1 is what pays most of it back.
 
@@ -523,7 +525,8 @@ Wi-Fi.
 and passes LAN→WAN, and it does not know its WAN is your trusted LAN. So the
 direction nobody needed is blocked and the one that matters is wide open,
 masqueraded to a single address that inherits `lan-only`, `@trusted_admin`'s
-SSH and 51821 grants, Squid's `allow lan`, `clientTrustedIPs` and the CrowdSec
+SSH and 51821 grants, `@lan_nets`'s reach into every DMZ host, Squid's
+`allow lan`, `clientTrustedIPs`, `forwardedHeadersTrustedIPs` and the CrowdSec
 whitelist. The ER7206 cannot filter it either: that address and the Pi are on
 one subnet, so the traffic is switched and never routed. The genuine fault is
 the WAN's placement inside `${LAN_SUBNET}`, which is why the answer is bridge
@@ -745,7 +748,7 @@ no shell.
   Those settings are also not in `backup.sh`.
 - **Telemetry, by any network control available here.** Segmentation does not
   touch the risk most people buy it for.
-- **Membership of `${LAN_SUBNET}`.** Six enumerations key on it and nothing
+- **Membership of `${LAN_SUBNET}`.** Seven enumerations key on it and nothing
   records or detects who joins.
 
 Two failure modes worth expecting rather than diagnosing from scratch: an

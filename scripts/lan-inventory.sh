@@ -8,7 +8,7 @@
 #   sudo ./scripts/lan-inventory.sh --strict     a new address, or a source that
 #                                                could not run, exits non-zero
 #
-# AGENTS.md §7.11: seven rendered enumerations treat presence on ${LAN_SUBNET}
+# AGENTS.md §7.11: eight rendered enumerations treat presence on ${LAN_SUBNET}
 # as a credential, and nothing recorded who held it or could notice a new
 # holder. This is the record. It does not decide membership - the router's DHCP
 # does that - it reports it, and says what each address is thereby entitled to.
@@ -16,11 +16,13 @@
 # The grants are PARSED from the templates, never hardcoded here. A second copy
 # of that list would drift from the first, which is the failure this repository
 # keeps finding; if someone widens `lan-only`, the next run says so because it
-# read the file. They are read as render.sh renders them with this .env, so a
-# new variable or a literal range counts like any other, rather than being
-# resolved by a substitution of this script's own. A template whose shape
-# changed enough to break the parse, or a member that is not an address range,
-# is reported as a failure rather than an understated grant list.
+# read the file. The firewall's are every rule in the nftables ruleset that
+# admits by source, so a new one is listed without an edit here. They are read
+# as render.sh renders them with this .env, so a new variable or a literal
+# range counts like any other, rather than being resolved by a substitution of
+# this script's own. A template whose shape changed enough to break the parse,
+# or a member that is not an address range, is reported as a failure rather
+# than an understated grant list.
 #
 # WHAT IT CANNOT SEE, and why that is not fixable here: the Pi is not the LAN's
 # default gateway, so LAN traffic never crosses it. A device that never queries
@@ -169,8 +171,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# WireGuard peers. They are not on ${LAN_SUBNET}, but ${WG_SUBNET} is in six of
-# the seven grants below, so a peer holds nearly everything a LAN device does.
+# WireGuard peers. They are not on ${LAN_SUBNET}, but ${WG_SUBNET} is in most of
+# the grants below, so a peer holds nearly everything a LAN device does.
 # ---------------------------------------------------------------------------
 # wg-easy runs in the host's network namespace, so the wg in its own image reads
 # the same wg0. Nothing here installs wireguard-tools on the host, and wg-easy
@@ -276,14 +278,69 @@ def as_list(value, what):
         raise Unread("%s is not a list" % what)
     return [str(v) for v in value]
 
-def nft_set(rel, name):
+def nft_set(text, name):
     # The set's own elements, and any `add element ... NAME { }` beside it.
-    text, n = read(rel), re.escape(name)
+    n = re.escape(name)
     lists = re.findall(r"\bset\s+%s\s*\{[^{}]*?\belements\s*=\s*\{([^{}]*)\}" % n, text)
     if not lists:
         raise Unread("no elements in set %s" % name)
     lists += re.findall(r"\b(?:add|create)\s+element\s+(?:\S+\s+)?\S+\s+%s\s*\{([^{}]*)\}" % n, text)
     return [e.strip() for l in lists for e in l.split(",") if e.strip()]
+
+def nft_grants():
+    # Every rule in the ruleset dmz-setup.sh loads that admits by source: an
+    # accept naming one, and a drop or reject of every source outside one,
+    # which leaves the rules after it to that range - the LAN's gate on
+    # Traefik. Each is listed by the set it names, or by its chain where the
+    # rule lists the addresses itself; a hand-kept list of sets missed
+    # lan_nets. Any other rule naming a source must drop, reject or masquerade
+    # it. One this cannot read - a negated accept, a jump, a verdict map, a
+    # comparison by order, a rule split over lines or added from outside its
+    # chain - could hide a grant, so it fails the parse. An accept by interface
+    # names no range and is not listed, so a peer's line omits what wg0's own
+    # accepts give it: every host service, the LAN and the DMZ. Nor is a drop
+    # of every source outside a range that matches nothing but the interface,
+    # DMZ_IF's on the DMZ's own addresses: it says which addresses arrive
+    # there, and what they reach is granted by the interface.
+    texts = {}
+    for f in ("gateway.nft", "standby.nft"):
+        if f == "gateway.nft" or (pathlib.Path(rendered) / "nftables" / f).exists():
+            # As nftables 1.1.3 reads it (src/scanner.l:132-135): a quoted
+            # string is one token, so a # in a log prefix comments nothing out,
+            # and a commented-out line is no part of a rule or a set.
+            texts[f] = re.sub(r'\bcomment\s+"[^"]*"|("[^"]*")|#[^\n]*',
+                              lambda m: m.group(1) or "", read("nftables/" + f))
+    found, every = {}, "\n".join(texts.values())
+    for f, text in texts.items():
+        chain = None
+        try:
+            for line in re.split(r"[\n;]", text):
+                line = line.strip()
+                if re.match(r"chain\s", line):
+                    chain = line.split()[1]
+                if not re.search(r"\bsaddr\b", line) or re.match(r"typeof\s", line):
+                    continue
+                verdict = (re.findall(r"\b(accept|drop|reject|masquerade)(?:\s+with\s.*)?$", line) or [None])[0]
+                negated = re.search(r"\bsaddr\s+(?:!=|ne\b)", line) is not None
+                if verdict == "masquerade" or (verdict in ("drop", "reject") and not negated):
+                    continue
+                src = re.findall(r"\bip6?\s+saddr\s+(?:==|eq\b|!=|ne\b)?\s*(?!(?:lt|gt|le|ge)\b)"
+                                 r"(@\S+|\{[^{}]*\}|[^\s{}<>=!]+)", line)
+                if (len(src) != 1 or len(re.findall(r"\bsaddr\b", line)) != 1
+                        or line.split()[0] in ("add", "insert", "replace")
+                        or verdict not in (("drop", "reject") if negated else ("accept",))):
+                    raise Unread("cannot tell what this rule grants: %s" % line)
+                if negated and not re.sub(r"\biif(?:name)?\s+\S+|\bip6?\s+saddr\s+(?:!=|ne\b)\s*(?:\{[^{}]*\}|\S+)"
+                                          r"|\b(?:drop|reject)(?:\s+with\s.*)?$", "", line).strip():
+                    continue
+                if src[0].startswith("@"):
+                    if src[0][1:] not in found:
+                        found[src[0][1:]] = nft_set(every, src[0][1:])
+                else:
+                    found.setdefault(chain, []).extend(e for e in src[0].strip("{}").split(",") if e.strip())
+        except Unread as exc:
+            raise Unread("%s (%s)" % (f, exc))
+    return found
 
 def ip_allow_list(rel, name):
     return as_list(dig(yaml.safe_load(read(rel)), "http", "middlewares", name,
@@ -332,8 +389,14 @@ def networks(members):
             unread.append(s)
     return nets, unread
 
-SOURCES = [
-    ("trusted_admin",     "sshd on 22 and wg-easy's UI on 51821", lambda: nft_set("nftables/gateway.nft", "trusted_admin")),
+GRANTS, broken = [], []
+try:
+    SOURCES = [(label, "the firewall admits it by source", lambda m=members: m)
+               for label, members in nft_grants().items()]
+except Unread as exc:
+    SOURCES = []
+    broken.append(str(exc))
+SOURCES += [
     ("lan-only",          "every chain-internal route",           lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "lan-only")),
     ("admin-only",        "chain-admin routes, with a session",   lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "admin-only")),
     ("crowdsec-whitelist","never earns a CrowdSec decision",      lambda: whitelist("crowdsec/whitelists.yaml")),
@@ -342,7 +405,6 @@ SOURCES = [
     ("squid",             "the forward proxy is offered",         lambda: squid_allowed("squid/gateway.conf")),
 ]
 
-GRANTS, broken = [], []
 for label, what, extract in SOURCES:
     try:
         members = extract()

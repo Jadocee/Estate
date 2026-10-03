@@ -430,7 +430,7 @@ how an invariant is broken quietly.
 | The wired **TV stays on the LAN**, unsegmented, recorded rather than left unwritten | Nothing is forwarded to it, it resolves through AdGuard with its real source address preserved, and its Jellyfin path works only because it is a LAN client. A VLAN buys containment of lateral movement and nothing else — telemetry and ACR are egress and leave the house identically on any VLAN. §1 requires every exception to be written down, and a consumer appliance inside the source-address trust class that gates `chain-internal` and `trusted_admin` was an unwritten one | Moving it to a new subnet returns 403 on `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and `${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every `chain-internal` route at once — Traefik's dashboard, AdGuard, wg-easy and Jellyfin. `chain-admin` is no longer among them; see the `admin-only` row below |
 | **Rejected: commercial-VPN egress for the TV**, on every mechanism | wg0 has no upstream, so a peer's full-tunnel traffic exits by the same address the TV already uses. gluetun's guarantee is namespace sharing, which physical hardware cannot join, and this tree contains no `ip rule`, no fwmark and no secondary routing table. The router's own VPN is already rejected. docs/04-services.md decided the same question one layer down: Jellyfin egresses direct because playback through a commercial VPN is "pointless and slow" | A VPN client on the TV breaks its primary function — the major streaming services block commercial exit addresses — and collides with the AdGuard half of the same question: resolving at home while egressing through a provider is the leak pattern the media stack's DNS-through-the-tunnel row exists to prevent, and resolving through the tunnel loses the `*.${DOMAIN}` rewrite that is the TV's only route to Jellyfin |
 | If the TV is ever segmented, the **ER7206 routes that VLAN**, and never VLAN 20 | VLAN 20 is one flat layer-2 segment: intra-subnet traffic is switched and never enters the `forward` chain, so nothing in `gateway.nft` can keep a TV away from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}` — it would reach them plaintext, behind Traefik, CrowdSec, AppSec and Authentik. A Pi-routed leg is defensible but costs DHCP (nothing here serves it), throughput and availability; the router-routed one costs auditability | A router-routed segment still needs Pi rules: its traffic arrives on `${LAN_IF}`, matches no `iifname "${DMZ_IF}"` rule, and is accepted by the container-bridge `oifname` accept — so it reaches every published container port. It does not reach the DMZ: `iifname "${LAN_IF}" oifname "${DMZ_IF}"` accepts `@lan_nets` alone. Adding its subnet to `lan_nets` to let it in widens the anti-publish drop's notion of the LAN as well, so give it an accept of its own, and keep the router-side deny for `${DMZ_SUBNET}` regardless |
-| A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all six `${LAN_SUBNET}` enumerations |
+| A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all seven `${LAN_SUBNET}` enumerations |
 | `chain-admin` uses **`admin-only`**, a narrower range than `chain-internal`'s | The two chains shared `lan-only`, so every consumer device on the LAN was inside the source range for the Proxmox, Dozzle and \*arr routes. It is one middleware, one substituted line and one variable, it cannot lock anyone out of SSH, and it is recoverable by editing `.env` and re-rendering | Putting `lan-only` back, or widening `${ADMIN_SUBNET}` to the LAN, restores a position-only claim on the administrative surfaces — `validate.sh` fails both. Applying it to `chain-internal` instead is the opposite error: it locks the LAN out of the recovery tools and puts Jellyfin behind an admin range |
 | **Rejected: a guest SSID, or a downstream NAT, as the IoT boundary** | Where a guest bridge does isolate it blocks private-to-private traffic, which includes `${PI_LAN_IP}:53` — so the device trusted least loses AdGuard, the only control that touches its dominant risk. A downstream NAT isolates in the wrong direction: it filters WAN→LAN and passes LAN→WAN, and its WAN address sits inside `${LAN_SUBNET}` | Recording "the vacuum is isolated" on the strength of a checkbox label is §6's failure — an option the software silently ignores is indistinguishable from one that works — and §1's rule that a change widening exposure silently is not acceptable |
 | DNS failover is **one floating address**, `${DNS_VIP}`, moved by keepalived between this Pi and a standby — **not** a second advertised resolver | Clients choose freely between advertised resolvers (the DHCP row above), so a second advertised address carries a share of every device's lookups all the time, not only when the Pi fails. The standby's blocklists are deliberately lean (a row below), so that share would be filtered differently from the rest, per device and per query, with no pattern. And how soon a client gives up on an advertised resolver that stopped answering is the client's own timeout, different on every operating system. One advertised address, held by whichever node is healthy, keeps the DHCP row's meaning and moves the failover decision onto two machines this repository configures. docs/07-standby.md is the runbook for both repositories | Advertising `${STANDBY_LAN_IP}` beside `${DNS_VIP}` looks like belt and braces, and runs part of the household on the lean lists permanently. `client-check.sh` fails it |
@@ -801,27 +801,40 @@ runs is worse than no step.
     `chain-internal` cannot be narrowed at all while Jellyfin is on it and the
     recovery property stands. See docs/06-segments.md §2.1.
 11. **Partly closed: `scripts/lan-inventory.sh` records who is on the LAN and
-    what it grants them.** Seven rendered enumerations key on `${LAN_SUBNET}`
-    (the seventh, `admin-only`, arrived with §2.1's split), and nothing
-    recorded who held that credential. The script reports every address the Pi
-    can see, from AdGuard's persistent clients, auto-clients and query stats,
-    from its own neighbour table, and from wg0's peers — and for each one, the
-    grants it actually holds. Those grants are **parsed from the templates**,
-    not restated here: widen `lan-only` and the next run says so, because it
-    read the file rather than a copy of it. It reads them as `render.sh`
-    renders them with `.env`, because it used to resolve five subnet variables
-    itself and kept only `${VAR}` tokens: a literal range or any other variable
-    added to `lan-only` left the device it admitted reported as holding
-    nothing (reproduced with both). A template whose shape changed enough to
-    break the parse, or a member that is not an address range, is a failure,
-    since a grant list read short says less than the truth and an empty one
-    reads as "entitled to nothing", the opposite of it. `--baseline`
-    records the set and later runs name what has appeared or gone, which is the
-    detection half of this gap. A baseline is refused while any source did not
-    answer, unless `make inventory-baseline FORCE=1`, because every later run
-    that reaches the missing source would list what it sees as NEW. wg0's
-    peers are read through `gw-wg-easy`'s own `wg` when the host has none,
-    which nothing here installs.
+    what it grants them.** Eight rendered enumerations key on `${LAN_SUBNET}`
+    (the seventh, `admin-only`, arrived with §2.1's split, and the eighth,
+    `lan_nets`, with the LAN's accept into the DMZ, §5), and nothing recorded
+    who held that credential. The script reports every address the Pi can see,
+    from AdGuard's persistent clients, auto-clients and query stats, from its
+    own neighbour table, and from wg0's peers — and for each one, the grants it
+    actually holds. Those grants are **parsed from the templates**, not
+    restated here: widen `lan-only` and the next run says so, because it read
+    the file rather than a copy of it. The firewall's are read by
+    `nft_grants()` from every rule in the loaded ruleset that admits by source:
+    an accept naming one, and a drop or reject of every source outside one,
+    which leaves the rules after it to that range, as the LAN's gate on Traefik
+    does. A hand-kept list of sets had left `lan_nets` out, and with it a LAN
+    address's reach into the DMZ. Any other rule naming a source must drop,
+    reject or masquerade it; one the parse cannot read — a negated accept, a
+    jump, a verdict map — fails the run, naming `gateway.nft` or `standby.nft`.
+    An accept by interface names no address, so a peer's line omits what wg0's
+    own accepts give it. Nor is a drop of every other source that matches
+    nothing but the interface a grant: `${DMZ_IF}`'s says which addresses
+    arrive there, not what they reach, and an earlier draft that read it as one
+    labelled every DMZ host `input`, a chain that offers the DMZ nothing. It
+    reads the grants as `render.sh` renders them with `.env`, because it used
+    to resolve five subnet variables itself and kept only `${VAR}` tokens: a
+    literal range or any other variable added to `lan-only` left the device it
+    admitted reported as holding nothing (reproduced with both). A template
+    whose shape changed enough to break the parse, or a member that is not an
+    address range, is a failure, since a grant list read short says less than
+    the truth and an empty one reads as "entitled to nothing", the opposite of
+    it. `--baseline` records the set and later runs name what has appeared or
+    gone, which is the detection half of this gap. A baseline is refused while
+    any source did not answer, unless `make inventory-baseline FORCE=1`,
+    because every later run that reaches the missing source would list what it
+    sees as NEW. wg0's peers are read through `gw-wg-easy`'s own `wg` when the
+    host has none, which nothing here installs.
     **What is still open, and is not closable here:** the Pi is not the LAN's
     default gateway, so every source is a device *volunteering* something — a
     DNS query, a packet addressed to the Pi, a handshake. A device that does
@@ -861,9 +874,9 @@ runs is worse than no step.
     still in no backup, and nothing notices a router export going stale.
     Sits beside §7.4.
 15. **No guest access policy.** The only honest current answer is that handing
-    out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan-only`,
-    the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and nothing here
-    mitigates it.
+    out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan_nets`,
+    `lan-only`, the CrowdSec whitelist and `forwardedHeadersTrustedIPs`, and
+    nothing here mitigates it.
 16. ~~**AdGuard's per-client capability is unverified against v0.107.79.**~~
     Answered against the pinned version's own documentation and its
     `openapi.yaml`: a persistent client carries filtering, parental,
@@ -1466,7 +1479,7 @@ revisited later with the images run.
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
 | `make inventory-baseline` says no baseline was written: not every source answered | A source was skipped or failed, and the run names it: usually `ADGUARD_USER` and `ADGUARD_PASSWORD` missing from `.env`, or wg-easy down. Fix it and run again. `FORCE=1` records what was seen, and every later run then reports what the missing source sees as NEW |
-| `make inventory` says it could not read the membership of a grant | A member of that grant, as rendered, is not an address range — a host name, an nft variable, a CrowdSec `expression`, a Squid `http_access allow` by something other than a `src` acl — or the file's shape changed. The script will not print grants it would understate; fix the template, or teach the parse the new shape |
+| `make inventory` says it could not read the membership of a grant | A member of that grant, as rendered, is not an address range — a host name, an nft variable, a CrowdSec `expression`, a Squid `http_access allow` by something other than a `src` acl — or the file's shape changed: in `gateway.nft` or `standby.nft`, whichever the line names, a rule naming a source that is neither an accept of it, a drop or reject of it or of every source outside it, nor a masquerade — a negated accept, a jump, a verdict map, a comparison by order — or an accept naming a set with no elements. The script will not print grants it would understate; fix the template, or teach the parse the new shape |
 | apt reports `Hash Sum mismatch` | An index was served stale — check the `refresh_pattern` lines for `InRelease`/`Packages` are still first in the file |
 | DMZ hosts can reach the LAN despite the firewall | The router has an address in `${DMZ_SUBNET}` and is routing around the Pi — docs/05-router.md §4 |
 | LAN clients cannot reach DMZ hosts, but the Pi can | Missing static route `${DMZ_SUBNET}` via `${PI_LAN_IP}` on the router |
