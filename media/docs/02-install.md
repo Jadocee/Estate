@@ -72,7 +72,7 @@ make setup
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account, the trees, `daemon.json`, the five networks |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
-| `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
+| `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 9 below) |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
