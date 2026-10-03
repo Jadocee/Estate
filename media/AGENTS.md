@@ -943,6 +943,13 @@ model `COMPOSE_FILE` starts.
     line saying the loaded table differed. It now prints `firewall.sh`'s
     own account under its failure: the file and its diff, the table and its
     diff, and the render's error.
+  - the same, with the table and `/etc/nftables.conf` as `.env` renders
+    them but `nftables.service` disabled, or its drop-in removed:
+    `firewall.sh` named each, under a header saying the firewall was not
+    what `.env` renders. The header now says that of the firewall as loaded
+    or as persisted, and the pass line names the boot as well;
+    `sudo ./scripts/firewall.sh` wrote the boot side back each time, and the
+    next smoke run passed.
   - `media-smoke.service` as `schedule.sh` writes it, on systemd 257.13 in a
     Debian 13 container, ran the smoke test against the same stand-ins with
     a card whose `nvidia-smi` never returns. The test's own probes took 29

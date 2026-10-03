@@ -257,9 +257,9 @@ else
 fi
 if nft list table inet media >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
-    pass "table inet media is loaded and matches .env, as does /etc/nftables.conf"
+    pass "table inet media is loaded and matches .env, as does /etc/nftables.conf, which nftables.service loads at boot"
   else
-    bad "the firewall is not what .env renders - sudo ./scripts/firewall.sh:"
+    bad "the firewall, as loaded or as persisted, is not what .env renders - sudo ./scripts/firewall.sh:"
     printf '%s\n' "${fw_out}" | sed 's/^/      /'
   fi
 else
