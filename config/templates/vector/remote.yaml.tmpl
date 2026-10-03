@@ -7,7 +7,10 @@
 # Credentials in query strings are blanked on the way out, and only here: the
 # access log and the local archive keep them, because CrowdSec's scenarios read
 # query arguments. Traefik keeps every query parameter in RequestPath unless told
-# otherwise (v3.7.13 pkg/types/logs.go L113, accesslog/logger.go L238-L253).
+# otherwise: at v3.7.13 queryParameters defaults to keep
+# (pkg/observability/types/logs.go L113-L115 and L145-L151), and
+# pkg/middlewares/accesslog/logger.go L238-L253 copies RawQuery into
+# RequestPath when it is kept.
 # Jellyfin's web client opens its websocket with ?api_key=<access token>, an
 # Authentik invitation travels as ?itoken=, and a sign-in returns through ?code=
 # and ?state=. Traefik writes JSON whose '&' is \u0026, because logrus escapes
