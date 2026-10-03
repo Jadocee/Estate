@@ -729,9 +729,21 @@ runs is worse than no step.
    so IdP brute force produces no decisions — a third-party hub author would
    fix it, which is a supply-chain choice for the operator to make~~
    **Accepted by decision** — see §5's Authentik-parser row. The hub's parser
-   is a third-party author's, and no source outside the whitelist reaches
-   Authentik, the DMZ included, so it could ban no one. IdP brute force
-   produces no decision, and the second factor is the control; (b) ~~CrowdSec's own SQLite database is
+   is a third-party author's: the community `firix/authentik` (parser
+   `firix/authentik-logs`, scenarios `firix/authentik-bf` and
+   `-bf_user-enum`, in the hub since 2023-10), which reads a
+   `type: authentik` stream; run against 2026.8.3 and v1.8.1, it parsed the
+   server's `login_failed` lines and banned after six. It keys on the event's
+   `client_ip`, and no source outside the whitelist reaches Authentik, the
+   DMZ included, so it could ban no one (run: no decision for LAN, VPN or
+   bridge addresses, a ban for a DMZ one as the control). The exception was
+   selfhost-media's LDAP outpost, which names whoever binds: a media-VM
+   container, reaching the Pi only as `${VM_MEDIA_HOST}`, so neither bouncer
+   could act on its ban. Authorship is no boundary either:
+   `crowdsecurity/base-http-scenarios` already installs `ltsich/http-w00tw00t`,
+   and `http-generic-bf.yaml` defines `LePresidente/http-generic-401-bf` and
+   `-403-bf`. IdP brute force produces no decision, and the second factor is
+   the control; (b) ~~CrowdSec's own SQLite database is
    archived hot with no quiescing, so a torn copy would pass the drill, unlike
    Postgres which is dumped.~~ **Answered and fixed** — see §5. It was true and
    worse than stated: the database is in rollback-journal mode, and five of six

@@ -9,13 +9,15 @@ labels:
   type: traefik
 ---
 # The Authentik container log is deliberately NOT acquired. The acquisition
-# that used to sit here had no parser, so it produced no alert and no decision
-# while reading as a detection source. The hub's one parser for it,
-# firix/authentik-logs (collection firix/authentik), is a third-party author's,
-# and adopting it was declined (AGENTS.md §5): no source outside the whitelist
-# reaches Authentik, so it could ban no one. Failed logins against the IdP
-# remain visible in Dozzle and in the Vector archive; they simply do not
-# produce bans.
+# that used to sit here had no parser installed, so it produced no alert and
+# no decision while reading as a detection source. The hub's one parser for a
+# 'type: authentik' stream, firix/authentik-logs (collection firix/authentik),
+# is a third-party author's, and adopting it was declined (AGENTS.md §5): no
+# source outside the whitelist reaches Authentik, so it could ban no one.
+# Authentik is reached only through chain-identity, whose lan-only admits the
+# LAN and wg0, and those ranges and the Docker bridges are whitelisted
+# (AGENTS.md §7.6). Failed logins against the IdP remain visible in Dozzle and
+# in the Vector archive; they simply do not produce bans.
 #
 # Nor is the host's auth.log, which read as SSH detection and could ban no one:
 # only trusted_admin reaches sshd, and every address in it is whitelisted.
