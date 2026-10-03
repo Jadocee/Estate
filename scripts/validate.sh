@@ -2891,11 +2891,10 @@ def leaves(name, seen=()):
 
 
 # Whether a rule can match a request for a host, as Traefik v3.7 reads it:
-# Host without regard to case and a leading *. as one label, HostRegexp as an
-# unanchored search, any other matcher as satisfiable for every host, and &&,
-# || and ! with Go's precedence, which the rule parser takes from go/parser.
-# Each answer is True, False or None for "may"; a rule this cannot parse may
-# match any host.
+# Host as host_matches below, HostRegexp as an unanchored search, any other
+# matcher as satisfiable for every host, and &&, || and ! with Go's precedence,
+# which the rule parser takes from go/parser. Each answer is True, False or None
+# for "may"; a rule this cannot parse may match any host.
 def parse_rule(rule):
     toks, i = [], 0
     while i < len(rule):
@@ -2961,16 +2960,22 @@ def host_only(node):
     return all(host_only(n) for n in node[1:])
 
 
+# Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
+# reads it at v3.7.13: without regard to case, `*` as every host, a leading *
+# as the first label, empty or not, and a trailing dot on the argument ignored.
+def host_matches(expr, host):
+    def domain(want):
+        return want == (".".join(["*"] + host.split(".")[1:]) if want.startswith("*") else host)
+    expr = expr.lower()
+    return expr == "*" or domain(expr) or expr.endswith(".") and domain(expr[:-1])
+
+
 def can_match(node, host):
     kind = node[0]
     if kind == "m":
         name, args = node[1], node[2]
         if name == "Host":
-            if len(args) != 1:
-                return None
-            want = args[0].strip().lower()
-            label = host[:-len(want) + 1] if want.startswith("*.") and host.endswith(want[1:]) else ""
-            return want == host or bool(label) and "." not in label
+            return host_matches(args[0], host) if len(args) == 1 else None
         if name == "HostRegexp":
             if len(args) != 1:
                 return None
@@ -3078,6 +3083,82 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
     problems.append("the embedded outpost signs browsers in at %r, not https://auth.%s"
                     % (outpost.get("authentik_host"), domain))
 
+# sign_out and the outpost's other paths are served by its own handlers
+# (src/outpost/proxy/application/mod.rs at 2026.8.3), which only router
+# authentik-outpost reaches. Forward auth handles the sign-in callback and a
+# signed logout itself (handlers/forward.rs:98-108) and lets the rest through
+# to the protected route, so that router must answer every path under
+# /outpost.goauthentik.io/ on every forward-auth host and, being on
+# chain-identity, nothing else. This reads its rule for "must" where can_match
+# reads for "may": Host and PathPrefix alone, in the four spellings Traefik's
+# parser registers (pkg/rules/parser.go at v3.7.13) and with arguments it
+# accepts, each leaf True, False or None and combined as Kleene's logic does.
+def spelt(name, matcher):
+    return name in (matcher, matcher.lower(), matcher.upper(), matcher.capitalize())
+
+
+def readable(node):
+    if node[0] != "m":
+        return all(readable(n) for n in node[1:])
+    name, args = node[1], node[2]
+    return len(args) == 1 and (spelt(name, "Host") and args[0].isascii()
+                               or spelt(name, "PathPrefix") and args[0].startswith("/"))
+
+
+def kleene(node, leaf):
+    kind = node[0]
+    if kind == "m":
+        return leaf(node[1], node[2][0])
+    if kind == "not":
+        inner = kleene(node[1], leaf)
+        return None if inner is None else not inner
+    a, b = kleene(node[1], leaf), kleene(node[2], leaf)
+    if kind == "and":
+        return False if False in (a, b) else True if (a, b) == (True, True) else None
+    return True if True in (a, b) else False if (a, b) == (False, False) else None
+
+
+OUTPOST_PREFIX = "/outpost.goauthentik.io/"
+
+
+# Whether the rule matches every path under the prefix on this host.
+def covers(node, host):
+    return kleene(node, lambda name, arg: host_matches(arg, host) if spelt(name, "Host") else
+                  True if OUTPOST_PREFIX.startswith(arg) else None if arg.startswith(OUTPOST_PREFIX) else False)
+
+
+# Whether it may match a path outside the prefix, on any host.
+def strays(node):
+    return kleene(node, lambda name, arg: False if spelt(name, "PathPrefix") and arg.startswith(OUTPOST_PREFIX)
+                  else None) is not False
+
+
+outpost_rule = routers.get("authentik-outpost", ("",))[0]
+try:
+    reach = parse_rule(outpost_rule)
+except (ValueError, IndexError):
+    reach = None
+if "authentik-outpost" not in routers:
+    problems.append("no router is named authentik-outpost, so /outpost.goauthentik.io/ on every forward-auth host "
+                    "reaches the route it protects instead of Authentik")
+elif reach is None or not readable(reach):
+    problems.append("cannot read router authentik-outpost's rule \"%s\": only Host and PathPrefix, joined by &&, || "
+                    "and !, are read here, so whether it answers /outpost.goauthentik.io/ on every forward-auth host, and "
+                    "nothing else, is unverified, not passed" % outpost_rule)
+else:
+    covered = {host: covers(reach, host) for host in sorted(guarded)}
+    missed = [host for host, ok in covered.items() if ok is False]
+    partly = [host for host, ok in covered.items() if ok is None]
+    if missed:
+        problems.append("router authentik-outpost does not answer /outpost.goauthentik.io/ on %s, so there the path "
+                        "reaches the route it protects instead of Authentik" % ", ".join(missed))
+    if partly:
+        problems.append("router authentik-outpost is not shown to answer every path under /outpost.goauthentik.io/ "
+                        "on %s, so there the rest reach the route it protects instead of Authentik" % ", ".join(partly))
+    if strays(reach):
+        problems.append("router authentik-outpost may answer paths outside /outpost.goauthentik.io/, and any it takes "
+                        "reach Authentik on chain-identity instead of the route they belong to")
+
 oidc, enrol = declared["oidc"] or {}, declared["enrollment"]
 if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
     problems.append("Jellyfin's redirect URI is %s, not the SSO plugin's strict https://media.%s/sso/OID/redirect/authentik"
@@ -3141,9 +3222,10 @@ for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
 print("\n".join("FAIL " + p for p in problems) if problems else
-      "OK %d routes carry forward auth, each host with its own provider in the embedded outpost; the %d on "
-      "chain-admin admit gateway-admins alone and share no host with a looser route, and invitations lead to "
-      "Jellyfin, outside gateway-admins, through a second factor" % (sum(len(r) for r in guarded.values()), admin_routes))
+      "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, whose own router "
+      "answers /outpost.goauthentik.io/ on each; the %d on chain-admin admit gateway-admins alone and share no host "
+      "with a looser route, and invitations lead to Jellyfin, outside gateway-admins, through a second factor"
+      % (sum(len(r) for r in guarded.values()), admin_routes))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when

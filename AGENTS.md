@@ -308,9 +308,10 @@ Every household device signs in there — Jellyfin's single sign-on included —
 so it admits `lan-only`, not `admin-only`, and the media VM's server-side code
 exchange arrives from `${VM_MEDIA_HOST}`, inside `${LAN_SUBNET}`. It applies to
 exactly two routes — `auth.${DOMAIN}` and the `/outpost.goauthentik.io/` prefix
-on every subdomain — and using it anywhere else fails validation. Before this
-existed, those two routers had no chain at all, which is how an invariant is
-broken quietly.
+on every name one label below `${DOMAIN}` — and validation fails it on any other
+router, and the outpost's router on a rule that may answer a path outside that
+prefix. Before this existed, those two routers had no chain at all, which is
+how an invariant is broken quietly.
 
 ---
 
@@ -1127,10 +1128,10 @@ made by one agent against a pinned version's source. Ordered by what it would
 cost if true.
 
 **Eleven of the twelve are now settled** — struck through below, with the
-outcome under "Second pass" at the end of this section. **One remains open,
-confirmed and deliberately not acted on:** item 5 (the outpost `HostRegexp`
-over-matches harmlessly). Do
-not act on a struck item again; do not assume an unstruck one is wrong.
+outcome under "Second pass" at the end of this section. **One remains open:**
+item 5 (the outpost `HostRegexp`) is rewritten and run against Traefik v3.7.13,
+and waits on the operator's test against the live deployment before it merges.
+Do not act on a struck item again; do not assume an unstruck one is wrong.
 
 1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
    against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
@@ -1169,7 +1170,9 @@ not act on a struck item again; do not assume an unstruck one is wrong.
    to check against `acme.json` after first issuance**, per §7.6(c) — getting
    it wrong serves no TLS at all.
 5. **`HostRegexp(`^.+\.${DOMAIN}$`)` leaves the domain's dots unescaped**, so
-   the outpost router also matches `a.exampleXcom`.
+   the outpost router also matches `a.exampleXcom`. Rewritten as
+   ``Host(`*.${DOMAIN}`)`` in `authentik.yaml.tmpl`; the live test remains —
+   see below.
 6. ~~**`clientTrustedIPs` bypasses AppSec entirely.**~~ Confirmed in the
    plugin's `bouncer.go` at v1.7.1: `ServeHTTP` returns at
    `if isTrusted { bouncer.next.ServeHTTP(rw, req); return }`, which precedes
@@ -1209,7 +1212,7 @@ not act on a struck item again; do not assume an unstruck one is wrong.
 
 Items 1, 6 and 12 were settled earlier. This pass settled the rest, each
 against the pinned project's own source. Docker was unavailable throughout that
-pass, so nothing below was confirmed by running it — except items 3 and 9,
+pass, so nothing below was confirmed by running it — except items 3, 5 and 9,
 revisited later with the images run.
 
 - **2 (`max_filedescriptors`) — confirmed and fixed.** The image ships
@@ -1224,17 +1227,109 @@ revisited later with the images run.
   Both tags lacked a fix this deployment exposes (CVE-2026-47729). The pin is
   now `7.2-26.04_edge`, also a channel, but one rebuilt every few days — see
   §5. A digest pin was rejected because it freezes exactly those rebuilds.
-- **5 (`HostRegexp` dots) — confirmed, not acted on.** The substituted domain's
-  dots are unescaped, so the outpost router also matches `a.exampleXcom`. The
-  impact is nil: the Host header is attacker-supplied on a route that is
-  internet-facing anyway. The proposed fix rewrites the rule as
-  `Host(\`*.${DOMAIN}\`)`. Whether v3.7's `Host` matcher accepts a wildcard
-  label is now answered from source at v3.7.13 — it does, for exactly one label
-  (`pkg/muxer/muxer.go:23-28`; the v3 migration notes say the same since
-  v3.7.0), and every subdomain routed here is one label. The rewrite itself has
-  still not been run, and breaking every forward-auth redirect to fix a
-  cosmetic over-match is the wrong trade, so it still waits for a deployment to
-  test against.
+- **5 (`HostRegexp` dots) — confirmed and rewritten; the live test remains.**
+  The substituted domain's dots were unescaped, so the outpost router also
+  matched `a.exampleXcom`. The impact was nil, since every name it admitted
+  reached the same outpost on the same chain, but the rule in
+  `config/templates/traefik/dynamic/authentik.yaml.tmpl` is now
+  ``Host(`*.${DOMAIN}`) && PathPrefix(`/outpost.goauthentik.io/`)``. At v3.7.13
+  a leading `*.` in `Host` stands for exactly one label, empty or not, compared
+  without regard to case, and a trailing dot on the request or the rule is
+  ignored (`DomainMatchHostExpression`, `pkg/muxer/muxer.go:23-31`; `host`,
+  `pkg/muxer/http/matcher.go:71-122`; the v3 migration notes say the same since
+  v3.7.0). Every host routed here is one label. Run on `traefik:v3.7.13` with
+  all 25 routers rendered from this tree, file and label, on two entry points,
+  the old rule on one and the new on the other, each router tagging its
+  responses:
+  - Unchanged: every one-label name, in any case and with a port. The outpost
+    takes `/outpost.goauthentik.io/` on `auth`, `media`, `pve`, `requests` and
+    an unrouted `x` under both rules, and `/` reaches the same router as before.
+    Neither matches `${DOMAIN}` itself, nor `x` joined to it by anything but a
+    dot, since the template always escaped that one.
+  - No longer matched, the outpost before and 404 now: names with any or all
+    of the domain's own dots replaced by another character (for
+    `home.example.com`, `x.homeXexampleXcom`, `x.home-example-com`,
+    `x.homeXexample.com` and `x.home.exampleXcom`), and names two or three
+    labels deep.
+  - Newly matched: a name with a trailing dot, and one whose first label is
+    empty. `media.${DOMAIN}.` reached `jellyfin` and now reaches the outpost,
+    as `media.${DOMAIN}` always has: `Host()` ignores the dot, and the regular
+    expression did not. `.${DOMAIN}` answered 404 and now reaches the outpost,
+    since `DomainMatchHostExpression` puts `*` in place of the first label
+    whatever it holds. Both reach the same outpost on the same chain as any
+    other name.
+
+  Precedence is unchanged: both rules carry `priority: 1000`, and every other
+  router on `websecure` takes its rule's length, which no legal name brings
+  near 1000. The rule now names a domain, so Traefik adds an SNI route for
+  `*.${DOMAIN}` with the default TLS options (logged at debug as `Adding route
+  for *.<domain> with TLS options default`) in place of the catch-all that a
+  rule with no domain adds (`pkg/server/router/tcp/manager.go:144`). Every
+  router here uses the default options, and an SNI no router names still gets
+  them from the entry point's fallback
+  (`pkg/server/router/tcp/router.go:235-239`), so no connection's TLS changes;
+  ACME still orders from the router's own `domains`
+  (`pkg/provider/acme/provider.go:564`).
+
+  A host the outpost's rule misses loses `sign_out` and the outpost's other
+  paths, not sign-in. At Authentik 2026.8.3 forward auth handles the callback
+  itself, recognised by its query, and a logout signed the same way
+  (`src/outpost/proxy/application/handlers/forward.rs:98-108`); any other
+  `/outpost.goauthentik.io/` path it lets through to the protected route once
+  signed in. `sign_out` is served only by the outpost's own handlers
+  (`application/mod.rs:127-139`), which for a protected host only the outpost
+  router reaches. The access check in `validate.sh` (`covers`) now fails a
+  forward-auth host on which that router's rule does not answer every path under
+  the prefix, and (`strays`) a rule that may answer any path outside it, which
+  at priority 1000 would hand that path, on every host it names, to Authentik on
+  `chain-identity`. It reads `Host` and `PathPrefix` alone, in the four
+  spellings Traefik's parser registers for each (`pkg/rules/parser.go:43-46`)
+  and with arguments Traefik accepts, and calls any other rule unreadable
+  rather than passing it.
+
+  Before it merges, the operator runs this from a LAN client inside
+  `${ADMIN_SUBNET}`, with `D` and `P` set to `${DOMAIN}` and `${PI_LAN_IP}`:
+
+  ```bash
+  for h in "auth.$D" "media.$D" "pve.$D" "x.$D" "a.b.$D" "x.${D//./X}" "$D"; do
+    curl -sk --resolve "$h:443:$P" -o /dev/null -w "%{http_code} $h\n" \
+      "https://$h/outpost.goauthentik.io/ping"
+  done
+  ```
+
+  and then reads, on the Pi, which router took each request:
+
+  ```bash
+  docker exec gw-traefik grep -F '"RequestPath":"/outpost.goauthentik.io/ping"' \
+    /var/log/traefik/access.log | tail -n 7 | python3 -c '
+  import json, sys
+  for d in map(json.loads, sys.stdin):
+      print(d["RequestHost"], d.get("RouterName") or "-", d["DownstreamStatus"])'
+  ```
+
+  once on the old rule, and again after pulling the change and running
+  `make render`. Both times `authentik-outpost@file` takes the first four
+  names and never the apex; it takes `a.b` and the lookalike before the change
+  only. Then, in a private window on that client, `https://pve.${DOMAIN}/`
+  signs in through Authentik and lands back on Proxmox, and
+  `https://pve.${DOMAIN}/outpost.goauthentik.io/sign_out` lands on Authentik's
+  page at `auth.${DOMAIN}` saying "You've logged out of Proxmox VE." Only the
+  outpost sends a browser there; the protected route would hand the path to
+  Proxmox. That ends the outpost's sessions and the provider's tokens, not the
+  Authentik session, so a later load of `pve` passes through `auth.${DOMAIN}`
+  and lands on Proxmox without asking; the page's "Log out of authentik" ends
+  that session too, and only after it does `pve` ask for a sign-in again. This
+  step is read from Authentik 2026.8.3's source and has not been run:
+  `handle_sign_out` (`handlers/mod.rs:317-360`) ends the outpost's sessions for
+  the user and redirects to the provider's `end-session` endpoint, whose view
+  (`authentik/providers/oauth2/views/end_session.py:133-215`) deletes the
+  provider's tokens and runs its invalidation flow,
+  `default-provider-invalidation-flow` per `access.yaml`, which has no stages,
+  and then `SessionEndStage` (`authentik/flows/stage.py:301-349`), which shows
+  the page and offers the brand's invalidation flow only as that link.
+  `make validate` and `make smoke` pass on the Pi, and
+  `./scripts/client-check.sh` on the client. Strike this item once all of that
+  holds.
 - **7 (`crowdsecAppsecFailureBlock`) — confirmed; the claim was wrong, not the
   value.** See the §5 row above.
 - **8 (`crowdsecAppsecUnreadableBodyBlock`) — partly true, now stated.** The
@@ -1312,6 +1407,8 @@ revisited later with the images run.
 | Certificates fail to issue | Cloudflare token scope; needs `Zone:DNS:Edit` + `Zone:Zone:Read` |
 | A media route answers 502 | Its service's profile is off on the VM, or its port moved on one side only; `make validate` with selfhost-media checked out beside this one names the port |
 | A forward-auth route answers 404 | Authentik has no provider for the host, or the embedded outpost does not serve it: `make validate` names a route missing from `access.yaml`, and `make smoke` one missing from Authentik |
+| `make validate` says no router is named `authentik-outpost`, or that router `authentik-outpost` does not answer `/outpost.goauthentik.io/` on a host or is not shown to answer every path under it | The first: the router was renamed or removed from `authentik.yaml.tmpl`. The second: a forward-auth route on a name other than exactly one label below `${DOMAIN}` — two or more labels below it, `${DOMAIN}` itself, or a name outside it — which the outpost's `Host` wildcard does not cover; name that host in the outpost's rule too, bracketed with the wildcard ahead of `&& PathPrefix`, rather than returning to a regular expression. The third: a `PathPrefix` narrower than `/outpost.goauthentik.io/` |
+| `make validate` says router `authentik-outpost` may answer paths outside `/outpost.goauthentik.io/`, or that it cannot read the router's rule | The first: a rule some branch of which matches without a `PathPrefix` at or under `/outpost.goauthentik.io/`, such as a `Host` with no `PathPrefix`, a host joined with `\|\|` outside the brackets, or a shorter prefix, `/outpost.goauthentik.io` included. At priority 1000 the router would take those paths from the routes they belong to and send them to Authentik on `chain-identity`. The second: a matcher other than `Host` and `PathPrefix`, double-quoted arguments, or a spelling or argument Traefik refuses (`hOsT`, `pathPrefix`, a prefix without its leading `/`) |
 | Signing in to a forward-auth route lands on `http://localhost/...` | The embedded outpost's `authentik_host` is empty; `./scripts/authentik-blueprints.sh` sets it again |
 | A household member reaches an admin UI | An application lost its `gateway-admins` binding, or gained another; `make smoke` names it, and an extra binding is removed in Authentik by hand |
 | `make smoke` says a group inherits `gateway-admins` | A household group was given a parent at or under `gateway-admins` in Authentik's UI (Directory, Groups), so each of its members passes every `chain-admin` binding. Remove the parent there: an apply never removes one |

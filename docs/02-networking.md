@@ -134,10 +134,10 @@ at all, so a device off the tunnel cannot even learn that a name exists. The
 one public record is `${WG_HOST}`, in a zone of its own.
 
 `chain-identity` applies to exactly two routes, `auth.${DOMAIN}` and the
-`/outpost.goauthentik.io/` prefix that every forward-auth redirect lands on;
-using it anywhere else fails validation. Naming the exception is the point:
-those two routers once carried no chain at all, which is how a rule gets broken
-without anyone deciding to break it.
+`/outpost.goauthentik.io/` prefix on every protected host, where the sign-in
+callback and sign-out land; using it anywhere else fails validation. Naming the
+exception is the point: those two routers once carried no chain at all, which
+is how a rule gets broken without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:
