@@ -5023,9 +5023,16 @@ fi
 # gives two MASTERs rather than an error. The standby cannot see this checkout,
 # so the comparison lives here, against a sibling checkout of it.
 # ---------------------------------------------------------------------------
-STANDBY_REPO="${STANDBY_REPO:-${ROOT}/../selfhost-gateway-backup}"
+if [[ -z "${STANDBY_REPO:-}" ]]; then
+  STANDBY_REPO="${ROOT}/../selfhost-gateway-failover"
+  # The name these documents gave the checkout until they used the
+  # repository's own, kept so such a checkout is not silently passed over.
+  if [[ ! -f "${STANDBY_REPO}/compose.yaml" && -f "${ROOT}/../selfhost-gateway-backup/compose.yaml" ]]; then
+    STANDBY_REPO="${ROOT}/../selfhost-gateway-backup"
+  fi
+fi
 if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
-  note "standby parity NOT checked — no selfhost-gateway-backup checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
+  note "standby parity NOT checked — no selfhost-gateway-failover checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
   parity="$(python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
 import pathlib, re, sys

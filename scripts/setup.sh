@@ -781,7 +781,7 @@ Setup complete. What is not automated, because it needs a browser or a router:
                make invite adds someone to the household (docs/01-install.md)
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
-               selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard
+               selfhost-gateway-failover on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and
                STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here and
                name it as STANDBY_ADGUARD_CERT, and make reload again.

@@ -43,7 +43,7 @@ flowchart TB
     KA["keepalived — host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
-  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-backup: AdGuard and Unbound only"]
+  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-failover: AdGuard and Unbound only"]
   DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
   ROOT(["Root servers"])
 
@@ -86,7 +86,7 @@ only on the DMZ, the one segment the Pi actually routes.
 The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
 the Pi. keepalived, a host service rather than a container, keeps that address
 on this Pi while AdGuard, Unbound and the clock pass their probes, and a Pi
-Zero 2 W running selfhost-gateway-backup takes it over when they do not. The
+Zero 2 W running selfhost-gateway-failover takes it over when they do not. The
 standby covers DNS and ad-blocking and nothing else. Traefik, WireGuard, the
 DMZ, Authentik and Squid all stop with the Pi. DMZ hosts, VPN peers and Squid
 keep resolving at `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
@@ -152,7 +152,7 @@ matches the resolved address.
    resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
    address that keepalived moves to a Pi
    Zero 2 W running
-   [selfhost-gateway-backup](https://github.com/Jadocee/selfhost-gateway-backup)
+   [selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover)
    whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
    same rewrite and carries the Pi's rules, allowlists and clients, pushed
    every 15 minutes and read back. It has lean blocklists of its own, because
@@ -289,12 +289,12 @@ gateway fronts through `config/templates/traefik/dynamic/media.yaml.tmpl`.
 three shared values in both `.env` files, against a sibling checkout
 (`../selfhost-media`, or `MEDIA_REPO`).
 
-The standby is the other: selfhost-gateway-backup, deployed to the Pi Zero
+The standby is the other: selfhost-gateway-failover, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
 `dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
 these. `make validate` compares them against a sibling checkout
-(`../selfhost-gateway-backup`, or `STANDBY_REPO`). Either comparison says "not
-checked" when its checkout is absent.
+(`../selfhost-gateway-failover`, where `git clone` puts it, or `STANDBY_REPO`).
+Either comparison says "not checked" when its checkout is absent.
 
 ## Documentation
 

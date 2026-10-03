@@ -2,10 +2,10 @@
 
 Outstanding work across this repository,
 [selfhost-media](https://github.com/Jadocee/selfhost-media) and the standby's
-repository (`selfhost-gateway-failover`, which the scripts find as
-`selfhost-gateway-backup` through `STANDBY_REPO`), after
-[PR #28](https://github.com/Jadocee/selfhost-gateway/pull/28) was merged into
-`dev` as `e656b4c` on 2026-10-03. It is ordered for an agent to pick up.
+repository,
+[selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover),
+after [PR #28](https://github.com/Jadocee/selfhost-gateway/pull/28) was merged
+into `dev` as `e656b4c` on 2026-10-03. It is ordered for an agent to pick up.
 
 AGENTS.md is the design record and wins wherever the two disagree. This file
 orders work and says when each item is done; it does not restate why a
@@ -40,7 +40,7 @@ Zero or the media VM.
     `DNS_VIP` and `STANDBY_LAN_IP` both set.
   - Every new check is shown failing on a crafted input (AGENTS.md §6).
   - With selfhost-media checked out at `../selfhost-media` and the standby at
-    `../selfhost-gateway-backup` (or `MEDIA_REPO` and `STANDBY_REPO` set),
+    `../selfhost-gateway-failover` (or `MEDIA_REPO` and `STANDBY_REPO` set),
     `validate.sh` also checks both parities; run it that way for anything
     either reads.
 - A test `.env`: in a scratch worktree, run `./scripts/setup.sh --only env`,

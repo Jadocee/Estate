@@ -71,7 +71,7 @@ the volumes `host` creates.
 **Failover is optional, and off in `.env.example`.** With `DNS_VIP` and
 `STANDBY_LAN_IP` empty, the router advertises `PI_LAN_IP`, and the `failover`
 step says so and removes anything an earlier run installed. The standby is a
-Pi Zero 2 W running its own repository, selfhost-gateway-backup.
+Pi Zero 2 W running its own repository, selfhost-gateway-failover.
 [07-standby.md](07-standby.md) §8 turns failover on before building it: this
 Pi then holds `DNS_VIP` alone until the standby answers, and `make smoke` says
 "no standby". With `ADGUARD_USER` and `ADGUARD_PASSWORD` set, `failover-setup.sh` also
@@ -176,7 +176,7 @@ Individual steps, when something needs redoing:
   interface pattern it does not recognise, counts as one that may admit, and a
   ruleset it cannot read, such as one with an `insert rule` or an `include`,
   fails every order check as unverified;
-- with a checkout of selfhost-gateway-backup beside this one (or
+- with a checkout of selfhost-gateway-failover beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
 - `host-prep.sh` creates every external network and volume, and `setup.sh`
@@ -1058,7 +1058,7 @@ sees is a hold that goes stale in silence.
 
 **AdGuard and Unbound are pinned in two repositories.** The standby runs the
 same tags, and a `stacks/dns.yaml` bump is half a change until
-selfhost-gateway-backup's `compose.yaml` carries it too. The standby moves
+selfhost-gateway-failover's `compose.yaml` carries it too. The standby moves
 first, then this Pi, in the same sitting, because every sync in between fails
 on the version difference ([07-standby.md](07-standby.md) §9.4). `make pull`
 fetches the standby sync's own image too, although `make up` never starts it.

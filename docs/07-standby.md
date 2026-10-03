@@ -2,7 +2,7 @@
 
 A Raspberry Pi Zero 2 W answers the LAN's DNS whenever this Pi cannot. It runs
 a second repository,
-[selfhost-gateway-backup](https://github.com/Jadocee/selfhost-gateway-backup),
+[selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover),
 and this page is the runbook for both: the mechanism, who owns what, how to
 maintain the pair, how it fails, and the drills that prove it works. The
 standby's own README covers its install order and its make targets and points
@@ -96,7 +96,7 @@ flowchart TB
     PAG -->|"upstream 172.28.1.53:53"| PUB
   end
 
-  subgraph SB["Pi Zero 2 W — selfhost-gateway-backup, ${STANDBY_LAN_IP}"]
+  subgraph SB["Pi Zero 2 W — selfhost-gateway-failover, ${STANDBY_LAN_IP}"]
     direction TB
     SKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 100, no preempt_delay<br/>adguard −90, unbound −60, clock −60"]
     SAG["sb-adguardhome<br/>on ${STANDBY_LAN_IP}:53, ${DNS_VIP}:53<br/>and HTTPS on ${STANDBY_LAN_IP}:3443"]
@@ -524,7 +524,7 @@ volumes, load the firewall with `make firewall`, and resume with
 
 The order lives in the standby's own `scripts/setup.sh`
 (`./scripts/setup.sh --list`), and its
-[README](https://github.com/Jadocee/selfhost-gateway-backup#readme) walks
+[README](https://github.com/Jadocee/selfhost-gateway-failover#readme) walks
 through it. What surrounds it:
 
 1. **This Pi first.** `make setup` has run, with failover off, and the router
@@ -557,7 +557,7 @@ through it. What surrounds it:
 3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
    the Compose plugin **by hand, from Docker's Debian repository**. The
    standby's `host-prep.sh` prints the commands and never installs Docker
-   itself. Clone `selfhost-gateway-backup` and run `make setup`. It stops
+   itself. Clone `selfhost-gateway-failover` and run `make setup`. It stops
    after creating `.env`. `DOMAIN`, `LAN_SUBNET`, `ROUTER_IP`, `PI_LAN_IP`,
    `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET` and `TZ` can be copied from
    this Pi's `.env`, and the first seven must match it exactly. The others are
@@ -603,12 +603,13 @@ through it. What surrounds it:
 
 5. **Parity.** Wherever both repositories are checked out side by side, run
    `make validate` there. That can be a workstation, or this Pi with a second
-   checkout beside `/opt/gateway`, and `STANDBY_REPO` overrides the path. It
-   compares the image pins, `gateway.conf`, `dns-health.sh`, `lib.sh`,
-   `render.sh`, keepalived's shared parameters, and the port the sync pushes
-   to, which the standby must publish, admit from `${PI_LAN_IP}` and serve
-   HTTPS on. Without the sibling checkout it reports "standby parity NOT
-   checked", not a pass.
+   checkout beside `/opt/gateway`. `validate.sh` looks for it at
+   `../selfhost-gateway-failover`, where a plain `git clone` puts it, and
+   `STANDBY_REPO` overrides the path. It compares the image pins,
+   `gateway.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's shared
+   parameters, and the port the sync pushes to, which the standby must
+   publish, admit from `${PI_LAN_IP}` and serve HTTPS on. Without the sibling
+   checkout it reports "standby parity NOT checked", not a pass.
 6. **Switch the LAN over.** Lower the DHCP lease time at least one lease
    period ahead, then advertise `${DNS_VIP}` alone (docs/05-router.md §2).
    Run `client-check.sh` from a wired and a wireless client.
@@ -762,8 +763,9 @@ the same sitting**:
 
 1. On this Pi, `make failover-status`: the Pi is healthy and holds
    `${DNS_VIP}`.
-2. In `selfhost-gateway-backup`, change the tag in `compose.yaml`. On the Zero,
-   run `make update`. Only the standby's availability as a fallback is spent.
+2. In `selfhost-gateway-failover`, change the tag in `compose.yaml`. On the
+   Zero, run `make update`. Only the standby's availability as a fallback is
+   spent.
 3. In this repository, change the same tag in `stacks/dns.yaml`, then run
    `make validate` with the sibling checkout, so the pins agree. Then
    `make update` on the Pi hands `${DNS_VIP}` to the already-updated standby,
