@@ -645,8 +645,19 @@ access log on `SIGUSR1`, and the only way to send that signal is
 should. `copytruncate` would avoid the host dependency, but it exists for a
 program that cannot be told to reopen its log, and it loses whatever is written
 between the copy and the truncation. Traefik appends, so a truncated file stays
-dense; it is that window, not a sparse file, that rules it out. Both CrowdSec
-and Vector follow the new file by themselves.
+dense; it is that window, not a sparse file, that rules it out.
+
+Vector reads the renamed file to its end before letting go, so it keeps every
+line. CrowdSec does not: its tailer (nxadm/tail v1.4.11, `ReOpen`) closes the
+file at the rename and waits for the new `access.log`, so its log scenarios
+never see what Traefik writes between logrotate's rename and the postrotate's
+`USR1`, the time of two docker calls, once a day. AppSec is unaffected, since
+it sees each request from the bouncer rather than from the log. The loss is
+accepted: having CrowdSec also read `access.log.1` would make it read a whole
+day again at the next rotation. The same happens, more widely, at every start
+of the agent, which opens the access log at its end (AGENTS.md §5): requests
+logged while `gw-crowdsec` is stopped, recreated or restarting are never
+analysed.
 
 The same script installs the archive prune timer (`LOG_RETENTION_DAYS`) and the
 weekly restore drill. Raising the retention means re-running it, because the

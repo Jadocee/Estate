@@ -3,7 +3,10 @@ filenames:
 # The file datasource globs once at configuration time: a literal path that
 # matches nothing is warned about and dropped, and the parent directory is
 # watched only under this option. traefik starts after crowdsec, so on a first
-# bring-up the access log may not exist yet.
+# bring-up the access log may not exist yet. In tail mode the source starts at
+# the end of the file, at every start and for a file created later alike
+# (pkg/acquisition/modules/file/run.go at v1.8.1), and keeps no offset: what
+# Traefik logs while the agent is down is never read (AGENTS.md §5).
 force_inotify: true
 labels:
   type: traefik
