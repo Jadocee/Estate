@@ -649,6 +649,13 @@ model `COMPOSE_FILE` starts.
     account pass, as do a disabled local account, a disabled provider, and
     linked accounts with a password and another name, the administrator
     linked to `root` and a renamed `carol`, which the accounts row judges.
+  - converged for `DOMAIN=old.example` and then `new.example`, the login
+    page held a Sign in with Authentik button for each, the old one leading
+    to a name that no longer resolved, and `--check` passed it. `--check`
+    now fails a page offering the button more than once; a converge leaves
+    the current one alone, keeping an operator's line beside it, and the
+    next `--check` passes. An empty page, and one an earlier run wrote,
+    behave as before.
 - The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
   Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
   another LAN host's 443.

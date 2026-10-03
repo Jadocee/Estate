@@ -88,7 +88,7 @@ api_out="$(API="http://${VM_MEDIA_HOST}:8096" KEY="${JELLYFIN_API_KEY}" MODE="${
   USERS="${JELLYFIN_SSO_USER_GROUP}" ADMINS="${JELLYFIN_SSO_ADMIN_GROUP}" JANITORR="${JANITORR_JELLYFIN_USER:-}" \
   START="https://media.${DOMAIN}/sso/OID/start/authentik" \
   python3 - <<'PY'
-import json, os, secrets, sys, time, urllib.error, urllib.request
+import json, os, re, secrets, sys, time, urllib.error, urllib.request
 
 env = os.environ
 check = env["MODE"] == "check"
@@ -277,13 +277,20 @@ def converge():
         button = ('<form action="%s"><button class="raised block emby-button button-submit">'
                   'Sign in with Authentik</button></form>' % env["START"])
         css = "a.raised.emby-button { padding: 0.9em 1em; color: inherit !important; }\n.disclaimerContainer { display: block; }"
-        shown = env["START"] in (brand.get("LoginDisclaimer") or "")
+        # Every button written here, whatever DOMAIN it was written for: a
+        # changed DOMAIN replaces the button rather than adding one.
+        pre, post = button.split(env["START"])
+        ours = re.compile(re.escape(pre) + r'[^"]*/sso/OID/start/authentik' + re.escape(post) + r"\n?")
+        disclaimer = brand.get("LoginDisclaimer") or ""
+        found = [m.strip() for m in ours.findall(disclaimer)]
+        shown = found == [button]
         styled = ".disclaimerContainer { display: block; }" in (brand.get("CustomCss") or "")
         if shown and styled:
             say("OK", "the login page offers Sign in with Authentik")
-        elif drift("the login page does not offer Sign in with Authentik"):
+        elif drift("the login page offers Sign in with Authentik more than once" if button in found and not shown
+                   else "the login page does not offer Sign in with Authentik"):
             if not shown:
-                brand["LoginDisclaimer"] = "\n".join(x for x in (button, brand.get("LoginDisclaimer") or "") if x)
+                brand["LoginDisclaimer"] = "\n".join(x for x in (button, ours.sub("", disclaimer)) if x)
             if not styled:
                 brand["CustomCss"] = "\n".join(x for x in (brand.get("CustomCss") or "", css) if x)
             call("POST", "/System/Configuration/branding", brand)
