@@ -57,6 +57,7 @@ flowchart TB
   WAF{"AppSec verdict"}
   WAF -->|"blocked, or an unreadable body"| B403
   WAF -->|"500 — fail CLOSED"| B403
+  WAF -->|"401: its key check timed out<br/>with nothing cached — fail CLOSED"| B403
   WAF -->|"unreachable — fail OPEN"| LANO
   WAF -->|"clean"| LANO{"lan-only, next in the chain"}
   LANO -->|"always, for a source outside the trusted ranges"| B403

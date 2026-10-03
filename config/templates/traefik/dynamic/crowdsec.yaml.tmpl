@@ -44,7 +44,9 @@ http:
           # The trade-off is deliberate and matches crowdsecAppsecUnreachableBlock
           # above: when CrowdSec is down this gateway keeps serving on stale
           # decisions rather than refusing everything. Both halves of the
-          # middleware now fail the same way. Availability is the priority
+          # middleware now fail the same way on an outage; a LAPI that stalls
+          # while AppSec has no key cached is the exception (AGENTS.md §5, the
+          # fail-open row). Availability is the priority
           # because LAPI and AppSec are the same container, so one outage takes
           # out both, and because banning yourself out of your own ingress is a
           # worse day than serving a few minutes on a stale blocklist.
