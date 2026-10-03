@@ -106,7 +106,8 @@ merely ignored. The engine's list is `whitelists.yaml.tmpl` alone:
 every RFC 1918 address. The DMZ is in neither list, on purpose. It is the
 segment trusted least, so a DMZ host that probes Traefik earns a decision like
 any outside caller, and the host bouncer then cuts it off from everything
-through the Pi, its own routes included.
+through the Pi, its own routes included, for four hours (the image's default
+profile, AGENTS.md §5) unless the decision is deleted sooner.
 
 ### Operating it
 
