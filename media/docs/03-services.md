@@ -33,9 +33,11 @@ anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
 ## Reaching one service from another
 
 Every service answers to its own name on `media_apps`, including the ones
-inside gluetun's namespace, which gluetun carries as aliases. So
-`http://<service>:<port>` works from anywhere in the stack, and is what every
-setting below uses unless noted.
+inside gluetun's namespace, which gluetun carries as aliases, but three:
+Tdarr, on `media_direct` alone, which nothing in the stack calls; Jellystat's
+Postgres, on `media_db`, which only Jellystat reaches; and config-render,
+which has no network. So `http://<service>:<port>` works from anywhere in the
+stack, and is what every setting below uses unless noted.
 
 | From | To | Address |
 |---|---|---|

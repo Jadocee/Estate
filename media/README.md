@@ -59,7 +59,7 @@ flowchart LR
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
     INGRESS["media_ingress<br/>jellystat"]
-    APPS["media_apps, internal<br/>every service by name"]
+    APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render"]
 
     FW --> GLU
     FW --> DIRECT

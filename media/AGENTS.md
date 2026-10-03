@@ -60,7 +60,8 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
       ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress
    the provider                            (never the LAN)
 
- media_apps (internal): every service by name. media_db (internal): Jellystat's Postgres.
+ media_apps (internal): every service by name but tdarr, jellystat-db and config-render.
+ media_db (internal): jellystat and jellystat-db, its Postgres.
 ```
 
 | Network | Bridge | Internal | Egress the firewall allows |
