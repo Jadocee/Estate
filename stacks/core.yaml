@@ -84,11 +84,13 @@ services:
 
   traefik:
     # Exact, not the floating v3.7: a cached older 3.7 patch would keep running
-    # under it. v3.7.13 is the floor, not v3.7.12: aliasHeadersStrategy in
-    # traefik.yaml.tmpl arrived in 3.7.12, but until 3.7.13 request trailers
-    # skipped it (CVE-2026-88004), and the CrowdSec AppSec body read fills
-    # them in on every public chain. Older than 3.7.12 refuses the static
-    # configuration outright ("field not found"), which is the failure wanted.
+    # under it. v3.7.13 is the floor for its own fixes (h2c upgrade smuggling,
+    # rootless request-targets; AGENTS.md §5), and it drops request trailer
+    # values (CVE-2026-88004), which only a body read ahead of the proxy fills
+    # in. Here that read is CrowdSec AppSec's, and it runs only for sources
+    # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
+    # refuses the static configuration outright ("field not found"), which is
+    # the failure wanted.
     image: traefik:v3.7.13
     container_name: gw-traefik
     restart: unless-stopped
