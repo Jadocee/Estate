@@ -763,12 +763,16 @@ else
   else
     pass "gw-docker-socket-proxy runs this checkout's template"
   fi
-  # The proxy's own image, already here, has a busybox wget; ${c} and ${p} are
-  # the probe shell's own.
+  # The proxy's own image, already here, has a busybox wget; ${c}, ${m}, ${t}
+  # and ${p} are the probe shell's own. Without its client every path would
+  # read as 000, a proxy that never answered, so the image is asked first.
   # shellcheck disable=SC2016
   sockprobe="$(timeout 120 docker run --rm --pull never --network gw_socket --read-only \
       --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
     c=gw-docker-socket-proxy
+    m=""
+    for t in wget sed tail; do command -v "${t}" >/dev/null || m="${m} ${t}"; done
+    [ -z "${m}" ] || { echo "MISSING${m}"; exit; }
     for p in "/containers/${c}/archive?path=/etc/hostname" "/v1.44/containers/${c}/archive?path=/etc/hostname" \
              "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
              "/containers/${c}/attach/ws?stream=1&stdin=1" \
@@ -778,7 +782,10 @@ else
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
     done' </dev/null 2>&1)"
-  if ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
+  missing="$(sed -n 's/^MISSING //p' <<<"${sockprobe}")"
+  if [[ -n "${missing}" ]]; then
+    bad "the socket proxy's image has no ${missing// / or }, which the probe runs in it, so what it serves under /containers was not asked: ${proxy_image}"
+  elif ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
     skip "what the socket proxy serves under /containers — no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
   else
     served=""; refused=""; unreached=""
