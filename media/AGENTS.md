@@ -954,6 +954,13 @@ model `COMPOSE_FILE` starts.
   got `no such service: authentik-ldap` and failed every reload; the step
   now leaves it to `--remove-orphans`, which removed it, alone or in the
   reload that also switched `janitorr` and `autobrr` off.
+- `setup.sh` ran each step as an `if` condition, which switches `set -e`
+  off for the whole step: with `.env` the operator could read and not
+  write, the env step printed eleven tracebacks, eleven "generated" lines
+  and "Done."; with `docker compose pull` failing, the stack step ran `up`
+  and passed. Each step now runs bare, under `set -e`, and both stop at the
+  first failure, naming the step to resume from; the other runs above
+  were repeated that way.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

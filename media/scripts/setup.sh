@@ -317,12 +317,16 @@ elif [[ -n "${from}" ]]; then
   while [[ "${run[0]}" != "${from}" ]]; do run=("${run[@]:1}"); done
 fi
 
+step_failed() {
+  echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
+}
 for s in "${run[@]}"; do
   echo "==> ${s}: ${WHAT[${s}]}"
   ${dry} && continue
-  if ! "step_${s}"; then
-    echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
-    exit 1
-  fi
+  # Called bare: as a condition, set -e would be off for the whole step, and
+  # a command failing part-way through it would pass unnoticed.
+  trap step_failed EXIT
+  "step_${s}"
+  trap - EXIT
 done
 echo "Done."
