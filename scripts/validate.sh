@@ -141,6 +141,24 @@ fi
 if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
   bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': Compose interpolates it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
 fi
+# Traefik's plugin checks its key against a header-token pattern when it builds
+# the middleware (validateParamsAPIKey, configuration.go:380-386 at v1.7.1):
+# letters, digits, space and ! # $ % & ' * + , - . / = ^ _ ` | ~, so ( ) : ; < >
+# ? @ [ \ ] { } and '"' are refused. CrowdSec registers any string, so such a
+# key is accepted by the LAPI while every router on chain-identity and
+# chain-authenticated is left unbuilt, auth.DOMAIN and the outpost path
+# included. The key is held to what openssl writes, narrower than that: '$'
+# and quotes are kept out because Compose rewrites them and load_env, which
+# bouncer-setup.sh registers from, does not, and the rest with them.
+csbkey="${CROWDSEC_BOUNCER_KEY:-}"
+plugin_key=$'^[A-Za-z0-9 !#$%&\'*+,./=^_`|~-]*$'
+if [[ -n "${csbkey}" && "${csbkey}" != generate-with* && ! "${csbkey}" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
+  if [[ ! "${csbkey}" =~ ${plugin_key} ]]; then
+    bad "CROWDSEC_BOUNCER_KEY holds a character Traefik's CrowdSec plugin refuses, and the plugin takes auth.${DOMAIN:-DOMAIN} down with it: use A-Z a-z 0-9 . _ ~ + / = - alone (openssl rand -hex 32)"
+  else
+    bad "CROWDSEC_BOUNCER_KEY must use only A-Z a-z 0-9 . _ ~ + / = - (openssl rand -hex 32): the plugin admits more, but this repository holds the key to what openssl writes, since Compose rewrites '\$' and quotes and load_env does not"
+  fi
+fi
 
 # wg-easy takes the password once, on its first start, and INIT bypasses the
 # login form's own length rule - so a short one creates an account that can
