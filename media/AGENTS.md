@@ -1226,3 +1226,173 @@ model `COMPOSE_FILE` starts.
     well. `admin`, `ops-team.1` and `opsteam` still pass, and
     `seed.sh --check` refuses what it refused before, from the same
     pattern, `QBT_USER_REFUSED` in `scripts/lib.sh`.
+- The script audit, the gateway's PLAN.md item M5, on 52d4ecf. Its findings
+  were fixed on this branch, and the runs that showed each are in the
+  bullets above; this is the audit's own record. The eighteen scripts were
+  read in five groups - core (`lib.sh`, `render.sh`, `validate.sh`,
+  `check-tags.sh`), host (`setup.sh`, `host-prep.sh`, `firewall.sh`,
+  `schedule.sh`), data (`backup.sh`, `restore.sh`, `heal.sh`, `alert.sh`),
+  apps (`seed.sh`, `qbittorrent-seeding.sh`, `jellyfin-plugins.sh`,
+  `jellyfin-sso.sh`, `jellyfin-transcode.sh`) and smoke (`smoke.sh`) - by
+  two auditors each, one per lens: correctness and failure handling, and
+  security and boundaries. Eight of the ten finished; core's and data's
+  security auditors did not. Their 62 reports were merged into 60
+  candidates, M5-01 to M5-60, two reports each becoming M5-09 and M5-23,
+  and each candidate went to a verifier that had not reported it, told to
+  refute what it could neither reproduce nor show from the pinned source.
+  Fifty-nine were confirmed; M5-32's verifier did not finish. A second pass
+  stood in for the two missing lenses with an operational-safety review of
+  core and of data: core's reported M5-core-s01 to -s05, each confirmed by
+  a verifier. Data's did not finish there and was run again on its own; it
+  reported M5-data-s01 to -s05 with reproductions, which nothing verified
+  until the fix stage, whose units, not having found them, reproduced each
+  before fixing it. M5-32's verifier did not finish in the second pass
+  either, and one run on its own confirmed it. No candidate was refuted:
+  70 were confirmed. The fix stage reproduced each again on 0b97487 before
+  fixing it, except M5-23, which cba3591 had already fixed, and M5-59,
+  half of which 0b97487 had. Each is listed with the commits that fixed or
+  recorded it; every one of them names it, but cba3591.
+  - M5-01, `backup.sh`: its header said Proxmox backs up the VM's disks,
+    which section 5 rules out. 195d270.
+  - M5-02, `backup.sh`: Dispatcharr's recordings were archived every night.
+    dc4f73d.
+  - M5-03, `backup.sh`: a Postgres not running was passed over without a
+    word, and the drill passed the archive without its dump. 3547698,
+    7126ee5.
+  - M5-04, `backup.sh`: tar's exit 1 for a file that changed failed a
+    backup meant to run live. 13f62b0.
+  - M5-05, `backup.sh`: with `BACKUP_AGE_RECIPIENT` set and `age` missing,
+    `.env` was left out and the run passed. de9343a.
+  - M5-06, `backup.sh`: a failed or killed run left a `.partial` archive
+    that nothing removed. 07a11b7.
+  - M5-07, `check-tags.sh`: nothing compared across tag shapes, so Jellyfin
+    10.11.11 read as current with 12.1 out. 06ceaf0; 2389457 records what
+    a Jellyfin 12 pin needs (section 7).
+  - M5-08, `check-tags.sh`: SSO plugin builds were filtered by an ABI
+    prefix alone, offering builds Jellyfin refuses. f057e5e.
+  - M5-09, `firewall.sh`: the firewall read as persisted with
+    `nftables.service` disabled or its drop-in missing. ef118ad, e08e4bc.
+  - M5-10, `firewall.sh`: on a first install the keep prompt asked for a
+    check that cannot pass before the stack step. 5dbe1e3.
+  - M5-11, `heal.sh`: members stopped on purpose, a switched-off profile's
+    among them, were recreated. 9d162a5.
+  - M5-12, `host-prep.sh`: root's `install`, `chown` and `chmod` followed
+    links the containers' account can plant under `DATA_ROOT`. c99dd94.
+  - M5-13, `host-prep.sh`: the `BACKUP_DEST` note could not fire at
+    install, and named a Proxmox backup this host does not take. d4fbda2.
+  - M5-14, `host-prep.sh`: after a `DNS_SERVERS` change, `make reload` left
+    the direct containers on the old resolver. 9952afe.
+  - M5-15, `jellyfin-plugins.sh`: any failure of `docker exec` read as
+    FFmpeg lacking Chromaprint. 24f6ed5.
+  - M5-16, `jellyfin-sso.sh`: the API was called straight after the
+    script's own restart of Jellyfin, into its 503. 437abe4.
+  - M5-17, `jellyfin-sso.sh`: the plugin's switches that turn off the
+    discovery checks were neither checked nor put back. d741f0a.
+  - M5-18, `jellyfin-sso.sh`: `--check`, which docs/04-security.md names
+    as the proof against local accounts, read no account and no provider
+    but `authentik`. e39d623, dd9ad4d.
+  - M5-19, `jellyfin-sso.sh`: a `DOMAIN` change left a second Sign in
+    button, pointing at the old domain. 2c95f57.
+  - M5-20, `jellyfin-sso.sh`: the firewall hint went with a refusal, where
+    this firewall's drop gives a timeout. 8dee107.
+  - M5-21, `jellyfin-sso.sh`: `SSO_WAIT` was read as bash arithmetic as
+    root, so a value could run a command. 83b3b5b.
+  - M5-22, `lib.sh`: `load_env` exported a bare `KEY` line as `KEY=KEY`.
+    ef34c4a.
+  - M5-23, `lib.sh`: `profile_on` stopped `smoke.sh` when `.env` had no
+    `COMPOSE_PROFILES`. cba3591, of PLAN.md item M6, made before the
+    audit's fixes began.
+  - M5-24, `lib.sh`: a plugin's pin was checked at download only. d0acd7f.
+  - M5-25, `lib.sh`: `jellyfin_plugin` hid a failed install, and a
+    truncated plugin then passed. e9d1d99.
+  - M5-26, `lib.sh`: `jellyfin_plugin`'s `install -d` and `chmod -R`
+    followed links in Jellyfin's plugins directory. e9d1d99.
+  - M5-27, `restore.sh`: the drill and the restore unpacked into `/tmp`, a
+    tmpfs on Debian 13. 6ae9a11.
+  - M5-28, `restore.sh`: any failure of `docker run` read as a dump that
+    does not parse. 62fbc01.
+  - M5-29, `restore.sh`: a trailing slash on `CONFIG_ROOT` failed the
+    restore after the stack was down. 08ed822.
+  - M5-30, `restore.sh`: Dispatcharr's dump was loaded while Dispatcharr
+    was still migrating the same database. f6ed51b.
+  - M5-31, `schedule.sh`: `Requires=docker.service` cancelled the nightly
+    backup while Docker would not start. f9aeed7, 7126ee5.
+  - M5-32, `seed.sh`: its writes followed links the container can plant
+    under its `/config`, so root wrote and re-owned host files. 4eaf9eb.
+  - M5-33, `seed.sh`: `QBITTORRENT_USER` went into the INI unescaped, and
+    the check passed with qBittorrent's WebUI shut. a540ad3.
+  - M5-34, `seed.sh`: a changed `TORRENT_PORT` never reached qBittorrent,
+    and `--check` and `--converge` both said it matched. 5286a00.
+  - M5-35, `setup.sh`: every generated secret was on python3's command
+    line. 7dee653.
+  - M5-36, `setup.sh`: a failed `sudo` read as no state, and secrets were
+    generated over those an app held. 91665b6.
+  - M5-37, `setup.sh`: a migrated qBittorrent without an API key could
+    never pass the env step. 8e16c61.
+  - M5-38, `setup.sh`: the stack step did not see the secrets the env step
+    had just written. c322b8b.
+  - M5-39, `setup.sh`: a profile switched off left its service running
+    through `make reload`. 3649566.
+  - M5-40, `setup.sh`: each step ran as an `if` condition, with `set -e`
+    off inside it. ffd0e64.
+  - M5-41, `smoke.sh`: a container in a crash loop read as running and
+    healthy. 21fcafc; c678ee7 runs the check against a real loop.
+  - M5-42, `smoke.sh`: a member moved out of gluetun's namespace was passed
+    over. a99cf31, 803b92f.
+  - M5-43, `smoke.sh`: the tunnel's failure blamed DNS for a request that
+    looks nothing up. 4198bf2.
+  - M5-44, `smoke.sh`: Dispatcharr's probe tried 5432 alone and passed its
+    other servers. f8ed364.
+  - M5-45, `smoke.sh`: seven API keys were on curl's command line. 33ea6a3.
+  - M5-46, `smoke.sh`: qBittorrent's refusal was seen from an address
+    neither of its bypasses names. 1179067.
+  - M5-47, `smoke.sh`: the seeding failure sent the operator to
+    `make seeding`, which cannot repair every cause. d9784a9, dd9ad4d.
+  - M5-48, `smoke.sh`: under `media-smoke.service` the card probe's own
+    bound could not fire. d48960e.
+  - M5-49, `smoke.sh`: the card's pass line claimed every codec and dropped
+    the notes on those never tried. 26f421b, 3e9e2a3.
+  - M5-50, `smoke.sh`: the firewall's failure named the wrong cause and hid
+    `firewall.sh`'s own. 79e34c3, e08e4bc.
+  - M5-51, `validate.sh`: `BACKUP_DEST` inside `CONFIG_ROOT` passed.
+    d32b791.
+  - M5-52, `validate.sh`: the provider checks were case-sensitive, where
+    gluetun lowercases the name. 34aeed8.
+  - M5-53, `validate.sh`: without `yq` the rendered YAML went unparsed,
+    with nothing said. 3c795f9.
+  - M5-54, `validate.sh`: the YAML was parsed in the all-profiles render
+    only. 3c795f9.
+  - M5-55, `validate.sh`: the template-variable check passed when its
+    parser crashed. 1beb6ec.
+  - M5-56, `validate.sh`: the invariants never read the model
+    `COMPOSE_FILE` starts. 9bd6846.
+  - M5-57, `validate.sh`: the exact-tag check passed floating tags,
+    `alpine:3.24` among them. 2362098, 2389457.
+  - M5-58, `validate.sh`: an \*arr without its three `AUTH` variables
+    passed. f79639b.
+  - M5-59, `validate.sh`: the invariants check crashed on what it should
+    report, then printed OK. By 0b97487 the crash failed the check;
+    ba3667c reports the failure it hid.
+  - M5-60, `validate.sh`: fixed addresses were matched by substring.
+    22c9aaf.
+  - M5-core-s01, `validate.sh`: nothing required the services that talk to
+    indexers and trackers to stay in gluetun's namespace. 43fc328,
+    803b92f.
+  - M5-core-s02, `validate.sh`: gluetun's own networks were never checked.
+    264bb64.
+  - M5-core-s03, `render.sh`: the firewall was rendered and applied from
+    values nothing on that path checked. 48eb485, 25a6ce0.
+  - M5-core-s04, `alert.sh`: `ALERT_URL` was on curl's command line.
+    bf318f8.
+  - M5-core-s05, `validate.sh`: `VM_MEDIA_HOST=0.0.0.0` passed. e130864,
+    25a6ce0.
+  - M5-data-s01, `backup.sh`: the snapshot and the drill opened each
+    database through an unquoted `file:` URI. 8e6c6b0.
+  - M5-data-s02, `alert.sh`: a 3xx from `ALERT_URL` counted as delivered.
+    975cb22.
+  - M5-data-s03, `backup.sh`: a named pipe in the configuration tree hung
+    the backup. 60a5054.
+  - M5-data-s04, `backup.sh`: a newline in a database's name split the
+    exclude list. 2fab294.
+  - M5-data-s05, `restore.sh`: `cp -a` laid the snapshots' directory modes
+    over the restored tree. a468831.
