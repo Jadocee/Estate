@@ -15,9 +15,9 @@ for tool in docker nft python3; do
   command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, step 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
-  echo "note: qemu-guest-agent is not installed. Proxmox then cannot freeze the"
-  echo "      filesystem for a consistent backup or shut the VM down cleanly:"
-  echo "      apt install qemu-guest-agent, and enable the agent in the VM's options."
+  echo "note: qemu-guest-agent is not installed. Proxmox then cannot shut the VM"
+  echo "      down cleanly or show its address: apt install qemu-guest-agent, and"
+  echo "      enable the agent in the VM's options."
 fi
 
 # --- the account ------------------------------------------------------------
