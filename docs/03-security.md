@@ -180,19 +180,34 @@ the package. Three things make it work:
   fails while the unit still flushes.
 
 Verify enforcement rather than assuming it — a bouncer that registered but is
-not banning looks identical to one that works:
+not banning looks identical to one that works. `sudo ./scripts/smoke.sh` does
+it, and so does the daily run under `gateway-smoke.timer`, which runs as root.
+`make smoke`, run unprivileged, tries `sudo -n` and otherwise reports the
+check skipped; a sudoers grant of `python3`, which forges the datagram below,
+is a grant of root, however narrow it looks. It adds a two-minute decision for
+`203.0.113.250`, an RFC 5737 address no client can hold, and waits up to three
+of the bouncer's pulls for it to reach a set in `table ip crowdsec`. A rule in
+the bouncer's `input` chain and one in its `forward` chain must drop every
+packet from that set, with only counters and other drops ahead of either. Then
+it forges a datagram from that address to `127.0.0.1`, which must die on the
+input rule, its counter rising, while the same datagram from `203.0.113.251`
+arrives. The decision is deleted when the run ends or is interrupted, and
+expires two minutes after it was added if the run is killed outright; its
+alert stays in `cscli alerts list`. The forward chain is read, not exercised,
+and nothing forged crosses a wire. The same by hand:
 
 ```bash
 docker compose exec crowdsec cscli bouncers list
-docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.250 --duration 2m
 
-# The bouncer creates its own table. Ask nftables what exists rather than
-# assuming a family: it is not in the `inet` family the gateway's own table
-# uses, and the set names differ between IPv4 and IPv6.
+# Not the `inet` family the gateway's own table uses: the bouncer makes one
+# table per address family, and a set and a rule per decision origin, so a
+# decision added here lands in crowdsec-blacklists-cscli.
 sudo nft list tables                 # expect a 'crowdsec' table alongside 'gateway'
-sudo nft list table ip crowdsec | head -20
+sudo nft list table ip crowdsec      # the address in the set, and a drop on it in
+                                     # crowdsec-chain-input and crowdsec-chain-forward
 
-docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.250
 ```
 
 If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
@@ -305,6 +320,24 @@ unauthenticated paths, no cookie domain and no sign-in flow of its own: a
 path in `skip_path_regex` is answered with no session at all, a cookie domain
 hands one host's session to every name under it, and a provider's own flow
 replaces the brand's. `make smoke` fails any of the three, whoever set it.
+
+That compares settings. `make smoke` also asks the outpost itself, at
+`authentik-server:9000` with the forwarded headers the `authentik` middleware
+sends, for every forward-auth host the blueprints declare: with no session,
+with the session cookie it issued but its signature altered, and with that
+cookie as issued, whose session never signed in. Each must be sent to sign in
+at `auth.${DOMAIN}`, and each answer carries the session cookie again: the
+altered one must come back with a new session id, since the outpost keeps an
+id only when the cookie's signature verifies, and the issued one with its own
+id, without which the first proves nothing. A 200 is a route open to anyone
+who reaches it, and a 404 a host the outpost has no provider for; both fail.
+It asks the outpost rather than the route because from the Pi a request
+through Traefik meets `lan-only` or `admin-only` first; `client-check.sh` sees
+the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
+2026.8.3 with these blueprints: all seventeen hosts were sent to sign in all
+three ways, the altered cookie given a new session and the issued one keeping
+its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
+out of the outpost, failed the check.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without

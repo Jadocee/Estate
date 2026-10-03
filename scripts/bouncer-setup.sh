@@ -266,11 +266,10 @@ echo "Its table is separate from the gateway's and hooks ahead of it:"
 nft list tables | sed 's/^/  /'
 cat <<'NOTE'
 
-Verify enforcement end to end with a decision against a harmless address:
-
-  docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
-  sudo nft list table ip crowdsec | head -40
-  docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+sudo ./scripts/smoke.sh verifies enforcement end to end, as the daily
+gateway-smoke.timer run does: it adds a two-minute decision for a documentation
+address, finds it in the bouncer's set and that set's drop rules, and forges a
+datagram from it that must be dropped (docs/03-security.md).
 
 Never flush the whole ruleset to reload the gateway policy — dmz-setup.sh
 replaces only the gateway tables, which leaves active bans in place.

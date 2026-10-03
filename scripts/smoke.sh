@@ -6,17 +6,21 @@
 # resolves and rewrites, that DNS_VIP, when failover is on, is held by a
 # healthy node with a standby ready to take it and the sync keeping it current,
 # that Traefik holds one wildcard rather than a certificate per hostname, that
-# Squid denies private destinations, that the host bouncer is enforcing, that
-# wg-easy's database still agrees with .env and its setup wizard is closed, that
-# Authentik holds what its blueprints declare, that Uptime Kuma holds the
+# Squid denies private destinations, that a ban reaches the host bouncer and
+# drops a packet, that wg-easy's database still agrees with .env and its setup
+# wizard is closed, that Authentik holds what its blueprints declare and its
+# outpost refuses a request without a session, that Uptime Kuma holds the
 # monitors declared for it, that the router offers the Pi nothing to manage it
 # or open a port with, and that the one public record points where it should
 # while DOMAIN publishes none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, one throwaway container
-# on gw_socket, which asks the socket proxy what it serves, and, under --strict
-# as root, the time it listed the containers; safe to re-run.
+# on gw_socket, which asks the socket proxy what it serves, a two-minute
+# CrowdSec decision for a documentation address, deleted before the run ends
+# though its alert stays in CrowdSec's history, two datagrams forged onto
+# loopback, and, under --strict as root, the time it listed the containers;
+# safe to re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
@@ -938,6 +942,7 @@ for name in ("traefik", "firewall"):
 ' <<<"${pulls}")
 fi
 
+bouncer_table=0
 if ! need systemctl; then
   skip "host bouncer — systemctl is not available"
 elif ! systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
@@ -950,12 +955,176 @@ else
   if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
   if "${nftq[@]}" list table ip crowdsec >/dev/null 2>&1; then
     pass "the host bouncer is running and owns table ip crowdsec"
+    bouncer_table=1
   elif [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
     skip "the bouncer's table — nft needs root; re-run with sudo to check it"
   else
     bad "the bouncer is active but table ip crowdsec does not exist — it registered"
     printf '      and is enforcing nothing, which is indistinguishable from working\n'
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# A ban, end to end. Everything above holds while the bouncer drops nothing: a
+# set it fills that no rule reads, a rule that only counts, a chain on a hook
+# the packets never take. So a two-minute decision is added for an address in
+# RFC 5737's TEST-NET-3, which no client can hold, and it must reach a set in
+# table ip crowdsec within three of the bouncer's pulls, with a rule in each of
+# its input and forward chains dropping every packet from that set with only
+# counters and other drops ahead of it. The bouncer makes a set and its rules
+# for each decision origin when the first decision of that origin arrives
+# (cs-firewall-bouncer v0.0.36 pkg/nftables/nftables.go L142-171), so the first
+# run may leave an empty crowdsec-blacklists-cscli behind. Then a datagram
+# forged from the address is sent to 127.0.0.1, which loopback delivers without
+# a route lookup or source check, through the input hook. It must not arrive,
+# and the rule's counter must rise, while the same datagram from the next
+# address, which no decision names, does arrive; without that, something else
+# here drops forged loopback traffic and the first proves nothing. The forward
+# chain is read, not exercised. An EXIT trap deletes the decision when the run
+# ends or is interrupted; its two minutes are the backstop when the run is
+# killed outright.
+# ---------------------------------------------------------------------------
+ban_ip=203.0.113.250
+ban_peer=203.0.113.251
+pull="$(sed -n 's/^update_frequency: \([0-9]\{1,3\}\)s$/\1/p' config/templates/bouncer/firewall-bouncer.yaml.tmpl)"
+inside=""
+need python3 && inside="$(python3 -c '
+import ipaddress, sys
+found = []
+for name, value in zip(sys.argv[3::2], sys.argv[4::2]):
+    try:
+        net = ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        continue
+    if any(ipaddress.ip_address(a) in net for a in sys.argv[1:3]):
+        found.append("%s %s" % (name, value))
+print(", ".join(found))
+' "${ban_ip}" "${ban_peer}" LAN_SUBNET "${LAN_SUBNET:-}" WG_SUBNET "${WG_SUBNET:-}" \
+  DOCKER_SUBNET "${DOCKER_SUBNET:-}" DMZ_SUBNET "${DMZ_SUBNET:-}")"
+# The set of table ip crowdsec holding address $1, the hooks whose chains reach
+# a rule dropping every packet from that set, and the input rule's packet count.
+# The bouncer writes only counters and, per origin, a lookup, counter and drop
+# (v0.0.36 pkg/nftables/nftables_context.go L170-215, L275-346), so a chain is
+# read only as far as its first rule of any other kind: an accept, return, jump,
+# goto or verdict map ahead of the drop may let a packet past it.
+ban_state() {
+  "${nftq[@]}" -j list table ip crowdsec 2>/dev/null | python3 -c '
+import json, sys
+ip = sys.argv[1]
+try:
+    objs = [next(iter(o.items())) for o in json.load(sys.stdin)["nftables"]]
+except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+    sys.exit(print("unreadable"))
+hook = {o["name"]: o.get("hook") for k, o in objs if k == "chain"}
+counter = {o["name"]: o.get("packets", 0) for k, o in objs if k == "counter"}
+saddr = {"payload": {"protocol": "ip", "field": "saddr"}}
+best = None
+for k, s in objs:
+    if k != "set" or not any((e.get("elem") or {}).get("val") == ip if isinstance(e, dict) else e == ip
+                             for e in s.get("elem") or []):
+        continue
+    hooks, packets, ended = set(), -1, set()
+    for r in (o for k2, o in objs if k2 == "rule"):
+        if r.get("chain") in ended:
+            continue
+        ex = r.get("expr") or []
+        kinds = [next(iter(e)) for e in ex]
+        if set(kinds) - {"match", "counter", "log", "drop"}:
+            ended.add(r.get("chain"))
+            continue
+        if not ex or kinds.count("match") != 1 or kinds[-1] != "drop":
+            continue
+        m = ex[kinds.index("match")]["match"]
+        if m.get("left") != saddr or m.get("right") != "@" + s["name"] or m.get("op") not in ("==", "in"):
+            continue
+        ended.add(r.get("chain"))
+        hooks.add(hook.get(r.get("chain")))
+        if hook.get(r.get("chain")) == "input":
+            c = next((e["counter"] for e in ex if "counter" in e), None)
+            packets = counter.get(c, 0) if isinstance(c, str) else (c or {}).get("packets", -1)
+    row = (len(hooks & {"input", "forward"}), s["name"], ",".join(sorted(h for h in hooks if h)) or "-", packets)
+    best = max(best or row, row)
+if best:
+    print("%s %s %s" % best[1:])
+' "$1"
+}
+if [[ ${bouncer_table} -ne 1 ]]; then
+  skip "a ban end to end — table ip crowdsec could not be read above"
+elif ! need python3; then
+  skip "a ban end to end — python3 is not installed"
+elif [[ -z "${pull}" ]]; then
+  skip "a ban end to end — update_frequency in config/templates/bouncer/firewall-bouncer.yaml.tmpl is not whole seconds"
+elif [[ -n "${inside}" ]]; then
+  skip "a ban end to end — ${ban_ip} and ${ban_peer} must be no client's, and ${inside} covers them"
+elif state="$(ban_state "${ban_ip}")"; [[ "${state}" == unreadable ]]; then
+  skip "a ban end to end — nft -j list table ip crowdsec gave no JSON to read"
+elif [[ -n "${state}" ]]; then
+  skip "a ban end to end — ${ban_ip} is still in ${state%% *} from a run in the last two minutes; run again after"
+else
+  unban() { docker compose exec -T crowdsec cscli decisions delete --ip "${ban_ip}" >/dev/null 2>&1; }
+  # An EXIT trap set above, as the AdGuard check sets one, runs after unban and
+  # is set again once the decision is gone.
+  ban_trap="$(trap -p EXIT)"; ban_trap="${ban_trap#trap -- }"; ban_trap="${ban_trap% EXIT}"
+  eval "ban_trap=${ban_trap:-''}"
+  trap 'unban; eval "${ban_trap}"' EXIT
+  if ! added="$(docker compose exec -T crowdsec cscli decisions add --ip "${ban_ip}" --duration 2m \
+                  --reason "make smoke: a ban end to end" 2>&1)"; then
+    bad "CrowdSec would not add a two-minute decision for ${ban_ip}: $(tail -n 1 <<<"${added}")"
+  else
+    waited=0
+    while state="$(ban_state "${ban_ip}")"; [[ -z "${state}" ]] && (( waited < 3 * pull )); do
+      sleep 2; waited=$((waited + 2))
+    done
+    read -r ban_set ban_hooks ban_before <<<"${state}"
+    if [[ "${state}" == unreadable ]]; then
+      skip "a ban end to end — nft -j list table ip crowdsec stopped giving JSON to read"
+    elif [[ -z "${state}" ]]; then
+      bad "a decision for ${ban_ip} reached none of the host bouncer's sets in ${waited} s, three of its pulls: it takes no decisions from the LAPI"
+    elif [[ ",${ban_hooks}," != *,input,* || ",${ban_hooks}," != *,forward,* ]]; then
+      bad "${ban_ip} reached ${ban_set}, but table ip crowdsec drops every packet from that set, with only counters and other drops ahead, only on: ${ban_hooks} — the ban is held, not enforced"
+    else
+      if [[ "${EUID}" -eq 0 ]]; then pyq=(python3); else pyq=(sudo -n python3); fi
+      forged="$("${pyq[@]}" -c '
+import socket, struct, sys
+rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+rx.bind(("127.0.0.1", 0))
+rx.settimeout(1)
+port = rx.getsockname()[1]
+tx = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+for src in sys.argv[1:3]:
+    udp = struct.pack("!HHHH", port, port, 8 + len(src), 0) + src.encode()
+    tx.sendto(struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, socket.IPPROTO_UDP, 0,
+                          socket.inet_aton(src), socket.inet_aton("127.0.0.1")) + udp, ("127.0.0.1", 0))
+got = set()
+try:
+    while len(got) < 2:
+        data, peer = rx.recvfrom(64)
+        if data == peer[0].encode():
+            got.add(peer[0])
+except socket.timeout:
+    pass
+print(" ".join(str(int(a in got)) for a in sys.argv[1:3]))
+' "${ban_ip}" "${ban_peer}" 2>&1)"
+      read -r _ _ ban_after <<<"$(ban_state "${ban_ip}")"
+      # The verdict is the last line: sudo or python3 may warn on stderr first.
+      case "$(tail -n 1 <<<"${forged}")" in
+        "0 1")
+          if [[ "${ban_after}" =~ ^[0-9]+$ && "${ban_before}" =~ ^[0-9]+$ ]] && (( ban_after > ban_before )); then
+            pass "a ban drops packets: ${ban_ip} reached ${ban_set} after ${waited} s, whose rules drop it on input and forward with only counters and other drops ahead, and a datagram forged from it died on the input rule while one from ${ban_peer} arrived"
+          else
+            bad "a datagram forged from ${ban_ip} was dropped, but not by the bouncer's rule on ${ban_set}, whose counter went from ${ban_before} to ${ban_after:-nothing}"
+          fi ;;
+        "1 "*)
+          bad "a datagram forged from ${ban_ip} reached 127.0.0.1 although ${ban_ip} is in ${ban_set}: the bouncer's input chain does not drop it" ;;
+        "0 0")
+          skip "whether a ban drops a packet — a datagram forged from ${ban_peer}, which no decision names, did not arrive either, so something else here drops forged loopback traffic" ;;
+        *)
+          skip "whether a ban drops a packet — no datagram could be forged: $(tail -n 1 <<<"${forged}")" ;;
+      esac
+    fi
+  fi
+  unban
+  if [[ -n "${ban_trap}" ]]; then trap -- "${ban_trap}" EXIT; else trap - EXIT; fi
 fi
 
 # Debian's nftables.service stops with `nft flush ruleset`, and its package
@@ -1012,6 +1181,123 @@ case $? in
      printf '      instead. A binding named above as one no blueprint declares is removed in Authentik: an\n'
      printf '      apply never removes one.\n' ;;
 esac
+
+# ---------------------------------------------------------------------------
+# The outpost, asked as Traefik asks it. The comparison above reads what
+# Authentik holds; this asks whether it refuses. The authentik middleware sends
+# each request on a forward-auth route to authentik-server:9000 on gw_edge, and
+# the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
+# (2026.8.3 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
+# Pi a request through Traefik meets lan-only or admin-only first, as the chain
+# split above does, so the outpost is asked directly, for every forward-auth
+# host the blueprints declare: with no session, then with the session cookie it
+# issued but its signature altered, then with that cookie as issued, whose
+# session never signed in. Each must be sent to sign in at auth.${DOMAIN}
+# (handlers/mod.rs L85-130), and each answer sets the cookie again: a session id
+# kept only when the cookie's signature verifies, a new one otherwise. So the
+# altered cookie must come back with a new session id, and the issued one with
+# its own; without the second, the first proves nothing. The id is what follows
+# the cookie's 44-character HMAC once percent-decoded (cookie 0.18.1
+# src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
+# L220-225). Only the HMAC's first character is altered, an escape counting as
+# one, so an outpost that skipped the check would find the same id. A 2xx is the
+# request let through, and Traefik passes it on (v3.7.13
+# pkg/middlewares/auth/forward.go L285); a 404 is a host the outpost has no
+# provider for, answered by the core instead (src/server/mod.rs L259-290). The
+# outpost keeps nothing for a session that never signed in, so this writes
+# nothing.
+# ---------------------------------------------------------------------------
+ak_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_edge").IPAddress}}' gw-authentik-server 2>/dev/null)"
+[[ "${ak_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || ak_ip=""
+fa_hosts=""
+need python3 && fa_hosts="$("${ROOT}/scripts/authentik-blueprints.sh" --expected 2>/dev/null | python3 -c '
+import json, sys
+from urllib.parse import urlsplit
+try:
+    for provider in json.load(sys.stdin)["forward_auth"].values():
+        print(urlsplit(provider["external_host"]).hostname or "")
+except (ValueError, KeyError, TypeError, AttributeError):
+    pass
+' | sort -u | grep .)"
+# Sets ak_code, ak_where, ak_cookie and its session id ak_sid from the outpost's
+# answer for host $1, sending cookie $2 when given.
+outpost_ask() {
+  local cookie=() head signed
+  [[ -n "${2:-}" ]] && cookie=(-H "Cookie: $2")
+  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "X-Forwarded-Proto: https" \
+            -H "X-Forwarded-Host: $1" -H "X-Forwarded-Uri: /" -H "X-Forwarded-Method: GET" \
+            "http://${ak_ip}:9000/outpost.goauthentik.io/auth/traefik" 2>/dev/null | tr -d '\r')"
+  ak_code="$(awk 'NR == 1 {print $2}' <<<"${head}")"
+  ak_where="$(sed -n 's/^[Ll]ocation: //p' <<<"${head}" | head -n 1)"
+  ak_cookie="$(sed -n 's/^[Ss]et-[Cc]ookie: \(authentik_proxy_[0-9a-f]*=[^;]*\).*/\1/p' <<<"${head}" | head -n 1)"
+  signed="${ak_cookie#*=}"
+  printf -v signed '%b' "${signed//%/\\x}"
+  ak_sid="${signed:44}"
+}
+if ! need curl; then
+  skip "whether the outpost refuses a request without a session — curl is not installed"
+elif [[ -z "${ak_ip}" ]]; then
+  bad "gw-authentik-server has no gw_edge address, so Traefik's forward auth has no outpost to ask"
+elif [[ -z "${fa_hosts}" ]]; then
+  skip "whether the outpost refuses a request without a session — the blueprints' forward-auth hosts could not be read"
+else
+  signin="https://auth.${DOMAIN}/application/o/authorize/?"
+  admitted=""; unsigned=""; unkept=""; wrong=""; unreached=""; hosts=0
+  while read -r host; do
+    hosts=$((hosts + 1))
+    issued="" sid=""
+    for how in "no session" "an altered session cookie" "a session that never signed in"; do
+      case "${how}" in
+        "no session") outpost_ask "${host}" ;;
+        "an altered"*)
+          issued="${ak_cookie}" sid="${ak_sid}" value="${ak_cookie#*=}"
+          case "${value}" in
+            A*)   value="B${value:1}" ;;
+            %??*) value="A${value:3}" ;;
+            *)    value="A${value:1}" ;;
+          esac
+          outpost_ask "${host}" "${issued%%=*}=${value}" ;;
+        *) outpost_ask "${host}" "${issued}" ;;
+      esac
+      case "${ak_code}" in
+        302) if [[ "${ak_where}" != "${signin}"* ]]; then
+               wrong+="${host} (${how}: 302 to ${ak_where:-nowhere}) "
+             elif [[ -z "${ak_sid}" ]]; then
+               wrong+="${host} (${how}: no session cookie in the answer) "
+             elif [[ "${how}" == "an altered"* && "${ak_sid}" == "${sid}" ]]; then
+               unsigned+="${host} "
+             elif [[ "${how}" == "a session"* && "${ak_sid}" != "${sid}" ]]; then
+               unkept+="${host} "
+             else
+               continue
+             fi ;;
+        2??) admitted+="${host} (${how}: ${ak_code}) " ;;
+        404) wrong+="${host} (404: the outpost has no provider for it) " ;;
+        "")  unreached+="${host} " ;;
+        *)   wrong+="${host} (${how}: ${ak_code}) " ;;
+      esac
+      break
+    done
+  done <<<"${fa_hosts}"
+  if [[ -n "${admitted}" ]]; then
+    bad "the embedded outpost let requests through without a signed-in session: ${admitted% } — anyone who reaches those routes is in"
+  fi
+  if [[ -n "${unsigned}" ]]; then
+    bad "the embedded outpost kept the session of a cookie whose signature was altered: ${unsigned% } — it takes any session id it is handed as its own"
+  fi
+  if [[ -n "${unkept}" ]]; then
+    bad "the embedded outpost began a new session for its own cookie sent back unaltered: ${unkept% } — so a new one for an altered cookie proves nothing"
+  fi
+  if [[ -n "${wrong}" ]]; then
+    bad "the embedded outpost did not answer these with a redirect to sign in at auth.${DOMAIN} and a session cookie: ${wrong% }"
+  fi
+  if [[ -n "${unreached}" ]]; then
+    bad "gw-authentik-server did not answer on ${ak_ip}:9000 for: ${unreached% } — Traefik answers 500 on their routes"
+  fi
+  if [[ -z "${admitted}${unsigned}${unkept}${wrong}${unreached}" ]]; then
+    pass "the embedded outpost sends all ${hosts} forward-auth hosts to sign in at auth.${DOMAIN}, with no session, with its cookie's signature altered, which it replaced, and with its cookie as issued, which it kept"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # Uptime Kuma, live: the one thing watching between these runs, and so the one

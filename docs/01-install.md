@@ -345,8 +345,11 @@ holds one wildcard rather than a certificate per hostname, that Squid denies
 private destinations, a LAN host's and a container's address alike, that the
 host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
-minutes, which proves each is loaded and holds a key the LAPI accepts, that
-Authentik's MFA stage still forces enrolment, that Uptime Kuma holds exactly
+minutes, which proves each is loaded and holds a key the LAPI accepts, that a
+two-minute ban on a documentation address reaches the bouncer's set and drops
+a datagram forged from it (docs/03-security.md), that Authentik's MFA stage
+still forces enrolment and its outpost sends every forward-auth host to sign
+in when no one has, that Uptime Kuma holds exactly
 its declared monitors, that the router offers the Pi no UPnP, NAT-PMP, SNMP,
 SSH, Telnet or web UI (docs/05-router.md §11), that `${WG_HOST}` resolves
 publicly to this connection's WAN address and not to a Cloudflare proxy, and

@@ -716,9 +716,33 @@ runs is worse than no step.
    all — and whether a wireless client is a real LAN member or sits behind a
    box still NATting or relaying. Whether Traefik loaded the CrowdSec plugin
    is now covered too: both bouncers must have pulled decisions in the last two
-   minutes, which also proves the LAPI accepts each key. What remains
+   minutes, which also proves the LAPI accepts each key. ~~What remains
    uncovered: whether the bouncer drops a real packet end to end, and whether
-   Authentik accepts the outpost. Those still need the procedures in docs/.
+   Authentik accepts the outpost. Those still need the procedures in docs/.~~
+   Both are covered now, by `scripts/smoke.sh`. A two-minute decision for
+   `203.0.113.250` (RFC 5737, inside none of the four segments, which the run
+   checks) must reach a set in `table ip crowdsec` within three of the
+   bouncer's pulls, and a rule in its `input` chain and one in its `forward`
+   chain must drop every packet from that set, with only counters and other
+   drops ahead of either. A datagram forged from the address onto loopback
+   must then die on the input rule, its counter rising, while the same
+   datagram from `203.0.113.251` arrives. An `EXIT` trap deletes the decision
+   when the run ends or is interrupted; its two minutes are the backstop when
+   the run is killed outright. And the embedded outpost, asked at
+   `authentik-server:9000` as the `authentik` middleware asks it, must send
+   every forward-auth host the blueprints declare to sign in at
+   `auth.${DOMAIN}`: with no session, with its own session cookie's signature
+   altered, which must be given a new session id, and with that cookie as
+   issued, whose session never signed in and must keep its id. Run against
+   crowdsec v1.8.1 with cs-firewall-bouncer v0.0.36's release binary, the
+   version packagecloud serves (§8; v0.0.38's `pkg/nftables` is identical), in
+   a network namespace with nftables 1.0.9 on Linux 6.18, and against
+   Authentik 2026.8.3 with these blueprints, each failure it names also shown.
+   Neither has run on the Pi. What the Pi still cannot show: a ban on the
+   `forward` hook, which is read rather than exercised; a packet that crosses
+   a wire; and forward auth through Traefik, which from the Pi meets
+   `lan-only` or `admin-only` first. `client-check.sh` covers the last from
+   inside `${ADMIN_SUBNET}`.
 10. **`trusted_admin` still covers the whole LAN.** `chain-admin` has been
     narrowed to `${ADMIN_SUBNET}`, but every consumer device on
     `${LAN_SUBNET}` remains inside sshd's and wg-easy's source allowlist,
