@@ -45,72 +45,10 @@ VOLUMES=(
   gw_uptime_kuma
 )
 
-for entry in "${NETWORKS[@]}"; do
-  IFS='|' read -r name subnet internal bridge <<<"$entry"
-  if docker network inspect "$name" >/dev/null 2>&1; then
-    # A bridge name is fixed at creation and Docker cannot rename one. A network
-    # made before this option was set carries a br-<hash> name that gateway.nft
-    # no longer matches, and its containers would lose every forwarded packet -
-    # so this refuses rather than leaving a ruleset that looks applied.
-    have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$name" 2>/dev/null)"
-    if [[ "$have" != "$bridge" ]]; then
-      echo "Network ${name} is on bridge '${have:-<Docker-generated>}', not '${bridge}'." >&2
-      echo "gateway.nft accepts container traffic by interface name, so every" >&2
-      echo "container on it would be cut off. Recreate the network:" >&2
-      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
-      exit 1
-    fi
-  else
-    args=(network create --driver bridge --subnet "$subnet"
-          -o "com.docker.network.bridge.name=${bridge}")
-    [[ "$internal" == "true" ]] && args+=(--internal)
-    docker "${args[@]}" "$name"
-  fi
-done
-
-for vol in "${VOLUMES[@]}"; do
-  docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
-done
-
-# AdGuard checks its work directory at every start and warns unless it is 0700
-# (v0.107.79 internal/permcheck), but never tightens it on a fresh install.
-# stacks/dns.yaml mounts the volume with nocopy so that this survives the
-# first start; on a volume made before that, this is the repair.
-chmod 0700 "$(volume_path gw_adguard_work)"
-
-# CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
-# to exist before anything creates that container — 'docker compose create'
-# would otherwise have Docker invent a directory in its place, and config-render
-# only runs at start. It is re-rendered on every 'up' regardless.
-#
-# Rendered aside and installed only where it differs. The stack step takes a
-# reader started after its files were last written to have read them, so an
-# identical file rewritten here, on every reload, had it recreate CrowdSec at
-# the first reload after each reboot or restart, for nothing.
-mkdir -p "${ROOT}/config/rendered/crowdsec"
-whitelist="$(mktemp -d "${ROOT}/config/rendered/.crowdsec.XXXXXX")"
-trap 'rm -rf "${whitelist}"' EXIT
-# Explicit, not left to set -e: the prune below would take the live whitelist
-# with it if a failed render ever carried on.
-render_trees "${ROOT}" "${whitelist}" crowdsec >/dev/null || exit 1
-# What render.sh would have pruned first: a file with no template behind it.
-for existing in "${ROOT}/config/rendered/crowdsec"/*; do
-  if [[ -f "${existing}" && "${existing}" != *.rendering && ! -e "${whitelist}/crowdsec/${existing##*/}" ]]; then
-    rm -f "${existing}"
-  fi
-done
-for staged in "${whitelist}"/crowdsec/*; do
-  [[ -f "${staged}" ]] || continue
-  dest="${ROOT}/config/rendered/crowdsec/${staged##*/}"
-  if ! cmp -s "${staged}" "${dest}" || [[ "$(stat -c %a "${staged}")" != "$(stat -c %a "${dest}")" ]]; then
-    mv -f "${staged}" "${dest}"
-  fi
-done
-rm -rf "${whitelist}"
-
 # Restarting Docker takes the whole gateway down, so it happens only when the
 # configuration actually changes. This script is meant to be safe to re-run,
-# including while the gateway is serving traffic.
+# including while the gateway is serving traffic. It comes before anything else
+# here touches Docker, so that a refusal below leaves the host as it found it.
 #
 # Containers get resolvers of their own. Left to inherit this host's, Docker's
 # embedded DNS asks AdGuard and then the standby, four seconds each, while
@@ -153,6 +91,52 @@ except ValueError as exc:
              "Correct it, then run this again." % (path, exc))
 if not isinstance(have, dict):
     sys.exit("%s does not hold a JSON object; correct it, then run this again." % path)
+
+# Every other key is the operator's and is kept, unless it undoes something
+# this gateway is built on. Those are refused, each with the decision it
+# contradicts, whether or not this gateway's own keys need changing.
+#
+# dockerd sets a boolean flag from a key at the top level or one level inside
+# any object but these, through fmt.Sprint and pflag's Set, which reads whatever
+# Go's strconv.ParseBool does not take as true, null included, as false. A
+# top-level true still wins: the merge fills only what the file left false
+# (moby docker-v29.8.1 daemon/config/config.go:86-96, 504, 583-592, 622-633;
+# pflag v1.0.10 bool.go:20-24).
+flat = {"cluster-store-opts", "default-network-opts", "log-opts", "runtimes",
+        "default-ulimits", "features", "builder", "nri-opts", "extension-config"}
+
+def settings(key):
+    found = [({key: have[key]}, have[key])] if key in have else []
+    found += [({k: {key: v[key]}}, v[key]) for k, v in sorted(have.items())
+              if isinstance(v, dict) and k not in flat and key in v]
+    return [(json.dumps(where)[1:-1], value) for where, value in found]
+
+def go_true(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v == 1
+    return v in ("1", "t", "T", "true", "TRUE", "True")
+
+refused = []
+if have.get("iptables") is not True:
+    refused += ['%s - Docker would write no DNAT and no masquerade, so no published port '
+                'answers and no container reaches out (AGENTS.md invariant 11)' % where
+                for where, value in settings("iptables") if not go_true(value)]
+refused += ['%s - Docker\'s default bridge gets IPv6, past a firewall and a bouncer with '
+            'IPv4 rules alone (AGENTS.md §7.2)' % where
+            for where, value in settings("ipv6") if go_true(value)]
+nopts = have.get("default-network-opts")
+for driver, opts in sorted(nopts.items()) if isinstance(nopts, dict) else []:
+    if isinstance(opts, dict) and go_true(opts.get("com.docker.network.enable_ipv6")):
+        refused.append('"default-network-opts" - every %s network created without --ipv6 '
+                       'gets IPv6, past a firewall and a bouncer with IPv4 rules alone '
+                       '(AGENTS.md §7.2)' % driver)
+if refused:
+    sys.exit("%s holds settings this gateway is not built for; nothing was changed:\n  %s\n"
+             "Remove them, then restart Docker, which may already be running with them:\n"
+             "  sudo systemctl restart docker\n"
+             "and run this again." % (path, "\n  ".join(refused)))
 
 def same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
@@ -198,6 +182,80 @@ else
   fi
 fi
 rm -f "${candidate}"
+
+for entry in "${NETWORKS[@]}"; do
+  IFS='|' read -r name subnet internal bridge <<<"$entry"
+  if docker network inspect "$name" >/dev/null 2>&1; then
+    # A bridge name is fixed at creation and Docker cannot rename one. A network
+    # made before this option was set carries a br-<hash> name that gateway.nft
+    # no longer matches, and its containers would lose every forwarded packet -
+    # so this refuses rather than leaving a ruleset that looks applied.
+    have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$name" 2>/dev/null)"
+    if [[ "$have" != "$bridge" ]]; then
+      echo "Network ${name} is on bridge '${have:-<Docker-generated>}', not '${bridge}'." >&2
+      echo "gateway.nft accepts container traffic by interface name, so every" >&2
+      echo "container on it would be cut off. Recreate the network:" >&2
+      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+      exit 1
+    fi
+    # IPv6 is as fixed, and a network made under a default-network-opts that
+    # enabled it, before --ipv6=false below, has addresses nothing here filters.
+    if [[ "$(docker network inspect -f '{{.EnableIPv6}}' "$name" 2>/dev/null)" == true ]]; then
+      echo "Network ${name} has IPv6, past a firewall and a bouncer with IPv4 rules" >&2
+      echo "alone (AGENTS.md §7.2). Recreate the network:" >&2
+      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+      exit 1
+    fi
+  else
+    # An explicit --ipv6=false discards a default-network-opts enabling IPv6,
+    # whether in daemon.json or in a daemon not restarted since it was removed
+    # (moby docker-v29.8.1 daemon/network.go:343-347).
+    args=(network create --driver bridge --subnet "$subnet" --ipv6=false
+          -o "com.docker.network.bridge.name=${bridge}")
+    [[ "$internal" == "true" ]] && args+=(--internal)
+    docker "${args[@]}" "$name"
+  fi
+done
+
+for vol in "${VOLUMES[@]}"; do
+  docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
+done
+
+# AdGuard checks its work directory at every start and warns unless it is 0700
+# (v0.107.79 internal/permcheck), but never tightens it on a fresh install.
+# stacks/dns.yaml mounts the volume with nocopy so that this survives the
+# first start; on a volume made before that, this is the repair.
+chmod 0700 "$(volume_path gw_adguard_work)"
+
+# CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
+# to exist before anything creates that container — 'docker compose create'
+# would otherwise have Docker invent a directory in its place, and config-render
+# only runs at start. It is re-rendered on every 'up' regardless.
+#
+# Rendered aside and installed only where it differs. The stack step takes a
+# reader started after its files were last written to have read them, so an
+# identical file rewritten here, on every reload, had it recreate CrowdSec at
+# the first reload after each reboot or restart, for nothing.
+mkdir -p "${ROOT}/config/rendered/crowdsec"
+whitelist="$(mktemp -d "${ROOT}/config/rendered/.crowdsec.XXXXXX")"
+trap 'rm -rf "${whitelist}"' EXIT
+# Explicit, not left to set -e: the prune below would take the live whitelist
+# with it if a failed render ever carried on.
+render_trees "${ROOT}" "${whitelist}" crowdsec >/dev/null || exit 1
+# What render.sh would have pruned first: a file with no template behind it.
+for existing in "${ROOT}/config/rendered/crowdsec"/*; do
+  if [[ -f "${existing}" && "${existing}" != *.rendering && ! -e "${whitelist}/crowdsec/${existing##*/}" ]]; then
+    rm -f "${existing}"
+  fi
+done
+for staged in "${whitelist}"/crowdsec/*; do
+  [[ -f "${staged}" ]] || continue
+  dest="${ROOT}/config/rendered/crowdsec/${staged##*/}"
+  if ! cmp -s "${staged}" "${dest}" || [[ "$(stat -c %a "${staged}")" != "$(stat -c %a "${dest}")" ]]; then
+    mv -f "${staged}" "${dest}"
+  fi
+done
+rm -rf "${whitelist}"
 
 # ip_nonlocal_bind is load-bearing with failover on: AdGuard publishes on
 # DNS_VIP, which the standby holds whenever this Pi is not MASTER, and Docker
