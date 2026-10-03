@@ -166,14 +166,14 @@ repositories.
 4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
    holds the single list of substitutable variables, and every consumer — the
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
-   `failover-setup.sh`, `validate.sh` — goes through it. The standby
-   repository carries a copy of `render.sh` whose `VARS` and `is_secret` are
-   its own, and `validate.sh` fails if anything else in it differs. Adding a
-   `${VAR}` to a template requires
-   adding it to `VARS` in `render.sh` *and* to the `config-render` environment
-   if a container-side tree uses it. An unset variable fails the render rather
-   than substituting empty; `validate.sh` proves both. Do not disable either
-   check.
+   `failover-setup.sh`, `host-prep.sh` for the CrowdSec whitelist, `setup.sh`'s
+   firewall step, `uptime-kuma.sh`, `lan-inventory.sh`, `validate.sh` — goes
+   through it. The standby repository carries a copy of `render.sh` whose
+   `VARS` and `is_secret` are its own, and `validate.sh` fails if anything else
+   in it differs. Adding a `${VAR}` to a template requires adding it to `VARS`
+   in `render.sh` *and* to the `config-render` environment if a container-side
+   tree uses it. An unset variable fails the render rather than substituting
+   empty; `validate.sh` proves both. Do not disable either check.
 5. **Networks and volumes are external**, created by `host-prep.sh`. Never
    convert them to Compose-managed: `include:` merges unpredictably and shared
    state would then be owned by whichever stack started first. Each network
