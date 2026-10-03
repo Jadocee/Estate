@@ -247,12 +247,13 @@ that was supposed to authenticate them.
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync, heartbeat
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
 │   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
+│   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently

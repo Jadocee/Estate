@@ -36,7 +36,7 @@ later command as you could not read it.
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
-| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, and the standby sync once its account is in `.env` |
+| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, the standby sync once its account is in `.env`, and the heartbeat once `HEARTBEAT_URL` is |
 | `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
 | `smoke` | no | proves the running deployment works — advisory on a first run |
 
@@ -429,13 +429,14 @@ sudo ./scripts/schedule.sh
 ```
 
 That installs `gateway-alert@.service` and puts `OnFailure=` on the nightly
-backup, the weekly restore drill, the daily smoke test, the off-box push and
-the standby sync, when those two are configured. The smoke test, the push and
-the sync report their second consecutive failure, not their first, and the
-sync, which runs every 15 minutes, then reminds at most hourly while it keeps
-failing. The alert carries the unit name, its result and how old the newest
-backup is — deliberately not the failing unit's log output, which holds tokens
-and addresses that a notification service is a weaker place to keep than the
+backup, the weekly restore drill, the daily smoke test, and the off-box push,
+the standby sync and the heartbeat below, when each is configured. The smoke
+test, the push, the sync and the heartbeat report their second consecutive
+failure, not their first, and the sync and the heartbeat, which run every 15
+and every 5 minutes, then remind at most hourly while they keep failing. The
+alert carries the unit name, its result and how old the newest backup is —
+deliberately not the failing unit's log output, which holds tokens and
+addresses that a notification service is a weaker place to keep than the
 gateway.
 
 Leave `ALERT_URL` empty and none of it is installed; clearing it and re-running
@@ -463,9 +464,78 @@ The standby covers the first of those. It alerts from its own `ALERT_URL`, a
 different ntfy topic, when it has held `DNS_VIP` for five to ten minutes
 ([07-standby.md](07-standby.md)). The reverse holds while the standby sync is
 configured: a dead standby fails it, and this Pi reports that about 30 minutes
-in. A WAN outage, and a power cut that takes both boxes, are still silence,
-and silence looks like success. Covering those needs
-an off-box service expecting a periodic check-in — AGENTS.md §7.19.
+in. A WAN outage, and a power cut that takes both boxes, are silence to both,
+and silence looks like success. The heartbeat below turns that silence into
+an alert, raised outside the house (AGENTS.md §7.19).
+
+### Being told when the Pi goes quiet
+
+The Pi pings a check on [healthchecks.io](https://healthchecks.io) every five
+minutes, and the check alerts when the pings stop: a Pi that is off, a power
+cut, a WAN outage, or a Pi wedged as a whole. It is hosted on purpose, outside
+the house's power and WAN (AGENTS.md §5).
+
+1. Create a check in a healthchecks.io project; the free plan is enough. An
+   instance of healthchecks hosted somewhere other than this house takes the
+   same URL. `make validate` refuses one under `DOMAIN` or on the Pi's own
+   networks, but cannot see where another name resolves: an instance on the
+   Proxmox host, under a name of its own, goes down with the house all the
+   same. Give it the **Simple** schedule, a **period of 5 minutes** and a
+   **grace time of 10 minutes**: the Pi pings on every fifth minute, holds one
+   failed run before it reports, and a run takes up to two minutes, so a
+   shorter grace pages for a ping that is merely late. Leave its HTTP methods
+   and filtering rules at their defaults. A check that reads the body for
+   keywords ignores the empty success ping, or counts it as a failure.
+2. Point the check's integrations at something that does not run in this
+   house: email, or one of its phone integrations. Not an ntfy instance behind
+   this Pi.
+3. Put its ping URL in `.env` and install the timer:
+
+   ```bash
+   # .env
+   HEARTBEAT_URL=https://hc-ping.com/<uuid>
+   ```
+
+   ```bash
+   make validate                     # refuses anything but an https ping URL outside the house
+   sudo ./scripts/schedule.sh        # installs gateway-heartbeat.timer
+   sudo systemctl start gateway-heartbeat.service
+   journalctl -u gateway-heartbeat.service -n 3    # "OK: AdGuard, Unbound, Traefik, ..."
+   ```
+
+   The check turns green at the first ping. The standby has one of its own,
+   to a separate check ([07-standby.md](07-standby.md) §8).
+
+A ping means healthy, not merely powered. `scripts/heartbeat.sh` sends it only
+while AdGuard answers the `*.${DOMAIN}` rewrite on `${PI_LAN_IP}:53`, Unbound
+answers behind it, Traefik answers HTTPS on `${PI_LAN_IP}:443`, both CrowdSec
+bouncers pulled decisions in the last two minutes, and Uptime Kuma recorded a
+check in the last five. Otherwise it sends the reasons, one line each, to the
+check's `/fail`, which alerts at once and shows them in the check's events. It
+holds the first failed run, which it records at `/log` without changing the
+check's state, so a `make restart` pages nobody. Nothing else is sent: no
+addresses, names or log lines, though healthchecks keeps the house's WAN
+address and curl's version with every ping. The ping leaves from the host
+through the router, as `ALERT_URL`'s alerts do, and resolves through the
+host's own resolver list, whose last line is public, so a Pi whose AdGuard has
+died can still say so.
+
+It needs `dig` (`sudo apt install bind9-dnsutils`), which `make failover`
+installs, `setup.sh`'s preflight warns of, and `schedule.sh` asks for. It asks
+AdGuard the names keepalived's probe asks, `vrrp-probe.<domain>` and
+`alive.gw-health`, and `make failover` keeps those out of AdGuard's query log
+and statistics only with failover on: with it off, both appear there every
+five minutes, 576 entries a day. The unit fails only when the check could
+not be told, and `ALERT_URL` reports the second such run, then hourly: a
+deleted or mistyped check pages nobody by itself. Clearing `HEARTBEAT_URL` and
+re-running `schedule.sh` removes the timer; `make validate` notes it unset.
+
+Prove the path once, from the far end:
+
+```bash
+sudo systemctl stop gateway-heartbeat.timer    # the check pages about 15 minutes after the last ping
+sudo systemctl start gateway-heartbeat.timer   # and recovers at the next
+```
 
 ## Generating secrets
 

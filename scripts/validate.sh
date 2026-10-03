@@ -3344,11 +3344,14 @@ for name, keys in sorted(names.items()):
     if len(keys) > 1:
         problems.append("%s are all named %r in Uptime Kuma" % (", ".join(sorted(keys)), name))
 
-# Every unit schedule.sh writes, and whether it alerts and reports.
+# Every unit schedule.sh writes, and whether it alerts and reports. The
+# heartbeat's report of success is its own ping, which the check at
+# HEARTBEAT_URL misses, off the Pi, when it stops.
 units = {}
 for m in re.finditer(r"cat >/etc/systemd/system/([\w@.-]+)\.service <<'?(\w+)'?\n(.*?)\n\2\n",
                      open(schedule).read(), re.S):
-    units[m.group(1)] = ("${ONFAILURE}" in m.group(3), "${KUMAPUSH}" in m.group(3))
+    units[m.group(1)] = ("${ONFAILURE}" in m.group(3), "${KUMAPUSH}" in m.group(3),
+                         "ExecStart=${ROOT}/scripts/heartbeat.sh" in m.group(3))
 jobs = set()
 for path in glob.glob(os.path.join(templates, "*.tmpl")):
     jobs.update(re.findall(r"(?m)^\s+job:\s*(\S+)\s*$", open(path).read()))
@@ -3356,11 +3359,11 @@ pushes = 0
 for key, m in sorted(watched.items()):
     if m["type"] == "push":
         pushes += 1
-        if not units.get(m["job"], (False, False))[1]:
+        if not units.get(m["job"], (False, False, False))[1]:
             problems.append("push monitor %s waits for %s, and no unit schedule.sh writes by that name reports to "
                             "it with ${KUMAPUSH}: it would go down and stay down" % (key, m["job"]))
-for unit, (alerts, reports) in sorted(units.items()):
-    if alerts and not reports:
+for unit, (alerts, reports, offbox) in sorted(units.items()):
+    if alerts and not (reports or offbox):
         problems.append("%s alerts when it fails and does not report to Uptime Kuma when it succeeds, so it is "
                         "never missed if it stops running" % unit)
     if reports and unit not in jobs:
@@ -3371,8 +3374,9 @@ if not units:
 
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routers are each watched at their own backend or listed as unmonitored with a reason, and every job "
-      "that alerts on failure reports success to one of the %d push monitors (%d monitors, %d set aside for a media "
-      "profile that is off)" % (len(routers), pushes, len(declared["monitors"]), len(declared["skipped"])))
+      "that alerts on failure reports success to one of the %d push monitors, or is the heartbeat (%d monitors, %d "
+      "set aside for a media profile that is off)" % (len(routers), pushes, len(declared["monitors"]),
+                                                    len(declared["skipped"])))
 KUMAPY
 )" || watched_rc=$?
     case "${watched_rc}:${watched}" in
@@ -3486,6 +3490,84 @@ if [[ -n "${ALERT_URL:-}" ]]; then
   esac
 else
   note "ALERT_URL unset — a failed backup, drill or smoke test tells nobody"
+fi
+
+# ---------------------------------------------------------------------------
+# HEARTBEAT_URL is a healthchecks ping URL, and the UUID or ping key in it is
+# the credential: anyone holding it can report this Pi healthy. heartbeat.sh
+# adds /fail and /log to it, so it must end at the check itself
+# (healthchecks v4.4 hc/api/urls.py), and hands it to curl's config on stdin
+# inside quotes, where a quote or '#' in the host sends every ping to the
+# server's root instead.
+#
+# It is the one alert that does not depend on this house, so its host must not
+# be in it: a name under DOMAIN is answered by AdGuard's rewrite with the Pi,
+# and an address on LAN_SUBNET, DMZ_SUBNET or DOCKER_SUBNET goes down with the
+# power and the WAN the check is there to watch. A name in some other zone that
+# resolves into the house cannot be told from here (docs/01-install.md).
+# ---------------------------------------------------------------------------
+heartbeat_shape='^https://[^/?#@[:space:]"\]+(/[^/?#[:space:]"\]+)+/?$'
+heartbeat_home=""
+if [[ "${HEARTBEAT_URL:-}" =~ ${heartbeat_shape} ]]; then
+  heartbeat_home="$(HEARTBEAT_URL="${HEARTBEAT_URL}" DOMAIN="${DOMAIN:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
+                    STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
+                    DMZ_SUBNET="${DMZ_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
+                    python3 - 2>/dev/null <<'HOMEPY'
+import ipaddress, os, urllib.parse
+
+env = os.environ
+host = (urllib.parse.urlsplit(env["HEARTBEAT_URL"]).hostname or "").rstrip(".")
+domain = env.get("DOMAIN", "").lower().rstrip(".")
+try:
+    addr = ipaddress.ip_address(host)
+except ValueError:
+    addr = None
+
+def inside():
+    for name in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP"):
+        try:
+            if addr == ipaddress.ip_address(env.get(name, "")):
+                return name
+        except ValueError:
+            pass
+    for name in ("LAN_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
+        try:
+            if addr in ipaddress.ip_network(env.get(name, ""), strict=False):
+                return "on " + name
+        except ValueError:
+            pass
+    return None
+
+where = inside() if addr is not None else None
+if not host:
+    print("could not be read")
+elif domain and (host == domain or host.endswith("." + domain)):
+    print("%s is under DOMAIN, which AdGuard answers with the Pi's own address" % host)
+elif host == "localhost" or (addr is not None and addr.is_loopback):
+    print("%s is this host" % host)
+elif where:
+    print("%s is %s" % (host, where))
+else:
+    print("outside")
+HOMEPY
+)"
+fi
+if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+  note "HEARTBEAT_URL unset — a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (AGENTS.md §7.19)"
+elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
+  bad "HEARTBEAT_URL is not https — the check's UUID would cross the internet in clear, and"
+  printf '      anyone on the path could report this Pi healthy with it\n'
+elif [[ ! "${HEARTBEAT_URL}" =~ ${heartbeat_shape} ]]; then
+  bad "HEARTBEAT_URL is not a ping URL heartbeat.sh can extend: it needs a path with no empty segment,"
+  printf "      and no query, fragment, '@', space, quote or backslash (https://hc-ping.com/<uuid>)\n"
+elif [[ "${HEARTBEAT_URL%/}" =~ /(fail|start|log|[0-9]+)$ ]]; then
+  bad "HEARTBEAT_URL ends in /${BASH_REMATCH[1]}, a healthchecks endpoint: give the check's own URL,"
+  printf '      to which heartbeat.sh adds /fail and /log itself\n'
+elif [[ "${heartbeat_home}" != outside ]]; then
+  bad "HEARTBEAT_URL's host ${heartbeat_home:-could not be read} — a check in the house goes"
+  printf '      down with the Pi, the power and the WAN it is there to report\n'
+else
+  pass "HEARTBEAT_URL is an https ping URL, which gateway-heartbeat.timer pings every five minutes"
 fi
 
 # ---------------------------------------------------------------------------
@@ -4455,7 +4537,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
+outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

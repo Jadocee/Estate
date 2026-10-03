@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the gateway's scheduled host maintenance: log rotation, archive
-# pruning, the nightly backup and the weekly restore drill.
+# pruning, the nightly backup and the weekly restore drill, and the off-box
+# heartbeat when HEARTBEAT_URL is set.
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design
@@ -20,6 +21,10 @@ load_env "${ROOT}/.env"
 
 command -v logrotate >/dev/null ||
   { echo "Install logrotate first: apt install logrotate" >&2; exit 1; }
+# With failover off nothing else here installs dig, and without it the heartbeat
+# would report a healthy AdGuard as one that could not be asked.
+[[ -z "${HEARTBEAT_URL:-}" ]] || command -v dig >/dev/null ||
+  { echo "Install dig first, which the heartbeat asks AdGuard with: apt install bind9-dnsutils" >&2; exit 1; }
 
 for vol in gw_traefik_logs gw_logs_archive; do
   docker volume inspect "${vol}" >/dev/null 2>&1 ||
@@ -347,6 +352,58 @@ else
   fi
 fi
 
+# The off-box heartbeat, guarded on HEARTBEAT_URL (AGENTS.md §7.19): a ping every
+# five minutes that says this Pi is healthy, or what is wrong, so that silence
+# from it is an alert raised outside the house. Its success report is that
+# ping, which the check misses when it stops, so it reports nothing to Uptime
+# Kuma, which it judges. No Requires= or After= on docker: a Docker that is
+# down is one of the things the ping reports, and a unit that waited on it
+# would fail as a dependency and send nothing. On the hour's fives, clear of
+# the standby sync's :07, :22, :37 and :52.
+# Persistent=false: a missed run is simply the next one, which the check's grace
+# time already allows for.
+if [[ -n "${HEARTBEAT_URL:-}" ]]; then
+  cat >/etc/systemd/system/gateway-heartbeat.service <<HEARTBEAT
+[Unit]
+Description=Tell HEARTBEAT_URL whether this gateway is healthy
+Wants=network-online.target
+After=network-online.target
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/heartbeat.sh
+${CLEARCOUNT}
+# Every probe and the ping are bounded inside the script, at about two minutes
+# together, so this is reached only by something wedged.
+TimeoutStartSec=3min
+HEARTBEAT
+
+  cat >/etc/systemd/system/gateway-heartbeat.timer <<'HEARTBEATTIMER'
+[Unit]
+Description=Five-minute heartbeat to HEARTBEAT_URL
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+HEARTBEATTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now gateway-heartbeat.timer
+  HEARTBEAT="gateway-heartbeat.timer               every 5 minutes to HEARTBEAT_URL: healthy, or what is wrong"
+else
+  # A timer left pinging a check the operator has since deleted fails every
+  # five minutes for a reason that is nowhere in the configuration.
+  systemctl disable --now gateway-heartbeat.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-heartbeat.{service,timer}
+  systemctl daemon-reload
+  HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL: a Pi that is off, or offline, tells nobody (AGENTS.md §7.19)"
+fi
+
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
 # variable - it cannot say which unit it is reporting on - which systemd's own
@@ -391,6 +448,7 @@ Installed:
   gateway-restore-drill.timer           weekly, Sundays at 04:00
   ${OFFBOX}
   ${STANDBY_SYNC}
+  ${HEARTBEAT}
 
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}

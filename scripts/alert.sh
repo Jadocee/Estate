@@ -47,13 +47,17 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # box rebooting or a `make restart` here, two in a row is a mirror that stopped.
 # After that it reminds hourly, not at every run: a standby that is off for a
 # day would otherwise send nearly a hundred alerts.
+# The heartbeat runs every five minutes and fails only when HEARTBEAT_URL could
+# not be told. One miss is a blip on the way out; two in a row is a ping that
+# is not arriving, and a check that was deleted or mistyped never pages for
+# it, so the same hold and hourly reminder apply.
 # Each held unit's Uptime Kuma push monitor waits out the same hold
 # (config/templates/uptime-kuma), or Kuma pages for the failure held here.
 threshold=1
 repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
 [[ "${UNIT}" == gateway-backup-push.service ]] && threshold=2
-if [[ "${UNIT}" == gateway-standby-sync.service ]]; then
+if [[ "${UNIT}" == gateway-standby-sync.service || "${UNIT}" == gateway-heartbeat.service ]]; then
   threshold=2
   repeat_secs=3600
 fi

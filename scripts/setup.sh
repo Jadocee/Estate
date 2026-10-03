@@ -46,7 +46,7 @@ STEPS=(
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
-  "schedule|yes|Log rotation, pruning, backup, drill, standby sync (scripts/schedule.sh)"
+  "schedule|yes|Log rotation, pruning, backup, drill, standby sync, heartbeat (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
@@ -281,6 +281,14 @@ step_preflight() {
     command -v "${tool}" >/dev/null ||
       echo "    WARNING: ${tool} absent — the firewall and schedule steps need it"
   done
+  # The failover step installs dig, and with failover off nothing does, while
+  # the schedule step installs no timer at all without it once HEARTBEAT_URL
+  # is set. A subshell, so .env never reaches the steps after this one.
+  if ! command -v dig >/dev/null && [[ -f .env ]] &&
+     ( load_env "${ROOT}/.env"
+       [[ -n "${HEARTBEAT_URL:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
+    echo "    WARNING: dig absent — the schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
+  fi
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
   docker_access_ok || return $?

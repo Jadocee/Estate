@@ -660,5 +660,8 @@ account and every monitor again. A monitor made by hand is lost with the
 volume, which is one more reason to declare it.
 
 **What it cannot see.** It runs on the Pi, so a Pi that is off or has lost its
-internet is silence (AGENTS.md §7.19), and it cannot report its own outage.
-`make smoke` fails when it cannot reach Kuma.
+internet is silence to it (AGENTS.md §7.19), and it cannot report its own
+outage. `make smoke` fails when it cannot reach Kuma, and with `HEARTBEAT_URL`
+set the heartbeat reports, off the Pi, both those silences and a Kuma that has
+stopped recording its checks
+([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)).

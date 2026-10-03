@@ -205,6 +205,7 @@ out, and takes over on the same timer.
 | A booting Pi, with the standby serving | it starts at the floor, hears the standby at 100 and stays BACKUP, then reclaims as for recovery | nothing |
 | A booting Pi, with no standby | about 4 s, at whatever priority it has reached | whatever the Pi's AdGuard can answer |
 | The standby's takeover alert | the second failed `standby-watch` run, 5 to 10 minutes in, then hourly | — |
+| Either host's heartbeat, with `HEARTBEAT_URL` set | silence pages 15 minutes after the last ping, at a 5-minute period and a 10-minute grace; a failed probe pages at the second failed run in a row, 5 to 10 minutes in | — |
 
 `preempt_delay` is hysteresis, not a readiness wait. AdGuard answers no query
 until its filters have loaded, so a passing probe already means a complete
@@ -562,7 +563,15 @@ through it. What surrounds it:
    `ADGUARD_USER` and `ADGUARD_PASSWORD` are the account `setup.sh`
    generated, never this Pi's. `ALERT_URL` is its own ntfy topic, and not a
    service published through this Pi's Traefik, which drops the standby's
-   traffic (§7). The firewall step asks for `keep` within 120 s. `host-prep.sh` stops the run
+   traffic (§7). `HEARTBEAT_URL` is optional, and its own healthchecks check,
+   never this Pi's: one check pinged by both stays up while either lives. Its
+   `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`.
+   Create it as for the Pi ([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)),
+   with a 5-minute period and a 10-minute grace. The Zero pings it at a
+   minute past every fifth, while its AdGuard answers the rewrite on
+   `${STANDBY_LAN_IP}`, its Unbound answers behind it and keepalived is
+   active. Holding `${DNS_VIP}` is not a failure there: the watch reports
+   that. The firewall step asks for `keep` within 120 s. `host-prep.sh` stops the run
    once for a reboot, because the memory controller that enforces AdGuard's
    limit and the radios switched off both take effect only at boot; resume
    with `./scripts/setup.sh --from firewall`.
@@ -604,8 +613,11 @@ through it. What surrounds it:
 7. **Run the drills in §11.**
 
 Power the Zero from a different circuit from the Pi's, or a UPS, if you can.
-A power cut that takes both is the one outage this pair cannot cover, and it
-cannot report it either.
+A power cut that takes both is the one outage this pair cannot cover, and
+neither can report it. Only the heartbeat checks, outside the house, page for
+it, on each host whose `HEARTBEAT_URL` is set (step 3 for the Zero,
+[01-install.md](01-install.md#being-told-when-the-pi-goes-quiet) for the Pi;
+AGENTS.md §7.19).
 
 **Turning it off again** runs the same steps backwards, and the router goes
 first: clients keep asking `${DNS_VIP}` until their leases renew, and once the
@@ -849,6 +861,7 @@ renewal, nor this Pi while the standby is dead and cannot renew.
 | `make handover` gives up after 15 s | The standby answers DNS but did not take the address. Its keepalived is stopped, or its firewall does not admit VRRP from `${PI_LAN_IP}`. The flag is back at 0 |
 | `gateway-smoke.service` fails every day with nothing broken | Under `--strict` a skipped check is a failure. The usual cause is an `arping` that is missing or is not iputils' (`failover-setup.sh` installs `iputils-arping`; re-run it). `ADGUARD_*` or `STANDBY_ADGUARD_*` unset is a note, not a skip, and does not fail the run |
 | DMZ hosts, VPN peers or Squid lose DNS while the LAN keeps it | By design (§1). They use `${PI_LAN_IP}`, and the Pi's AdGuard is down |
+| A heartbeat check pages, and no takeover alert came | Silence on the Zero's check: it is off, lost its power or link, or the WAN is down, when the Pi's check pages too. A `/fail` names what failed in the check's events: its AdGuard, its Unbound, or keepalived, so it could not take `${DNS_VIP}`. Silence on the Pi's alone, with the standby holding `${DNS_VIP}`: the takeover alert follows, from the standby's `ALERT_URL` |
 | The standby's `make update` or `make restart` refuses | It holds `${DNS_VIP}`, so it is the LAN's only resolver. Bring the Pi back first, or `FORCE=1` |
 | The standby's `make up`, `make restart` or `make update` says `table inet standby` is not loaded | Its firewall is not loaded, so AdGuard's wizard would be open to the LAN on a fresh volume: `make firewall` first. Or, run as a user, `sudo -n` could not check: `sudo -v`, then retry |
 
@@ -903,11 +916,13 @@ done
 3. **The Pi loses power.** Pull the Pi's supply, not the Zero's. *Pass:* the
    standby logs MASTER within about 4 s, the query loop's failures span no
    more than about 4 s, and the takeover alert arrives within about 10
-   minutes.
+   minutes. With the Pi's `HEARTBEAT_URL` set, its check pages within about
+   15, and the standby's stays up.
 4. **The WAN is unplugged for 15 minutes.** *Pass:* **zero** transitions on
    either node. `media.${DOMAIN}` and `alive.gw-health` keep answering on
    `${DNS_VIP}`. Public names that are not cached fail, and `make smoke` says
-   so.
+   so. With both `HEARTBEAT_URL`s set, both checks page within about 15
+   minutes, from outside the house, and recover at the first pings after.
 5. **Handover and reclaim under load.** Run the query loop on a wired and a
    wireless client, then `make handover`, wait, and `make reclaim`. *Pass:* no
    `FAIL` line on either client. `ip neigh show ${DNS_VIP}` on each shows the
