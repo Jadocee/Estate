@@ -635,7 +635,12 @@ model `COMPOSE_FILE` starts.
     restart that applies that;
   - `JELLYFIN_INTRO_SKIPPER=false` removed it, and `true` put it back;
   - the SSO plugin's install, moved into the same routine, installed 4.0.0.4,
-    which loaded beside it.
+    which loaded beside it;
+  - a Jellyfin in a restart loop, a paused one, and an FFmpeg that hung past
+    thirty seconds were each reported as lacking Chromaprint, since `docker
+    exec`'s refusal and status were discarded; each now fails naming the
+    exit and Docker's reason, and an FFmpeg without Chromaprint still fails
+    as lacking it.
 - Transcoding, against Jellyfin 10.11.11 with the stand-in card: a converge
   set NVENC and the declared codecs; a second run and `--check` changed
   nothing; settings changed through the API made `--check` fail and a

@@ -63,9 +63,15 @@ if [[ "${wanted}" == true ]]; then
   esac
   # Its audio analysis fingerprints with Chromaprint, which Jellyfin's own
   # FFmpeg carries; without it, every analysis fails at once.
+  # Docker counts a paused container, or one in a restart loop, as running, and
+  # refuses it exec (daemon/exec.go, getActiveContainer).
+  rc=0
   muxers="$(timeout -k 5 30 docker exec media-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -muxers \
-             </dev/null 2>/dev/null)" || true
-  if grep -qw chromaprint <<<"${muxers}"; then
+             </dev/null 2>&1)" || rc=$?
+  if (( rc != 0 )); then
+    echo "FAIL  Jellyfin's FFmpeg could not be asked for its muxers (exit ${rc}${muxers:+: $(tail -n 1 <<<"${muxers}")})"
+    fail=1
+  elif grep -qw chromaprint <<<"${muxers}"; then
     echo "OK    Jellyfin's FFmpeg has Chromaprint, which Intro Skipper's audio analysis needs"
   else
     echo "FAIL  Jellyfin's FFmpeg lacks Chromaprint, so Intro Skipper's analysis would fail at once"
