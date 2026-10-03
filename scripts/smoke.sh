@@ -312,6 +312,12 @@ KA_DROPPED='Disabling track script|track script .* not found|SECURITY VIOLATION|
 KA_DROPPED+='|Unable to set default user|Unable to set uid|not executable for uid|Cannot find script'
 KA_DROPPED+='|Permissions failure for script|Unable to access script|[Tt]rack file directory .* does not exist'
 KA_DROPPED+='| - removing'
+# The line keepalived's parent writes when a reload would change one of seven
+# settings only a restart can. It then signals no child, so the VRRP process
+# runs on with what it read before, whatever the file now says (keepalived
+# 2.3.3 keepalived/core/main.c:784-827 and :937-938, 2.2.7 :792-835 and
+# :945-946; observed with 2.3.3 built from its tag).
+KA_REFUSED='Cannot change .* at a reload'
 if [[ ${FAILOVER} -eq 0 ]]; then
   if [[ -n "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
     bad "only one of DNS_VIP and STANDBY_LAN_IP is set — failover needs both, or neither (make validate)"
@@ -340,13 +346,17 @@ else
   # then reads the whole configuration again (keepalived 2.3.3
   # keepalived/vrrp/vrrp_daemon.c:824, 2.2.7 :785). The parent's own
   # "Reloading ..." is no boundary: when it refuses a change it signals no
-  # child, and they run on as before (core/main.c reload_config, do_reload).
+  # child, and they run on as before (KA_REFUSED, above), which fails below.
   # The template starts no checker or BFD child, whose reloads log the same
   # word. The state is kept across a reload, so it is read from the whole run.
+  # The lines are kept by index: appending each to one string is quadratic
+  # under mawk, Debian's awk. Over 100,000 lines that took about two minutes
+  # on an x86 host, where this takes under a fifth of a second; the Pi was not
+  # timed.
   ka_loaded="${ka_log}"; ka_reloaded=0
   if grep -qx 'Reloading' <<<"${ka_log}"; then
     ka_reloaded=1
-    ka_loaded="$(awk '$0 == "Reloading" { kept = "" } { kept = kept $0 "\n" } END { printf "%s", kept }' <<<"${ka_log}")"
+    ka_loaded="$(awk '$0 == "Reloading" { n = 0 } { kept[++n] = $0 } END { for (i = 1; i <= n; i++) print kept[i] }' <<<"${ka_log}")"
   fi
   # PID 1's lines are readable only with the whole system journal. On a long
   # run the journal's size cap rotates away keepalived's start-up lines, and
@@ -374,6 +384,12 @@ else
       note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
     else
       pass "keepalived is active and its journal shows no dropped script, track file or VIP$( ((ka_reloaded)) && printf ' since its last reload')"
+    fi
+    refused="$(grep -E "${KA_REFUSED}" <<<"${ka_loaded}" | sort -u)"
+    if [[ -n "${refused}" ]]; then
+      bad "keepalived refused a reload, and runs on with the configuration it read before the change:"
+      printf '%s\n' "${refused}" | sed 's/^/      /'
+      printf '      sudo systemctl restart keepalived applies it, releasing DNS_VIP for a few seconds\n'
     fi
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
