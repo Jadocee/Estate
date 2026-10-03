@@ -884,9 +884,24 @@ elif os.path.realpath(mounts[0].get("source") or "") != source or not mounts[0].
     problems.append("%s is mounted from %s (read-only: %s), not from this checkout's %s, read-only"
                     % (target, mounts[0].get("source"), bool(mounts[0].get("read_only")), template))
 try:
-    lines = open(template).read().splitlines(keepends=True)
+    raw = open(template, "rb").read()
 except OSError as exc:
     sys.exit(print("\n".join(problems + ["cannot read %s: %s" % (template, exc)])))
+# HAProxy splits its configuration at \n alone (3.4.0 src/tools.c:7636), then
+# ends a line early at a \r as at a `#` (src/tools.c:6655-6661), where Python's
+# splitlines also breaks at \r, \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029. A
+# rule after `# off` and a \f or a \r was a comment to HAProxy and a rule here,
+# kept the hash, and archive was served (observed on 3.4.2). So the template
+# holds printable ASCII, tabs and newlines alone, is split at \n, and is hashed
+# as the bytes it is.
+raw_lines = re.findall(rb"[^\n]*\n|[^\n]+\Z", raw)
+stray = [n for n, l in enumerate(raw_lines, 1) if re.search(rb"[^\t\n -~]", l)]
+if stray:
+    problems.append("%s holds a byte other than printable ASCII, a tab or a newline on line %s%s, which "
+                    "HAProxy may read otherwise than this check, so what it serves is unverified"
+                    % (template, ", ".join(map(str, stray[:5])),
+                       " and %d more" % (len(stray) - 5) if len(stray) > 5 else ""))
+lines = [l.decode("utf-8", "replace") for l in raw_lines]
 begins = [i for i, l in enumerate(lines) if l.strip().startswith("# BEGIN selfhost-gateway")]
 ends = [i for i, l in enumerate(lines) if l.strip() == "# END selfhost-gateway"]
 if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
@@ -894,22 +909,72 @@ if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
                     "it holds %d BEGIN and %d END" % (template, len(begins), len(ends)))
 else:
     b, e = begins[0], ends[0]
-    got = hashlib.sha256("".join(lines[:b] + lines[e + 1:]).encode()).hexdigest()
+    got = hashlib.sha256(b"".join(raw_lines[:b] + raw_lines[e + 1:])).hexdigest()
     if got != want_sum:
         problems.append("outside its marked block %s is no longer upstream's %s haproxy.cfg (sha256 %s, want %s)"
                         % (template, want_tag, got, want_sum))
-    allows = [i for i, l in enumerate(lines) if re.match(r"\s*http-request\s+allow\b", l)]
-    if allows and allows[0] < b:
-        problems.append("the marked block sits below an http-request allow, which HAProxy applies first")
-    rules = [l for l in lines[b:e + 1] if re.match(r"\s*http-request\b", l)]
-    rule = re.fullmatch(r"\s*http-request deny if \{ path,url_dec -m reg -i (\S+) \} "
-                        r"!\{ path,url_dec -m reg -i (\S+) \}\s*", rules[0]) if len(rules) == 1 else None
-    if not rule:
+    # The hash above cannot see where the block sits. Its rule judges only what
+    # reaches its own section: moved into backend docker-events, it stops
+    # nothing but /events, and archive is served again (observed on 3.4.2).
+    # Sections as HAProxy 3.4.0 registers them (REGISTER_CONFIG_SECTION and
+    # flt_spoe.c), by first word, whatever the indentation.
+    heads = [i for i, l in enumerate(lines) if re.match(
+        r"\s*(global|defaults|frontend|backend|listen|userlist|peers|mailers|resolvers|namespace_list|"
+        r"traces|fcgi-app|log-forward|log-profile|http-errors|crt-store|healthcheck|ring|acme|cache|"
+        r"spoe-agent|spoe-group|spoe-message)(\s|$)", l)]
+    head = max((i for i in heads if i < b), default=None)
+    section = lines[head].split() if head is not None else []
+    if section[:2] != ["frontend", "dockerfrontend"]:
+        problems.append("the marked block sits in '%s', not in frontend dockerfrontend, which every request "
+                        "passes; there it judges only what reaches that section" % " ".join(section or ["no section"]))
+    else:
+        end = min((i for i in heads if i > head), default=len(lines))
+        frontend = range(head + 1, end)
+        gets = [i for i in frontend if re.match(r"\s*http-request\s+deny\s+unless\s+METH_GET\b", lines[i])]
+        allows = [i for i in frontend if re.match(r"\s*http-request\s+allow\b", lines[i])]
+        if not gets or not allows or not gets[0] < b or not e < allows[0]:
+            problems.append("the marked block does not sit between frontend dockerfrontend's 'http-request deny "
+                            "unless METH_GET' and its first http-request allow, which HAProxy applies first")
+    # Anything else in the block may undo the rule unseen: a `.if` that is
+    # never true around it, or an allow whose keyword is quoted, kept the hash
+    # and served archive (observed on 3.4.2). So the block holds the rule and
+    # comments alone.
+    body = [l.strip() for l in lines[b + 1:e] if l.strip() and not l.lstrip().startswith("#")]
+    form = re.compile(r"http-request deny if \{ path,url_dec -m reg -i (\S+) \} "
+                      r"!\{ path,url_dec -m reg -i (\S+) \}")
+    rules = [m for m in map(form.fullmatch, body) if m]
+    others = [l for l in body if not form.fullmatch(l)]
+    rule = rules[0] if len(rules) == 1 and not others else None
+    # HAProxy reads each word before it compiles one: `\x2e` is a bare dot to
+    # it, `\\`, `\t`, `\n`, `\r`, `\#`, `\'`, `\"` and `\ ` are escapes, a quote
+    # or a `#` changes the word, and a `$` counts only between double quotes
+    # (3.4.0 src/tools.c parse_line, opts at src/cfgparse.c:1489-1490); the
+    # entrypoint's sed rewrites `${BIND_CONFIG}` first (docker-socket-proxy
+    # v0.5.0 docker-entrypoint.sh). A regex `|\x2e\x2a` kept the hash and every
+    # test below, and served archive (observed on 3.4.2). PCRE2 then compiles
+    # bytes: HAProxy asks for neither UTF nor UCP (3.4.0 src/regex.c:345-351),
+    # so -i folds ASCII letters alone (PCRE2 10.47 pcre2_chartables.c.dist),
+    # where Python's re.I folds ſ to s and ı to i; `containerſ` passed every
+    # test, and archive was served (observed). So a word holds printable ASCII
+    # alone, no POSIX class, and a backslash only before \d, \w, \s, \b, their
+    # capitals, or a punctuation mark but another backslash, which both read
+    # alike.
+    unread = [x for x in rule.groups()
+              if re.search(r"[^!-~]|['\"#]|\$\{|\[[:.=]|\\(?![dDwWsSbB])([A-Za-z0-9\\]|$)", x)] if rule else []
+    if others:
+        problems.append("the marked block holds what this check reads as neither its rule nor a comment, "
+                        "and any of it may undo the rule unseen: %s" % ", ".join("'%s'" % l for l in others))
+    elif not rule:
         problems.append("the marked block does not hold the single 'http-request deny if { ... } !{ ... }' "
                         "rule this check reads, so what it refuses is unverified")
+    elif unread:
+        problems.append("the marked rule's regex %s holds a character other than printable ASCII, an escape, "
+                        "a quote, a '#', a '${' or a POSIX class that HAProxy, PCRE2 or the entrypoint reads "
+                        "otherwise than this check would, so what it refuses is unverified"
+                        % " and ".join("'%s'" % x for x in unread))
     else:
-        # HAProxy's -m reg searches unanchored, and -i ignores case.
-        scope, keep = (re.compile(x, re.I) for x in rule.groups())
+        # HAProxy's -m reg searches unanchored, and -i ignores case, in ASCII.
+        scope, keep = (re.compile(x, re.ASCII | re.I) for x in rule.groups())
         cid = "0123456789ab" * 5 + "cdef"
         must_refuse = ["/containers/gw-wg-easy/archive", "/v1.47/containers/gw-wg-easy/archive",
                        "/containers/%s/export" % cid, "/containers/gw-wg-easy/changes",
