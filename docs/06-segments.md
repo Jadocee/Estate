@@ -44,7 +44,7 @@ rendered enumerations key on LAN membership:
 
 | Where | What LAN membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace |
+| `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
@@ -123,6 +123,22 @@ inside this repository, where it can be rendered, validated and reverted:
 
 `chain-internal` cannot simply be narrowed the same way, because Jellyfin is on
 it — see §2.4.
+
+`trusted_admin`, the set that admits sshd and wg-easy's UI on 51821 in the
+host namespace, can be narrowed the same way, to `${ADMIN_SUBNET}` plus
+`${WG_SUBNET}`, and the code is in place behind `TRUSTED_ADMIN_NARROW=1` in
+`.env`. It ships **off**, and the set stays the whole LAN until the operator
+turns it on (AGENTS.md §5, §7.10). It is the dangerous half: the SSH session
+that applies it is established and survives the reload, so `dmz-setup.sh`'s
+120-second auto-revert passes while the next login fails. Turning it on
+requires, in order: a second way in proved first, a console on the Pi or a
+WireGuard peer, which `wg0`'s accept admits whatever the set holds; your admin
+machines reserved into `${ADMIN_SUBNET}`; the switch applied through
+`dmz-setup.sh`, never by hand; and, before typing `keep`, a fresh SSH login
+from `${ADMIN_SUBNET}` and another from the peer. `dmz-setup.sh` asks for both
+whenever the set changes and reverts on anything but `y`. It narrows the host's
+own ports only: wg-easy's login through `vpn.${DOMAIN}` stays on
+`chain-internal`, open to the LAN, for the recovery property.
 
 ### 2.2 Does it still go through AdGuard?
 
@@ -671,6 +687,11 @@ sudo nmap --script broadcast-dhcp-discover -e <iface>   # one offer, from ${ROUT
 sudo tcpdump -ni ${LAN_IF} icmp              # source must be the client's own address
 ```
 
+With `TRUSTED_ADMIN_NARROW=1` the Pi refuses `ssh pi` from a client outside
+`${ADMIN_SUBNET}`, the one that must prove `chain-admin` refuses the LAN: run
+`make -s client-env` on the Pi and paste what it prints into that client's
+shell instead of the `eval`.
+
 The tcpdump is the decisive test — it reads the source address rather than the
 reply, so the `input` chain's blanket ICMP accept cannot make it pass
 spuriously. If every wireless device shows the same address, the box is still
@@ -689,7 +710,8 @@ translating or still relaying DNS.
   uplink port's VLAN membership: untagged VLAN 1, not a member of VLAN
   `${DMZ_VLAN_ID}`. This is the one failure with no software mitigation.
 - **These will succeed, and that is the honest documentation of what LAN
-  membership grants — not a check that must fail:**
+  membership grants — not a check that must fail, unless
+  `TRUSTED_ADMIN_NARROW=1` (§2.1):**
 
   ```bash
   nc -vz -w3 ${PI_LAN_IP} 22
@@ -698,6 +720,8 @@ translating or still relaying DNS.
   curl -sI https://traefik.${DOMAIN}
   ```
 
+  With `TRUSTED_ADMIN_NARROW=1` the first two time out from a client outside
+  `${ADMIN_SUBNET}` and connect from inside it, the switch's proof from the LAN.
   But `curl -sI https://pve.${DOMAIN}` and `curl -sI https://logs.${DOMAIN}`
   from a client outside `${ADMIN_SUBNET}` must return 403, and the same two
   from a machine inside it must not — that pair is the §2.1 split's proof, and

@@ -32,6 +32,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 
 # name|needs root|description
 STEPS=(
@@ -570,6 +572,7 @@ step_stack() {
 firewall_current() {
   (
     load_env "${ROOT}/.env"
+    trusted_admin_lan || exit 1
     stage="$(mktemp -d)"
     trap 'rm -rf "${stage}"' EXIT
     render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1

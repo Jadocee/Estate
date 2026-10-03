@@ -21,10 +21,15 @@ table inet gateway {
     elements = { ${WG_SUBNET} }
   }
 
+  # Who reaches sshd, and wg-easy's API on 51821 directly; its route through
+  # Traefik stays on chain-internal. TRUSTED_ADMIN_LAN is LAN_SUBNET, or
+  # ADMIN_SUBNET once TRUSTED_ADMIN_NARROW=1: it is never in .env, and
+  # scripts/trusted-admin.sh derives it for every script that renders this file
+  # (AGENTS.md §5, .env.example).
   set trusted_admin {
     type ipv4_addr
     flags interval
-    elements = { ${LAN_SUBNET}, ${WG_SUBNET} }
+    elements = { ${TRUSTED_ADMIN_LAN}, ${WG_SUBNET} }
   }
 
   set docker_nets {
@@ -93,7 +98,8 @@ table inet gateway {
     # account row).
     iifname "gw-edge" ip daddr ${PI_LAN_IP} tcp dport 51821 accept comment "Traefik's route and Kuma's monitor reach the wg-easy API"
 
-    # The standby sits inside trusted_admin by address, so its drops come first.
+    # The standby sits inside trusted_admin by address while that is the whole
+    # LAN, so its drops come first; narrowed, they still do.
     jump standby_input
 
     ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"

@@ -12,9 +12,10 @@ table inet gateway {
     iifname "${LAN_IF}" ip saddr ${STANDBY_LAN_IP} ip daddr ${PI_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the standby resolver"
   }
 
-  # It sits inside trusted_admin by address, but it runs internet-facing
-  # parsers on a lesser box: it gets no shell and no wg-easy UI here, nor
-  # anything behind Traefik (standby_forward).
+  # It sits inside trusted_admin by address unless TRUSTED_ADMIN_NARROW
+  # narrows that to ADMIN_SUBNET, which never holds it, but it runs
+  # internet-facing parsers on a lesser box: it gets no shell and no wg-easy UI
+  # here either way, nor anything behind Traefik (standby_forward).
   chain standby_input {
     ip saddr ${STANDBY_LAN_IP} tcp dport { 22, 51821 } drop comment "the standby is not an administrator"
   }

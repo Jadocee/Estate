@@ -173,7 +173,7 @@ and seven rendered enumerations treat that as a credential:
 
 | Where | What membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1` |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
 | CrowdSec whitelist | decisions are never raised against the address |
@@ -452,6 +452,16 @@ The script refuses a `${ROUTER_IP}` off `${PI_LAN_IP}`'s /24 before touching
 anything. After applying, it reverts unless the default route goes via
 `${ROUTER_IP}` and the router answers ARP there. Proving that usually takes a
 second; a gateway that never answers costs about 40 seconds before the revert.
+
+Another survives it that no check on the Pi can see: a `trusted_admin` that
+shuts out the next login, because the session applying it is established and
+outlives the reload. When the candidate's set differs from the loaded one — a
+first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds —
+the script says so before `Proceed?`, and within the same 120 seconds asks
+whether a fresh SSH login has succeeded: from `${LAN_SUBNET}`, or with the
+switch on from `${ADMIN_SUBNET}` and from a WireGuard peer. Anything but `y`
+reverts ([06-segments.md](06-segments.md) §2.1). A set it cannot compare, it
+says so and treats as changed.
 
 Both `input` and `forward` are default-drop. The `forward` chain enumerates
 a short list of permitted flows: established/related; the DMZ to AdGuard and

@@ -345,7 +345,11 @@ The Proxmox host itself takes no address in VLAN `${DMZ_VLAN_ID}` — no
 
 **7. The Pi.** `make dmz` creates `${DMZ_IF}`, VLAN `${DMZ_VLAN_ID}` on
 `${LAN_IF}`, with `${DMZ_PI_IP}/24`, and loads the ruleset; type `keep` within
-120 seconds. After a DMZ value in `.env` changes, `make reload` does the same.
+120 seconds. On a first run, and whenever `trusted_admin` changes, it first
+asks whether a fresh SSH login from another terminal succeeded, inside the same
+120 seconds, since the session that applied it proves nothing about the next
+one ("Applying it safely" in [02-networking.md](02-networking.md)). After a DMZ
+value in `.env` changes, `make reload` does the same.
 
 **8. Prove it, one link at a time**, and stop at the first check that fails:
 

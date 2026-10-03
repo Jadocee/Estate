@@ -20,6 +20,8 @@ note() { printf 'note  %s\n' "$1"; }
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 load_env "${ROOT}/.env"
 
 # Without it every check below that reads YAML is a note, and the authentik
@@ -278,6 +280,26 @@ else
   note "failover is off (DNS_VIP and STANDBY_LAN_IP are empty): the router advertises PI_LAN_IP, and nothing takes DNS over while AdGuard is down"
 fi
 
+# trusted_admin, what sshd and wg-easy's API on 51821 admit, is the whole LAN
+# until TRUSTED_ADMIN_NARROW=1 narrows it to ADMIN_SUBNET (AGENTS.md §5).
+# trusted-admin.sh derives its LAN half for every script that renders nftables,
+# so the rendering below is what dmz-setup.sh would load, and the checks of the
+# rendered set hold it to what the switch asks for. A second derivation would
+# go unseen: render.sh fails a rendering that lacks the value, not one given it
+# from somewhere else.
+NARROW=0
+[[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]] && NARROW=1
+trusted_admin_lan 2>/dev/null ||
+  bad "TRUSTED_ADMIN_NARROW is '${TRUSTED_ADMIN_NARROW}': 1 narrows trusted_admin to ADMIN_SUBNET, 0 or nothing leaves it the LAN, and dmz-setup.sh refuses the rest"
+derived="$(grep -nE '\bTRUSTED_ADMIN_LAN(\+|:)?=|-v +TRUSTED_ADMIN_LAN\b' scripts/*.sh Makefile 2>/dev/null |
+           grep -v '^scripts/trusted-admin\.sh:')"
+if [[ -n "${derived}" ]]; then
+  bad "TRUSTED_ADMIN_LAN is set outside scripts/trusted-admin.sh, so what renders there can differ from what dmz-setup.sh loads:"
+  sed 's/^/      /' <<<"${derived}"
+else
+  pass "trusted_admin's LAN half is derived in scripts/trusted-admin.sh alone"
+fi
+
 # Half a pair installs no sync timer, and the standby then serves whatever it
 # was set up with while the operator believes it mirrors the Pi. The sync logs
 # in to both AdGuards, so the standby's pair is useless without the Pi's.
@@ -423,7 +445,7 @@ if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
                VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
-               WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
+               WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" NARROW="${NARROW}" \
                python3 - <<'ADDRPY'
 import ipaddress, os, re
 
@@ -499,6 +521,20 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
                    "chain-admin accepts, and neither node is an administrator" % (name, addr, admin))
     if dmz is not None and addr in dmz:
         out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
+
+# Narrowed, trusted_admin is ADMIN_SUBNET and WG_SUBNET: an ADMIN_SUBNET apart
+# from the LAN shuts every LAN address out of sshd, and one holding the whole
+# LAN narrows nothing.
+if env["NARROW"] == "1":
+    if admin is None or admin.version != 4:
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 narrows sshd and wg-easy's API to ADMIN_SUBNET %r, which is "
+                   "not an IPv4 network" % env.get("ADMIN_SUBNET", ""))
+    elif lan is not None and admin.supernet_of(lan):
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 with ADMIN_SUBNET %s, which holds the whole of LAN_SUBNET %s, "
+                   "narrows nothing" % (admin, lan))
+    elif lan is not None and not admin.subnet_of(lan):
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 narrows sshd and wg-easy's API to ADMIN_SUBNET %s, outside "
+                   "LAN_SUBNET %s, so no LAN address would reach either" % (admin, lan))
 
 if env.get("DNS_VIP") and same(env["DNS_VIP"], env.get("STANDBY_LAN_IP", "")):
     out.append("FAIL DNS_VIP and STANDBY_LAN_IP are the same address - the standby needs its own, "
@@ -1599,6 +1635,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+                ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" \
                 python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import ipaddress, os, re, sys
 from fnmatch import fnmatchcase
@@ -2114,19 +2151,24 @@ def judge(rule, pkt):
     return None, None if opaque else result
 
 
-def walk(rules, pkt, grant=False, raw=False):
+def at_hook(rules, pkt):
+    # In the input hook a packet has no output device: oifname reads "" and
+    # oif 0 (Linux v6.12 net/ipv4/ip_input.c:254-256, net/netfilter/
+    # nft_meta.c:201-209), so `oifname X` matches nothing there.
+    return dict(pkt, oif="") if rules.hook == "input" else pkt
+
+
+def walk(rules, pkt, grant=False, raw=False, whole=False):
     """What decides first: ('drop', i), ('accept', i), ('maybe', i) for a
     rule that might admit it, or ('policy', None) when the chain's policy
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
     where its standby jumps sit, those jumps are passed over; in a chain()
-    every one has been read in place, and one left is judged like any rule."""
-    # In the input hook a packet has no output device: oifname reads "" and
-    # oif 0 (Linux v6.12 net/ipv4/ip_input.c:254-256, net/netfilter/
-    # nft_meta.c:201-209), so `oifname X` matches nothing there.
-    if rules.hook == "input":
-        pkt = dict(pkt, oif="")
+    every one has been read in place, and one left is judged like any rule.
+    Asking whether all of it is admitted (whole), an accept that may match
+    admits no more than part of it and passes the rest on."""
+    pkt = at_hook(rules, pkt)
     for i, r in enumerate(rules):
         if raw and re.fullmatch(r"jump standby_\w+", r):
             continue
@@ -2138,6 +2180,8 @@ def walk(rules, pkt, grant=False, raw=False):
                 return "drop", i
             if grant:
                 return "maybe", i
+            continue
+        if whole and verdict == "accept" and match is None:
             continue
         return ("accept" if match is True and verdict == "accept" else "maybe"), i
     # A base chain with no policy accepts what reaches its end.
@@ -2387,6 +2431,63 @@ for label, senders, ports, daddr in (
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
 print("\n".join("HOST " + m for m in services))
 
+# trusted_admin as nft reads it: the LAN, or with TRUSTED_ADMIN_NARROW=1
+# ADMIN_SUBNET alone of it, and WG_SUBNET. The walks follow, since a second
+# accept would undo the narrowing with the set still reading right, and a drop
+# above the accepts would shut the operator out at the next login, which
+# dmz-setup.sh's auto-revert cannot see. Narrowed, all of ADMIN_SUBNET must get
+# in; otherwise only its part of the LAN, for nothing else of it changes at the
+# next login, and HOST above stops callers from outside the LAN and the VPN.
+# Narrowed to a range not strictly inside the LAN, which the address check
+# refuses, the walks pass without anything narrowed, and must not read as proof.
+admins = []
+narrow = env["NARROW"] == "1"
+try:
+    admin_net = ipaddress.IPv4Network(env["ADMIN_SUBNET"], strict=False)
+except ValueError:
+    admin_net = None
+if narrow and (admin_net is None or admin_net == lan or not admin_net.subnet_of(lan)):
+    admins.append("trusted_admin is unverified: ADMIN_SUBNET %r is not a range strictly inside LAN_SUBNET %s" % (
+        env["ADMIN_SUBNET"], lan))
+held = SETS.get("trusted_admin")
+want = admin_net if narrow else lan
+try:
+    got = None if held is None else list(ipaddress.collapse_addresses(nets(held)))
+except (TypeError, ValueError):
+    got = None
+if got is None:
+    admins.append("trusted_admin's elements cannot be read from the rendered gateway.nft")
+elif want is not None and got != list(ipaddress.collapse_addresses([want, wg])):
+    admins.append("trusted_admin holds %s, not %s %s and WG_SUBNET %s" % (
+        ", ".join(map(str, got)), "ADMIN_SUBNET" if narrow else "LAN_SUBNET", want, wg))
+callers = []
+if admin_net is not None and (narrow or admin_net.overlaps(lan)):
+    callers = [(env["LAN_IF"], [admin_net if narrow or admin_net.subnet_of(lan) else lan])]
+for port in (22, 51821):
+    for pkt in packets(callers + peers, host(env["PI_LAN_IP"]), "tcp", [port]):
+        verdict, at = walk(inp, pkt, grant=True, whole=True)
+        if verdict == "accept":
+            continue
+        caller = "WireGuard peers" if pkt["iif"] == "wg0" else "ADMIN_SUBNET"
+        part = [r for r in inp[:len(inp) if at is None else at] if judge(r, at_hook(inp, pkt)) == ("accept", None)]
+        admins.append("input %s %s to the host's tcp %d%s, which the next login from there needs" % (
+            {"drop": "drops", "maybe": "may not admit", "policy": "never admits"}[verdict],
+            "what '%s' leaves of %s" % (part[0], caller) if part else caller, port,
+            " at '%s'" % inp[at] if at is not None else ""))
+    if narrow and admin_net is not None:
+        must_drop(admins, "input", inp, packets([(env["LAN_IF"], addr_cut(lan, admin_net))], [anyone], "tcp", [port]),
+                  lambda p: "LAN hosts outside ADMIN_SUBNET to the host's %s" % to(p).split(" ", 1)[1])
+print("\n".join("ADMIN " + m for m in admins))
+if not admins and narrow:
+    print("ADMINOK trusted_admin is ADMIN_SUBNET and WG_SUBNET: they and WireGuard peers reach sshd and "
+          "wg-easy's API, and no other LAN host does")
+elif not admins and callers:
+    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and ADMIN_SUBNET and WireGuard peers reach sshd "
+          "and wg-easy's API")
+elif not admins:
+    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and WireGuard peers reach sshd and wg-easy's API; "
+          "ADMIN_SUBNET %r holds no LAN address, so TRUSTED_ADMIN_NARROW=1 would be refused" % env["ADMIN_SUBNET"])
+
 # Published ports are DNAT'd in prerouting, so what reaches a container bridge
 # from outside the bridges without `ct status dnat` was routed at a container's
 # own address, and would reach every port it listens on. Docker drops most of
@@ -2527,6 +2628,7 @@ ORDERPY
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
+    order+=$'\nADMIN trusted_admin and who it admits are unverified'
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
     order+=$'\nDDNS the DDNS updater\'s egress is unverified'
@@ -2537,6 +2639,8 @@ ORDERPY
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
   services="$(sed -n 's/^HOST //p' <<<"${order}")"
   direct="$(sed -n 's/^DIRECT //p' <<<"${order}")"
+  admins="$(sed -n 's/^ADMIN //p' <<<"${order}")"
+  adminok="$(sed -n 's/^ADMINOK //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -2593,6 +2697,20 @@ ORDERPY
     done <<<"${services}"
   else
     pass "no container, DMZ host or caller from outside the LAN and the VPN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside"
+  fi
+
+  # Who of the LAN reaches them: the whole of it, or with TRUSTED_ADMIN_NARROW=1
+  # ADMIN_SUBNET alone. Either way ADMIN_SUBNET's part of the LAN and WireGuard
+  # peers must, since an established session survives a reload that shuts out
+  # the next login.
+  if [[ -n "${admins}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${admins}"
+  elif [[ -n "${adminok}" ]]; then
+    pass "${adminok}"
+  else
+    bad "trusted_admin and who it admits are unverified: the walk reported nothing"
   fi
 
   # A host that routes DOCKER_SUBNET via this Pi addresses the containers
@@ -5121,7 +5239,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

@@ -243,6 +243,7 @@ that was supposed to authenticate them.
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
+│   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer

@@ -34,6 +34,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 load_env "${ROOT}/.env"
 
 MODE=report
@@ -222,7 +224,7 @@ fi
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 
 RENDERED="${WORK}/rendered"
-render_trees "${ROOT}" "${RENDERED}" nftables traefik crowdsec squid > "${WORK}/render.log" 2>&1
+{ trusted_admin_lan && render_trees "${ROOT}" "${RENDERED}" nftables traefik crowdsec squid; } > "${WORK}/render.log" 2>&1
 render_rc=$?
 # render.sh writes a credential at 0600 and everything else at 0644. Nothing
 # here reads one, so none is left on disk for the length of the run.
