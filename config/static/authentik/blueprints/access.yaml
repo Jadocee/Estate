@@ -365,6 +365,9 @@ entries:
     # name, ignoring case, and links the two for good; the bare username would
     # let an invitee who chose the name of selfhost-media's local administrator
     # sign in as it. No local account may be called sso-anything.
+    # The rest is upstream's code verbatim, its comment included, and
+    # authentik-blueprints.sh --check names any line where Authentik's own now
+    # differs: after an upgrade that changes it, copy it again, keeping sso-.
     - model: authentik_providers_oauth2.scopemapping
       id: scope-jellyfin-profile
       identifiers: {name: Jellyfin profile}
@@ -380,6 +383,9 @@ entries:
               "preferred_username": "sso-" + request.user.username,
               "nickname": request.user.username,
               "groups": [group.name for group in request.user.groups.all()],
+              # Only expose URL-based avatars: generated avatars are inline base64
+              # SVG data URIs, which would bloat the ID/access token for every
+              # user without a real avatar URL (OIDC expects a URL here).
               "picture": avatar if avatar and not avatar.startswith("data:") else None,
           })
     # The client the media repository's jellyfin-sso.sh configures: its
