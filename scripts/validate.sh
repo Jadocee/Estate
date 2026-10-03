@@ -700,6 +700,20 @@ if [[ "${failover_renders}" == "nftables/standby.nft keepalived/keepalived.conf 
   pass "the standby's firewall rules and keepalived.conf render $( ((FAILOVER)) && echo "with failover on" || echo "only when failover is on, so neither exists now")"
 fi
 
+# api@internal serves every plugin option to the LAN and WireGuard peers, so the
+# bouncer key reaches Traefik as a file outside the directory its file provider
+# reads (AGENTS.md §5). The key is handed to grep on a descriptor, not argv. A
+# short one can occur in the templates by chance, and is weak besides.
+if [[ -d "${RENDERED}/traefik/dynamic" && -n "${CROWDSEC_BOUNCER_KEY:-}" ]]; then
+  if (( ${#CROWDSEC_BOUNCER_KEY} < 32 )); then
+    bad "CROWDSEC_BOUNCER_KEY is ${#CROWDSEC_BOUNCER_KEY} characters, under 32 (openssl rand -hex 32 writes 64): whether the rendered traefik/dynamic carries it cannot be told"
+  elif grep -rqF -f <(printf '%s\n' "${CROWDSEC_BOUNCER_KEY}") "${RENDERED}/traefik/dynamic"; then
+    bad "the rendered traefik/dynamic carries CROWDSEC_BOUNCER_KEY, which api@internal publishes to every LAN and WireGuard client — the plugin reads it through crowdsecLapiKeyFile"
+  else
+    pass "CROWDSEC_BOUNCER_KEY is in no file Traefik's file provider reads"
+  fi
+fi
+
 # config-render passes an explicit subset of variables. Rendering the
 # container-side trees with exactly that subset means a template that starts
 # using a new variable fails here, rather than silently blanking it in

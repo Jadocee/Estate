@@ -123,14 +123,19 @@ docker compose exec crowdsec cscli hub list
 ```
 
 `BOUNCER_KEY_traefik` registers the bouncer on start from
-`CROWDSEC_BOUNCER_KEY`, and the same value is rendered into the plugin
-middleware. The registration happens only under a name CrowdSec does not
-already hold, so a database kept from an earlier install, or a key changed in
-`.env` since, leaves the old key registered. The plugin is then refused on
-every poll, and AppSec's 401 becomes a 403 for every public request from
-outside the trusted ranges, which nobody at home sees. `bouncer-setup.sh`
-registers both keys again whenever the LAPI refuses one, and `make smoke`
-fails a bouncer that has not pulled decisions in the last two minutes.
+`CROWDSEC_BOUNCER_KEY`. The same value is rendered to
+`/etc/traefik/crowdsec-lapi-key`, mode 0600 and outside the `dynamic/`
+directory Traefik's file provider reads, and the plugin reads it through
+`crowdsecLapiKeyFile`. It is never inlined into the middleware: `api@internal`
+publishes plugin options to every LAN and WireGuard client (AGENTS.md §5), and
+`make validate` fails a rendered `dynamic/` that carries it. The registration
+happens only under a name CrowdSec does not already hold, so a database kept
+from an earlier install, or a key changed in `.env` since, leaves the old key
+registered. The plugin is then refused on every poll, and AppSec's 401 becomes
+a 403 for every public request from outside the trusted ranges, which nobody at
+home sees. `bouncer-setup.sh` registers both keys again whenever the LAPI
+refuses one, and `make smoke` fails a bouncer that has not pulled decisions in
+the last two minutes.
 
 **The Central API and the console.** Without a console account the agent is
 still online. `DISABLE_ONLINE_API: "false"` registers the instance with
