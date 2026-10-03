@@ -3856,13 +3856,14 @@ fi
 # reach the standby and DNS_VIP, and Traefik and Kuma reach the VMs, Proxmox
 # and the DMZ hosts, all from those bridges: an address there fails only when
 # it is first needed, and a LAN there takes every LAN host but this Pi.
-# alert.sh runs on the host, which the drop does not cover. An address in any
-# form inet_aton reads is caught, since glibc's getaddrinfo, which Kuma's axios
-# ends in, reads them all (2.39, observed), and so is an IPv6 literal mapping
-# one: Go dials it as IPv4 (1.24, observed), and Linux connects a dual-stack
-# TCP socket to it over IPv4 (v6.12 net/ipv6/tcp_ipv6.c:220-246; not observed,
-# as no kernel here has IPv6). A name is not resolved, so one whose public
-# record is in the range is not.
+# alert.sh and heartbeat.sh run on the host, which the drop does not cover, so
+# HEARTBEAT_URL is not read here. An address in any form inet_aton reads is
+# caught, since glibc's getaddrinfo, which Kuma's axios ends in, reads them all
+# (2.39, observed), and so is an IPv6 literal mapping one: Go dials it as IPv4
+# (1.24, observed), and Linux connects a dual-stack TCP socket to it over IPv4
+# (v6.12 net/ipv6/tcp_ipv6.c:220-246; not observed, as no kernel here has
+# IPv6). A name is not resolved, so one whose public record is in the range is
+# not.
 # ---------------------------------------------------------------------------
 if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
                DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
