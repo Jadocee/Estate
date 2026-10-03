@@ -214,7 +214,9 @@ the address reservations in [05-router.md](05-router.md) §1 are what make the
 `ALERT_URL`.
 
 A television, a bridged access point and a shared Wi-Fi passphrase all
-add to that set, and `make validate` passes identically either way. So does the
+add to that set (there is no guest access, so the passphrase is the
+household's alone and is rotated if it is ever shared: AGENTS.md §5), and
+`make validate` passes identically either way. So does the
 standby resolver at `${STANDBY_LAN_IP}`, an always-on member while failover
 is on. `standby.nft`, loaded then, drops it to sshd and wg-easy's UI, above the
 `trusted_admin` accepts, and to
@@ -262,7 +264,7 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Television | offered, not enforced | yes, if it asks | none outbound | the device | `${DNS_VIP}` — follows it |
 | IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device | `${DNS_VIP}` — follows it |
 | **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it; away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
-| Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository | `${DNS_VIP}` if it takes DHCP |
+| Guest device | **none** — there is no guest access, by decision (AGENTS.md §5) | — | none | who holds the Wi-Fi passphrase, which is the household's alone and rotated if shared (06-segments.md §3.2) | none. One given the passphrase is a wireless client above, holding everything LAN membership grants until it is rotated |
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
 | Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5); a VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | selfhost-media's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |

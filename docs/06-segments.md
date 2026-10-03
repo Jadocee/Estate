@@ -469,6 +469,7 @@ precisely why it survives a bridge-mode conversion that otherwise went right.
 | any VPN client or server **off** | a VPN-client SSID is a second egress policy with no kill switch, on hardware this repository neither renders nor validates; a VPN server is the second remote-access path 05-router.md §7 rejects |
 | static management address, reserved on the ER7206 | the same arrangement §1 of 05-router.md uses for the Pi, and for the same reason |
 | uplink port untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | a consumer AP is a transparent layer-2 bridge. A port left tagged for VLAN 20 puts wireless clients inside the DMZ with a passphrase as the only barrier |
+| passphrase known to the household alone, and **rotated if it is ever shared** | there is no guest access (AGENTS.md §5). Whoever holds the passphrase is a `${LAN_SUBNET}` member with everything §1's table grants, and nothing here records who joined, so changing it on the AP, then on every household device, is the only way to take that back |
 
 Two practical notes. On most consumer hardware **the mode change
 factory-resets the unit**, so record the SSID and passphrase first and re-enter
