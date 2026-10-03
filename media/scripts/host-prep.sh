@@ -104,9 +104,13 @@ if [[ "$(stat -c %d "${DATA_ROOT}")" == "$(stat -c %d /)" ]]; then
   echo "note: DATA_ROOT is on the VM's root filesystem. A full library then fills"
   echo "      the disk the OS and the databases need."
 fi
-if [[ -d "${BACKUP_DEST}" && "$(stat -c %d "${BACKUP_DEST}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
+# backup.sh makes BACKUP_DEST at its first run; until then, the nearest
+# directory that exists is the filesystem it will land on.
+backup_on="${BACKUP_DEST}"
+until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
+if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
   echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
-  echo "      both. Proxmox's own backup of this disk is then the only other copy."
+  echo "      both, and this host keeps no other copy (docs/01-proxmox.md, section 4)."
 fi
 echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${group}."
 

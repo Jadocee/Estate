@@ -891,7 +891,11 @@ model `COMPOSE_FILE` starts.
   It now stops at the first link, naming it, and leaves every target as it
   was; with the directories put back it passes. Against a loop exchanging
   `torrents/` with such a link, the previous script re-owned the target in
-  18 of 40 runs, this one in none.
+  18 of 40 runs, this one in none. With `/srv/backup`'s mount failed, so
+  that `BACKUP_DEST` would land beside `CONFIG_ROOT`, the previous script said
+  nothing until `backup.sh` had made `BACKUP_DEST`, and then named a Proxmox
+  backup this host does not take; the note now comes at the install run,
+  without it, and not at all with the archives on a filesystem of their own.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,
