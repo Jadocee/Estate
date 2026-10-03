@@ -545,11 +545,11 @@ direction nobody needed is blocked and the one that matters is wide open,
 masqueraded to a single address that inherits `lan-only`, `@trusted_admin`'s
 SSH and 51821 grants (unless `TRUSTED_ADMIN_NARROW=1` keys that set on
 `${ADMIN_SUBNET}`, §2.1), `@lan_nets`'s reach into every DMZ host, Squid's
-`allow lan`, `clientTrustedIPs`, `forwardedHeadersTrustedIPs` and the CrowdSec
-whitelist. The ER7206 cannot filter it either: that address and the Pi are on
-one subnet, so the traffic is switched and never routed. The genuine fault is
-the WAN's placement inside `${LAN_SUBNET}`, which is why the answer is bridge
-mode rather than a different NAT arrangement.
+`allow lan`, `clientTrustedIPs` and the CrowdSec whitelist. The ER7206 cannot
+filter it either: that address and the Pi are on one subnet, so the traffic is
+switched and never routed. The genuine fault is the WAN's placement inside
+`${LAN_SUBNET}`, which is why the answer is bridge mode rather than a different
+NAT arrangement.
 
 **A guest SSID as the IoT boundary — rejected.** Both of its plausible shapes
 are bad, and which one you have is unverifiable from here. If the guest bridge
