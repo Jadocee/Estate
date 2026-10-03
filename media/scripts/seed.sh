@@ -53,6 +53,16 @@ api_key = os.environ["QBITTORRENT_API_KEY"]
 pi = os.environ["PI_LAN_IP"]
 port = os.environ.get("TORRENT_PORT") or "6881"
 
+# The name goes into qBittorrent.conf unquoted, and Qt reads that as INI
+# (qsettings.cpp, readIniLine, iniUnescapedStringList, stringToVariant): a
+# semicolon starts a comment, a comma makes a list, which qBittorrent reads as
+# no name and so opens no WebUI, and a leading @ marks a type. Qt's own save
+# quotes a name with an equals sign and escapes a control character
+# (iniEscapedString), after which --check finds the name differs every time.
+if re.search(r'[,;="\\\x00-\x1f]|^[@\s]|\s$', user):
+    sys.exit("FAIL     qBittorrent.conf would not keep QBITTORRENT_USER as written: use no comma, semicolon, "
+             "equals sign, quote, backslash or control character, no leading @, and no space at either end")
+
 # qBittorrent 5.2.3, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
 # iterations, a 16-byte salt and a 64-byte key, stored as base64(salt):base64(key).
 ITERATIONS, KEY_LEN = 100000, 64
