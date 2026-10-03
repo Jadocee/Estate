@@ -114,16 +114,27 @@ table inet gateway {
 
     tcp flags syn tcp option maxseg size set rt mtu comment "clamp MSS, prevents VPN stalls on PPPoE links"
 
+    # Docker DNATs a port published on 127.0.0.1, the LAPI's 808, for a packet
+    # addressed to it from any interface, before the routing decision. A host
+    # that sends 127.0.0.1:808 to this Pi therefore arrives here DNAT'd to the
+    # LAPI, past every `ct status dnat` below, and only Docker's raw drop, which
+    # can be turned off, stood in its way (AGENTS.md §7.21). The host's own
+    # connections to it never pass this chain.
+    ct original ip daddr 127.0.0.0/8 drop comment "a loopback publish is the host's alone"
+
     # AdGuard, Traefik and Squid are containers with published ports, so Docker
     # DNATs their traffic in prerouting. By the time a packet arrives here its
     # destination is the container address and it is being FORWARDED - it never
     # reaches the input chain. The DMZ's three permitted services are therefore
     # granted here; the input chain's DMZ rules cover only host-namespace
-    # services, of which wg-easy's UI is the one that matters.
-    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 53 accept comment "DMZ resolves via AdGuard"
-    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport 53 accept
-    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
-    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 443 accept comment "HTTP/3"
+    # services, of which wg-easy's UI is the one that matters. `ct status dnat`
+    # tells a published port from a packet routed at a container's own address,
+    # which reaches AdGuard and Traefik there wherever Docker's raw drop is off,
+    # and under gateway mode nat-unprotected Unbound too, around AdGuard.
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat udp dport 53 accept comment "DMZ resolves via AdGuard"
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport 53 accept
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat udp dport 443 accept comment "HTTP/3"
 
     iifname "${DMZ_IF}" ip daddr @lan_nets drop comment "DMZ must not initiate into the LAN"
     iifname "${DMZ_IF}" ip daddr @vpn_nets drop comment "DMZ must not initiate into the VPN"
@@ -167,7 +178,9 @@ table inet gateway {
     # routes, where chain-admin applies; SSH stays open for administration.
     iifname "wg0" ip daddr ${VM_MEDIA_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the media VM through Traefik, not around it"
 
-    iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"
+    # By interface: peers reach the containers as the LAN does, through the
+    # published-port accept below, and not at the containers' own addresses.
+    iifname "wg0" oifname { "${LAN_IF}", "${DMZ_IF}" } accept comment "VPN peers reach LAN, DMZ and internet"
     oifname "wg0" accept
 
     # The LAN's own addresses only. The router reaches the DMZ through its
@@ -185,14 +198,26 @@ table inet gateway {
     # All five, including the `internal` ones: container-to-container traffic on
     # one bridge still traverses this chain with iifname == oifname, so leaving
     # gw-identity out would cut Authentik off from its own database.
+    #
+    # Into a bridge from anywhere else, only what Docker DNAT'd from a published
+    # port. The rest was routed at a container's own address - by a LAN host
+    # with a route to DOCKER_SUBNET via this Pi, say. Docker drops that itself on
+    # the internal networks in every configuration, and on the other three for
+    # an unpublished port unless gateway mode is nat-unprotected, but a
+    # published port, the LAPI's 8080 included, is stopped there only by its
+    # raw drop, which can be turned off (AGENTS.md §7.21). Spell the test
+    # `ct status dnat` and nothing else: with `!=`, `==` or braces nft compares
+    # the whole status word, which on a DNAT'd flow holds other bits besides, so
+    # `!= dnat` matches it and `== dnat` never does.
     iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "container egress and same-bridge traffic"
-    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "published-port DNAT into containers"
+    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
     # docker0 stays: an ad-hoc `docker run` for troubleshooting lands there, and
     # unlike `br-*` it is one named interface rather than a pattern. Nothing in
     # this deployment uses it - backup.sh and restore.sh mount volumes and need
     # no network - so it can be removed if that trade is ever worth making.
+    # Into it, as into the five, only a published port.
     iifname "docker0" accept
-    oifname "docker0" accept
+    oifname "docker0" ct status dnat accept
 
     limit rate 5/minute log prefix "nft-forward-drop " level info
     counter comment "dropped-forward"

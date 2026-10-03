@@ -121,7 +121,7 @@ rate; sending playback through a commercial VPN would be pointless and slow.
 (`../selfhost-media`, or `MEDIA_REPO`): every routed port must be one the
 stacks publish on `${VM_MEDIA_HOST}` and the reverse, and the three shared
 values must agree when that checkout has a `.env`. It also checks that the
-peer drop sits above `iifname "wg0" accept`, where it can match.
+peer drop sits above the `wg0` accept, where it can match.
 
 ### Why the peer drop is here
 

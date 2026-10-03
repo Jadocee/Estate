@@ -350,7 +350,7 @@ entire point:
 | DMZ → VPN | **drop** | as above |
 | DMZ → router | **drop** | no management plane access |
 | DMZ → internet | allow, masqueraded | updates, outbound API calls |
-| DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
+| DMZ → Pi | ports 53, 80, 443 only, as published | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
 | DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
 | DMZ, from outside `${DMZ_SUBNET}` | **drop**, first in `input` and `forward` | forged: a DMZ host posing as a LAN device |
 | any → established | allow | replies to permitted flows |
@@ -362,9 +362,11 @@ order is where the enforcement actually lives.
 flowchart TB
   P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R0
   R0{"from outside ${DMZ_SUBNET}?"} -->|"yes"| D0(["drop — forged, before<br/>even ct state established"])
-  R0 -->|"no"| R1
-  R1{"to @docker_nets on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
-  R1 -->|"no"| R2{"to @docker_nets on 80 or 443?"}
+  R0 -->|"no"| RL
+  RL{"first addressed to 127.0.0.0/8,<br/>before Docker's DNAT?"} -->|"yes"| DL(["drop — loopback is<br/>the host's alone"])
+  RL -->|"no"| R1
+  R1{"ct status dnat, to @docker_nets<br/>on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
+  R1 -->|"no"| R2{"ct status dnat, to @docker_nets<br/>on 80 or 443?"}
   R2 -->|"yes"| A2(["accept — Traefik, and nothing else on that network"])
   R2 -->|"no"| R3{"to @lan_nets, @vpn_nets,<br/>@docker_nets or ${ROUTER_IP}?"}
   R3 -->|"yes"| D1(["drop"])
@@ -381,6 +383,14 @@ above a terminal accept that has no port match at all. And that enforcement is
 exactly as wide as those two drops: `53` and `853`, out `${LAN_IF}`. DoH on 443
 is indistinguishable from any other HTTPS request and leaves through `A3`, here
 as everywhere else in this deployment.
+
+`ct status dnat` in `R1` and `R2` is what holds the DMZ to the published
+ports. A DMZ host's default route is this Pi, so it can address a container
+directly, and that packet was never DNAT'd: it falls through to `R3`. `RL`
+guards every source, not the DMZ alone. Docker translates a packet sent to a
+loopback publish, the LAPI's `127.0.0.1:808`, as it does any other, and without
+`RL` that packet would meet whichever grant its translated port matched
+(AGENTS.md §7.21).
 
 Because `${DMZ_SUBNET}` traffic can never initiate a connection into
 `${LAN_SUBNET}`, a compromised public web service can be used to attack — at
@@ -438,17 +448,22 @@ Both `input` and `forward` are default-drop. The `forward` chain enumerates
 a short list of permitted flows: established/related; the DMZ to AdGuard and
 Traefik on their published ports; DMZ egress to the internet, with every private
 range dropped first so the accept cannot pick up anything but the internet; VPN
-peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
-directions (the last is required because published ports are DNAT'd into
-container addresses). Forwarded VRRP is dropped above the VPN and bridge
-accepts, and so, with failover on, are the drops for the standby, which
-`forward` reaches by a jump to `standby_forward`: anything forwarded to the
-standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that;
-anything forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge
-the sync, AdGuard and Unbound share; and the standby's own traffic to Traefik's
-published ports. Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the
-standby cannot tell a VPN peer from the Pi (AGENTS.md §5). Anything not listed
-is dropped and rate-limit logged.
+peers to the LAN, the DMZ and the internet; LAN into the DMZ; and Docker bridge
+traffic, anything out of the bridges and into them only what Docker DNAT'd from
+a published port (`ct status dnat`), since a host that routes
+`${DOCKER_SUBNET}` via the Pi could otherwise address a container directly.
+Above all of them it drops whatever was first addressed to `127.0.0.0/8`:
+Docker DNATs a loopback publish such as the LAPI's for a packet from anywhere,
+and the host's own connections to it never cross `forward` (AGENTS.md §7.21).
+Forwarded VRRP is dropped above the VPN and bridge accepts, and so, with
+failover on, are the drops for the standby, which `forward` reaches by a jump
+to `standby_forward`: anything forwarded to the standby's SSH, at
+`${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that; anything forwarded
+to its AdGuard API unless it comes from `gw-dns`, the bridge the sync, AdGuard
+and Unbound share; and the standby's own traffic to Traefik's published ports.
+Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the standby cannot tell
+a VPN peer from the Pi (AGENTS.md §5). Anything not listed is dropped and
+rate-limit logged.
 
 ### Interaction with Docker
 

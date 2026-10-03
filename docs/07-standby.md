@@ -409,8 +409,8 @@ the Pi's `forward` chain drops anything it would route to port 22 at
 `${STANDBY_LAN_IP}`, or at `${DNS_VIP}`, which is the standby's address too
 while it holds it. It drops port 3000 at `${STANDBY_LAN_IP}` unless the packet
 came in on `gw-dns`, the bridge the sync runs on. All three drops sit above
-`iifname "wg0" accept` and the bridge accepts, and `make validate` asserts
-each of them and its order. Without them, a VPN phone could reach the
+the `wg0` accept and the bridge accepts, and `make validate` asserts each of
+them and its order. Without them, a VPN phone could reach the
 standby's shell or its admin API. AdGuard blocks an address for 15 minutes
 after five failed logins, so anything behind that address could also lock the
 sync out indefinitely.

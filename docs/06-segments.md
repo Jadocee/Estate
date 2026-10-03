@@ -205,7 +205,7 @@ The media stack's VPN covers its download containers, on a different machine.
 | gluetun on the media VM | its guarantee is namespace sharing (`network_mode: service:gluetun`), which is why it is a structural kill switch rather than a firewall rule. Physical hardware cannot join a container's namespace. Reproducing it means a tunnel container, a kill switch and policy routing — and this tree contains no `ip rule`, no fwmark and no secondary routing table |
 | the router's own VPN | already rejected: 05-router.md §7, AGENTS.md §5 |
 | a VPN app on the TV | breaks the TV's primary function, and an Australian exit does not help. Netflix documents that a VPN connection is served only the titles it holds worldwide rights to, and refuses outright with "You seem to be using a VPN or proxy" (E106); ABC iview documents that a VPN prevents it establishing your location, and that one set to Australia may still fail. None of them publishes the detection mechanism, so this repository does not assert one |
-| **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. `iifname "wg0" accept` gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
+| **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. The `wg0` accept gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
 
 A VPN app on the TV also collides with the AdGuard half of the same question.
 Resolve at home while egressing through a provider and you have exactly the
@@ -352,10 +352,10 @@ callers from outside the LAN, which would otherwise take a subnet it does not
 know for the internet and refuse it Traefik:
 
 ```
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 53 accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets tcp dport 53 accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets tcp dport { 80, 443 } accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 443 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat udp dport 53 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat tcp dport 53 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat udp dport 443 accept
 iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets counter drop
 ```
 

@@ -1214,11 +1214,11 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   # reads it, the chain is walked as the kernel walks it, standby chains are
   # read in place of their jumps, nested ones too, and any accept that could
   # admit that traffic first fails the check. A rule it cannot read - a
-  # verdict map, a `$variable`, a word it does not know, such as `ct original`,
+  # verdict map, a `$variable`, a word it does not know, such as `ct reply`,
   # and all that follows it, or a protocol, state or interface pattern it does
   # not recognise - counts as one that may admit; a file it cannot read - a
-  # rule added from outside its chain, an include - leaves every result below
-  # unverified, which fails too.
+  # rule added from outside its chain, an include, a DNAT of its own - leaves
+  # every result below unverified, which fails too.
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
@@ -1242,8 +1242,8 @@ out = []
 # statement, except inside braces, where a set or an anonymous chain may run
 # over several lines. A statement this does not model - a rule added, inserted
 # or replaced from outside its chain block, an include, a second base chain on
-# the same hook - stops the check, which then reports every rule-order result
-# as unverified, never as passed.
+# the same hook, a nat chain on prerouting - stops the check, which then
+# reports every rule-order result as unverified, never as passed.
 class Unread(Exception):
     pass
 
@@ -1410,6 +1410,14 @@ try:
                         (family, tname, cname) != ("inet", "gateway", own):
                     raise Unread("hooks %s %s's chain %s at %s as well, and this check reads only "
                                  "inet gateway's %s" % (family, tname, cname, hook, own))
+    # Every DNAT'd packet below is one Docker translated for a published port.
+    # A translation of this ruleset's own would pass as one, the LAPI's port
+    # forwarded from PI_LAN_IP included.
+    for (family, tname), table in TABLES.items():
+        for cname, c in table["chains"].items():
+            if family in ("ip", "inet") and c["type"] == "nat" and c["hook"] == "prerouting":
+                raise Unread("translates destinations in %s %s's chain %s, which this check would read "
+                             "as ports Docker published" % (family, tname, cname))
 except Unread as e:
     sys.exit("the rendered ruleset %s" % e)
 except (IndexError, OSError) as e:
@@ -1560,10 +1568,12 @@ def spans(values):
 
 
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
-             ("udp", "dport"), ("th", "dport"), ("ct", "state")}
+             ("udp", "dport"), ("th", "dport"), ("ct", "state"), ("ct", "status")}
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
 UNMODELLED = {("ip", "ttl"), ("icmp", "type"), ("icmp", "code")}
+# Where the flow was addressed before any DNAT.
+ORIGINAL = ("ct", "original", "ip", "daddr")
 
 
 def field(sel, values, pkt):
@@ -1579,6 +1589,11 @@ def field(sel, values, pkt):
         return any(fnmatchcase(pkt["iif" if sel[0].startswith("i") else "oif"], v) for v in values)
     if sel in (("ip", "saddr"), ("ip", "daddr")):
         return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
+    if sel == ORIGINAL:
+        # None where the packet may or may not have been DNAT'd, and so may
+        # have been addressed anywhere.
+        return None if pkt["orig"] is None else cover(pkt["orig"], nets(values), lambda h, o: h.overlaps(o),
+                                                      addr_cut)
     if sel in (("ip", "protocol"), ("meta", "l4proto")):
         # A number, decimal or hex as nft's scanner reads one, or a name this
         # knows; any other name comes from the host's /etc/protocols, which this
@@ -1602,6 +1617,10 @@ def field(sel, values, pkt):
         # The states this packet could be in: all of them listed, none, or some.
         listed = set(values) & pkt["ct"]
         return True if listed == pkt["ct"] else False if not listed else None
+    if sel == ("ct", "status"):
+        # Whether Docker DNAT'd the flow, the one status read here; None where
+        # the packet may or may not have been.
+        return pkt["dnat"] if values == ["dnat"] else None
     return None
 
 
@@ -1640,20 +1659,23 @@ def judge(rule, pkt):
             sel = None
         elif t in IFACES:
             sel = (t,)
+        elif toks[i:i + len(ORIGINAL)] == list(ORIGINAL):
+            sel = ORIGINAL
         elif isinstance(nxt, str) and (t, nxt) in SELECTORS | UNMODELLED:
             sel = (t, nxt)
         else:
             sel = None
         j = i + len(sel or ())
-        neg = False
+        op = None
         if sel is not None and j < len(toks) and toks[j] in EQ + NE:
-            neg, j = toks[j] in NE, j + 1
+            op, j = toks[j], j + 1
+        neg = op in NE
         if sel is None or j >= len(toks):
             # Something this does not read: it may or may not match, and what
             # follows may be its operand rather than a match of its own - in
-            # `ct original ip daddr X`, the address is the original one, not
-            # the one the packet carries now - so from here on nothing can rule
-            # the rule out.
+            # `ct reply ip saddr X`, the address is the reply's, not the one
+            # the packet carries now - so from here on nothing can rule the
+            # rule out.
             got, i, unread = None, i + 1, True
         elif toks[j] in OPS:
             got, i = None, j + 1
@@ -1662,7 +1684,13 @@ def judge(rule, pkt):
                 got = field(sel, items(toks[j]), pkt)
             except ValueError:
                 got = None
-            if got is not None and neg:
+            if sel == ("ct", "status") and (op or isinstance(toks[j], Group)):
+                # nft tests the bit only for a flag standing alone. With `==`,
+                # `!=` or braces it compares the whole status word (nftables
+                # 1.0.9 and 1.1.3, --debug=netlink), which on a DNAT'd flow holds
+                # other bits besides: `!= dnat` matches it, `== dnat` never does.
+                got = None
+            elif got is not None and neg:
                 got = not got
             # `tcp dport != 22` still means tcp: the protocol is not negated.
             # `th` carries no protocol of its own, and in another protocol's
@@ -1724,9 +1752,12 @@ sb = host(standby) if standby else [lan]
 outside = list(ipaddress.ip_network("0.0.0.0/0").address_exclude(lan))
 
 
-def packets(senders, daddr, proto, dport, oif=None, ct=("new",)):
+def packets(senders, daddr, proto, dport, oif=None, ct=("new",), dnat=None, orig=None):
+    # `orig`, where a DNAT'd flow was first addressed; what was not DNAT'd was
+    # addressed where it is going.
     return [dict(iif=iif, saddr=src, daddr=daddr, proto=PROTOS[proto], dport=spans(dport),
-                 oif=oif or env["LAN_IF"], ct=set(ct)) for iif, src in senders]
+                 oif=oif or env["LAN_IF"], ct=set(ct), dnat=dnat, orig=daddr if dnat is False else orig)
+            for iif, src in senders]
 
 
 def who(pkt):
@@ -1906,12 +1937,88 @@ for label, senders, ports, daddr in (
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
 print("\n".join("HOST " + m for m in services))
 
+# Published ports are DNAT'd in prerouting, so what reaches a container bridge
+# from outside the bridges without `ct status dnat` was routed at a container's
+# own address, and would reach every port it listens on. Docker drops most of
+# it first, but only by default (AGENTS.md §7.21), so each stops here, over TCP,
+# UDP and ICMP, whether it comes from the LAN, from outside it, from a peer or
+# from the DMZ, and docker0 is held to the same. What Docker DNAT'd still
+# passes: Traefik, AdGuard and Squid for the LAN and the peers here, the DMZ's
+# grants below.
+direct = []
+for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
+                      ("callers on %s from outside the LAN" % env["LAN_IF"], (env["LAN_IF"], outside)),
+                      ("WireGuard peers", peers[0]), ("the DMZ", (env["DMZ_IF"], dmz_net))):
+    sent = []
+    for oif, daddr in [(b[0], docker) for b in bridges] + [("docker0", [anyone])]:
+        sent += packets([sender], daddr, "tcp", ["1-65535"], oif, dnat=False) + \
+            packets([sender], daddr, "udp", ["1-65535"], oif, dnat=False) + \
+            packets([sender], daddr, "icmp", [], oif, dnat=False)
+    must_drop(direct, "forward", fwd, sent,
+              lambda p: "%s to a container's own address on %s, %s" % (label, p["oif"], to(p)))
+# Docker DNATs a port published on loopback for a packet addressed to it from
+# any interface, so a host that sends 127.0.0.1:808 here reaches the LAPI as a
+# DNAT'd flow. Only Docker's raw drop stops that otherwise, and it can be off.
+# From a container it takes a forged packet, which Docker's default NET_RAW
+# allows.
+loopback = ipaddress.ip_network("127.0.0.0/8")
+for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
+                      ("callers on %s from outside the LAN" % env["LAN_IF"], (env["LAN_IF"], outside)),
+                      ("WireGuard peers", peers[0]), ("the DMZ", (env["DMZ_IF"], dmz_net))) + \
+        tuple(("containers on %s" % b[0], b) for b in bridges + [("docker0", [anyone])]):
+    sent = []
+    for oif in [b[0] for b in bridges] + ["docker0"]:
+        sent += packets([sender], docker, "tcp", ["1-65535"], oif, dnat=True, orig=[loopback]) + \
+            packets([sender], docker, "udp", ["1-65535"], oif, dnat=True, orig=[loopback])
+    must_drop(direct, "forward", fwd, sent,
+              lambda p: "%s to a port published on %s, the LAPI's 127.0.0.1:808 among them, DNAT'd onto %s, %s"
+              % (label, loopback, p["oif"], to(p)))
+# The standby's drops to Traefik are its own (standby_forward), so it is not
+# one of the LAN hosts asked here. A published port is reached at one of the
+# host's addresses, loopback apart.
+lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
+published_on = list(anyone.address_exclude(loopback))
+for label, sender in (("the LAN", (env["LAN_IF"], lan_hosts)), ("WireGuard peers", peers[0])):
+    for pkt in packets([sender], docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "udp", [443], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "tcp", [3128], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
+            packets([sender], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            direct.append("forward %s published %s to %s%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], label, " at '%s', above any grant" % fwd[at] if at is not None else ""))
+# wg0's accept names its out-interfaces, so what peers reach rests on that set:
+# every LAN host but the Pi, the media VM and the standby, whose drops are
+# their own, the DMZ, and the internet, over TCP and UDP.
+public = [anyone]
+for n in ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+          "192.168.0.0/16", "224.0.0.0/3"]:
+    public = [piece for h in public for piece in addr_cut(h, ipaddress.ip_network(n))]
+peer_lan = [lan]
+for a in [env["PI_LAN_IP"], env["VM_MEDIA_HOST"], standby, vip]:
+    if a:
+        peer_lan = [piece for h in peer_lan for piece in addr_cut(h, host(a)[0])]
+for where, oif, daddr in (("the LAN", env["LAN_IF"], peer_lan), ("the DMZ", env["DMZ_IF"], dmz_net),
+                          ("the internet", env["LAN_IF"], public)):
+    for pkt in packets(peers, daddr, "tcp", ["1-65535"], oif, dnat=False) + \
+            packets(peers, daddr, "udp", ["1-65535"], oif, dnat=False):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            direct.append("forward %s WireGuard peers' %s to %s on %s%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], where, oif, " at '%s', above any grant" % fwd[at] if at is not None else ""))
+print("\n".join("DIRECT " + m for m in direct))
+
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
 # the routing decision: granted in forward or not at all, and above every drop
 # that would take them.
 dmz = [(env["DMZ_IF"], dmz_net)]
-for pkt in packets(dmz, docker, "udp", [53], "gw-edge") + packets(dmz, docker, "tcp", [53], "gw-edge") + \
-        packets(dmz, docker, "tcp", [80, 443], "gw-edge") + packets(dmz, docker, "udp", [443], "gw-edge"):
+for pkt in packets(dmz, docker, "udp", [53], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "tcp", [53], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "udp", [443], "gw-edge", dnat=True, orig=published_on):
     verdict, at = walk(fwd, pkt, grant=True)
     if verdict != "accept":
         print("DMZ forward %s the DMZ's %s to the containers%s" % (
@@ -1925,12 +2032,14 @@ ORDERPY
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
+    order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
   services="$(sed -n 's/^HOST //p' <<<"${order}")"
+  direct="$(sed -n 's/^DIRECT //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -1987,6 +2096,22 @@ ORDERPY
     done <<<"${services}"
   else
     pass "no container, DMZ host or caller from outside the LAN and the VPN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside"
+  fi
+
+  # A host that routes DOCKER_SUBNET via this Pi addresses the containers
+  # directly, and only `ct status dnat` tells that from a published port. An
+  # accept into a bridge without it, or wg0's accept naming no out-interface,
+  # hands every published port at the container's own address, the LAPI's
+  # among them, to whoever sends there wherever Docker's raw drop is off; and
+  # without the drop of what was addressed to loopback, so does 127.0.0.1:808.
+  # wg0's accept is bounded, so peers must still reach the LAN, the DMZ and
+  # the internet through it.
+  if [[ -n "${direct}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${direct}"
+  else
+    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the DMZ and the internet"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
@@ -3484,6 +3609,8 @@ if block:
 
 # Interfaces this design accepts traffic from or to besides the bridges.
 OTHERS = {"lo", "wg0", "docker0", "${LAN_IF}", "${DMZ_IF}"}
+# Out of the bridges anything; into them only a published port (AGENTS.md §5).
+SHAPES = {"iifname": "iifname %s accept", "oifname": "oifname %s ct status dnat accept"}
 problems, sets = [], {"iifname": 0, "oifname": 0}
 for path in sys.argv[1:]:
     text = re.sub(r"#[^\n]*", "", re.sub(r'comment "[^"]*"', "", pathlib.Path(path).read_text()))
@@ -3504,7 +3631,7 @@ for path in sys.argv[1:]:
                                 % (where, len(set(names) & declared), len(declared), ", ".join(sorted(
                                     ["missing " + n for n in declared - set(names)]
                                     + ["unknown " + n for n in set(names) - declared]))))
-            elif accepts and not negated and rule == "%s %s accept" % (kind, " ".join(operand.split())):
+            elif accepts and not negated and kind in SHAPES and rule == SHAPES[kind] % " ".join(operand.split()):
                 sets[kind] += 1
         for name in names:
             if name.startswith("gw-") and name not in declared:
@@ -3516,7 +3643,7 @@ for path in sys.argv[1:]:
             problems.append("%s accepts every interface but %s" % (where, ", ".join(names)))
 for kind, count in sorted(sets.items()):
     if count != 1:
-        problems.append("gateway.nft has %d '%s { <every bridge> } accept' rules, not one" % (count, kind))
+        problems.append("gateway.nft has %d '%s' rules, not one" % (count, SHAPES[kind] % "{ <every bridge> }"))
 
 if not declared:
     problems.append("no bridge names found in host-prep.sh's NETWORKS array")

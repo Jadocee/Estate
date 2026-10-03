@@ -25,9 +25,9 @@ services:
       # Read on every start, and only the exact string "true" counts. Without it
       # wg0 takes a ULA address, peers get an IPv6 address, and ip6tables
       # masquerades their v6 traffic out of LAN_IF - a path gateway.nft's
-      # family-agnostic `iifname "wg0" accept` admits and nothing else here
-      # accounts for. INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not
-      # out of a peer's own edits.
+      # family-agnostic `wg0` accept admits and nothing else here accounts for.
+      # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
+      # peer's own edits.
       DISABLE_IPV6: "true"
       # The in-app release check fetches api.github.com from the host namespace;
       # make check-tags already watches this pin.
