@@ -11,13 +11,13 @@ AGENTS.md is the design record and wins wherever the two disagree. This file
 orders work and says when each item is done; it does not restate why a
 decision stands.
 
-**Status, 2026-10-03, end of the agent pass.** Every Agent item below is done
-or done in code with an operator step left; every Decision is answered and
-recorded in AGENTS.md §5. The work is on branch `ccr-62698136-0x3sli` in all
-three repositories, and lands together: the gateway's `make validate` checks
-the standby's and the media repository's parity. What is left is the operator's,
-in one ordered list in section 0, and nothing in it has yet run on the Pi, the
-Zero or the media VM.
+**Status, 2026-10-03, end of the agent pass.** Every Agent item below is
+struck: done, or done in code with its operator step in section 0. Every
+Decision is answered and recorded in AGENTS.md §5. The work is on branch
+`ccr-62698136-0x3sli` in all three repositories, and lands together: the
+gateway's `make validate` checks the standby's and the media repository's
+parity. What is left is the operator's, in one ordered list in section 0, and
+nothing in it has yet run on the Pi, the Zero or the media VM.
 
 ---
 
@@ -50,7 +50,9 @@ Zero or the media VM.
   iptables 1.8.11, systemd or Docker 29 is verified against the pinned source
   or marked unverified.
 - When an item closes, strike it through here, and strike or amend the
-  matching AGENTS.md §7 entry with a pointer to the change.
+  matching AGENTS.md §7 entry with a pointer to the change. An item whose code
+  is done but which still needs the Pi, the Zero or the media VM is struck
+  once that step is in section 0, and its row names the step.
 
 ---
 
@@ -202,7 +204,7 @@ in the commit that names the ID.
 | --- | --- | --- | --- |
 | ~~M1~~ | Agent | `sso-<username>` accounts and the rule against local `sso-` names were undocumented | Done: docs/03-services.md and the media AGENTS.md §4 contract |
 | ~~M2~~ | Agent | Nothing failed on a local `sso-…` account | Done: `jellyfin-sso.sh --check` fails one, and its converge seals each single-sign-on account with a random password |
-| ~~M3~~ | Decision | The LDAP outpost | Answered (D5): retired in both repositories; the operator deletes the hand-made provider (section 0) |
+| ~~M3~~ | Decision | The LDAP outpost | Answered (D5): retired in both repositories; the operator deletes the hand-made provider (section 0 steps 6 and 8) |
 | M4 | Operator | Gateway parity with the media `.env` | `make validate` on the gateway, with `../selfhost-media` and its real `.env`, compares the client ID, secret and groups, and passes |
 | ~~M5~~ | Agent | selfhost-media's scripts had not been audited | Done: two lenses per script group, each finding confirmed by a verifier that did not find it; 70 confirmed and fixed, each reproduced again before its fix; recorded in its AGENTS.md §8 |
 | ~~M6~~ | Agent | autobrr's seeding limits were not read | Done: `qbittorrent-seeding.sh` reads autobrr's actions through `AUTOBRR_API_KEY` |
@@ -230,10 +232,10 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 
 | ID | Item | Status |
 | --- | --- | --- |
-| ~~B1~~ | `forward`'s accepts into the container bridges had no `ct status dnat` | Done in code, measured on a Docker 29 testbed rather than the Pi; `validate.sh` fails its removal; §7.21 struck with the Pi checks to run |
-| B2 | `trusted_admin` covers the whole LAN | Done in code behind `TRUSTED_ADMIN_NARROW`, off by default; §7.10 stays open until the operator turns it on after proving a second admin path |
-| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on |
-| ~~B4~~ | AdGuard's DNS filter loaded twice | Done: `filters.tsv` names `filter_1`'s own URL and `adguard-filters.sh` disables the duplicate; §7.22 struck |
+| ~~B1~~ | `forward`'s accepts into the container bridges had no `ct status dnat` | Done in code, measured on a Docker 29 testbed rather than the Pi; `validate.sh` fails its removal; §7.21 struck with the Pi checks to run (section 0 step 3) |
+| ~~B2~~ | `trusted_admin` covers the whole LAN | Done in code behind `TRUSTED_ADMIN_NARROW`, off by default; §7.10 stays open until the operator turns it on after proving a second admin path (section 0 step 9) |
+| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on (section 0 step 5) |
+| ~~B4~~ | AdGuard's DNS filter loaded twice | Done in code: `filters.tsv` names `filter_1`'s own URL and `adguard-filters.sh` disables the duplicate when the operator runs it (section 0 step 7); §7.22 struck |
 
 ---
 
@@ -246,8 +248,8 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 | ~~L3~~ | The bouncer package and logrotate were never audited | Done against v0.0.36 and logrotate 3.22.0; `validate.sh` holds the bouncer's keys to its release (§7.8); the postrotate under `logrotate.service`'s sandbox is section 0 step 10 |
 | ~~L4~~ | 34 unverified findings | Done: 80 re-derived by cluster; 58 confirmed and fixed or recorded, 21 refuted, one unverified (L4-agent-17), whose Pi test is section 0 step 10; §7.7 struck and the verdicts recorded in §7a's third pass |
 | ~~L5~~ | Vector filed records by the day it read them | Done: the remap parses the record's own time |
-| ~~L6~~ | The standby's AdGuard API was cleartext HTTP | Done in both repositories; the operator applies it (section 0) |
-| L7 | The outpost's `HostRegexp` left the domain's dots unescaped | Done in code; the live test before merging is the operator's (section 0) |
+| ~~L6~~ | The standby's AdGuard API was cleartext HTTP | Done in both repositories; the operator applies it (section 0 step 2) |
+| ~~L7~~ | The outpost's `HostRegexp` left the domain's dots unescaped | Done in code; the live test before merging is the operator's (section 0 step 1) |
 
 ---
 
