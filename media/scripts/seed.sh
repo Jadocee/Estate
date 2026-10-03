@@ -41,7 +41,7 @@ if [[ "${mode}" == "converge" ]] &&
 fi
 
 MODE="${mode}" QBT_CONF="${qbt_conf}" JF_NET="${jf_net}" \
-PUID="${PUID}" PGID="${PGID}" python3 - <<'SEED'
+PUID="${PUID}" PGID="${PGID}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" python3 - <<'SEED'
 import base64, hashlib, hmac, os, re, secrets, sys
 
 mode = os.environ["MODE"]
@@ -60,7 +60,8 @@ port = os.environ.get("TORRENT_PORT") or "6881"
 # no name and so opens no WebUI, and a leading @ marks a type. Qt's own save
 # quotes a name with an equals sign and escapes a control character
 # (iniEscapedString), after which --check finds the name differs every time.
-if re.search(r'[,;="\\\x00-\x1f]|^[@\s]|\s$', user):
+# The pattern is QBT_USER_REFUSED in scripts/lib.sh, which validate.sh applies.
+if re.search(os.environ["QBT_USER_REFUSED"], user):
     sys.exit("FAIL     qBittorrent.conf would not keep QBITTORRENT_USER as written: use no comma, semicolon, "
              "equals sign, quote, backslash or control character, no leading @, and no space at either end")
 

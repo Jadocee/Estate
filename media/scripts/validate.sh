@@ -71,7 +71,8 @@ fi
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
-values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" python3 - .env <<'VALUES'
+values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" \
+          python3 - .env <<'VALUES'
 import ipaddress, os, re, sys
 
 env = {}
@@ -204,6 +205,9 @@ if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR
 for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWORD", "JANITORR_JELLYFIN_USER"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
         fail(f"{k} contains a quote, a backslash or whitespace, which the rendered configurations cannot carry")
+if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
+    fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
+         "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
 for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")

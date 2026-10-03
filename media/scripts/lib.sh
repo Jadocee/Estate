@@ -103,6 +103,12 @@ MEDIA_NETWORKS=(
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
 MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
 
+# What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
+# Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
+# what the seed step refuses in every mode.
+# shellcheck disable=SC2034  # read by validate.sh and seed.sh
+QBT_USER_REFUSED='[,;="\\\x00-\x1f]|^[@\s]|\s$'
+
 # The trees every container expects to find. A bind-mount source that does not
 # exist is created by Docker as root, which the containers then cannot write.
 media_dirs() {
