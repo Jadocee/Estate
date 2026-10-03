@@ -1672,7 +1672,7 @@ SETS = {n: (None if s["filled"] or not s["elements"] or any(e.startswith("$") fo
 
 
 class Rules(list):
-    policy = None
+    policy = hook = None
 
 
 def body(name):
@@ -1681,7 +1681,7 @@ def body(name):
         out.append("FAIL chain %s not found in the rendered ruleset" % name)
         return Rules()
     rules = Rules(c["rules"])
-    rules.policy = c["policy"] if c["hook"] else None
+    rules.policy, rules.hook = c["policy"] if c["hook"] else None, c["hook"]
     return rules
 
 
@@ -1709,7 +1709,7 @@ def chain(name):
 
     top = body(name)
     rules = Rules(inline(top, (name,)))
-    rules.policy = top.policy
+    rules.policy, rules.hook = top.policy, top.hook
     return rules
 
 
@@ -1718,7 +1718,15 @@ def first(rules, pred):
 
 
 def vrrp(r):
-    return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
+    # A protocol match that takes 112 as field() reads one: decimal, hex,
+    # octal, the name, or a member of a set. A negated match is not one.
+    toks = r.items
+    for i in range(len(toks) - 2):
+        if (toks[i], toks[i + 1]) in (("ip", "protocol"), ("meta", "l4proto")):
+            value = toks[i + 3] if toks[i + 2] in EQ and i + 3 < len(toks) else toks[i + 2]
+            if field(("ip", "protocol"), items(value), dict(proto=112)):
+                return True
+    return False
 
 
 # --- What a rule would do to a class of packets -----------------------------
@@ -1799,19 +1807,35 @@ def port_cut(h, o):
     return ([(a, c - 1)] if a < c else []) + ([(d + 1, b)] if d < b else [])
 
 
+def number(v):
+    # As nftables 1.1.3's scanner reads one (src/scanner.l:854-875): hex after
+    # 0x, octal after any other leading 0, so `0160` is 112, and decimal else.
+    # A leading 0 before an 8 or 9 is a name to nft, never a number.
+    v = v.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
+        return int(v, 16)
+    if re.fullmatch(r"0[0-7]*|[1-9][0-9]*", v):
+        return int(v, 8 if v.startswith("0") else 10)
+    raise ValueError("not a number: %s" % v)
+
+
 def spans(values):
     found = []
     for v in values:
         lo, _, hi = str(v).partition("-")
-        found.append((int(lo), int(hi or lo)))
+        found.append((number(lo), number(hi or lo)))
     return found
 
 
+class Besides(tuple):
+    """Any interface but these, as a packet's iif."""
+
+
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
-             ("udp", "dport"), ("th", "dport"), ("ct", "state"), ("ct", "status")}
+             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status")}
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
-UNMODELLED = {("ip", "ttl"), ("icmp", "type"), ("icmp", "code")}
+UNMODELLED = {("icmp", "type"), ("icmp", "code")}
 # Where the flow was addressed before any DNAT.
 ORIGINAL = ("ct", "original", "ip", "daddr")
 
@@ -1822,11 +1846,19 @@ def field(sel, values, pkt):
     if values is None or sel in UNMODELLED:
         return None
     if sel[0] in IFACES:
+        name = pkt["iif" if sel[0].startswith("i") else "oif"]
+        # None is any interface at all, which a name or a pattern may or may
+        # not take; Besides is any but those it holds, which a match naming
+        # only those, spelt out, never takes.
+        if isinstance(name, Besides) and set(values) <= set(name):
+            return False
+        if name is None or isinstance(name, Besides):
+            return None
         if sel[0] in ("iif", "oif") and any(v.isdigit() for v in values):
             return None
         if any(NOT_A_GLOB.search(v) for v in values):
             return None
-        return any(fnmatchcase(pkt["iif" if sel[0].startswith("i") else "oif"], v) for v in values)
+        return any(fnmatchcase(name, v) for v in values)
     if sel in (("ip", "saddr"), ("ip", "daddr")):
         return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
     if sel == ORIGINAL:
@@ -1835,22 +1867,19 @@ def field(sel, values, pkt):
         return None if pkt["orig"] is None else cover(pkt["orig"], nets(values), lambda h, o: h.overlaps(o),
                                                       addr_cut)
     if sel in (("ip", "protocol"), ("meta", "l4proto")):
-        # A number, decimal or hex as nft's scanner reads one, or a name this
-        # knows; any other name comes from the host's /etc/protocols, which this
-        # does not read.
+        # A number as number() reads one, or a name this knows; any other name
+        # comes from the host's /etc/protocols, which this does not read.
         protos = set()
         for v in values:
-            if re.fullmatch(r"[0-9]+", v):
-                protos.add(int(v))
-            elif re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
-                protos.add(int(v, 16))
-            elif v in PROTOS:
+            try:
+                protos.add(number(v))
+            except ValueError:
+                if v not in PROTOS:
+                    return None
                 protos.add(PROTOS[v])
-            else:
-                return None
         return pkt["proto"] in protos
-    if sel[1] == "dport":
-        return cover(pkt["dport"], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
+    if sel[1] in ("dport", "ttl"):
+        return cover(pkt[sel[1]], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
     if sel == ("ct", "state"):
         if not set(values) <= CT_STATES:
             return None
@@ -1957,6 +1986,11 @@ def walk(rules, pkt, grant=False, raw=False):
     match decides too, as 'maybe'. In a raw chain, where the question is
     where its standby jumps sit, those jumps are passed over; in a chain()
     every one has been read in place, and one left is judged like any rule."""
+    # In the input hook a packet has no output device: oifname reads "" and
+    # oif 0 (Linux v6.12 net/ipv4/ip_input.c:254-256, net/netfilter/
+    # nft_meta.c:201-209), so `oifname X` matches nothing there.
+    if rules.hook == "input":
+        pkt = dict(pkt, oif="")
     for i, r in enumerate(rules):
         if raw and re.fullmatch(r"jump standby_\w+", r):
             continue
@@ -1992,11 +2026,12 @@ sb = host(standby) if standby else [lan]
 outside = list(ipaddress.ip_network("0.0.0.0/0").address_exclude(lan))
 
 
-def packets(senders, daddr, proto, dport, oif=None, ct=("new",), dnat=None, orig=None):
+def packets(senders, daddr, proto, dport, oif=None, ct=("new",), ttl=("0-255",), dnat=None, orig=None):
     # `orig`, where a DNAT'd flow was first addressed; what was not DNAT'd was
     # addressed where it is going.
     return [dict(iif=iif, saddr=src, daddr=daddr, proto=PROTOS[proto], dport=spans(dport),
-                 oif=oif or env["LAN_IF"], ct=set(ct), dnat=dnat, orig=daddr if dnat is False else orig)
+                 oif=oif or env["LAN_IF"], ct=set(ct), ttl=spans(ttl), dnat=dnat,
+                 orig=daddr if dnat is False else orig)
             for iif, src in senders]
 
 
@@ -2047,8 +2082,32 @@ raw_in, raw_fwd = body("input"), body("forward")
 adverts = ("new", "established")
 from_sb = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
 anyone = ipaddress.ip_network("0.0.0.0/0")
-forged = packets([(env["LAN_IF"], list(anyone.address_exclude(host(standby)[0])) if standby else [anyone])] +
-                 peers + bridges, host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
+others = list(anyone.address_exclude(host(standby)[0])) if standby else [anyone]
+# keepalived 2.3.3 binds its read socket to the instance's interface, LAN_IF
+# (keepalived/vrrp/vrrp.c:2751-2760, vrrp_scheduler.c:509-513), so an advert on
+# a bridge, docker0, the DMZ or wg0 never reaches it, and the drop there is
+# defence in depth. One a process on the Pi sends to PI_LAN_IP does, over lo:
+# the kernel gives a packet looped to a local address the device holding that
+# address as its input device (Linux v6.12 net/ipv4/route.c:2780-2783;
+# observed). The catch-all is held to what the text check it replaced
+# required, protocol 112 dropped with no other condition. lo, the DMZ and
+# docker0, where an ad-hoc `docker run` lands, deliver here rather than route,
+# so at the TTL the advert was sent with (observed). Then any interface at all,
+# a bridge Docker names br-* or one added later, to any address, in any state,
+# at any TTL. Nothing checks a source on its way in, and a container holds
+# CAP_NET_RAW by default, so the standby's own address comes too: from every
+# interface but LAN_IF, and on LAN_IF below TTL 255, as a sender beyond the
+# router has it. What is left, that address on LAN_IF at TTL 255, is what the
+# standby's accept is for; only a catch-all that drops protocol 112 with no
+# other condition, or none but sparing that, stops the rest.
+forged = packets([(env["LAN_IF"], others)] + peers + bridges +
+                 [(env["DMZ_IF"], [ipaddress.ip_network(env["DMZ_SUBNET"], strict=False)]),
+                  ("lo", [anyone]), ("docker0", [anyone])],
+                 host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts) + \
+    packets([(None, others)], [anyone], "vrrp", [], ct=CT_STATES)
+if standby:
+    forged += packets([(Besides([env["LAN_IF"]]), sb)], [anyone], "vrrp", [], ct=CT_STATES) + \
+        packets([(env["LAN_IF"], sb)], [anyone], "vrrp", [], ct=CT_STATES, ttl=("0-254",))
 # What each standby chain stops, from its own address or any LAN host's.
 stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) + \
     packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [51821])
@@ -2095,14 +2154,26 @@ for r in inp:
         out.append("FAIL input accepts VRRP although failover is off: %s" % r)
     elif "ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r:
         out.append("FAIL input accepts VRRP without both the standby's source and TTL 255: %s" % r)
+
+
+def forger(p):
+    if p["iif"] is None:
+        return "any host but the standby, on any interface, to any address, in any conntrack state"
+    if isinstance(p["iif"], Besides):
+        return ("the standby's address on any interface but %s, to any address, in any conntrack state"
+                % env["LAN_IF"])
+    if p["iif"] == env["LAN_IF"] and p["saddr"] == sb:
+        return "the standby's address on %s below TTL 255" % p["iif"]
+    if p["iif"] == env["LAN_IF"]:
+        return "any host on %s but the standby" % p["iif"]
+    return who(p)
+
+
 # The catch-all is what keeps every later accept - established, lo, wg0 - from
-# admitting protocol 112 from anyone else.
-catchall = first(inp, lambda r: re.fullmatch(r"(ip protocol|meta l4proto) (112|vrrp) (drop|reject)", r))
-if catchall is None:
-    out.append("FAIL input has no 'ip protocol 112 drop', so the accepts below it admit VRRP from anywhere")
+# admitting protocol 112 from anyone else. It is judged by what it stops, not by
+# how it is spelt.
 order = []
-must_drop(order, "input", inp, forged, lambda p: "VRRP from %s" % (
-    "any host on %s but the standby" % p["iif"] if p["iif"] == env["LAN_IF"] else who(p)))
+must_drop(order, "input", inp, forged, lambda p: "VRRP from " + forger(p))
 
 fwd = chain("forward")
 must_drop(order, "forward", fwd, packets(peers + bridges, [lan], "vrrp", []), lambda p: "VRRP from %s" % who(p))
