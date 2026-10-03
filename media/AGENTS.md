@@ -924,7 +924,12 @@ model `COMPOSE_FILE` starts.
   empty, while a second account polled `/proc/*/cmdline`: it read all
   eleven generated secrets from the command lines of the python3 runs that
   wrote them. With each value passed in the environment, it saw the same
-  runs and none of the secrets.
+  runs and none of the secrets. With an old Sonarr `config.xml`, a
+  `qBittorrent.conf` and a Jellystat cluster in place and `sudo` failing,
+  wrong passwords or no terminal for its prompt (sudo 1.9.15), the env step
+  had read each as absent and generated every secret over them; it now stops
+  at the first, saying it could not tell, with `.env` unchanged, and with
+  `sudo` working it adopts and refuses as before.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

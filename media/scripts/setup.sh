@@ -157,15 +157,27 @@ open(path, "w").write("\n".join(lines) + "\n")
 PUT
     changed=1
   }
-  state() { as_root test -e "$1"; }
+  # Whether an app has left state at the path, asked as root and answered in
+  # words: sudo exits 1 when it cannot authenticate, as test does for a
+  # missing path, so no answer stops the step.
+  state() {
+    local answer
+    answer="$(as_root sh -c "if $1; then echo yes; else echo no; fi" sh "$2")" || true
+    case "${answer}" in
+      yes|no) echo "${answer}" ;;
+      *) echo "sudo failed, so whether $2 holds state is unknown; nothing was generated over it." >&2
+         return 1 ;;
+    esac
+  }
 
-  local app key file existing
+  local app key file existing held
   for pair in sonarr:SONARR_API_KEY radarr:RADARR_API_KEY prowlarr:PROWLARR_API_KEY \
               lidarr:LIDARR_API_KEY bookshelf:BOOKSHELF_API_KEY; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
     file="${CONFIG_ROOT}/${app}/config.xml"
-    if state "${file}"; then
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
       existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')"
       if [[ -z "${existing}" ]]; then
         echo "${file} exists and holds no API key this can adopt; set ${key} by hand." >&2
@@ -180,7 +192,9 @@ PUT
   done
 
   if [[ -z "${QBITTORRENT_PASSWORD:-}" || -z "${QBITTORRENT_API_KEY:-}" ]]; then
-    if state "${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"; then
+    file="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
       echo "qBittorrent already has a configuration, and .env lacks its password or API key." >&2
       echo "Put the account you use into .env, then: docker compose stop qbittorrent &&" >&2
       echo "sudo ./scripts/seed.sh --converge. Every *arr that stores the password needs it too." >&2
@@ -195,7 +209,8 @@ PUT
   for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
-    if as_root sh -c "[ -n \"\$(ls -A '${CONFIG_ROOT}/${app}' 2>/dev/null)\" ]"; then
+    held="$(state '[ -n "$(ls -A "$1" 2>/dev/null)" ]' "${CONFIG_ROOT}/${app}")" || return 1
+    if [[ "${held}" == yes ]]; then
       echo "${CONFIG_ROOT}/${app} holds a database, and ${key} is empty." >&2
       echo "Restore the old .env's value, or remove that directory to start the database afresh." >&2
       return 1
