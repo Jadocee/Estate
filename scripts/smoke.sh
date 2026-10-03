@@ -920,6 +920,15 @@ fi
 # sees. A pull in the last two minutes proves a bouncer is loaded and its key
 # works; the plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
+# The plugin starts its decision stream once per process, with the key it read
+# then (bouncer.go at v1.7.1); a route rebuild hands AppSec a new key, never the
+# stream. So when the LAPI accepts the key in .env and Traefik still is not
+# pulling, it is pulling with an older one, and only recreating it helps.
+stale_stream_hint() {
+  [[ "$1" == traefik ]] || return 0
+  printf '      if bouncer-setup.sh then finds the key accepted, Traefik is pulling with an older\n'
+  printf '      one, read when it started: make reload, or docker compose up -d --force-recreate traefik\n'
+}
 if ! need python3; then
   skip "whether Traefik's plugin and the host bouncer pull decisions — python3 is not installed"
 elif ! pulls="$(docker compose exec -T crowdsec cscli bouncers list -o json 2>/dev/null)"; then
@@ -931,7 +940,8 @@ else
     case "${age}" in
       never)
         bad "${what} (bouncer '${name}') has never pulled decisions: it has only just started, its key is refused, or it is not running"
-        printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n' ;;
+        printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+        stale_stream_hint "${name}" ;;
       *[!0-9]*|'')
         bad "could not read CrowdSec's bouncer list: ${age}" ;;
       *)
@@ -940,6 +950,7 @@ else
         else
           bad "${what} last pulled decisions $((age / 60)) min ago (bouncer '${name}'): its key is refused, or it stopped"
           printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+          stale_stream_hint "${name}"
         fi ;;
     esac
   done < <(python3 -c '

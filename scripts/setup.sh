@@ -458,7 +458,9 @@ step_vpn() {
 # config-render rewrites every file on each 'up', but 'up' recreates only the
 # services whose own Compose configuration changed. The others go on with what
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
-# Traefik with its static file and the LAPI key - its routes it watches. So a
+# Traefik with its static file and, for its decision stream, the LAPI key - its
+# routes it watches, and each rebuild of them re-reads the key for AppSec alone
+# (bouncer.go at v1.7.1 starts the stream once per process). So a
 # changed .env or template reached the routes and nothing else, and after a
 # plain 'make up' it still does. The stack step recreates each reader whose
 # files now differ from what it started with. That is recorded in READ_RECORD
