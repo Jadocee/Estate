@@ -1,0 +1,196 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+x-rendered: &rendered
+  depends_on:
+    config-render:
+      condition: service_completed_successfully
+
+services:
+  # Renders the configuration files whose content depends on which profiles
+  # are on. Decluttarr exits at start when an instance it was given does not
+  # answer, so its list has to follow COMPOSE_PROFILES rather than name
+  # everything. It runs on every `up`, before anything that reads its output.
+  config-render:
+    image: docker.io/library/alpine:3.24.2
+    container_name: media-config-render
+    restart: "no"
+    network_mode: none
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["sh", "/render.sh"]
+    environment:
+      RENDER_TREES: decluttarr unpackerr janitorr
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+      SONARR_API_KEY: ${SONARR_API_KEY:?SONARR_API_KEY must be set in .env}
+      RADARR_API_KEY: ${RADARR_API_KEY:?RADARR_API_KEY must be set in .env}
+      LIDARR_API_KEY: ${LIDARR_API_KEY:?LIDARR_API_KEY must be set in .env}
+      BOOKSHELF_API_KEY: ${BOOKSHELF_API_KEY:?BOOKSHELF_API_KEY must be set in .env}
+      QBITTORRENT_USER: ${QBITTORRENT_USER:?QBITTORRENT_USER must be set in .env}
+      QBITTORRENT_PASSWORD: ${QBITTORRENT_PASSWORD:?QBITTORRENT_PASSWORD must be set in .env}
+      DECLUTTARR_TEST_RUN: ${DECLUTTARR_TEST_RUN:?DECLUTTARR_TEST_RUN must be set in .env}
+      JANITORR_DRY_RUN: ${JANITORR_DRY_RUN:?JANITORR_DRY_RUN must be set in .env}
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      SEERR_API_KEY: ${SEERR_API_KEY:-}
+      JELLYSTAT_API_KEY: ${JELLYSTAT_API_KEY:-}
+      JANITORR_JELLYFIN_USER: ${JANITORR_JELLYFIN_USER:-}
+      JANITORR_JELLYFIN_PASSWORD: ${JANITORR_JELLYFIN_PASSWORD:-}
+    volumes:
+      - ../config/templates:/templates:ro
+      - ../scripts/render.sh:/render.sh:ro
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/rendered:/out
+
+  unpackerr:
+    <<: [*hardening, *rendered]
+    image: ghcr.io/unpackerr/unpackerr:0.16.1
+    container_name: media-unpackerr
+    profiles: [unpack]
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      UN_CONFIG_FILE: /config/unpackerr.conf
+    volumes:
+      - ${CONFIG_ROOT}/rendered/unpackerr:/config:ro
+      # Extracts beside the archive, where the *arr expects to import from.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents
+    networks:
+      - apps
+
+  decluttarr:
+    <<: *hardening
+    image: ghcr.io/manimatter/decluttarr:v2.1.0
+    container_name: media-decluttarr
+    profiles: [declutter]
+    # It exits when a client it was given does not answer at start, so it
+    # waits for each; required: false covers the ones whose profile is off.
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      qbittorrent:
+        condition: service_healthy
+      sonarr:
+        condition: service_healthy
+      radarr:
+        condition: service_healthy
+      lidarr:
+        condition: service_healthy
+        required: false
+      bookshelf:
+        condition: service_healthy
+        required: false
+    # The image runs as root and reads PUID from nowhere; it needs no files of
+    # its own beyond the rendered configuration.
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ${CONFIG_ROOT}/rendered/decluttarr:/app/config:ro
+    networks:
+      - apps
+
+  profilarr:
+    <<: *hardening
+    # V1. V2 is published, and upstream calls it a closed beta that is not
+    # ready for production.
+    image: docker.io/santiagosayshey/profilarr:v1.1.5
+    container_name: media-profilarr
+    profiles: [profilarr]
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      TZ: ${TZ}
+    volumes:
+      - ${CONFIG_ROOT}/profilarr:/config
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:6868:6868
+    # Its profile database is a git repository it pulls from GitHub.
+    networks:
+      - direct
+      - apps
+
+  janitorr:
+    <<: [*hardening, *rendered]
+    image: ghcr.io/schaka/janitorr:v1.8.0
+    container_name: media-janitorr
+    profiles: [janitorr]
+    user: ${PUID}:${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+    volumes:
+      # A directory, not the file: Spring reads ./config/application.yml from
+      # its working directory, and a single-file bind whose source is missing
+      # at create time becomes a directory Docker invents.
+      - ${CONFIG_ROOT}/rendered/janitorr:/workspace/config:ro
+      - ${CONFIG_ROOT}/janitorr/logs:/logs
+      # Seeding checks and the Leaving Soon links need the tree at the paths
+      # the *arrs use.
+      - ${DATA_ROOT}:/data
+    networks:
+      - apps
+    healthcheck:
+      test: ["CMD-SHELL", "wget -T5 -qO- http://localhost:8081/health | grep -q UP"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  tdarr:
+    <<: *hardening
+    image: ghcr.io/haveagitgat/tdarr:2.91.01
+    container_name: media-tdarr
+    profiles: [tdarr]
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK_SET: ${UMASK}
+      TZ: ${TZ}
+      serverIP: 0.0.0.0
+      serverPort: "8266"
+      webUIPort: "8265"
+      internalNode: "true"
+      inContainer: "true"
+      nodeName: media-internal
+      # Local accounts, bcrypt-hashed. The first account registered becomes
+      # the administrator and closes registration, so register straight after
+      # the first start (docs/02-install.md).
+      auth: "true"
+      seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
+      apiKey: ${TDARR_API_KEY}
+    volumes:
+      - ${CONFIG_ROOT}/tdarr/server:/app/server
+      - ${CONFIG_ROOT}/tdarr/configs:/app/configs
+      - ${CONFIG_ROOT}/tdarr/logs:/app/logs
+      - ${DATA_ROOT}/media:/data/media
+      # On the library's filesystem, so a finished transcode replaces its
+      # source with a rename rather than a second full copy.
+      - ${DATA_ROOT}/transcode:/temp
+    ports:
+      - ${VM_MEDIA_HOST}:8265:8265
+    # It fetches its plugin repository from GitHub at start.
+    networks:
+      - direct
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  apps:
+    external: true
+    name: media_apps

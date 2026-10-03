@@ -1,0 +1,978 @@
+# AGENTS.md
+
+Briefing for any LLM or engineer picking this project up. Read it before
+changing anything. It records what exists and **why**, so that a decision
+already argued through is not quietly reverted by a later change optimising
+for something else. It follows the conventions of selfhost-gateway's
+AGENTS.md, which this repository serves.
+
+---
+
+## 1. The goal
+
+The media stack for one Proxmox VM on the LAN, behind the Raspberry Pi that
+runs selfhost-gateway. The Pi terminates TLS, authenticates and routes; this
+VM runs Jellyfin, the \*arr apps and their helpers.
+
+The gateway's design assumes two things about the VM that only the VM can
+enforce: that it answers the Pi and nothing else, and that its download side
+has no path to the internet but a commercial VPN. Both are enforced here,
+each twice.
+
+### Definition of done
+
+- [x] Jellyfin, qBittorrent, Prowlarr, Sonarr, Radarr, and the old stack's
+      optional services, each behind a Compose profile
+- [x] Download side confined to gluetun's namespace; DNS through the tunnel
+- [x] A second kill switch in the VM's own firewall, outside gluetun
+- [x] Published ports admitted from the Pi only, filtered in `forward`
+- [x] Declared networks with pinned bridge names; undeclared bridges dropped
+- [x] \*arr authentication pinned from `.env`, not left to their UIs
+- [x] One-filesystem layout for hardlinks, refused when split
+- [x] Secrets generated once and never replaced over state bound to them
+- [x] Namespace repair after a gluetun restart, on a host timer
+- [x] Nightly consistent backup, weekly non-destructive restore drill
+- [x] `validate.sh` and `smoke.sh`, each check seen to fail (section 8)
+- [x] Jellyfin signs in through the gateway's Authentik, second factor and all:
+      the SSO plugin pinned by SHA-256, groups for access and administration,
+      Quick Connect for televisions and phones, tested end to end (section 8)
+- [x] Intro Skipper's skip prompts for intros and credits, from a plugin
+      pinned by SHA-256 whose build validate.sh ties to the Jellyfin pin
+- [x] Jellyfin transcodes on an NVIDIA card passed through, a GTX 1070 Ti,
+      each codec proven on the card before Jellyfin is told of it; run
+      against a stand-in card, not the card itself (section 7)
+
+---
+
+## 2. Architecture
+
+```
+Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forward
+                                              │ DNAT'd from @pi: accept
+                                              │ anything else from LAN_IF: drop
+      ┌───────────────────────────────────────┼──────────────────────────┐
+      ▼                                       ▼                          ▼
+ gluetun (media_vpn + media_apps)       media_direct                media_ingress
+ └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat
+   flaresolverr sonarr radarr lidarr    profilarr tdarr
+   bookshelf bazarr autobrr dispatcharr
+      │                                       │                          │
+      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress
+   the provider                            (never the LAN)
+
+ media_apps (internal): every service by name. media_db (internal): Jellystat's Postgres.
+```
+
+| Network | Bridge | Internal | Egress the firewall allows |
+|---|---|---|---|
+| `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
+| `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; Jellyfin to the Pi's 443, for Authentik |
+| `media_ingress` | `media-ingress` | no | none: it exists so a container can publish a port |
+| `media_apps` | `media-apps` | yes | none |
+| `media_db` | `media-db` | yes | none |
+
+---
+
+## 3. Invariants - do not break these
+
+1. **Every published port binds to `VM_MEDIA_HOST`**, and only the forward
+   chain decides who reaches it. `validate.sh` fails a port on any other
+   address, and a `VM_MEDIA_HOST` that is not private or is unspecified,
+   loopback, link-local or reserved, such as `0.0.0.0`.
+2. **A published port is filtered in `forward`, never in `input`.** Docker
+   DNATs it before routing, so it never reaches `input`: a rule there reads as
+   protection and enforces nothing. This is the gateway's invariant 11, and
+   the reason its old `vms/media` template needed a forward chain.
+3. **Anything that talks to indexers, trackers or providers joins gluetun's
+   namespace** (`network_mode: service:gluetun`), depends on gluetun healthy
+   with `restart: true`, and has an alias on gluetun's `media_apps` endpoint.
+   `validate.sh` checks all three, that the members are exactly the services
+   `MEDIA_TUNNELLED` in `scripts/lib.sh` names, so a service taken out of the
+   namespace fails rather than dropping out of the check, and that no service
+   outside it has an alias there; `smoke.sh` fails one running outside it.
+4. **No resolver outside the tunnel for the namespace.** `DNS_SERVER` on,
+   `DNS_UPSTREAM_RESOLVER_TYPE: dot`, and no `FIREWALL_OUTBOUND_SUBNETS` entry
+   that is the Pi or a `DNS_SERVERS` address.
+5. **Networks are external, declared once** in `MEDIA_NETWORKS` in
+   `scripts/lib.sh`, with the bridge names the firewall template names.
+   Every service declares its networks or its `network_mode`; Compose's
+   project default network is an undeclared bridge, and is dropped.
+6. **`userland-proxy: false`**, written by `host-prep.sh`. With the userland
+   proxy, a connection can arrive from the bridge's address instead of the
+   Pi's, and the one accept in the forward chain stops matching - or, worse,
+   matches everything if someone "fixes" it by admitting the bridge.
+7. **The \*arrs' authentication comes from `.env`**: `<APP>__AUTH__METHOD:
+   Forms` and `<APP>__AUTH__REQUIRED: Enabled`. Never
+   `DisabledForLocalAddresses` and never `External` (section 5).
+8. **`.env` is never committed, never archived in plaintext**, and holds
+   plain `KEY=value` lines only; `load_env` parses it literally, never by
+   sourcing it.
+9. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
+   `firewall.sh` replaces `table inet media` and nothing else, and restores
+   only that table on revert.
+10. **A check must be able to fail.** Every check in `validate.sh` and
+    `smoke.sh` was made to fail on purpose (section 8). A check that cannot
+    run says so and does not count as a pass.
+
+---
+
+## 4. Relationship to the gateway
+
+This repository was `vms/media/` inside selfhost-gateway until it outgrew it;
+the gateway now points here, as it does to `selfhost-gateway-backup` for the
+standby, and compares what it must agree with from its own `validate.sh` when
+this checkout sits beside it (`MEDIA_REPO`, default `../selfhost-media`).
+
+The contract, all of it:
+
+- `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET` mean the same thing in both
+  `.env` files.
+- Each port the gateway routes to - 8096, 8080, 9696, 8989, 7878, 8686, 8787,
+  6767, 7474, 9191, 5055, 3000, 6868, 8265 - is published here on
+  `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
+  `stacks/*.yaml`.
+- The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every port
+  but SSH, because from here a peer is indistinguishable from Traefik
+  (section 5).
+- `DOMAIN` is the gateway's private zone, published nowhere. The gateway
+  publishes nothing to the internet but WireGuard, so every URL in these docs
+  works on the LAN or through the tunnel only.
+- Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
+  `VM_MEDIA_HOST` as a LAN address: Jellyfin's code exchange arrives from
+  there. The gateway requires a second factor on every Authentik login; this
+  repository relies on it and does not repeat it.
+- Jellyfin's OpenID client is the gateway's: its
+  `config/static/authentik/blueprints/access.yaml` declares the client ID,
+  the redirect URI and the two groups, and `JELLYFIN_SSO_CLIENT_SECRET` here is
+  its `JELLYFIN_OIDC_CLIENT_SECRET`. People join those groups by its
+  `make invite`, never by an account made here. The gateway's `validate.sh`
+  compares the ID, the secret and the group names with this `.env`.
+- Jellyfin knows a single-sign-on account as `sso-<username>`: the gateway's
+  Jellyfin profile scope prefixes `preferred_username`, which the plugin reads
+  (`defaultUsernameClaim`), so no username an invitee chooses lands on a local
+  account. In return, no local Jellyfin account here may be named `sso-`
+  anything, ignoring case; `jellyfin-sso.sh --check` fails one (section 5).
+
+---
+
+## 5. Decisions already made - do not silently revert
+
+| Decision | Rationale | What a naive change would break |
+|---|---|---|
+| A **VM**, not an LXC container or the Proxmox host | The VM's kernel owns its nftables table and its Docker daemon, so neither can touch the hypervisor or another guest, and "an ordinary LAN host that answers the Pi" is literally true | Docker in an LXC shares the host's kernel and nftables; on the host itself, a firewall mistake reaches every guest |
+| **One commercial tunnel**, gluetun, as a **namespace** | A member has no interface of its own, so no setting can route it around the tunnel. This is the gateway's decision, kept | A VPN client beside the containers, or per-container proxies, each is a misconfiguration away from the home address |
+| **A second kill switch in the VM firewall**: `media-vpn` may send the tunnel's UDP to a public address and nothing else | gluetun's firewall lives in the container that holds `NET_ADMIN`; a compromised or misconfigured gluetun could flush it. Tested with gluetun's rules flushed and its tunnel rule deleted: nothing left the bridge (section 8). It filters `media-vpn` alone, so `validate.sh` refuses gluetun on any network but `media_vpn` that is not internal | Removing it leaves one layer, inside the component with the most privilege. Widening it to "any UDP" lets DNS out |
+| `VPN_ENDPOINT_PORT` is a **separate variable** from `WIREGUARD_ENDPOINT_PORT` | gluetun v3.41.3 refuses `WIREGUARD_ENDPOINT_PORT` for ProtonVPN, NordVPN, Surfshark and FastestVPN (`wireguardselection.go`), yet the firewall needs the port for every provider. `validate.sh` requires them equal when both are set, and refuses 53 and 853, as `firewall.sh` does before it renders the ruleset; it reads the provider's name in lower case, as gluetun does (`settings/provider.go`), so `ProtonVPN` is refused the port as `protonvpn` is | One variable would either break those providers or leave the firewall guessing |
+| **DNS through the tunnel**, spelled `DNS_SERVER: "on"` and `DNS_UPSTREAM_RESOLVER_TYPE: dot` | The gateway's row says why: resolving at home while egressing through the provider reconstructs what the tunnel hides. At v3.41.3 `DOT` is only a retro alias for `DNS_SERVER` (`settings/dns.go`), and the upstream type is its own switch | Setting `DOT` works today and stops working when the alias goes; `validate.sh` refuses it |
+| **No outbound exception for the Pi** | The gateway's `vms/media` allowed `PI_LAN_IP/32` out of the namespace. With it, anything in the namespace that asks Docker's resolver - which forwards to the VM's resolvers, the Pi's AdGuard - has a DNS path outside the tunnel, the exact leak the gateway's DNS row exists to prevent. Nothing needs it: siblings are reached over shared Docker networks, which gluetun admits by itself (`firewall/enable.go`, `localNetworks`), and the Pi reaches the namespace through published ports, whose replies gluetun routes back out by source (`routing/inbound.go`) | Re-adding it "so the UIs load" fixes nothing - they load without it - and opens the resolver path |
+| gluetun's **control server on loopback, with a role file** | With no role file, v3.41.3 applies a built-in role with `auth = "none"` to fifteen routes, `PUT /v1/vpn/status` among them, on `:8000` - every container on `media_apps` could stop the tunnel or read its exit address (`middlewares/auth/settings.go`). Defining any role removes that default | Deleting `auth.toml` "because nothing uses the control server" restores the anonymous role; binding `:8000` again exposes it |
+| **gluetun post-rules** refuse 5432, 5656, 6379, 8001 and 8191 except on loopback | gluetun admits its Docker networks on every port. Dispatcharr's all-in-one Postgres listens on every interface with `md5` (`docker/init/02-postgres.sh`) and a default password of `secret` (`docker/entrypoint.sh`), its Redis and backends likewise, and FlareSolverr is an unauthenticated browser. Their only clients are on loopback | Without them, any container on `media_apps` could try Dispatcharr's database or borrow FlareSolverr to fetch through the tunnel |
+| `DISPATCHARR_DB_PASSWORD` **generated** | The same Postgres takes its password once, at initdb, and the image's default is public: `POSTGRES_PASSWORD:-secret` in `docker/entrypoint.sh`. Observed with it set: `secret` refused over TCP from `media_apps`, the generated one accepted | Leaving it unset keeps `secret` for a database every member of the namespace can reach on loopback |
+| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports | A port list drifts, and the drift is a port open to the LAN |
+| The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, and every WireGuard peer's after wg-easy's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
+| **The gateway drops WireGuard peers to `VM_MEDIA_HOST`** except SSH | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off | Without it, a peer reaches anything whose login is off, around Authentik |
+| **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.91.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Observed: anonymous calls to the data API get 401, the key is accepted, a second registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
+| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
+| **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
+| Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception - Jellyfin's `172.30.1.96`, to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the firewall, as a whole address its template names, and each address in `172.30.0.0/16` the firewall names to a service that fixes it. It reads the second from nft's own listing of the rendered file, loaded in a scratch namespace, and takes what nft lists there as an address, a prefix or a range: `172.30.1.53/32`, `2887647541` and `0xac1e0135` are all `172.30.1.53`, and a prefix or a range counts address by address. It does not read a raw payload match, such as `@nh,96,32 0xac1e0135`, which nft lists as a bare integer; and a span holding the whole of `172.30.0.0/16`, as the private set's `172.16.0.0/12` does, singles out no container and is not compared, so a rule that opened the Pi to every container that way would pass it. Where nft cannot load the file there, it says the comparison was not made | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address |
+| Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the gap the gateway's AGENTS.md section 7.1 left open: "closing it would mean declaring the media stack's networks first". They are declared now | A `br-*` wildcard trusts whatever Docker creates next |
+| **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace, **and what the next boot loads**: `/etc/nftables.conf`, `nftables.service` enabled, and its drop-in | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8. The live table and the file alone passed a disabled unit and a missing drop-in, which only the end of a kept apply writes, so an apply cut short after installing the file, or `systemctl disable nftables`, read as nothing to do until a reboot loaded no table. A run that finds only the boot side missing writes it without asking for `keep`: the table in force is already the one `.env` renders | Reverting to a file comparison makes the check unable to see live drift; leaving the unit and the drop-in out of it passes a VM whose next boot opens every published port to the LAN |
+| `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
+| **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there stays (section 7) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
+| The backup **copies plain files live**, and takes tar's exit 1 as a copy | Stopping the stack nightly would take Jellyfin and the downloads down for the length of the copy. A database read while it is written can restore to something that does not open, so SQLite goes through its backup API and Postgres through `pg_dump`; every other file is taken as tar finds it. GNU tar 1.35 exits 1 for a file that changed, shrank or went while it read the tree, and, as this backup runs it, for nothing else (`src/create.c`, `src/misc.c`; Debian 13's tar 1.35+dfsg-3.1 was observed doing the same). It archives the rest, and a file that shrank as what it had read, padded with zeros to the size it began with: a copy of no moment of that file, torn as a file rewritten in place at its own size is torn, and taken with the rest. `--warning=no-file-changed` hides the message and keeps the 1. 2 is a failure, and fails the run | Treating 1 as a failure fails every night a writer overlaps the run - qBittorrent saving resume data, Jellyfin's trickplay task, daily at 03:00 (`TrickplayImagesTask.cs`) - and that night has no archive at all |
+| **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only | Mounting downloads and library separately doubles every import's disk use without an error |
+| **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
+| `host-prep.sh` **walks the data tree by file descriptor**, never through a link | That account owns every directory under `DATA_ROOT`, so any container that mounts one can replace an entry in it with a link to a host directory. Root's `install -d`, `chown` and `chmod` by path followed the link, and handed its target to `PUID` at 2775 on the next `make reload`. Each component is now opened beneath the one before with `O_NOFOLLOW`, and a link or a file stops the script with nothing changed through it. A test with `-L` in front would lose the race to a container exchanging the entry between the test and the change: observed, with `renameat2(RENAME_EXCHANGE)` in a loop, a root-owned directory re-owned in 18 of 40 runs before and in none after | Going back to changing the tree by path, or guarding it with a test, turns a compromised container into ownership of any directory on the VM |
+| `cap_drop: ALL` plus **CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL** for linuxserver images | Enough for their init to chown `/config` and drop to `PUID`, verified by every one passing its healthcheck. `NET_RAW` is the notable absence: nothing may craft packets on a shared bridge | Default capabilities include `NET_RAW`, which is ARP spoofing on `media_apps` |
+| qBittorrent's **account seeded before its first start**, PBKDF2 as 5.2.3 stores it | Its password otherwise exists only in a log line, and every consumer needs it. The hash is `PBKDF2-HMAC-SHA512`, 100000 iterations, 16-byte salt, 64-byte key (`src/base/utils/password.cpp`); a login with the seeded password was accepted and a wrong one refused | Letting qBittorrent generate one means copying it out of the log into four places |
+| qBittorrent **bound to `wg0`**, localhost authentication **on** | Belt and braces inside the namespace. The namespace's loopback is shared by every member, FlareSolverr's browser included, so an auth bypass for localhost would hand qBittorrent to anything that browser runs. The smoke test reads both bypasses from qBittorrent's live preferences, since its own anonymous request reaches qBittorrent from `media-vpn`'s gateway, where Docker masquerades the VM's connections, and neither bypass would admit that address (`isAuthNeeded` in `webapplication.cpp` at 5.2.3) | Enabling "bypass authentication for localhost" to save a password entry, or the subnet whitelist for the LAN to skip a second login behind Authentik, which admits the Pi and everything on it |
+| The port-forward hook **returns at once** | gluetun runs the up command synchronously before it starts the port's keep-alive (`portforward/service/start.go`); a ProtonVPN mapping lapses within a minute without one. The retries run detached, writing to gluetun's own stdout, because gluetun also waits for the command's pipes to close. Measured: 82 ms | A hook that waits for qBittorrent can lose the forwarded port it is waiting to set |
+| **No seeding by default**: one global share limit, a ratio of `QBITTORRENT_SEED_RATIO`, 0, with the action Stop and both time limits off, converged through qBittorrent's API by `qbittorrent-seeding.sh` | qBittorrent 5.2.3 applies share limits as a torrent finishes and every ten seconds after (`sessionimpl.cpp`, `processTorrentShareLimits`), and every finished torrent has reached a ratio of 0. Stop, because Sonarr 4.0.20 counts a stopped torrent past its limit as done with: it imports by moving and, with Remove Completed on, removes the torrent and its data (`QBittorrent.cs`, `CanMoveFiles`), while its client test refuses Remove outright. The ratio is the only global limit because the \*arrs give a torrent only what its indexer sets and leave the rest to the globals (`QBittorrentProxyV2.cs`, `AddTorrentSeedingFormParameters`), the inactive limit always; at 0, the one field a private indexer needs is its Seed Ratio, which the script checks for in Prowlarr, and autobrr's actions are held to it too (next row). A force-started torrent ignores every limit, so one seeding fails the check | A global time limit of 0, instead or as well, turns every private indexer that sets only a ratio into a hit-and-run; Remove, or Remove with content, takes the torrent before an \*arr imports it, and Sonarr then refuses the client; a limit set only in qBittorrent's options has nothing to put it back |
+| **autobrr's qBittorrent actions are held to the Seed Ratio and Seed Time Prowlarr gives the same tracker**, read by `qbittorrent-seeding.sh` through `AUTOBRR_API_KEY`, a key the operator makes in autobrr | autobrr v1.87.0 sends a torrent's ratio and seeding time only when its action's are above 0, the ratio to two decimal places (`internal/action/run_qbittorrent.go`; go-qbittorrent v1.18.0, `domain.go`), and never an inactive limit; a limit sent none comes from the torrent's category, its parents, then the global one (qBittorrent 5.2.3, `torrentimpl.cpp`, `effectiveRatioLimit` and its siblings; `sessionimpl.cpp`, `categoryRatioLimit`): the 0 its form calls no limit is, here, a stop at completion. The torrent stops at whichever limit it reaches first (`sessionimpl.cpp`, `processTorrentShareLimits`), so a ratio may not be below the tracker's Seed Ratio, and a time limit - the action's Seed time, or a category's seeding or inactive limit - may not be shorter than its Seed Time, or a longer Pack Seed Time. Prowlarr syncs the Pack Seed Time to Sonarr for season packs and to Lidarr for discographies, and not to Radarr (`Applications/Sonarr/Sonarr.cs`, `Lidarr/Lidarr.cs`, `Radarr/Radarr.cs`); a filter may take packs and single releases alike, and nothing in an action says which, so every action is held to it, a film's too, and the failure names which of the two it fell short of. A tracker with no Seed Time is held to its ratio, and any time limit fails. The category is read as autobrr sends it, trimmed; one holding a template, filled per release (`internal/domain/action.go`, `ParseMacros`), is judged by the lowest limit any category would give, or none, as a new one has no limits of its own (`sessionimpl.cpp`, `addCategory`). Prowlarr's Seed Ratio is where each private tracker's ratio is already recorded and synced to the \*arrs, so the script reads it there rather than from a second copy in `.env`, which would be one number for trackers that each set their own, and could drift from Prowlarr's. The two are matched by the tracker's host, or a subdomain of it, autobrr's definition URLs and base URL against Prowlarr's `indexerUrls` and `legacyUrls`; or, for a Torznab feed read through Prowlarr, by the indexer ID in the feed's URL. autobrr's generic feeds all say `private` (`definitions/generic_torznab.yaml`), so a feed with no match is noted and not judged; a private tracker Prowlarr lacks is held to seeding at all, the Prowlarr check's own floor. An action that hands the release to an \*arr is noted (section 7). autobrr makes every API key itself, replacing one a request supplies (`internal/api/service.go`, `Store`), keeps it in its database, and takes none from its environment (`internal/config/config.go`), so the key is pasted, like Jellyfin's. With it empty the check fails once `GET /api/auth/onboard` answers 503, autobrr having an account, and before that, at 204, notes that autobrr can have no filters | Taking autobrr's "0 is no limit" at its word makes every action without a ratio a hit-and-run on a private tracker under the default 0; judging the ratio alone passes an action whose Seed time, or whose category's time limit, stops the torrent first. Holding each action to the Seed Time alone passes one that stops a season pack short of the tracker's Pack Seed Time; the conservative rule only over-holds an action that takes no packs, whose remedy, clearing its Seed time so it seeds to its ratio, is the one already advised. Seeding a key `setup.sh` generates through `autobrrctl db:seed`, which the image carries (`Dockerfile`) and which runs any SQL file against autobrr's database (`internal/database/tools/seed.go`), where `ValidateAPIKey` would find it (`internal/api/service.go`), writes autobrr's internal `api_key` table from outside, after its first start has made the database and while autobrr holds it open, to do what `Store` deliberately refuses; read in the source only, not run, as the image would not pull here. Failing an empty key outright fails `setup.sh`'s seeding step on every fresh install, before autobrr has an account to make a key in; skipping it quietly leaves autobrr unread for good |
+| **Profile-aware configs rendered on every `up`** by a one-shot `config-render` | Decluttarr v2.1.0 exits at start when any instance it was given does not answer (`_instances.py`, `wait_and_exit`), so its list must follow `COMPOSE_PROFILES`. The renderer is the gateway's pattern: one list of variables, an unset one fails the render | Listing every app always crash-loops Decluttarr whenever a profile is off |
+| Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
+| **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
+| **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
+| **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
+| **No Dragonfly** | Dispatcharr's all-in-one image runs its own Redis; the old stack's external one served nothing | Re-adding it is a container whose every client is elsewhere |
+| Tdarr's **`ffmpegVersion` unset** | With `6`, as the old stack had it, the image's init apt-installs a jellyfin-ffmpeg6 package downloaded from GitHub at every start, as root (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, it uses the FFmpeg 7 the image carries | Setting it back adds an unpinned download to every start |
+| Images from **GHCR**, not `lscr.io` or Docker Hub | `lscr.io` is a redirect in front of GHCR, one more service to be up; Docker Hub limits anonymous pulls. Postgres and Profilarr V1 are published only on Docker Hub | A second registry path fails independently of the first |
+| **Jellyfin signs in through Authentik by the SSO plugin**, and devices by Quick Connect | Forward auth reaches browsers only. The plugin takes the Authentik login, with the gateway's second factor, and Quick Connect lets a television or phone app sign in from a session Authentik opened; Seerr signs in through Jellyfin the same way. LDAP, the other option, is retired (the next row) | Returning to local Jellyfin accounts, or to LDAP, makes the household's sign-in the one login in the house without a second factor |
+| **The LDAP outpost is retired**, with its `ldap` profile, its fixed `172.30.1.53` and that address's exception to the Pi's 443: the owner's decision of 2026-10-03, over declaring its provider and outpost in the gateway's blueprints | Its binds used the bare username, while single sign-on's accounts are `sso-<username>`, so each person had two Jellyfin accounts. Its provider and outpost were made by hand in Authentik, outside the gateway's blueprints, so nothing declared, compared or restored them. A bind cannot enrol a second factor: it carried none, or a TOTP code typed after the password, on a television too. Browsers sign in through the SSO plugin and devices by Quick Connect instead. Compose leaves running the container of a service no stack file declares unless given `--remove-orphans` (`create.go` at v2.20.0, `isOrphaned` in `containers.go` at v5.3.1; observed at 5.3.1), which `make reload`, `up`, `update` and `restart` pass. docs/05-operations.md has the steps for a VM that ran it, and the gateway's docs/01-install.md those for Authentik | Bringing it back brings back two accounts per person and a sign-in outside the blueprints and the second factor. `validate.sh` fails `ldap` left in `COMPOSE_PROFILES`, naming the replacement, and `172.30.1.53` left in the firewall, in any notation nft lists as an address, a prefix or a range short of the whole of `172.30.0.0/16` (not a raw payload match; see the fixed-address row), where it would pass to the next service fixed at it |
+| The plugin is **pinned by SHA-256** and installed from its release, not the catalogue | It runs inside Jellyfin and decides who gets in; the catalogue checks only an MD5 from a manifest the same party publishes. `jellyfin-sso.sh` refuses a download that does not match | Installing from the catalogue takes whatever the manifest says today, and the version then moves by itself |
+| `jellyfin-sso.sh` **carries the plugin's links** on every rewrite | The plugin's Add replaces a provider's configuration whole, `CanonicalLinks` included - the map from Authentik accounts to Jellyfin users. Tested: a rotated secret was applied and a seeded link survived | A plain rewrite unlinks every account, and each person then signs in as a stranger |
+| **Every `sso-` account is the plugin's and refuses a password, and no linked account takes an empty one**: the provider's `defaultProvider` names the plugin; `jellyfin-sso.sh --check` fails any `sso-` account that names another provider, and any account linked to Authentik that names another and has no password, which a converge gives a random one before marking it; a converge also gives one to each linked account the plugin marked that has none | Plugin 4.0.0.4 means each account it makes to name the plugin as its authentication provider, `Jellyfin.Plugin.SSO_Auth.Api.SSOController`, with a random password (`SSOController.cs`, `CreateCanonicalLinkAndUserIfNotExist`). On Jellyfin 10.11.11 neither is saved: `CreateUserAsync` hands back a user detached from its database context, and `Authenticate` reads the user again by ID before saving it (`UserManager.cs`, `GetUserById` is `AsNoTracking`). Observed: the account was made with Jellyfin's default provider and no password, and Jellyfin's own login accepted it with an empty password, around Authentik and its second factor. The plugin saves `DefaultProvider` at the end of every sign-in, so the plugin's name there marks an account before its first sign-in returns; Jellyfin has no provider of that name and refuses every password (`InvalidAuthProvider`), while Quick Connect, which takes none, still signs in. The plugin also signs `sso-bob` in as any Jellyfin account of that name, ignoring case (`GetUserByName`), and links it. An `sso-` account without the mark is therefore a local one, which a converge and `--check` both fail by name, or one the plugin linked before the mark, which a converge marks. Jellyfin's dashboard also undoes the mark: its user page offers only enabled providers, so Jellyfin's default is the one option, selected, and Save posts it back (jellyfin-web 10.11.11, `profile.tsx`); a rename there keeps the link. Observed: an account so saved took an empty password again, and so did one renamed `carol`, which `--check` then passed while it looked at `sso-` names only. Jellyfin sets a password through the account's current provider, and for a marked account that does nothing (`InvalidAuthProvider.ChangePassword`), so a converge sets one while the account still names Jellyfin's default, then marks it; Jellyfin signs out the account's devices as it does (`UserController.UpdateUserPassword`, `RevokeUserTokens`), any the empty password let in among them. Observed: a later save left a password nobody knew, and an empty one was refused; re-marking an account that had a password signed nothing out, and a second converge changed nothing. Jellyfin also reports a password for every marked account (`InvalidAuthProvider.HasPassword`), so one the plugin made, which has none, looks like the rest until Jellyfin's default provider is back, when `HasPassword` reads the stored one (`DefaultAuthenticationProvider.HasPassword`). A converge therefore gives each linked, marked account Jellyfin's default, reads it, sets a random password where there is none, and marks it again, the mark in a `finally` so that an error between leaves it marked; the password, and the sign-out with it, comes once per account. Observed: of three such accounts, two given a password by an earlier run and one made since, it set one on the third only and signed out only its devices; the next run set none and signed nobody out, and a save then left each refusing an empty password. The previous script, run on the same state, set none, and a save then let an empty password in. A linked account with a password and another name is left alone: it may be the administrator, linked on the plugin's `/SSOViews/linking` page. Jellyfin logs a warning whenever it looks up a marked account's provider | Clearing `defaultProvider`, or setting Jellyfin's default provider there as the plugin's page suggests, leaves every new household account open to an empty password. A local `sso-` account is taken over, with whatever it can reach, by the first Authentik user of that name to sign in; once taken it is linked and marked, and nothing can tell it from one the plugin made, so the check must find it first. Looking at `sso-` names alone misses a renamed account. Without that read and set, every account the plugin made keeps no password, and a save on its user page lets an empty one in. An account made since the last converge has none yet, so a save then lets an empty password in until `make sso`, its next sign-in through Authentik, or the daily smoke test's alert (section 7). Each converge writes two policies per linked account, and during the first, for a moment, an account still without a password takes an empty one. Marking a linked account that has a password would take the administrator's fallback; the plugin does so itself at the administrator's next sign-in through Authentik once it is linked, and sets its administrator right from that identity's groups (`Authenticate`, with `enableAuthorization`), taking the right as well unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. docs/05-operations.md restores both with the API key; the linking page's call to remove a link refuses it (`RequestHelpers.AssertCanUpdateUser` reads the session's user, which an API key has not) |
+| One **local Jellyfin administrator**, from the first-run wizard, and no other person's account | Authentik down means no new sign-in; devices already signed in keep playing, and the local administrator is the way in meanwhile. Janitorr's service account is the one other local account, a program's | Local household accounts skip Authentik and its second factor. People join through the gateway's `make invite` instead, whose account is an Authentik one |
+| **Jellyfin may reach the Pi's 443**, from its fixed address | The browser carries only the redirect; the code is exchanged server to server, so Jellyfin must reach Authentik. Through Traefik it is then one more LAN client: `chain-internal` routes, which every LAN device reaches, and not `chain-admin`. Tested: its address opened the Pi's 443, a neighbour on `media_direct`, the Pi's 80 and another LAN host did not | Widening the exception to `media_direct` hands the Pi's routes to every direct container |
+| **`make sso` waits for Authentik**, up to `SSO_WAIT`, fifteen minutes, and names what stands in the way | This VM is often installed while the gateway is still coming up, and Authentik's first start runs some 780 migrations. One ten-second try failed the step for causes that would have cleared by themselves, and named none. Each attempt is sorted by curl's exit status and the HTTP code: what can clear by itself - a name that does not resolve yet, nothing listening, a certificate not yet issued, 502 to 504, a 404 from Traefik before its route exists or from Authentik before the gateway declares the client - is waited on and reported each minute; what cannot - a 403, an issuer naming another `DOMAIN` - ends the wait at once. Time is wall-clock, and each attempt bounded. `--check`, which `make smoke` runs, asks once. All ten outcomes were reproduced against a stand-in | One try fails installs that were only early. Waiting on a 403 spends fifteen minutes on something only a person can fix |
+| **Jellyfin's NVENC settings come from `.env`, set only once the card has done each codec** | Jellyfin takes a codec in its hardware list as one the card decodes. When NVDEC refuses it, the pipeline built on `-hwaccel_output_format cuda` has no way back to the CPU, so every stream in that codec fails. `jellyfin-transcode.sh` runs Jellyfin's own FFmpeg in its container, as its account, the way Jellyfin 10.11.11 builds its commands (`-hwaccel cuda`, `-c:v av1` for AV1, `tonemap_cuda` for HDR). A decode passes only if its frames reach `scale_cuda` in GPU memory, and the probe must end with its sentinel, or a run cut short would pass the codecs it never reached. A codec whose sample could not be made fails too, never having been tried on the card; VC-1 alone, for which FFmpeg has no encoder, is taken on trust, and the smoke test shows the note. The names are the ones the transcoding page offers for NVENC in 10.11.11, MPEG-4 Part 2 among them. The defaults are a GTX 1070 Ti's: Pascal has no AV1 and no HEVC range extensions | Ticking codecs in the dashboard, or copying another card's list, breaks playback in whatever the card cannot do, and the next `make reload` puts `.env`'s list back anyway. Trusting the list unproven turns a driver update that took the card into films that fail to play, not a smoke failure |
+| **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
+| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release: 1.10.11.24's `targetAbi` is 10.11.11.0. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail, so validate.sh fails a pin that does not match the Jellyfin image, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces any other version with the pin. The install routine is the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
+| **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
+
+---
+
+## 6. Conventions
+
+- **Comments** convey intent; no narration of what a line obviously does.
+- **Australian English** in prose.
+- **Pins** are exact releases; `make check-tags` reports drift, including
+  across tag shapes, and dates candidates so a years-old tag in the same
+  shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. Holds
+  live in `HELD` in `check-tags.sh`, beside the pin and in section 5.
+  `validate.sh` refuses a tag that names less than a whole release, three
+  version parts or Postgres's two, since a shorter one moves with each
+  release. Jellyfin 12, whose releases have two, is not yet provided for
+  (section 7).
+- **Option names** are verified against the pinned release's source, not
+  memory. Each row above names the file it came from.
+- **Secrets** come from `.env` only, never a stack file or template.
+- **Optional services** are Compose profiles, never commented out.
+- **Scripts**: `setup.sh` is the install order and the only place it exists;
+  a script is either a step, a scheduled unit or listed in `validate.sh`'s
+  `outside` array.
+
+### Workflow for any change
+
+```bash
+make validate     # the gate
+make up
+make smoke
+```
+
+---
+
+## 7. Known gaps
+
+1. **Loopback inside the namespace is shared.** Every member reaches every
+   other member's loopback listeners. One gluetun per trust group would close
+   it, at a tunnel each.
+2. **Tdarr's first registration is its administrator.** With `auth` on,
+   registration is open until one account exists (tested: the second attempt
+   is refused 403). From the first start until someone registers, anyone who
+   reaches the route could claim it; behind `chain-admin` and the gateway's
+   peer rule that is the operator, the AdGuard-wizard shape the gateway
+   records for itself.
+3. **`media_direct` allows any public destination on any port.** Narrowing it
+   would break metadata sources and live TV on non-web ports.
+4. **Not run here, only read**: images that could not be pulled in the test
+   environment - autobrr, Decluttarr, Bookshelf and Janitorr. Their options
+   were verified against their source at the pinned tags; run `make smoke`
+   after enabling each. autobrr's API was run from its v1.87.0 source
+   instead, for the seeding check (section 8).
+5. **No GPU in the test environment.** The Intel file was resolved by
+   Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
+   10.11.11 with a stand-in for the card: an `nvidia-smi`, and a wrapper
+   around jellyfin-ffmpeg 7.1.4 that answers NVENC and CUDA calls, refusing
+   the codecs it is told to as NVDEC and NVENC refuse them. The samples it
+   decodes were made by the real FFmpeg, for all twelve names, and the
+   tone-mapping filter's options were checked against it. The card's own
+   answers are first seen on the VM, by `make transcode` there.
+6. **Single sign-on was tested without TLS to Authentik.** The round trip in
+   section 8 pointed the plugin at Authentik over plain HTTP inside the test
+   network, with the plugin's `DisableHttps`; in the house it reaches
+   `https://auth.${DOMAIN}` through Traefik under the gateway's certificate,
+   which `jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick
+   Connect sign-in was read in its source at v3.4.1, not run: its image
+   could not be pulled here.
+7. **Intro Skipper's detection was not run on real episodes**: the test
+   library held none. Its install, its load, its scheduled tasks and every
+   converge path were.
+8. ~~**autobrr's seeding limits are not read.** `qbittorrent-seeding.sh`
+   checks each private indexer's Seed Ratio in Prowlarr; a torrent autobrr
+   pushes straight to qBittorrent takes its limits from the autobrr action,
+   which nothing here reads.~~ **Closed** - `autobrr_limits` in
+   `qbittorrent-seeding.sh` reads every enabled autobrr action through
+   `AUTOBRR_API_KEY` and fails one that would stop a private tracker's
+   torrent short of the Seed Ratio or Seed Time Prowlarr gives the same
+   tracker, by its own limits or its category's (section 5).
+   Prowlarr's side was tested with its indexers enabled in its database,
+   because it tests an indexer on saving and the trackers were out of reach;
+   autobrr's against v1.87.0 built from its tag, since its image would not
+   pull (section 8).
+9. **autobrr's actions that hand a release to an \*arr are noted, not
+   judged.** autobrr names the release's indexer by its External Identifier
+   (`internal/action/run_sonarr.go`), and Sonarr 4.0.20 looks for an indexer
+   of that name (`ReleasePushController.cs`, `ResolveIndexer`); finding none,
+   it hands qBittorrent no seed configuration (`SeedConfigProvider.cs`), and
+   the torrent takes qBittorrent's limit, 0 by default. Prowlarr names the
+   indexers it syncs `<name> (Prowlarr)` (`Applications/Sonarr/Sonarr.cs`).
+   Radarr and Lidarr were not read, and are presumed the same. Judging these
+   would mean reading each \*arr's indexers and its client's category;
+   `qbittorrent-seeding.sh` names such an action for a private tracker in a
+   note instead.
+10. **An account single sign-on made has no password of its own until the
+    next `make sso`**, which gives it a random one (`jellyfin-sso.sh`, `seal`).
+    Saved meanwhile on its user page in Jellyfin's dashboard, a rename
+    included, it takes Jellyfin's default provider back and with it an empty
+    password, until `make sso`, its next sign-in through Authentik, or the
+    daily smoke test, which fails it. `--check` cannot see the missing
+    password first: Jellyfin reports one for every marked account
+    (`InvalidAuthProvider.HasPassword`), and only a converge, which writes,
+    puts Jellyfin's own provider back to read it. For that moment, once per
+    account, an account without one takes an empty password. A run cut short
+    between the two writes leaves the account with Jellyfin's provider: the
+    next `--check` fails it if it has no password or an `sso-` name, and
+    passes one with a password and another name, as it passes the
+    administrator.
+11. **The rendered YAML is parsed only where `yq` is installed**, and the
+    install in docs/02-install.md does not install it. Without it,
+    `validate.sh` notes that Decluttarr's and Janitorr's rendered
+    configurations were not parsed, and each app then finds a mistake in
+    them at its start. Whether Debian 13's `yq` package parses as the check
+    expects was not verified here: its package pages were out of reach.
+12. **Dispatcharr's recordings are on the SSD, and in no backup.**
+    Dispatcharr v0.31.0 records to `/data/recordings`, fixed
+    (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
+    on the 64 GiB OS disk. `backup.sh` leaves them out as media, too large to
+    copy nightly and growing while a recording runs, so a lost SSD loses
+    them, and a long recording can fill that disk. A restore moves them aside
+    with the rest of `CONFIG_ROOT` and brings none back: removing that tree
+    removes them, unless they are moved back first, as docs/05-operations.md,
+    Backups, gives. Moving them to the HDD would give Dispatcharr a mount of
+    `DATA_ROOT`, a decision of its own beside the one-`/data`-tree row
+    (section 5).
+13. **A backup, a drill or a restore killed outright leaves its working
+    files.** A run ended by SIGKILL or a power cut runs no trap, so a backup's
+    `.staging-*` directory, a copy of `CONFIG_ROOT`, and its
+    `media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`, a
+    whole archive unpacked, every app's keys and dumps included, stay in
+    `BACKUP_DEST`, and no later run removes them; each takes room every later
+    night needs. In `/tmp` the next boot would clear an `.unpack-*`, but an
+    archive can outgrow `/tmp` (section 5, the one-HDD row). Sweeping them at
+    the start would need a lock, as the gateway's `backup.sh` takes, so that
+    one run cannot remove another's work, and would cover `.unpack-*` as well;
+    neither `backup.sh` nor `restore.sh` here takes one.
+14. **A Jellyfin 12 pin needs `validate.sh` and `check-tags.sh` moved
+    first.** Jellyfin's releases from 12 have two version parts (`12.0`,
+    `12.1`), and linuxserver publishes them only as build tags such as
+    `12.1ubu2604-ls51`, one per build, and as `version-12.1ubu2604`, which
+    today names the same image as `-ls51`. `validate.sh` refuses either as
+    not an exact tag, its rule asking for three version parts, and both
+    scripts read Jellyfin's version from `stacks/library.yaml` as three parts
+    to judge the plugins against it. With Jellyfin pinned to
+    `12.1ubu2604-ls51` on a copy of the tree, `validate.sh` failed the tag
+    and could not read the version for Intro Skipper, and `check-tags.sh`
+    printed "could not query" for both plugins; each fails closed. The pin
+    moves once both scripts read that shape and it is decided which tag to
+    pin: a `-ls<N>` tag holds one build, so `make update` would no longer
+    bring linuxserver's weekly rebuilds in.
+
+---
+
+## 8. What was run, and what it showed
+
+A stand-in for the house was built around a test host playing the VM: a
+switch in its own network namespace, the Pi, a television and a router on it,
+and beyond the router a userspace WireGuard server as the provider, a
+resolver at 1.1.1.1 and an address echo at 1.1.1.4. The stack ran from this
+repository unchanged except for one override file (plain DNS upstream, a
+plain health target, no public-IP lookup), because the stand-in internet has
+no DNS over TLS and no Cloudflare. `validate.sh` now fails that file, for
+its plain DNS upstream, once `COMPOSE_FILE` names it: the invariants read the
+model `COMPOSE_FILE` starts.
+
+- The Pi reached every published port; the television reached none.
+- The namespace egressed as the tunnel's address; the direct network as the
+  VM's.
+- With the provider stopped, the namespace had no egress at all.
+- With gluetun's firewall policies set to ACCEPT and flushed and its tunnel
+  rule deleted, the namespace's traffic left by the VPN bridge and the VM's
+  forward chain dropped every packet (counter 7 to 24).
+- Sibling names resolved inside the namespace (`jellyfin`, `seerr`,
+  `sonarr`), and external names through the tunnel.
+- Sonarr's qBittorrent client accepted qBittorrent 5.2.3's 204 login with the
+  seeded password and refused a wrong one; Prowlarr's sync tests to Sonarr,
+  Radarr and Lidarr passed with the `.env` keys.
+- The port-forward hook returned in 82 ms and qBittorrent took the port.
+- `docker restart media-gluetun` stranded seven members; `heal.sh` recreated
+  exactly those, and a second run did nothing.
+- `heal.sh` against a stand-in for the Docker CLI that handed the recreate to
+  Compose 5.3.1's own `--dry-run`: a Lidarr stopped with `music` out of
+  `COMPOSE_PROFILES`, joined to a gluetun since recreated, was recreated, and
+  Compose turned its profile on to do it. It is now left stopped; with `music`
+  on it is recreated, as are a stopped Sonarr joined to the gone gluetun and a
+  running one in an old namespace. With a variable Compose requires missing
+  from `.env`, a run with nothing stranded passed, and one with a stopped
+  member failed, naming the variable.
+- Dispatcharr's Postgres refused `secret` and accepted the generated password;
+  after the post-rules, it and FlareSolverr were refused from `media_apps`.
+- A backup, a deleted marker in Sonarr, and a restore brought the marker back
+  with every container healthy; the drill refused a corrupted database and a
+  tampered archive.
+- The nightly backup, against copies of `backup.sh` and `lib.sh` run as root
+  on scratch trees shaped like `CONFIG_ROOT`, with a stand-in for `docker`:
+  - a finished Dispatcharr recording of 44 MB, made by FFmpeg with
+    Dispatcharr's own HLS arguments and remuxed as it remuxes, made the
+    archive 44 MB. A 13-minute recording continued live by the same command
+    at four times real time grew the archive from 606 to 920 MB over four
+    runs, and one run in five failed on `file changed as we read it` in its
+    `.dvr_9_hls`. With `dispatcharr/recordings` left out, five runs beside
+    it passed, each archive holding no recording and still Dispatcharr's
+    `jwt` and `backups/`. A restore of such an archive left a recording
+    only in the tree moved aside; Debian 13's `mv` moved it back over the
+    empty `recordings` Dispatcharr makes at start, and refused one it had
+    recorded into;
+  - with `stats` on and Jellystat's Postgres 18.6 stopped, the backup wrote
+    an archive holding neither a dump nor the data directory and exited 0,
+    and the drill passed it. It now fails, naming the container, and writes
+    nothing. Running, the server was dumped, 500 rows, and the drill read
+    the dump; with `stats` off it was dumped while it ran and passed over
+    while it did not; with `iptv` on and no Dispatcharr, the backup failed.
+    With `stats` on and a `docker` that could not reach its daemon, it had
+    written an archive without the dump and exited 0; it now fails too;
+  - in Debian 13's userland (tar 1.35+dfsg-3.1), beside a writer moving
+    trickplay folders in as Jellyfin does and saving qBittorrent's resume
+    data as `QSaveFile` does, three runs in five ended at tar's `BT_backup:
+    file changed as we read it` with no archive. With tar's 1 taken, five
+    of five wrote an archive whose `MANIFEST` verified, two of them after
+    that warning. A 300 MB file cut to 1 MB while tar read it failed the
+    old run at `File shrank by 241579776 bytes; padding with zeros`; the
+    new one exited 0, the file archived at 300 MB, all but its first 52 MB
+    zeros. A file root could not read, with its DAC capabilities dropped,
+    failed both at tar's 2, with no archive;
+  - with `BACKUP_AGE_RECIPIENT` set and `age` off the `PATH`, the backup
+    wrote an archive holding `env.names` and no `env.age`, and exited 0. It
+    now refuses at the start, naming the package, and writes nothing; with
+    `age` present, the archive's `env.age` decrypted to `.env` byte for
+    byte, and with no recipient the names are recorded as before;
+  - with `BACKUP_DEST` a 64 MiB tmpfs holding two archives of 15 MB, a
+    night 8 MiB larger ended in `gzip: stdout: No space left on device` and
+    left a 14 MiB `.partial`, which no prune matches; each normal night
+    after it failed the same way and left another. A run stopped by SIGTERM
+    to its group while tar wrote left its `.partial` too. Now neither leaves
+    one, and the normal nights after the large one wrote and pruned;
+  - a database named `sonarr/a#b.db` was snapshotted empty, from an empty
+    `sonarr/a` the snapshot step created as root, and was left out of
+    `config.tar` as live, and the run exited 0; `c?d.db` did the same, and
+    `e%41.db` failed every backup as unable to open. With each path quoted
+    in its URI, those, `Backups #1/x.db` and `sp ace é.db` were snapshotted
+    with their rows, nothing was created, and the drill passed them, where
+    the previous drill failed four of them;
+  - a named pipe at `sonarr/pipe` held the snapshot step in `open`, waiting
+    for a writer, until `timeout` ended the run at 20 s. Passed over now, it
+    is archived by tar as a pipe and the run ends at once;
+  - a database named `sonarr/x`, a newline, then `config.xml`, split its
+    line in the snapshot step's exclude list, and tar then left
+    `sonarr/config.xml` and `radarr/config.xml` out of `config.tar`, while
+    the run exited 0. Debian 13's tar 1.35 split a NUL-separated list given
+    with `--null` the same way. A database named `sonarr/t.db` and a space,
+    a tab or a carriage return, which tar trims from the line, was archived
+    live and a plain `sonarr/t.db` beside it left out, while the run exited
+    0. Such a path now fails the run by name, as does a newline in a
+    directory above a database; a plain file so named is archived.
+- The failure alert, `alert.sh` with real curl 8.5.0 against a local
+  listener answering after six seconds:
+  - the `nobody` account read the whole `ALERT_URL`, topic and all, in
+    curl's `/proc/<pid>/cmdline` and in `ps`. Handed to curl on stdin, as
+    the gateway's `alert.sh` hands it, it appeared in no process's
+    arguments, and the listener had the same POST at the same path; with
+    the listener stopped, the alert failed, curl's 7;
+  - a listener answering 301, 302, 303, 307 or 308 had the alert pass:
+    curl follows no redirect without `-L`, and `-f` fails 400 and above
+    only, so the alert went nowhere. Any reply outside 2xx now fails it,
+    naming the code and not the URL; 200 and 204 pass, and 404 and 500
+    still fail at curl's 22.
+- With `/tmp` a tmpfs of 8 MiB, as Debian 13's `tmp.mount` mounts it, and an
+  archive of 12 MiB of incompressible data, the drill and a restore each
+  failed in `tar` ("Wrote only 8192 of 10240 bytes"), the restore before its
+  prompt. Unpacked in `BACKUP_DEST`, the drill passed, the restore reached its
+  prompt, a tampered archive was still refused, and nothing was left behind;
+  with `BACKUP_DEST` missing, the restore stopped at `mktemp` before touching
+  anything. Held once unpacked and sent SIGKILL, a drill left its
+  `.unpack-*`, which the next drill did not remove; sent SIGTERM, it removed
+  its own.
+- The drill, against the pinned Postgres image: a dump truncated, replaced
+  with text or with its header changed, and a good one with an image Docker
+  could not pull (its exit 125), the daemon unreachable (exit 1) or an image
+  without `pg_restore` (127), each ended "does not parse". The last three now
+  end "docker could not run pg_restore", naming the dump unchecked, as does a
+  `pg_restore` killed (137), and the three dumps still do not parse.
+  `pg_restore --list` reads only the table of contents: it passed a dump of
+  3.7 MB cut short at eight points from 20 KB to a byte short of its end, and
+  one with a byte of its data changed. Read to its end, as the drill now
+  reads every dump, each is refused, and a restore of one, which had reached
+  its prompt, stops before it. Every case exits 1; the good dump still
+  parses, and one of 120 MB took 1.9 s to read to its end, 0.2 s to list.
+- A restore with `CONFIG_ROOT` written with a trailing slash, or two,
+  stopped the stack and then failed at `mv` ("cannot move ... to a
+  subdirectory of itself"), leaving it down. `restore.sh` now normalises the
+  path first, and each spelling restored the archive, with the old tree kept
+  beside it; an empty `CONFIG_ROOT` stops it before anything is stopped.
+- Archives taken under umask 022, 077 and 000 restored `jellyfin/data`,
+  0775, as 0755, 0700 and 0777, and under 077 `jellyfin.db`, 0644, as 0600:
+  `cp -a` laid each snapshot directory's mode over the tree. With
+  `--no-preserve=mode` every directory keeps the mode `config.tar` recorded,
+  and a database is created 0666 less the restore's umask (coreutils 9.7,
+  `copy.c`), 0644 here, under all three.
+- Restores of Dispatcharr's dump, against a stand-in for its 0.31.0 image
+  built from the tag around its own entrypoint, as GHCR's blobs could not be
+  fetched here: loaded as soon as `pg_isready` answered, while the entrypoint
+  was still migrating, the container restarted in each of ten runs, its
+  `migrate` failing (`relation "django_migrations" does not exist`, in the log
+  read); two ended with 173 migration records for 172, and one failed in
+  `pg_restore`. Loaded once uWSGI had started, in one transaction, then
+  restarted, eight of eight restored the marker with all 66 foreign keys and
+  246 indexes, and nothing restarted on its own. A dump holding a table owned
+  by a role the new server lacks failed, with none of it committed, where
+  before its marker was committed beside the failure. Postgres 18.6's initdb
+  answered `pg_isready` on its socket from the temporary server it stopped
+  0.2 s later, and a load started then failed five times of five; probed over
+  127.0.0.1, where only the final server listens, five of five loaded.
+- Tdarr with `auth` on: its internal node was refused 401 until given the
+  seeded key, then registered; anonymous calls to its data API got 401; the
+  first registration succeeded and a second was refused 403.
+- Single sign-on, against Authentik 2026.8.3 with the gateway's MFA blueprint
+  applied and Jellyfin 10.11.11: `jellyfin-sso.sh` downloaded plugin 4.0.0.4,
+  matched its SHA-256, installed it and restarted Jellyfin once; a second run
+  and `--check` changed nothing; a rotated secret was reported by `--check`,
+  then applied with a seeded account link kept. A user in `jellyfin-admins`
+  went from the plugin's button through Authentik's password stage, was made
+  to enrol a second factor (offered WebAuthn or TOTP; TOTP was enrolled), and
+  came back an administrator; a user in `jellyfin-users` came back an ordinary
+  user; a user in neither group was refused and no account was made. A
+  television's Quick Connect code, approved by the ordinary user's SSO
+  session, signed the television in with a token of its own.
+- Single-sign-on accounts, against Jellyfin 10.11.11 (the pinned image,
+  pulled from Docker Hub under the index digest GHCR serves) with plugin
+  4.0.0.4 and a stand-in OpenID provider over TLS, whose `preferred_username`
+  carried the gateway's `sso-` prefix. `jellyfin-sso.sh` ran as it stands,
+  through a wrapper that gave `docker` the test container's name:
+  - with the provider as the script wrote it before, a sign-in made
+    `sso-alice` with Jellyfin's default provider and no password, and
+    Jellyfin's login accepted `sso-alice` with an empty password. That
+    script's `--check` passed it, and a local `sso-dave` made in the
+    dashboard;
+  - `--check` failed `defaultProvider`, `sso-alice` and `sso-dave`; a
+    converge set the first, keeping the link, marked `sso-alice`, which then
+    refused the empty password, and failed `sso-dave` by name. With
+    `sso-dave` deleted, `--check` passed;
+  - a new sign-in, as an administrator, made `sso-bob` marked, and it refused
+    an empty password; Quick Connect signed a television in for both, and
+    `sso-alice` signed in again through the plugin;
+  - a local `sso-erin` with a password was taken over, under its own ID, at
+    the first sign-in of the stand-in's `erin`, linked and marked, and its
+    password was then refused;
+  - against a stand-in for Jellyfin's API answering with the JSON the live
+    Jellyfin returned, `--check` failed `sso-dave`, `SSO-Dave`, a linked
+    account without the mark, the same renamed `alice`, an unmarked linked
+    `sso-` account with a password and a provider without `defaultProvider`,
+    and passed the plugin's accounts beside the administrator, linked or
+    not, and a local `janitorr`. A converge set a random password on the
+    linked accounts without one, marked every linked one and left `sso-dave`
+    failed, posting nothing for it;
+  - a save on the dashboard's user page, made through the API as
+    `profile.tsx` makes it, renamed the plugin's `sso-carol` to `carol` and
+    wrote Jellyfin's default provider back, and an empty password signed in
+    as `carol`. The previous `--check`, looking at `sso-` names only, passed
+    it; `--check` failed it, and a converge gave it a random password, which
+    signed out its browser and its television, and marked it, and the empty
+    password was refused. Saved again, it took Jellyfin's default provider
+    and still refused an empty password; `--check` passed it, and Authentik
+    signed it in again as `carol`;
+  - a save of `sso-dan` without a change did the same: `--check` failed it,
+    a converge set a random password and marked it, and a second save left
+    it refusing an empty password; `--check` then failed it as signing in
+    with a password, and a converge marked it without signing out its
+    television. A second converge changed nothing;
+  - a password set on a marked `sso-bob` was answered 204 and not kept: after
+    a save, that password was refused and an empty one accepted;
+  - the administrator, linked to Authentik's `root`, kept its password
+    through `--check` and a converge. Its first sign-in through Authentik
+    marked it, and its password was refused; the linking page's own call to
+    remove the link, from that session, and a save on its user page restored
+    it;
+  - on a fresh Jellyfin, `sso-gil` and `sso-hal` were made by sign-ins, each
+    marked and with no password. The previous script's converge changed
+    neither, and a save of `sso-hal` then let an empty password in. This
+    one's converge gave both a random password, signing out their browsers
+    and televisions, and marked both. The next, after `sso-ina` was made by
+    a sign-in, gave a password to it alone and signed out its devices alone;
+    `sso-gil`'s television, paired again, stayed signed in through that run
+    and the one after, which changed nothing. Saved afterwards,
+    `sso-ina` and `sso-gil`, renamed `gil`, refused an empty password;
+    `--check` failed `sso-ina` as signing in with a password, and a converge
+    marked it and signed nothing out;
+  - the administrator, linked to Authentik's `root` in
+    `JELLYFIN_SSO_USER_GROUP` only, passed `--check` and a converge
+    unchanged. `root`'s sign-in then marked it and took its administrator
+    right, and its password was refused; a converge left both so. The
+    linking page's call to remove the link answered 500 to the API key. The
+    commands in docs/05-operations.md, run as written, gave it Jellyfin's
+    provider and the right back, its password signed in, and the same call
+    from that session removed the link;
+  - against the stand-in API, now reporting a password for every marked
+    account and storing one only through Jellyfin's own provider, a
+    converge posted Jellyfin's provider for each linked, marked account,
+    read it, set a password only where none was stored, and marked it again;
+    `--check` posted nothing. With Jellyfin answering 500 to the read, the
+    account was marked again and the run failed.
+- The firewall's Authentik exception: Jellyfin's `172.30.1.96` opened the
+  Pi's 443; a neighbour at `172.30.1.130` did not, nor did the Pi's 80, nor
+  another LAN host's 443.
+- Intro Skipper, against Jellyfin 10.11.11:
+  - release 1.10.11.24 matched the MD5 in the plugin's manifest and the
+    SHA-256 pinned here;
+  - it was installed, and loaded after one restart. Jellyfin listed it
+    Active, registered its two tasks, and wrote its `meta.json` with
+    `autoUpdate: false`;
+  - a second run, and `--check`, changed nothing;
+  - another version in its place was replaced by the pin, and a download
+    that did not match the pin installed nothing;
+  - disabled in the dashboard, it was reported, before and after the
+    restart that applies that;
+  - `JELLYFIN_INTRO_SKIPPER=false` removed it, and `true` put it back;
+  - the SSO plugin's install, moved into the same routine, installed 4.0.0.4,
+    which loaded beside it.
+- Transcoding, against Jellyfin 10.11.11 with the stand-in card: a converge
+  set NVENC and the declared codecs; a second run and `--check` changed
+  nothing; settings changed through the API made `--check` fail and a
+  converge put them back, confirmed by reading them again. A codec refused by
+  the decoder or the encoder, a failed tone map, a driver that does not
+  answer, a container without `nvidia-smi`, a probe killed part-way and a
+  refused API key each failed with Jellyfin left as it was; an empty API key
+  proved the card and set nothing. Every call ran as Jellyfin's account.
+  Straight after a restart, with `/health` already answering, Jellyfin's API
+  still answered 503, the window the `transcode` step can land in after
+  `sso` restarts Jellyfin: its calls now wait that out, for up to two
+  minutes, and give up once those pass with nothing answering.
+  Eight mutations of the codec lists and of `compose.gpu-nvidia.yaml` each
+  made `validate.sh` fail, and the toolkit's absence failed setup's
+  preflight.
+- Seeding, against qBittorrent 5.2.3 with Prowlarr 2.6.5 and Sonarr 4.0.20
+  in its namespace:
+  - `qbittorrent-seeding.sh` converged qBittorrent's defaults, then drift
+    set through its API as the options page sets it (a time limit, an
+    inactive limit, Remove), and `--check` failed each first; ratios of 1.5,
+    empty and absent converged too, and the limit survived a restart in
+    `qBittorrent.conf`;
+  - a 24 MiB episode downloaded from a stand-in seeder stopped in the second
+    it finished, having uploaded nothing ("Torrent reached the share ratio
+    limit. Torrent stopped."). Started again by hand, it was stopped within
+    ten seconds; force-started, it seeded on and the check failed; given a
+    ratio of its own, it seeded and the check noted it;
+  - Prowlarr's answers for an enabled private indexer failed the check with
+    no Seed Ratio and with 0, and passed with 1.0; an enabled public one and
+    a disabled private one were passed over. A refused key, and a stopped
+    Prowlarr or qBittorrent, each failed with the cause named;
+  - autobrr v1.87.0, built from its tag, beside stand-ins for qBittorrent
+    and Prowlarr, with filters, actions, indexers and a Torznab feed made
+    through its API, whose answers then shaped a stand-in autobrr's. An
+    action at ratio 0.5 for BeyondHD, whose Prowlarr indexer had 1.0,
+    failed, as did one with no ratio inheriting the global 0, and a feed read
+    through Prowlarr's indexer 7 below that indexer's 2.0; raised through the
+    API, all three passed, and an action handing BeyondHD to Sonarr was
+    noted. A key it never made was refused (401); with the key empty, the
+    check failed once autobrr had an account and noted it before, passing
+    setup's step on a fresh install. A key supplied to autobrr was replaced
+    with one of its own;
+  - against the stand-ins, thirty-three crafted cases: an action below its
+    tracker's ratio failed (0.99 against 1.0, and 0.004, which autobrr sends
+    as 0.00), at and above it passed; an action without a ratio was judged by
+    qBittorrent's global ratio (0, 0.5, 1, none), its category's and its
+    parent category's; a public indexer, by Prowlarr or by autobrr, was
+    passed over, and failed once Prowlarr called it private; a private
+    tracker Prowlarr lacks was noted and held to seeding at all; a tracker
+    was matched through a subdomain and a feed through Prowlarr's newznab
+    route; a feed outside Prowlarr was noted and not judged; a disabled
+    filter, action and indexer were passed over, and each failed once
+    enabled. autobrr stopped, with a key and without, the profile off, and
+    Prowlarr refusing its key each failed or noted with the cause named;
+  - against the same stand-ins, time limits: an action with Ratio 1.0 and a
+    Seed time of 1 minute, or 4319 against BeyondHD's Seed Time of 4320,
+    failed, and 4320 passed; any Seed time failed while Prowlarr gave the
+    tracker none, and 4320 failed against a Pack Seed Time of 10080, named as
+    the Pack Seed Time, as did a category's inactive limit of 4320; 4319
+    against that pair was named short of the Seed Time. Without one of its
+    own, a category's seeding limit (0, 60, a parent's 1) and inactive limit
+    (0, 60) each failed, and 4320, 10080 and -1 passed. A category `tv ` was
+    read as `tv`, and the template `{{ .Indexer }}` was judged by category
+    `beyondhd`'s 0.5. Each of these had passed before. One action for two
+    private trackers was counted once, Prowlarr refusing its key failed once
+    rather than twice, and so did qBittorrent refusing its key or stopped,
+    with autobrr on; with `COMPOSE_PROFILES` absent the check noted autobrr
+    off, where it had stopped on an unbound variable;
+  - qBittorrent 5.2.3 itself, with category limits written to its
+    `categories.json`, answered them as the check reads them, -2 for unset;
+    the check, run against it, failed an action under `autobrr`'s inactive
+    limit of 0 and one under `tv/hd`, inheriting `tv`'s seeding limit of 60,
+    and passed once each action had a Seed time of 4320 of its own and
+    neither used `autobrr`'s category. Against a Pack Seed Time of 10080 the
+    two failed again, named as falling short of the Pack Seed Time; with a
+    key qBittorrent refused (403), the check failed once;
+  - Sonarr's client test passed with Stop and refused Remove ("qBittorrent is
+    configured to remove torrents when they reach their Share Ratio Limit").
+    Its debug log tracked the stopped torrent as `Completed`, free to move
+    and remove, under the global 0, and as `Completed (readonly)` under a
+    ratio of its own;
+  - the `seeding` step ran from `setup.sh` as the operator, and `validate.sh`
+    failed seven malformed ratios and three malformed autobrr keys.
+- The LDAP outpost's retirement, with Compose 5.3.1 and a stand-in for its
+  container: with the service gone from the Compose file, `up -d` warned of
+  the container and left it running, `down` left it too, and
+  `up -d --remove-orphans` removed it; with the service still declared and
+  its profile off, `--remove-orphans` left it running. `172.30.1.53` left in
+  the firewall with no service fixed at it - bare, as `/32`, as `2887647541`
+  or `0xac1e0135`, inside `172.30.1.0/26` or `172.30.1.50-172.30.1.60`, in
+  the rule's set, in a rule of its own or in a named set - and `ldap` left in
+  `COMPOSE_PROFILES`, each made `validate.sh` fail; the same firewall with the
+  service still declared passed, and `172.30.1.52/31` there failed for `.52`.
+  With nft's listing refused, `validate.sh` noted the comparison as not made;
+  with the listing unreadable, the invariants failed instead of passing.
+  `@nh,96,32 0xac1e0135`, and `ip saddr 172.30.0.0/16`, each in a rule of
+  its own to the Pi's 443, passed, as section 5 records.
+- `check-tags.sh` across tag shapes, against GHCR's and Docker Hub's live tag
+  lists. GHCR's blob downloads were refused by the test network's proxy, so
+  each image's build date was Docker Hub's push date for the same tag, whose
+  linux/amd64 digest matched GHCR's. Jellyfin 10.11.11, which linuxserver
+  follows with 12.0 and 12.1 tagged only `12.0ubu2604-ls48` and
+  `12.1ubu2604-ls49` to `-ls51`, read as current before and now reads `!`,
+  newer in another tag shape, `12.1ubu2604-ls51`; the case the gateway's
+  script cites, `docker.io/tecnativa/docker-socket-proxy:0.3`, went from
+  current to `v0.5.0`. Every other linuxserver pin and every Docker Hub pin
+  read as before. Sonarr 4.0.20's eleven `5.14-2.0.0.5344-ls*` tags, and with
+  qBittorrent pinned at 5.2.4, its newest, thirty-three `14.x` build tags, all
+  built in 2020 or 2021, were dated and passed over, taking the run from 29 to
+  68 seconds. With a `12.1.1ubu2604-ls55` added to Jellyfin's list and dated
+  after the pin, ordering the candidates by every run of digits, as a first
+  draft did, put `ubu2604` above the third component and named
+  `12.1ubu2604-ls51`; ordered by the leading version first, it names
+  `12.1.1ubu2604-ls55`.
+- The plugin lines in `check-tags.sh`, against the live 9p4 and Intro Skipper
+  manifests with one release added each time, and Jellyfin at 10.11.11. An SSO
+  4.0.0.5 built for 10.11.12.0 was offered as newer before, by a prefix match
+  on 10.11, and is passed over now. Built for 10.11.11.1, it was offered by
+  that match, and an Intro Skipper 1.10.11.25 by a comparison that stopped at
+  three components; both are passed over now. Built for 10.11.11.0 or 10.11.11
+  the SSO release is offered, and 5.0.0.0 for 10.12.0.0, or 4.0.0.5 for
+  10.10.0.0, is not. `validate.sh` read `INTRO_SKIPPER_ABI` to three
+  components as well, and passed 10.11.11.1; it fails it now, as it fails
+  10.11.12.0 and 10.10.11.0 and passes the pinned 10.11.11.0.
+  `linuxserver/jellyfin:10.11.11` itself, given the pinned SSO archive with
+  its `meta.json` set to each target in turn, skipped the plugin at 10.11.12.0
+  and 10.11.11.1 and loaded it at 10.11.11.0 and 10.11.11 (`PluginManager.cs`,
+  `LoadManifest`, `_appVersion >= targetAbi`, with `_appVersion` the
+  assembly's 10.11.11.0).
+- `firewall.sh` against the values it renders, run as `make firewall` runs it,
+  `keep` typed, in a scratch network namespace with `/etc` overlaid, with nft
+  1.0.9. `VPN_ENDPOINT_PORT` at `1-65535` and at `53`, `PI_LAN_IP` naming a
+  second host and `ADMIN_SUBNET` at `10.0.0.0/8` each passed `nft -c` and were
+  loaded and persisted before, without `validate.sh`, which refuses all four;
+  whether trixie's nft 1.1.3 accepts them too is unverified, and no longer
+  matters, since the refusal now comes before nft runs. Each is refused now,
+  before anything is rendered, with nothing loaded or written, as are `LAN_IF`
+  at `ens*` or with a quote in it, a public or a `/24` entry in `DNS_SERVERS`,
+  the Pi at `172.30.1.96` or at `fd00::2`, two admin ranges or an IPv6 one,
+  the port `{ 51820, 53 }` and 853. `validate.sh` printed the same line for
+  each of the fourteen, both scripts now taking the rules from
+  `firewall_values` in `scripts/lib.sh`. Before, `firewall.sh` checked none of
+  these values, and `validate.sh`'s value checks passed an IPv6 Pi, resolver
+  or admin range, which only its `nft -c` check then failed: the template's
+  sets are `ipv4_addr`. With `firewall_values` made to fail, `validate.sh`
+  failed and `firewall.sh` stopped with nothing rendered. The test `.env`
+  applied as before, and `--check`, which passed the table it had loaded,
+  refused a port range written in afterwards.
+- The smoke test, run whole as it stands, in a network namespace of its own,
+  against stand-ins for the docker CLI and for the apps' APIs:
+  - a container Docker had restarted seven times, the last twelve seconds
+    before, as Decluttarr's thirty-second loop leaves it, passed as running
+    and healthy, and failed only while its healthcheck was starting. Reading
+    its restart count, the smoke test failed it either way, and one restart
+    290 seconds old; one three days old passed. On Docker 29.6.2, a real
+    container that exits after twelve seconds under `unless-stopped`, with
+    Decluttarr's healthcheck timings, read running and healthy in 65 of 120
+    half-second samples, running and starting in 55, and restarting in
+    none; standing in for Decluttarr, it passed the container check in five
+    runs of ten before and failed in ten of ten after. One restarted once,
+    eight minutes before, passed, and `docker restart` set the count to 0.
+  - Prowlarr taken out of gluetun's namespace, onto `media_direct` and
+    `media_apps` with its own port, and gluetun without that port or its
+    alias, passed `validate.sh` with output identical to the stack's, and
+    the smoke test printed nothing for it. Against `MEDIA_TUNNELLED`, both
+    failed it by name; so did `validate.sh` for a name in the list that no
+    stack declares and for a member missing from it.
+  - with Sonarr's request to the trace address failing, the smoke test
+    blamed DNS through the tunnel, which that request never uses: curl,
+    given `https://1.1.1.1/cdn-cgi/trace` in a namespace with no network and
+    no resolver, went straight to the connection, and given a name failed at
+    the lookup. The failure now names the address and gluetun's log.
+  - with the iptv profile on and Dispatcharr's 5656, 6379 and 8001
+    answering on `media_apps`, as a post-rules line narrowed to
+    `--dports 5432,8191` leaves them, the smoke test probed 5432 alone and
+    passed all of them as loopback only. It now probes each of the four,
+    and failed those three by name; each failure, and FlareSolverr's, says
+    the file does not refuse the port or gluetun did not apply it, where it
+    had blamed gluetun alone.
+  - an account without privileges, polling every `/proc/<pid>/cmdline`
+    while the smoke test ran, read all seven API keys it sends - the
+    \*arrs', qBittorrent's and Tdarr's - from curl's arguments. Handed to
+    curl on its standard input instead, none appeared; every check still
+    passed, and with every key changed each one failed.
+  - the port-forward hook, run in gluetun v3.41.3's image as gluetun runs
+    it, against a stand-in that answered after three seconds: the same
+    account read qBittorrent's key from wget's arguments. That wget is GNU
+    Wget 1.25.0, which refuses a `--config` on its standard input ("Exiting
+    due to error in /dev/stdin"; `file_exists_p` admits only a regular file,
+    read at v1.24.5, the newest tag reachable here). The key now reaches it
+    in a wgetrc of mode 0600, removed when the hook ends: the account saw
+    `--config=/tmp/tmp.cEofIa` and no key, the stand-in received the
+    header, and qBittorrent 5.2.3 took the forwarded port. Given a wrong
+    key, it kept its own port and the hook went on retrying.
+  - qBittorrent 5.2.3, seeded with an API key, then given each bypass
+    through its API: with `bypass_local_auth`, an anonymous caller from
+    outside the container was refused 403 and one on its loopback answered
+    200; with the subnet whitelist on, a caller inside it answered 200. The
+    preferences it returned in each state, served to the smoke test, passed
+    its refusal check every time; read for the two flags, each bypass, and
+    a preferences answer without the flag, failed, and both off passed.
+  - `qbittorrent-seeding.sh` and `jellyfin-plugins.sh`, run as they stand
+    against the same stand-ins: with qBittorrent's limits as `.env` gives
+    them, a force-started torrent and a private indexer without a Seed
+    Ratio, the smoke test said the seeding differed from `.env` and sent the
+    operator to `make seeding`, which changed nothing and failed the same
+    two; it said the same of FFmpeg without Chromaprint, which
+    `jellyfin-plugins.sh` cannot change either. Each header now says only
+    that the check failed, over every line it printed, and the drift a
+    converge repairs names it: a time limit set in qBittorrent, which
+    `make seeding` then put back, the next smoke test passing; Intro Skipper
+    present under `JELLYFIN_INTRO_SKIPPER=false`; and the plugin missing.
+  - `jellyfin-transcode.sh`, run as it stands with a stand-in card
+    answering in the probe's own terms: with the default
+    `JELLYFIN_HW_DECODE`, the smoke test said the card did every codec
+    `.env` gives it and dropped the note that VC-1 was taken on trust, and
+    with HEVC's sample failing it dropped that note too. Both notes now
+    follow the pass line, which claims only the codecs that could be tried.
+  - with HEVC's sample failing, `jellyfin-transcode.sh` noted HEVC as taken
+    on trust, passed `--check`, and a converge put `hevc` in Jellyfin's
+    hardware list. It now fails it, as a codec never tried on the card, and
+    leaves Jellyfin as it was; VC-1 alone is still noted. The card may well
+    decode such a codec, so the closing line says to run it again or take
+    out what the card cannot do or FFmpeg cannot make a sample of; a codec
+    the card refused still gets the advice to take it out. The smoke test's
+    header says only that the check failed, and the drift `make transcode`
+    repairs, Jellyfin's settings differing from `.env`, now names it.
+  - with nft and `firewall.sh` run as they stand, the rendered table loaded
+    in the test's own namespace and a copy bound over `/etc/nftables.conf`:
+    the Pi's accept missing from that file alone, from the loaded table
+    alone, and `LAN_IF` emptied in `.env` each gave the smoke test's one
+    line saying the loaded table differed. It now prints `firewall.sh`'s
+    own account under its failure: the file and its diff, the table and its
+    diff, and the render's error.
+  - `media-smoke.service` as `schedule.sh` writes it, on systemd 257.13 in a
+    Debian 13 container, ran the smoke test against the same stand-ins with
+    a card whose `nvidia-smi` never returns. The test's own probes took 29
+    seconds to reach the card's, and systemd ended the unit at fifteen
+    minutes, before the probe's own fifteen-minute bound: no line on the
+    card, none of the host checks, and a result of `timeout`. Given thirty
+    minutes, the probe's bound ended it, the card's failure was printed,
+    the host checks ran, and the unit failed with the test's exit code. That
+    failure gave no reason when the probe printed nothing; it now says the
+    card did not answer within fifteen minutes.
+- `firewall.sh` in a scratch network namespace, with `/etc` an overlay and a
+  stand-in `systemctl`: after a kept apply, `systemctl disable nftables`, the
+  drop-in removed or altered, and an apply cut short by a hangup between
+  installing `/etc/nftables.conf` and writing the drop-in each read as
+  nothing to do, to `--check` and to a rerun. Each now fails `--check`,
+  naming which, and a rerun writes the drop-in and enables the unit without
+  asking for `keep`; with everything in place, both still do nothing. A
+  masked unit had ended the apply without a word, and is now named: on
+  systemd 257.13, `systemctl enable --quiet nftables` printed `Failed to
+  enable unit: Unit /etc/systemd/system/nftables.service is masked` and
+  exited 1, and `systemctl is-enabled` answered `not-found` for a unit no
+  package installed, which `--check` reports as not installed. Its
+  prompt asks for the Pi's route only while `media-jellyfin` runs: on a
+  first install the `stack` step comes later, and Traefik v3.7.13, given
+  the gateway's Jellyfin service with nothing listening behind it,
+  answered 502 and, from its first health check, 503.
+- `host-prep.sh` with `/etc` an overlay and stand-ins for Docker and
+  systemd: with `torrents/` and `media/tv`, or the leaves `torrents/tv` and
+  `transcode`, replaced by the containers' account with links to root-owned
+  directories, the previous script made each target 2000:2000 2775 and passed.
+  It now stops at the first link, naming it, and leaves every target as it
+  was; with the directories put back it passes. Against a loop exchanging
+  `torrents/` with such a link, the previous script re-owned the target in
+  18 of 40 runs, this one in none.
+- Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
+  `firewall.sh --check` - which then still passed - was rewritten to compare
+  the live table. Twenty-five mutations of the stacks, the firewall template,
+  the renderer's variables and `.env` each made `validate.sh` fail; one did so
+  with a message naming the network instead of the service, since corrected.
+- An audit of `validate.sh`'s own checks, each crafted case run on a copy of
+  the repository with the test `.env`. Unless a case says otherwise, each
+  passed before its change and fails after it, and the test `.env` as it
+  stands still passes:
+  - `BACKUP_DEST` at or under `CONFIG_ROOT` (`/srv/media/config`, with or
+    without a trailing `/`, and `/srv/media/config/backup`) or `DATA_ROOT`
+    (`/srv/media/data/backup`), and `DATA_ROOT` equal to `CONFIG_ROOT`;
+    `/srv/media/config-backup` and `/srv/media/backup` pass. With
+    `BACKUP_DEST` under `CONFIG_ROOT`, four runs of `backup.sh` wrote
+    archives of 1.5, 2.9, 5.8 and 11.6 MB, each holding every earlier one.
+  - `VPN_SERVICE_PROVIDER=ProtonVPN` or `PROTONVPN` with
+    `WIREGUARD_ENDPOINT_PORT` set, and `Custom` with no endpoint, which the
+    pinned gluetun refused at start ("endpoint port is set", "endpoint IP is
+    not set") as it does the lower-case names.
+  - a mis-indented line in either `#% else` block of Janitorr's template,
+    with `janitorr` on and `requests` and `stats` off, which only the render
+    with this `.env` holds; the same line in an `#% if` block failed before
+    too. With `yq` off the `PATH`, a mis-indented key in the template passed
+    with nothing said, and is now noted as not parsed (section 7).
+  - `VARS` in `scripts/render.sh` re-quoted with double quotes, which `sh`
+    reads the same, alone and with `JANITORR_JELLYFIN_PASSWORD` dropped from
+    config-render's environment; `scripts/jellyfin-plugins.sh` renamed; and
+    Jellyfin's service renamed in the stack and both GPU files. Each stopped
+    its check's Python with a traceback, and the check then passed on the
+    empty output; each now fails, saying the check stopped.
+  - an override file in `COMPOSE_FILE` making Jellyfin privileged,
+    publishing 8097 on every address and mounting the Docker socket,
+    setting gluetun's upstream resolver to plain DNS, or giving gluetun's
+    `FIREWALL_OUTBOUND_SUBNETS` the Pi's `/32` or a `DNS_SERVERS` address's;
+    and `privileged` added to `compose.gpu-nvidia.yaml`'s anchor with that
+    file in `COMPOSE_FILE`. The invariants read only `compose.yaml` with the
+    Intel file, and the resolver entries only in `.env`; they now read the
+    model `COMPOSE_FILE` starts as well. When the two models give the same
+    failures they are listed once; otherwise each model's are listed under
+    its name, a failure both share under both. The same change in the Intel
+    file failed before too. A `COMPOSE_FILE` naming a missing file leaves
+    the Intel model and the NVIDIA file checked, and only its own model
+    reported as not checked.
+  - an image tag that names less than a whole release: gluetun's `v3`,
+    `v3.41`, `nightly` and `edge`, Postgres's `18-alpine`, and `alpine:3.24`,
+    which config-render and `smoke.sh`'s probe were pinned to. Docker Hub
+    gave `3.24` the digest of `3.24.2`, pushed after `3.24.0` and `3.24.1`
+    had held it, and `check-tags.sh` called `3.24` and gluetun's `v3` current
+    while it reported `3.24.1` behind `3.24.2`. Both now pin `3.24.2`, the
+    same image; `latest` failed before too.
+  - Sonarr's three `SONARR__AUTH__` variables, or Bookshelf's
+    `READARR__AUTH__` ones, deleted from `stacks/vpn.yaml`, and Prowlarr's
+    `PROWLARR__AUTH__APIKEY` alone: the check judged only the variables
+    present, and required the method and requirement only beside a key.
+    Radarr's `RADARR__AUTH__REQUIRED` alone failed before too.
+  - Jellyfin given a fixed address on a network missing from
+    `MEDIA_NETWORKS`, alone and with gluetun's control server on `:8000` and
+    Jellyfin's media mount writable. The invariants' Python stopped on the
+    address, which already failed rather than passed, but in place of the
+    network it was reporting and every check after it; all three are now
+    listed, as they were with the network attached without an address.
+  - Seerr fixed at `172.30.1.9`, and Jellyfin moved there, an address the
+    firewall names only as the start of `172.30.1.96`: the template was
+    searched for it as a substring. With nft's listing at hand, Jellyfin's
+    move already failed for leaving `172.30.1.96` behind; without nft it
+    passed. `172.30.1.97` failed before too.
+  - qBittorrent taken out of gluetun's namespace onto `media_direct`, with
+    its alias on gluetun's `media_apps` endpoint kept or removed, and an alias
+    there for Jellyfin, which is not a member: the namespace checks ran only
+    for services already in it, so nothing said which must be.
+  - gluetun joined to `media_direct` or `media_ingress` beside `media_vpn`:
+    nothing read gluetun's own networks but for its aliases. Joined to
+    `media_db`, an internal network, it passes.
+  - `VM_MEDIA_HOST` set to `0.0.0.0`, `127.0.0.1`, `255.255.255.255` or
+    `169.254.1.1`, and `DNS_SERVERS` to `127.0.0.53`. Python counts each as
+    private, both at 3.11 and in 3.13.5's `ipaddress`, and with `0.0.0.0`
+    every port was published on every address while the ports invariant,
+    which compares each binding with `VM_MEDIA_HOST`, held. `8.8.8.8`
+    failed before too. `192.0.2.1`, a documentation address, still passes:
+    Python counts it as private and as none of unspecified, loopback,
+    link-local or reserved. For `PI_LAN_IP` and `DNS_SERVERS` the rule is
+    in `firewall_values`, so `firewall.sh` refuses `PI_LAN_IP=0.0.0.0` and
+    `DNS_SERVERS=127.0.0.53` before it renders; with the rule in
+    `validate.sh` alone, it rendered both.

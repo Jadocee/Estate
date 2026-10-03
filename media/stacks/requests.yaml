@@ -1,0 +1,42 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  seerr:
+    <<: *hardening
+    # Overseerr and Jellyseerr merged into Seerr; Jellyseerr's last release was
+    # 2.7.3. Seerr migrates a Jellyseerr configuration directory in place.
+    image: ghcr.io/seerr-team/seerr:v3.4.1
+    container_name: media-seerr
+    profiles: [requests]
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    init: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      LOG_LEVEL: info
+      PORT: "5055"
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/seerr:/app/config
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:5055:5055
+    networks:
+      - direct
+      - apps
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5055/api/v1/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  apps:
+    external: true
+    name: media_apps

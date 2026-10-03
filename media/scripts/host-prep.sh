@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Prepares the VM for the stack: the account, the directory trees, Docker's
+# daemon settings and the declared networks. Safe to re-run; it changes only
+# what differs, and restarts Docker only when daemon.json does.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+
+for tool in docker nft python3; do
+  command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, step 1)." >&2; exit 1; }
+done
+if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
+  echo "note: qemu-guest-agent is not installed. Proxmox then cannot freeze the"
+  echo "      filesystem for a consistent backup or shut the VM down cleanly:"
+  echo "      apt install qemu-guest-agent, and enable the agent in the VM's options."
+fi
+
+# --- the account ------------------------------------------------------------
+# --system only inside the system range, where it is meant; above it useradd
+# accepts the ID and warns about it.
+sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
+sys_user=(); (( PUID < 1000 )) && sys_user=(--system)
+if ! getent group "${PGID}" >/dev/null; then
+  groupadd "${sys_group[@]}" --gid "${PGID}" media
+  echo "Created group media (${PGID})."
+fi
+if ! getent passwd "${PUID}" >/dev/null; then
+  useradd "${sys_user[@]}" --uid "${PUID}" --gid "${PGID}" --no-create-home \
+    --home-dir /nonexistent --shell /usr/sbin/nologin media
+  echo "Created service account media (${PUID}) - no login, no home."
+fi
+account="$(getent passwd "${PUID}" | cut -d: -f1)"
+group="$(getent group "${PGID}" | cut -d: -f1)"
+if [[ -n "${SUDO_USER:-}" ]] && ! id -nG "${SUDO_USER}" | tr ' ' '\n' | grep -qx "${group}"; then
+  echo "note: ${SUDO_USER} is not in ${group}, so editing the library needs sudo."
+  echo "      usermod -aG ${group} ${SUDO_USER} gives it group write, from its next login."
+fi
+
+# --- the trees --------------------------------------------------------------
+# setgid on the data tree so everything created under it keeps the stack's
+# group, whichever account creates it; with UMASK=002 that keeps it writable.
+# That account can replace anything inside DATA_ROOT, so below it the tree is
+# walked by file descriptor and never through a link: a chown by path would
+# follow one, and hand that account whatever directory it names.
+data_dirs=()
+while IFS= read -r dir; do
+  if [[ "${dir}" == "${DATA_ROOT}"/* ]]; then
+    data_dirs+=("${dir#"${DATA_ROOT}"/}")
+  else
+    install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
+  fi
+done < <(media_dirs)
+install -d -o "${PUID}" -g "${PGID}" -m 2775 "${DATA_ROOT}"
+PUID="${PUID}" PGID="${PGID}" python3 - "${DATA_ROOT}" "${data_dirs[@]}" <<'TREES'
+import os, sys
+root, uid, gid = sys.argv[1], int(os.environ["PUID"]), int(os.environ["PGID"])
+top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+for rel in sys.argv[2:]:
+    fd, here = os.dup(top), root
+    for name in rel.split("/"):
+        here += "/" + name
+        try:
+            os.mkdir(name, 0o2775, dir_fd=fd)
+        except FileExistsError:
+            pass
+        try:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        except OSError:
+            sys.exit(f"{here} is a link or a file, not a directory, and only the containers write there.\n"
+                     "Nothing was changed through it. See what replaced it, then run this again.")
+        os.close(fd)
+        fd = below
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, 0o2775)
+    os.close(fd)
+TREES
+chown "${PUID}:${PGID}" "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
+chmod 0750 "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
+chmod 0700 "${CONFIG_ROOT}/rendered"
+
+# One filesystem, or every import is a copy: link() refuses to cross devices,
+# and the *arrs then fall back to copying without saying why.
+dev_torrents="$(stat -c %d "${DATA_ROOT}/torrents")"
+dev_media="$(stat -c %d "${DATA_ROOT}/media")"
+if [[ "${dev_torrents}" != "${dev_media}" ]]; then
+  echo "${DATA_ROOT}/torrents and ${DATA_ROOT}/media are on different filesystems." >&2
+  echo "Hardlinks and atomic moves cannot cross them, so every import would be a" >&2
+  echo "full copy. Put both on the one filesystem (docs/01-proxmox.md, storage)." >&2
+  exit 1
+fi
+probe="$(mktemp -p "${DATA_ROOT}/torrents")"
+if ! ln "${probe}" "${DATA_ROOT}/media/.hardlink-probe" 2>/dev/null; then
+  rm -f "${probe}"
+  echo "${DATA_ROOT} does not support hardlinks between torrents/ and media/." >&2
+  exit 1
+fi
+rm -f "${probe}" "${DATA_ROOT}/media/.hardlink-probe"
+if [[ "$(stat -c %d "${DATA_ROOT}")" == "$(stat -c %d /)" ]]; then
+  echo "note: DATA_ROOT is on the VM's root filesystem. A full library then fills"
+  echo "      the disk the OS and the databases need."
+fi
+if [[ -d "${BACKUP_DEST}" && "$(stat -c %d "${BACKUP_DEST}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
+  echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
+  echo "      both. Proxmox's own backup of this disk is then the only other copy."
+fi
+echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${group}."
+
+# --- the Docker daemon ------------------------------------------------------
+# userland-proxy false keeps the Pi's address as the source of every inbound
+# connection, which the firewall's one accept depends on. The containers that
+# egress directly resolve through DNS_SERVERS, the only LAN addresses the
+# firewall lets them reach on 53.
+mkdir -p /etc/docker
+candidate="$(mktemp)"
+DNS_SERVERS="${DNS_SERVERS}" python3 - "${candidate}" <<'DAEMON'
+import json, os, sys
+config = {
+    "userland-proxy": False,
+    "live-restore": True,
+    "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
+    "log-driver": "json-file",
+    "log-opts": {"max-size": "10m", "max-file": "3"},
+}
+with open(sys.argv[1], "w") as fh:
+    json.dump(config, fh, indent=2)
+    fh.write("\n")
+DAEMON
+if cmp -s "${candidate}" /etc/docker/daemon.json; then
+  echo "Docker daemon configuration already correct - not restarting."
+else
+  install -m 0644 "${candidate}" /etc/docker/daemon.json
+  echo "Docker daemon configuration updated; restarting docker."
+  systemctl restart docker
+  if [[ -n "$(docker ps -aq --filter name=^media- 2>/dev/null)" ]]; then
+    echo "Existing media-* containers keep their old settings until recreated:"
+    echo "  docker compose up -d --force-recreate"
+  fi
+fi
+rm -f "${candidate}"
+
+# --- the networks -----------------------------------------------------------
+for entry in "${MEDIA_NETWORKS[@]}"; do
+  IFS='|' read -r name subnet range internal bridge <<<"${entry}"
+  if docker network inspect "${name}" >/dev/null 2>&1; then
+    # A bridge name is fixed at creation and Docker cannot rename one. A
+    # network made without it carries br-<hash>, which the firewall drops as
+    # undeclared, so every container on it would lose its traffic.
+    have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "${name}")"
+    if [[ "${have}" != "${bridge}" ]]; then
+      echo "Network ${name} is on bridge '${have:-<Docker-generated>}', not '${bridge}'." >&2
+      echo "The firewall drops traffic on any bridge it does not name. Recreate it:" >&2
+      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+      exit 1
+    fi
+  else
+    args=(network create --driver bridge --subnet "${subnet}" --ip-range "${range}"
+          -o "com.docker.network.bridge.name=${bridge}")
+    [[ "${internal}" == "true" ]] && args+=(--internal)
+    docker "${args[@]}" "${name}" >/dev/null
+    echo "Created network ${name} on ${bridge}."
+  fi
+done

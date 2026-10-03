@@ -1,0 +1,53 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  jellyfin:
+    <<: *hardening
+    image: ghcr.io/linuxserver/jellyfin:10.11.11
+    container_name: media-jellyfin
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+      - KILL
+    environment:
+      PUID: ${PUID:?PUID must be set in .env}
+      PGID: ${PGID:?PGID must be set in .env}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      TZ: ${TZ:?TZ must be set in .env}
+      JELLYFIN_PublishedServerUrl: https://media.${DOMAIN:?DOMAIN must be set in .env}
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/jellyfin:/config
+      # Read-only: the most exposed service in the stack cannot delete or
+      # rewrite the library it serves. Artwork and NFOs stay under /config.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/media:/data/media:ro
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096:8096
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's one exception to
+      # "direct egress is internet only" - single sign-on exchanging its code
+      # with Authentik on the Pi's 443 - can never fall to another container.
+      direct:
+        ipv4_address: 172.30.1.96
+      apps: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8096/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  apps:
+    external: true
+    name: media_apps

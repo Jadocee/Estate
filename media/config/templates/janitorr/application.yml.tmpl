@@ -1,0 +1,126 @@
+# profile: janitorr
+# Rendered by scripts/render.sh on every `up`, from Janitorr v1.8.0's own
+# application-template.yml. The deletion policy below is this deployment's:
+# change it here, where the change is versioned, not in the rendered output.
+server:
+  port: 8978
+
+logging:
+  level:
+    com.github.schaka: INFO
+  threshold:
+    file: NONE
+
+file-system:
+  access: true
+  validate-seeding: true
+  leaving-soon-dir: "/data/media/leaving-soon"
+  media-server-leaving-soon-dir: "/data/media/leaving-soon"
+  from-scratch: true
+  # The library's own filesystem, not the container's root.
+  free-space-check-dir: "/data/media"
+
+application:
+  dry-run: ${JANITORR_DRY_RUN}
+  run-once: false
+  whole-tv-show: false
+  whole-show-seeding-check: false
+  leaving-soon: 14d
+  exclusion-tags:
+    - "janitorr_keep"
+
+  media-deletion:
+    enabled: true
+    # Free-space percentage to age: nothing is deleted until the disk is
+    # below the highest percentage listed.
+    movie-expiration:
+      5: 15d
+      10: 30d
+      15: 60d
+      20: 90d
+    season-expiration:
+      5: 15d
+      10: 20d
+      15: 60d
+      20: 120d
+
+  tag-based-deletion:
+    enabled: false
+    minimum-free-disk-percent: 100
+    schedules: []
+
+  episode-deletion:
+    enabled: false
+    tag: janitorr_daily
+    max-episodes: 10
+    max-age: 30d
+
+clients:
+  sonarr:
+    enabled: true
+    url: "http://sonarr:8989"
+    api-key: "${SONARR_API_KEY}"
+    delete-empty-shows: true
+    determine-age-by: MOST_RECENT
+    import-exclusions: false
+  radarr:
+    enabled: true
+    url: "http://radarr:7878"
+    api-key: "${RADARR_API_KEY}"
+    only-delete-files: false
+    determine-age-by: MOST_RECENT
+    import-exclusions: false
+  bazarr:
+    enabled: false
+    url: "http://bazarr:6767"
+    api-key: "unused"
+
+  jellyfin:
+    enabled: true
+    url: "http://jellyfin:8096"
+    api-key: "${JELLYFIN_API_KEY}"
+    username: "${JANITORR_JELLYFIN_USER}"
+    password: "${JANITORR_JELLYFIN_PASSWORD}"
+    delete: true
+    leaving-soon-tv: "Shows (Leaving Soon)"
+    leaving-soon-movies: "Movies (Leaving Soon)"
+    leaving-soon-type: MOVIES_AND_TV
+  # Janitorr binds every client's url, api-key and credentials even when the
+  # client is disabled, and refuses to start without them, so the unused ones
+  # carry placeholders.
+  emby:
+    enabled: false
+    url: "http://localhost:8096"
+    api-key: "unused"
+    username: "unused"
+    password: "unused"
+
+#% if requests
+  jellyseerr:
+    enabled: true
+    url: "http://seerr:5055"
+    api-key: "${SEERR_API_KEY}"
+    match-server: false
+#% else
+  jellyseerr:
+    enabled: false
+    url: "http://localhost:5055"
+    api-key: "unused"
+#% end
+
+#% if stats
+  jellystat:
+    enabled: true
+    whole-tv-show: false
+    url: "http://jellystat:3000"
+    api-key: "${JELLYSTAT_API_KEY}"
+#% else
+  jellystat:
+    enabled: false
+    url: "http://localhost:3000"
+    api-key: "unused"
+#% end
+  streamystats:
+    enabled: false
+    url: "http://localhost:3000"
+    api-key: "unused"

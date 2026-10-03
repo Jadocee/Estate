@@ -1,0 +1,99 @@
+#!/usr/sbin/nft -f
+
+# Replaces its own table and nothing else. Docker keeps its rules in tables of
+# its own, which `nft flush ruleset` would empty too, so this file is applied
+# only by scripts/firewall.sh.
+
+table inet media
+delete table inet media
+
+table inet media {
+  set pi {
+    type ipv4_addr
+    elements = { ${PI_LAN_IP} }
+  }
+
+  set ssh_from {
+    type ipv4_addr
+    flags interval
+    elements = { ${PI_LAN_IP}, ${ADMIN_SUBNET} }
+  }
+
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
+                  echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
+
+    # Host services only. A published container port never arrives here:
+    # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
+    # is where the stack's own ports are guarded. Containers reach no host
+    # service either; nothing in the stack needs one.
+    iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
+
+    limit rate 5/minute log prefix "media-input-drop " level info
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    # Ahead of Docker's own rules, so a drop here is final and an accept only
+    # hands the packet on to them: this table narrows what Docker allows and
+    # never widens it.
+    type filter hook forward priority filter - 10; policy accept;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # Into the stack. A connection to a published port has been DNAT'd by the
+    # time it arrives, and the Pi is the only source admitted to any of them:
+    # that is what makes the gateway's forward authentication a gate rather
+    # than a detour. There is no port list to keep in step - a port published
+    # later is refused the same way. The Pi also stands for every WireGuard
+    # peer, which wg-easy masquerades to PI_LAN_IP, so the apps keep their own
+    # logins (AGENTS.md section 5).
+    iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
+    iifname "${LAN_IF}" counter drop comment "nothing else from the LAN reaches a container"
+
+    # Out of the stack, per bridge. The VPN bridge carries the tunnel and
+    # nothing else: gluetun's firewall is the first kill switch, and this is a
+    # second one, outside the container that holds NET_ADMIN.
+    iifname "media-vpn" oifname "${LAN_IF}" ip daddr != @private udp dport ${VPN_ENDPOINT_PORT} accept comment "the WireGuard tunnel"
+    iifname "media-vpn" counter drop comment "nothing else leaves the VPN bridge"
+
+    # Direct egress is the internet and never the LAN: a compromised Jellyfin
+    # can reach no host in the house but the resolvers, and the Pi's 443 for
+    # Authentik - where it is one more LAN client, admitted only to the routes
+    # every LAN device already reaches.
+    iifname "media-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
+    iifname "media-direct" oifname "${LAN_IF}" ip saddr 172.30.1.96 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Jellyfin's single sign-on"
+    iifname "media-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
+
+    iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress only: answers the Pi, starts nothing"
+    iifname { "media-apps", "media-db" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
+
+    # Named, not br-*. A bridge Docker made for an undeclared network - a
+    # Compose default network, a hand-made one - sends and receives nothing.
+    iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting"
+    oifname "docker0" accept
+    iifname != { "${LAN_IF}", "media-vpn", "media-direct", "media-ingress", "media-apps", "media-db" } counter drop comment "an undeclared bridge"
+    oifname != { "${LAN_IF}", "media-vpn", "media-direct", "media-ingress", "media-apps", "media-db" } counter drop comment "an undeclared bridge"
+  }
+}

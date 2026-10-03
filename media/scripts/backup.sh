@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Backs up CONFIG_ROOT to BACKUP_DEST, without stopping anything:
+#   every SQLite database through SQLite's online backup API,
+#   each Postgres database through pg_dump,
+#   the rest of the tree as files.
+#
+# Never the library. It is re-obtainable, and too large to copy nightly beside
+# the rest; nothing else copies it either, as this host keeps no Proxmox
+# backups (docs/01-proxmox.md section 4).
+#
+# A live database file is not copied with the rest. Read in one pass while the
+# application writes, it collects pages from different transactions and can
+# restore to something that does not open - or, worse, to something that
+# opens and is wrong.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
+# A recipient asks for .env in every archive. Without age, each would leave it
+# out and the run would still succeed, so nothing would report it.
+[[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || command -v age >/dev/null ||
+  { echo "BACKUP_AGE_RECIPIENT is set, and age is required to encrypt .env to it: apt install age." >&2; exit 1; }
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+install -d -m 0700 "${BACKUP_DEST}"
+archive="${BACKUP_DEST}/media-${stamp}.tar.gz"
+stage="$(mktemp -d "${BACKUP_DEST}/.staging-XXXXXX")"
+# The .partial too: no prune matches it, and one left by a full disk or a
+# timeout would take the room every later night needs.
+trap 'rm -rf "${stage}" "${archive}.partial"' EXIT
+mkdir -p "${stage}/sqlite" "${stage}/postgres"
+
+# Directories whose contents are caches, logs or regenerated on demand. The
+# Postgres data directories are here because they are dumped instead, and
+# rendered/ because every `up` writes it again from .env. Dispatcharr's DVR
+# writes to /data/recordings, fixed in v0.31.0 (apps/channels/tasks.py): media,
+# like the library, and growing while a recording runs.
+EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
+          dispatcharr/recordings)
+
+python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
+import os, sqlite3, sys, urllib.parse
+
+src_root, out_root, live_list, *excluded = sys.argv[1:]
+skip_names = {e for e in excluded if "/" not in e}
+skip_paths = {os.path.join(src_root, e) for e in excluded if "/" in e}
+taken = failed = 0
+live = []
+
+for dirpath, dirnames, filenames in os.walk(src_root):
+    dirnames[:] = [d for d in dirnames
+                   if d not in skip_names and os.path.join(dirpath, d) not in skip_paths]
+    for name in filenames:
+        path = os.path.join(dirpath, name)
+        # A regular file only: opening a named pipe waits for a writer, and
+        # with it the whole backup.
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as fh:
+                if fh.read(16) != b"SQLite format 3\x00":
+                    continue
+        except OSError:
+            continue
+        rel = "./" + os.path.relpath(path, src_root)
+        # live.list is one tar pattern a line: tar 1.35 reads it on newlines
+        # even with --null (src/names.c), and gnulib's add_exclude_fp trims
+        # white space from each line's end. The part of a name after a newline
+        # would leave out every file of that name, in every directory; a name
+        # trimmed would archive the live database and leave out a file of the
+        # shorter name.
+        if "\n" in rel or rel != rel.rstrip(" \t\n\v\f\r"):
+            print(f"FAIL {os.path.relpath(path, src_root)!r}: a newline or trailing white space in its path", file=sys.stderr)
+            failed += 1
+            continue
+        live += [rel + suffix for suffix in ("", "-wal", "-shm", "-journal")]
+        # The *arrs' log databases are large and worthless after a restore.
+        if name == "logs.db":
+            continue
+        dest = os.path.join(out_root, os.path.relpath(path, src_root))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        try:
+            # mode=ro: the plain form creates a missing file, so a wrong path
+            # would yield an empty database that passes every check below.
+            # Quoted, or a ? or # in the path starts the URI's query or
+            # fragment, dropping mode=ro with the rest, and %XX is decoded.
+            uri = f"file:{urllib.parse.quote(path)}?mode=ro"
+            src = sqlite3.connect(uri, uri=True, timeout=100)
+            dst = sqlite3.connect(dest)
+            src.backup(dst, pages=-1)
+            verdict = dst.execute("PRAGMA quick_check").fetchone()[0]
+            dst.close()
+            src.close()
+            if verdict != "ok":
+                raise sqlite3.DatabaseError(verdict)
+            taken += 1
+        except sqlite3.Error as exc:
+            print(f"FAIL {os.path.relpath(path, src_root)}: {exc}", file=sys.stderr)
+            failed += 1
+
+with open(live_list, "w") as fh:
+    fh.write("\n".join(live) + "\n")
+print(f"sqlite: {taken} databases snapshotted, {failed} failed")
+sys.exit(1 if failed else 0)
+SNAP
+
+running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+# A data directory is never archived as files, so a server that is not running
+# leaves its database in no form in the archive: with its profile on, that is
+# a failed backup, not a quiet one.
+not_dumped() { echo "FAIL $1 is not running, and the $2 profile is on: its database was not dumped" >&2; exit 1; }
+if running media-jellystat-db; then
+  docker exec media-jellystat-db pg_dump -U jfstat -d jfstat -Fc > "${stage}/postgres/jellystat.dump"
+  echo "postgres: jellystat dumped"
+elif profile_on stats; then
+  not_dumped media-jellystat-db stats
+fi
+if running media-dispatcharr; then
+  # The bundled server trusts its own Unix socket.
+  docker exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
+    > "${stage}/postgres/dispatcharr.dump"
+  echo "postgres: dispatcharr dumped"
+elif profile_on iptv; then
+  not_dumped media-dispatcharr iptv
+fi
+
+tar_excludes=()
+for e in "${EXCLUDES[@]}"; do
+  if [[ "${e}" == */* ]]; then
+    tar_excludes+=("--exclude=./${e}")
+  else
+    tar_excludes+=("--exclude=${e}")
+  fi
+done
+# The live database files are left out by exact path - exactly the ones the
+# snapshot step found, so a *.db file that is not SQLite is still archived.
+# Nothing is stopped, so a plain file can change, shrink or go while tar reads
+# it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
+# and a file that shrank as what it had read, padded with zeros to the size it
+# began with. That is the copy this backup means to take; 2 is a failure.
+tar_rc=0
+tar -C "${CONFIG_ROOT}" "${tar_excludes[@]}" \
+    --no-wildcards --exclude-from="${stage}/live.list" \
+    -cf "${stage}/config.tar" . || tar_rc=$?
+(( tar_rc <= 1 )) || exit "${tar_rc}"
+rm -f "${stage}/live.list"
+
+# .env holds every credential in the stack. With an age recipient it travels
+# encrypted; without one, only the variable names are recorded, so a restore
+# knows what it has to supply.
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"
+else
+  grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
+  echo "note: .env NOT included - set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
+fi
+
+(cd "${stage}" && find . -type f ! -name MANIFEST -print0 | sort -z | xargs -0 sha256sum > MANIFEST)
+tar -C "${stage}" -czf "${archive}.partial" .
+mv "${archive}.partial" "${archive}"
+chmod 0600 "${archive}"
+echo "wrote ${archive} ($(du -h "${archive}" | cut -f1))"
+
+mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' -printf '%f\n' | sort -r | tail -n +$(( BACKUP_KEEP + 1 )))
+for f in "${old[@]}"; do
+  rm -f "${BACKUP_DEST}/${f}"
+  echo "pruned ${f}"
+done
