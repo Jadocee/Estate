@@ -4,6 +4,8 @@ http:
       plugin:
         crowdsec:
           enabled: "true"
+          # At INFO the plugin logs no ban and no AppSec refusal, only AppSec
+          # errors and outages; DEBUG, briefly, says why a request was refused.
           logLevel: INFO
           crowdsecMode: stream
           crowdsecLapiScheme: http
@@ -26,7 +28,9 @@ http:
           # reports no Content-Length for every request, AGENTS.md §8), which
           # upstream #386 narrows to POST/PUT/PATCH - carried, as of 2026-09-25,
           # only by the v1.8.0-alpha pre-release. Re-read the list at the next
-          # plugin bump before touching this value.
+          # plugin bump before touching this value. Only callers outside
+          # clientTrustedIPs reach this check, and lan-only refuses them on
+          # every chain carrying this middleware, so it is not seen here.
           crowdsecAppsecUnreadableBodyBlock: "true"
           updateIntervalSeconds: "15"
           # -1 is the plugin's documented "never block" sentinel. The default,
