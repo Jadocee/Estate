@@ -61,42 +61,71 @@ In this order. Each step names where its detail lives.
 1. **Before merging the gateway branch**, run L7's live test against the
    running Traefik: AGENTS.md §7a item 5 gives the commands and the expected
    routers. The rule changed from `HostRegexp` to ``Host(`*.${DOMAIN}`)``.
-2. **The standby first, then the Pi, in one sitting** (L6; docs/07-standby.md
-   §9.6 and drill 10): on the Zero, `make firewall` (keep), `make up`,
-   `make adguard`; copy only the certificate to the Pi's
-   `STANDBY_ADGUARD_CERT`. Every sync fails until both are done.
+   The pull it needs puts this pass's scripts under the Pi's timers at once:
+   with failover configured, `gateway-standby-sync.timer` fails every run
+   until step 2 is done, and the daily `gateway-smoke.timer` fails on checks
+   later steps satisfy, such as wg-easy's TOTP (step 5). Run steps 1 to 3 in
+   one sitting, or stop both timers first
+   (`sudo systemctl stop gateway-standby-sync.timer gateway-smoke.timer`):
+   step 3's `make reload` starts them again.
+2. **With failover configured, the standby first, then the Pi, in one
+   sitting** (L6; docs/07-standby.md §9.6, "A standby built before it served
+   HTTPS", and drill 10): on the Zero, pull its repository, then
+   `make firewall` (keep), `make up`, `make adguard`; copy only the
+   certificate to the Pi's `STANDBY_ADGUARD_CERT`. Every sync fails until
+   both are done.
 3. **On the Pi**, `make reload`, and type `keep` at the firewall step. This
    loads B1's `ct status dnat` accepts and loopback drop, D1's
    `IPv6AcceptRA=no`, D2's `gw-ddns` rules and B2's switch (off). Inside the
    120-second window, run the checks in AGENTS.md §7.21; then the
    `nft list table ip raw` and `nc` checks it lists.
 4. **Set the new `.env` values** where wanted, each documented in
-   `.env.example`: `CF_DDNS_API_TOKEN` (D2: a token of its own, Zone:DNS:Edit
-   on `WG_HOST`'s zone only; docs/01-install.md), `HEARTBEAT_URL` (D8: a
-   healthchecks.io check, period 5 min, grace 10 min, alerting outside the
-   house; the Zero gets its own). Then `make reload`.
+   `.env.example`: `CF_DDNS_API_TOKEN` together with `COMPOSE_PROFILES=ddns`,
+   since `make validate` refuses either without the other (D2: a token of its
+   own, Zone:DNS:Edit on `WG_HOST`'s zone only; docs/01-install.md), and
+   `HEARTBEAT_URL` (D8: a healthchecks.io check, period 5 min, grace 10 min,
+   alerting outside the house). Delete any `CROWDSEC_ENROLL_KEY` line, which
+   nothing reads now; if it held a key, the enrolment it made persists with
+   context sharing on, which `make smoke` fails, so run
+   `docker compose exec crowdsec cscli console disable context` and
+   `docker compose restart crowdsec` (docs/03-security.md). Then
+   `make reload`. The Zero gets a `HEARTBEAT_URL` of its own, in its `.env`;
+   on the Zero, `make schedule` installs its timer, since the standby has no
+   `make reload`.
 5. **wg-easy's TOTP** (D9, B3): after the vpn step, turn it on in wg-easy's
    UI (Account, Enable Two Factor Authentication). `sudo make smoke` fails
    until it is on.
 6. **Authentik** (D5): delete the hand-made LDAP outpost, its application and
-   its provider (docs/01-install.md, Post-install step 4). Deactivate
-   `akadmin` once a named administrator exists (§1 below).
+   its provider, and take `ldap` out of `MEDIA_PROFILES` in the Pi's `.env`,
+   as step 8 takes it out of the media VM's `COMPOSE_PROFILES`
+   (docs/01-install.md, Post-install step 4). Deactivate `akadmin` once a
+   named administrator exists (§1 below).
 7. **AdGuard** (B4): `make adguard-filters`, then read
    `/control/filtering/status` (docs/07-standby.md §11, drill 9): one enabled
    AdGuard DNS filter.
-8. **On the media VM** (selfhost-media): remove `ldap` from
-   `COMPOSE_PROFILES` and `AUTHENTIK_LDAP_TOKEN` from `.env`, then
-   `make reload` (it removes the outpost's container) and uninstall Jellyfin's
-   LDAP plugin; `make sso` (M2: seals single-sign-on accounts, signing their
-   devices out once); with autobrr on, set `AUTOBRR_API_KEY` (M6); then
-   `make validate` and `make smoke`. Its docs/05-operations.md has each step.
+8. **On the media VM** (selfhost-media): retire the LDAP outpost as its
+   docs/05-operations.md, "A VM that ran the LDAP outpost", gives: remove
+   `ldap` from `COMPOSE_PROFILES` and `AUTHENTIK_LDAP_TOKEN` from `.env`,
+   then `make reload` (it removes the outpost's container), and uninstall
+   Jellyfin's LDAP plugin. Then `make sso` (M2: seals single-sign-on
+   accounts, signing their devices out once; its docs/04-security.md); with
+   autobrr on, set `AUTOBRR_API_KEY` and run `make seeding` (M6; its
+   docs/02-install.md step 9); then `make validate` and `make smoke`.
 9. **B2, only once a second admin path is proven** (a console, or a
    WireGuard peer that can `ssh` to the Pi): set `TRUSTED_ADMIN_NARROW=1`,
    apply with `dmz-setup.sh`, and log in afresh from `ADMIN_SUBNET` and from
    the peer before typing `keep` (`.env.example`, docs/06-segments.md §2.1).
-10. **Then**: `make validate` and `make smoke` on the Pi, the Zero and the VM;
-    `./scripts/client-check.sh` from a LAN client; and report anything that
-    differs from AGENTS.md as a §8 row or a fix.
+10. **Then**, on the Pi, the two checks this pass could not run anywhere
+    else. L4-agent-17, whether one AppSec runner can be held: the test in
+    AGENTS.md §7.7, from a DMZ host, ending with `cscli decisions delete --ip`
+    for that host. And one rotation of Traefik's access log through
+    `logrotate.service`, under its sandbox (§7.8): age the log's line in
+    `/var/lib/logrotate/status` to an earlier day,
+    `sudo systemctl start logrotate.service`, and see the unit succeed,
+    `journalctl -t gateway-logrotate` show no new entry, and a new request
+    reach the new `access.log`. Then `make validate` and `make smoke` on the
+    Pi, the Zero and the VM; `./scripts/client-check.sh` from a LAN client;
+    and report anything that differs from AGENTS.md as a §8 row or a fix.
 
 ---
 
@@ -214,8 +243,8 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 | --- | --- | --- |
 | ~~L1~~ | Nothing noticed a change of Docker's firewall backend | Done: `host-prep.sh` asserts the iptables backend and the nf_tables build |
 | ~~L2~~ | No end-to-end proof of a ban or of the outpost | Done in `smoke.sh` (§7.9) |
-| ~~L3~~ | The bouncer package and logrotate were never audited | Done against v0.0.36 and logrotate 3.22.0; `validate.sh` holds the bouncer's keys to its release (§7.8) |
-| ~~L4~~ | 34 unverified findings | Done: 80 re-derived by cluster; 58 confirmed and fixed or recorded, 21 refuted, one unverified (L4-agent-17); §7.7 struck and the verdicts recorded in §7a's third pass |
+| ~~L3~~ | The bouncer package and logrotate were never audited | Done against v0.0.36 and logrotate 3.22.0; `validate.sh` holds the bouncer's keys to its release (§7.8); the postrotate under `logrotate.service`'s sandbox is section 0 step 10 |
+| ~~L4~~ | 34 unverified findings | Done: 80 re-derived by cluster; 58 confirmed and fixed or recorded, 21 refuted, one unverified (L4-agent-17), whose Pi test is section 0 step 10; §7.7 struck and the verdicts recorded in §7a's third pass |
 | ~~L5~~ | Vector filed records by the day it read them | Done: the remap parses the record's own time |
 | ~~L6~~ | The standby's AdGuard API was cleartext HTTP | Done in both repositories; the operator applies it (section 0) |
 | L7 | The outpost's `HostRegexp` left the domain's dots unescaped | Done in code; the live test before merging is the operator's (section 0) |

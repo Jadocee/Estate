@@ -834,6 +834,17 @@ it holds up none of `make up`, `make restart` and `make update` here: not the
 restart that brings back this Pi's AdGuard, and `${DNS_VIP}` with it, before a
 renewal, nor this Pi while the standby is dead and cannot renew.
 
+**A standby built before it served HTTPS** has no certificate and no 3443,
+and this Pi's sync now reaches it only there. Bring the two over together,
+while this Pi holds `${DNS_VIP}`: from the first change on either side until
+both are done, every sync fails. On the standby, pull its repository, run
+`make firewall` and type `keep`, which loads the forward of 3443 from
+`${PI_LAN_IP}`; `make up`, which publishes 3443; and `make adguard`, which
+makes the certificate and turns HTTPS on. Copy the certificate here as in §8
+step 4, and `make reload` on this Pi. The standby has no `make reload`: with
+its own `HEARTBEAT_URL` set in its `.env`, `make schedule` there installs
+`standby-heartbeat.timer`.
+
 ---
 
 ## 10. Failure modes
