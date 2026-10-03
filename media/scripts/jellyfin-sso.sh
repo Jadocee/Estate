@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Jellyfin's sign-in through the Authentik on the Pi, by the SSO plugin:
-#   the plugin     - the release pinned below, refused unless its SHA-256 matches
+#   the plugin     - the release pinned below, refused unless its SHA-256 matches,
+#                    and held to its assemblies' pin once installed
 #   the provider   - Authentik's OpenID provider, the plugin's only one, and the
 #                    groups that may sign in
 #   the accounts   - every one named sso- is the plugin's, none linked to
@@ -33,9 +34,12 @@ require_root
 load_env "${ROOT}/.env"
 
 # The pin. A new release is a decision: read its changelog, then move the
-# version and the hash together. check-tags.sh reports when one exists.
+# version and both hashes together: the archive's, and its assemblies' as
+# plugin_assemblies in scripts/lib.sh takes it, which a converge prints when
+# it differs. check-tags.sh reports when one exists.
 SSO_VERSION=4.0.0.4
 SSO_SHA256=c09f16ba31059a434ddd7f811e4f9608d4b4c4514cc80a5bf1ca33bee61e1107
+SSO_ASSEMBLIES=9fc787ccb40db27faf91b6f3cf299b66f20ff24108b3f719bb6e08f7e853da86
 SSO_GUID=505ce9d1-d916-42fa-86ca-673ef241d7df
 # The name the plugin gives as the authentication provider of an account it
 # makes (SSOController.cs, CreateCanonicalLinkAndUserIfNotExist). Jellyfin has
@@ -73,7 +77,7 @@ fi
 # --- the plugin files -----------------------------------------------------------
 installed=0
 jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
-  "${SSO_URL}" SSO-Auth.dll || installed=$?
+  "${SSO_URL}" SSO-Auth.dll "${SSO_ASSEMBLIES}" || installed=$?
 case "${installed}" in
   0) ;;
   10)

@@ -28,12 +28,15 @@ require_root
 load_env "${ROOT}/.env"
 
 # The pin. A new release is a decision: read its changelog, then move the
-# version and the hash together. Each build targets one Jellyfin release,
-# INTRO_SKIPPER_ABI, and Jellyfin refuses a build for a newer release than its
-# own: validate.sh compares it with the Jellyfin image, and check-tags.sh
-# reports only builds the pinned Jellyfin can load.
+# version and both hashes together: the archive's, and its assemblies' as
+# plugin_assemblies in scripts/lib.sh takes it, which a converge prints when
+# it differs. Each build targets one Jellyfin release, INTRO_SKIPPER_ABI, and
+# Jellyfin refuses a build for a newer release than its own: validate.sh
+# compares it with the Jellyfin image, and check-tags.sh reports only builds
+# the pinned Jellyfin can load.
 INTRO_SKIPPER_VERSION=1.10.11.24
 INTRO_SKIPPER_SHA256=719c7131455bb12461ed88cdbdec8bca02fd2ae406e7c4cbf0e18e458d8d5755
+INTRO_SKIPPER_ASSEMBLIES=8b3da6970b590e1e7b3def3611fba011bb2cda7414a45f9cbcdc245302b8cf23
 INTRO_SKIPPER_ABI=10.11.11.0
 INTRO_SKIPPER_GUID=c83d86bb-a1e0-4c35-a113-e2101cf4ee6b
 INTRO_SKIPPER_URL="https://github.com/intro-skipper/intro-skipper/releases/download/10.11/v${INTRO_SKIPPER_VERSION}/intro-skipper-v${INTRO_SKIPPER_VERSION}.zip"
@@ -55,7 +58,7 @@ fi
 if [[ "${wanted}" == true ]]; then
   installed=0
   jellyfin_plugin "${mode}" "${plugins}" "Intro Skipper" "${INTRO_SKIPPER_VERSION}" \
-    "${INTRO_SKIPPER_SHA256}" "${INTRO_SKIPPER_URL}" IntroSkipper.dll || installed=$?
+    "${INTRO_SKIPPER_SHA256}" "${INTRO_SKIPPER_URL}" IntroSkipper.dll "${INTRO_SKIPPER_ASSEMBLIES}" || installed=$?
   case "${installed}" in
     0) ;;
     10) restart=1 ;;

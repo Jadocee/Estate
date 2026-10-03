@@ -68,7 +68,10 @@ requires a second factor on every login.
 - **The plugin is pinned by hash.** `jellyfin-sso.sh` downloads release
   4.0.0.4 and refuses it unless its SHA-256 matches the one recorded in the
   script; the plugin runs inside Jellyfin and decides who gets in, so a
-  release that changed under the same tag must not load.
+  release that changed under the same tag must not load. Every run,
+  `make smoke`'s included, hashes the assemblies in place as well, so one
+  replaced or added after the install fails the check, and `make sso`
+  installs the pinned build again.
 - **Groups decide.** Members of `JELLYFIN_SSO_USER_GROUP` get an account, of
   `JELLYFIN_SSO_ADMIN_GROUP` an administrator's; anyone else Authentik
   authenticates is refused, and no account is made. The groups come from the

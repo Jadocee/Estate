@@ -138,25 +138,94 @@ jellyfin_wait_healthy() {
   return 1
 }
 
+# One SHA-256 over every assembly in a plugin's directory, each with its path,
+# and over every link there, by where it points. Jellyfin's account owns the
+# directory and can change it while it is read, so nothing in it is followed
+# or waited on: each entry is opened from its directory's descriptor, never
+# through a link and without blocking, and read only if it is then a regular
+# file, to the size it had then and no more than 64 MiB. Jellyfin loads every
+# .dll in the tree, not only the plugin's own (PluginManager.cs,
+# TryGetPluginDlls), and reports the version the assembly itself declares.
+plugin_assemblies() {
+  python3 - "$1" <<'PY'
+import hashlib, os, stat, sys
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+def kind(mode):
+    return {stat.S_IFDIR: b"d", stat.S_IFCHR: b"c", stat.S_IFBLK: b"b", stat.S_IFIFO: b"p",
+            stat.S_IFSOCK: b"s", stat.S_IFREG: b"f"}.get(stat.S_IFMT(mode), b"U")
+listed, summed = [], []
+try:
+    todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
+except OSError:
+    todo, listed = [], [b"? . "]
+while todo:
+    fd, top = todo.pop()
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        names = []
+        listed.append(b"? " + top + b" ")
+    for name in names:
+        path = top + b"/" + os.fsencode(name)
+        dll = path[-4:].lower() == b".dll"
+        try:
+            mode = os.lstat(name, dir_fd=fd).st_mode
+            if stat.S_ISLNK(mode):
+                listed.append(b"l " + path + b" " + os.fsencode(os.readlink(name, dir_fd=fd)))
+            elif stat.S_ISDIR(mode):
+                todo.append((os.open(name, flags | os.O_DIRECTORY, dir_fd=fd), path))
+                if dll:
+                    listed.append(b"d " + path + b" ")
+            elif dll and not stat.S_ISREG(mode):
+                listed.append(kind(mode) + b" " + path + b" ")
+            elif dll:
+                f = os.open(name, flags, dir_fd=fd)
+                try:
+                    st = os.fstat(f)
+                    if not stat.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
+                        listed.append(b"%s %s %d" % (kind(st.st_mode), path, st.st_size))
+                        continue
+                    digest, left = hashlib.sha256(), st.st_size
+                    while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
+                        digest.update(chunk)
+                        left -= len(chunk)
+                    summed.append((path, digest.hexdigest().encode()))
+                finally:
+                    os.close(f)
+        except OSError:
+            listed.append(b"? " + path + b" ")
+    os.close(fd)
+# In the form the pins were taken in: find's '%y %p %l' lines, then sha256sum's.
+lines = [line + b"\n" for line in sorted(listed)] + [h + b"  " + p + b"\n" for p, h in sorted(summed)]
+print(hashlib.sha256(b"".join(lines)).hexdigest())
+PY
+}
+
 # A Jellyfin plugin from its release archive at the pinned version, refused
 # unless the archive matches the pinned SHA-256: a plugin runs inside Jellyfin
 # with all of its access, and a catalogue checks only an MD5 from a manifest
-# its own publisher writes. Every other version of the plugin is removed.
-# Returns 0 when the pinned version is in place, 10 when it was installed now
-# and Jellyfin must restart to load it, and 1 when it is missing (check) or
-# could not be installed.
-#   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll>
+# its own publisher writes. What is installed is held to a second pin, its
+# assemblies' (plugin_assemblies), on every run, since the archive's is
+# checked only as it is downloaded. Every other version of the plugin is
+# removed. Returns 0 when the pinned build is in place, 10 when it was
+# installed now and Jellyfin must restart to load it, and 1 when it is missing
+# or another build (check) or could not be installed.
+#   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll> <assemblies sha256>
 jellyfin_plugin() {
-  local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7"
-  local dir="${plugins}/${name}_${version}" tmp
-  if [[ -f "${dir}/${dll}" ]]; then
-    echo "OK    the ${name} plugin ${version} is installed"
-    return 0
+  local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7" assemblies="$8"
+  local dir="${plugins}/${name}_${version}" tmp got other=""
+  if [[ -f "${dir}/${dll}" && ! -L "${dir}" ]]; then
+    if [[ "$(plugin_assemblies "${dir}")" == "${assemblies}" ]]; then
+      echo "OK    the ${name} plugin ${version} is installed, its assemblies the pinned build's"
+      return 0
+    fi
+    other="its assemblies are not the pinned build's"
   fi
   if [[ "${mode}" == check ]]; then
-    echo "FAIL  the ${name} plugin ${version} is not installed - sudo ./scripts/${0##*/}"
+    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed} - sudo ./scripts/${0##*/}"
     return 1
   fi
+  [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}; installing it again"
   tmp="$(mktemp -d)"
   if ! curl -fsSL --max-time 120 -o "${tmp}/plugin.zip" "${url}"; then
     echo "FAIL  the ${name} plugin ${version} could not be downloaded from ${url}" >&2
@@ -173,6 +242,13 @@ if sys.argv[3] not in archive.namelist():
 archive.extractall(sys.argv[2])
 PY
   then
+    got="$(plugin_assemblies "${tmp}/plugin")"
+    if [[ "${got}" != "${assemblies}" ]]; then
+      echo "FAIL  the ${name} plugin archive matches its pinned SHA-256, but its assemblies hash to ${got}," \
+           "not the pinned ${assemblies}; nothing was installed" >&2
+      rm -rf "${tmp}"
+      return 1
+    fi
     # Owner and modes are set here, where only root can reach. The rest runs
     # as Jellyfin's account, which owns the plugins directory and so whatever
     # is planted there: a link it planted leads nowhere it could not already
