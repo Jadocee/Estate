@@ -458,9 +458,11 @@ Two conditions make that true rather than merely intended:
    `forward`, hooked ahead of Docker's own rules, and uses `input` only for the
    host services — SSH — that genuinely terminate there. WireGuard peers are
    the case the VM cannot judge: masqueraded, they arrive as `${PI_LAN_IP}`,
-   so `gateway.nft` stops them on the Pi instead (docs/04-services.md). Apply
-   the equivalent on every VM you proxy, and verify it from a LAN host that is
-   not the Pi rather than assuming it.
+   so `gateway.nft` stops them on the Pi instead, at `${VM_MEDIA_HOST}` and
+   `${VM_APPS_HOST}`, on every port but SSH (docs/04-services.md). Apply the
+   equivalent on every VM you proxy, give it a `wg0` drop of its own beside
+   those two, and verify it from a LAN host that is not the Pi, and from a
+   WireGuard peer, rather than assuming it.
 2. **Trust the proxy, not the client.** Authentik passes identity in
    `X-authentik-*` headers. Those are only meaningful because Traefik is the
    sole path in; a VM that also accepts direct traffic can be handed forged

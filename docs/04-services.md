@@ -10,7 +10,9 @@ is applied only to Proxmox itself, which serves a self-signed certificate on
 provider, application and `gateway-admins` binding in
 `config/static/authentik/blueprints/access.yaml`, with the provider added to
 the outpost's list there: without them the route answers 404, and
-`make validate` fails until both halves exist.
+`make validate` fails until both halves exist. Copy the apps VM's `wg0` drop
+in `gateway.nft.tmpl` too: a VM that admits only `${PI_LAN_IP}` admits every
+WireGuard peer with it (below).
 
 Because Traefik terminates TLS at the Pi, VM services stay HTTP-only on the LAN
 and are never published by the Proxmox host.
@@ -132,7 +134,10 @@ address, on `wg0`, before the masquerade, so this is the one place a peer can
 be told from a route. Without the drop, every peer would reach every media UI
 past `chain-admin`, and the apps' own logins would be all that stood in the
 way. SSH stays open: an administrator on WireGuard still needs a shell, and
-the VM's own firewall and keys govern it.
+the VM's own firewall and keys govern it. The apps VM at `${VM_APPS_HOST}` is
+in the same place and has the same drop: with only the media VM's, a peer in a
+network namespace stand-in reached its port 8080 directly, logged there as
+`${PI_LAN_IP}`, and with both it timed out while SSH still answered.
 
 The optional services are Compose profiles on the VM, which this repository
 cannot see, so every one has its route here. A route whose service is off

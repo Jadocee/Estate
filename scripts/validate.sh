@@ -1724,7 +1724,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" \
-                python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
+                VM_APPS_HOST="${VM_APPS_HOST:-}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
@@ -2486,12 +2486,13 @@ if failover:
 out.extend("FAIL " + o for o in order)
 print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
 
-# Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
+# Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM admits
 # for Traefik, so only this Pi can tell a peer from a route.
 media = []
-must_drop(media, "forward", fwd, packets(peers, host(env["VM_MEDIA_HOST"]), "tcp", ["1-21", "23-65535"]) +
-          packets(peers, host(env["VM_MEDIA_HOST"]), "udp", ["1-21", "23-65535"]),
-          lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
+for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-21", "23-65535"]) +
+              packets(peers, host(env[vm]), "udp", ["1-21", "23-65535"]),
+              lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
 print("\n".join("MEDIA " + m for m in media))
 
 # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -2649,20 +2650,24 @@ for label, sender in (("the LAN", (env["LAN_IF"], lan_hosts)), ("WireGuard peers
                 {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
                 to(pkt).split(" ", 1)[1], label, " at '%s', above any grant" % fwd[at] if at is not None else ""))
 # wg0's accept names its out-interfaces, so what peers reach rests on that set:
-# every LAN host but the Pi, the media VM and the standby, whose drops are
-# their own, the DMZ, and the internet, over TCP and UDP.
+# every LAN host but the Pi and the standby, whose drops are their own, port 22
+# alone on the media and apps VMs, whose drops take the rest, the DMZ, and the
+# internet, over TCP and UDP.
 public = [anyone]
 for n in ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
           "192.168.0.0/16", "224.0.0.0/3"]:
     public = [piece for h in public for piece in addr_cut(h, ipaddress.ip_network(n))]
 peer_lan = [lan]
-for a in [env["PI_LAN_IP"], env["VM_MEDIA_HOST"], standby, vip]:
+for a in [env["PI_LAN_IP"], env["VM_MEDIA_HOST"], env["VM_APPS_HOST"], standby, vip]:
     if a:
         peer_lan = [piece for h in peer_lan for piece in addr_cut(h, host(a)[0])]
-for where, oif, daddr in (("the LAN", env["LAN_IF"], peer_lan), ("the DMZ", env["DMZ_IF"], dmz_net),
-                          ("the internet", env["LAN_IF"], public)):
-    for pkt in packets(peers, daddr, "tcp", ["1-65535"], oif, dnat=False) + \
-            packets(peers, daddr, "udp", ["1-65535"], oif, dnat=False):
+for where, oif, daddr, ports in (("the LAN", env["LAN_IF"], peer_lan, ["1-65535"]),
+                                 ("the media VM", env["LAN_IF"], host(env["VM_MEDIA_HOST"]), [22]),
+                                 ("the apps VM", env["LAN_IF"], host(env["VM_APPS_HOST"]), [22]),
+                                 ("the DMZ", env["DMZ_IF"], dmz_net, ["1-65535"]),
+                                 ("the internet", env["LAN_IF"], public, ["1-65535"])):
+    for pkt in packets(peers, daddr, "tcp", ports, oif, dnat=False) + \
+            packets(peers, daddr, "udp", ports, oif, dnat=False):
         verdict, at = walk(fwd, pkt, grant=True)
         if verdict != "accept":
             direct.append("forward %s WireGuard peers' %s to %s on %s%s" % (
@@ -2733,7 +2738,7 @@ ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
-    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
+    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drops to VM_MEDIA_HOST and VM_APPS_HOST are unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
@@ -2773,15 +2778,15 @@ ORDERPY
     done <<<"${order}"
   fi
 
-  # Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
-  # for Traefik, so only this Pi can tell a peer from a route. Below the wg0
+  # Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM
+  # admits for Traefik, so only this Pi can tell a peer from a route. Below the wg0
   # accept the drop never matches, and every peer reaches the apps unguarded.
   # It must stop every port but SSH, over TCP and UDP alike: any narrower drop
   # leaves some app reachable around Traefik.
   if [[ -n "${media}" ]]; then
     bad "${media}"
   else
-    pass "WireGuard peers reach the media VM through Traefik only, SSH aside"
+    pass "WireGuard peers reach the media and apps VMs through Traefik only, SSH aside"
   fi
 
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -2827,14 +2832,14 @@ ORDERPY
   # hands every published port at the container's own address, the LAPI's
   # among them, to whoever sends there wherever Docker's raw drop is off; and
   # without the drop of what was addressed to loopback, so does 127.0.0.1:808.
-  # wg0's accept is bounded, so peers must still reach the LAN, the DMZ and
-  # the internet through it.
+  # wg0's accept is bounded, so peers must still reach the LAN, SSH on the
+  # media and apps VMs among it, the DMZ and the internet through it.
   if [[ -n "${direct}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${direct}"
   else
-    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the DMZ and the internet"
+    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the media and apps VMs' SSH among it, the DMZ and the internet"
   fi
 
   # The DDNS updater holds a token that edits WG_HOST's zone and needs only
