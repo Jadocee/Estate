@@ -264,6 +264,22 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
+  # Compose counts a service whose profile is off as declared, not orphaned
+  # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
+  # container running on the configuration it last had, and heal.sh would
+  # bring a namespace member of it back. A service no stack file declares any
+  # more is an orphan, which --remove-orphans removes and rm refuses by name.
+  local enabled declared svc off=()
+  enabled="$(docker compose config --services)" || return 1
+  declared="$(docker compose --profile '*' config --services)" || return 1
+  while IFS= read -r svc; do
+    if grep -qxF "${svc}" <<<"${declared}" && ! grep -qxF "${svc}" <<<"${enabled}"; then off+=("${svc}"); fi
+  done < <(docker ps -a --filter label=com.docker.compose.project=media \
+             --format '{{.Label "com.docker.compose.service"}}' | sort -u)
+  if (( ${#off[@]} )); then
+    echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
+    docker compose rm -s -f "${off[@]}"
+  fi
   # Compose recreates whatever a changed .env or stack file touched; the
   # namespace members follow gluetun through depends_on restart: true.
   # It cannot see daemon.json: a container live-restore kept running through

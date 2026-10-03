@@ -201,4 +201,7 @@ A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
 recreates every container: one that kept running through Docker's restart
 keeps the DNS servers it started with.
 Every `up` also re-renders the profile-aware configurations, so switching a
-profile on or off updates Decluttarr's and Unpackerr's lists with it.
+profile on or off updates Decluttarr's and Unpackerr's lists with it. A
+profile switched off has its containers removed by the stack step of
+`make reload` or `make setup`: Compose itself leaves them running, `make up`
+included.
