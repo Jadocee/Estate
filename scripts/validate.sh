@@ -757,7 +757,8 @@ fi
 # published there, on loopback alone and below 1024, where no local account but
 # root can take the port while CrowdSec is down. And the DMZ must stay bannable:
 # neither the rendered whitelist nor the image's crowdsecurity/whitelists, which
-# spares every RFC 1918 address, may cover DMZ_SUBNET.
+# spares every RFC 1918 address, may cover DMZ_SUBNET, and no caller may spare
+# itself by naming a crawler in its own PTR record (seo-bots-whitelist).
 if command -v python3 >/dev/null; then
   crowdsec_problems="$(
     compose config --format json 2>/dev/null |
@@ -786,6 +787,8 @@ for p in lapi:
                         % (p.get("host_ip") or "every address", p.get("published")))
 if "crowdsecurity/whitelists" not in ((svc.get("environment") or {}).get("DISABLE_PARSERS") or "").split():
     problems.append("crowdsec does not disable crowdsecurity/whitelists, which spares every RFC 1918 source, the DMZ included")
+if "crowdsecurity/seo-bots-whitelist" not in ((svc.get("environment") or {}).get("DISABLE_POSTOVERFLOWS") or "").split():
+    problems.append("crowdsec does not disable crowdsecurity/seo-bots-whitelist, which spares any source whose own PTR names a search-engine crawler")
 # Read as CrowdSec reads it, as YAML: every document, and every node nested
 # under one, may carry a whitelist. A line pattern missed an entry with a
 # trailing comment, a quoted one and a flow list, and read a file it found
@@ -844,7 +847,7 @@ print("\n".join(problems) or "CLEAN")
 ' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
   )"
   case "${crowdsec_problems}" in
-    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision" ;;
+    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision, whatever its reverse DNS says" ;;
     UNREADABLE|"") bad "could not read crowdsec from 'docker compose config' — the LAPI's port and the DMZ's CrowdSec standing are unverified" ;;
     *) while IFS= read -r line; do bad "${line}"; done <<<"${crowdsec_problems}" ;;
   esac

@@ -35,6 +35,13 @@ services:
       # it at every start, so an existing gw_crowdsec_config loses it at its
       # next one too, and the rendered whitelist mounted below is the only one.
       DISABLE_PARSERS: crowdsecurity/whitelists
+      # whitelist-good-actors, which crowdsecurity/linux also pulls in, spares
+      # any source whose PTR ends in a search-engine crawler's domain, and
+      # v1.8.1 reads that PTR without confirming it forward
+      # (pkg/parser/enrich_dns.go:26), so a caller that sets its own PTR is
+      # never banned. Nothing is published, so no crawler reaches Traefik and
+      # the whitelist could spare only a spoofer (AGENTS.md §5).
+      DISABLE_POSTOVERFLOWS: crowdsecurity/seo-bots-whitelist
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
       # No ENROLL_KEY. The entrypoint enrols again at every start, under set -e
