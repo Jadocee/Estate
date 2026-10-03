@@ -7,7 +7,8 @@
 #
 # A file that already exists belongs to its application and is left alone.
 # qBittorrent's account and key are still compared with .env, because the
-# consumers read them from there; --converge rewrites just those keys, and
+# consumers read them from there, and so is a static forwarded port, which
+# reaches qBittorrent no other way; --converge rewrites just those keys, and
 # only while the container is stopped, since qBittorrent rewrites its own file
 # on exit.
 set -euo pipefail
@@ -173,7 +174,7 @@ else:
     for i, line in enumerate(lines):
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
-        elif section == "Preferences" and "=" in line:
+        elif section in ("Preferences", "BitTorrent") and "=" in line:
             k, v = line.split("=", 1)
             found[k] = (i, v)
     want = {
@@ -183,6 +184,10 @@ else:
         "WebUI\\LocalHostAuth": lambda v: v == "true",
         "WebUI\\AuthSubnetWhitelistEnabled": lambda v: v == "false",
     }
+    # A dynamic port is gluetun's hook's to set, and TORRENT_PORT is then empty.
+    static = bool(os.environ.get("TORRENT_PORT")) and os.environ.get("VPN_PORT_FORWARDING") != "on"
+    if static:
+        want["Session\\Port"] = lambda v: v == port
     wrong = [k for k, ok in want.items() if k not in found or not ok(found[k][1])]
     if wrong and mode != "converge":
         problems.append("qBittorrent's " + ", ".join(k.split("\\")[1] for k in wrong) +
@@ -194,24 +199,25 @@ else:
             "WebUI\\APIKey": api_key,
             "WebUI\\LocalHostAuth": "true",
             "WebUI\\AuthSubnetWhitelistEnabled": "false",
+            "Session\\Port": port,
         }
-        missing = []
+        missing = {}
         for k in wrong:
             if k in found:
                 lines[found[k][0]] = f"{k}={fresh[k]}"
             else:
-                missing.append(f"{k}={fresh[k]}")
-        if missing:
+                missing.setdefault("BitTorrent" if k.startswith("Session\\") else "Preferences", []).append(f"{k}={fresh[k]}")
+        for name, entries in missing.items():
             try:
-                at = lines.index("[Preferences]") + 1
+                at = lines.index(f"[{name}]") + 1
             except ValueError:
-                lines += ["", "[Preferences]"]
+                lines += ["", f"[{name}]"]
                 at = len(lines)
-            lines[at:at] = missing
+            lines[at:at] = entries
         write(qbt_conf, "\n".join(lines) + "\n", 0o600)
         print("converged qBittorrent: " + ", ".join(k.split("\\")[1] for k in wrong))
     else:
-        print("ok       qBittorrent's account and API key match .env")
+        print("ok       qBittorrent's " + ("account, API key and port" if static else "account and API key") + " match .env")
 
 # ------------------------------------------------------------------- Jellyfin
 SEEDED_NET = f"""<?xml version="1.0" encoding="utf-8"?>

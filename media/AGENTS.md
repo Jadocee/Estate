@@ -1097,6 +1097,16 @@ model `COMPOSE_FILE` starts.
     leading space, is now refused before anything is read or written;
     `admin`, `ops-team.1` and `opsteam` seed as before, and `opsteam`
     logged in.
+  - with the stack seeded while every port setting was empty, so at 6881,
+    `TORRENT_PORT` and `FIREWALL_VPN_INPUT_PORTS` set to 51413 passed
+    `validate.sh`, and `--check`, `--converge` and the plain step each said
+    ok; qBittorrent 5.2.3 went on listening on 6881, as on 40000 after
+    the hook's port with forwarding then turned off. Each now fails
+    `--check` as the port differing, and a converge wrote 51413 into
+    `[BitTorrent]`, under which qBittorrent listened and its login still
+    answered 204; a file without the key, or the section, took it there.
+    With `VPN_PORT_FORWARDING=on` the hook's port is left alone, as is any
+    port while `TORRENT_PORT` is empty.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

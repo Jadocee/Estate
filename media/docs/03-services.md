@@ -67,9 +67,12 @@ servers and FlareSolverr off `media_apps`.
 
 **Port forwarding.** Mullvad offers none; everything still works, seeding
 less. A provider with a static port (AirVPN): set `FIREWALL_VPN_INPUT_PORTS`
-and `TORRENT_PORT` to it. A provider with a dynamic one (ProtonVPN, PIA): set
-`VPN_PORT_FORWARDING=on`, and gluetun hands each new port to qBittorrent
-through `qbittorrent-port.sh` and qBittorrent's API key.
+and `TORRENT_PORT` to it. qBittorrent takes it from its configuration file
+only, so on a running stack `make reload` stops at its `seed` step until, with
+qBittorrent stopped, `sudo ./scripts/seed.sh --converge` writes it there. A
+provider with a dynamic one (ProtonVPN, PIA): set `VPN_PORT_FORWARDING=on`,
+and gluetun hands each new port to qBittorrent through `qbittorrent-port.sh`
+and qBittorrent's API key.
 
 **qBittorrent 5.2.** Answers a login with 204 and no body where earlier
 releases said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API key
