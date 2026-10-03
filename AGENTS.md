@@ -1192,7 +1192,8 @@ runs is worse than no step.
     `gw_edge` container reached the LAPI that way. On the Pi, apply it with
     `dmz-setup.sh`, and inside its 120-second window, before typing `keep`, show
     that the paths it rewrote still work, as docs/05-router.md §9 does: from a
-    WireGuard peer, `curl -sI https://traefik.${DOMAIN}` (200 or 302),
+    WireGuard peer, `curl -so /dev/null -w '%{http_code}\n'
+    https://traefik.${DOMAIN}` (200 or 302; a HEAD is answered 405),
     `dig @${PI_LAN_IP} example.com`, and a connection to a LAN host and to the
     internet; from a DMZ host, `dig @${PI_LAN_IP} example.com` and
     `curl -sI https://www.${DOMAIN}` (403 from Traefik). `make smoke` sends
