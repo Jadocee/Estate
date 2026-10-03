@@ -255,7 +255,7 @@ try:
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))
     else:
-        print("  -> %-52s newer: %s - move SSO_VERSION and SSO_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        print("  -> %-52s newer: %s - move SSO_VERSION, SSO_SHA256 and SSO_ASSEMBLIES together" % ("%s %s" % (label, pinned), newest))
         behind += 1
 except Exception as exc:                                  # noqa: BLE001 - report, count
     print("  ?  %-52s could not query: %s" % (label, exc))
@@ -278,7 +278,8 @@ try:
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))
     else:
-        print("  -> %-52s newer: %s - move INTRO_SKIPPER_VERSION and INTRO_SKIPPER_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        print("  -> %-52s newer: %s - move INTRO_SKIPPER_VERSION, INTRO_SKIPPER_SHA256,"
+              " INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI together" % ("%s %s" % (label, pinned), newest))
         behind += 1
 except Exception as exc:                                  # noqa: BLE001 - report, count
     print("  ?  %-52s could not query: %s" % (label, exc))

@@ -726,7 +726,7 @@ else:
     want, have = tuple(map(int, pin.groups())), tuple(map(int, tag.groups()))
     if want[:2] != have[:2] or want > have + (0,):
         print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s - move INTRO_SKIPPER_VERSION,"
-              " its SHA-256 and INTRO_SKIPPER_ABI with the Jellyfin pin" % (".".join(map(str, want)), ".".join(map(str, have))))
+              " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin" % (".".join(map(str, want)), ".".join(map(str, have))))
 ABI
 )" || abi="${abi:-the Intro Skipper check stopped on the error above, so its pin was NOT compared with the Jellyfin image}"
 if [[ -z "${abi}" ]]; then

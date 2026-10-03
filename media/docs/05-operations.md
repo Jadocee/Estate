@@ -23,17 +23,21 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data) and Profilarr (V2 is a
 closed beta).
 
-One pin is not an image: Jellyfin's SSO plugin, whose version and two hashes
-sit together in `scripts/jellyfin-sso.sh`. `make check-tags` reports a newer
-release built for the pinned Jellyfin. To move it, read its changelog, set
-`SSO_VERSION`, download the release and set `SSO_SHA256` to its `sha256sum`,
-then `make sso`: the script refuses a download that does not match, and then
-an archive whose assemblies do not match `SSO_ASSEMBLIES`, naming their hash.
-Set `SSO_ASSEMBLIES` to that and run `make sso` again: it installs the new
-version, removes the old one and restarts Jellyfin once. A Jellyfin major
-needs a plugin built for it first, which is why `check-tags` compares only
-releases the pinned Jellyfin loads: built for its release line, and for no
-later release than it.
+Two pins are not images: Jellyfin's SSO plugin and Intro Skipper, each with
+its version and two hashes together, in `scripts/jellyfin-sso.sh` and
+`scripts/jellyfin-plugins.sh`; Intro Skipper's also carry `INTRO_SKIPPER_ABI`,
+the Jellyfin release its build targets. `make check-tags` reports a newer
+release of either built for the pinned Jellyfin. To move the SSO plugin, read
+its changelog, set `SSO_VERSION`, download the release and set `SSO_SHA256` to
+its `sha256sum`, then `make sso`: the script refuses a download that does not
+match, and then an archive whose assemblies do not match `SSO_ASSEMBLIES`,
+naming their hash. Set `SSO_ASSEMBLIES` to that and run `make sso` again: it
+installs the new version, removes the old one and restarts Jellyfin once. A
+Jellyfin major needs a plugin built for it first, which is why `check-tags`
+compares only releases the pinned Jellyfin loads: built for its release line,
+and for no later release than it. Intro Skipper moves the same way, with
+`INTRO_SKIPPER_ABI` set to the new build's target and `make plugins` in place
+of `make sso`.
 
 ### A VM that ran the LDAP outpost
 
@@ -157,7 +161,7 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`; check that AdGuard answers there |
 | Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
 | No skip button on an episode | Intro Skipper has not analysed it yet: episodes are analysed as they arrive, and the rest nightly by Dashboard > Scheduled Tasks > *Detect and Analyze Media Segments*. Otherwise this device's Settings > Playback > Media Segment Actions say *None*, or the library's Media segment providers leave Intro Skipper unticked |
-| Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version and both hashes move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
+| Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
 | Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
 | `docker compose up` fails: `could not select device driver "nvidia"` | Docker has not picked up the NVIDIA Container Toolkit: `sudo systemctl restart docker` |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
