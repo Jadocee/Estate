@@ -960,6 +960,15 @@ model `COMPOSE_FILE` starts.
     the host checks ran, and the unit failed with the test's exit code. That
     failure gave no reason when the probe printed nothing; it now says the
     card did not answer within fifteen minutes.
+- The smoke test's egress block, as it stands, with its own probe helpers
+  pointed at networks made for the run and a stand-in for the trace address
+  on the test host. docs/04-security.md counted `media_db` among the
+  networks the smoke test probes, and the block probed `media_vpn`,
+  `media_ingress` and `media_apps` only. With `media_db` made without
+  `--internal`, the previous block said nothing of it; it now fails "media_db
+  reached the internet", and with the network internal, as `host-prep.sh`
+  makes it, passes it. As with the three probes beside it, a network Docker
+  does not have reads as no egress.
 - `firewall.sh` in a scratch network namespace, with `/etc` an overlay and a
   stand-in `systemctl`: after a kept apply, `systemctl disable nftables`, the
   drop-in removed or altered, and an apply cut short by a hangup between

@@ -120,6 +120,9 @@ else
   probe media_apps "wget -q -T 8 -O /dev/null ${TRACE}" \
     && bad "media_apps reached the internet" \
     || pass "media_apps has no egress"
+  probe media_db "wget -q -T 8 -O /dev/null ${TRACE}" \
+    && bad "media_db reached the internet" \
+    || pass "media_db has no egress"
 fi
 if probe media_direct "nslookup one.one.one.one"; then
   pass "media_direct resolves through DNS_SERVERS"
