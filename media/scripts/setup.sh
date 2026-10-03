@@ -191,17 +191,35 @@ PUT
     fi
   done
 
-  if [[ -z "${QBITTORRENT_PASSWORD:-}" || -z "${QBITTORRENT_API_KEY:-}" ]]; then
-    file="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
+  # The *arrs store qBittorrent's password, so one its configuration holds is
+  # never replaced. Its API key is stored nowhere but there, and every consumer
+  # reads it from .env: the configuration's is adopted, or a new one made,
+  # which the seed step then writes into it.
+  file="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
+  if [[ -z "${QBITTORRENT_PASSWORD:-}" ]]; then
     held="$(state '[ -e "$1" ]' "${file}")" || return 1
     if [[ "${held}" == yes ]]; then
-      echo "qBittorrent already has a configuration, and .env lacks its password or API key." >&2
-      echo "Put the account you use into .env, then: docker compose stop qbittorrent &&" >&2
+      echo "qBittorrent already has a configuration, and .env lacks its password." >&2
+      echo "Put the account you use into .env and run this again, then, with qBittorrent stopped," >&2
       echo "sudo ./scripts/seed.sh --converge. Every *arr that stores the password needs it too." >&2
       return 1
     fi
-    [[ -n "${QBITTORRENT_PASSWORD:-}" ]] || { put QBITTORRENT_PASSWORD "$(gen 24)"; echo "generated QBITTORRENT_PASSWORD"; }
-    [[ -n "${QBITTORRENT_API_KEY:-}" ]] || { put QBITTORRENT_API_KEY "$(gen qbt)"; echo "generated QBITTORRENT_API_KEY"; }
+    put QBITTORRENT_PASSWORD "$(gen 24)"
+    echo "generated QBITTORRENT_PASSWORD"
+  fi
+  if [[ -z "${QBITTORRENT_API_KEY:-}" ]]; then
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    existing=""
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"^WebUI\\APIKey=(qbt_[A-Za-z0-9]{28})$", sys.stdin.read(), re.M); print(m.group(1) if m else "")')" || return 1
+    fi
+    if [[ -n "${existing}" ]]; then
+      put QBITTORRENT_API_KEY "${existing}"
+      echo "adopted QBITTORRENT_API_KEY from ${file}"
+    else
+      put QBITTORRENT_API_KEY "$(gen qbt)"
+      echo "generated QBITTORRENT_API_KEY"
+    fi
   fi
 
   # Postgres takes its password once, at initdb; a new one would not open the

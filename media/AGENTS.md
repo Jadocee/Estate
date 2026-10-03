@@ -929,7 +929,12 @@ model `COMPOSE_FILE` starts.
   wrong passwords or no terminal for its prompt (sudo 1.9.15), the env step
   had read each as absent and generated every secret over them; it now stops
   at the first, saying it could not tell, with `.env` unchanged, and with
-  `sudo` working it adopts and refuses as before.
+  `sudo` working it adopts and refuses as before. A migrated
+  `qBittorrent.conf` without an API key had failed the env step for good:
+  the `seed.sh --converge` it named wrote an empty key, and the step refused
+  again. The step now adopts the key such a configuration holds, or makes
+  one, which the seed step then converges into it; it still refuses an empty
+  password beside an existing configuration.
 - Mutation tests: deleting the VPN bridge's drop made the smoke test fail, and
   `firewall.sh --check` - which then still passed - was rewritten to compare
   the live table. Twenty-five mutations of the stacks, the firewall template,

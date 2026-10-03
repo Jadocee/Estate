@@ -208,8 +208,11 @@ kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
 4. **Secrets.** Leave the \*arr keys empty in `.env`: the `env` step adopts
    each one from its `config.xml`, so every consumer configured with the old
    keys keeps working. Put qBittorrent's existing account into
-   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, then
-   `sudo ./scripts/seed.sh --converge` with it stopped, which adds the API key.
+   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, leave `QBITTORRENT_API_KEY`
+   empty, and run `./scripts/setup.sh --only env`: it adopts the key
+   qBittorrent's configuration holds, or makes one. Then, with qBittorrent
+   stopped, `sudo ./scripts/seed.sh --converge` writes the account and the key
+   into that configuration.
 5. **Paths.** In each \*arr, move the root folders to `/data/media/...`
    (Mass Editor, and "No, I'll move the files myself") and the download
    client's category paths to `/data/torrents/...`. In qBittorrent, point
