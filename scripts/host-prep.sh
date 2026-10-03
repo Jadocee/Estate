@@ -344,9 +344,15 @@ rm -rf "${whitelist}"
 # PI_LAN_IP:53 included - does not start. Set with failover off too, so turning
 # it on is not a trap. The cost is that a mistyped address in a publish no
 # longer fails loudly; make smoke checks PI_LAN_IP is really on LAN_IF for that.
+#
+# IPv6 is off end to end (AGENTS.md §5), and gateway.nft's rules were written
+# for IPv4 though its table sees both, so the Pi routes none. Nothing here
+# needs it: wg-easy runs with DISABLE_IPV6, and Docker turns it on only for a
+# network with IPv6 (bridge_linux.go, moby docker-v29.8.1). Setting all sets
+# default too (addrconf_fixup_forwarding, Linux 6.12).
 cat >/etc/sysctl.d/99-gateway.conf <<'SYSCTL'
 net.ipv4.ip_forward=1
-net.ipv6.conf.all.forwarding=1
+net.ipv6.conf.all.forwarding=0
 net.ipv4.conf.all.src_valid_mark=1
 net.ipv4.ip_nonlocal_bind=1
 net.core.rmem_max=2500000

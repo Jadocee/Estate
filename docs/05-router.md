@@ -51,6 +51,32 @@ seen on this unit's firmware. What must be true is that a gratuitous ARP from
 either node for `${DNS_VIP}` reaches and updates every client, and drill 5 in
 docs/07-standby.md is the test that shows it.
 
+### IPv6 — off on the LAN
+
+IPv6 is off end to end, by decision (AGENTS.md §5), and nothing in this
+deployment filters or resolves it: AdGuard publishes 53 on IPv4 addresses,
+Unbound does not speak IPv6, the host bouncer's IPv6 set is disabled and
+`gateway.nft` was written for IPv4. So the router offers the LAN none of it:
+no router advertisements, no DHCPv6 and no prefix delegated to the LAN,
+whatever the ISP offers on the WAN. A device that is offered IPv6 takes a
+resolver AdGuard never sees and a path no rule here was written for, and
+nothing at home stops working to say so. Where this unit's firmware keeps the
+LAN's IPv6 setting has not been seen here.
+
+The Pi cannot tell whether this holds. From `make dmz` on it ignores the
+router's advertisements (`IPv6AcceptRA=no` in its `12-lan.network`), and its
+firewall, which admits no ICMPv6, drops them besides, so it takes no IPv6
+address or route whatever the router offers; `make smoke` checks only that the
+Pi forwards no IPv6. So it is checked from a client:
+`./scripts/client-check.sh` fails an IPv6 resolver beside the advertised one,
+and a prefix advertised without a resolver shows only by hand, on any LAN
+client:
+
+```bash
+ip -6 addr show scope global    # nothing: link-local fe80:: addresses are normal
+ip -6 route show default        # nothing
+```
+
 ## 2. DNS — advertise one resolver, and only one
 
 Set the DHCP-advertised DNS server to `${DNS_VIP}` when failover is on, and to
@@ -504,6 +530,7 @@ keeps working and stops enforcing.
 | The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
 | Advertised DNS, still `${DNS_VIP}` alone, or `${PI_LAN_IP}` alone with failover off | DHCP | any adoption; controllers default to advertising the gateway |
+| IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan — from a client, as §1 says: the Pi cannot see it |
 | No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
 | An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |

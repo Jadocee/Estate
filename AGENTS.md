@@ -369,6 +369,7 @@ how an invariant is broken quietly.
 | apt indexes pinned to **`0 0% 0 refresh-ims`** | A stale `Packages` file checked against a fresh signed `Release` is what produces apt's `Hash Sum mismatch`. The catch-all `refresh_pattern .` would otherwise allow it | Removing these patterns breaks apt intermittently on every VM, in a way that looks like a mirror problem rather than a proxy one |
 | The router carries VLAN 20 but holds **no address in it** | A router with an interface in `${DMZ_SUBNET}` routes DMZ↔LAN itself, around the Pi. The DMZ keeps working and stops isolating, with nothing to indicate the difference | Creating a VLAN interface on the router "so the DMZ has DHCP" silently voids every DMZ rule in `gateway.nft` |
 | DHCP advertises **only one** resolver: `${DNS_VIP}` with failover on, `${PI_LAN_IP}` with it off — amended from `${PI_LAN_IP}` alone when the standby arrived | Clients choose freely between advertised resolvers, so a public secondary sends roughly half of internal lookups past AdGuard's split-horizon rewrite. With failover on, the one address is a floating one, held by whichever of this Pi and the standby is healthy (the floating-address row below). So the rule keeps its meaning and gains a failover. With it off (the optional-failover row below) the one address is `${PI_LAN_IP}` again, and has no failover by choice | Adding `1.1.1.1` as a "backup" makes internal names resolve to public addresses intermittently, per device, with no pattern. Advertising `${PI_LAN_IP}` with failover on still works, and silently removes the failover. Advertising `${STANDBY_LAN_IP}` beside `${DNS_VIP}` runs part of every device's lookups through the standby's lean lists all the time. `client-check.sh` fails all three |
+| **IPv6 is off end to end**, and no IPv6 ruleset is written: the router offers the LAN none, and the Pi routes none | Decided with the user on 2026-10-03 (§7.2). Nothing here filters or resolves IPv6: AdGuard publishes 53 on IPv4 addresses, Unbound is `do-ip6: no`, the host bouncer's `ipv6` block is disabled, and `gateway.nft`'s `inet` table sees IPv6 only through rules written for IPv4, among them the DMZ's `iifname "${DMZ_IF}" oifname "${LAN_IF}" accept`, which names no family. Turning it on means all of that at once. Keeping it off is a router setting no file here renders (docs/05-router.md §1), and the Pi cannot see it. `12-lan.network` sets `IPv6AcceptRA=no`, without which networkd solicits and acts on advertisements whatever the kernel's forwarding sysctl says (`link_ndisc_enabled`, systemd v257.13), and networkd sets the kernel's own `accept_ra` to 0 on every link it manages. So from `dmz-setup.sh` on, the Pi takes no IPv6 address or route whatever the router offers. Its input chain drops the advertisements besides: it admits no ICMPv6, and conntrack leaves router advertisements and neighbour discovery untracked (`nf_conntrack_proto_icmpv6.c`, Linux 6.12), so they meet the policy drop ahead of the socket networkd would read them from (`icmp6-util.c`), but only once loaded, and `dmz-setup.sh` hands networkd the link before it loads the ruleset. What NetworkManager took from an advertisement before then, networkd removes as it takes the link over, unless it was advertised without expiry: `KeepConfiguration=static` keeps a foreign address only if it never expires, and a foreign route only if it is static (`networkd-address.c`, `networkd-route.c`). The tripwire is therefore on a client: `client-check.sh` fails an IPv6 resolver beside the advertised one, and docs/05-router.md §1 gives the two commands that show a prefix. A counter on the dropped advertisements was not added: every load of the ruleset restarts it at zero, so it reads clean until the router next advertises unasked, through the `make smoke` that `setup.sh` runs straight after loading it. What the Pi can check, it does: `host-prep.sh` writes `net.ipv6.conf.all.forwarding=0`, and `make smoke` fails any non-zero value, on which the kernel forwards (`ip6_forward`, Linux 6.12). It used to write 1, which nothing needs: wg-easy runs with `DISABLE_IPV6`, and Docker turns forwarding on only for a network with IPv6 (`bridge_linux.go`, moby docker-v29.8.1) | IPv6 on at the router, or an ISP prefix reaching the LAN, gives every device a resolver AdGuard never sees and a path no rule here was written for, while everything at home keeps working. A Pi forwarding IPv6 again would pass a DMZ host's IPv6 to the LAN through that family-less accept once it had somewhere to send it. Today it has no IPv6 route or neighbour on the LAN: it ignores the advertisements, and its input chain drops them and neighbour discovery besides. Removing `IPv6AcceptRA=no` and writing the first ICMPv6 accept toward IPv6 would give it both (traced from the ruleset, the kernel and networkd, not run). Enabling it is a project of its own: IPv6 rules in `gateway.nft`, ICMPv6 in its input chain, `IPv6AcceptRA=no` out of `12-lan.network`, the bouncer's `ipv6` block, AdGuard and Unbound on IPv6, and this row rewritten |
 | **Rejected: the router's own VPN**, though the ER7206 has one | Peers must keep their `${WG_SUBNET}` addresses for `lan-only` and CrowdSec attribution, and a router-terminated tunnel lands on the LAN without traversing the firewall, the bouncer or any chain | Enabling it creates a second remote-access path governed by a policy this repository does not describe or validate |
 | `setup.sh` owns the **install order** | The bouncer cannot register before the LAPI is published and the schedule needs the volumes to exist. That order lived only in prose, where it drifted from the scripts it described | Documenting the order again somewhere else creates a second source of truth, and the one people follow will be the stale one |
 | The operator reaches Docker through the socket's **`docker` group**, which `setup.sh`'s preflight **offers and never assumes** | Every step that runs docker does so as the checkout's owner, as do the make targets afterwards; only the root steps escalate, one by one. The socket is `root:docker`, mode 660, so without the group every docker command needs sudo, and nothing here used to say so: the preflight only warned, and the stack step then failed. A fresh install run under sudo instead creates `.env` at mode 600 owned by root, which no later command as the operator can read. Docker documents the group as root-equivalent, so the preflight asks before `usermod`, as does the env step when it cannot reach Docker to look for an earlier install's volumes. It then stops, because membership reaches only sessions that start afterwards, and a member whose session predates it is told to log in again rather than offered the group twice | Adding the user without asking hands out root without the question. Opening the socket wider — mode 666, or an ACL — gives the same power to every local account, or is undone by the next daemon restart. Running the install under sudo leaves a root-owned `.env` |
@@ -605,12 +606,20 @@ runs is worse than no step.
    uses it. The media VM's `iifname "br-*"` went with `vms/media/`:
    selfhost-media declares its five networks, pins their bridge names the same
    way, and drops every other bridge in `forward`.
-2. **IPv6.** Currently disabled end to end (`do-ip6: no` in Unbound, no IPv6
-   rules in nftables, `ipv6.enabled: false` in the bouncer). If the ISP
-   provides it, the firewall and the bouncer both need an equivalent ruleset
-   before enabling — a v4-only policy on a dual-stack host is an open door.
-   Until then `host-prep.sh` creates its networks with `--ipv6=false`, refuses
-   one that has IPv6, and refuses a `daemon.json` that would give Docker's
+2. **IPv6 stays off end to end, by decision** — see §5's IPv6 row. It is
+   disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables,
+   `ipv6.enabled: false` in the bouncer), and no IPv6 ruleset is written. A
+   v4-only policy on a dual-stack host is an open door, so turning it on is
+   the project that row describes, not a setting. What remains is accepted:
+   off is a router setting no file here renders, and a firmware update or an
+   ISP change can turn it on. The Pi cannot see that happen, because it
+   ignores the router's advertisements and its input chain drops them;
+   `client-check.sh` fails an IPv6 resolver on a client (§7.18), and between
+   its runs devices hold a path nothing here polices. The Pi itself used to
+   forward IPv6, by a `host-prep.sh` sysctl that nothing needed. It no longer
+   does, and `make smoke` fails a kernel that does.
+   `host-prep.sh` also creates its networks with `--ipv6=false`, refuses one
+   that has IPv6, and refuses a `daemon.json` that would give Docker's
    networks IPv6, by `ipv6` or by `default-network-opts`, with this reason.
 3. ~~**Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
@@ -896,19 +905,26 @@ runs is worse than no step.
     whether a Cloudflare DDNS updater is a component of this deployment; note
     that the ACME token already carries `Zone:DNS:Edit`, so a DDNS updater
     reusing it shares the blast radius, and a separately scoped token is safer.
-18. **IPv6 is a hole in this analysis as well as in the deployment.** AdGuard
-    publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so AdGuard
-    cannot be the v6 resolver; docs/05-router.md does not mention IPv6 at all.
-    If the ISP or the router ever enables it on the LAN, devices acquire a
-    resolver this deployment does not filter and a path its firewall does not
-    police — see §7.2. `client-check.sh` now notices the resolver half from a
-    client: it reads NetworkManager's IPv6 servers, `/etc/resolv.conf` and
-    every systemd-resolved default-route link, and fails an address beside the
-    advertised one. On a NetworkManager client it used to read IPv4 alone, and
-    passed with an RDNSS resolver in use (reproduced against a stub `nmcli`).
-    A loopback forwarder in `resolv.conf` with no manager's list behind it is
-    a skip, whatever is listed beside it: nothing read says where it forwards,
-    and judging the other lines alone passed one in front of an unseen
+18. ~~**IPv6 is a hole in this analysis as well as in the deployment.**~~
+    **An accepted residual, watched from a client** — see §5's IPv6 row.
+    AdGuard publishes 53 on an IPv4 literal and Unbound is `do-ip6: no`, so
+    AdGuard cannot be the v6 resolver. docs/05-router.md §1 now says the router
+    keeps IPv6 off on the LAN, and its §10 lists the setting among those to
+    re-check. If the ISP or the router ever enables it on the LAN, devices
+    acquire a resolver this deployment does not filter and a path its firewall
+    does not police — see §7.2. The Pi cannot notice: from `dmz-setup.sh` on
+    it ignores the router's advertisements and its input chain drops them
+    (§5's IPv6 row), so it takes no IPv6 address or route whatever is offered,
+    and a prefix advertised without a resolver shows only to the two commands
+    in docs/05-router.md §1. `client-check.sh` notices the
+    resolver half from a client: it reads NetworkManager's IPv6 servers,
+    `/etc/resolv.conf` and every systemd-resolved default-route link, and fails
+    an address beside the advertised one. On a NetworkManager client it used to
+    read IPv4 alone, and passed with an RDNSS resolver in use (reproduced
+    against a stub `nmcli`). A loopback forwarder in `resolv.conf` with no
+    manager's list behind it is a skip, whatever is listed beside it: nothing
+    read says where it forwards, and judging the other lines alone passed one
+    in front of an unseen
     upstream (reproduced).
 19. **Mostly closed: the silences page from outside the house, once
     `HEARTBEAT_URL` is set** (§5, the off-box heartbeat row).

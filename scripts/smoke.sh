@@ -298,6 +298,26 @@ else
   fi
 fi
 
+# IPv6 is off end to end, and nothing here filters or resolves it (AGENTS.md
+# §5). Whether the router keeps it off cannot be seen from here: on LAN_IF
+# neither networkd (IPv6AcceptRA=no in 12-lan.network) nor the kernel
+# (networkd sets its accept_ra to 0) acts on the router's advertisements, and
+# gateway.nft's input chain drops them besides, so from make dmz on the Pi
+# takes no address or route from it. client-check.sh looks from a client. What
+# the Pi can check is that it routes none. The kernel forwards on any non-zero
+# value (ip6_forward, Linux 6.12).
+v6fwd="$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null)"
+if [[ ! -d /proc/sys/net/ipv6 ]]; then
+  pass "this kernel has no IPv6, so the Pi forwards none"
+else
+  case "${v6fwd}" in
+    0) pass "the kernel forwards no IPv6" ;;
+    ''|*[!0-9-]*) skip "whether the kernel forwards IPv6 — net.ipv6.conf.all.forwarding is unreadable" ;;
+    *) bad "the kernel forwards IPv6 (net.ipv6.conf.all.forwarding is ${v6fwd}), through rules written for IPv4 —"
+       printf '      make reload runs scripts/host-prep.sh, which turns it off\n' ;;
+  esac
+fi
+
 standby_ok=0
 if [[ ${FAILOVER} -eq 1 ]]; then
   if need dig; then
@@ -1590,8 +1610,9 @@ else
 fi
 echo
 echo "What it cannot see: whether any device uses $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP) as its only resolver,"
-echo "anything resolving over DoH, and the chain split (test those from a LAN"
-echo "client with client-check.sh — docs/02-networking.md explains why); the"
-echo "standby's own filtering and memory (its make smoke); and a dual MASTER that"
-echo "has already healed (read both nodes' keepalived journals, docs/07-standby.md)."
+echo "or IPv6 from the router, anything resolving over DoH, and the chain split"
+echo "(test those from a LAN client with client-check.sh — docs/02-networking.md"
+echo "and docs/05-router.md §1 explain why); the standby's own filtering and"
+echo "memory (its make smoke); and a dual MASTER that has already healed (read both"
+echo "nodes' keepalived journals, docs/07-standby.md)."
 exit "${fail}"
