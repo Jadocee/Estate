@@ -863,8 +863,10 @@ done
    done
    ```
 
-   *Record* `upstream_dns`, `bootstrap_dns` and `ratelimit_subnet_len_ipv4`,
-   and whether the filter list holds AdGuard's DNS filter under two URLs
+   *Record* `upstream_dns`, `bootstrap_dns` and `ratelimit_subnet_len_ipv4`, and
+   that AdGuard's DNS filter is enabled once: at `filter_1.txt`, with any copy
+   at `AdGuardSDNSFilter/Filters/filter.txt` disabled by `make adguard-filters`,
+   or at that copy alone where `filter_1` was disabled or deleted on purpose
    (AGENTS.md §7.22). An upstream of `unbound:53` that resolves public names
    means `bootstrap_dns` was changed by hand. Note it before replacing it.
 10. **The sync fails when it should.** Set a wrong `STANDBY_ADGUARD_PASSWORD`

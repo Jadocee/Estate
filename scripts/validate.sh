@@ -3668,20 +3668,42 @@ else
 fi
 
 # A malformed line in the blocklist file drops that list silently - the applier
-# skips it and AdGuard simply never blocks what it would have blocked.
+# skips it and AdGuard simply never blocks what it would have blocked. The
+# AdGuard DNS filter's source address is the list AdGuard already enables as
+# filter_1, under a URL it counts as another list, and so is filter_1's own
+# address spelt any other way (AGENTS.md §7.22). Both addresses are read from
+# adguard-filters.sh and compared as it compares them.
 FILTERS=config/static/adguard/filters.tsv
 if [[ -f "${FILTERS}" ]]; then
-  filter_problems="$(awk -F'\t' '
+  filter_1="$(sed -n 's/^FILTER_1="\(https:\/\/[^"]*\)"$/\1/p' scripts/adguard-filters.sh)"
+  dns_source="$(sed -n 's/^DNS_FILTER_SOURCE="\(https:\/\/[^"]*\)"$/\1/p' scripts/adguard-filters.sh)"
+  if [[ -z "${filter_1}" || -z "${dns_source}" ]]; then
+    bad "could not read FILTER_1 and DNS_FILTER_SOURCE from scripts/adguard-filters.sh - filters.tsv's copies of the AdGuard DNS filter are unverified, not passed"
+  fi
+  filter_problems="$(awk -F'\t' -v filter_1="${filter_1}" -v source="${dns_source}" '
+    function same(u,   n, h) {
+      sub(/[?#].*/, "", u)
+      if (!match(u, /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\/]*/)) return u
+      n = RLENGTH
+      h = tolower(substr(u, 1, n))
+      if (h ~ /^https:/) sub(/:443$/, "", h)
+      else if (h ~ /^http:/) sub(/:80$/, "", h)
+      return h substr(u, n + 1)
+    }
     /^[[:space:]]*(#|$)/ { next }
     NF != 2       { printf "      not exactly one tab: %s\n", substr($0, 1, 60); next }
     $2 !~ /^https:\/\// { printf "      not an https URL: %s\n", $1 }
+    source != "" && same($2) == same(source) {
+      printf "      a second copy of filter_1, which AdGuard enables itself: %s\n", $1 }
+    filter_1 != "" && same($2) == same(filter_1) && $2 != filter_1 {
+      printf "      filter_1 at another spelling of its address, which AdGuard holds as another list: %s\n", $1 }
     { if (seen[$2]++) printf "      duplicate URL: %s\n", $1 }
   ' "${FILTERS}")"
-  if [[ -z "${filter_problems}" ]]; then
-    pass "$(grep -cvE '^[[:space:]]*(#|$)' "${FILTERS}") AdGuard blocklists are well formed"
-  else
+  if [[ -n "${filter_problems}" ]]; then
     bad "config/static/adguard/filters.tsv has malformed entries:"
     printf '%s\n' "${filter_problems}"
+  elif [[ -n "${filter_1}" && -n "${dns_source}" ]]; then
+    pass "$(grep -cvE '^[[:space:]]*(#|$)' "${FILTERS}") AdGuard blocklists are well formed"
   fi
 fi
 

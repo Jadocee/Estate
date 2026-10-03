@@ -19,8 +19,16 @@
 # that took them keeps them until they are deleted from Filters > DNS
 # blocklists, since this script never removes one; deleting is safe now that
 # the file no longer names them.
+#
+# The AdGuard DNS filter is named by the address AdGuard's setup wizard already
+# enables it at, filter_1, so the script finds it present instead of adding it
+# again. Until October 2026 this file named the list's source address, which
+# AdGuard matched as a second list with the same rules. A copy held there still
+# counts as the list, so filter_1 is not added beside it, and the script
+# disables it while filter_1 is enabled. make validate refuses the source
+# address here, and filter_1's own spelt any other way (AGENTS.md §7.22).
 
-AdGuard DNS filter	https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
+AdGuard DNS filter	https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
 AdGuard MobileFilter	https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/MobileFilter/sections/specific_app.txt
 AdGuard CNAME disguised trackers list	https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_disguised_trackers.txt
 NextDNS Privacy - Samsung	https://raw.githubusercontent.com/nextdns/native-tracking-domains/main/domains/samsung

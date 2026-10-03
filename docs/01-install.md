@@ -949,7 +949,11 @@ ahead of the code.
    there, and does not re-enable a list you disabled in the UI — so the file is
    the default set rather than an enforced one. A list you *delete* in the UI
    is missing by URL and comes back the next time the script runs, so disable
-   one rather than deleting it. With `ADGUARD_USER` and
+   one rather than deleting it. The AdGuard DNS filter the wizard enables is one
+   of the set, named at the same address, so it is found rather than added a
+   second time. A copy at the list's source address, which the file named until
+   October 2026, counts as the list too: the script adds nothing beside it, and
+   disables it while the wizard's copy is enabled. With `ADGUARD_USER` and
    `ADGUARD_PASSWORD` in `.env`, `scripts/setup.sh` applies them for you on a
    rebuild; without them the script prompts. None of these lists reaches the
    standby, which owns a lean set of its own.

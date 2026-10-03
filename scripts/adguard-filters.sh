@@ -8,7 +8,9 @@
 # Idempotent and additive: a list already present is left alone, and a list
 # disabled in the UI stays disabled. A list deleted in the UI is missing by URL
 # and is added again, so disable rather than delete, or comment it out in
-# filters.tsv. The file is the default set, not an enforced one.
+# filters.tsv. The file is the default set, not an enforced one. The one list
+# this disables is a copy of AdGuard's own filter_1 at the list's source
+# address, while filter_1 is enabled too (AGENTS.md §7.22).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,6 +21,17 @@ load_env "${ROOT}/.env"
 
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
+
+# The AdGuard DNS filter at two addresses: as filter_1, which AdGuard's setup
+# wizard enables (v0.107.79 internal/home/config.go L551-L556), and at its
+# source address, which filters.tsv named until October 2026. HostlistsRegistry
+# compiles filter_1 from that source alone (its
+# filters/general/filter_1_DnsFilter/configuration.json), and both held the
+# same 177,794 rules on 2026-10-03, but AdGuard tells lists apart by exact URL
+# (internal/filtering/filter.go L181-L195), so it loaded both. validate.sh
+# reads both addresses from here.
+FILTER_1="https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
+DNS_FILTER_SOURCE="https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
 
 # AdGuard's admin port is published nowhere, and Traefik is no way in from this
 # host: with userland-proxy off, Docker masquerades a connection from the host
@@ -59,29 +72,80 @@ api() {  # api METHOD PATH [JSON] [SECONDS]: the body goes to ${BODY}, the HTTP 
   curl "${args[@]}"
 }
 
-# Every URL AdGuard holds, or a failure. A list read from an error page would
-# be empty, and every list would then be posted again as though it were new.
-listed_urls() {
+# AdGuard's blocklist status into ${BODY}, or a failure.
+read_status() {
   local code
   code="$(api GET /control/filtering/status)"
-  if [[ "${code}" != 200 ]]; then
-    echo "Could not read AdGuard's blocklists: HTTP ${code} $(head -c 200 "${BODY}")" >&2
-    return 1
-  fi
-  python3 -c '
-import json, sys
+  [[ "${code}" == 200 ]] && return 0
+  echo "Could not read AdGuard's blocklists: HTTP ${code} $(head -c 200 "${BODY}")" >&2
+  return 1
+}
+
+# AdGuard's blocklist status, read from argv[2], or exit 1 for anything but the
+# JSON v0.107.79 serves. The AdGuard DNS filter is present at either address,
+# enabled or not, so "urls" names filter_1 whenever AdGuard holds either: a
+# filter_1 deleted beside a copy at the source address, or that copy turned
+# off, is not added back. "twice" gives the set_url payload and a label for
+# each enabled copy at the source address while filter_1 is enabled. Addresses
+# are compared as validate.sh compares them: scheme and host in any case,
+# without a default port, query or fragment.
+STATUS_PY="$(cat <<'PY'
+import json, re, sys
+
+mode, path, filter_1, source = sys.argv[1:5]
+
+
+def same(url):
+    url = re.sub(r"[?#].*", "", url, flags=re.S)
+    m = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]*", url)
+    if not m:
+        return url
+    head = m.group(0).lower()
+    head = re.sub(r"^(https://.*):443$", r"\1", head)
+    head = re.sub(r"^(http://.*):80$", r"\1", head)
+    return head + url[m.end():]
+
+
 try:
-    with open(sys.argv[1]) as f:
+    with open(path) as f:
         d = json.load(f)
 except (OSError, ValueError):
     sys.exit(1)
 if not isinstance(d, dict) or "enabled" not in d:
     sys.exit(1)
-for key in ("filters", "whitelist_filters"):
-    for f in (d.get(key) or []):
-        if isinstance(f, dict):
-            print(f.get("url", ""))
-' "${BODY}" || { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
+blocks = [f for f in (d.get("filters") or []) if isinstance(f, dict)]
+allows = [f for f in (d.get("whitelist_filters") or []) if isinstance(f, dict)]
+held = [(f, same(str(f.get("url", "")))) for f in blocks]
+held = [(f, at) for f, at in held if at in (same(filter_1), same(source))]
+if mode == "urls":
+    for f in blocks + allows:
+        print(f.get("url", ""))
+    if held:
+        print(filter_1)
+elif any(f.get("enabled") is True and at == same(filter_1) for f, at in held):
+    for f, at in held:
+        if f.get("enabled") is True and at == same(source):
+            name = f.get("name") or "AdGuard DNS filter"
+            payload = {"url": f["url"], "whitelist": False, "data": {"name": name, "url": f["url"], "enabled": False}}
+            print(json.dumps(payload) + "\t" + " ".join(("%s at %s" % (name, f["url"])).split()))
+PY
+)"
+
+# Every URL AdGuard holds, or a failure. A list read from an error page would
+# be empty, and every list would then be posted again as though it were new.
+listed_urls() {
+  read_status || return 1
+  python3 -c "${STATUS_PY}" urls "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
+    { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
+}
+
+# Each enabled copy of the AdGuard DNS filter at its source address while
+# filter_1 is enabled, nothing otherwise, or a failure. Never the other way
+# round: a filter_1 disabled on purpose leaves the other copy as the list.
+dns_filter_twice() {
+  read_status || return 1
+  python3 -c "${STATUS_PY}" twice "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
+    { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
 }
 
 # The credentials travel through the environment and a pipe, never argv, where
@@ -156,17 +220,53 @@ while IFS=$'\t' read -r name url; do
   fi
 done < "${LISTS}"
 
+# Disabling is a filter write that unloads the copy and downloads nothing
+# (internal/filtering/filter.go L146-L160), and a disabled list is neither
+# refreshed nor loaded (L286, L680). Judged, like an add, by what AdGuard holds
+# afterwards.
+disabled=0 undisabled=0
+if ! twice="$(dns_filter_twice)"; then
+  undisabled=1
+else
+  while IFS=$'\t' read -r payload copy; do
+    [[ -n "${payload}" ]] || continue
+    code="$(api POST /control/filtering/set_url "${payload}" 180)"
+    response="$(head -c 300 "${BODY}")"
+    if [[ "${code}" != 4* ]] && after="$(dns_filter_twice 2>/dev/null)" &&
+       ! grep -qxF "${payload}"$'\t'"${copy}" <<<"${after}"; then
+      printf '  disabled %s, a second copy of filter_1\n' "${copy}"
+      disabled=$((disabled + 1))
+    else
+      printf '  FAILED   to disable %s, a second copy of filter_1\n           HTTP %s %s\n' \
+        "${copy}" "${code}" "${response:-no response}" >&2
+      undisabled=$((undisabled + 1))
+    fi
+  done <<<"${twice}"
+fi
+
 echo
-echo "${added} added, ${present} already present, ${failed} failed."
+echo "${added} added, ${present} already present, ${disabled} disabled, $((failed + undisabled)) failed."
 [[ ${added} -gt 0 ]] && cat <<'NOTE'
 
 AdGuard downloaded each list as it was added, and the counts above are its own.
 These lists total roughly 65 MB of rules, most of it HaGeZi's Threat
 Intelligence Feeds — watch AdGuard's memory on a 4 GB Pi.
 NOTE
+[[ ${disabled} -gt 0 ]] && cat <<'NOTE'
+
+AdGuard holds the AdGuard DNS filter as filter_1. Each copy at the list's
+source address, which filters.tsv named until October 2026, is disabled now
+and may be deleted in Filters, DNS blocklists: nothing adds one back.
+NOTE
 [[ ${failed} -gt 0 ]] && cat >&2 <<'NOTE'
 
 AdGuard refuses a list it cannot download, so a FAILED list is not loaded.
 Check that its URL is still live and that the Pi reaches it, then run this again.
 NOTE
-exit $(( failed > 0 ? 1 : 0 ))
+[[ ${undisabled} -gt 0 ]] && cat >&2 <<NOTE
+
+AdGuard may still load the AdGuard DNS filter twice: as filter_1, and at
+${DNS_FILTER_SOURCE}.
+Disable the second in Filters, DNS blocklists, or run this again.
+NOTE
+exit $(( failed + undisabled > 0 ? 1 : 0 ))
