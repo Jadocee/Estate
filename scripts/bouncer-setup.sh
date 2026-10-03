@@ -168,6 +168,10 @@ if ! dpkg-query -W -f='${Status}' "${PACKAGE}" 2>/dev/null | grep -q 'install ok
     apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} anyway." >&2
   fi
   if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1; then
+    # The key stays armoured: apt reads a .asc keyring itself, through sqv or
+    # gpgv (methods/sqv.cc and apt-pkg/contrib/gpgv.cc at apt 3.0.3), so the
+    # steps need no gpg, which trixie's apt only suggests. The key is read as
+    # _apt (sources.list(5)), so its mode cannot be left to root's umask.
     cat <<HAND
 
 apt finds no ${PACKAGE}: the CrowdSec package repository is not
@@ -175,9 +179,10 @@ configured on this host, or its index for this release is empty. To add it by
 hand, with the distribution-neutral source, and then re-run this script:
 
   sudo install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor |
-    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg >/dev/null
-  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
+  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey |
+    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc >/dev/null
+  sudo chmod 0644 /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc
+  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
     sudo tee /etc/apt/sources.list.d/crowdsec_crowdsec.list
 HAND
     # Upstream's installer writes a source naming this host's release. For
