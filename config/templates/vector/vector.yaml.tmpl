@@ -31,17 +31,60 @@ transforms:
     type: remap
     inputs:
       - traefik_access
+    # Filed by the time Traefik wrote each line, not the time Vector read it, so
+    # a backlog read after a restart across midnight lands in its own day. The
+    # time field is logrus's RFC 3339 stamp, taken as the line is written and
+    # carrying Traefik's own offset (logrus v1.9.4 entry.go L229-L230,
+    # json_formatter.go L93, formatter.go L7). A line without a readable one
+    # keeps the time it was read, is marked gw_time_from: read, and is reported
+    # at warn.
     source: |
       .gw_stream = "traefik-access"
       .gw_host = "pi-gateway"
+      access, err = parse_json(string(.message) ?? "")
+      recorded, err = parse_timestamp(string(access.time) ?? "", "%+")
+      if err == null {
+        .timestamp = recorded
+      } else {
+        .gw_time_from = "read"
+        log("Traefik access log line has no readable time; archived under the day Vector read it", level: "warn", rate_limit_secs: 60)
+      }
 
   container_stream:
     type: remap
     inputs:
       - containers
+    # Docker stamps each line as the container writes it, which files these by
+    # record time already, save one case: Squid's entrypoint
+    # (/usr/local/bin/entrypoint.sh) tails its logs into Pebble, and tail
+    # repeats the last ten lines of each at every start, under the time of the
+    # repeat. Access-log lines open with their own %ts.%03tu (logformat squid,
+    # src/cf.data.pre L5224 at SQUID_7_2) and cache.log lines with Squid's
+    # local time (debugLogTime, src/debug/debug.cc L1226-L1253), read in the TZ
+    # gw-squid shares with this container; each is filed by it. A gw-squid line
+    # with neither, or with a local time in the hour that repeats when daylight
+    # saving ends, which chrono refuses, keeps Docker's stamp and is marked
+    # gw_time_from: docker, but not reported: Pebble's own lines and Squid's
+    # unstamped ones, indented continuations among them, are part of normal
+    # running.
     source: |
       .gw_stream = string!(.container_name)
       .gw_host = "pi-gateway"
+      if .gw_stream == "gw-squid" {
+        line = string(.message) ?? ""
+        access, err = parse_regex(line, r'^\S+ \[squid\] +(?P<s>\d{1,10})\.(?P<ms>\d{3}) ')
+        if err == null {
+          .timestamp = from_unix_timestamp!(to_int!(access.s) * 1000 + to_int!(access.ms), unit: "milliseconds")
+        } else {
+          cache, err = parse_regex(line, r'^\S+ \[squid\] (?P<t>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?)[ |]')
+          recorded, err = parse_timestamp(cache.t, "%Y/%m/%d %H:%M:%S%.f", timezone: "local")
+          if err == null {
+            .timestamp = recorded
+          } else {
+            .gw_time_from = "docker"
+          }
+        }
+      }
 
 sinks:
   archive:
@@ -51,7 +94,10 @@ sinks:
       - container_stream
     path: "/archive/%Y-%m-%d/{{ gw_stream }}.ndjson.gz"
     # Without this the day directories are cut on UTC days, ten hours out from
-    # the container's own TZ and from logrotate's daily boundary.
+    # the container's own TZ and from logrotate's daily boundary. The offset is
+    # fixed when the sink is built (v0.58.0 src/sinks/util/mod.rs
+    # timezone_to_offset), so where TZ keeps daylight saving the boundary is an
+    # hour out from each change until Vector next starts.
     timezone: local
     compression: gzip
     encoding:

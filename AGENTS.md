@@ -350,7 +350,7 @@ broken quietly.
 | CrowdSec whitelist is **rendered from `.env`**, not static, is the **only** one, and **leaves the DMZ out** | It listed the subnets a second time; changing `LAN_SUBNET` used to leave the LAN un-whitelisted and CrowdSec then bans your own devices. The image also installs `crowdsecurity/whitelists`, which spares 10/8, 172.16/12, 192.168/16 and 127/8, so the DMZ was whitelisted twice. `DISABLE_PARSERS` removes that list at every start (`prepare_hub` in `docker_start.sh` at v1.8.1), so it goes from a fresh `gw_crowdsec_config` and from one an earlier start populated alike, both observed, and the rendered file keeps loopback in its place. `${DMZ_SUBNET}` is out on purpose: the DMZ is the segment trusted least, and `gateway.nft` lets it reach Traefik, so a DMZ host that probes the routes earns a decision, and the host bouncer drops everything it sends through the Pi, its replies to `dmz-web` and `dmz-api` included. Run against v1.8.1 with `cscli explain`: with the DMZ taken out of this file alone, a DMZ source was still whitelisted, by the image's list; with that list disabled it reached the scenarios, while LAN, VPN and container sources stayed whitelisted. `make validate` reads the rendered file as YAML, as CrowdSec does, and fails a whitelist entry that covers `${DMZ_SUBNET}`, however it is quoted, commented or listed, any `expression`, which can spare the DMZ where no address shows it, a file in which it finds no whitelist at all, and a `crowdsec` service that keeps the image's list | Reverting to a static file recreates a drift that only shows up as a self-inflicted ban. Re-adding `${DMZ_SUBNET}`, or dropping `DISABLE_PARSERS`, makes a hostile DMZ host unbannable while this file still reads as if it were not |
 | Whitelist rendered to `config/rendered/`, bind-mounted as **one file** | CrowdSec owns `/etc/crowdsec`; a volume mounted over `parsers/s02-enrich/` would hide every hub parser installed there | Mounting the directory instead disables `whitelist-good-actors` and the enrichment parsers without any error |
 | **No host log is mounted into CrowdSec**, and SSH brute force is not a detection source | The host's `/var/log` was mounted read-only so `crowdsecurity/linux` could read `auth.log`, and `host-prep.sh` installed rsyslog to fill it. No decision could come of it: only `@trusted_admin`, `${LAN_SUBNET}` and `${WG_SUBNET}`, reaches sshd in `gateway.nft`, and both are whitelisted. It read as SSH protection and banned no one, which is why the Authentik acquisition went, and it handed an internet-facing parser every host log. Taking the trusted ranges out of the whitelist for sshd alone was the alternative, and is rejected: a decision drops every packet from its source, so a mistyped password would cut the operator's own device, or phone over WireGuard, off DNS, SSH and every recovery tool, which is why §4 keeps CrowdSec off `chain-internal`. `crowdsecurity/linux` stays in `COLLECTIONS` for its date and GeoIP enrichers. §7.6 records SSH as undetected | Re-adding the mount and the acquisition brings back a detection that cannot fire. Making the trusted ranges bannable for SSH lets one fat-fingered login lock the operator out of the recovery path |
-| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik. The off-box sink takes its events through `remote_redacted`, which blanks credentials in query strings (`api_key`, `itoken`, `code`, `state`, `password`, `secret` and any name ending in `token`) on the way out only. The access log and the archive keep them, because CrowdSec's scenarios read query arguments. Traefik keeps every query parameter in `RequestPath` by default: at v3.7.13 `queryParameters` defaults to keep (`pkg/observability/types/logs.go` L113-L115 and L145-L151), and `pkg/middlewares/accesslog/logger.go` L238-L253 copies `RawQuery` into `RequestPath` when it is kept. Jellyfin's web client opens its websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as `\u0026`, because logrus v1.9.4 escapes HTML by default, so that is a separator too; `vector test` on 0.58.0 showed both forms blanked | Adding Loki + an agent for a household-sized log volume trades real memory for a search box. The durability claim is per-source: the Traefik access log is a `file` source and is checkpointed, but `docker_logs` stamps `now_timestamp` at start and writes no checkpoint, so container logs produced while Vector is down are lost and no option changes that. Pointing the remote sink back at `traefik_stream` hands every Jellyfin session's token, the administrator's included, to the log host |
+| **Vector**, not Loki or a full log stack | Dozzle keeps nothing. Vector adds one small process, writes compressed day-partitioned NDJSON, and can ship off-box; a query stack costs several hundred MB the Pi is already spending on Authentik. Each record is filed under the `${TZ}` day of its own time, not the day Vector read it or Squid's entrypoint repeated it: the access log's `time`; for Squid, the `%ts` that opens an access-log line or the local stamp that opens a `cache.log` line; Docker's stamp for the rest. A record on a stamp other than its own carries `gw_time_from`: `read` for a Traefik line with no readable `time`, which is also reported at warn, and `docker` for a `gw-squid` line with neither stamp, whose repeat is still filed under the day of the restart (§7.27). The off-box sink takes its events through `remote_redacted`, which blanks credentials in query strings (`api_key`, `itoken`, `code`, `state`, `password`, `secret` and any name ending in `token`) on the way out only. The access log and the archive keep them, because CrowdSec's scenarios read query arguments. Traefik keeps every query parameter in `RequestPath` by default: at v3.7.13 `queryParameters` defaults to keep (`pkg/observability/types/logs.go` L113-L115 and L145-L151), and `pkg/middlewares/accesslog/logger.go` L238-L253 copies `RawQuery` into `RequestPath` when it is kept. Jellyfin's web client opens its websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as `\u0026`, because logrus v1.9.4 escapes HTML by default, so that is a separator too; `vector test` on 0.58.0 showed both forms blanked | Adding Loki + an agent for a household-sized log volume trades real memory for a search box. The durability claim is per-source: the Traefik access log is a `file` source and is checkpointed, but `docker_logs` stamps `now_timestamp` at start and writes no checkpoint, so container logs produced while Vector is down are lost and no option changes that. Pointing the remote sink back at `traefik_stream` hands every Jellyfin session's token, the administrator's included, to the log host. Dropping the time parse from `traefik_stream` or `container_stream` files a backlog read after a restart across midnight, or the lines Squid's entrypoint repeats when it starts after one, under the day they were read |
 | **The router's management answers `${ADMIN_SUBNET}` alone**, and `make smoke` probes it from the Pi: UPnP, NAT-PMP or PCP, SNMP on `public`, SSH, Telnet and the web UI | Everything on the Pi reaches the LAN as `${PI_LAN_IP}` - the host, every container once masqueraded, every WireGuard peer - so the router cannot tell a compromised container from the Pi, and must refuse that address all of it. UPnP is probed by unicast M-SEARCH: the replies to a multicast one come from the router's own address, which conntrack does not match to the group, so the Pi's input chain drops them and the check could never fail. A router that answers nothing and has no ARP entry is a skip, not a pass. Verified against a namespace playing the router, exposed, closed, silently dropping and absent | Probing by multicast passes whatever the router runs. Admitting the Pi to the router's UI hands it to every container, and to every peer, whose masquerade makes them the Pi |
 | **Containers never reach the router itself**: `forward` drops the `gw-*` bridges' traffic to `${ROUTER_IP}`, and to `100.64.0.0/10`, beside the DMZ's | None has a reason to: their DNS goes to public resolvers and their traffic only passes through the router. The router's own restriction is the control that covers the host and the peers too; this one does not depend on the router getting it right, but only as far as an address can name the router. Under CGNAT its WAN address is in `100.64.0.0/10`, which the containers' drop and the DMZ's private-range drop both cover. A public WAN address cannot be named when the ruleset renders, so a router that answers its management on that address to LAN-side traffic is reachable from every container and DMZ host, and only a router-side restriction by source refuses them (docs/05-router.md §11). Verified in namespaces: a container reaches another LAN host, arriving as `${PI_LAN_IP}`, and times out at the router, while the Pi's own connection, which `make smoke` makes, still arrives. `validate.sh` walks `forward` with every TCP and UDP port and ICMP from each bridge to `${ROUTER_IP}`, so it fails the rule's absence, its placement below the accepts, and a rule narrowed to the ports someone thought of | Removing it leaves the router's web UI, and whatever its next advisory fixes, to any container on the Pi |
 | **Uptime Kuma is declared** in `config/templates/uptime-kuma` and converged by `scripts/uptime-kuma.sh` over Kuma's own socket.io API, on every install and reload | Kuma keeps its monitors in SQLite, with no configuration file and deliberately no API for writing them. Clicked together, they were state no file recorded, lost with the volume and checked against nothing. The converge signs in as the admin account it makes on an empty database, and adds, changes and removes only monitors tagged `declared`; one made by hand is left alone, and one paused in the UI stays paused. AutoKuma was considered. Its files provider could hold these monitors, but it is a second long-running container keeping Kuma's admin password in its environment, which container inspect, served by the socket proxy, shows Traefik, Dozzle and Vector, and its Docker provider would widen that proxy further. A script run at install, reload and smoke keeps the password in `.env`, and its `--check` puts drift in `make smoke` | Managing monitors in the UI loses them on a rebuild and every check that ties them to the routes. AutoKuma puts the admin password where every socket-proxy reader sees it |
@@ -1089,6 +1089,32 @@ runs is worse than no step.
     a monitor edited and removed in the UI converged, and `--push`. A change
     fails the monitors step and `make smoke` as Kuma that could not be read;
     it cannot pass silently.
+27. **Squid's entrypoint repeats the end of its logs at every start.** The
+    rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
+    `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
+    `cache.log`, and `tail` begins with the last ten lines of each. Every start
+    of the existing container, `docker restart`, a host reboot and Pebble's
+    restart of a failed Squid among them, therefore puts up to ten access-log
+    and ten `cache.log` lines into Dozzle and the archive again; the lines
+    Squid writes while it stops reach Docker only through that repeat
+    (observed). A recreated container, as `make render` and an image update
+    make, starts with empty logs, because `/var/log/squid` is not a volume.
+    `container_stream` files a repeated line by its own stamp (§5). One older
+    than `LOG_RETENTION_DAYS`, as after Squid has been idle or stopped that
+    long, therefore recreates the day directory `gateway-log-prune` removed,
+    holding only repeated lines; the prune goes by a directory's mtime, which
+    is then the repeat's, so it keeps that directory another
+    `LOG_RETENTION_DAYS` (observed). A line without a stamp keeps the time of
+    the repeat, so a start after midnight files it under the new day, marked
+    `gw_time_from: docker`: an indented continuation, the resource summary
+    Squid writes when it stops (`PrintRusage`, `src/tools.cc` L328-L342 at
+    `SQUID_7_2`), and a `cache.log` line stamped in the hour repeated when
+    daylight saving ends. `error.log` is written by nothing at that tag, and
+    `store.log` only with `cache_store_log`, which defaults to `none`, so their
+    tails stay silent. Ending the repeat means replacing the image's
+    entrypoint, and a `tail` started at the end would lose the stopping lines
+    instead; pruning by the day a directory names, not its mtime, would remove
+    a recreated one at the next run. None of these is done.
 
 ---
 
@@ -1159,11 +1185,13 @@ not act on a struck item again; do not assume an unstruck one is wrong.
 8. ~~**`crowdsecAppsecUnreadableBodyBlock` defaults to true**~~ Partly true, now stated explicitly —, refusing h2/h3
    bodies without a `Content-Length` on public routes, as a 403 that reads like
    a ban.
-9. ~~**Vector's archive partitions by UTC day, not `${TZ}`.**~~ Confirmed, half
-   fixed — see below. It happened because no `timezone` option was set — 10–11 hours out in Australia, against a header
-   comment that says "day-partitioned". Separately, records are filed by the
+9. ~~**Vector's archive partitions by UTC day, not `${TZ}`.**~~ Confirmed, and
+   fixed in two halves — see below. It happened because no `timezone` option was set — 10–11 hours out in Australia, against a header
+   comment that says "day-partitioned". ~~Separately, records are filed by the
    day Vector *read* them, not the day in the record, so a restart across
-   midnight files the backlog into the wrong day.
+   midnight files the backlog into the wrong day.~~ Fixed by `traefik_stream`
+   and `container_stream` in `config/templates/vector/vector.yaml.tmpl`, save
+   the unstamped Squid lines §7.27 records.
 10. ~~**`docker_logs` has no checkpoint.**~~ Confirmed, and §5 now carries the
     limit — container logs written while Vector is down are lost. The Traefik access log is unaffected — it is a file
     source — but §5's durability claim is broader than that.
@@ -1181,8 +1209,8 @@ not act on a struck item again; do not assume an unstruck one is wrong.
 
 Items 1, 6 and 12 were settled earlier. This pass settled the rest, each
 against the pinned project's own source. Docker was unavailable throughout that
-pass, so nothing below was confirmed by running it — except item 3, revisited
-later with the images run.
+pass, so nothing below was confirmed by running it — except items 3 and 9,
+revisited later with the images run.
 
 - **2 (`max_filedescriptors`) — confirmed and fixed.** The image ships
   `max_filedescriptors 1024` in `/etc/squid/conf.d/rock.conf`, which the
@@ -1222,12 +1250,46 @@ later with the images run.
   `crowdsecAppsecUnreadableBodyBlock: "false"` — at this tag that also forwards
   unreadable POST/PUT/PATCH bodies to AppSec headers-only, which is the gap the
   option exists to close.
-- **9 (Vector's UTC partitions) — confirmed, half fixed.** `timezone: local`
-  now cuts the day directories on the container's own TZ. The second half —
-  that records are filed by the day Vector *read* them, so a restart across
-  midnight files the backlog into the wrong day — is not fixed: it needs the
-  access log parsed in the remap so the record's own time becomes the event
-  timestamp, which is a larger change than this pass.
+- **9 (Vector's UTC partitions) — confirmed and fixed.** `timezone: local` now
+  cuts the day directories on the container's own TZ. The second half, that
+  records were filed by the day Vector *read* them, so a restart across
+  midnight filed the backlog into the wrong day, needed the record's own time
+  parsed in the remap, and is fixed in
+  `config/templates/vector/vector.yaml.tmpl`. `traefik_stream` makes the
+  access log's own `time`, logrus's RFC 3339 stamp with Traefik's offset, the
+  event timestamp. `container_stream` does the same for Squid, because the
+  image's entrypoint tails `access.log`, `error.log`, `store.log` and
+  `cache.log` into Pebble and `tail` repeats the last ten lines of each at
+  every start, which Docker stamps with the time of the repeat: an access-log
+  line is filed by the `%ts.%03tu` that opens it, and a `cache.log` line by
+  Squid's local stamp (`debugLogTime`), read in `${TZ}`, which `gw-squid` and
+  `gw-vector` share. Nothing writes `error.log` at `SQUID_7_2`, and
+  `store.log` only with `cache_store_log`, which defaults to `none`. Other
+  containers' lines keep Docker's stamp, taken as they are written. A Squid
+  line with no stamp of its own, such as the indented continuation of a
+  message, keeps Docker's stamp, and its repeat the day of the restart; so
+  does a `cache.log` line stamped in the hour that repeats when daylight
+  saving ends, a time that names two instants, which chrono 0.4.44 refuses
+  (`Parsed::to_datetime_with_timezone`). §7.27 records that residue. A Traefik
+  line without a readable `time` keeps the time Vector read it, is marked
+  `gw_time_from: read`, and is reported at warn; a `gw-squid` line on Docker's
+  stamp is marked `gw_time_from: docker` and is not reported, because Pebble's
+  own lines and Squid's unstamped ones are part of normal running. Days are
+  `${TZ}` days, not UTC ones, but the sink fixes its offset when it is built
+  (`timezone_to_offset` at 0.58.0), so where `${TZ}` keeps daylight saving the
+  boundary is an hour out from each change until Vector next starts: under
+  `Australia/Sydney`, started at +10:00, a line stamped 00:30 +11:00 after the
+  first midnight of daylight saving went to the day before. Run on
+  `timberio/vector:0.58.0-alpine` with the rendered pipeline: a Traefik line
+  stamped 23:59:30 on one day and a backlog stamped 00:00:30 the next, read on
+  a third day either side of a restart, went to the first two days' files,
+  where the old remap put both in the third; a line with no readable time went
+  to the third, marked. With the real `docker_logs` source and the rock
+  running the rendered `gateway.conf`, access-log and `cache.log` lines
+  stamped either side of that midnight, written while Squid was stopped and
+  repeated by `tail` when it started on the third day, went to their own days,
+  and an indented continuation to the third, marked; the old remap put them
+  all in the third.
 - **10 (`docker_logs` has no checkpoint) — confirmed.** §5's Vector row now
   carries the limit.
 - **11 (`force_inotify`) — confirmed and fixed.** Added to `acquis.yaml`.
@@ -1320,6 +1382,8 @@ later with the images run.
 | An image is missing from `make check-tags` | Its tag uses a variable the script could not resolve; it now reports `?` and counts it rather than skipping silently |
 | `gw-squid` is running but nothing answers on `${PI_LAN_IP}:3128` | Squid is failing inside the container. Pebble restarts it with a backoff and never exits, so `restart:` never fires and `RestartCount` stays 0. `docker logs gw-squid` shows `[pebble] Service "squid" stopped unexpectedly`, and `docker exec gw-squid pebble logs squid` shows Squid's own FATAL line. A log directive pointed at `/dev/stdout` was the 24.04 image's version of this — see §5 |
 | Squid logs `FATAL: Failed to make swap directory ... (13) Permission denied` after the image change | `gw_squid_cache` was first written by the 24.04 image, whose Squid ran as `proxy` (13); the rock runs as 584792, and Docker copies an image's ownership only into an empty volume. The cache is not backed up: `docker compose rm -sf squid && docker volume rm gw_squid_cache && sudo ./scripts/host-prep.sh` |
+| Archived access-log records carry `gw_time_from: read`, and Vector warns that a Traefik access log line has no readable time | The access log no longer carries an RFC 3339 `time`: `format: json` was changed in `traefik.yaml.tmpl`, or a Traefik bump changed its formatter. Those records are filed by the day Vector read them, so a backlog read after a restart across midnight lands in the wrong day again |
+| Archived `gw-squid` access-log or `cache.log` lines carry `gw_time_from: docker`, and the lines Squid repeats when it restarts land under the day it restarted | `container_stream` no longer recognises Squid's stamps: `gateway.conf` gained a `logformat`, or an `access_log` with another format, so access-log lines no longer open with `%ts.%03tu`, or an image update changed Pebble's `<time> [squid] ` prefix or Squid's `cache.log` stamp. Nothing warns, because Pebble's own lines and Squid's unstamped ones carry the mark in normal running: `sudo zcat /var/lib/docker/volumes/gw_logs_archive/_data/<day>/gw-squid.ndjson.gz \| jq -r 'select(.gw_time_from) \| .message'` should show only those, and `cache.log` lines stamped in the hour repeated when daylight saving ends (§7.27) |
 | Squid's lines are missing from Dozzle and the log archive while the proxy works | `PEBBLE_VERBOSE` was removed from `stacks/access.yaml`. Pebble keeps service output in its own buffer unless told otherwise; `docker exec gw-squid pebble logs squid` still shows it |
 | `make smoke` says the private zone resolves publicly | An address record for `${DOMAIN}` or `*.${DOMAIN}` is still at the DNS provider, from before the zones split. Delete it; only `${WG_HOST}` is public |
 | Authentik asks a user who already signs in to enrol a passkey or TOTP | Expected, once: the blueprint makes every account enrol a second factor at its next login (§5) |
