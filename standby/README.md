@@ -250,7 +250,7 @@ make logs       # follow both containers
 make ps         # container status and health
 make firewall   # static address and table inet standby, auto-reverting after 120 s
 make failover   # install or update keepalived
-make schedule   # the takeover watch, the daily smoke test and alerts
+make schedule   # the takeover watch, the daily smoke test, alerts and the heartbeat
 make adguard    # re-run adguard-setup.sh (idempotent)
 make pull       # fetch the pinned images without applying them
 make update     # pull and apply the pinned images, then prune
@@ -301,7 +301,7 @@ which fails nothing.
 │   ├── render.sh             the gateway's renderer, with this host's variables
 │   ├── host-prep.sh          Docker's settings, sysctls, boot partition, resolver, clock, sb_dns
 │   ├── firewall-setup.sh     static address and table inet standby, with 120 s auto-revert
-│   ├── adguard-setup.sh      AdGuard's wizard, first-sync seed, blocklists, query log, statistics
+│   ├── adguard-setup.sh      AdGuard's wizard, first-sync seed, blocklists, query log, statistics, the HTTPS certificate
 │   ├── failover-setup.sh     keepalived, its probes, and proof that it kept them
 │   ├── schedule.sh           the watch, smoke and heartbeat timers, and the alert handler
 │   ├── standby-watch.sh      fails while this host holds DNS_VIP, or could not take it
@@ -329,8 +329,10 @@ blocklists differ from the old one's, because `filters.tsv` changed in
 between, and one rebuilt while the Pi itself holds nothing beyond those seeds
 but has moved a mirrored setting, such as the DNS cache size, from a fresh
 install's value. In each of those the first push is
-`make standby-sync FORCE=1`. The one secret, the AdGuard account, is also in
-the gateway's `.env` as `STANDBY_ADGUARD_*`. A rebuild also makes a new
+`make standby-sync FORCE=1`. The AdGuard account, the one secret the gateway
+also holds, is in its `.env` as `STANDBY_ADGUARD_*`; keep `ALERT_URL` and
+`HEARTBEAT_URL` somewhere else, or replace them, because a rebuild without
+`HEARTBEAT_URL` leaves its check paging. A rebuild also makes a new
 certificate, so copy `tls/adguard.crt` to the Pi again (step 2 above).
 
 The certificate is valid for two years. `make smoke` fails here, and on the

@@ -35,7 +35,7 @@ STEPS=(
   "host|yes|Docker's settings, sysctls, memory cgroup, radios, resolver, sb_dns (scripts/host-prep.sh)"
   "firewall|yes|Static address and default-drop policy, auto-reverting (scripts/firewall-setup.sh)"
   "stack|no|Start the containers over the loaded firewall (docker compose up -d)"
-  "adguard|no|Close AdGuard's setup wizard and apply the standby's settings (scripts/adguard-setup.sh)"
+  "adguard|no|Close AdGuard's setup wizard and apply the standby's settings and certificate (scripts/adguard-setup.sh)"
   "failover|yes|keepalived: take DNS_VIP whenever the Pi 4 cannot hold it (scripts/failover-setup.sh)"
   "schedule|yes|Five-minute takeover watch, daily smoke test, alerts, heartbeat (scripts/schedule.sh)"
   "smoke|no|Prove the standby actually works (scripts/smoke.sh)"

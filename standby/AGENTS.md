@@ -184,9 +184,10 @@ and the parity check in its `validate.sh`.
    nothing over IPv6, and `validate.sh`, which fails any non-IPv4 address.
 10. **`.env` is never committed.** It holds this AdGuard's password — the
     credential the gateway's sync sends every 15 minutes, inside TLS — and
-    `ALERT_URL`, whose ntfy topic is itself a credential. `tls/`, where
-    `adguard-setup.sh` writes the certificate the Pi pins, is per host and kept
-    out too; it holds no key. *Enforced by* `.gitignore`.
+    `ALERT_URL` and `HEARTBEAT_URL`, whose ntfy topic and check UUID are
+    themselves credentials. `tls/`, where `adguard-setup.sh` writes the
+    certificate the Pi pins, is per host and kept out too; it holds no key.
+    *Enforced by* `.gitignore`.
 
 ---
 
@@ -252,7 +253,7 @@ ignore the two probe names.
 | **`down`, `restart` and `update` refuse while this host holds `DNS_VIP`** | This host is then the LAN's only resolver: stopping or recreating AdGuard is an outage for every DHCP client, at the one time the standby matters. The Makefile reads `DNS_VIP` from `.env` literally, never sourcing it, and refuses when it cannot tell. `FORCE=1` overrides. `restart` and `update` check the firewall first (the first row) | Removing the guard lets routine work on the standby take out the LAN's DNS while the Pi is down |
 | **Docker Engine from a package archive, installed by hand**; the iptables firewall backend through iptables-nft | `host-prep.sh` installs nothing: it prints the commands for Docker's Debian repository and refuses a `dockerd` that no package owns, or one from anywhere but that repository or the Debian and Raspberry Pi archives. Never get.docker.com: a remote script run as root, installing whatever is newest rather than a version anyone chose. `standby.nft` was written against Docker's iptables backend running through iptables-nft, with this host's `forward` chain at `filter - 10`, ahead of Docker's | Piping get.docker.com into a shell is the network-fetched root step the gateway's §5 refuses to take silently. A static binary or a snap leaves an engine no package manager updates. Docker's nftables backend (experimental at 29) or iptables-legacy moves Docker's rules out from under the forward chain, or out of `nft list ruleset` altogether; `host-prep.sh` refuses both |
 | **No `check-tags.sh` here** | The pins are the gateway's, by invariant 7. The gateway's `check-tags.sh` already reports registry drift for `adguard/adguardhome` and `klutchell/unbound`, arm64 included, and its `validate.sh` compares both pins with this repository. A second report would be a second source of truth for the same two tags. Pins move here first, then on the Pi, while the Pi holds `DNS_VIP` | A report here invites bumping the standby on its own; the gateway's parity check then fails, and its sync fails on `Versions do not match` every 15 minutes until the Pi follows |
-| **Nothing here is backed up**: a dead standby is rebuilt with `setup.sh`, then the gateway's `make standby-sync` | Everything on this host is mirrored, disposable or in this repository. `adguard-setup.sh` recreates the account, the blocklists and the query-log and statistics settings; the query log (6 hours) and statistics are this host's own and not worth keeping. The mirrored settings return with the first sync. The Pi's `last.json` still describes the old standby, but the sync recognises a rebuilt one: exactly what `adguard-setup.sh` seeds — the `*.${DOMAIN}` rewrite to `PI_LAN_IP`, and no custom rules, allowlists, clients, blocked services or access lists — where the last push left more. It notes that the standby looks freshly built, and pushes. A standby that lost only part of its mirrored content is still refused, so a deletion made here is still caught. The first push needs `make standby-sync FORCE=1`, or `sudo rm /var/lib/gateway-standby-sync/last.json` on the Pi, in two cases: the rebuilt standby's blocklists differ from the old one's, because `filters.tsv` changed in between, which the rebuild recognition never waives; or the Pi holds nothing beyond the seeds and has moved a mirrored setting, such as the DNS cache size, from a fresh install's value. The one secret, the AdGuard account, is also in the gateway's `.env` as `STANDBY_ADGUARD_*`, which the gateway's backup carries when it is encrypted to `BACKUP_AGE_RECIPIENT`. A rebuild makes a new certificate, so `tls/adguard.crt` goes to the Pi again before that first push, which fails on the old one. Only `ALERT_URL`'s topic needs writing down elsewhere, or replacing | A backup here means a second backup system, schedule and drill for state the gateway already holds or that expires within hours — and an undrilled backup is a belief, as the gateway's §5 says. Treating every standby that differs from `last.json` as rebuilt would let the push revert a deletion made here without a word |
+| **Nothing here is backed up**: a dead standby is rebuilt with `setup.sh`, then the gateway's `make standby-sync` | Everything on this host is mirrored, disposable or in this repository. `adguard-setup.sh` recreates the account, the blocklists and the query-log and statistics settings; the query log (6 hours) and statistics are this host's own and not worth keeping. The mirrored settings return with the first sync. The Pi's `last.json` still describes the old standby, but the sync recognises a rebuilt one: exactly what `adguard-setup.sh` seeds — the `*.${DOMAIN}` rewrite to `PI_LAN_IP`, and no custom rules, allowlists, clients, blocked services or access lists — where the last push left more. It notes that the standby looks freshly built, and pushes. A standby that lost only part of its mirrored content is still refused, so a deletion made here is still caught. The first push needs `make standby-sync FORCE=1`, or `sudo rm /var/lib/gateway-standby-sync/last.json` on the Pi, in two cases: the rebuilt standby's blocklists differ from the old one's, because `filters.tsv` changed in between, which the rebuild recognition never waives; or the Pi holds nothing beyond the seeds and has moved a mirrored setting, such as the DNS cache size, from a fresh install's value. The AdGuard account, the one secret the gateway also holds, is in its `.env` as `STANDBY_ADGUARD_*`, which the gateway's backup carries when it is encrypted to `BACKUP_AGE_RECIPIENT`. A rebuild makes a new certificate, so `tls/adguard.crt` goes to the Pi again before that first push, which fails on the old one. Only `ALERT_URL`'s topic and `HEARTBEAT_URL` need writing down elsewhere, or replacing; a rebuild without `HEARTBEAT_URL` leaves its check paging | A backup here means a second backup system, schedule and drill for state the gateway already holds or that expires within hours — and an undrilled backup is a belief, as the gateway's §5 says. Treating every standby that differs from `last.json` as rebuilt would let the push revert a deletion made here without a word |
 
 ---
 
@@ -288,7 +289,9 @@ What is particular to this repository:
   trixie), AdGuard Home v0.107.79, Unbound 1.26.1, systemd 257, NetworkManager
   1.52.1, and OpenSSL 3.5.7 (trixie's, which makes the certificate); on the
   gateway's side, adguardhome-sync v0.9.3, built with Go 1.27.1, and Python
-  3.11 and 3.13, which pin the certificate.
+  3.11 and 3.13, which pin the certificate; off-site, healthchecks v4.4
+  (`hc/api`, `hc/settings.py`), whose `/log`, `/fail`, POST handling and
+  endpoint suffixes `heartbeat.sh` and `validate.sh` rely on.
 
 ### Workflow for any change
 
@@ -406,7 +409,7 @@ unless confirmed; never apply nftables to this host by any other route.
   `/etc/systemd/network/12-lan.network`, the `60-standby.conf` drop-ins for
   `nftables`, `keepalived`, timesyncd and journald,
   `/etc/systemd/resolved.conf.d/99-standby.conf` where resolved is installed,
-  and `/var/lib/standby-alert/`.
+  `/var/lib/standby-alert/` and `/var/lib/standby-heartbeat/`.
 - **The gateway** — selfhost-gateway on the Pi 4 — holds the other half: its
   keepalived at 150 with the handover flag, the sync and `STANDBY_ADGUARD_*`,
   the parity check, and the runbook.
