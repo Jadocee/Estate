@@ -254,7 +254,9 @@ None of them is hypothetical.
    Jellyfin together while the query log shows nothing. Either add the segment
    to both files or decide deliberately that it is bannable.
 3. **Discovery ends, permanently.** There is no mDNS reflector, no Avahi, no
-   SSDP relay and no IGMP proxy in this deployment. Casting, AirPlay, DLNA,
+   SSDP relay and no IGMP proxy in this deployment, by decision (AGENTS.md
+   §5): one is reconsidered only as part of a segmentation plan that says
+   which services may cross, and in which direction. Casting, AirPlay, DLNA,
    Spotify Connect, vendor remote apps, Wake-on-LAN (an L2 broadcast) and
    Jellyfin's own client auto-discovery (UDP 7359) all die at a routed
    boundary. A unicast permit does not restore them, because the discovery
@@ -618,6 +620,10 @@ segment on an untagged access port reaches the same place. And the real
 decision is not the hardware — it is where those wireless VLANs terminate. On
 the ER7206 means policy this repository cannot validate; on the Pi means
 clients it cannot serve DHCP to.
+
+The plan decides discovery as well. A reflector for mDNS and SSDP is
+reconsidered with it and never on its own (AGENTS.md §5); without one, casting
+and every other discovered service stop at the new boundary (§2.4).
 
 ---
 
