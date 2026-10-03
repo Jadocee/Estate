@@ -173,14 +173,26 @@ if sys.argv[3] not in archive.namelist():
 archive.extractall(sys.argv[2])
 PY
   then
-    install -d -o "${PUID}" -g "${PGID}" -m 0750 "${plugins}"
-    find "${plugins}" -mindepth 1 -maxdepth 1 -type d -name "${name}_*" -exec rm -rf {} +
-    mv "${tmp}/plugin" "${dir}"
-    chown -R "${PUID}:${PGID}" "${dir}"
-    chmod -R u=rwX,g=rX,o= "${dir}"
-    rm -rf "${tmp}"
-    echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
-    return 10
+    # Owner and modes are set here, where only root can reach. The rest runs
+    # as Jellyfin's account, which owns the plugins directory and so whatever
+    # is planted there: a link it planted leads nowhere it could not already
+    # write. It starts in the plugins directory's parent, so it needs no way
+    # through the directories above. A step that fails takes the half-copied
+    # plugin with it, since the next run takes the DLL's presence as the
+    # install; and as the callers test this function's status, errexit is
+    # off in here.
+    chown -R "${PUID}:${PGID}" "${tmp}"
+    chmod -R u=rwX,g=rX,o= "${tmp}/plugin"
+    # shellcheck disable=SC2016  # the inner shell's $1 to $4
+    if (cd -- "${plugins%/*}" && setpriv --reuid="${PUID}" --regid="${PGID}" --clear-groups -- sh -c '
+          install -d -m 0750 "$1" &&
+          find "$1" -mindepth 1 -maxdepth 1 -name "$2_*" -exec rm -rf {} + &&
+          mv -T "$3" "$1/$4" || { rm -rf "$1/$4"; exit 1; }' sh "${plugins##*/}" "${name}" "${tmp}/plugin" "${dir##*/}"); then
+      rm -rf "${tmp}"
+      echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
+      return 10
+    fi
+    echo "FAIL  the ${name} plugin ${version} could not be put in ${plugins}; nothing was installed" >&2
   fi
   rm -rf "${tmp}"
   return 1
