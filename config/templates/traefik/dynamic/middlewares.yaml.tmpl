@@ -95,14 +95,15 @@ http:
 
     # Authentik's own routes. Every household device signs in here, so it
     # admits the whole of lan-only rather than admin-only, and it cannot sit
-    # behind the authentication it provides. Nothing else may use it.
+    # behind the authentication it provides. Nothing else may use it. No rate
+    # limit: the sign-in page's first load is some 90 requests within half a
+    # second, which rate-limit answers 429 in part, and the page never draws.
     chain-identity:
       chain:
         middlewares:
           - crowdsec
           - security-headers
           - lan-only
-          - rate-limit
           - compress
 
     chain-internal:
@@ -117,6 +118,20 @@ http:
         middlewares:
           - security-headers
           - admin-only
+          - compress
+          - authentik
+
+    # Household apps used in a browser that also sign in through Authentik
+    # themselves: chain-admin's composition with chain-internal's range, so
+    # every LAN device and WireGuard peer reaches them, and only through
+    # forward auth. No rate limit, which a single-page app's first load
+    # exceeds, and no CrowdSec, as chain-admin and chain-internal carry none:
+    # lan-only refuses every caller it would judge.
+    chain-household:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
           - compress
           - authentik
 

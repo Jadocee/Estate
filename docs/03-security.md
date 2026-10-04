@@ -43,11 +43,11 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin"])
+  CH -->|"chain-internal, chain-admin or<br/>chain-household — no crowdsec<br/>middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin and<br/>chain-household"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
-  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, rate-limit, and<br/>on chain-authenticated,<br/>authentik"])
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, and on<br/>chain-authenticated,<br/>rate-limit and authentik"])
   TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
   DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
@@ -323,12 +323,12 @@ completes, and every login after presents one. Recovery codes count as a
 device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
-`chain-admin` and `chain-authenticated`, and OpenID clients such as Jellyfin's
-SSO plugin, and the invitation flow, which runs the same stage before a new
-account's first session begins. Tested against 2026.8.3: a first login was
-stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP, and completed;
-an edit to the stage was caught by the smoke check and undone by
-`scripts/authentik-blueprints.sh`.
+`chain-admin`, `chain-authenticated` and `chain-household`, and the OpenID
+clients, Jellyfin's SSO plugin and Homarr, and the invitation flow, which runs
+the same stage before a new account's first session begins. Tested against
+2026.8.3: a first login was stopped at the stage, offered WebAuthn or TOTP,
+enrolled TOTP, and completed; an edit to the stage was caught by the smoke
+check and undone by `scripts/authentik-blueprints.sh`.
 
 The stage only asks where it runs, so the check reads that too: the brand
 answering for `auth.${DOMAIN}` must sign people in through
@@ -381,15 +381,17 @@ flowchart LR
   S -->|"yes"| B{"the application's bindings"}
   B -->|"gateway-admins, and a member"| OK(["the route"])
   B -->|"gateway-admins, and not a member"| NO(["access denied"])
-  B -->|"none: api.${DOMAIN} alone"| ANY(["anyone who signed in"])
+  B -->|"none: api.${DOMAIN}<br/>and home.${DOMAIN}"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and api.${DOMAIN}"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}<br/>and home.${DOMAIN}"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
 `chain-admin` application to `gateway-admins`, and leaves unbound only
-`api.${DOMAIN}`, whose chain means anyone who can sign in. `make validate`
-fails a `chain-admin` router whose application admits anyone else, a router
+`api.${DOMAIN}` and `home.${DOMAIN}`, whose chains, `chain-authenticated` and
+`chain-household`, mean anyone who can sign in; at `home.${DOMAIN}` Homarr's
+own sign-in then decides who gets a board. `make validate` fails a
+`chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
 chain that shares a host with a `chain-admin` route, since both share that
@@ -451,17 +453,17 @@ out of the outpost, failed the check.
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy,
-enrols a second factor, and joins `jellyfin-users`, which Jellyfin admits;
-like every account, it also passes forward auth on `api.${DOMAIN}`, which is
-bound to no group. Its username is lower-case and unlike any other ignoring
-case, and Jellyfin knows it as `sso-<username>`: the SSO plugin signs a name
-in as whichever Jellyfin account bears it, ignoring case, so a bare name could
-land on another member's account or on Jellyfin's local administrator. Tested:
-without an invitation, with an expired one, and with one already opened, the
-flow refused; a weak password was refused at the prompt. The link is spent
-when it is first opened, so a preview that fetched it would spend it - but the
-flow's page is a script that fetches nothing until a browser runs it, and no
-one outside the house can resolve its name.
+enrols a second factor, and joins `jellyfin-users`, which Jellyfin and Homarr
+admit; like every account, it also passes forward auth on `api.${DOMAIN}` and
+`home.${DOMAIN}`, which are bound to no group. Its username is lower-case and
+unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`: the
+SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
+case, so a bare name could land on another member's account or on Jellyfin's
+local administrator. Tested: without an invitation, with an expired one, and
+with one already opened, the flow refused; a weak password was refused at the
+prompt. The link is spent when it is first opened, so a preview that fetched
+it would spend it - but the flow's page is a script that fetches nothing until
+a browser runs it, and no one outside the house can resolve its name.
 
 ## Authenticating services on the Proxmox host
 
@@ -528,7 +530,9 @@ workable answers, in order of preference:
   every client type. This is the correct answer where it is available, and it
   is this build's answer for Jellyfin: selfhost-media installs the plugin, a
   browser signs in through Authentik with its second factor, and a television
-  or phone app signs in by Quick Connect, approved from that session.
+  or phone app signs in by Quick Connect, approved from that session. Homarr,
+  used only in a browser, has both: its own sign-in through Authentik, and
+  forward auth on `chain-household` in front of it.
 - **Reach it over WireGuard.** Clients on the VPN hold a key on the device,
   which is why nothing here is published at all. The tunnel is the way in; it
   does not replace the login.

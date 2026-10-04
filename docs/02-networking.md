@@ -128,6 +128,7 @@ and `gateway.nft` drops a caller from outside the LAN on its way to Traefik.
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
 | `chain-admin` | `${ADMIN_SUBNET}` and WireGuard, after Authentik | every administrative surface |
+| `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break |
 
 Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
 every name in it with `${PI_LAN_IP}`, and publicly it holds no address records
@@ -149,6 +150,7 @@ circular dependency:
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
 | Uptime Kuma | `chain-admin` | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}`/VPN **and** Authentik |
+| Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses
 `admin-only` (`${ADMIN_SUBNET}` plus `${WG_SUBNET}`) where `chain-internal`

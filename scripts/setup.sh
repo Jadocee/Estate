@@ -202,7 +202,7 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw jf kuma value written=0
+  local secret pg csb csf wgpw akpw jf hm kuma value written=0
   # Nothing below stops on its own failure, and a half-written .env is skipped
   # by the next run, so every failure removes it. An empty
   # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
@@ -219,12 +219,13 @@ LEFT
   wgpw="$(openssl rand -base64 24 | tr -d '\n')"
   akpw="$(openssl rand -base64 24 | tr -d '\n')"
   jf="$(openssl rand -hex 32)"
+  hm="$(openssl rand -hex 32)"
   kuma="$(openssl rand -base64 24 | tr -d '\n')"
   # On stdin, one per line, by printf, a builtin: in an argument each would
   # be readable from /proc by every local user while python ran.
-  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$kuma" | python3 -c '
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$kuma" | python3 -c '
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw, akpw, jf, kuma = sys.stdin.read().split("\n")[:8]
+secret, pg, csb, csf, wgpw, akpw, jf, hm, kuma = sys.stdin.read().split("\n")[:9]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
@@ -232,11 +233,12 @@ for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("WG_ADMIN_PASSWORD", wgpw),
                    ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
                    ("JELLYFIN_OIDC_CLIENT_SECRET", jf),
+                   ("HOMARR_OIDC_CLIENT_SECRET", hm),
                    ("UPTIME_KUMA_PASSWORD", kuma)):
     s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
 ' && written=1
-  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$kuma"; do
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
   if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
@@ -247,13 +249,14 @@ p.write_text(s)
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the eight generated secrets filled in.
+    .env created at mode 600, with the nine generated secrets filled in.
     Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
-    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. A fourth,
-    JELLYFIN_OIDC_CLIENT_SECRET, goes into selfhost-media's .env as
-    JELLYFIN_SSO_CLIENT_SECRET when you install that, and its COMPOSE_PROFILES
-    comes back here as MEDIA_PROFILES.
+    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. Two more go into
+    selfhost-media's .env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
+    as JELLYFIN_SSO_CLIENT_SECRET, and HOMARR_OIDC_CLIENT_SECRET as
+    HOMARR_SSO_CLIENT_SECRET. Its COMPOSE_PROFILES comes back here as
+    MEDIA_PROFILES.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
@@ -743,6 +746,9 @@ Reload complete. What .env also names, and no script here can change:
               (docs/01-install.md, Changing .env after the install)
   Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
               selfhost-media's .env, then its make sso
+  Homarr      DOMAIN or HOMARR_OIDC_CLIENT_SECRET: the same value in
+              selfhost-media's .env, as HOMARR_SSO_CLIENT_SECRET for the
+              secret, then its make reload
   Uptime Kuma UPTIME_KUMA_PASSWORD: the admin account's password, changed
               in Kuma's settings too, or the monitors step is refused
   Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers

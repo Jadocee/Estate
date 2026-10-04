@@ -91,6 +91,51 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Household-facing, and behind forward auth as well as Homarr's own
+    # sign-in through Authentik: no board answers anyone Authentik has not
+    # signed in, whatever Homarr's settings say. chain-household, because a
+    # board's first load is some 65 requests within a second, which
+    # chain-authenticated's rate limit answers 429 in part.
+    homarr:
+      rule: 'Host(`home.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: homarr
+      middlewares:
+        - chain-household
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: Homarr's MCP endpoints, which turn any session that
+    # reaches them into a lasting API key, no consent asked
+    # (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2); the discovery documents
+    # describing them, which Next.js rewrites whatever their case; and any
+    # request carrying an API key or an Authorization header, since a key
+    # outlives the session and the groups it was made with. No page of
+    # Homarr's asks for these, and homarr.sh asks the VM's own port.
+    # noop@internal answers 418 (pkg/server/service/internalhandler.go at
+    # v3.7.13), and on chain-internal a LAN client sees that without a
+    # session. Above Homarr's own router, whose priority is its rule's length,
+    # and below the outpost's 1000, whose prefix leads to Authentik.
+    homarr-refused:
+      rule: 'Host(`home.${DOMAIN}`) && (PathRegexp(`(?i)^/api/mcp`) || PathRegexp(`(?i)^/\.?well-known/`) || HeaderRegexp(`ApiKey`, `.*`) || HeaderRegexp(`Authorization`, `.*`))'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     bazarr:
       rule: 'Host(`bazarr.${DOMAIN}`)'
       entryPoints:
@@ -245,6 +290,12 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:5055'
+
+    homarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:7575'
 
     bazarr:
       loadBalancer:

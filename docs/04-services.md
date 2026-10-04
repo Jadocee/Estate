@@ -90,7 +90,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH aside"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: home<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM - selfhost-media"]
     direction TB
@@ -107,12 +107,13 @@ flowchart TB
 
 | Concern | The gateway | selfhost-media |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
-| Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, the one address the VM's firewall lets reach the Pi's 443 |
+| Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, and Homarr from its pinned `172.30.2.75`, the two addresses the VM's firewall lets reach the Pi's 443 |
 | Jellyfin's client | `access.yaml` declares it - client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins` - with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret; `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
+| Homarr's client | `access.yaml` declares it - client ID `homarr`, the redirect to `home.${DOMAIN}/api/auth/callback/oidc`, upstream's `openid` and `profile` scopes and no e-mail, `jellyfin-users` and `gateway-admins` - with `HOMARR_OIDC_CLIENT_SECRET` as its secret | `HOMARR_SSO_CLIENT_SECRET` holds the same value, `config/static/homarr/dashboard.yaml` names the same two groups, and `AUTH_OIDC_ISSUER` the application `homarr`; the gateway's `make validate` compares all three |
 | Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks; an optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies, and the monitors are keyed by its service names |
 | Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
@@ -150,11 +151,12 @@ each monitor's profile and path with the service it watches.
 ### Placement — resolved
 
 **The media VM stays on the LAN, reached from outside over WireGuard**, with
-Jellyfin and Seerr on `chain-internal` and every other UI on `chain-admin`. A
-media stack wants LAN storage, and the DMZ policy drops DMZ → LAN; placing it
-in the DMZ would force storage onto a virtual disk or a passthrough controller
-to avoid punching an SMB/NFS hole through the boundary, and would publish
-nothing: the DMZ answers the LAN and WireGuard peers only, like every route.
+Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household` and every
+other UI on `chain-admin`. A media stack wants LAN storage, and the DMZ policy
+drops DMZ → LAN; placing it in the DMZ would force storage onto a virtual disk
+or a passthrough controller to avoid punching an SMB/NFS hole through the
+boundary, and would publish nothing: the DMZ answers the LAN and WireGuard
+peers only, like every route.
 
 Consequences, accepted deliberately:
 

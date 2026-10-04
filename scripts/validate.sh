@@ -52,7 +52,7 @@ required=(
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
-  AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
+  HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -69,7 +69,8 @@ done
 # made from it dialled someone else's host.
 placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
-              JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD)
+              JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
+              UPTIME_KUMA_PASSWORD)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -174,14 +175,16 @@ fi
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
 fi
-# Jellyfin's client secret crosses three parsers - Compose into the worker, the
-# blueprint into Authentik, and a form-encoded token request from the plugin -
-# and must match selfhost-media's copy byte for byte, so it is kept to
-# characters none of them treats specially.
-jfsecret="${JELLYFIN_OIDC_CLIENT_SECRET:-}"
-if [[ -n "${jfsecret}" && "${jfsecret}" != generate-with* && ! "${jfsecret}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
-  bad "JELLYFIN_OIDC_CLIENT_SECRET must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
-fi
+# Jellyfin's and Homarr's client secrets each cross three parsers - Compose
+# into the worker, the blueprint into Authentik, and a form-encoded token
+# request from the client - and must match selfhost-media's copy byte for byte,
+# so each is kept to characters none of them treats specially.
+for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET; do
+  value="${!var:-}"
+  if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
+    bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
+  fi
+done
 # Read by Authentik on a database it has not set up, where empty would leave
 # its initial-setup flow open to the first visitor; the admin account it makes
 # is the one that administers everything else.
@@ -3941,7 +3944,7 @@ else:
         problems.append("router authentik-outpost may answer paths outside /outpost.goauthentik.io/, and any it takes "
                         "reach Authentik on chain-identity instead of the route they belong to")
 
-oidc, enrol = declared["oidc"] or {}, declared["enrollment"]
+oidc, enrol = declared["oidc"].get("Jellyfin") or {}, declared["enrollment"]
 if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
     problems.append("Jellyfin's redirect URI is %s, not the SSO plugin's strict https://media.%s/sso/OID/redirect/authentik"
                     % (oidc.get("redirect_uris"), domain))
@@ -3949,6 +3952,119 @@ if not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
     problems.append("no router answers for media.%s, where Jellyfin's sign-in returns" % domain)
 if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
     problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
+
+# Homarr builds its redirect URI from the host it is asked on, and gives an
+# account a board by the groups its client admits, by name: only a group
+# binding says who that is, and none at all would admit anyone who can sign in.
+homarr = declared["oidc"].get("Homarr") or {}
+if homarr.get("redirect_uris") != ["strict https://home.%s/api/auth/callback/oidc" % domain]:
+    problems.append("Homarr's redirect URI is %s, not strict https://home.%s/api/auth/callback/oidc, where Homarr's "
+                    "sign-in returns" % (homarr.get("redirect_uris"), domain))
+if not any("Host(`home.%s`)" % domain in rule for rule, _ in routers.values()):
+    problems.append("no router answers for home.%s, where Homarr's sign-in returns" % domain)
+if not any(b.startswith("group:") for b in homarr.get("bindings", [])):
+    problems.append("Homarr's application is bound to no group: everyone who can sign in would get a Homarr account")
+for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group:")):
+    problems.append("Homarr's application is bound to %s, not a group: Homarr places an account by the groups it "
+                    "admits, and this admits people no group names" % b)
+
+
+# Homarr's MCP endpoints make a lasting API key from any session that reaches
+# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
+# session and the groups it was made with. Each request below must be taken on
+# home.${DOMAIN} by a router on noop@internal, and Homarr's own pages by none,
+# as Traefik v3.7.13 chooses: the highest priority, a rule's length unless
+# set (pkg/server/router/router.go L245-247), and of equals none for certain.
+# Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
+# its name in any case; any other matcher this does not read leaves the
+# answer unknown, and unknown fails.
+def matches(node, req):
+    kind = node[0]
+    if kind == "not":
+        inner = matches(node[1], req)
+        return None if inner is None else not inner
+    if kind in ("and", "or"):
+        a, b = matches(node[1], req), matches(node[2], req)
+        if kind == "and":
+            return False if False in (a, b) else True if (a, b) == (True, True) else None
+        return True if True in (a, b) else False if (a, b) == (False, False) else None
+    name, args = node[1], node[2]
+    values = lambda: req["headers"].get(args[0].lower(), [])
+    try:
+        if spelt(name, "Host") and len(args) == 1:
+            return host_matches(args[0], req["host"])
+        if spelt(name, "Path") and len(args) == 1:
+            return req["path"] == args[0]
+        if spelt(name, "PathPrefix") and len(args) == 1:
+            return req["path"].startswith(args[0])
+        if spelt(name, "PathRegexp") and len(args) == 1:
+            return re.search(args[0], req["path"]) is not None
+        if spelt(name, "Method") and len(args) == 1:
+            return req["method"] == args[0].upper()
+        if spelt(name, "Header") and len(args) == 2:
+            return args[1] in values()
+        if spelt(name, "HeaderRegexp") and len(args) == 2:
+            return any(re.search(args[1], v) for v in values())
+    except re.error:
+        return None
+    return None
+
+
+served = []
+for key, r in http["routers"].items():
+    points = r.get("entrypoints") or ["websecure"]
+    if "websecure" not in points:
+        continue
+    rule = str(r.get("rule") or "")
+    try:
+        node = parse_rule(rule)
+    except (ValueError, IndexError):
+        node = None
+    try:
+        rank = int(r.get("priority") or 0) or len(rule)
+    except (TypeError, ValueError):
+        rank = len(rule)
+    served.append((rank, key.rsplit("@", 1)[0], node, str(r.get("service") or "")))
+served.sort(key=lambda s: -s[0])
+
+
+def taken(req):
+    for rank, name, node, service in served:
+        found = matches(node, req) if node else None
+        if found is False:
+            continue
+        if found is None:
+            return None, "router %s's rule, at priority %d, cannot be read for it" % (name, rank)
+        tied = [n for r, n, nd, _ in served if r == rank and n != name and (matches(nd, req) if nd else None) is not False]
+        if tied:
+            return None, "routers %s and %s may both take it at priority %d" % (name, tied[0], rank)
+        return (name, service), None
+    return None, "no router takes it"
+
+
+home = "home.%s" % domain
+for method, path, header, refused in (
+        ("POST", "/api/mcp/oauth/register", None, True), ("GET", "/api/mcp/oauth/authorize", None, True),
+        ("POST", "/api/mcp/oauth/token", None, True), ("POST", "/api/mcp", None, True),
+        ("POST", "/api/mcp/mcp", None, True), ("GET", "/.well-known/oauth-authorization-server", None, True),
+        ("GET", "/.WELL-KNOWN/oauth-protected-resource/api/mcp", None, True),
+        ("GET", "/api/trpc/apiKeys.getAll", ("ApiKey", "0.0"), True), ("GET", "/api/apps", ("ApiKey", "0.0"), True),
+        ("GET", "/api/trpc/board.getAllBoards", ("Authorization", "Bearer 0.0"), True),
+        ("GET", "/", None, False), ("GET", "/boards/media", None, False),
+        ("GET", "/api/trpc/board.getAllBoards", None, False), ("GET", "/api/auth/callback/oidc", None, False)):
+    what = "%s %s on %s%s" % (method, path, home, " with an %s header" % header[0] if header else "")
+    winner, why = taken({"host": home, "path": path, "method": method,
+                         "headers": {header[0].lower(): [header[1]]} if header else {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Homarr's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: %s" % (what, winner[0], (
+            "an API key outlives the session and the groups it was made with" if header else
+            "Homarr's MCP endpoints make a lasting API key from any session that reaches them")))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
+                        % (what, winner[0]))
 
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
@@ -3995,11 +4111,12 @@ identity = next(p for p in sys.argv[5:] if p.endswith("identity.yaml"))
 services = (yaml.safe_load(open(identity)) or {}).get("services") or {}
 worker = services.get("authentik-worker", {}).get("environment") or {}
 server = services.get("authentik-server", {}).get("environment") or {}
-for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET")):
+for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET"),
+                    ("HOMARR_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET")):
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
                         % (key, source))
-for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
+for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
@@ -4007,8 +4124,10 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
-      "prefix, and invitations lead to Jellyfin, outside gateway-admins, through a second factor"
-      % (sum(len(r) for r in guarded.values()), admin_routes))
+      "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
+      "returns to its own route and admits by group alone; and at home.%s Traefik refuses Homarr's MCP "
+      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route"
+      % (sum(len(r) for r in guarded.values()), admin_routes, domain))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -4579,6 +4698,28 @@ if "lan-only" not in chain_internal:
 if "admin-only" in chain_internal:
     out.append("FAIL chain-internal uses admin-only, which locks the LAN out of the recovery tools")
 
+# chain-household is Homarr's: every LAN device and WireGuard peer, only
+# through forward auth, and with no rate limit, which a board's first load
+# exceeds (AGENTS.md §5).
+household = chain("chain-household")
+if not household:
+    out.append("FAIL chain-household is missing - Homarr's route names it")
+else:
+    if "authentik" not in household:
+        out.append("FAIL chain-household does not carry authentik, so Homarr answers every lan-only source with no "
+                   "Authentik session, whatever its own settings say")
+    if "lan-only" not in household or "admin-only" in household:
+        out.append("FAIL chain-household does not admit lan-only's range alone, so the household is refused Homarr "
+                   "from its own devices")
+    if "rate-limit" in household:
+        out.append("FAIL chain-household carries rate-limit, which answers part of a Homarr board's first load 429")
+
+# chain-identity serves Authentik's sign-in page, whose first load exceeds a
+# rate limit as a board's does (AGENTS.md §5).
+if "rate-limit" in chain("chain-identity"):
+    out.append("FAIL chain-identity carries rate-limit, which answers part of Authentik's sign-in page's first load "
+               "429, so the page never draws")
+
 lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
 
 # Exact coverage, not a per-range test: two halves of the LAN cover it while
@@ -4624,12 +4765,12 @@ for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
 print("\n".join(out + ["DONE"]))
 CHAINPY
   )" || [[ "${chains}" != *DONE ]]; then
-    chains="FAIL the chain-admin check did not run to completion - unverified, not passed"
+    chains="FAIL the chain-admin and chain-household check did not run to completion - unverified, not passed"
   else
     chains="${chains%DONE}"
   fi
   if [[ -z "${chains//[[:space:]]/}" ]]; then
-    pass "chain-admin is narrower than chain-internal, and not vacuously so"
+    pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue
@@ -4640,7 +4781,7 @@ CHAINPY
     done <<<"${chains}"
   fi
 else
-  note "PyYAML absent - the chain-admin narrowing was NOT verified"
+  note "PyYAML absent - the chain-admin narrowing and chain-household were NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
@@ -5217,6 +5358,7 @@ if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
 else
   media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
            JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
+           HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
            MEDIA_PROFILES="${MEDIA_PROFILES:-}" \
            AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" KUMA_DECLARED="${RENDERED}/.kuma.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
@@ -5300,6 +5442,64 @@ else:
         print("OK   the %d media monitors wait for the profiles their services run under, and ask what their "
               "healthchecks ask" % count)
 
+# The OpenID clients access.yaml declares, by provider name; none when it
+# could not be read, which the access check above has already failed.
+try:
+    clients = json.loads(pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", "")).read_text()).get("oidc") or {}
+except (OSError, ValueError):
+    clients = {}
+
+# Homarr gives a board to the groups its declaration names, and Authentik's
+# groups claim puts each account in them by name: a group only one side names
+# is empty for good, or admitted to nothing. Its issuer must be the
+# application access.yaml declares for its client. Both are files there, read
+# whether or not that checkout has a .env.
+homarr = clients.get("Homarr")
+if homarr:
+    wrong, admitted = [], {b.split(":", 1)[1] for b in homarr["bindings"] if b.startswith("group:")}
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    groups = service = None
+    for path in [repo / "config/static/homarr/dashboard.yaml"] + sorted(repo.glob("stacks/*.yaml")):
+        try:
+            doc = yaml.safe_load(path.read_text()) if yaml else {}
+            if not isinstance(doc, dict):
+                raise ValueError("not a mapping")
+        except (OSError, ValueError, yaml.YAMLError if yaml else ValueError) as exc:
+            wrong.append("%s cannot be read: %s" % (path.relative_to(repo), " ".join(str(exc).split())[:160]))
+            continue
+        if path.parent.name == "homarr":
+            groups = doc.get("groups")
+        else:
+            service = (doc.get("services") or {}).get("homarr") or service
+    if not yaml:
+        print("NOTE selfhost-media's Homarr groups and issuer NOT compared - PyYAML is missing")
+    else:
+        if not wrong and not isinstance(groups, dict):
+            wrong.append("config/static/homarr/dashboard.yaml has no groups: mapping, so it names no group Homarr "
+                         "gives a board to")
+        elif not wrong:
+            for g in sorted(set(groups) - admitted):
+                wrong.append("Homarr declares group %s, which Authentik does not admit to Homarr: a Homarr group no "
+                             "Authentik binding admits is empty for good" % g)
+            for g in sorted(admitted - set(groups)):
+                wrong.append("Homarr gives no group, and so no board, to %s, which Authentik admits to it" % g)
+        environment = (service or {}).get("environment") or {}
+        if isinstance(environment, list):
+            environment = dict(str(e).partition("=")[::2] for e in environment)
+        issuer = str(environment.get("AUTH_OIDC_ISSUER") or "")
+        slug = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/", issuer)
+        if service and (not slug or slug.group(1) != homarr["app"]):
+            wrong.append("Homarr asks %r for its issuer, not https://auth.${DOMAIN}/application/o/%s/, the "
+                         "application access.yaml declares for its client" % (issuer, homarr["app"]))
+        if wrong:
+            print("FAIL selfhost-media's " + "; ".join(wrong))
+        else:
+            print("OK   selfhost-media's Homarr gives boards to exactly the groups its client admits (%s), and asks "
+                  "the issuer access.yaml declares" % ", ".join(sorted(admitted)))
+
 env = repo / ".env"
 if env.is_file():
     theirs = {}
@@ -5332,8 +5532,7 @@ if env.is_file():
         m = re.match(r"\s*(JELLYFIN_SSO_[A-Z_]+)=(.*)$", line)
         if m:
             sso[m.group(1)] = m.group(2).strip()
-    declared = pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", ""))
-    oidc = (json.loads(declared.read_text()).get("oidc") or {}) if declared.is_file() else {}
+    oidc = clients.get("Jellyfin")
     if not oidc:
         print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
     elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
@@ -5353,6 +5552,29 @@ if env.is_file():
             print("FAIL selfhost-media's " + "; ".join(wrong))
         else:
             print("OK   selfhost-media's Jellyfin client ID, secret and groups are the ones access.yaml declares")
+
+    # Homarr's client likewise. Its ID ships filled there and the homarr
+    # profile ships off, so an empty secret is a sign-in not set up yet.
+    sso = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(HOMARR_SSO_CLIENT_(?:ID|SECRET))=(.*)$", line)
+        if m:
+            sso[m.group(1)] = m.group(2).strip()
+    if not homarr:
+        print("NOTE selfhost-media's Homarr client NOT compared - access.yaml could not be read")
+    elif not sso.get("HOMARR_SSO_CLIENT_SECRET"):
+        print("NOTE selfhost-media's Homarr sign-in is not configured there yet: its HOMARR_SSO_CLIENT_SECRET is this"
+              " .env's HOMARR_OIDC_CLIENT_SECRET")
+    else:
+        wrong = []
+        if sso.get("HOMARR_SSO_CLIENT_ID") != homarr["client_id"]:
+            wrong.append("HOMARR_SSO_CLIENT_ID is %r, not %r" % (sso.get("HOMARR_SSO_CLIENT_ID"), homarr["client_id"]))
+        if sso["HOMARR_SSO_CLIENT_SECRET"] != os.environ["HOMARR_OIDC_CLIENT_SECRET"]:
+            wrong.append("HOMARR_SSO_CLIENT_SECRET is not this .env's HOMARR_OIDC_CLIENT_SECRET")
+        if wrong:
+            print("FAIL selfhost-media's " + "; ".join(wrong))
+        else:
+            print("OK   selfhost-media's Homarr client ID and secret are the ones access.yaml declares")
 print("DONE")
 MEDIAPY
 )"

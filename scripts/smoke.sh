@@ -1351,17 +1351,17 @@ esac
 # ---------------------------------------------------------------------------
 # Authentik, live. The blueprints are only files until the worker has applied
 # them; an edit in Authentik's UI stands until they next change; and a changed
-# DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET reaches Authentik only through make
-# reload. So what it holds is read back and compared with what they declare:
-# every forward-auth route and exactly its bindings, the outpost, Jellyfin's
-# client, the invitation flow, and the second factor. Every account that can
-# sign in as a superuser must be in gateway-admins and have a device enrolled:
-# Authentik makes akadmin again, with neither, whenever its bootstrap blueprint
-# runs and no account has that name.
+# DOMAIN or client secret reaches Authentik only through make reload. So what
+# it holds is read back and compared with what they declare: every
+# forward-auth route and exactly its bindings, the outpost, Jellyfin's and
+# Homarr's clients, the invitation flow, and the second factor. Every account
+# that can sign in as a superuser must be in gateway-admins and have a device
+# enrolled: Authentik makes akadmin again, with neither, whenever its bootstrap
+# blueprint runs and no account has that name.
 # ---------------------------------------------------------------------------
 akcheck="$("${ROOT}/scripts/authentik-blueprints.sh" --check 2>&1)"
 case $? in
-  0) pass "Authentik holds what its blueprints declare: every route's access, Jellyfin's client, invitations and a second factor for every login" ;;
+  0) pass "Authentik holds what its blueprints declare: every route's access, Jellyfin's and Homarr's clients, invitations and a second factor for every login" ;;
   2) bad "${akcheck}" ;;
   *) bad "Authentik differs from its blueprints:"
      printf '%s\n' "${akcheck}" | sed 's/^/      /'

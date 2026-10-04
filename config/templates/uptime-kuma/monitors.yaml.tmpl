@@ -33,6 +33,7 @@ groups:
 
 unmonitored:
   status: Uptime Kuma itself, which cannot report its own outage
+  homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
 
 monitors:
   traefik:
@@ -137,6 +138,12 @@ monitors:
     profile: requests
     url: http://${VM_MEDIA_HOST}:5055/api/v1/status
     routers: [seerr]
+  homarr:
+    name: Homarr
+    group: media
+    profile: homarr
+    url: http://${VM_MEDIA_HOST}:7575/api/health/live
+    routers: [homarr]
   bazarr:
     name: Bazarr
     group: media
