@@ -813,7 +813,9 @@ for p in ProxyProvider.objects.all():
         "skip_path_regex": p.skip_path_regex, "cookie_domain": p.cookie_domain,
         "authentication_flow": p.authentication_flow.slug if p.authentication_flow else None,
         "app": app.slug if app else None, "bindings": bindings(app) if app else []}
-for j in OAuth2Provider.objects.all():
+# A proxy provider is an OAuth2Provider too (providers/proxy/models.py), so
+# every forward-auth provider, read above, is left out here.
+for j in OAuth2Provider.objects.filter(proxyprovider__isnull=True):
     app = Application.objects.filter(provider=j).first()
     scopes = ScopeMapping.objects.filter(pk__in=j.property_mappings.values_list("pk", flat=True))
     state["oidc"][j.name] = {
