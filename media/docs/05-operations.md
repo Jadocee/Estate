@@ -44,7 +44,7 @@ forward as it starts, and never back, so run `make backup` first: the archive
 is the way back to the old pin. And `scripts/homarr.sh` speaks Homarr's own
 internal API, which a release may change without notice: after `make update`,
 run `make dashboard` and `make smoke`, which name any call the new release
-refuses.
+refuses, and any background job it adds or drops.
 
 A pull that adds a variable Compose requires stops every Compose command,
 `heal.sh`'s timer included, until `.env` holds it: Compose interpolates

@@ -4,7 +4,8 @@
 #   the account      - homarr-converge, the only local one, made with its API
 #                      key on a one-off that publishes nothing, before Homarr
 #                      first serves anyone; its password is never kept
-#   settings         - the server's, its search engine, and no invite or other key
+#   settings         - the server's, its background jobs, its search engine, and
+#                      no invite or other key
 #   apps             - the links on the boards, and what Homarr pings for each
 #   integrations     - the *arrs and qBittorrent, each with its key from .env
 #   groups           - Authentik's, one of them acting through every integration
@@ -113,6 +114,12 @@ DEFAULTS = {"analytics": {"enableGeneral": True},
                          "authBranding": {"showAppName": True, "showLogo": True, "showGreeting": True},
                          "defaultRadius": "md", "customCss": ""},
             "culture": {"defaultLocale": "en"}, "search": {"defaultSearchEngineId": None}}
+# The background jobs an administrator may switch off or reschedule, with the
+# schedules Homarr gives them (packages/cron-jobs/src/jobs; cron-jobs-core/
+# src/expressions.ts): ping lights the apps' status on the boards, and the
+# icon updater does nothing with NO_EXTERNAL_CONNECTION. analytics, hidden,
+# is listed by no call.
+JOBS = {"iconsUpdater": "0 0 * * 1", "ping": "* * * * *"}
 LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCount": 3, "breakpoint": 0}}
 # A board's settings as createBoard leaves them (packages/db/schema/sqlite.ts,
 # boards; definitions/src/board.ts for the background's).
@@ -548,6 +555,38 @@ def settings_part(api, want):
             fail("Homarr did not keep the server settings %s" % listed("%s.%s" % kf for kf in kept))
         else:
             say("SET", "the server settings %s" % listed("%s.%s" % kf for kf in off))
+
+def jobs_part(api):
+    def read():
+        return {j["name"]: j for j in api.q("cronJobs.getJobs") or []}
+    def wrong(have):
+        out = {}
+        for n, j in have.items():
+            what = [] if j.get("isEnabled") else ["is off"]
+            if j.get("cron") != JOBS[n]:
+                what.append("runs at %s, not %s" % (json.dumps(j.get("cron")), json.dumps(JOBS[n])))
+            if what:
+                out[n] = what
+        return out
+    have = read()
+    if set(have) != set(JOBS):
+        fail("Homarr's background jobs are %s; homarr.sh knows %s" % (listed(have), listed(JOBS)))
+        return
+    off = wrong(have)
+    if not off:
+        say("OK", "the background jobs run on Homarr's own schedules: %s" % listed(JOBS))
+        return
+    if drift("the background jobs differ: %s" % "; ".join("%s %s" % (n, " and ".join(w)) for n, w in sorted(off.items()))):
+        for n in sorted(off):
+            if have[n].get("cron") != JOBS[n]:
+                api.m("cronJobs.updateJobInterval", {"name": n, "cron": JOBS[n]})
+            if not have[n].get("isEnabled"):
+                api.m("cronJobs.enableJob", n)
+        kept = wrong(read())
+        if kept:
+            fail("Homarr did not keep the background jobs %s" % listed(kept))
+        else:
+            say("SET", "the background jobs %s, on and at Homarr's own schedules" % listed(off))
 
 def search_part(api, want):
     fields = ("short", "urlTemplate", "iconUrl", "description")
@@ -1038,6 +1077,7 @@ def converge(want):
         return
     say("OK", "Homarr's onboarding is finished")
     settings_part(api, want["settings"])
+    jobs_part(api)
     search_part(api, want["search_engines"])
     app_ids, extra_apps = apps_part(api, want["apps"])
     integration_ids = integrations_part(api, want["integrations"], app_ids)

@@ -221,8 +221,9 @@ profile. What it shows, and to whom, is declared in
 `config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`
 through Homarr's own API: the groups, the apps and their links, the
 integrations with the \*arrs and qBittorrent and their keys, the two boards,
-who may view each and whose home it is, the search engine, and every server
-setting, held to Homarr's default where the file says nothing.
+who may view each and whose home it is, the search engine, every server
+setting, held to Homarr's default where the file says nothing, and its
+background jobs, held on and at Homarr's own schedules.
 `make dashboard` applies the file, as the `dashboard` step of `make setup` and
 `make reload` does; `make smoke` runs `homarr.sh --check`, which names every
 difference in all of that and changes nothing. Trusted certificates, custom
