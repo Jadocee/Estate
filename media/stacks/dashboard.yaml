@@ -1,0 +1,72 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  homarr:
+    <<: *hardening
+    image: ghcr.io/homarr-labs/homarr:v2.1.2
+    container_name: media-homarr
+    profiles: [homarr]
+    # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
+    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.1.2).
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      PUID: ${PUID:?PUID must be set in .env}
+      PGID: ${PGID:?PGID must be set in .env}
+      SECRET_ENCRYPTION_KEY: ${HOMARR_SECRET_ENCRYPTION_KEY:?HOMARR_SECRET_ENCRYPTION_KEY must be set in .env}
+      # Authentik alone: no password form and no password callback.
+      # scripts/homarr.sh makes its own account on a one-off that publishes
+      # nothing.
+      AUTH_PROVIDERS: oidc
+      AUTH_OIDC_ISSUER: https://auth.${DOMAIN:?DOMAIN must be set in .env}/application/o/homarr/
+      AUTH_OIDC_CLIENT_ID: ${HOMARR_SSO_CLIENT_ID:-}
+      AUTH_OIDC_CLIENT_SECRET: ${HOMARR_SSO_CLIENT_SECRET:-}
+      AUTH_OIDC_CLIENT_NAME: Authentik
+      AUTH_OIDC_AUTO_LOGIN: "true"
+      # No e-mail scope: Homarr would list every account's address to every
+      # signed-in user (user.selectable).
+      AUTH_OIDC_SCOPE_OVERWRITE: openid profile
+      # Group changes in Authentik reach Homarr at the next sign-in only.
+      AUTH_SESSION_EXPIRY_TIME: 12h
+      AUTH_LOGOUT_REDIRECT_URL: https://home.${DOMAIN}/outpost.goauthentik.io/sign_out
+      NO_EXTERNAL_CONNECTION: "true"
+      ENABLE_DOCKER: "false"
+      LOG_LEVEL: info
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/homarr:/appdata
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:7575:7575
+    # Ingress has no DNS path out, so Authentik's name is pinned to the Pi,
+    # where AdGuard's *.DOMAIN rewrite would send it anyway.
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for
+      # Homarr's single sign-on - its code exchange with Authentik on the Pi's
+      # 443 - can never fall to another container.
+      ingress:
+        ipv4_address: 172.30.2.75
+      apps: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7575/api/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+networks:
+  ingress:
+    external: true
+    name: media_ingress
+  apps:
+    external: true
+    name: media_apps

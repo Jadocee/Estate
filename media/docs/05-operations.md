@@ -39,6 +39,20 @@ and for no later release than it. Intro Skipper moves the same way, with
 `INTRO_SKIPPER_ABI` set to the new build's target and `make plugins` in place
 of `make sso`.
 
+Homarr moves like any image, with two cautions. It migrates its database
+forward as it starts, and never back, so run `make backup` first: the archive
+is the way back to the old pin. And `scripts/homarr.sh` speaks Homarr's own
+internal API, which a release may change without notice: after `make update`,
+run `make dashboard` and `make smoke`, which name any call the new release
+refuses, and any background job it adds or drops.
+
+A pull that adds a variable Compose requires stops every Compose command,
+`heal.sh`'s timer included, until `.env` holds it: Compose interpolates
+every service whatever the profiles. Homarr's arrival is one, with
+`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. After
+such a pull run `make reload` first, whose `env` step generates the key, or
+`./scripts/setup.sh --only env` for that step alone.
+
 ### A VM that ran the LDAP outpost
 
 The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
@@ -76,8 +90,8 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
   the archive would hold no trace of it. Until a backup passes again, what
   changed since the newest archive is in none;
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  Dispatcharr's recordings, the live database files and `rendered/`, which
-  every `up` writes again;
+  Dispatcharr's recordings, Homarr's Redis dump, the live database files and
+  `rendered/`, which every `up` writes again;
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none - an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
@@ -150,6 +164,16 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | The local administrator's password is refused, or it is no longer an administrator | It was linked to Authentik on the plugin's `/SSOViews/linking` page and has since signed in through Authentik. That marks it as the plugin's, and sets its administrator right from the Authentik identity's groups, which takes the right away unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. "Restoring the local administrator", below |
 | Jellyfin's log warns that an `sso-` user has an invalid or missing authentication provider | Intended: the account names the SSO plugin as its provider, which Jellyfin does not have, so its own login refuses every password for it. Authentik and Quick Connect still sign it in |
 | `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which: `auth.${DOMAIN}` does not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi); nothing accepts a connection (the gateway is down); no answer within 10 seconds (this VM's firewall drops the request because its exception for `172.30.1.96` is not loaded as `.env` renders it: `make firewall-check`; or the gateway is slow); the certificate is not trusted yet; the gateway answers 502 to 504 while Authentik starts; 404, no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares; 403, the gateway refusing this VM's address; or an issuer naming another `DOMAIN` |
+| Every Compose command, `make heal` and its timer included, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` predates Homarr. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
+| `make dashboard` or `make smoke` says Homarr refuses `HOMARR_API_KEY` | The key was deleted in Homarr, or `.env` lost it, or a restore brought back a database made with another key: after a lost disk, the install made a new key for the empty database it found. Put back the key the database was made with, or empty `HOMARR_API_KEY` and run `make dashboard`: it resets `homarr-converge`'s password through Homarr's own CLI, on a one-off, and makes a new key |
+| Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
+| The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again; its API key survives a new encryption key |
+| `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before Compose, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
+| `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
+| `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing; the line names which |
+| Homarr's check says its test of an integration failed and the service is down or not answering | That \*arr or qBittorrent is stopped, restarting, or its namespace is being rebuilt after gluetun restarted (`make heal`). Nothing in Homarr differs; the check passes once it answers. A key it refuses is named as a difference instead, which `make dashboard` repairs |
+| A change made in Homarr's UI is gone | Intended: `make reload` and `make dashboard` put the declaration back, and `make smoke` names the difference until then. Change `config/static/homarr/dashboard.yaml` instead |
+| Someone taken out of a group still sees its board in Homarr | Homarr reads the groups at sign-in, so they keep it until their next one, at most 12 hours |
 | Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds to limits of its own, its indexer's Seed Ratio or its category's, which the smoke test notes |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed; `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first; `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one; Radarr and Lidarr are presumed the same, not verified |

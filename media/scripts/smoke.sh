@@ -245,6 +245,32 @@ if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   fi
 fi
 
+if profile_on homarr; then
+  if dash_out="$("${ROOT}/scripts/homarr.sh" --check 2>&1)"; then
+    pass "Homarr is as config/static/homarr/dashboard.yaml declares it, signs in through Authentik alone and reaches its discovery document"
+  else
+    bad "Homarr fails its check:"
+    printf '%s\n' "${dash_out}" | grep -v '^OK' | sed 's/^/      /'
+  fi
+  # Each negative probe's control: the same probe reaches Homarr by name on
+  # the same network.
+  if probe media_ingress "wget -q -T 5 -O /dev/null http://homarr:7575/api/health/live"; then
+    probe media_ingress "nc -z -w 5 ${PI_LAN_IP} 443" \
+      && bad "a container on media_ingress opened ${PI_LAN_IP}:443: the exception for Homarr is wider than its address" \
+      || pass "media_ingress reaches the Pi's 443 from Homarr's address alone"
+  else
+    bad "a probe on media_ingress cannot reach Homarr, so the Pi's 443 check has no control"
+  fi
+  if probe media_apps "wget -q -T 5 -O /dev/null http://homarr:7575/api/health/live"; then
+    # Redis's protected mode answers DENIED, never PONG, off loopback.
+    probe media_apps "printf 'PING\r\n' | nc -w 3 homarr 6379 | grep -q PONG" \
+      && bad "Homarr's Redis answers on media_apps" \
+      || pass "Homarr's Redis refuses media_apps"
+  else
+    bad "a probe on media_apps cannot reach Homarr, so the Redis check has no control"
+  fi
+fi
+
 # Daily, because a kernel or driver update can take the card from under
 # Jellyfin, and it would then fail every transcode it was told to give it.
 if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then

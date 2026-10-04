@@ -35,13 +35,15 @@ stage="$(mktemp -d "${BACKUP_DEST}/.staging-XXXXXX")"
 trap 'rm -rf "${stage}" "${archive}.partial"' EXIT
 mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
-# Directories whose contents are caches, logs or regenerated on demand. The
-# Postgres data directories are here because they are dumped instead, and
-# rendered/ because every `up` writes it again from .env. Dispatcharr's DVR
-# writes to /data/recordings, fixed in v0.31.0 (apps/channels/tasks.py): media,
-# like the library, and growing while a recording runs.
+# Directories whose contents are caches, logs or regenerated on demand, as
+# Homarr's Redis dump is: widget caches, log history and sessions with the
+# integrations (packages/redis at v2.1.2). The Postgres data directories are
+# here because they are dumped instead, and rendered/ because every `up` writes
+# it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed in
+# v0.31.0 (apps/channels/tasks.py): media, like the library, and growing while
+# a recording runs.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
-          dispatcharr/recordings)
+          dispatcharr/recordings homarr/redis)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
 import os, sqlite3, sys, urllib.parse

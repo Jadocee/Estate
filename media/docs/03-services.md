@@ -20,6 +20,7 @@
 | Profilarr | `media-profilarr` | 6868 | internet only | – |
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | – |
+| Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | – |
 | Unpackerr | `media-unpackerr` | – | none | `torrents/` |
 | Decluttarr | `media-decluttarr` | – | none | – |
 | Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
@@ -28,7 +29,8 @@
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
 anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
-`media_ingress` or `media_apps`, from which nothing leaves the VM.
+`media_ingress` or `media_apps`, from which nothing leaves the VM but Homarr's
+sign-in, from its fixed address to the Pi's 443.
 
 ## Reaching one service from another
 
@@ -50,6 +52,9 @@ stack, and is what every setting below uses unless noted.
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
+| Homarr | Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent | `http://sonarr:8989` and so on, each with its key from `.env` - set by `make dashboard` |
+| Homarr | each app it shows, for its status dot | the path the app's own healthcheck asks, by name |
+| Homarr | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/homarr/`, through the Pi: `extra_hosts` pins the name to `PI_LAN_IP` |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
 The rendered configurations list only what their profiles enable: Decluttarr
@@ -210,6 +215,55 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
 - **Leaving a library out.** Untick Intro Skipper under the library's
   **Media segment providers**.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
+
+**Homarr** is the household's dashboard at `home.${DOMAIN}`, with the `homarr`
+profile. What it shows, and to whom, is declared in
+`config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`
+through Homarr's own API: the groups, the apps and their links, the
+integrations with the \*arrs and qBittorrent and their keys, the two boards,
+who may view each and whose home it is, the search engine, every server
+setting, held to Homarr's default where the file says nothing, and its
+background jobs, held on and at Homarr's own schedules.
+`make dashboard` applies the file, as the `dashboard` step of `make setup` and
+`make reload` does; `make smoke` runs `homarr.sh --check`, which names every
+difference in all of that and changes nothing. Trusted certificates, custom
+widgets, the assistant's configuration and uploaded images are not read. A
+change made in Homarr's own UI is undone by the next reload: to change a
+board, edit the file and run `make dashboard`. Positions are cells on a
+12-column layout, and a 3-column one for phones. `homarr.sh --expected` prints
+the file as it resolves with this `.env`'s profiles, and refuses one it could
+not converge; `make validate` runs it.
+
+- **Who sees what.** Homarr takes each person's groups from Authentik at every
+  sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, and a
+  calendar of what Sonarr and Radarr expect. `gateway-admins` view it too,
+  and land on the admin board: qBittorrent's downloads, which they may pause,
+  resume and remove; Prowlarr's indexers, which they may test; the calendar,
+  what is missing, and a link to every admin app the profiles enable. Their
+  group holds one permission, to act through every integration, and no
+  group holds another, so nobody changes a board, an app or an integration
+  from the UI. Requests are made in Seerr, as each person, never
+  from a board.
+- **Its own account.** `homarr-converge` is Homarr's only local account and
+  its only administrator, and exists for the script. Homarr offers no sign-in
+  with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never
+  kept: its key, `HOMARR_API_KEY`, is. The `stack` step makes both on a
+  one-off Homarr that publishes nothing, whenever Homarr's database is
+  missing or its onboarding is not finished, whatever `.env` holds, and so
+  do `make up`, `make restart`, `make update`, `make dashboard` and
+  `make restore`, so its onboarding is offered to no one else. Only a plain
+  `docker compose up -d` skips that. Who finished an onboarding is not read:
+  a database someone finished on Homarr's own page is left as it is until
+  `make dashboard` fails on it, naming the remedy.
+- **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
+  ends its session and the gateway's for `home.${DOMAIN}`, and shows
+  Authentik's page, whose "Log out of authentik" ends Authentik's own; until
+  then, the next visit signs straight back in. Someone removed from a group
+  keeps that group's boards until their next sign-in, at most 12 hours
+  later.
+- **What it reaches.** The \*arrs and qBittorrent by name on `media_apps`,
+  Authentik through the Pi, and nothing else: no update check, no analytics,
+  no Docker socket. Each browser fetches the icons from jsDelivr.
 
 **The LDAP outpost** is gone. Its binds used the bare username, while single
 sign-on's accounts are `sso-<username>`, so each person had two Jellyfin

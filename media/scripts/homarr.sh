@@ -1,0 +1,1297 @@
+#!/usr/bin/env bash
+# Homarr, the household's dashboard, as config/static/homarr/dashboard.yaml
+# declares it, through Homarr's API:
+#   the account      - homarr-converge, the only local one, made with its API
+#                      key on a one-off that publishes nothing, before Homarr
+#                      first serves anyone; its password is never kept
+#   settings         - the server's, its background jobs, its search engine, and
+#                      no invite or other key
+#   apps             - the links on the boards, and what Homarr pings for each
+#   integrations     - the *arrs and qBittorrent, each with its key from .env
+#   groups           - Authentik's, one of them acting through every integration
+#   boards           - private, their items, who may view them, home boards
+#   sign-in          - Authentik alone, and its discovery document as Homarr
+#                      reaches it
+#
+#   ./scripts/homarr.sh               converge; makes the account first if Homarr's database needs it
+#   ./scripts/homarr.sh --bootstrap   only make the account and its key, if Homarr's database needs it
+#   ./scripts/homarr.sh --check       report drift, change nothing
+#   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Docker
+#
+# With the homarr profile off it does nothing and says so, but for
+# --expected, which validate.sh runs whatever the profiles. Exits 0 when
+# Homarr is as declared, 1 on drift or a failure, 2 when it cannot run.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${ROOT}"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+mode=converge
+case "${1:-}" in
+  --check) mode=check ;;
+  --bootstrap) mode=bootstrap ;;
+  --expected) mode=expected ;;
+  '') ;;
+  *) echo "usage: $0 [--check|--bootstrap|--expected]" >&2; exit 2 ;;
+esac
+load_env "${ROOT}/.env"
+
+if [[ "${mode}" != expected ]] && ! profile_on homarr; then
+  [[ "${mode}" == bootstrap ]] || echo "skip  Homarr is not configured (the homarr profile is off)"
+  exit 0
+fi
+if [[ "${mode}" != bootstrap ]] && ! python3 -c 'import yaml' 2>/dev/null; then
+  echo "PyYAML is missing, and config/static/homarr/dashboard.yaml is YAML: sudo apt install python3-yaml" >&2
+  exit 2
+fi
+
+# The published port from this host, which never crosses the forward chain,
+# and the one-off's address, which nothing publishes.
+API="http://${VM_MEDIA_HOST}:7575"
+BOOT="http://172.30.2.75:7575"
+endpoint="https://auth.${DOMAIN}/application/o/homarr/"
+
+# The API work for one mode. Every .env value reaches it in the environment,
+# where load_env put it, never as an argument.
+api() {
+  MODE="$1" API="${API}" BOOT="${BOOT}" KEY="${HOMARR_API_KEY:-}" PROFILES="${COMPOSE_PROFILES:-}" \
+  KNOWN="${KNOWN_PROFILES}" DECLARATION="${ROOT}/config/static/homarr/dashboard.yaml" ENV_FILE="${ROOT}/.env" \
+    python3 - <<'PY'
+import http.cookiejar, json, os, re, secrets, string, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+
+env = os.environ
+mode = env["MODE"]
+failed = False
+
+def say(tag, text):
+    print("%-5s %s" % (tag, text), flush=True)
+
+def fail(text):
+    global failed
+    failed = True
+    say("FAIL", text)
+
+def drift(text):
+    global failed
+    if mode == "check":
+        failed = True
+        say("FAIL", "%s - make dashboard" % text)
+        return False
+    return True
+
+def listed(names):
+    names = sorted(str(n) for n in names)
+    return ", ".join(names) if names else "none"
+
+def changed(noun, done, gone):
+    parts = ["the %s%s %s" % (noun, "s" if len(done) > 1 else "", listed(done))] if done else []
+    parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
+    return "; ".join(parts)
+
+# What this script can converge, from Homarr's own definitions at v2.1.2: the
+# integration kinds whose one secret is an API key (packages/definitions/src/
+# integration.ts, secretKinds), and the widgets, each with the kinds it takes
+# and whether it refuses to save without one (widget-integration-map.ts).
+KINDS = {"sonarr", "radarr", "lidarr", "prowlarr", "qBittorrent"}
+WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr"}, False),
+           "downloads": ({"qBittorrent"}, True),
+           "indexerManager": ({"prowlarr"}, True),
+           "mediaMissing": ({"sonarr", "radarr"}, True)}
+SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "PROWLARR_API_KEY", "QBITTORRENT_API_KEY"}
+# Every server setting Homarr defines, with its default (packages/server-
+# settings/src/index.ts): the declaration's fields override these, and every
+# other field is held to them. The analytics identity is Homarr's own, which
+# no call sets.
+DEFAULTS = {"analytics": {"enableGeneral": True},
+            "crawlingAndIndexing": {"noIndex": True, "noFollow": True, "noTranslate": True, "noSiteLinksSearchBox": False},
+            "board": {"homeBoardId": None, "mobileHomeBoardId": None, "enableStatusByDefault": True, "forceDisableStatus": False},
+            "user": {"enableGravatar": True}, "appearance": {"defaultColorScheme": "auto"},
+            "branding": {"appName": "Homarr", "greeting": "", "logoImageUrl": None, "faviconImageUrl": None,
+                         "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "lockPrimaryColor": False,
+                         "signInBackgroundImageUrl": None, "signInBackgroundOverlay": 0.55,
+                         "authBranding": {"showAppName": True, "showLogo": True, "showGreeting": True},
+                         "defaultRadius": "md", "customCss": ""},
+            "culture": {"defaultLocale": "en"}, "search": {"defaultSearchEngineId": None}}
+# The background jobs an administrator may switch off or reschedule, with the
+# schedules Homarr gives them (packages/cron-jobs/src/jobs; cron-jobs-core/
+# src/expressions.ts): ping lights the apps' status on the boards, and the
+# icon updater does nothing with NO_EXTERNAL_CONNECTION. analytics, hidden,
+# is listed by no call.
+JOBS = {"iconsUpdater": "0 0 * * 1", "ping": "* * * * *"}
+LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCount": 3, "breakpoint": 0}}
+# A board's settings as createBoard leaves them (packages/db/schema/sqlite.ts,
+# boards; definitions/src/board.ts for the background's).
+BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconImageUrl": None,
+         "backgroundImageUrl": None, "backgroundImageAttachment": "fixed", "backgroundImageRepeat": "no-repeat",
+         "backgroundImageSize": "cover", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "opacity": 100,
+         "customCss": None, "iconColor": None, "itemRadius": "lg", "disableStatus": False}
+ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
+EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
+# The owner's split: the household views, and the gateway's administrators
+# alone act through the integrations and see qBittorrent's and Prowlarr's.
+OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr"}
+
+
+# --- the declaration -----------------------------------------------------------
+def load():
+    """The declaration, checked and resolved for COMPOSE_PROFILES, or what is wrong with it."""
+    import yaml
+    problems = []
+    bad = problems.append
+    try:
+        with open(env["DECLARATION"]) as f:
+            doc = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError) as exc:
+        return None, ["config/static/homarr/dashboard.yaml cannot be read: %s" % exc]
+    known = set(env["KNOWN"].split())
+
+    def mapping(where, value, keys, required=()):
+        if not isinstance(value, dict):
+            bad("%s is not a mapping" % where)
+            return {}
+        for k in value:
+            if k == "public":
+                bad("%s sets public: no board is public, which would show it to anyone, signed in or not" % where)
+            elif k == "permissions":
+                bad("%s sets permissions: no group holds one of its own; what each may see is a board's" % where)
+            elif keys is not None and k not in keys:
+                bad("%s has %r, which homarr.sh does not know" % (where, k))
+        for k in required:
+            if k not in value:
+                bad("%s lacks %s" % (where, k))
+        return value
+
+    def text(where, value, pattern=r".+"):
+        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+            bad("%s is %r, not %s" % (where, value, "a string" if pattern == r".+" else "of the form " + pattern))
+            return ""
+        return value
+
+    def group_list(where, value, groups):
+        if not isinstance(value, list) or not all(isinstance(g, str) for g in value):
+            bad("%s is not a list of group names" % where)
+            return []
+        for g in value:
+            if g == EVERYONE:
+                bad("%s names everyone, every signed-in user: the declaration gives it nothing" % where)
+            elif g not in groups:
+                bad("%s names the group %s, which groups does not declare" % (where, g))
+        return value
+
+    def profile(where, entry):
+        p = entry.get("profile")
+        if p is not None and p not in known:
+            bad("%s has the profile %r, which no service carries (KNOWN_PROFILES in scripts/lib.sh)" % (where, p))
+        return p
+
+    def position(where, value, layout):
+        if not (isinstance(value, list) and len(value) == 4 and all(isinstance(n, int) and not isinstance(n, bool) for n in value)):
+            bad("%s is not [x, y, width, height]" % where)
+            return None
+        x, y, w, h = value
+        if x < 0 or y < 0 or w < 1 or h < 1 or x + w > LAYOUTS[layout]["columnCount"]:
+            bad("%s %s does not fit the %s layout's %d columns" % (where, value, layout, LAYOUTS[layout]["columnCount"]))
+            return None
+        return value
+
+    def strings(node, where):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from strings(v, "%s.%s" % (where, k) if where else str(k))
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                yield from strings(v, "%s[%d]" % (where, i))
+        elif isinstance(node, str):
+            yield where, node
+
+    top = mapping("the declaration", doc, {"settings", "search_engines", "groups", "apps", "integrations", "boards"},
+                  ("search_engines", "groups", "apps", "integrations", "boards"))
+    for where, s in strings(top, ""):
+        rest = s.replace("${DOMAIN}", "")
+        if "$" in rest:
+            bad("%s uses %s: a string may use ${DOMAIN} and nothing else from .env" % (where, re.search(r"\$\{[^}]*\}?|\$\S*", rest).group(0)))
+    sub = lambda s: s.replace("${DOMAIN}", env.get("DOMAIN", ""))
+
+    settings = mapping("settings", top.get("settings") or {}, set(DEFAULTS))
+    for key, fields in settings.items():
+        if key in DEFAULTS:
+            mapping("settings.%s" % key, fields, set(DEFAULTS[key]))
+
+    engines = mapping("search_engines", top.get("search_engines") or {}, None)
+    if not engines:
+        bad("search_engines declares none, and Homarr seeds its own again at every start that finds none")
+    for key, e in engines.items():
+        where = "search_engines.%s" % key
+        e = mapping(where, e, {"name", "short", "url", "icon"}, ("name", "short", "url", "icon"))
+        text(where + ".name", e.get("name"), r"\S(.{0,62}\S)?")
+        text(where + ".short", e.get("short"), r"[a-z0-9]{1,8}")
+        text(where + ".url", e.get("url"), r"https?://\S*%s\S*")
+        text(where + ".icon", e.get("icon"), r"https?://\S+")
+
+    groups = mapping("groups", top.get("groups") or {}, None)
+    for name, g in groups.items():
+        if name in (EVERYONE, ADMINS):
+            bad("groups declares %s, which is Homarr's own: %s" % (name, "every signed-in user" if name == EVERYONE else "homarr-converge's alone"))
+        elif not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            bad("the group %r is not an Authentik group name of letters, digits, '.', '_' or '-'" % (name,))
+        g = mapping("groups.%s" % name, g, {"home", "interact"})
+        if not isinstance(g.get("interact", False), bool):
+            bad("groups.%s.interact is %r, not true or false" % (name, g["interact"]))
+        elif g.get("interact") and name != OPERATORS:
+            bad("groups.%s sets interact: only %s, the gateway's administrators, act through the integrations"
+                % (name, OPERATORS))
+
+    apps = mapping("apps", top.get("apps") or {}, None)
+    for key, a in apps.items():
+        where = "apps.%s" % key
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9-]+", key):
+            bad("the app key %r is not lower-case letters, digits or '-'" % (key,))
+        a = mapping(where, a, {"profile", "name", "href", "ping", "icon"}, ("name", "href", "icon"))
+        profile(where, a)
+        text(where + ".name", a.get("name"), r"\S(.{0,62}\S)?")
+        text(where + ".href", a.get("href"), r"https?://\S+")
+        text(where + ".icon", a.get("icon"), r"https?://\S+")
+        if "ping" in a:
+            text(where + ".ping", a["ping"], r"https?://\S+")
+
+    integrations = mapping("integrations", top.get("integrations") or {}, None)
+    names = {}
+    for key, i in integrations.items():
+        where = "integrations.%s" % key
+        i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
+        if "interact" in i:
+            bad("%s sets interact: Homarr v2.1.2 lets anyone who names an integration act through a grant any group"
+                " holds on it (packages/auth/permissions/integration-permissions.ts); give the group interact: true" % where)
+        p = profile(where, i)
+        names.setdefault(i.get("name"), []).append(key)
+        if i.get("kind") not in KINDS:
+            bad("%s has the kind %r; homarr.sh knows %s" % (where, i.get("kind"), listed(KINDS)))
+        text(where + ".url", i.get("url"), r"https?://\S+")
+        if i.get("secret") not in SECRETS:
+            bad("%s takes its key from %r; a secret names one of %s" % (where, i.get("secret"), listed(SECRETS)))
+        if "app" in i:
+            if i["app"] not in apps:
+                bad("%s links the app %r, which apps does not declare" % (where, i["app"]))
+            elif (apps[i["app"]] or {}).get("profile") not in (None, p):
+                bad("%s links the app %s, whose profile is not its own" % (where, i["app"]))
+    for name, keys in names.items():
+        if len(keys) > 1:
+            bad("the integrations %s share the name %r, by which homarr.sh finds each" % (listed(keys), name))
+    for name, keys in {a.get("name"): [k for k in apps if (apps[k] or {}).get("name") == a.get("name")] for a in apps.values() if isinstance(a, dict)}.items():
+        if len(keys) > 1:
+            bad("the apps %s share the name %r, by which homarr.sh finds each" % (listed(keys), name))
+
+    boards = mapping("boards", top.get("boards") or {}, None)
+    item_ids = {}
+    for name, b in boards.items():
+        where = "boards.%s" % name
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", name):
+            bad("the board name %r is not letters, digits, '-' or '_', which Homarr refuses (validation/src/board.ts)" % (name,))
+        b = mapping(where, b, {"view", "tiles", "apps", "widgets"}, ("view",))
+        viewers = set(group_list(where + ".view", b.get("view", []), groups))
+        if not viewers:
+            bad("%s is viewed by no group" % where)
+        if "apps" in b:
+            if not isinstance(b["apps"], list):
+                bad("%s.apps is not a list" % where)
+            for a in b.get("apps") or []:
+                if a not in apps:
+                    bad("%s.apps names the app %r, which apps does not declare" % (where, a))
+                item_ids.setdefault("%s-app-%s" % (name, a), []).append(where)
+            tiles = mapping(where + ".tiles", b.get("tiles"), {"base", "mobile"}, ("base", "mobile"))
+            for layout in ("base", "mobile"):
+                t = mapping("%s.tiles.%s" % (where, layout), tiles.get(layout, {}), {"from", "size", "per_row"}, ("from", "size", "per_row"))
+                ok = (isinstance(t.get("from"), list) and len(t["from"]) == 2 and isinstance(t.get("size"), list)
+                      and len(t["size"]) == 2 and isinstance(t.get("per_row"), int) and t["per_row"] >= 1
+                      and all(isinstance(n, int) for n in t["from"] + t["size"]))
+                if not ok:
+                    bad("%s.tiles.%s is not from: [x, y], size: [width, height], per_row: n" % (where, layout))
+        for key, w in (mapping(where + ".widgets", b.get("widgets") or {}, None)).items():
+            ww = "%s.widgets.%s" % (where, key)
+            w = mapping(ww, w, {"kind", "integrations", "base", "mobile"}, ("kind", "base", "mobile"))
+            item_ids.setdefault(key, []).append(where)
+            if w.get("kind") not in WIDGETS:
+                bad("%s has the kind %r; homarr.sh places %s" % (ww, w.get("kind"), listed(WIDGETS)))
+            for i in w.get("integrations") or []:
+                if i not in integrations:
+                    bad("%s names the integration %r, which integrations does not declare" % (ww, i))
+                elif w.get("kind") in WIDGETS and (integrations[i] or {}).get("kind") not in WIDGETS[w["kind"]][0]:
+                    bad("%s, of the kind %s, takes no %s integration (%s)" % (ww, w["kind"], integrations[i].get("kind"), i))
+                elif (integrations[i] or {}).get("kind") in OPERATED and viewers - {OPERATORS}:
+                    bad("%s shows %s to %s: qBittorrent's and Prowlarr's widgets go only on a board %s alone view"
+                        % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
+            for layout in ("base", "mobile"):
+                position("%s.%s" % (ww, layout), w.get(layout), layout)
+    for item, wheres in item_ids.items():
+        if len(wheres) > 1:
+            bad("the item %s is declared %d times; Homarr keeps one item per ID" % (item, len(wheres)))
+    for name, g in groups.items():
+        home = (g or {}).get("home") if isinstance(g, dict) else None
+        if home is not None and home not in boards:
+            bad("groups.%s.home is %r, which boards does not declare" % (name, home))
+        elif home is not None and name not in ((boards[home] or {}).get("view") or []):
+            bad("groups.%s.home is the board %s, which %s cannot view" % (name, home, name))
+    if problems:
+        return None, problems
+
+    def resolve(on):
+        enabled = lambda e: (e or {}).get("profile") is None or e["profile"] in on
+        out = {"settings": {k: dict(v, **(settings.get(k) or {})) for k, v in DEFAULTS.items()}, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
+                                                for n, g in groups.items()],
+               "search_engines": {k: {"name": e["name"], "short": e["short"], "urlTemplate": sub(e["url"]), "iconUrl": sub(e["icon"]),
+                                      "description": None} for k, e in engines.items()},
+               "apps": {}, "integrations": {}, "boards": {}}
+        for key, a in apps.items():
+            if enabled(a):
+                out["apps"][key] = {"name": a["name"], "href": sub(a["href"]), "pingUrl": sub(a["ping"]) if a.get("ping") else None,
+                                    "iconUrl": sub(a["icon"]), "description": None}
+        for key, i in integrations.items():
+            if enabled(i):
+                out["integrations"][key] = {"name": i["name"], "kind": i["kind"], "url": sub(i["url"]), "secret": i["secret"],
+                                            "app": i.get("app")}
+        for name, b in boards.items():
+            items = []
+            tiles = [a for a in b.get("apps") or [] if a in out["apps"]]
+            for n, a in enumerate(tiles):
+                place = {}
+                for layout in ("base", "mobile"):
+                    t = b["tiles"][layout]
+                    (x, y), (w, h), per = t["from"], t["size"], t["per_row"]
+                    place[layout] = [x + n % per * w, y + n // per * h, w, h]
+                items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
+                                   "options": {"openInNewTab": True, "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
+            for key, w in (b.get("widgets") or {}).items():
+                ints = [i for i in w.get("integrations") or [] if i in out["integrations"]]
+                if not ints and WIDGETS[w["kind"]][1]:
+                    problems.append("the widget %s on the board %s is left with no integration with %s on, and Homarr refuses a %s widget without one"
+                                    % (key, name, "COMPOSE_PROFILES=" + ",".join(sorted(on)) if on else "no profile", w["kind"]))
+                items.append({"id": key, "kind": w["kind"], "integrations": ints, "options": {}, "base": w["base"], "mobile": w["mobile"]})
+            out["boards"][name] = {"view": b["view"], "items": items}
+        return out
+
+    # Positions are judged with every profile on, where the most items stand.
+    for name, b in resolve(known)["boards"].items():
+        for layout in ("base", "mobile"):
+            for n, one in enumerate(b["items"]):
+                x1, y1, w1, h1 = one[layout]
+                if x1 + w1 > LAYOUTS[layout]["columnCount"]:
+                    problems.append("the board %s's %s layout puts %s beyond its %d columns" % (name, layout, one["id"], LAYOUTS[layout]["columnCount"]))
+                for other in b["items"][n + 1:]:
+                    x2, y2, w2, h2 = other[layout]
+                    if x1 < x2 + w2 and x2 < x1 + w1 and y1 < y2 + h2 and y2 < y1 + h1:
+                        problems.append("the board %s's %s layout puts %s and %s on the same cells" % (name, layout, one["id"], other["id"]))
+    resolved = resolve({p.strip() for p in env["PROFILES"].split(",") if p.strip()})
+    return (None, problems) if problems else (resolved, [])
+
+
+# --- Homarr's API ----------------------------------------------------------------
+class ApiError(Exception):
+    def __init__(self, status, what, message):
+        super().__init__("%s answered HTTP %d: %s" % (what, status, message))
+        self.status = status
+
+class Keep(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+class Homarr:
+    """tRPC throughout: groups, integrations, permissions and layouts have no REST route."""
+    def __init__(self, base, key=""):
+        self.base, self.key = base, key
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), Keep)
+        self.said = False
+
+    # nginx answers 502 until Next.js listens, a little after the healthcheck
+    # can first pass.
+    def request(self, method, path, body=None, form=None):
+        headers = {"Accept": "application/json"}
+        if self.key:
+            headers["ApiKey"] = self.key
+        data = None
+        if body is not None:
+            data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+        elif form is not None:
+            data, headers["Content-Type"] = urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded"
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                with self.opener.open(urllib.request.Request(self.base + path, data=data, method=method, headers=headers), timeout=60) as r:
+                    return r.status, r.read()
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (502, 503, 504) or time.monotonic() > deadline:
+                    return exc.code, exc.read()
+            except (urllib.error.URLError, ConnectionError):
+                if time.monotonic() > deadline:
+                    raise
+            if not self.said:
+                print("      Homarr is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+                self.said = True
+            time.sleep(5)
+
+    def trpc(self, proc, data, query):
+        if query:
+            status, raw = self.request("GET", "/api/trpc/%s%s" % (proc, "" if data is None else "?input=" + urllib.parse.quote(json.dumps({"json": data}))))
+        else:
+            status, raw = self.request("POST", "/api/trpc/" + proc, body={"json": data})
+        try:
+            doc = json.loads(raw)
+        except ValueError:
+            doc = None
+        if status == 200 and isinstance(doc, dict) and "result" in doc:
+            return (doc["result"].get("data") or {}).get("json")
+        message = ((doc or {}).get("error") or {}).get("json", {}).get("message") if isinstance(doc, dict) else None
+        raise ApiError(status, proc, message or raw[:200].decode(errors="replace"))
+
+    q = lambda self, proc, data=None: self.trpc(proc, data, True)
+    m = lambda self, proc, data=None: self.trpc(proc, data, False)
+
+
+# --- bootstrap ---------------------------------------------------------------------
+# The CLI prints the password and then never exits (an open Redis handle), so
+# it is stopped once the line is read. As PUID, so SQLite's journal stays
+# Homarr's account's.
+def reset_password():
+    cmd = ["timeout", "60", "docker", "exec", "-u", "%s:%s" % (env["PUID"], env["PGID"]),
+           "media-homarr-bootstrap", "homarr", "reset-password", "-u", ACCOUNT]
+    seen = []
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+        for line in proc.stdout:
+            found = re.search(r"New password for user %s: (\S+)" % re.escape(ACCOUNT), line)
+            if found:
+                proc.terminate()
+                return found.group(1)
+            seen.append(line.strip())
+    if any("not found" in line for line in seen):
+        fail("this database was not made by homarr.sh, and has no %s: sudo rm -r %s/homarr, then make dashboard;"
+             " everything in it is declared" % (ACCOUNT, env["CONFIG_ROOT"]))
+    else:
+        fail("Homarr's reset-password gave no password for %s: %s" % (ACCOUNT, " / ".join(seen[-3:]) or "no output"))
+    return None
+
+def write_env(key, value):
+    # In place, so the file keeps its owner and mode.
+    path = env["ENV_FILE"]
+    with open(path) as f:
+        lines = f.read().splitlines()
+    for n, line in enumerate(lines):
+        if line.startswith(key + "="):
+            lines[n] = "%s=%s" % (key, value)
+            break
+    else:
+        lines.append("%s=%s" % (key, value))
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+def bootstrap():
+    api = Homarr(env["BOOT"])
+    step = (api.q("onboard.currentStep") or {}).get("current")
+    if step == "group":
+        fail("Homarr's onboarding is at its group step, which only Homarr's own onboarding page with OpenID reaches:"
+             " this database was not made by homarr.sh - sudo rm -r %s/homarr, then make dashboard;"
+             " everything in it is declared" % env["CONFIG_ROOT"])
+        return
+    if step in ("start", "user"):
+        status, raw = api.request("POST", "/api/onboarding/claim")
+        if status != 200:
+            fail("Homarr refused this script its onboarding (HTTP %d: %s)" % (status, raw[:120].decode(errors="replace")))
+            return
+        if step == "start":
+            api.m("onboard.nextStep")
+        alnum = string.ascii_letters + string.digits
+        password = "".join(secrets.choice(alnum) for _ in range(40)) + "-Aa1"
+        api.m("user.initUser", {"username": ACCOUNT, "password": password, "confirmPassword": password, "email": ""})
+        step = (api.q("onboard.currentStep") or {}).get("current")
+    elif step in ("setup", "finish"):
+        password = reset_password()
+        if password is None:
+            return
+    else:
+        fail("Homarr's onboarding is at %r, a step homarr.sh does not know" % step)
+        return
+    status, raw = api.request("GET", "/api/auth/csrf")
+    csrf = json.loads(raw)["csrfToken"]
+    api.request("POST", "/api/auth/callback/credentials", form={"csrfToken": csrf, "name": ACCOUNT, "password": password})
+    if not any(c.name.endswith("session-token") for c in api.jar):
+        fail("%s could not sign in on the one-off: docker logs media-homarr-bootstrap" % ACCOUNT)
+        return
+    if step == "setup":
+        # A name no declaration uses: the converge removes whichever board
+        # this names or touches.
+        api.m("onboard.completeSetup", {"server": {"defaultLocale": "en-gb", "defaultColorScheme": "auto", "analyticsEnabled": False},
+                                         "board": {"name": "onboarding", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "itemRadius": "lg"}})
+    for invite in api.q("invite.getAll") or []:
+        api.m("invite.deleteInvite", {"id": invite["id"]})
+    for key in api.q("apiKeys.getAll") or []:
+        api.m("apiKeys.delete", {"apiKeyId": key["id"]})
+    key = (api.m("apiKeys.create") or {}).get("apiKey", "")
+    if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
+        fail("Homarr made no API key of the form it should")
+        return
+    write_env("HOMARR_API_KEY", key)
+    api.request("POST", "/api/auth/signout", form={"csrfToken": csrf})
+    say("SET", "%s, Homarr's only local account, with its API key in .env as HOMARR_API_KEY" % ACCOUNT)
+
+
+# --- converge and check --------------------------------------------------------------
+def settings_part(api, want):
+    have = api.q("serverSettings.getAll") or {}
+    wrong = lambda: {(k, f): (have.get(k) or {}).get(f) for k, fs in want.items() for f, v in fs.items()
+                     if (have.get(k) or {}).get(f) != v}
+    off = wrong()
+    if not off:
+        say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s"
+            % listed(want))
+        return
+    shown = ", ".join("%s.%s is %s, not %s" % (k, f, json.dumps(v), json.dumps(want[k][f])) for (k, f), v in sorted(off.items()))
+    if drift("the server settings differ: %s" % shown):
+        for k in sorted({k for k, _ in off}):
+            api.m("serverSettings.saveSettings", {"settingsKey": k, "value": want[k]})
+        have = api.q("serverSettings.getAll") or {}
+        kept = wrong()
+        if kept:
+            fail("Homarr did not keep the server settings %s" % listed("%s.%s" % kf for kf in kept))
+        else:
+            say("SET", "the server settings %s" % listed("%s.%s" % kf for kf in off))
+
+def jobs_part(api):
+    def read():
+        return {j["name"]: j for j in api.q("cronJobs.getJobs") or []}
+    def wrong(have):
+        out = {}
+        for n, j in have.items():
+            what = [] if j.get("isEnabled") else ["is off"]
+            if j.get("cron") != JOBS[n]:
+                what.append("runs at %s, not %s" % (json.dumps(j.get("cron")), json.dumps(JOBS[n])))
+            if what:
+                out[n] = what
+        return out
+    have = read()
+    if set(have) != set(JOBS):
+        fail("Homarr's background jobs are %s; homarr.sh knows %s" % (listed(have), listed(JOBS)))
+        return
+    off = wrong(have)
+    if not off:
+        say("OK", "the background jobs run on Homarr's own schedules: %s" % listed(JOBS))
+        return
+    if drift("the background jobs differ: %s" % "; ".join("%s %s" % (n, " and ".join(w)) for n, w in sorted(off.items()))):
+        for n in sorted(off):
+            if have[n].get("cron") != JOBS[n]:
+                api.m("cronJobs.updateJobInterval", {"name": n, "cron": JOBS[n]})
+            if not have[n].get("isEnabled"):
+                api.m("cronJobs.enableJob", n)
+        kept = wrong(read())
+        if kept:
+            fail("Homarr did not keep the background jobs %s" % listed(kept))
+        else:
+            say("SET", "the background jobs %s, on and at Homarr's own schedules" % listed(off))
+
+def search_part(api, want):
+    fields = ("short", "urlTemplate", "iconUrl", "description")
+    def read():
+        mine, extra = {}, []
+        for e in (api.q("searchEngine.getPaginated", {"page": 1, "pageSize": 100, "search": ""}) or {}).get("items") or []:
+            key = next((k for k, w in want.items() if w["name"] == e["name"]), None)
+            (extra.append(e) if key is None or key in mine else mine.__setitem__(key, e))
+        return mine, extra
+    def wrong(mine):
+        return {k: [f for f in fields if mine[k].get(f) != w[f]] + ([] if mine[k].get("type") == "generic" else ["type"])
+                if k in mine else ["missing"] for k, w in want.items()
+                if k not in mine or mine[k].get("type") != "generic" or any(mine[k].get(f) != w[f] for f in fields)}
+    mine, extra = read()
+    off = wrong(mine)
+    if not off and not extra:
+        say("OK", "the search engines are as declared: %s" % listed(w["name"] for w in want.values()))
+        return
+    for k, what in sorted(off.items()):
+        drift("the search engine %s %s" % (want[k]["name"], "is missing" if what == ["missing"] else "differs in " + ", ".join(what)))
+    if extra:
+        drift("search engines nothing declares: %s" % listed(e["name"] for e in extra))
+    if mode == "check":
+        return
+    for k, what in off.items():
+        body = {"name": want[k]["name"], "type": "generic", **{f: want[k][f] for f in fields}}
+        # Homarr's edit takes no short name, so one that differs is made anew.
+        if k in mine and "short" not in what:
+            body.pop("short")
+            api.m("searchEngine.update", dict(body, id=mine[k]["id"]))
+        else:
+            if k in mine:
+                api.m("searchEngine.delete", {"id": mine[k]["id"]})
+            api.m("searchEngine.create", body)
+    for e in extra:
+        api.m("searchEngine.delete", {"id": e["id"]})
+    mine, left = read()
+    kept = wrong(mine)
+    if kept or left:
+        fail("Homarr did not keep the search engines %s" % listed([want[k]["name"] for k in kept] + [e["name"] for e in left]))
+    else:
+        say("SET", changed("search engine", [want[k]["name"] for k in off], [e["name"] for e in extra]))
+
+# Undeclared apps are removed only after the integrations, as one an
+# integration links cannot be: the migration that added the link gave it no
+# ON DELETE (packages/db/migrations/sqlite/0034_add_app_reference_to_integration.sql).
+def apps_part(api, want):
+    fields = ("href", "pingUrl", "iconUrl", "description")
+    def read():
+        mine, extra = {}, []
+        for a in api.q("app.all") or []:
+            key = next((k for k, w in want.items() if w["name"] == a["name"]), None)
+            (extra.append(a) if key is None or key in mine else mine.__setitem__(key, a))
+        return mine, extra
+    def wrong(mine):
+        return {k: [f for f in fields if (mine[k].get(f) or None) != w[f]] if k in mine else ["missing"] for k, w in want.items()
+                if k not in mine or any((mine[k].get(f) or None) != w[f] for f in fields)}
+    mine, extra = read()
+    off = wrong(mine)
+    if not off and not extra:
+        say("OK", "the apps are as declared: %s" % listed(w["name"] for w in want.values()))
+        return {k: a["id"] for k, a in mine.items()}, []
+    for k, what in sorted(off.items()):
+        drift("the app %s %s" % (want[k]["name"], "is missing" if what == ["missing"] else "differs in " + ", ".join(what)))
+    if extra:
+        drift("apps nothing declares: %s" % listed(a["name"] for a in extra))
+    if mode == "check" or not off:
+        return {k: a["id"] for k, a in mine.items()}, extra if mode != "check" else []
+    for k in off:
+        body = {"name": want[k]["name"], **{f: want[k][f] for f in fields}}
+        if k in mine:
+            api.m("app.update", dict(body, id=mine[k]["id"]))
+        else:
+            api.m("app.create", body)
+    mine, extra = read()
+    kept = wrong(mine)
+    if kept:
+        fail("Homarr did not keep the apps %s" % listed(want[k]["name"] for k in kept))
+    else:
+        say("SET", changed("app", [want[k]["name"] for k in off], []))
+    return {k: a["id"] for k, a in mine.items()}, extra
+
+def apps_prune(api, extra):
+    for a in extra:
+        api.m("app.delete", {"id": a["id"]})
+    left = {a["id"] for a in api.q("app.all") or []} & {a["id"] for a in extra}
+    if left:
+        fail("Homarr kept the apps %s" % listed(a["name"] for a in extra if a["id"] in left))
+    elif extra:
+        say("SET", changed("app", [], [a["name"] for a in extra]))
+
+def integrations_part(api, want, app_ids):
+    def read():
+        mine, extra = {}, []
+        for i in api.q("integration.all") or []:
+            key = next((k for k, w in want.items() if w["name"] == i["name"]), None)
+            (extra.append(i) if key is None or key in mine else mine.__setitem__(key, i))
+        return mine, extra
+    # A test that fails for any reason but a refused or unreadable key says
+    # the service is not answering, which no converge changes.
+    down = {}
+    def judge(key, have):
+        w = want[key]
+        detail = api.q("integration.byId", {"id": have["id"]}) or {}
+        wrong = []
+        if detail.get("kind") != w["kind"]:
+            wrong.append("its kind is %s, not %s" % (detail.get("kind"), w["kind"]))
+        if detail.get("url") != w["url"]:
+            wrong.append("its URL is %s, not %s" % (detail.get("url"), w["url"]))
+        if ((detail.get("app") or {}).get("id")) != app_ids.get(w["app"]):
+            wrong.append("it links %s, not the app %s" % ((detail.get("app") or {}).get("name") or "no app", w["app"]))
+        kinds = sorted(s.get("kind") for s in detail.get("secrets") or [])
+        if kinds != ["apiKey"]:
+            wrong.append("it keeps the secrets %s, not an API key alone" % listed(kinds))
+        if not wrong:
+            test = api.q("integration.testConnection", {"id": have["id"]}) or {}
+            if test.get("error") == "missingSecret":
+                wrong.append("Homarr cannot read its stored key (missingSecret): HOMARR_SECRET_ENCRYPTION_KEY is not"
+                             " the key it was stored with")
+            elif test.get("error") == "authorization":
+                wrong.append("%s refuses its stored key (authorization)" % w["name"])
+            elif not test.get("success"):
+                down[key] = test.get("error") or "no answer"
+        return wrong
+    mine, extra = read()
+    off = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in want}
+    off = {k: v for k, v in off.items() if v}
+    for k, why in sorted(down.items()):
+        fail("Homarr's test of %s at %s failed (%s), so whether its stored key works is unknown: %s is down or not"
+             " answering, which a converge does not change" % (want[k]["name"], want[k]["url"], why, want[k]["name"]))
+    if not off and not extra:
+        if not down:
+            say("OK", "the integrations are as declared, each linked to its app, and each stored key works: %s"
+                % listed(w["name"] for w in want.values()))
+        return {k: i["id"] for k, i in mine.items()}
+    for k, what in sorted(off.items()):
+        drift("the integration %s %s" % (want[k]["name"], "is missing" if what == ["missing"] else "differs: " + "; ".join(what)))
+    if extra:
+        drift("integrations nothing declares: %s" % listed(i["name"] for i in extra))
+    if mode == "check":
+        return {k: i["id"] for k, i in mine.items()}
+    for i in extra:
+        api.m("integration.delete", {"id": i["id"]})
+    for k in off:
+        w = want[k]
+        value = env.get(w["secret"], "")
+        if not value:
+            fail("%s is empty in .env, so Homarr cannot be given %s's key" % (w["secret"], w["name"]))
+            continue
+        if k in mine and off[k] != ["missing"] and any(r.startswith("its kind") for r in off[k]):
+            api.m("integration.delete", {"id": mine[k]["id"]})
+            del mine[k]
+        secret = [{"kind": "apiKey", "value": value}]
+        if k in mine:
+            result = api.m("integration.update", {"id": mine[k]["id"], "name": w["name"], "url": w["url"], "secrets": secret,
+                                                  "appId": app_ids.get(w["app"])})
+        else:
+            result = api.m("integration.create", {"name": w["name"], "url": w["url"], "kind": w["kind"], "secrets": secret,
+                                                  "attemptSearchEngineCreation": False, "app": {"id": app_ids.get(w["app"])}})
+        if (result or {}).get("error"):
+            fail("Homarr could not reach %s at %s with %s (%s), and keeps what it had"
+                 % (w["name"], w["url"], w["secret"], (result["error"] or {}).get("type", result["error"])))
+    mine, left = read()
+    kept = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in off}
+    kept = {k: v for k, v in kept.items() if v}
+    if left:
+        fail("Homarr kept the integrations %s" % listed(i["name"] for i in left))
+    for k, what in sorted(kept.items()):
+        fail("the integration %s still %s" % (want[k]["name"], "is missing" if what == ["missing"] else "differs: " + "; ".join(what)))
+    if not kept and not left:
+        say("SET", changed("integration", [want[k]["name"] for k in off], [i["name"] for i in extra]))
+    return {k: i["id"] for k, i in mine.items()}
+
+# A group's one permission: integration-interact-all, where interact is true.
+INTERACT = "integration-interact-all"
+
+def groups_part(api, want):
+    declared = [g["name"] for g in want]
+    holds = {g["name"]: [INTERACT] if g["interact"] else [] for g in want}
+    def read():
+        return {g["name"]: dict(g, **(api.q("group.getById", {"id": g["id"]}) or {})) for g in api.q("group.getAll") or []}
+    def wrong(have):
+        out = []
+        for name in declared:
+            if name not in have:
+                out.append(("missing", name, "the group %s is missing" % name))
+            elif sorted(have[name].get("permissions") or []) != holds[name]:
+                out.append(("permissions", name, "the group %s holds %s, not %s"
+                            % (name, listed(have[name].get("permissions") or []), listed(holds[name]))))
+        if have.get(EVERYONE, {}).get("permissions"):
+            out.append(("permissions", EVERYONE, "everyone, every signed-in user, holds %s" % listed(have[EVERYONE]["permissions"])))
+        if ADMINS in have and sorted(have[ADMINS].get("permissions") or []) != ["admin"]:
+            out.append(("permissions", ADMINS, "credentials-admin holds %s, not admin alone" % listed(have[ADMINS].get("permissions") or [])))
+        for name in (EVERYONE, ADMINS):
+            if name in have and (have[name].get("homeBoardId") or have[name].get("mobileHomeBoardId")):
+                out.append(("home", name, "%s has a home board, which no declaration gives it" % name))
+        for name in sorted(set(have) - set(declared) - {EVERYONE, ADMINS}):
+            out.append(("extra", name, "the group %s is not declared" % name))
+        return out
+    have = read()
+    if ADMINS not in have:
+        fail("Homarr has no credentials-admin group, so %s holds no admin: empty HOMARR_API_KEY, sudo rm -r %s/homarr,"
+             " then make dashboard" % (ACCOUNT, env["CONFIG_ROOT"]))
+    else:
+        members = sorted(m.get("name") or "?" for m in have[ADMINS].get("members") or [])
+        if members != [ACCOUNT]:
+            fail("credentials-admin, Homarr's administrators, holds %s, not %s alone: delete the others in Homarr"
+                 " (Manage, Users), and any Authentik group named credentials-admin" % (listed(members), ACCOUNT))
+    off = wrong(have)
+    if not off:
+        say("OK", "the groups are as declared: %s; credentials-admin holds admin for %s alone"
+            % ("; ".join("%s holds %s" % (n, listed(holds[n])) for n in declared), ACCOUNT))
+        return {n: g["id"] for n, g in have.items()}
+    for _, _, text in off:
+        drift(text)
+    if mode == "check":
+        return {n: g["id"] for n, g in have.items()}
+    for kind, name, _ in off:
+        if kind == "extra":
+            api.m("group.deleteGroup", {"id": have[name]["id"]})
+    for kind, name, _ in off:
+        if kind == "missing":
+            api.m("group.createGroup", {"name": name})
+    have = read()
+    for kind, name, _ in off:
+        if kind in ("missing", "permissions") and name in have:
+            api.m("group.savePermissions", {"groupId": have[name]["id"], "permissions": ["admin"] if name == ADMINS else holds.get(name, [])})
+        if kind == "home" and name in have:
+            api.m("group.savePartialSettings", {"id": have[name]["id"], "settings": {"homeBoardId": None, "mobileHomeBoardId": None}})
+    have = read()
+    kept = wrong(have)
+    if kept:
+        for _, _, text in kept:
+            fail("Homarr did not keep the groups: %s" % text)
+    else:
+        say("SET", "the groups as declared; they differed: %s" % "; ".join(text for _, _, text in off))
+    return {n: g["id"] for n, g in have.items()}
+
+def board_items(board, want, app_ids, integration_ids):
+    layouts = {l["role"]: l["id"] for l in board["layouts"]}
+    root = next((s for s in board["sections"] if s.get("kind") == "empty" and s.get("xOffset") == 0 and s.get("yOffset") == 0), None)
+    root = root or {"id": "%s-root" % board["name"], "kind": "empty", "xOffset": 0, "yOffset": 0}
+    items = []
+    for item in want["items"]:
+        options = dict(item["options"], appId=app_ids.get(item["app"])) if item["kind"] == "app" else dict(item["options"])
+        items.append({"id": item["id"], "kind": item["kind"], "options": options, "advancedOptions": ADVANCED,
+                      "integrationIds": [integration_ids[i] for i in item["integrations"] if i in integration_ids],
+                      "layouts": [{"layoutId": layouts[l], "sectionId": root["id"], "xOffset": item[l][0], "yOffset": item[l][1],
+                                   "width": item[l][2], "height": item[l][3]} for l in ("base", "mobile") if l in layouts]})
+    return root, items
+
+def boards_part(api, want, app_ids, integration_ids, group_ids):
+    names = {i["id"]: i["name"] for i in api.q("integration.all") or []}
+    def read(name):
+        return api.q("board.getBoardByName", {"name": name})
+    def wrong(name, board):
+        out = []
+        if board["isPublic"]:
+            out.append("it is public")
+        changed = sorted(k for k, v in BOARD.items() if (board.get(k) if board.get(k) != "" else None) != v)
+        if changed:
+            out.append("its settings %s are not a new board's" % listed(changed))
+        roles = {}
+        for l in board["layouts"]:
+            roles.setdefault(l["role"], []).append(l)
+        if sorted(roles) != ["base", "mobile"] or any(len(v) != 1 for v in roles.values()):
+            out.append("its layouts are %s, not one base and one mobile" % listed(l["role"] for l in board["layouts"]))
+        for role, shape in LAYOUTS.items():
+            for l in roles.get(role, []):
+                if (l["columnCount"], l["breakpoint"], l.get("leftGutterColumnCount", 0), l.get("rightGutterColumnCount", 0)) != (shape["columnCount"], shape["breakpoint"], 0, 0):
+                    out.append("its %s layout is %d columns from %d px with gutters %d and %d, not %d from %d with none"
+                               % (role, l["columnCount"], l["breakpoint"], l.get("leftGutterColumnCount", 0), l.get("rightGutterColumnCount", 0), shape["columnCount"], shape["breakpoint"]))
+        root, items = board_items(board, want[name], app_ids, integration_ids)
+        if [s["id"] for s in board["sections"]] != [root["id"]]:
+            out.append("it has %d sections, not its root alone" % len(board["sections"]))
+        have = {i["id"]: i for i in board["items"]}
+        missing = [item["id"] for item in items if item["id"] not in have]
+        if missing:
+            out.append("the item%s %s %s missing" % ("s" if len(missing) > 1 else "", listed(missing), "are" if len(missing) > 1 else "is"))
+        differ = {}
+        for item in items:
+            h = have.pop(item["id"], None)
+            if h is None:
+                continue
+            why = [what for what, a, b in (("kind", h["kind"], item["kind"]), ("options", h.get("options"), item["options"]),
+                                           ("advanced options", h.get("advancedOptions"), item["advancedOptions"]))
+                   if a != b]
+            if sorted(h.get("integrationIds") or []) != sorted(item["integrationIds"]):
+                why.append("integrations (%s)" % listed(names.get(i, i) for i in h.get("integrationIds") or []))
+            place = lambda ls: sorted((l["layoutId"], l["sectionId"], l["xOffset"], l["yOffset"], l["width"], l["height"]) for l in ls)
+            if place(h.get("layouts") or []) != place(item["layouts"]):
+                why.append("position")
+            if why:
+                differ.setdefault(", ".join(why), []).append(item["id"])
+        for why, ids in differ.items():
+            out.append("the item%s %s differ%s in %s" % ("s" if len(ids) > 1 else "", listed(ids), "" if len(ids) > 1 else "s", why))
+        if have:
+            out.append("the item%s %s %s not declared" % ("s" if len(have) > 1 else "", listed("%s (%s)" % (k, v["kind"]) for k, v in have.items()),
+                                                         "are" if len(have) > 1 else "is"))
+        return out
+    boards = {b["name"]: b for b in api.q("board.getAllBoards") or []}
+    extra = sorted(set(boards) - set(want))
+    if extra and drift("boards nothing declares: %s" % listed(extra)):
+        for name in extra:
+            api.m("board.deleteBoard", {"id": boards[name]["id"]})
+        say("SET", "removed the boards %s" % listed(extra))
+    ids = {}
+    for name, w in want.items():
+        if name not in boards:
+            if not drift("the board %s is missing" % name):
+                continue
+            api.m("board.createBoard", {"name": name, "columnCount": LAYOUTS["base"]["columnCount"], "isPublic": False})
+            say("SET", "created the board %s" % name)
+        board = read(name)
+        ids[name] = board["id"]
+        off = wrong(name, board)
+        if not off:
+            say("OK", "the %s board is private, a new board's settings, %d items as declared" % (name, len(w["items"])))
+            continue
+        if not drift("the %s board differs: %s" % (name, "; ".join(off))):
+            continue
+        if board["isPublic"]:
+            api.m("board.changeBoardVisibility", {"id": board["id"], "visibility": "private"})
+        if any(o.startswith("its settings") for o in off):
+            api.m("board.savePartialBoardSettings", dict({k: ("" if k == "customCss" and v is None else v) for k, v in BOARD.items()}, id=board["id"]))
+        if any(o.startswith("its layouts") or re.match(r"its (base|mobile) layout", o) for o in off):
+            keep = [dict(l, **{"columnCount": LAYOUTS[l["role"]]["columnCount"], "breakpoint": LAYOUTS[l["role"]]["breakpoint"],
+                               "leftGutterColumnCount": 0, "rightGutterColumnCount": 0})
+                    for l in board["layouts"] if l["role"] in LAYOUTS]
+            api.m("board.saveLayouts", {"id": board["id"], "layouts": [{k: l[k] for k in ("id", "name", "columnCount", "leftGutterColumnCount",
+                                                                                         "rightGutterColumnCount", "breakpoint", "role")} for l in keep]})
+            board = read(name)
+        root, items = board_items(board, w, app_ids, integration_ids)
+        if wrong(name, board):
+            api.m("board.saveBoard", {"id": board["id"], "sections": [root], "items": items})
+        kept = wrong(name, read(name))
+        if kept:
+            fail("Homarr did not keep the %s board: %s" % (name, "; ".join(kept)))
+        else:
+            say("SET", "the %s board as declared; it differed: %s" % (name, "; ".join(off)))
+    return ids
+
+def permissions_part(api, what, entity, want, label):
+    """Group permissions exactly as declared, and no user's: a board's or an integration's."""
+    read = lambda: api.q("%s.get%sPermissions" % (what, "Board" if what == "board" else "Integration"), {"id": entity})
+    shown = lambda p: listed("%s %s" % (g["group"]["name"], g["permission"]) for g in p["groups"])
+    have = read()
+    pairs = lambda p: sorted((g["group"]["name"], g["permission"]) for g in p["groups"])
+    users = lambda p: ["%s %s" % ((u.get("user") or {}).get("name"), u.get("permission")) for u in p.get("users") or []]
+    if pairs(have) == sorted(want.items()) and not users(have):
+        say("OK", "%s: %s, and no user's own" % (label, shown(have)))
+        return
+    if pairs(have) != sorted(want.items()):
+        drift("%s: %s, not %s" % (label, shown(have), listed("%s %s" % kv for kv in want.items())))
+    if users(have):
+        drift("%s also: %s, a user's own" % (label, listed(users(have))))
+    if mode == "check":
+        return
+    groups = {g["name"]: g["id"] for g in api.q("group.getAll") or []}
+    noun = "Board" if what == "board" else "Integration"
+    api.m("%s.saveGroup%sPermissions" % (what, noun), {"entityId": entity, "permissions": [
+        {"principalId": groups[g], "permission": p} for g, p in sorted(want.items()) if g in groups]})
+    api.m("%s.saveUser%sPermissions" % (what, noun), {"entityId": entity, "permissions": []})
+    have = read()
+    if pairs(have) != sorted(want.items()) or users(have):
+        fail("Homarr did not keep %s: %s" % (label, shown(have)))
+    else:
+        say("SET", "%s: %s" % (label, shown(have)))
+
+def homes_part(api, want, board_ids):
+    declared = [g["name"] for g in want]
+    def read():
+        return sorted(api.q("group.getAll") or [], key=lambda g: g.get("position", 0))
+    def wrong(have):
+        by = {g["name"]: g for g in have}
+        out = []
+        for g in want:
+            target = board_ids.get(g["home"]) if g["home"] else None
+            h = by.get(g["name"])
+            if h and (h.get("homeBoardId"), h.get("mobileHomeBoardId")) != (target, target):
+                out.append(("home", g["name"], "the home board of %s is not %s" % (g["name"], g["home"] or "none")))
+        order = [g["name"] for g in have if g["name"] != EVERYONE]
+        if order[:len(declared)] != declared:
+            out.append(("order", None, "the groups stand in the order %s, not with %s first" % (", ".join(order) or "none", ", ".join(declared))))
+        return out
+    have = read()
+    off = wrong(have)
+    if not off:
+        say("OK", "the home boards are as declared, and %s stand first, in that order" % ", ".join(declared))
+        return
+    for _, _, text in off:
+        drift(text)
+    if mode == "check":
+        return
+    by = {g["name"]: g for g in have}
+    for kind, name, _ in off:
+        if kind == "home":
+            target = board_ids.get(next(g["home"] for g in want if g["name"] == name))
+            api.m("group.savePartialSettings", {"id": by[name]["id"], "settings": {"homeBoardId": target, "mobileHomeBoardId": target}})
+    if any(kind == "order" for kind, _, _ in off):
+        rest = [g["id"] for g in have if g["name"] not in declared and g["name"] != EVERYONE]
+        api.m("group.savePositions", {"positions": [by[n]["id"] for n in declared if n in by] + rest})
+    kept = wrong(read())
+    if kept:
+        for _, _, text in kept:
+            fail("Homarr did not keep: %s" % text)
+    else:
+        say("SET", "the home boards and the groups' order as declared; they differed: %s" % "; ".join(text for _, _, text in off))
+
+def keys_part(api):
+    mine = env["KEY"].split(".")[0]
+    others = [k for k in api.q("apiKeys.getAll") or [] if k["id"] != mine]
+    if not others:
+        say("OK", "HOMARR_API_KEY's is Homarr's only API key")
+    elif drift("API keys besides HOMARR_API_KEY's: %s" % listed("%s (%s)" % (k["id"], (k.get("user") or {}).get("name")) for k in others)):
+        for k in others:
+            api.m("apiKeys.delete", {"apiKeyId": k["id"]})
+        left = [k for k in api.q("apiKeys.getAll") or [] if k["id"] != mine]
+        if left:
+            fail("Homarr kept the API keys %s" % listed(k["id"] for k in left))
+        else:
+            say("SET", "removed the API keys %s" % listed(k["id"] for k in others))
+
+# Homarr refuses every invitation call, and registration with one, while
+# credentials sign-in is off (router/invite/checks.ts); the one-off, which has
+# it on, removes any there are.
+def invites_part(api):
+    try:
+        have = api.q("invite.getAll") or []
+    except ApiError as exc:
+        if exc.status != 403 or "Credentials provider is disabled" not in str(exc):
+            raise
+        say("OK", "no invitation can be made or used: Homarr refuses both while it signs in through Authentik alone")
+        return
+    if not have:
+        say("OK", "no invitation: accounts come from Authentik alone")
+    elif drift("invitations to make a local account: %d" % len(have)):
+        for i in have:
+            api.m("invite.deleteInvite", {"id": i["id"]})
+        if api.q("invite.getAll"):
+            fail("Homarr kept its invitations")
+        else:
+            say("SET", "removed %d invitation%s" % (len(have), "" if len(have) == 1 else "s"))
+
+def users_part(api):
+    others, oidc = [], 0
+    for u in api.q("user.getAll") or []:
+        provider = (api.q("user.getById", {"userId": u["id"]}) or {}).get("provider")
+        if provider == "oidc":
+            oidc += 1
+        elif not (provider == "credentials" and u.get("name") == ACCOUNT):
+            others.append("%s (%s)" % (u.get("name"), provider))
+    if others:
+        fail("users who sign in around Authentik: %s - delete them in Homarr (Manage, Users)" % listed(others))
+    else:
+        say("OK", "no user but %s signs in without Authentik; %d through it so far" % (ACCOUNT, oidc))
+
+def providers_part(api):
+    status, raw = api.request("GET", "/api/auth/providers")
+    try:
+        offered = set(json.loads(raw)) if status == 200 else None
+    except ValueError:
+        offered = None
+    if offered is None:
+        fail("Homarr's /api/auth/providers answered HTTP %d" % status)
+    elif offered - {"oidc", "empty"} or "oidc" not in offered:
+        fail("Homarr offers the sign-ins %s, not Authentik's alone: AUTH_PROVIDERS in stacks/dashboard.yaml must be oidc"
+             % listed(offered - {"empty"}))
+    else:
+        say("OK", "Homarr offers sign-in through Authentik and no other")
+
+def converge(want):
+    api = Homarr(env["API"], env["KEY"])
+    try:
+        api.q("apiKeys.getAll")
+    except ApiError as exc:
+        if exc.status == 401:
+            fail("HOMARR_API_KEY is refused: empty it in .env and run make dashboard, which makes a new one")
+            return
+        if exc.status == 403:
+            fail("HOMARR_API_KEY's account is no administrator: empty it in .env and run make dashboard, which makes a new one")
+            return
+        raise
+    step = (api.q("onboard.currentStep") or {}).get("current")
+    if step != "finish":
+        fail("Homarr's onboarding is at %s, not finished: this database was not made by homarr.sh - sudo rm -r %s/homarr,"
+             " then make dashboard; everything in it is declared" % (step, env["CONFIG_ROOT"]))
+        return
+    say("OK", "Homarr's onboarding is finished")
+    settings_part(api, want["settings"])
+    jobs_part(api)
+    search_part(api, want["search_engines"])
+    app_ids, extra_apps = apps_part(api, want["apps"])
+    integration_ids = integrations_part(api, want["integrations"], app_ids)
+    apps_prune(api, extra_apps)
+    group_ids = groups_part(api, want["groups"])
+    board_ids = boards_part(api, want["boards"], app_ids, integration_ids, group_ids)
+    for name, board in want["boards"].items():
+        if name in board_ids:
+            permissions_part(api, "board", board_ids[name], {g: "view" for g in board["view"]}, "the %s board's viewers" % name)
+    for key, i in want["integrations"].items():
+        if key in integration_ids:
+            permissions_part(api, "integration", integration_ids[key], {}, "the integration %s's groups" % i["name"])
+    homes_part(api, want["groups"], board_ids)
+    keys_part(api)
+    invites_part(api)
+    users_part(api)
+    providers_part(api)
+
+
+if mode == "expected":
+    want, problems = load()
+    for p in problems:
+        say("FAIL", p)
+    if want is not None:
+        print(json.dumps(want, indent=2, sort_keys=True))
+    sys.exit(1 if problems else 0)
+try:
+    if mode == "bootstrap":
+        bootstrap()
+    else:
+        want, problems = load()
+        for p in problems:
+            fail("config/static/homarr/dashboard.yaml: %s" % p)
+        if want is not None:
+            converge(want)
+except ApiError as exc:
+    fail("Homarr's API refused a call: %s" % exc)
+except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+    fail("Homarr's API could not be used: %s" % exc)
+print("RESULT=%s" % ("fail" if failed else "ok"))
+sys.exit(1 if failed and mode == "bootstrap" else 0)
+PY
+}
+
+if [[ "${mode}" == expected ]]; then
+  rc=0
+  api expected || rc=$?
+  exit "${rc}"
+fi
+
+# --- the account -------------------------------------------------------------------
+# Homarr's onboarding belongs to whoever claims it first, so the account and
+# its key are made on a one-off that publishes no port and offers passwords,
+# before the service serves anyone from a database without them: a new one, a
+# lost one, or one restored from before the profile was on, whatever .env
+# holds. Without its key, a converge makes them again: on a database that has
+# the account, by resetting its password through Homarr's own CLI.
+bootstrap_undo() {
+  docker rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
+  if [[ "$1" == true ]]; then docker compose up -d --no-deps homarr >/dev/null 2>&1 || true; fi
+}
+bootstrap() {
+  local was _
+  was="$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" || true
+  [[ "${was}" == true ]] || was=false
+  # shellcheck disable=SC2064  # whether it ran before this stopped it
+  trap "bootstrap_undo ${was}" EXIT
+  echo "      making homarr-converge and its key on a one-off Homarr that publishes nothing"
+  local out
+  out="$(docker compose rm -sf homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  out="$(docker compose run -d --rm --no-deps --name media-homarr-bootstrap -e AUTH_PROVIDERS=credentials homarr 2>&1)" ||
+    { printf '%s\n' "${out}" >&2; exit 1; }
+  for _ in $(seq 1 60); do
+    curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null && break
+    sleep 5
+  done
+  if ! curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null; then
+    echo "FAIL  the one-off Homarr did not answer ${BOOT}/api/health/live within five minutes; its last lines:" >&2
+    docker logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
+    exit 1
+  fi
+  out="$(api bootstrap)" || { printf '%s\n' "${out}" | grep -v '^RESULT=' >&2; exit 1; }
+  printf '%s\n' "${out}" | grep -v '^RESULT='
+  docker stop media-homarr-bootstrap >/dev/null
+  for _ in $(seq 1 30); do
+    docker inspect media-homarr-bootstrap >/dev/null 2>&1 || break
+    sleep 1
+  done
+  out="$(docker compose up -d --no-deps --wait homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  trap - EXIT
+  load_env "${ROOT}/.env"
+}
+
+# Where onboarding stands in the database Compose would start Homarr on, read
+# by the image's own node (node:sqlite, Node 24) in a container with no
+# network: "absent" without one. Homarr's every write locks the whole file
+# (journal mode delete), so the read waits up to five seconds for one, as
+# Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js);
+# node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
+onboarding() {
+  local image
+  image="$(docker compose config --images homarr 2>/dev/null)" || return 1
+  # shellcheck disable=SC2016  # JavaScript, not the shell's
+  docker run --rm --quiet --network none --user "${PUID}:${PGID}" --entrypoint node \
+    --mount "type=bind,src=${CONFIG_ROOT},dst=/config,readonly" "${image}" -e '
+      const path = "/config/homarr/db/db.sqlite";
+      try { require("node:fs").statSync(path); } catch (e) { if (e.code === "ENOENT") { console.log("absent"); process.exit(0); } throw e; }
+      const { DatabaseSync } = require("node:sqlite");
+      const row = new DatabaseSync(path, { readOnly: true, timeout: 5000 }).prepare("SELECT step FROM onboarding").get();
+      console.log(row ? row.step : "none");'
+}
+
+if [[ "${mode}" == check ]]; then
+  if [[ -z "${HOMARR_API_KEY:-}" ]]; then
+    echo "FAIL  HOMARR_API_KEY is empty: make dashboard makes it"
+    exit 1
+  fi
+else
+  step="$(onboarding)" || true
+  case "${step}" in
+    finish) [[ -n "${HOMARR_API_KEY:-}" ]] || bootstrap ;;
+    absent|start|user|group|setup) bootstrap ;;
+    *) echo "FAIL  where onboarding stands in ${CONFIG_ROOT}/homarr/db/db.sqlite could not be read (${step:-no answer}), so Homarr is left as it is" >&2
+       exit 1 ;;
+  esac
+  [[ "${mode}" == bootstrap ]] && exit 0
+fi
+
+# Bash reads a variable's value as an expression in arithmetic, a command
+# substituted in a subscript included, and a leading 0 as octal.
+SSO_WAIT="${SSO_WAIT:-900}"
+if [[ ! "${SSO_WAIT}" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+  echo "SSO_WAIT must be a whole number of seconds" >&2
+  exit 2
+fi
+
+if [[ "$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
+  echo "FAIL  media-homarr is not running: docker compose up -d homarr" >&2
+  exit 1
+fi
+
+fail=0
+api_out="$(api "${mode}")" || { printf '%s\n' "${api_out}"; exit 1; }
+printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
+[[ "${api_out}" == *RESULT=ok* ]] || fail=1
+
+# --- Authentik, from where Homarr sits -------------------------------------------------
+# The browser carries only the redirect; Homarr exchanges the code with
+# Authentik server to server, by the name extra_hosts pins, through the
+# firewall's exception for its address and with Node's own trust store: the
+# path Auth.js takes. Discovery is what it asks first.
+#
+# On an install the gateway may still be coming up, or Authentik still running
+# its first migrations, and the sso step waits for neither while Jellyfin's
+# single sign-on is unset, so a converge waits up to SSO_WAIT seconds, as
+# jellyfin-sso.sh does, for what can clear by itself. A check asks once.
+
+# One attempt, as "ok", "wait <cause>" or "stop <cause>".
+discovery() {
+  local out
+  # A timeout rejects with a DOMException, whose code is the number 23 and
+  # whose name is TimeoutError; Node's own errors carry a string code.
+  # shellcheck disable=SC2016  # JavaScript, not the shell's
+  out="$(timeout -k 10 30 docker exec -e ENDPOINT="${endpoint}" media-homarr node -e '
+    fetch(process.env.ENDPOINT + ".well-known/openid-configuration", { signal: AbortSignal.timeout(10000), redirect: "manual" })
+      .then(async (r) => {
+        const body = await r.text();
+        let issuer = "-";
+        try { issuer = JSON.parse(body).issuer || "-"; } catch {}
+        console.log("status " + r.status + " " + (r.status === 404 ? (body.startsWith("404 page not found") ? "traefik" : "authentik") : issuer));
+      })
+      .catch((e) => console.log("error " + ((e.cause && (e.cause.code || e.cause.name)) || (typeof e.code === "string" ? e.code : e.name))));' 2>&1)" || true
+  case "${out}" in
+    "status 200 ${endpoint}") echo ok ;;
+    "status 200 "*) echo "stop the discovery document names the issuer ${out#status 200 }, not ${endpoint}: DOMAIN differs between this .env and the gateway's" ;;
+    "status 404 traefik") echo "wait the gateway has no route for auth.${DOMAIN} yet: Traefik adds it once authentik-server runs" ;;
+    "status 404 "*) echo "wait Authentik answers, and has no application homarr: the gateway's authentik step declares it, on install and on make reload" ;;
+    "status 403 "*) echo "stop the gateway refused this VM's address with 403: it must be inside the gateway's LAN_SUBNET, and not banned by its CrowdSec" ;;
+    "status 50"[234]" "*) echo "wait the gateway answers ${out:7:3}: Authentik is starting, or down" ;;
+    "status "*) echo "wait Authentik answered HTTP ${out:7:3}" ;;
+    "error ENOTFOUND"|"error EAI_AGAIN") echo "stop auth.${DOMAIN} does not resolve inside Homarr: its extra_hosts pin to PI_LAN_IP is missing" ;;
+    "error ECONNREFUSED") echo "wait nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down" ;;
+    # This VM's forward chain drops, never rejects, so a missing exception
+    # for Homarr shows as a timeout.
+    "error TimeoutError"|"error AbortError"|"error UND_ERR_CONNECT_TIMEOUT") echo "wait auth.${DOMAIN} did not answer within 10 seconds: this VM's firewall drops Homarr's request unless its exception for 172.30.2.75 is loaded as .env renders it (make firewall-check), or the gateway is not answering" ;;
+    "error "*CERT*|"error "*SIGNATURE*|"error ERR_TLS"*) echo "wait Homarr does not trust the certificate auth.${DOMAIN} presents (${out#error }): the gateway's wildcard may still be being issued" ;;
+    "") echo "wait Homarr gave no answer within 30 seconds" ;;
+    *) echo "wait Homarr could not ask: ${out}" ;;
+  esac
+}
+
+began=${SECONDS}
+said=$(( SECONDS - 60 ))
+last=""
+result="$(discovery)"
+if [[ "${mode}" != check ]]; then
+  while [[ "${result}" == wait* ]] && (( SECONDS - began < SSO_WAIT )); do
+    if [[ "${result}" != "${last}" ]] || (( SECONDS - said >= 60 )); then
+      echo "      waiting for Authentik ($(( (SECONDS - began) / 60 ))m of $(( (SSO_WAIT + 59) / 60 ))): ${result#wait }"
+      last="${result}"
+      said=${SECONDS}
+    fi
+    sleep 10
+    result="$(discovery)"
+  done
+fi
+if [[ "${result}" == ok ]]; then
+  echo "OK    Homarr reaches Authentik's discovery document at ${endpoint}"
+else
+  echo "FAIL  Homarr cannot read ${endpoint}.well-known/openid-configuration: ${result#* }"
+  if [[ "${result}" == wait* && "${mode}" != check ]]; then
+    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m; make dashboard tries again"
+  fi
+  fail=1
+fi
+
+exit "${fail}"

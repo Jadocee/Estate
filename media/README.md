@@ -35,6 +35,7 @@ that the download side has no path to the internet but the tunnel.
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
+| Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `home.${DOMAIN}`, chain-household |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
@@ -58,7 +59,7 @@ flowchart LR
     end
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
-    INGRESS["media_ingress<br/>jellystat"]
+    INGRESS["media_ingress<br/>jellystat, homarr"]
     APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render"]
 
     FW --> GLU
@@ -71,6 +72,7 @@ flowchart LR
 
   GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
+  INGRESS -.->|"Homarr alone:<br/>the Pi's 443, for Authentik"| PI
 ```
 
 Three properties carry the design, each enforced twice:
@@ -91,7 +93,7 @@ Three properties carry the design, each enforced twice:
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
   for an undeclared network is dropped both ways.
 
-Two more carry what the household meets:
+Three more carry what the household meets:
 
 - **One identity for Jellyfin.** `make sso` installs the SSO plugin at a
   pinned release, refused unless its SHA-256 matches, and points it at
@@ -106,6 +108,13 @@ Two more carry what the household meets:
   mapping included, and only then sets Jellyfin to exactly those. A codec the
   card cannot do is named, never enabled, and `make smoke` repeats the proof
   daily.
+- **One page for the household.** Homarr, with the `homarr` profile, is the
+  dashboard at `home.${DOMAIN}`. It signs in through Authentik alone: the
+  household's group lands on a media board it may only view, with Seerr one
+  click away for requests, and administrators on a board for the \*arrs,
+  qBittorrent and the indexers. `make dashboard` declares every board, group,
+  permission and integration from `config/static/homarr/dashboard.yaml`, and
+  `make smoke` names anything changed in Homarr's own UI.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
@@ -123,8 +132,8 @@ make setup
 
 `make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
 preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), seeds, the stack, qBittorrent's seeding, Jellyfin's plugins, sign-in
-and transcoding, the timers and the smoke test, in that order.
+`keep`), seeds, the stack, qBittorrent's seeding, Jellyfin's plugins and sign-in,
+Homarr's dashboard, transcoding, the timers and the smoke test, in that order.
 `./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
 follow docs/02-install.md for each app's first-run settings and the wiring
 between them.
@@ -139,6 +148,7 @@ make update       # pull the pinned images and recreate what changed
 make seeding      # qBittorrent's share limit: by default, nothing is seeded
 make plugins      # Jellyfin's pinned plugins: Intro Skipper
 make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
+make dashboard    # Homarr as config/static/homarr/dashboard.yaml declares it
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now; nightly on a timer
@@ -158,8 +168,10 @@ stacks/
   requests.yaml           Seerr
   automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres
+  dashboard.yaml          Homarr
 config/
   static/gluetun/         control-server roles, post-rules, port-forward hook
+  static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
   templates/              rendered by scripts/render.sh from .env
 scripts/                  setup.sh owns the install order; each script says what it does
 docs/
