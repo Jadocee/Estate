@@ -134,11 +134,33 @@ def load(name):
     raw = doc.get("entries") or []
     if isinstance(raw, dict):
         raw = [e for section in raw.values() for e in (section or [])]
-    return [{"model": e.get("model"), "id": e.get("id"),
-             "state": resolve(e.get("state", "present"), context), "conditions": e.get("conditions"),
-             "identifiers": resolve(e.get("identifiers") or {}, context),
-             "attrs": resolve(e.get("attrs") or {}, context),
-             "env": env_names(e.get("attrs") or {})} for e in raw]
+    entries = [{"model": e.get("model"), "id": e.get("id"),
+                "state": resolve(e.get("state", "present"), context), "conditions": e.get("conditions"),
+                "identifiers": resolve(e.get("identifiers") or {}, context),
+                "attrs": resolve(e.get("attrs") or {}, context),
+                "env": env_names(e.get("attrs") or {})} for e in raw]
+    # Authentik resolves a !KeyOf only to an entry it has already applied,
+    # walking the file in order, and refuses the whole file otherwise
+    # (KeyOf.resolve in blueprints/v1/common.py, _apply_models in importer.py at
+    # 2026.8.3).
+    applied = set()
+    for e in entries:
+        for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
+            sys.exit("%s: the %s entry %s names !KeyOf %s before any entry with that id, so Authentik refuses the "
+                     "whole file; put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
+        if e["id"]:
+            applied.add(e["id"])
+    return entries
+
+
+def refs(value):
+    if isinstance(value, tuple) and value[0] == "ref":
+        return {value[1]}
+    if isinstance(value, (list, tuple)):
+        return set().union(*map(refs, value)) if value else set()
+    if isinstance(value, dict):
+        return refs(list(value.values()))
+    return set()
 
 
 # Which .env variable each attribute's !Env reads, so a difference names it.
