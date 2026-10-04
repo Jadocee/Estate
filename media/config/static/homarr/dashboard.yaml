@@ -1,12 +1,14 @@
 # Homarr as this deployment declares it. scripts/homarr.sh converges Homarr on
 # this file on every install and reload, and its --check, which make smoke
-# runs, names every difference. Nothing is set in Homarr's UI: only
-# homarr-converge, the script's own account, may change anything there.
+# runs, names every difference in what it reads back (AGENTS.md section 5).
+# Nothing is set in Homarr's UI: only homarr-converge, the script's own
+# account, may change anything there.
 #
 # A string may use ${DOMAIN} and nothing else from .env. A secret names its
 # .env variable. An entry with a profile exists while COMPOSE_PROFILES
 # enables it.
 
+# Every other server setting is held to Homarr's default.
 settings:
   analytics: {enableGeneral: false}
   board: {homeBoardId: null, mobileHomeBoardId: null, enableStatusByDefault: false, forceDisableStatus: false}

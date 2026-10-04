@@ -99,10 +99,20 @@ WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr"}, False),
            "indexerManager": ({"prowlarr"}, True),
            "mediaMissing": ({"sonarr", "radarr"}, True)}
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "PROWLARR_API_KEY", "QBITTORRENT_API_KEY"}
-SETTINGS = {"analytics": {"enableGeneral"},
-            "board": {"homeBoardId", "mobileHomeBoardId", "enableStatusByDefault", "forceDisableStatus"},
-            "user": {"enableGravatar"}, "culture": {"defaultLocale"},
-            "appearance": {"defaultColorScheme"}, "search": {"defaultSearchEngineId"}}
+# Every server setting Homarr defines, with its default (packages/server-
+# settings/src/index.ts): the declaration's fields override these, and every
+# other field is held to them. The analytics identity is Homarr's own, which
+# no call sets.
+DEFAULTS = {"analytics": {"enableGeneral": True},
+            "crawlingAndIndexing": {"noIndex": True, "noFollow": True, "noTranslate": True, "noSiteLinksSearchBox": False},
+            "board": {"homeBoardId": None, "mobileHomeBoardId": None, "enableStatusByDefault": True, "forceDisableStatus": False},
+            "user": {"enableGravatar": True}, "appearance": {"defaultColorScheme": "auto"},
+            "branding": {"appName": "Homarr", "greeting": "", "logoImageUrl": None, "faviconImageUrl": None,
+                         "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "lockPrimaryColor": False,
+                         "signInBackgroundImageUrl": None, "signInBackgroundOverlay": 0.55,
+                         "authBranding": {"showAppName": True, "showLogo": True, "showGreeting": True},
+                         "defaultRadius": "md", "customCss": ""},
+            "culture": {"defaultLocale": "en"}, "search": {"defaultSearchEngineId": None}}
 LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCount": 3, "breakpoint": 0}}
 # A board's settings as createBoard leaves them (packages/db/schema/sqlite.ts,
 # boards; definitions/src/board.ts for the background's).
@@ -194,10 +204,10 @@ def load():
             bad("%s uses %s: a string may use ${DOMAIN} and nothing else from .env" % (where, re.search(r"\$\{[^}]*\}?|\$\S*", rest).group(0)))
     sub = lambda s: s.replace("${DOMAIN}", env.get("DOMAIN", ""))
 
-    settings = mapping("settings", top.get("settings") or {}, set(SETTINGS))
+    settings = mapping("settings", top.get("settings") or {}, set(DEFAULTS))
     for key, fields in settings.items():
-        if key in SETTINGS:
-            mapping("settings.%s" % key, fields, SETTINGS[key])
+        if key in DEFAULTS:
+            mapping("settings.%s" % key, fields, set(DEFAULTS[key]))
 
     engines = mapping("search_engines", top.get("search_engines") or {}, None)
     if not engines:
@@ -311,7 +321,7 @@ def load():
 
     def resolve(on):
         enabled = lambda e: (e or {}).get("profile") is None or e["profile"] in on
-        out = {"settings": settings, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
+        out = {"settings": {k: dict(v, **(settings.get(k) or {})) for k, v in DEFAULTS.items()}, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
                                                 for n, g in groups.items()],
                "search_engines": {k: {"name": e["name"], "short": e["short"], "urlTemplate": sub(e["url"]), "iconUrl": sub(e["icon"]),
                                       "description": None} for k, e in engines.items()},
@@ -515,8 +525,8 @@ def settings_part(api, want):
                      if (have.get(k) or {}).get(f) != v}
     off = wrong()
     if not off:
-        say("OK", "the server settings are as declared: %s" % listed("%s.%s" % kf for kf in (
-            (k, f) for k, fs in want.items() for f in fs)))
+        say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s"
+            % listed(want))
         return
     shown = ", ".join("%s.%s is %s, not %s" % (k, f, json.dumps(v), json.dumps(want[k][f])) for (k, f), v in sorted(off.items()))
     if drift("the server settings differ: %s" % shown):

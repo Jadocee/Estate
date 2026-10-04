@@ -217,13 +217,16 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
 
 **Homarr** is the household's dashboard at `home.${DOMAIN}`, with the `homarr`
-profile. Everything in it is declared in `config/static/homarr/dashboard.yaml`
-and converged by `scripts/homarr.sh` through Homarr's own API: the groups, the
-apps and their links, the integrations with the \*arrs and qBittorrent and
-their keys, the two boards, who may view each and whose home it is, the search
-engine and the server's settings. `make dashboard` applies the file, as the
-`dashboard` step of `make setup` and `make reload` does; `make smoke` runs
-`homarr.sh --check`, which names every difference and changes nothing. A
+profile. What it shows, and to whom, is declared in
+`config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`
+through Homarr's own API: the groups, the apps and their links, the
+integrations with the \*arrs and qBittorrent and their keys, the two boards,
+who may view each and whose home it is, the search engine, and every server
+setting, held to Homarr's default where the file says nothing.
+`make dashboard` applies the file, as the `dashboard` step of `make setup` and
+`make reload` does; `make smoke` runs `homarr.sh --check`, which names every
+difference in all of that and changes nothing. Trusted certificates, custom
+widgets, the assistant's configuration and uploaded images are not read. A
 change made in Homarr's own UI is undone by the next reload: to change a
 board, edit the file and run `make dashboard`. Positions are cells on a
 12-column layout, and a 3-column one for phones. `homarr.sh --expected` prints
