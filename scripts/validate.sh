@@ -3941,7 +3941,7 @@ else:
         problems.append("router authentik-outpost may answer paths outside /outpost.goauthentik.io/, and any it takes "
                         "reach Authentik on chain-identity instead of the route they belong to")
 
-oidc, enrol = declared["oidc"] or {}, declared["enrollment"]
+oidc, enrol = declared["oidc"].get("Jellyfin") or {}, declared["enrollment"]
 if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
     problems.append("Jellyfin's redirect URI is %s, not the SSO plugin's strict https://media.%s/sso/OID/redirect/authentik"
                     % (oidc.get("redirect_uris"), domain))
@@ -5333,7 +5333,7 @@ if env.is_file():
         if m:
             sso[m.group(1)] = m.group(2).strip()
     declared = pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", ""))
-    oidc = (json.loads(declared.read_text()).get("oidc") or {}) if declared.is_file() else {}
+    oidc = (json.loads(declared.read_text()).get("oidc") or {}).get("Jellyfin") if declared.is_file() else {}
     if not oidc:
         print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
     elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):

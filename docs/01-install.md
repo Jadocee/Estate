@@ -1234,7 +1234,8 @@ ahead of the code.
    compares what Authentik holds with the blueprints and names each difference;
    `./scripts/authentik-blueprints.sh` applies them again. A route added
    later needs its provider in `access.yaml` too, and `make validate` fails
-   until it has one.
+   until it has one. An OpenID client made in the UI is named too, until it
+   is deleted there or declared in `access.yaml`.
 
    An install from before the blueprints keeps `akadmin` as it is: set
    `AUTHENTIK_BOOTSTRAP_PASSWORD` to a generated value, which a database

@@ -4,7 +4,7 @@
 # The worker applies a blueprint when it first finds it and, within the hour,
 # after the file changes; at no other time. What the blueprints read from its
 # environment - DOMAIN, in every forward-auth host and in the outpost's
-# sign-in address, and JELLYFIN_OIDC_CLIENT_SECRET - is invisible to that, and
+# sign-in address, and the OpenID clients' secrets - is invisible to that, and
 # an edit in Authentik's UI stands until the file next changes. So this reads
 # Authentik back, compares it with what the blueprints declare as they
 # resolve against .env, and applies only the blueprints that differ.
@@ -14,9 +14,10 @@
 # lets a path through, shares its cookie or signs in by a flow of its own; the
 # embedded outpost's providers and sign-in address; the three groups, the
 # parents of every group a blueprint declares, and that no group the household
-# lands in sits under gateway-admins, whatever the blueprints say;
-# Jellyfin's client, its secret and its profile scope compared by hash, that
-# scope judged to be the only one and to put sso- before preferred_username,
+# lands in sits under gateway-admins, whatever the blueprints say; each OpenID
+# client by its provider's name, its secret compared by hash, and no OpenID
+# provider the blueprints do not declare; Jellyfin's profile scope compared by
+# hash, judged to be the only one and to put sso- before preferred_username,
 # and held with --check to upstream's, which it copies but for that line, and
 # that no two usernames differ only in case; the invitation flow and every
 # policy that decides whether one of its stages runs; and the second factor:
@@ -136,7 +137,17 @@ def load(name):
     return [{"model": e.get("model"), "id": e.get("id"),
              "state": resolve(e.get("state", "present"), context), "conditions": e.get("conditions"),
              "identifiers": resolve(e.get("identifiers") or {}, context),
-             "attrs": resolve(e.get("attrs") or {}, context)} for e in raw]
+             "attrs": resolve(e.get("attrs") or {}, context),
+             "env": env_names(e.get("attrs") or {})} for e in raw]
+
+
+# Which .env variable each attribute's !Env reads, so a difference names it.
+def env_names(attrs):
+    out = {}
+    for key, value in attrs.items():
+        if isinstance(value, Tag) and value.kind == "Env":
+            out[key] = value.value if isinstance(value.value, str) else value.value[0]
+    return out
 
 
 def label(value, by_id):
@@ -347,7 +358,7 @@ def declared():
     by_id = {e["id"]: e for e in access if e["id"]}
     apps = {e["attrs"]["provider"][1]: e for e in access
             if e["model"] == "authentik_core.application" and isinstance(e["attrs"].get("provider"), tuple)}
-    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": None}
+    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": {}}
     # Every file is read for this: an apply of any of them that applies
     # Authentik's bootstrap blueprint makes a missing akadmin again. The
     # instance is looked up by whatever its identifiers say, its path as
@@ -377,10 +388,11 @@ def declared():
                 "authentik_host": (attrs.get("config") or {}).get("authentik_host", ""),
                 "providers": sorted(label(p, by_id) for p in attrs.get("providers") or [])}
         elif model == "authentik_providers_oauth2.oauth2provider":
-            state["oidc"] = {
+            state["oidc"][ident["name"]] = {
                 "name": ident["name"], "client_id": attrs.get("client_id"),
                 "client_type": attrs.get("client_type"),
                 "secret_sha256": hashlib.sha256((attrs.get("client_secret") or "").encode()).hexdigest(),
+                "secret_env": e["env"].get("client_secret"),
                 "grant_types": sorted(attrs.get("grant_types") or []),
                 "redirect_uris": sorted("%s %s" % (r["matching_mode"], r["url"])
                                         for r in attrs.get("redirect_uris") or []),
@@ -553,8 +565,8 @@ def compare(want, have, check=False):
             out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares; remove that "
                                        "parent in Authentik" % (group, parent)))
     household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
-    household |= {b.split(":", 1)[1] for o in (want["oidc"], have["oidc"]) for b in (o or {}).get("bindings", [])
-                  if b.startswith("group:")}
+    household |= {b.split(":", 1)[1] for o in list(want["oidc"].values()) + list(have["oidc"].values())
+                  for b in o.get("bindings", []) if b.startswith("group:")}
     for group in sorted(household - {None, "gateway-admins"}):
         if "gateway-admins" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits gateway-admins, so each of its members passes every "
@@ -570,24 +582,32 @@ def compare(want, have, check=False):
             out.append(("access.yaml", "the embedded outpost does not serve %s: its route answers 404" % name))
         for name in sorted(set(ho["providers"]) - set(wo["providers"])):
             out.append(("access.yaml", "the embedded outpost also serves %s, which no blueprint declares" % name))
-    wj, hj = want["oidc"], have["oidc"]
-    if not hj:
-        out.append(("access.yaml", "there is no %s OpenID provider, so Jellyfin's sign-in fails" % wj["name"]))
-    else:
+    for name, wj in sorted(want["oidc"].items()):
+        hj = have["oidc"].get(name)
+        if not hj:
+            out.append(("access.yaml", "there is no %s OpenID provider, so %s's sign-in fails" % (name, name)))
+            continue
         for key, what in (("client_id", "client ID"), ("client_type", "client type"),
                           ("grant_types", "grant types"), ("redirect_uris", "redirect URIs"),
                           ("signing_key", "signing key"), ("scopes", "scopes"), ("app", "application")):
             if hj[key] != wj[key]:
-                out.append(("access.yaml", "%s's %s is %s, not %s" % (wj["name"], what, hj[key], wj[key])))
+                out.append(("access.yaml", "%s's %s is %s, not %s" % (name, what, hj[key], wj[key])))
         if hj["secret_sha256"] != wj["secret_sha256"]:
-            out.append(("access.yaml", "%s's client secret is not JELLYFIN_OIDC_CLIENT_SECRET" % wj["name"]))
+            out.append(("access.yaml", "%s's client secret is not %s" % (
+                name, wj["secret_env"] or "the one access.yaml declares")))
         if hj["authentication_flow"]:
             out.append(("access.yaml", "%s signs people in through %s, not the brand's flow, which asks for the "
-                                       "second factor" % (wj["name"], hj["authentication_flow"])))
+                                       "second factor" % (name, hj["authentication_flow"])))
         if hj["bindings"] != wj["bindings"]:
             out.append(("access.yaml", "%s admits %s, not %s" % (
-                wj["name"], ", ".join(hj["bindings"]) or "anyone who can sign in", ", ".join(wj["bindings"]))))
-    out.extend(("-", d) for d in profile_drift(wj, have.get("upstream_profile"), check))
+                name, ", ".join(hj["bindings"]) or "anyone who can sign in", ", ".join(wj["bindings"]))))
+    # An apply never deletes a provider, so only a person can.
+    for name in sorted(set(have["oidc"]) - set(want["oidc"])):
+        out.append(("-", "Authentik also holds the OpenID provider %s, which no blueprint declares: a sign-in no "
+                         "file records. Delete it, and its application, in Authentik, or declare it in access.yaml"
+                    % name))
+    if "Jellyfin" in want["oidc"]:
+        out.extend(("-", d) for d in profile_drift(want["oidc"]["Jellyfin"], have.get("upstream_profile"), check))
     we, he = want["enrollment"], have["enrollment"]
     if not he:
         out.append(("enrollment.yaml", "there is no %s flow, so make invite has nothing to invite to" % we["slug"]))
@@ -747,7 +767,7 @@ state = {
     "parents": {g.name: sorted(p.name for p in g.parents.all()) for g in Group.objects.prefetch_related("parents")},
     "outpost": {"authentik_host": embedded.config.authentik_host,
                 "providers": sorted(p.name for p in embedded.providers.all())} if embedded else None,
-    "forward_auth": {}, "oidc": None, "enrollment": None, "mfa": None,
+    "forward_auth": {}, "oidc": {}, "enrollment": None, "mfa": None,
 }
 akadmin = User.objects.filter(username="akadmin").first()
 state["setup"] = bool(Setup.get())
@@ -770,11 +790,10 @@ for p in ProxyProvider.objects.all():
         "skip_path_regex": p.skip_path_regex, "cookie_domain": p.cookie_domain,
         "authentication_flow": p.authentication_flow.slug if p.authentication_flow else None,
         "app": app.slug if app else None, "bindings": bindings(app) if app else []}
-j = OAuth2Provider.objects.filter(name="Jellyfin").first()
-if j:
+for j in OAuth2Provider.objects.all():
     app = Application.objects.filter(provider=j).first()
     scopes = ScopeMapping.objects.filter(pk__in=j.property_mappings.values_list("pk", flat=True))
-    state["oidc"] = {
+    state["oidc"][j.name] = {
         "name": j.name, "client_id": j.client_id, "client_type": j.client_type,
         "secret_sha256": hashlib.sha256(j.client_secret.encode()).hexdigest(),
         "grant_types": sorted(j.grant_types),
