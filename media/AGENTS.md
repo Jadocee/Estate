@@ -232,7 +232,7 @@ The contract, all of it:
 | **Homarr signs in through Authentik alone**: `AUTH_PROVIDERS=oidc`, and one local account, `homarr-converge`, the script's | With `credentials`, Homarr offers a password sign-in that never meets the second factor, and invitations and registration with it (`packages/api/src/router/invite/checks.ts`). Homarr's onboarding is first come, first served (`/api/onboarding/claim`), so the account and its API key are made before the service first starts, on a one-off with `credentials` on that publishes nothing. The password is generated, used once and never stored; a lost key is replaced through Homarr's CLI, `reset-password`, on the same one-off. The stack step, `make up`, `make restart` and `make update` bootstrap before Compose starts Homarr | `credentials` in `AUTH_PROVIDERS` is a way in around Authentik. A plain `docker compose up -d` with the profile on and an empty key starts Homarr with its onboarding open to the first person through Authentik who opens it |
 | **Homarr may reach the Pi's 443**, from its fixed `172.30.2.75` on `media_ingress`, with `auth.${DOMAIN}` pinned to `PI_LAN_IP` by `extra_hosts` | As Jellyfin's row: the code is exchanged server to server, and Homarr is then one more LAN client through Traefik. `media_ingress` has no DNS path off the VM, so the name is pinned, not resolved. Homarr trusts Node's bundled roots and `/appdata/trusted-certificates`, not `NODE_EXTRA_CA_CERTS`, which the gateway's public wildcard does not need. Tested in a stand-in: its address opened the Pi's 443; a neighbour at a dynamic address, the Pi's 80 and another LAN host's 443 did not; with the rule moved below ingress's drop, Homarr's did not either; and with Homarr's packets to it dropped, `homarr.sh --check` named this VM's firewall | Widening the exception to `media_ingress` hands the Pi's routes to Jellystat and whatever joins it later |
 | **The media board is view-only, and requests are made in Seerr**; no Seerr or Jellyfin integration on any board | Homarr asks Seerr with its administrator key only, so a request through Homarr's widget is made as Seerr's first user, approved at once and outside each person's quota, and `interact` lets every media user approve or decline everyone's (`overseerr-integration.ts`; Seerr's `server/middleware/auth.ts`). An integration on a board opens every query of it to the board's viewers (`integration-query-permissions.ts`), so Jellyfin's would show every media user what everyone is watching. Both are open to the owner | Adding Seerr's request widget, or Jellyfin's "recently added", to the media board |
-| **No group holds a global permission**: boards hold `view`, the admin board's integrations `interact` for `gateway-admins`, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Nobody can change in the UI what a converge would undo, and what each group may see is in the file. `everyone` holds nothing and has no home board. Users are made by Authentik sign-ins, so no user holds a permission of their own either | A global permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
+| **One group permission, `gateway-admins`' `integration-interact-all`**; boards hold `view`, no integration holds a grant of its own, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Homarr v2.1.2 counts every group's grant on an integration as the caller's, member or not, and a grant of any kind makes the integration answer its queries to a caller with no session (`packages/api/src/middlewares/integration.ts`, `packages/auth/permissions/integration-permissions.ts`). Run against Authentik 2026.8.3 with `interact` granted to `gateway-admins` on each integration, alice, in `jellyfin-users` alone, paused every torrent and tested every indexer by their IDs, and a request with no session read qBittorrent's torrents. A global permission counts only for the groups a user is in (`packages/auth/callbacks.ts`): with `integration-interact-all` on `gateway-admins` and no grant on any integration, the same calls got 403, and bob, in `gateway-admins`, paused torrents and tested indexers from the admin board. It changes nothing a converge would undo, which is why no group holds any other: what each group may see is in the file. `everyone` holds nothing and has no home board, and users, made by Authentik sign-ins, hold nothing of their own | A grant on an integration again, for any group: it is everyone's who names the integration. A wider permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
 | Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh` at v2.1.2). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`. FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
 | **Homarr reaches out for nothing itself**: `NO_EXTERNAL_CONNECTION=true`, `ENABLE_DOCKER=false`, status pings to the services' own health paths on `media_apps` | Without the first, Homarr sends analytics and asks GitHub, jsDelivr and a weather service; with Docker on and no host given it reads `/var/run/docker.sock` (`packages/docker/src/singleton.ts`), never mounted here. The public addresses have no DNS path from `media_ingress`, so a ping there would fail every minute. `validate.sh` fails other values, and a `_FILE` variable the entrypoint would read in their place | Docker turned on, with the socket mounted to make it work: root on the host for whoever reaches Homarr's administrator |
 
@@ -462,24 +462,23 @@ make smoke
     `https://home.${DOMAIN}` as the referring origin
     (`strict-origin-when-cross-origin`), as Seerr's posters already go out.
     Homarr itself fetches none.
-25. **Anyone who knows an integration's ID can use it through Homarr.**
-    Homarr v2.1.2 loads every group's grants on an integration
+25. **Homarr counts a grant on an integration as everyone's.** Homarr
+    v2.1.2 loads every group's grants on an integration
     (`packages/api/src/middlewares/integration.ts`, `groupPermissions:
     true`) and counts them for whoever asks
     (`packages/auth/permissions/integration-permissions.ts`,
     `constructIntegrationPermissions`), never checking that the caller is
-    in the group, or signed in at all. Tested: carol, in no group, and
-    alice, in `jellyfin-users`, each paused every torrent through
-    `widget.downloads.pause` with qBittorrent's ID, and qBittorrent
-    received the pause; with no session at all the same call got 401, but
-    the downloads list, a public procedure, answered with the torrents. An
-    unknown ID got 404. The IDs are random, Homarr lists none to a user
-    without a grant, and qBittorrent's and Prowlarr's appear only on the
-    admin board; Sonarr's, Radarr's and Lidarr's are on the media board's
-    calendar, and their widgets read. Without a session, Homarr is reached
-    only from the VM, the Pi and the containers on its two networks:
-    `chain-household` sends anyone else to Authentik first. Upstream's to
-    fix; worth reporting.
+    in the group, or signed in at all. Run against Authentik 2026.8.3 with
+    `interact` granted to `gateway-admins` on each integration: alice, in
+    `jellyfin-users`, paused every torrent through `widget.downloads.pause`
+    and tested every indexer by their IDs, and the stand-ins received both;
+    with no session the pause got 401, but the downloads list answered with
+    the torrents. So no integration holds a grant here (section 5), and
+    `gateway-admins` act through Homarr's global `integration-interact-all`,
+    which counts only for its members: the same calls then got 403. What
+    remains: a grant made in Homarr's UI would open its integration so
+    until the next converge removes it, and `--check` names it.
+    Upstream's to fix; worth reporting.
 
 ---
 

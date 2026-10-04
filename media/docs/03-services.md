@@ -235,9 +235,10 @@ not converge; `make validate` runs it.
   calendar of what Sonarr and Radarr expect. `gateway-admins` view it too,
   and land on the admin board: qBittorrent's downloads, which they may pause,
   resume and remove; Prowlarr's indexers, which they may test; the calendar,
-  what is missing, and a link to every admin app the profiles enable. No group
-  holds a permission of its own, so nobody changes a board, an app or an
-  integration from the UI. Requests are made in Seerr, as each person, never
+  what is missing, and a link to every admin app the profiles enable. Their
+  group holds one permission, to act through every integration, and no
+  group holds another, so nobody changes a board, an app or an integration
+  from the UI. Requests are made in Seerr, as each person, never
   from a board.
 - **Its own account.** `homarr-converge` is Homarr's only local account and
   its only administrator, and exists for the script. Homarr offers no sign-in

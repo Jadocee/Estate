@@ -150,11 +150,11 @@ groups allow and so has to know who they are.
   resets the account's password through Homarr's own CLI and makes a new key,
   and the old one stops working.
 - **Groups decide, boards hold the permissions.** Homarr takes each person's
-  groups from the `groups` claim at every sign-in. No group holds a global
-  permission; `jellyfin-users` and `gateway-admins` may view the boards made
-  for them, and `gateway-admins` may use the admin board's integrations. A
-  member removed from a group keeps its boards until their next sign-in,
-  within the 12-hour session.
+  groups from the `groups` claim at every sign-in. `jellyfin-users` and
+  `gateway-admins` may view the boards made for them, and `gateway-admins`
+  hold the one permission any group holds: to act through every
+  integration (`integration-interact-all`). A member removed from a group
+  keeps its boards until their next sign-in, within the 12-hour session.
   An API key would outlast that, and Homarr's MCP endpoints make one from
   any session, so the gateway refuses them, and any request carrying a key,
   at `home.${DOMAIN}`.
@@ -162,17 +162,19 @@ groups allow and so has to know who they are.
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **An upstream gap.** Homarr v2.1.2 counts an integration permission granted
-  to any group as granted to whoever asks: the integration middleware loads
-  every group's grants (`packages/api/src/middlewares/integration.ts`), and
-  `constructIntegrationPermissions` does not ask whether the caller is in
-  the group (`packages/auth/permissions/integration-permissions.ts`). A
-  household member who learnt the qBittorrent integration's ID could pause
-  or remove torrents through Homarr's API, though no board they view shows
-  it or its ID; and a caller with no session at all can read what the
-  integration's public procedures return, such as the download list.
-  `chain-household` keeps the second to the VM, the Pi and the containers on
-  Homarr's networks. Tested, and recorded in AGENTS.md section 7.
+- **No grant on an integration.** Homarr v2.1.2 counts a permission granted to
+  any group on an integration as granted to whoever asks: the integration
+  middleware loads every group's grants
+  (`packages/api/src/middlewares/integration.ts`), and
+  `constructIntegrationPermissions` does not ask whether the caller is in the
+  group, or signed in
+  (`packages/auth/permissions/integration-permissions.ts`). With `interact`
+  granted to `gateway-admins` on qBittorrent, a household member who knew its
+  ID paused every torrent through Homarr's API, and a caller with no session
+  read the download list. So `homarr.sh` grants nothing on any integration and
+  refuses a declaration that would; `gateway-admins`' global permission counts
+  only for its members, and the same calls were refused. Tested, and recorded
+  in AGENTS.md section 7.
 
 ## Checking it from the LAN
 

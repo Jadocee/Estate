@@ -7,7 +7,7 @@
 #   settings         - the server's, its search engine, and no invite or other key
 #   apps             - the links on the boards, and what Homarr pings for each
 #   integrations     - the *arrs and qBittorrent, each with its key from .env
-#   groups           - Authentik's, with no permission of their own
+#   groups           - Authentik's, one of them acting through every integration
 #   boards           - private, their items, who may view them, home boards
 #   sign-in          - Authentik alone, and its discovery document as Homarr
 #                      reaches it
@@ -217,7 +217,9 @@ def load():
             bad("groups declares %s, which is Homarr's own: %s" % (name, "every signed-in user" if name == EVERYONE else "homarr-converge's alone"))
         elif not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name):
             bad("the group %r is not an Authentik group name of letters, digits, '.', '_' or '-'" % (name,))
-        mapping("groups.%s" % name, g, {"home"})
+        g = mapping("groups.%s" % name, g, {"home", "interact"})
+        if not isinstance(g.get("interact", False), bool):
+            bad("groups.%s.interact is %r, not true or false" % (name, g["interact"]))
 
     apps = mapping("apps", top.get("apps") or {}, None)
     for key, a in apps.items():
@@ -237,6 +239,9 @@ def load():
     for key, i in integrations.items():
         where = "integrations.%s" % key
         i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
+        if "interact" in i:
+            bad("%s sets interact: Homarr v2.1.2 lets anyone who names an integration act through a grant any group"
+                " holds on it (packages/auth/permissions/integration-permissions.ts); give the group interact: true" % where)
         p = profile(where, i)
         names.setdefault(i.get("name"), []).append(key)
         if i.get("kind") not in KINDS:
@@ -249,7 +254,6 @@ def load():
                 bad("%s links the app %r, which apps does not declare" % (where, i["app"]))
             elif (apps[i["app"]] or {}).get("profile") not in (None, p):
                 bad("%s links the app %s, whose profile is not its own" % (where, i["app"]))
-        group_list(where + ".interact", i.get("interact", []), groups)
     for name, keys in names.items():
         if len(keys) > 1:
             bad("the integrations %s share the name %r, by which homarr.sh finds each" % (listed(keys), name))
@@ -308,7 +312,8 @@ def load():
 
     def resolve(on):
         enabled = lambda e: (e or {}).get("profile") is None or e["profile"] in on
-        out = {"settings": settings, "groups": [{"name": n, "home": (g or {}).get("home")} for n, g in groups.items()],
+        out = {"settings": settings, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
+                                                for n, g in groups.items()],
                "search_engines": {k: {"name": e["name"], "short": e["short"], "urlTemplate": sub(e["url"]), "iconUrl": sub(e["icon"]),
                                       "description": None} for k, e in engines.items()},
                "apps": {}, "integrations": {}, "boards": {}}
@@ -319,7 +324,7 @@ def load():
         for key, i in integrations.items():
             if enabled(i):
                 out["integrations"][key] = {"name": i["name"], "kind": i["kind"], "url": sub(i["url"]), "secret": i["secret"],
-                                            "app": i.get("app"), "interact": i.get("interact", [])}
+                                            "app": i.get("app")}
         for name, b in boards.items():
             items = []
             tiles = [a for a in b.get("apps") or [] if a in out["apps"]]
@@ -688,8 +693,12 @@ def integrations_part(api, want, app_ids):
         say("SET", changed("integration", [want[k]["name"] for k in off], [i["name"] for i in extra]))
     return {k: i["id"] for k, i in mine.items()}
 
+# A group's one permission: integration-interact-all, where interact is true.
+INTERACT = "integration-interact-all"
+
 def groups_part(api, want):
     declared = [g["name"] for g in want]
+    holds = {g["name"]: [INTERACT] if g["interact"] else [] for g in want}
     def read():
         return {g["name"]: dict(g, **(api.q("group.getById", {"id": g["id"]}) or {})) for g in api.q("group.getAll") or []}
     def wrong(have):
@@ -697,8 +706,9 @@ def groups_part(api, want):
         for name in declared:
             if name not in have:
                 out.append(("missing", name, "the group %s is missing" % name))
-            elif have[name].get("permissions"):
-                out.append(("permissions", name, "the group %s holds %s" % (name, listed(have[name]["permissions"]))))
+            elif sorted(have[name].get("permissions") or []) != holds[name]:
+                out.append(("permissions", name, "the group %s holds %s, not %s"
+                            % (name, listed(have[name].get("permissions") or []), listed(holds[name]))))
         if have.get(EVERYONE, {}).get("permissions"):
             out.append(("permissions", EVERYONE, "everyone, every signed-in user, holds %s" % listed(have[EVERYONE]["permissions"])))
         if ADMINS in have and sorted(have[ADMINS].get("permissions") or []) != ["admin"]:
@@ -720,8 +730,8 @@ def groups_part(api, want):
                  " (Manage, Users), and any Authentik group named credentials-admin" % (listed(members), ACCOUNT))
     off = wrong(have)
     if not off:
-        say("OK", "the groups are as declared, none holding a permission of its own: %s; credentials-admin holds admin"
-            " for %s alone" % (listed(declared), ACCOUNT))
+        say("OK", "the groups are as declared: %s; credentials-admin holds admin for %s alone"
+            % ("; ".join("%s holds %s" % (n, listed(holds[n])) for n in declared), ACCOUNT))
         return {n: g["id"] for n, g in have.items()}
     for _, _, text in off:
         drift(text)
@@ -736,7 +746,7 @@ def groups_part(api, want):
     have = read()
     for kind, name, _ in off:
         if kind in ("missing", "permissions") and name in have:
-            api.m("group.savePermissions", {"groupId": have[name]["id"], "permissions": ["admin"] if name == ADMINS else []})
+            api.m("group.savePermissions", {"groupId": have[name]["id"], "permissions": ["admin"] if name == ADMINS else holds.get(name, [])})
         if kind == "home" and name in have:
             api.m("group.savePartialSettings", {"id": have[name]["id"], "settings": {"homeBoardId": None, "mobileHomeBoardId": None}})
     have = read()
@@ -1011,8 +1021,7 @@ def converge(want):
             permissions_part(api, "board", board_ids[name], {g: "view" for g in board["view"]}, "the %s board's viewers" % name)
     for key, i in want["integrations"].items():
         if key in integration_ids:
-            permissions_part(api, "integration", integration_ids[key], {g: "interact" for g in i["interact"]},
-                             "the integration %s's groups" % i["name"])
+            permissions_part(api, "integration", integration_ids[key], {}, "the integration %s's groups" % i["name"])
     homes_part(api, want["groups"], board_ids)
     keys_part(api)
     invites_part(api)

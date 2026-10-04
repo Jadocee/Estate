@@ -23,11 +23,16 @@ search_engines:
   jellyfin: {name: Jellyfin, short: jf, url: "https://media.${DOMAIN}/web/#/search?query=%s", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@master/svg/jellyfin.svg"}
 
 # Authentik's group names: at every sign-in Homarr puts a user in each group
-# the groups claim names, and takes them out of the rest. No group holds a
-# permission of its own; what each may see is a board's, below. First in
-# this list wins the home board for someone in both.
+# the groups claim names, and takes them out of the rest. What each may see
+# is a board's, below. interact: true is the one permission a group may hold,
+# Homarr's integration-interact-all: acting through every integration, as
+# pausing torrents or testing indexers. It is not granted integration by
+# integration, because Homarr v2.1.2 lets anyone who names an integration act
+# through a grant any group holds on it (packages/auth/permissions/
+# integration-permissions.ts). First in this list wins the home board for
+# someone in both.
 groups:
-  gateway-admins: {home: admin}
+  gateway-admins: {home: admin, interact: true}
   jellyfin-users: {home: media}
 
 # Links, opened in the browser. ping is asked from Homarr, on media_apps, at
@@ -49,14 +54,14 @@ apps:
   jellystat:   {profile: stats, name: Jellystat, href: "https://stats.${DOMAIN}", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@master/svg/jellystat.svg"}
 
 # Each by its gluetun alias on media_apps, with its key from .env. Each links
-# to its app, so a widget's links open the public route. gateway-admins may
-# act through them: pause, resume and remove torrents, test indexers.
+# to its app, so a widget's links open the public route. gateway-admins act
+# through them by their group's interact, above.
 integrations:
-  sonarr:      {name: Sonarr, kind: sonarr, url: "http://sonarr:8989", secret: SONARR_API_KEY, app: sonarr, interact: [gateway-admins]}
-  radarr:      {name: Radarr, kind: radarr, url: "http://radarr:7878", secret: RADARR_API_KEY, app: radarr, interact: [gateway-admins]}
-  lidarr:      {profile: music, name: Lidarr, kind: lidarr, url: "http://lidarr:8686", secret: LIDARR_API_KEY, app: lidarr, interact: [gateway-admins]}
-  prowlarr:    {name: Prowlarr, kind: prowlarr, url: "http://prowlarr:9696", secret: PROWLARR_API_KEY, app: prowlarr, interact: [gateway-admins]}
-  qbittorrent: {name: qBittorrent, kind: qBittorrent, url: "http://qbittorrent:8080", secret: QBITTORRENT_API_KEY, app: qbittorrent, interact: [gateway-admins]}
+  sonarr:      {name: Sonarr, kind: sonarr, url: "http://sonarr:8989", secret: SONARR_API_KEY, app: sonarr}
+  radarr:      {name: Radarr, kind: radarr, url: "http://radarr:7878", secret: RADARR_API_KEY, app: radarr}
+  lidarr:      {profile: music, name: Lidarr, kind: lidarr, url: "http://lidarr:8686", secret: LIDARR_API_KEY, app: lidarr}
+  prowlarr:    {name: Prowlarr, kind: prowlarr, url: "http://prowlarr:9696", secret: PROWLARR_API_KEY, app: prowlarr}
+  qbittorrent: {name: qBittorrent, kind: qBittorrent, url: "http://qbittorrent:8080", secret: QBITTORRENT_API_KEY, app: qbittorrent}
 
 # Positions are [x, y, width, height] on the base layout (12 columns, from
 # 768 px) and the mobile one (3 columns). Tiles are the apps listed, laid out
