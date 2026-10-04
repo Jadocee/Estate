@@ -86,7 +86,11 @@ table inet media {
     iifname "media-direct" oifname "${LAN_IF}" ip saddr 172.30.1.96 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Jellyfin's single sign-on"
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
 
-    iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress only: answers the Pi, starts nothing"
+    # Ingress starts nothing but Homarr's single sign-on: its code exchange
+    # with Authentik on the Pi's 443, where it is one more LAN client, as
+    # Jellyfin is from media_direct.
+    iifname "media-ingress" oifname "${LAN_IF}" ip saddr 172.30.2.75 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Homarr's single sign-on"
+    iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing else"
     iifname { "media-apps", "media-db" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
 
     # Named, not br-*. A bridge Docker made for an undeclared network - a

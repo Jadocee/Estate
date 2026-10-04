@@ -82,9 +82,10 @@ require_root() {
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
 # for fixed addresses, so no container Docker addresses itself can inherit
-# one - the firewall's Authentik exception is keyed on Jellyfin's
-# 172.30.1.96. Names stay under 15 characters, the kernel's limit. validate.sh
-# compares this list with the stacks and with the firewall template.
+# one - the firewall's Authentik exceptions are keyed on Jellyfin's
+# 172.30.1.96 and Homarr's 172.30.2.75. Names stay under 15 characters, the
+# kernel's limit. validate.sh compares this list with the stacks and with the
+# firewall template.
 # shellcheck disable=SC2034  # read by every script that sources this file
 MEDIA_NETWORKS=(
   "media_vpn|172.30.0.0/24|172.30.0.128/25|false|media-vpn"
@@ -105,9 +106,10 @@ MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshel
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
-# the invariants to the model with all of these on.
-# shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr"
+# the invariants to the model with all of these on. homarr.sh refuses a
+# declared entry whose profile is not here.
+# shellcheck disable=SC2034  # read by validate.sh and homarr.sh
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
@@ -126,7 +128,7 @@ media_dirs() {
     "${DATA_ROOT}/transcode"
   local app
   for app in gluetun qbittorrent prowlarr sonarr radarr lidarr bookshelf bazarr \
-             autobrr dispatcharr jellyfin seerr profilarr janitorr/logs \
+             autobrr dispatcharr jellyfin seerr homarr profilarr janitorr/logs \
              tdarr/server tdarr/configs tdarr/logs jellystat-db rendered; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done

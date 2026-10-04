@@ -3,9 +3,10 @@
 ## What the gateway assumes, and where it is enforced
 
 The gateway authenticates on the VM's behalf: `chain-admin` puts the \*arr UIs
-behind the admin range and an Authentik session, and `chain-internal` gives
-Jellyfin to the LAN and WireGuard. Both mean something only if the VM cannot be
-reached around them, and the gateway's own docs/03-security.md says so: "If
+behind the admin range and an Authentik session, `chain-internal` gives
+Jellyfin to the LAN and WireGuard, and `chain-household` gives them Homarr
+behind an Authentik session. Each means something only if the VM cannot be
+reached around it, and the gateway's own docs/03-security.md says so: "If
 `192.168.0.21:8080` answers anyone on the LAN, the authentication is
 decorative." The Pi cannot enforce that - LAN traffic to the VM never crosses
 it. This repository does.
@@ -21,9 +22,11 @@ it. This repository does.
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
 | `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | smoke test: a probe cannot open the Pi's port 80 |
-| Authentik's one way in: 443 on the Pi, from Jellyfin's fixed address | any other direct container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it - as an address, a prefix or a range short of the whole `/16`, not a raw payload match - to a service; tested with the neighbours refused |
+| Authentik's two ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's on `media_ingress` | any other container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it - as an address, a prefix or a range short of the whole `/16`, not a raw payload match - to a service; tested with the neighbours refused |
 | Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's; another provider enabled in the plugin; a local `sso-` account an Authentik user would sign in as; an `sso-` account that takes a password, or a linked one an empty password; an Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test; the round trip in AGENTS.md section 8 |
-| `media_ingress`, `media_apps`, `media_db` | egress from what needs none | smoke test, one probe per network |
+| `media_ingress`, `media_apps`, `media_db` | egress from what needs none | smoke test, one probe per network; on `media_ingress`, the Pi's 443 refused to any address but Homarr's |
+| Homarr signs in through Authentik alone | a password sign-in around the second factor, an invitation or a registration, an onboarding page left for anyone to claim, a permission granted in Homarr's UI | `validate.sh`: `AUTH_PROVIDERS=oidc`, `ENABLE_DOCKER=false`, `NO_EXTERNAL_CONNECTION=true`, and no `_FILE` variable to replace them; `homarr.sh --check` in the smoke test: the providers, the one local account, every group's and board's permissions |
+| Homarr's Redis in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
 | Tdarr's `auth` on, node key from `.env` | an open Tdarr, which ships with authentication off | smoke test: its data API refuses anonymous calls |
@@ -53,7 +56,8 @@ authentication, required for every address, by environment variable; the
 setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
 the same way, with its internal node given the API key it then needs.
 qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr and Dispatcharr
-have logins of their own. Bazarr ships without one - turn it on
+have logins of their own, and Homarr signs its users in through Authentik
+itself. Bazarr ships without one - turn it on
 (docs/02-install.md). And the gateway closes the gap from its side as well, by
 refusing WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach
 the stack through Traefik like everyone else.
@@ -123,6 +127,53 @@ requires a second factor on every login.
   reaches, and nothing on `chain-admin`, whose range does not hold
   `VM_MEDIA_HOST`.
 
+## Homarr's sign-in
+
+Homarr is behind forward auth like the admin apps, and signs its users in
+through Authentik itself as well, because it shows each person what their
+groups allow and so has to know who they are.
+
+- **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
+  sign-in, and with it no invitation and no registration: Homarr refuses all
+  three without its `credentials` provider
+  (`packages/api/src/router/invite/checks.ts` at v2.1.2). `validate.sh`
+  fails any other value, and a `_FILE` variable that would replace it as
+  Homarr starts.
+- **One local account, the script's.** `homarr-converge` is made on a one-off
+  Homarr with `credentials` on, before the service first starts. The one-off
+  publishes nothing, so for its minute only the VM and the containers on its
+  two networks reach it; it is removed before the service starts. Its
+  password is generated, used once to make the key, and never stored. The
+  key, `HOMARR_API_KEY`, is an administrator's credential that never meets
+  Authentik: it is kept in `.env`, and reaches Homarr from anything that
+  reaches port 7575, the VM and the Pi. Emptied, the next `make dashboard`
+  resets the account's password through Homarr's own CLI and makes a new key,
+  and the old one stops working.
+- **Groups decide, boards hold the permissions.** Homarr takes each person's
+  groups from the `groups` claim at every sign-in. No group holds a global
+  permission; `jellyfin-users` and `gateway-admins` may view the boards made
+  for them, and `gateway-admins` may use the admin board's integrations. A
+  member removed from a group keeps its boards until their next sign-in,
+  within the 12-hour session.
+  An API key would outlast that, and Homarr's MCP endpoints make one from
+  any session, so the gateway refuses them, and any request carrying a key,
+  at `home.${DOMAIN}`.
+- **Homarr talks to Authentik directly** to exchange the sign-in's code, as
+  Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
+  container on `media_ingress` may, which makes Homarr one more LAN client
+  through Traefik.
+- **An upstream gap.** Homarr v2.1.2 counts an integration permission granted
+  to any group as granted to whoever asks: the integration middleware loads
+  every group's grants (`packages/api/src/middlewares/integration.ts`), and
+  `constructIntegrationPermissions` does not ask whether the caller is in
+  the group (`packages/auth/permissions/integration-permissions.ts`). A
+  household member who learnt the qBittorrent integration's ID could pause
+  or remove torrents through Homarr's API, though no board they view shows
+  it or its ID; and a caller with no session at all can read what the
+  integration's public procedures return, such as the download list.
+  `chain-household` keeps the second to the VM, the Pi and the containers on
+  Homarr's networks. Tested, and recorded in AGENTS.md section 7.
+
 ## Checking it from the LAN
 
 The VM cannot test its own forward chain: it is the destination, and its own
@@ -131,6 +182,7 @@ connections are never forwarded. From any LAN machine that is not the Pi:
 ```bash
 nc -vz -w3 192.168.0.22 8096    # Jellyfin: must time out
 nc -vz -w3 192.168.0.22 8989    # Sonarr: must time out
+nc -vz -w3 192.168.0.22 7575    # Homarr: must time out
 nc -vz -w3 192.168.0.22 22      # SSH: times out unless this machine is in ADMIN_SUBNET
 curl -sI https://media.${DOMAIN} # through the Pi: 200 or 302
 ```
@@ -152,6 +204,13 @@ rule is in place, and `https://sonarr.${DOMAIN}` must ask for Authentik.
   the LAN, and can still reach the internet on any port. Restricting
   `media_direct` to 443 would break metadata providers and live TV sources that
   use other ports.
+- **Homarr answers its neighbours around nginx.** Its Next.js server on 3000
+  and its websocket server on 3001 answer every container on `media_ingress`
+  and `media_apps` directly, and its Redis on 6379 relies on protected mode
+  to refuse them. Those containers, gluetun's namespace among them, meet no
+  forward auth on the way: they reach what Homarr answers with no session,
+  which shows no board, since none is public, but lists apps and
+  integrations by ID (AGENTS.md section 7).
 - **Images come from their publishers.** Every tag is exact, and a pin is
   moved by a decision (`make check-tags` reports drift); a publisher that
   re-pushes a tag is trusted to have pushed what it says.

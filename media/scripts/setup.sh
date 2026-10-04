@@ -16,7 +16,7 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall seed stack seeding plugins sso transcode schedule smoke)
+STEPS=(preflight env validate host firewall seed stack seeding plugins sso dashboard transcode schedule smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
@@ -28,11 +28,12 @@ declare -A WHAT=(
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper (root)"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
+  [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
   [schedule]="the heal, backup, drill and smoke timers (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall seed stack seeding plugins sso transcode schedule)
+RELOAD_STEPS=(env validate host firewall seed stack seeding plugins sso dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -130,6 +131,8 @@ kind = sys.argv[1]
 alnum = string.ascii_letters + string.digits
 if kind == "hex":
     print(secrets.token_hex(16))
+elif kind == "hex32":
+    print(secrets.token_hex(32))
 elif kind == "qbt":
     print("qbt_" + "".join(secrets.choice(alnum) for _ in range(28)))
 elif kind == "tdarr":
@@ -239,6 +242,19 @@ PUT
     put "${key}" "$(gen 32)"
     echo "generated ${key}"
   done
+  # Homarr encrypts its integration secrets with this key; a new one would not
+  # open the ones its database holds.
+  if [[ -z "${HOMARR_SECRET_ENCRYPTION_KEY:-}" ]]; then
+    held="$(state '[ -e "$1" ]' "${CONFIG_ROOT}/homarr/db/db.sqlite")" || return 1
+    if [[ "${held}" == yes ]]; then
+      echo "${CONFIG_ROOT}/homarr/db holds Homarr's database, and HOMARR_SECRET_ENCRYPTION_KEY is empty." >&2
+      echo "Restore the old .env's value, or set a new one (openssl rand -hex 32) and run make dashboard," >&2
+      echo "which writes every secret Homarr keeps again." >&2
+      return 1
+    fi
+    put HOMARR_SECRET_ENCRYPTION_KEY "$(gen hex32)"
+    echo "generated HOMARR_SECRET_ENCRYPTION_KEY"
+  fi
   [[ -n "${JELLYSTAT_JWT_SECRET:-}" ]] || { put JELLYSTAT_JWT_SECRET "$(gen 48)"; echo "generated JELLYSTAT_JWT_SECRET"; }
   # Seeded into Tdarr's configuration once; a later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
@@ -264,6 +280,9 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
+  # Homarr's first start offers its onboarding to whoever claims it first, so
+  # its account and key are made before Compose starts it (homarr.sh).
+  ./scripts/homarr.sh --bootstrap
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
   # container running on the configuration it last had, and heal.sh would
@@ -299,6 +318,7 @@ step_stack() {
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
+step_dashboard() { ./scripts/homarr.sh; }
 step_transcode() { ./scripts/jellyfin-transcode.sh; }
 step_schedule() { as_root ./scripts/schedule.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check check-tags seeding plugins sso transcode
+        backup drill restore firewall firewall-check check-tags seeding plugins sso dashboard transcode
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -17,6 +17,7 @@ validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
 	@./scripts/validate.sh
 
 up: validate ## Start everything COMPOSE_PROFILES enables
+	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --remove-orphans
 
 down: ## Stop the stack, keeping all state
@@ -25,12 +26,14 @@ down: ## Stop the stack, keeping all state
 # Recreating gluetun recreates its namespace members through depends_on
 # restart: true, so the whole namespace moves together.
 restart: ## Recreate every container
+	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --force-recreate --remove-orphans
 
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
 update: validate pull ## Pull, then recreate whatever changed
+	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --remove-orphans
 
 logs: ## Follow every container's logs
@@ -71,6 +74,9 @@ plugins: ## Install and converge Jellyfin's pinned plugins: Intro Skipper
 
 sso: ## Install and converge Jellyfin's sign-in through Authentik
 	@sudo ./scripts/jellyfin-sso.sh
+
+dashboard: ## Converge Homarr on config/static/homarr/dashboard.yaml
+	@./scripts/homarr.sh
 
 transcode: ## Prove the NVIDIA card inside Jellyfin, then transcode on it
 	@./scripts/jellyfin-transcode.sh

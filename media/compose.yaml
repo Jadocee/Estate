@@ -11,3 +11,5 @@ include:
     env_file: .env
   - path: stacks/stats.yaml
     env_file: .env
+  - path: stacks/dashboard.yaml
+    env_file: .env

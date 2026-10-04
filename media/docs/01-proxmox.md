@@ -32,7 +32,7 @@ gateway's docs/08-proxmox.md, section 10).
 Then, in the VM:
 
 ```bash
-apt install qemu-guest-agent nftables python3 curl sudo
+apt install qemu-guest-agent nftables python3 python3-yaml curl sudo
 systemctl enable --now qemu-guest-agent
 ```
 

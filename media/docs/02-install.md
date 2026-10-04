@@ -6,7 +6,7 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_MEDIA_HOST`
 on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted. Then, as root:
 
 ```bash
-apt install nftables python3 curl sudo qemu-guest-agent age
+apt install nftables python3 python3-yaml curl sudo qemu-guest-agent age
 ```
 
 Docker Engine comes from Docker's own Debian repository, not Debian's
@@ -36,14 +36,20 @@ the house, connect WireGuard first.
 Check that the three shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP` and
 `ADMIN_SUBNET` are spelled the same, and must hold the same values, in both
 repositories' `.env`. With this repository checked out beside the gateway's,
-the gateway's `make validate` also compares the ports, and Jellyfin's client
-ID, secret and groups.
+the gateway's `make validate` also compares the ports, and Jellyfin's and
+Homarr's client IDs, secrets and groups.
 
 Jellyfin's side of Authentik is already there as well. The gateway's
 blueprints declare its OpenID client, `jellyfin`, and the groups
 `jellyfin-users` and `jellyfin-admins`; its setup generated the client's
 secret as `JELLYFIN_OIDC_CLIENT_SECRET`. Nothing is created in Authentik by
 hand.
+
+So is Homarr's, for the `homarr` profile: the OpenID client `homarr`, which
+admits `jellyfin-users` and `gateway-admins`, its secret generated as
+`HOMARR_OIDC_CLIENT_SECRET`, and the route `home.${DOMAIN}` on
+`chain-household`, which every LAN device and WireGuard peer reaches through
+Authentik.
 
 ## 3. Configure and install
 
@@ -73,10 +79,11 @@ make setup
 | `host` | root | the account, the trees, `daemon.json`, the five networks |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
-| `stack` | you | pulls the pinned images and waits for every container |
-| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 9 below) |
+| `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr first starts (step 7 below), and waits for every container |
+| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 10 below) |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
+| `dashboard` | you | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below); says it is skipping with the `homarr` profile off |
 | `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
@@ -160,24 +167,40 @@ Authentik session first and then for the app's own login.
    keys. In Settings, Users, keep Jellyfin sign-in on and turn local sign-in
    off: the household then signs in with Jellyfin, by Quick Connect, so every
    account still comes from Authentik.
-7. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
+7. **Homarr** (`homarr`) - copy the gateway's `HOMARR_OIDC_CLIENT_SECRET` into
+   `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as `homarr`), add
+   `homarr` to `COMPOSE_PROFILES`, and `make reload`. The `env` step makes
+   `HOMARR_SECRET_ENCRYPTION_KEY`; the `firewall` step loads Homarr's one
+   exception, to the Pi's 443 for Authentik, and waits for `keep`; the `stack`
+   step makes Homarr's only local account, `homarr-converge`, and its key,
+   `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr first
+   serves anyone; the `dashboard` step declares the rest. On the Pi, add
+   `homarr` to the gateway's `MEDIA_PROFILES` and `make reload` there, so
+   Uptime Kuma watches it. Then open `https://home.${DOMAIN}` from any LAN
+   device or WireGuard peer: Authentik asks for the password and the second
+   factor, and Homarr opens on the media board for `jellyfin-users` and on the
+   admin board for `gateway-admins`. Authentik refuses anyone in neither
+   group. Nothing is set in Homarr's own UI: edit
+   `config/static/homarr/dashboard.yaml`, then `make dashboard`
+   (docs/03-services.md, Homarr).
+8. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
    turn on Forms authentication - Bazarr ships with none, and everything on
    the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
    Radarr at `localhost:7878` with their keys.
-8. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
+9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
    first start and register: the first account registered is Tdarr's
    administrator, and registration closes behind it. Until then, anyone who
    reaches the route could claim it - which, behind `chain-admin` and the
    gateway's peer rule, is you. Libraries under `/data/media`, the transcode
    cache at `/temp`.
-9. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
+10. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
    at their route, each with its own login. docs/03-services.md lists every
    address. Once autobrr's account exists, make a key in its Settings, API
    keys, put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
    check fails without it, since it reads each action's seeding limits
    (docs/03-services.md, seeding).
-10. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
+11. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
    a local Jellyfin account for it - a program's, the one other local account -
    in `JANITORR_JELLYFIN_USER` and
    `JANITORR_JELLYFIN_PASSWORD`, `SEERR_API_KEY` and `JELLYSTAT_API_KEY` if

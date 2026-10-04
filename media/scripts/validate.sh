@@ -92,7 +92,7 @@ VPN_SERVICE_PROVIDER WIREGUARD_PRIVATE_KEY WIREGUARD_ADDRESSES VPN_ENDPOINT_PORT
 VPN_PORT_FORWARDING QBITTORRENT_USER QBITTORRENT_PASSWORD QBITTORRENT_API_KEY
 SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY
 JELLYSTAT_DB_PASSWORD JELLYSTAT_JWT_SECRET DISPATCHARR_DB_PASSWORD TDARR_API_KEY
-DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST BACKUP_KEEP""".split()
+HOMARR_SECRET_ENCRYPTION_KEY DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST BACKUP_KEEP""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing) +
@@ -198,6 +198,12 @@ if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", e
     fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.3 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
+if env.get("HOMARR_SECRET_ENCRYPTION_KEY") and not re.fullmatch(r"[0-9a-f]{64}", env["HOMARR_SECRET_ENCRYPTION_KEY"]):
+    fail("HOMARR_SECRET_ENCRYPTION_KEY is not 64 lowercase hex characters, the form setup.sh generates;"
+         " Homarr refuses a key that is not 64 hex characters")
+if env.get("HOMARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", env["HOMARR_API_KEY"]):
+    fail("HOMARR_API_KEY is not 8 and 48 hex characters joined by a dot, the form Homarr makes its keys in:"
+         " empty it, and make dashboard makes a new one")
 # These travel inside double-quoted YAML and TOML strings in the rendered
 # configurations, where a quote or a backslash would end or escape them.
 for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWORD", "JANITORR_JELLYFIN_USER"):
@@ -252,7 +258,7 @@ if sso and not env.get("JELLYFIN_SSO_CLIENT_ID"):
     fail("JELLYFIN_SSO_CLIENT_SECRET is set without JELLYFIN_SSO_CLIENT_ID, which is 'jellyfin' unless the gateway's access.yaml says otherwise")
 elif sso and not env.get("JELLYFIN_API_KEY"):
     fail("single sign-on needs JELLYFIN_API_KEY: jellyfin-sso.sh configures the plugin through Jellyfin's API")
-for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET"):
+for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET", "HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
         fail(f"{k} contains a quote, a backslash or whitespace, which no Authentik client credential has")
 for k in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP") if sso else ():
@@ -260,6 +266,15 @@ for k in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP") if sso else ():
         fail(f"{k} must be an Authentik group name of letters, digits, '.', '_' or '-'")
 if sso and env.get("JELLYFIN_SSO_USER_GROUP") == env.get("JELLYFIN_SSO_ADMIN_GROUP"):
     fail("JELLYFIN_SSO_USER_GROUP and JELLYFIN_SSO_ADMIN_GROUP are one group, which makes every household member an administrator")
+# Homarr's client exists only once the gateway has made it, so it is required
+# while the profile is on, as Janitorr's tokens are.
+if "homarr" in profiles:
+    lacking = [k for k in ("HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET") if not env.get(k)]
+    if lacking:
+        fail("the homarr profile needs " + ", ".join(lacking) + " - the client the gateway's access.yaml declares,"
+             " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
+    if not env.get("HOMARR_API_KEY"):
+        note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 
@@ -654,6 +669,21 @@ for dl in ("qbittorrent", "unpackerr"):
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
 
+# Homarr signs in through Authentik alone, and reaches out for nothing itself.
+henv = services.get("homarr", {}).get("environment") or {}
+for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a password sign-in that never meets"
+                                             " Authentik"),
+                     ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
+                     ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
+                                                        " weather service on its own")):
+    if "homarr" in services and henv.get(k) != want:
+        fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
+# Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
+# v2.1.2), around the three values above.
+for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE"):
+    if k in henv:
+        fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")
+
 print("\n".join(out))
 INVARIANTS
 }
@@ -732,6 +762,22 @@ if [[ -z "${abi}" ]]; then
 else
   bad "${abi}"
 fi
+
+# --- Homarr's declaration ---------------------------------------------------
+# Read whatever the profiles, so a broken declaration is found before the
+# profile that converges it is switched on.
+homarr_rc=0
+"${ROOT}/scripts/homarr.sh" --expected > "${work}/homarr.json" 2>&1 || homarr_rc=$?
+case "${homarr_rc}" in
+  0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone" ;;
+  2) if profile_on homarr; then
+       bad "config/static/homarr/dashboard.yaml was NOT read: $(head -n1 "${work}/homarr.json")"
+     else
+       note "config/static/homarr/dashboard.yaml was NOT checked: $(head -n1 "${work}/homarr.json")"
+     fi ;;
+  *) bad "config/static/homarr/dashboard.yaml does not declare a Homarr that homarr.sh can converge:"
+     sed -e '/^$/d' -e 's/^FAIL  //' -e 's/^/      /' "${work}/homarr.json" ;;
+esac
 
 # --- scripts ----------------------------------------------------------------
 for f in scripts/*.sh config/static/gluetun/qbittorrent-port.sh; do

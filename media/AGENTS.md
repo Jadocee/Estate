@@ -41,6 +41,9 @@ each twice.
 - [x] Jellyfin transcodes on an NVIDIA card passed through, a GTX 1070 Ti,
       each codec proven on the card before Jellyfin is told of it; run
       against a stand-in card, not the card itself (section 7)
+- [x] Homarr, the household's dashboard, signing in through Authentik alone,
+      declared by `homarr.sh` and checked daily; its image's own packaging
+      not run here (section 7)
 
 ---
 
@@ -53,12 +56,12 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
       ┌───────────────────────────────────────┼──────────────────────────┐
       ▼                                       ▼                          ▼
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
- └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat
+ └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat homarr
    flaresolverr sonarr radarr lidarr    profilarr tdarr
    bookshelf bazarr autobrr dispatcharr
       │                                       │                          │
-      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress
-   the provider                            (never the LAN)
+      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress but Homarr
+   the provider                            (never the LAN)                 to the Pi's 443
 
  media_apps (internal): every service by name but tdarr, jellystat-db and config-render.
  media_db (internal): jellystat and jellystat-db, its Postgres.
@@ -68,7 +71,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 |---|---|---|---|
 | `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
 | `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; Jellyfin to the Pi's 443, for Authentik |
-| `media_ingress` | `media-ingress` | no | none: it exists so a container can publish a port |
+| `media_ingress` | `media-ingress` | no | none but Homarr's to the Pi's 443, for Authentik: it exists so a container can publish a port |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
 
@@ -129,7 +132,7 @@ The contract, all of it:
 - `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET` mean the same thing in both
   `.env` files.
 - Each port the gateway routes to - 8096, 8080, 9696, 8989, 7878, 8686, 8787,
-  6767, 7474, 9191, 5055, 3000, 6868, 8265 - is published here on
+  6767, 7474, 9191, 5055, 3000, 6868, 8265, 7575 - is published here on
   `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
   `stacks/*.yaml`.
 - The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every port
@@ -139,8 +142,8 @@ The contract, all of it:
   publishes nothing to the internet but WireGuard, so every URL in these docs
   works on the LAN or through the tunnel only.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
-  `VM_MEDIA_HOST` as a LAN address: Jellyfin's code exchange arrives from
-  there. The gateway requires a second factor on every Authentik login; this
+  `VM_MEDIA_HOST` as a LAN address: Jellyfin's and Homarr's code exchanges
+  arrive from there. The gateway requires a second factor on every Authentik login; this
   repository relies on it and does not repeat it.
 - Jellyfin's OpenID client is the gateway's: its
   `config/static/authentik/blueprints/access.yaml` declares the client ID,
@@ -153,6 +156,16 @@ The contract, all of it:
   (`defaultUsernameClaim`), so no username an invitee chooses lands on a local
   account. In return, no local Jellyfin account here may be named `sso-`
   anything, ignoring case; `jellyfin-sso.sh --check` fails one (section 5).
+- Homarr's OpenID client is the gateway's too: its `access.yaml` declares
+  the client ID `homarr`, the redirect URI
+  `https://home.${DOMAIN}/api/auth/callback/oidc` and the two groups the
+  client admits, `jellyfin-users` and `gateway-admins`, and
+  `HOMARR_SSO_CLIENT_SECRET` here is its `HOMARR_OIDC_CLIENT_SECRET`. The
+  gateway's `validate.sh` compares the ID, the secret, the issuer's slug and
+  the groups `config/static/homarr/dashboard.yaml` declares with what its
+  blueprint admits. The route, `home.${DOMAIN}`, is on `chain-household`, so
+  every request has passed Authentik before it arrives, and Homarr's
+  sign-out sends the browser to the outpost's `sign_out`.
 
 ---
 
@@ -173,9 +186,9 @@ The contract, all of it:
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, and every WireGuard peer's after wg-easy's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`** except SSH | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off | Without it, a peer reaches anything whose login is off, around Authentik |
 | **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.91.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Observed: anonymous calls to the data API get 401, the key is accepted, a second registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
-| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more | Putting everything on one network gives every container the egress of the most demanding one |
+| **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more; Homarr publishes there too, and reaches nothing but the Pi's 443, by the one exception its own row records | Putting everything on one network gives every container the egress of the most demanding one |
 | **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
-| Fixed addresses **outside each network's dynamic range** | The firewall's one address-keyed exception - Jellyfin's `172.30.1.96`, to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the firewall, as a whole address its template names, and each address in `172.30.0.0/16` the firewall names to a service that fixes it. It reads the second from nft's own listing of the rendered file, loaded in a scratch namespace, and takes what nft lists there as an address, a prefix or a range: `172.30.1.53/32`, `2887647541` and `0xac1e0135` are all `172.30.1.53`, and a prefix or a range counts address by address. It does not read a raw payload match, such as `@nh,96,32 0xac1e0135`, which nft lists as a bare integer; and a span holding the whole of `172.30.0.0/16`, as the private set's `172.16.0.0/12` does, singles out no container and is not compared, so a rule that opened the Pi to every container that way would pass it. Where nft cannot load the file there, it says the comparison was not made | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address |
+| Fixed addresses **outside each network's dynamic range** | The firewall's two address-keyed exceptions - Jellyfin's `172.30.1.96` on `media_direct` and Homarr's `172.30.2.75` on `media_ingress`, each to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the firewall, as a whole address its template names, and each address in `172.30.0.0/16` the firewall names to a service that fixes it. It reads the second from nft's own listing of the rendered file, loaded in a scratch namespace, and takes what nft lists there as an address, a prefix or a range: `172.30.1.53/32`, `2887647541` and `0xac1e0135` are all `172.30.1.53`, and a prefix or a range counts address by address. It does not read a raw payload match, such as `@nh,96,32 0xac1e0135`, which nft lists as a bare integer; and a span holding the whole of `172.30.0.0/16`, as the private set's `172.16.0.0/12` does, singles out no container and is not compared, so a rule that opened the Pi to every container that way would pass it. Where nft cannot load the file there, it says the comparison was not made | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address |
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the `br-*` wildcard the gateway's old `vms/media` template carried; the gateway's AGENTS.md section 7.1 records it closed here. The networks are declared now, with their bridge names pinned | A `br-*` wildcard trusts whatever Docker creates next |
 | **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace, **and what the next boot loads**: `/etc/nftables.conf`, `nftables.service` enabled, and its drop-in | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8. The live table and the file alone passed a disabled unit and a missing drop-in, which only the end of a kept apply writes, so an apply cut short after installing the file, or `systemctl disable nftables`, read as nothing to do until a reboot loaded no table. A run that finds only the unit or its drop-in missing writes them without asking for `keep`: the table in force and `/etc/nftables.conf` are already what `.env` renders. A stale `/etc/nftables.conf` beside a correct table is applied and kept like any other change, prompt and all | Reverting to a file comparison makes the check unable to see live drift; leaving the unit and the drop-in out of it passes a VM whose next boot opens every published port to the LAN |
 | `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
@@ -213,6 +226,15 @@ The contract, all of it:
 | **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
 | **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release: 1.10.11.24's `targetAbi` is 10.11.11.0. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail, so validate.sh fails a pin that does not match the Jellyfin image, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces any other version with the pin. The install routine, and the pin on the assemblies installed, are the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
+| **Homarr v2.1.2**, pinned by tag; its digest when chosen was `sha256:801f9a3d6dd1a58bc59f7d55869a1d83fb0c1e06571697f33122f7db010dc702` | The owner asked for Homarr V2, and v2.1.2 was its newest stable release, two days old when chosen. Every behaviour `homarr.sh` relies on was read in its source at that tag, commit 473b6cb7c, and run against a stand-in built from it (section 7) | Moving the pin unread: `homarr.sh` speaks Homarr's internal tRPC API, which no release promises to keep, and Homarr migrates its database one way, so `make backup` comes first (docs/05-operations.md) |
+| **Homarr is declared** in `config/static/homarr/dashboard.yaml`, converged by `homarr.sh`, and `make smoke` fails drift | Homarr keeps its configuration in its database and offers its UI to change it; a declaration is reviewed, survives a lost database, and is what the next reload puts back. Each part is read back, compared and repaired only where it differs: the server's settings, the search engine, apps, integrations, groups, boards by item ID with each item's kind, options, integrations and positions, the boards' settings and layouts, permissions, home boards, API keys, invitations, accounts and providers. An integration is rewritten only when it differs or its stored key fails Homarr's own connection test, since no read returns a key, so a second converge changed nothing: a logical dump of the database was the same either side of it (section 8). `--expected` resolves the file without Docker, and `validate.sh` fails one it could not converge | Changing a board in Homarr's UI: the next reload undoes it, and the change is recorded nowhere |
+| **One search engine, Jellyfin's**, declared | Homarr seeds Google's, YouTube's and its documentation's at every start that finds none (`packages/db/migrations/seed.ts` at v2.1.2), so declaring none would last only to the next restart. Jellyfin's web client searches from `#/search?query=` (`src/apps/stable/routes/search.tsx` at 10.11.11), and a search then goes to the library and nowhere else. The design left search engines out; this row is the change, an owner's to reverse | `search_engines` emptied: `homarr.sh --expected` refuses it, as the three would be back after any restart |
+| **Homarr signs in through Authentik alone**: `AUTH_PROVIDERS=oidc`, and one local account, `homarr-converge`, the script's | With `credentials`, Homarr offers a password sign-in that never meets the second factor, and invitations and registration with it (`packages/api/src/router/invite/checks.ts`). Homarr's onboarding is first come, first served (`/api/onboarding/claim`), so the account and its API key are made before the service first starts, on a one-off with `credentials` on that publishes nothing. The password is generated, used once and never stored; a lost key is replaced through Homarr's CLI, `reset-password`, on the same one-off. The stack step, `make up`, `make restart` and `make update` bootstrap before Compose starts Homarr | `credentials` in `AUTH_PROVIDERS` is a way in around Authentik. A plain `docker compose up -d` with the profile on and an empty key starts Homarr with its onboarding open to the first person through Authentik who opens it |
+| **Homarr may reach the Pi's 443**, from its fixed `172.30.2.75` on `media_ingress`, with `auth.${DOMAIN}` pinned to `PI_LAN_IP` by `extra_hosts` | As Jellyfin's row: the code is exchanged server to server, and Homarr is then one more LAN client through Traefik. `media_ingress` has no DNS path off the VM, so the name is pinned, not resolved. Homarr trusts Node's bundled roots and `/appdata/trusted-certificates`, not `NODE_EXTRA_CA_CERTS`, which the gateway's public wildcard does not need. Tested in a stand-in: its address opened the Pi's 443; a neighbour at a dynamic address, the Pi's 80 and another LAN host's 443 did not; with the rule moved below ingress's drop, Homarr's did not either; and with Homarr's packets to it dropped, `homarr.sh --check` named this VM's firewall | Widening the exception to `media_ingress` hands the Pi's routes to Jellystat and whatever joins it later |
+| **The media board is view-only, and requests are made in Seerr**; no Seerr or Jellyfin integration on any board | Homarr asks Seerr with its administrator key only, so a request through Homarr's widget is made as Seerr's first user, approved at once and outside each person's quota, and `interact` lets every media user approve or decline everyone's (`overseerr-integration.ts`; Seerr's `server/middleware/auth.ts`). An integration on a board opens every query of it to the board's viewers (`integration-query-permissions.ts`), so Jellyfin's would show every media user what everyone is watching. Both are open to the owner | Adding Seerr's request widget, or Jellyfin's "recently added", to the media board |
+| **No group holds a global permission**: boards hold `view`, the admin board's integrations `interact` for `gateway-admins`, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Nobody can change in the UI what a converge would undo, and what each group may see is in the file. `everyone` holds nothing and has no home board. Users are made by Authentik sign-ins, so no user holds a permission of their own either | A global permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
+| Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh` at v2.1.2). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`. FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
+| **Homarr reaches out for nothing itself**: `NO_EXTERNAL_CONNECTION=true`, `ENABLE_DOCKER=false`, status pings to the services' own health paths on `media_apps` | Without the first, Homarr sends analytics and asks GitHub, jsDelivr and a weather service; with Docker on and no host given it reads `/var/run/docker.sock` (`packages/docker/src/singleton.ts`), never mounted here. The public addresses have no DNS path from `media_ingress`, so a ping there would fail every minute. `validate.sh` fails other values, and a `_FILE` variable the entrypoint would read in their place | Docker turned on, with the socket mounted to make it work: root on the host for whoever reaches Homarr's administrator |
 
 ---
 
@@ -380,6 +402,84 @@ make smoke
     there by a compromised Jellyfin, is reported by nothing here. Judging
     it would mean a list of the directories allowed, kept beside both
     scripts' pins.
+17. **Homarr's image was not run here.** GHCR's blob host refused the pull,
+    so every Homarr run in section 8 used a stand-in: the tag's app rebuilt
+    on `node:24.18.0-slim`, with the tag's own `entrypoint.sh` and `run.sh`
+    unchanged, nginx, Redis, `envsubst` and `openssl` from Debian images,
+    busybox as `wget` and `sh`, and `su-exec` v0.3 built from its source.
+    The real image is Alpine's: its PUID path under the four capabilities,
+    busybox `wget` in the healthcheck, Alpine's nginx and Redis, the
+    `extra_hosts` lookup through musl and Homarr's own `reset-password` are
+    first proven by `make reload` and `make smoke` on the VM. One difference
+    is known. The stand-in's Redis, from docker-library's image, reported
+    protected mode off with nothing setting it, and answered `PONG` on
+    `media_apps` until it was set: docker-library's build edits Redis's
+    compiled default to off (seen in `redis:8.2-alpine`'s build history).
+    Alpine's package patches only `redis.conf` (aports, `community/redis`),
+    which `/app/redis.conf` replaces, so the real image keeps upstream's
+    default, on. `make smoke` fails it if that is wrong.
+18. **Sign-in was tested against a stand-in identity provider**, not
+    Authentik 2026.8.3, which the disk could not hold beside the rest: an
+    OpenID provider on the Pi's address with the issuer, scopes and
+    `groups` claim Authentik's defaults give, under a test CA. Authentik's
+    own refusal of someone in neither group, its second factor and its
+    "logged out" page are the gateway's, and were not run with Homarr. Nor
+    was forward auth: the chain measured in section 8 had no outpost.
+19. **Homarr answers its neighbours around nginx, and around forward
+    auth.** Next.js on 3000 and the websocket server on 3001 listen on every
+    interface, so every container on `media_ingress` and `media_apps`
+    reaches them without nginx; Redis on 6379 relies on protected mode to
+    refuse them, which `make smoke` checks. None of those containers passes
+    the gateway's forward auth on its way in, gluetun's namespace among
+    them, where qBittorrent and the \*arrs face the internet through the
+    tunnel: each reaches what Homarr answers with no session, at v2.1.2
+    `board.getPublicBoards` and `getAllBoards`, `app.byId` and `byIds`,
+    `integration.byIds` and MCP's client registration. No board is public,
+    so none of them shows a board.
+20. **The converge key is an administrator's credential that never meets
+    Authentik.** `HOMARR_API_KEY` opens Homarr's whole API to anything that
+    reaches port 7575: the VM itself, and anything on the Pi. It lives in
+    `.env` alone.
+21. **A member taken out of a group keeps its boards until their next
+    sign-in.** Homarr reads the groups claim at sign-in only, and its
+    sessions last 12 hours (`AUTH_SESSION_EXPIRY_TIME`), renewed silently
+    while Authentik's session lives. An API key would outlast both, with
+    the groups Homarr last read, and Homarr's MCP endpoints make one from
+    any session that reaches them, so the gateway refuses those endpoints,
+    and any request carrying a key, at `home.${DOMAIN}` (its AGENTS.md
+    section 5). `homarr.sh --check` names any key but `HOMARR_API_KEY`'s,
+    and a converge removes it.
+22. **What a board shows reaches everyone who views it.** The calendar shows
+    every media user what Sonarr and Radarr monitor, and any signed-in user
+    can list every app with its link and the internal address Homarr pings
+    (`app.selectable`, `packages/api/src/router/app.ts`), the admin apps'
+    included.
+23. **The bootstrap's one-off answers its networks for its minute.** It
+    runs with `credentials` on and publishes nothing, but a container on
+    `media_ingress` or `media_apps` could reach its sign-in form while it
+    runs, about 13 seconds here.
+24. **Icons are fetched from jsDelivr by each browser**, with
+    `https://home.${DOMAIN}` as the referring origin
+    (`strict-origin-when-cross-origin`), as Seerr's posters already go out.
+    Homarr itself fetches none.
+25. **Anyone who knows an integration's ID can use it through Homarr.**
+    Homarr v2.1.2 loads every group's grants on an integration
+    (`packages/api/src/middlewares/integration.ts`, `groupPermissions:
+    true`) and counts them for whoever asks
+    (`packages/auth/permissions/integration-permissions.ts`,
+    `constructIntegrationPermissions`), never checking that the caller is
+    in the group, or signed in at all. Tested: carol, in no group, and
+    alice, in `jellyfin-users`, each paused every torrent through
+    `widget.downloads.pause` with qBittorrent's ID, and qBittorrent
+    received the pause; with no session at all the same call got 401, but
+    the downloads list, a public procedure, answered with the torrents. An
+    unknown ID got 404. The IDs are random, Homarr lists none to a user
+    without a grant, and qBittorrent's and Prowlarr's appear only on the
+    admin board; Sonarr's, Radarr's and Lidarr's are on the media board's
+    calendar, and their widgets read. Without a session, Homarr is reached
+    only from the VM, the Pi and the containers on its two networks:
+    `chain-household` sends anyone else to Authentik first. Upstream's to
+    fix; worth reporting.
 
 ---
 
@@ -1402,3 +1502,128 @@ model `COMPOSE_FILE` starts.
     exclude list. 2fab294.
   - M5-data-s05, `restore.sh`: `cp -a` laid the snapshots' directory modes
     over the restored tree. a468831.
+- Homarr, against the stand-in for its v2.1.2 image (section 7, item 17),
+  with stand-ins for Sonarr, Radarr, Lidarr, Prowlarr and qBittorrent
+  answering on their aliases with the `.env` keys, an OpenID provider under
+  TLS at the Pi's address (item 18), and Traefik v3.7.13 routing
+  `home.${DOMAIN}` to port 7575:
+  - The stand-in was healthy in 9 seconds under the four capabilities, every
+    process as `PUID`. With any one dropped it stopped where that one is
+    needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`.
+  - `make up`, with the profile on, an empty `CONFIG_ROOT/homarr` and an
+    empty `HOMARR_API_KEY`, bootstrapped first: the one-off made
+    `homarr-converge` and its key in 13 seconds, held `172.30.2.75` on
+    `media_ingress` and an address on `media_apps`, and published nothing
+    (`docker port` empty, no bindings). While it ran there was no
+    `media-homarr`, and `VM_MEDIA_HOST:7575` refused connections. The
+    service started after it; `.env` kept mode 600 and gained a key of
+    Homarr's form. `/api/auth/providers` then listed `oidc` alone, and a
+    credentials sign-in was sent to `error=Configuration` with no session.
+    A second `make up` did nothing before Compose.
+  - With the key emptied, `make dashboard` reset the account's password
+    through Homarr's CLI on the one-off, deleted the old key, which then got
+    401, and made a new one, which worked.
+  - A database onboarded on Homarr's own page with OpenID on (its `group`
+    step), and one onboarded with a local account named `admin`: each
+    `--bootstrap` failed, naming `sudo rm -r ${CONFIG_ROOT}/homarr`, and left
+    the service as it found it, running, with no one-off and the key
+    unchanged. Its first run on the second left the service stopped, a
+    trap's argument lost to an unset value, which is fixed. Following the
+    remedy, `make dashboard` bootstrapped and converged, and `--check`
+    passed.
+  - The first converge set every part. A second set nothing, and logical
+    dumps of the database before and after it were the same, 587 lines.
+    `--check` passed, discovery included.
+  - Drift, each made through Homarr's API as its UI makes it, named by
+    `--check`, put back by a converge, and `--check` passing after: the
+    media board made public; a permission on `everyone`; `jellyfin-users`
+    given `modify` on media; an item moved, one deleted, one added; an
+    item's option changed; custom CSS on a board; a layout added; an
+    integration's URL changed; an integration deleted; `gateway-admins`
+    given `full` on qBittorrent; a user's own permission on a board; an
+    extra API key, group, board, app and search engine; a home board
+    changed; the groups' order swapped; analytics turned on. Homarr itself
+    refused an invitation, and an integration key its own test refused.
+    Radarr's key rotated in Radarr and in `.env` was named by `--check`
+    (`authorization`) and stored again by a converge.
+  - With `music` switched off, Lidarr's app, integration, tile and calendar
+    entry went and the rest stayed; switched on, they came back.
+  - Homarr seeded its three search engines again at a start that found
+    none; with Jellyfin's declared, a restart seeded nothing.
+  - Sign-in, end to end through Traefik and the provider with Playwright:
+    alice, in `jellyfin-users`, landed on the media board with its tiles
+    and calendar, had no e-mail and no permission of her own, and got 404
+    asking for the admin board by name, whose page said "Board not found",
+    404 saving the media board, and 403 listing users. bob, in both groups, landed on the admin board, saw
+    both, paused a torrent through `widget.downloads`, and got 404 saving a
+    board. carol, in neither, saw no board and had no home. Anonymous, `/`
+    and `/boards/media` went to the provider, `board.getAllBoards` was
+    empty, and the onboarding claim got 409. alice, taken out of
+    `jellyfin-users`, kept the media board until her next sign-in and lost
+    it then. Sign-out landed on
+    `https://home.${DOMAIN}/outpost.goauthentik.io/sign_out` with no session
+    left.
+  - The gap in item 25, on a fresh database: carol, in no group, and alice,
+    in `jellyfin-users`, each paused every torrent with qBittorrent's ID,
+    and the stand-in qBittorrent received `POST /api/v2/torrents/pause
+    hashes=all` each time; the integration listings gave both nothing.
+    Without a session the pause got 401, while the downloads list answered
+    with the torrent; an unknown ID got 404.
+  - Through Traefik with the gateway's middlewares, without the outpost and
+    CrowdSec: three cold-cache loads of bob's board on
+    `chain-authenticated`'s rate limit each had 6 of 65 requests answered
+    429, script chunks and the logo; on `chain-household`, none of 88.
+  - The firewall, rendered from the template and loaded in a scratch network
+    namespace standing for the VM, `ens18` a bridge to the Pi and another LAN
+    host, `media-ingress` one to Homarr at `172.30.2.75` and a neighbour at
+    `172.30.2.130`, with Docker's masquerade. With no table, all four probes
+    opened. With the rendered table, Homarr opened the Pi's 443; the
+    neighbour to the Pi's 443, Homarr to the Pi's 80 and Homarr to the other
+    host's 443 did not, and the drop's counter rose. With the exception
+    moved below ingress's drop, Homarr's did not either. With Homarr's
+    packets to the Pi's 443 dropped in its own namespace, standing for
+    that, `--check`'s discovery timed out and named this VM's firewall; its
+    first run said `error 23`, a timeout's DOMException code, which
+    `homarr.sh` now reads by name.
+  - The smoke test's Homarr block, as it stands: with the stand-in Pi open
+    on `media_ingress` to every address there, it failed the Pi's 443 from
+    a neighbour; with 443 dropped in the Pi's namespace for every address
+    but `172.30.2.75`, it passed; with Redis's protected mode off it failed
+    Redis answering on `media_apps`, and with it on, answered `DENIED`, it
+    passed.
+  - `backup.sh` with the profile on snapshotted `homarr/db/db.sqlite`
+    (`quick_check` ok, five integrations, both boards) and left
+    `homarr/redis` out, and the drill passed. `restore.sh`'s file steps,
+    taken by hand into a fresh `CONFIG_ROOT` because the script also runs
+    `host-prep.sh` and the whole stack: Homarr started healthy with no
+    `dump.rdb`, and `--check` passed. With `HOMARR_SECRET_ENCRYPTION_KEY`
+    emptied over that database, `setup.sh --only env` as the operator
+    refused, naming the old value, or a new key and `make dashboard`; over
+    an empty `CONFIG_ROOT` it made a key. With a new key set by hand,
+    `--check` named every integration's stored key as unreadable, a
+    converge stored them again, and `--check` passed.
+  - `validate.sh` passed with `homarr` off and on, and failed each crafted
+    input: `homarr` misspelt in `COMPOSE_PROFILES`; an encryption key of 63
+    hex characters; `HOMARR_API_KEY` in another form; a client secret with
+    a space in it; the secret empty with the profile on, which passed with
+    it off; `AUTH_PROVIDERS: oidc,credentials`, `AUTH_PROVIDERS_FILE` and
+    `ENABLE_DOCKER: "true"` in an override; `NO_EXTERNAL_CONNECTION`
+    removed; Homarr fixed at `172.30.2.200`; the firewall's address
+    `172.30.2.76`; `ipv4_address` removed; and in the declaration an
+    unknown key, `${PI_LAN_IP}`, a secret it does not allow, an unknown
+    widget kind, an integration a widget does not take, an unknown
+    integration kind, `public: true`, an undeclared group in `view`,
+    overlapping items and no search engine. With PyYAML hidden, its Homarr
+    line failed with the profile on and was a note with it off; the
+    rendered YAML checks of item 11 failed in both, this host's `yq` being
+    the one that parses with PyYAML.
+  - `make check-tags`: `ghcr.io/homarr-labs/homarr:v2.1.2 current`. Every
+    icon the declaration names was found in the dashboard-icons repository
+    on GitHub; jsDelivr itself was out of reach here.
+  - The gateway's `validate.sh`, from its own Homarr change (958d9cc), with
+    `MEDIA_REPO` this tree and the two `.env` files sharing Homarr's client
+    secret, in both failover modes: the 15 routed ports were the 15
+    published, the media monitors' profiles and paths agreed, and Homarr's
+    client ID, secret, groups and issuer were what its `access.yaml`
+    declares. Its one failure was Jellyfin's client secret, which the two
+    test `.env` files do not share.
