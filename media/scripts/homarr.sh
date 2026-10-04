@@ -636,6 +636,9 @@ def integrations_part(api, want, app_ids):
             key = next((k for k, w in want.items() if w["name"] == i["name"]), None)
             (extra.append(i) if key is None or key in mine else mine.__setitem__(key, i))
         return mine, extra
+    # A test that fails for any reason but a refused or unreadable key says
+    # the service is not answering, which no converge changes.
+    down = {}
     def judge(key, have):
         w = want[key]
         detail = api.q("integration.byId", {"id": have["id"]}) or {}
@@ -654,15 +657,21 @@ def integrations_part(api, want, app_ids):
             if test.get("error") == "missingSecret":
                 wrong.append("Homarr cannot read its stored key (missingSecret): HOMARR_SECRET_ENCRYPTION_KEY is not"
                              " the key it was stored with")
+            elif test.get("error") == "authorization":
+                wrong.append("%s refuses its stored key (authorization)" % w["name"])
             elif not test.get("success"):
-                wrong.append("its stored key does not work (%s)" % test.get("error", "no answer"))
+                down[key] = test.get("error") or "no answer"
         return wrong
     mine, extra = read()
     off = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in want}
     off = {k: v for k, v in off.items() if v}
+    for k, why in sorted(down.items()):
+        fail("Homarr's test of %s at %s failed (%s), so whether its stored key works is unknown: %s is down or not"
+             " answering, which a converge does not change" % (want[k]["name"], want[k]["url"], why, want[k]["name"]))
     if not off and not extra:
-        say("OK", "the integrations are as declared, each linked to its app, and each stored key works: %s"
-            % listed(w["name"] for w in want.values()))
+        if not down:
+            say("OK", "the integrations are as declared, each linked to its app, and each stored key works: %s"
+                % listed(w["name"] for w in want.values()))
         return {k: i["id"] for k, i in mine.items()}
     for k, what in sorted(off.items()):
         drift("the integration %s %s" % (want[k]["name"], "is missing" if what == ["missing"] else "differs: " + "; ".join(what)))
@@ -692,7 +701,7 @@ def integrations_part(api, want, app_ids):
             fail("Homarr could not reach %s at %s with %s (%s), and keeps what it had"
                  % (w["name"], w["url"], w["secret"], (result["error"] or {}).get("type", result["error"])))
     mine, left = read()
-    kept = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in want}
+    kept = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in off}
     kept = {k: v for k, v in kept.items() if v}
     if left:
         fail("Homarr kept the integrations %s" % listed(i["name"] for i in left))
@@ -1147,6 +1156,14 @@ else
   [[ "${mode}" == bootstrap ]] && exit 0
 fi
 
+# Bash reads a variable's value as an expression in arithmetic, a command
+# substituted in a subscript included, and a leading 0 as octal.
+SSO_WAIT="${SSO_WAIT:-900}"
+if [[ ! "${SSO_WAIT}" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+  echo "SSO_WAIT must be a whole number of seconds" >&2
+  exit 2
+fi
+
 if [[ "$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
   echo "FAIL  media-homarr is not running: docker compose up -d homarr" >&2
   exit 1
@@ -1161,8 +1178,14 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 # The browser carries only the redirect; Homarr exchanges the code with
 # Authentik server to server, by the name extra_hosts pins, through the
 # firewall's exception for its address and with Node's own trust store: the
-# path Auth.js takes. Discovery is what it asks first. One attempt: the sso
-# step before this one has already waited for Authentik.
+# path Auth.js takes. Discovery is what it asks first.
+#
+# On an install the gateway may still be coming up, or Authentik still running
+# its first migrations, and the sso step waits for neither while Jellyfin's
+# single sign-on is unset, so a converge waits up to SSO_WAIT seconds, as
+# jellyfin-sso.sh does, for what can clear by itself. A check asks once.
+
+# One attempt, as "ok", "wait <cause>" or "stop <cause>".
 discovery() {
   local out
   # A timeout rejects with a DOMException, whose code is the number 23 and
@@ -1179,27 +1202,45 @@ discovery() {
       .catch((e) => console.log("error " + ((e.cause && (e.cause.code || e.cause.name)) || (typeof e.code === "string" ? e.code : e.name))));' 2>&1)" || true
   case "${out}" in
     "status 200 ${endpoint}") echo ok ;;
-    "status 200 "*) echo "the discovery document names the issuer ${out#status 200 }, not ${endpoint}: DOMAIN differs between this .env and the gateway's" ;;
-    "status 404 traefik") echo "the gateway has no route for auth.${DOMAIN} yet: Traefik adds it once authentik-server runs" ;;
-    "status 404 "*) echo "Authentik answers, and has no application homarr: the gateway's authentik step declares it, on install and on make reload" ;;
-    "status 403 "*) echo "the gateway refused this VM's address with 403: it must be inside the gateway's LAN_SUBNET, and not banned by its CrowdSec" ;;
-    "status 50"[234]" "*) echo "the gateway answers ${out:7:3}: Authentik is starting, or down" ;;
-    "status "*) echo "Authentik answered HTTP ${out:7:3}" ;;
-    "error ENOTFOUND"|"error EAI_AGAIN") echo "auth.${DOMAIN} does not resolve inside Homarr: its extra_hosts pin to PI_LAN_IP is missing" ;;
-    "error ECONNREFUSED") echo "nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down" ;;
+    "status 200 "*) echo "stop the discovery document names the issuer ${out#status 200 }, not ${endpoint}: DOMAIN differs between this .env and the gateway's" ;;
+    "status 404 traefik") echo "wait the gateway has no route for auth.${DOMAIN} yet: Traefik adds it once authentik-server runs" ;;
+    "status 404 "*) echo "wait Authentik answers, and has no application homarr: the gateway's authentik step declares it, on install and on make reload" ;;
+    "status 403 "*) echo "stop the gateway refused this VM's address with 403: it must be inside the gateway's LAN_SUBNET, and not banned by its CrowdSec" ;;
+    "status 50"[234]" "*) echo "wait the gateway answers ${out:7:3}: Authentik is starting, or down" ;;
+    "status "*) echo "wait Authentik answered HTTP ${out:7:3}" ;;
+    "error ENOTFOUND"|"error EAI_AGAIN") echo "stop auth.${DOMAIN} does not resolve inside Homarr: its extra_hosts pin to PI_LAN_IP is missing" ;;
+    "error ECONNREFUSED") echo "wait nothing accepts a connection at auth.${DOMAIN}:443: the gateway is down" ;;
     # This VM's forward chain drops, never rejects, so a missing exception
     # for Homarr shows as a timeout.
-    "error TimeoutError"|"error AbortError"|"error UND_ERR_CONNECT_TIMEOUT") echo "auth.${DOMAIN} did not answer within 10 seconds: this VM's firewall drops Homarr's request unless its exception for 172.30.2.75 is loaded as .env renders it (make firewall-check), or the gateway is not answering" ;;
-    "error "*CERT*|"error "*SIGNATURE*|"error ERR_TLS"*) echo "Homarr does not trust the certificate auth.${DOMAIN} presents (${out#error }): the gateway's wildcard may still be being issued" ;;
-    "") echo "Homarr gave no answer within 30 seconds" ;;
-    *) echo "Homarr could not ask: ${out}" ;;
+    "error TimeoutError"|"error AbortError"|"error UND_ERR_CONNECT_TIMEOUT") echo "wait auth.${DOMAIN} did not answer within 10 seconds: this VM's firewall drops Homarr's request unless its exception for 172.30.2.75 is loaded as .env renders it (make firewall-check), or the gateway is not answering" ;;
+    "error "*CERT*|"error "*SIGNATURE*|"error ERR_TLS"*) echo "wait Homarr does not trust the certificate auth.${DOMAIN} presents (${out#error }): the gateway's wildcard may still be being issued" ;;
+    "") echo "wait Homarr gave no answer within 30 seconds" ;;
+    *) echo "wait Homarr could not ask: ${out}" ;;
   esac
 }
+
+began=${SECONDS}
+said=$(( SECONDS - 60 ))
+last=""
 result="$(discovery)"
+if [[ "${mode}" != check ]]; then
+  while [[ "${result}" == wait* ]] && (( SECONDS - began < SSO_WAIT )); do
+    if [[ "${result}" != "${last}" ]] || (( SECONDS - said >= 60 )); then
+      echo "      waiting for Authentik ($(( (SECONDS - began) / 60 ))m of $(( (SSO_WAIT + 59) / 60 ))): ${result#wait }"
+      last="${result}"
+      said=${SECONDS}
+    fi
+    sleep 10
+    result="$(discovery)"
+  done
+fi
 if [[ "${result}" == ok ]]; then
   echo "OK    Homarr reaches Authentik's discovery document at ${endpoint}"
 else
-  echo "FAIL  Homarr cannot read ${endpoint}.well-known/openid-configuration: ${result}"
+  echo "FAIL  Homarr cannot read ${endpoint}.well-known/openid-configuration: ${result#* }"
+  if [[ "${result}" == wait* && "${mode}" != check ]]; then
+    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m; make dashboard tries again"
+  fi
   fail=1
 fi
 
