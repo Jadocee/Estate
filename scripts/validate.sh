@@ -52,7 +52,7 @@ required=(
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
-  AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
+  HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -69,7 +69,8 @@ done
 # made from it dialled someone else's host.
 placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
-              JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD)
+              JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
+              UPTIME_KUMA_PASSWORD)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -174,14 +175,16 @@ fi
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
 fi
-# Jellyfin's client secret crosses three parsers - Compose into the worker, the
-# blueprint into Authentik, and a form-encoded token request from the plugin -
-# and must match selfhost-media's copy byte for byte, so it is kept to
-# characters none of them treats specially.
-jfsecret="${JELLYFIN_OIDC_CLIENT_SECRET:-}"
-if [[ -n "${jfsecret}" && "${jfsecret}" != generate-with* && ! "${jfsecret}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
-  bad "JELLYFIN_OIDC_CLIENT_SECRET must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
-fi
+# Jellyfin's and Homarr's client secrets each cross three parsers - Compose
+# into the worker, the blueprint into Authentik, and a form-encoded token
+# request from the client - and must match selfhost-media's copy byte for byte,
+# so each is kept to characters none of them treats specially.
+for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET; do
+  value="${!var:-}"
+  if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
+    bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
+  fi
+done
 # Read by Authentik on a database it has not set up, where empty would leave
 # its initial-setup flow open to the first visitor; the admin account it makes
 # is the one that administers everything else.
@@ -3950,6 +3953,21 @@ if not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
 if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
     problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
 
+# Homarr builds its redirect URI from the host it is asked on, and gives an
+# account a board by the groups its client admits, by name: only a group
+# binding says who that is, and none at all would admit anyone who can sign in.
+homarr = declared["oidc"].get("Homarr") or {}
+if homarr.get("redirect_uris") != ["strict https://home.%s/api/auth/callback/oidc" % domain]:
+    problems.append("Homarr's redirect URI is %s, not strict https://home.%s/api/auth/callback/oidc, where Homarr's "
+                    "sign-in returns" % (homarr.get("redirect_uris"), domain))
+if not any("Host(`home.%s`)" % domain in rule for rule, _ in routers.values()):
+    problems.append("no router answers for home.%s, where Homarr's sign-in returns" % domain)
+if not any(b.startswith("group:") for b in homarr.get("bindings", [])):
+    problems.append("Homarr's application is bound to no group: everyone who can sign in would get a Homarr account")
+for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group:")):
+    problems.append("Homarr's application is bound to %s, not a group: Homarr places an account by the groups it "
+                    "admits, and this admits people no group names" % b)
+
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
@@ -3995,11 +4013,12 @@ identity = next(p for p in sys.argv[5:] if p.endswith("identity.yaml"))
 services = (yaml.safe_load(open(identity)) or {}).get("services") or {}
 worker = services.get("authentik-worker", {}).get("environment") or {}
 server = services.get("authentik-server", {}).get("environment") or {}
-for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET")):
+for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET"),
+                    ("HOMARR_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET")):
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
                         % (key, source))
-for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
+for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
@@ -4007,8 +4026,8 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
-      "prefix, and invitations lead to Jellyfin, outside gateway-admins, through a second factor"
-      % (sum(len(r) for r in guarded.values()), admin_routes))
+      "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; and Homarr's client "
+      "returns to its own route and admits by group alone" % (sum(len(r) for r in guarded.values()), admin_routes))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -5233,6 +5252,7 @@ if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
 else
   media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
            JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
+           HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
            MEDIA_PROFILES="${MEDIA_PROFILES:-}" \
            AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" KUMA_DECLARED="${RENDERED}/.kuma.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
@@ -5316,6 +5336,64 @@ else:
         print("OK   the %d media monitors wait for the profiles their services run under, and ask what their "
               "healthchecks ask" % count)
 
+# The OpenID clients access.yaml declares, by provider name; none when it
+# could not be read, which the access check above has already failed.
+try:
+    clients = json.loads(pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", "")).read_text()).get("oidc") or {}
+except (OSError, ValueError):
+    clients = {}
+
+# Homarr gives a board to the groups its declaration names, and Authentik's
+# groups claim puts each account in them by name: a group only one side names
+# is empty for good, or admitted to nothing. Its issuer must be the
+# application access.yaml declares for its client. Both are files there, read
+# whether or not that checkout has a .env.
+homarr = clients.get("Homarr")
+if homarr:
+    wrong, admitted = [], {b.split(":", 1)[1] for b in homarr["bindings"] if b.startswith("group:")}
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    groups = service = None
+    for path in [repo / "config/static/homarr/dashboard.yaml"] + sorted(repo.glob("stacks/*.yaml")):
+        try:
+            doc = yaml.safe_load(path.read_text()) if yaml else {}
+            if not isinstance(doc, dict):
+                raise ValueError("not a mapping")
+        except (OSError, ValueError, yaml.YAMLError if yaml else ValueError) as exc:
+            wrong.append("%s cannot be read: %s" % (path.relative_to(repo), " ".join(str(exc).split())[:160]))
+            continue
+        if path.parent.name == "homarr":
+            groups = doc.get("groups")
+        else:
+            service = (doc.get("services") or {}).get("homarr") or service
+    if not yaml:
+        print("NOTE selfhost-media's Homarr groups and issuer NOT compared - PyYAML is missing")
+    else:
+        if not wrong and not isinstance(groups, dict):
+            wrong.append("config/static/homarr/dashboard.yaml has no groups: mapping, so it names no group Homarr "
+                         "gives a board to")
+        elif not wrong:
+            for g in sorted(set(groups) - admitted):
+                wrong.append("Homarr declares group %s, which Authentik does not admit to Homarr: a Homarr group no "
+                             "Authentik binding admits is empty for good" % g)
+            for g in sorted(admitted - set(groups)):
+                wrong.append("Homarr gives no group, and so no board, to %s, which Authentik admits to it" % g)
+        environment = (service or {}).get("environment") or {}
+        if isinstance(environment, list):
+            environment = dict(str(e).partition("=")[::2] for e in environment)
+        issuer = str(environment.get("AUTH_OIDC_ISSUER") or "")
+        slug = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/", issuer)
+        if service and (not slug or slug.group(1) != homarr["app"]):
+            wrong.append("Homarr asks %r for its issuer, not https://auth.${DOMAIN}/application/o/%s/, the "
+                         "application access.yaml declares for its client" % (issuer, homarr["app"]))
+        if wrong:
+            print("FAIL selfhost-media's " + "; ".join(wrong))
+        else:
+            print("OK   selfhost-media's Homarr gives boards to exactly the groups its client admits (%s), and asks "
+                  "the issuer access.yaml declares" % ", ".join(sorted(admitted)))
+
 env = repo / ".env"
 if env.is_file():
     theirs = {}
@@ -5348,8 +5426,7 @@ if env.is_file():
         m = re.match(r"\s*(JELLYFIN_SSO_[A-Z_]+)=(.*)$", line)
         if m:
             sso[m.group(1)] = m.group(2).strip()
-    declared = pathlib.Path(os.environ.get("AUTHENTIK_DECLARED", ""))
-    oidc = (json.loads(declared.read_text()).get("oidc") or {}).get("Jellyfin") if declared.is_file() else {}
+    oidc = clients.get("Jellyfin")
     if not oidc:
         print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
     elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
@@ -5369,6 +5446,29 @@ if env.is_file():
             print("FAIL selfhost-media's " + "; ".join(wrong))
         else:
             print("OK   selfhost-media's Jellyfin client ID, secret and groups are the ones access.yaml declares")
+
+    # Homarr's client likewise. Its ID ships filled there and the homarr
+    # profile ships off, so an empty secret is a sign-in not set up yet.
+    sso = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(HOMARR_SSO_CLIENT_(?:ID|SECRET))=(.*)$", line)
+        if m:
+            sso[m.group(1)] = m.group(2).strip()
+    if not homarr:
+        print("NOTE selfhost-media's Homarr client NOT compared - access.yaml could not be read")
+    elif not sso.get("HOMARR_SSO_CLIENT_SECRET"):
+        print("NOTE selfhost-media's Homarr sign-in is not configured there yet: its HOMARR_SSO_CLIENT_SECRET is this"
+              " .env's HOMARR_OIDC_CLIENT_SECRET")
+    else:
+        wrong = []
+        if sso.get("HOMARR_SSO_CLIENT_ID") != homarr["client_id"]:
+            wrong.append("HOMARR_SSO_CLIENT_ID is %r, not %r" % (sso.get("HOMARR_SSO_CLIENT_ID"), homarr["client_id"]))
+        if sso["HOMARR_SSO_CLIENT_SECRET"] != os.environ["HOMARR_OIDC_CLIENT_SECRET"]:
+            wrong.append("HOMARR_SSO_CLIENT_SECRET is not this .env's HOMARR_OIDC_CLIENT_SECRET")
+        if wrong:
+            print("FAIL selfhost-media's " + "; ".join(wrong))
+        else:
+            print("OK   selfhost-media's Homarr client ID and secret are the ones access.yaml declares")
 print("DONE")
 MEDIAPY
 )"

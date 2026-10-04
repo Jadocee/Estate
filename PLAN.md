@@ -78,11 +78,13 @@ In this order. Each step names where its detail lives.
    `make firewall` (keep), `make up`, `make adguard`; copy only the
    certificate to the Pi's `STANDBY_ADGUARD_CERT`. Every sync fails until
    both are done.
-3. **On the Pi**, `make reload`, and type `keep` at the firewall step. This
-   loads B1's `ct status dnat` accepts and loopback drop, D1's
-   `IPv6AcceptRA=no`, D2's `gw-ddns` rules and B2's switch (off). Inside the
-   120-second window, run the checks in AGENTS.md §7.21; then the
-   `nft list table ip raw` and `nc` checks it lists.
+3. **On the Pi**, first add `HOMARR_OIDC_CLIENT_SECRET` to `.env`, set to the
+   output of `openssl rand -hex 32`: `make validate`, and every Compose
+   command, refuse to run without it (step 11). Then `make reload`, and type
+   `keep` at the firewall step. This loads B1's `ct status dnat` accepts and
+   loopback drop, D1's `IPv6AcceptRA=no`, D2's `gw-ddns` rules and B2's switch
+   (off). Inside the 120-second window, run the checks in AGENTS.md §7.21;
+   then the `nft list table ip raw` and `nc` checks it lists.
 4. **Set the new `.env` values** where wanted, each documented in
    `.env.example`: `CF_DDNS_API_TOKEN` together with `COMPOSE_PROFILES=ddns`,
    since `make validate` refuses either without the other (D2: a token of its
@@ -130,6 +132,24 @@ In this order. Each step names where its detail lives.
     reach the new `access.log`. Then `make validate` and `make smoke` on the
     Pi, the Zero and the VM; `./scripts/client-check.sh` from a LAN client;
     and report anything that differs from AGENTS.md as a §8 row or a fix.
+11. **Homarr, the household's dashboard** (selfhost-media's
+    docs/02-install.md, "Homarr"). Step 3's `make reload` already rendered
+    its route on `chain-household` and applied its two Authentik
+    applications. On the media VM: pull, `apt install python3-yaml`, copy the
+    Pi's `HOMARR_OIDC_CLIENT_SECRET` into `HOMARR_SSO_CLIENT_SECRET`, add
+    `homarr` to `COMPOSE_PROFILES`, and `make reload`. Its image has not run
+    anywhere yet, so check it there first: `docker compose ps` shows
+    `media-homarr` healthy, `docker top media-homarr` shows every process as
+    `PUID`, `docker logs media-homarr` has no permission error, and
+    `make smoke` passes. Then on the Pi add `homarr` to `MEDIA_PROFILES`,
+    `make reload` (Uptime Kuma watches it from then on) and `make validate`
+    with the media checkout beside, which compares the secret, the client ID,
+    the issuer and the groups. Last, from a LAN client and from a phone on
+    WireGuard, open `https://home.${DOMAIN}`: Authentik asks for the second
+    factor, a household account lands on the media board and an
+    administrator on the admin board, a load with a cold cache shows no 429
+    (the browser's network panel, or Traefik's access log for `homarr@file`),
+    and Homarr's sign-out lands on Authentik's "logged out" page.
 
 ---
 

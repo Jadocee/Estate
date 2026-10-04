@@ -84,7 +84,8 @@ import difflib, hashlib, json, os, re, sys
 import yaml
 
 ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
-       "JELLYFIN_OIDC_CLIENT_SECRET": os.environ.get("JELLYFIN_OIDC_CLIENT_SECRET", "")}
+       "JELLYFIN_OIDC_CLIENT_SECRET": os.environ.get("JELLYFIN_OIDC_CLIENT_SECRET", ""),
+       "HOMARR_OIDC_CLIENT_SECRET": os.environ.get("HOMARR_OIDC_CLIENT_SECRET", "")}
 
 
 class Tag:

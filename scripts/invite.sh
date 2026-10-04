@@ -101,6 +101,6 @@ Invitation ${name}, for one use, until ${expires}:
   https://auth.${DOMAIN}/if/flow/household-enrollment/?itoken=${token}
 
 The account it makes enrols a passkey or an authenticator app before its first
-sign-in, and joins jellyfin-users, which Jellyfin admits. So does every route
-whose application is bound to no group: ${open_routes:-each route on chain-authenticated or chain-household (make validate lists the routers)}.
+sign-in, and joins jellyfin-users, which Jellyfin and Homarr admit. So does
+every route whose application is bound to no group: ${open_routes:-each route on chain-authenticated or chain-household (make validate lists the routers)}.
 DONE

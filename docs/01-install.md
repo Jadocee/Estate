@@ -30,7 +30,7 @@ later command as you could not read it.
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
 | `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, or, for CrowdSec, on an older `config/static/crowdsec/acquis.yaml` |
-| `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
+| `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)) |
@@ -252,7 +252,7 @@ changes only what differs:
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater |
 | `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or, for CrowdSec, a changed `config/static/crowdsec/acquis.yaml`, which it mounts as it is. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
-| `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` reaches Jellyfin's client, and an edit made in the UI since is undone. While they agree nothing is written |
+| `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` or `HOMARR_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always, and for a fresh SSH login first, inside the same 120 seconds, when `trusted_admin` changes, then restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
@@ -262,8 +262,8 @@ changes only what differs:
 
 Every reload ends by naming what `.env` also describes and no script here can
 change: the router, the public DNS records, AdGuard's own settings,
-selfhost-media's copy of Jellyfin's client secret, and the configuration each
-device already imported.
+selfhost-media's copies of Jellyfin's and Homarr's client secrets, and the
+configuration each device already imported.
 
 **wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once,
 on its first start, into a database of its own. The vpn step sets them there
@@ -573,6 +573,7 @@ openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
@@ -586,8 +587,10 @@ secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
 value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 `make validate` compares the two when that checkout sits beside this one. To
 rotate it, change it in both, then `make reload` here and `make sso` there.
-Both sit in the worker's environment, with `PG_PASS`; the server is given
-neither.
+`HOMARR_OIDC_CLIENT_SECRET` is Homarr's, the dashboard's, likewise: there it
+is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
+All three sit in the worker's environment, with `PG_PASS`; the server is
+given none of them.
 
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
 takes it once, on its first start, hashes it into its own database and never
@@ -1206,6 +1209,10 @@ ahead of the code.
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
      `JELLYFIN_OIDC_CLIENT_SECRET`: selfhost-media's docs/02-install.md takes
      it from there;
+   - Homarr's OpenID client, `homarr`, whose secret is
+     `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
+     `gateway-admins`, the groups Homarr gives boards to: selfhost-media's
+     docs/02-install.md takes it from there too;
    - the invitation flow. `make invite FOR=<name>` prints a link that works
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
@@ -1241,8 +1248,11 @@ ahead of the code.
 
    An install from before the blueprints keeps `akadmin` as it is: set
    `AUTHENTIK_BOOTSTRAP_PASSWORD` to a generated value, which a database
-   Authentik has set up never reads, add `JELLYFIN_OIDC_CLIENT_SECRET`, and
-   `make reload`. A provider or application made by hand under the same
+   Authentik has set up never reads, add `JELLYFIN_OIDC_CLIENT_SECRET` and
+   `HOMARR_OIDC_CLIENT_SECRET`, and `make reload`. An install from before
+   Homarr's client adds `HOMARR_OIDC_CLIENT_SECRET` alone, from
+   `openssl rand -hex 32`, before anything else: every Compose command stops
+   without it. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
 

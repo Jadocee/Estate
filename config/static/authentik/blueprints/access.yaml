@@ -1,7 +1,7 @@
 # Who reaches what, declared here rather than clicked together in Authentik's
 # UI: the three groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
-# and the OpenID client Jellyfin's SSO plugin signs in through.
+# and the OpenID clients Jellyfin's SSO plugin and Homarr sign in through.
 #
 # Every chain-admin router has an application here bound to gateway-admins.
 # An application with no binding admits anyone who can sign in, which is what
@@ -10,7 +10,7 @@
 # router, and an admin application without its binding.
 #
 # The worker applies this when it first finds it and whenever the file
-# changes. DOMAIN and JELLYFIN_OIDC_CLIENT_SECRET arrive through the worker's
+# changes. DOMAIN and the clients' secrets arrive through the worker's
 # environment, which the file's hash does not see, so setup.sh applies it again
 # on every install and reload (scripts/authentik-blueprints.sh).
 version: 1
@@ -396,8 +396,8 @@ entries:
 
   homarr:
     # Forward auth on home.DOMAIN, unbound like the DMZ API's: anyone who can
-    # sign in passes the edge, and Homarr's own sign-in decides who gets a
-    # board. Hidden from the library: it guards the host, and opens nothing.
+    # sign in passes the edge, and the client below decides who gets a Homarr
+    # identity. Hidden from the library, where the client's tile stands for it.
     - model: authentik_providers_proxy.proxyprovider
       id: provider-home
       identifiers: {name: Homarr forward auth}
@@ -408,6 +408,38 @@ entries:
       id: app-home
       identifiers: {slug: home}
       attrs: {name: Homarr forward auth, group: Media, provider: !KeyOf provider-home, meta_hide: true}
+    # The client the media repository's Homarr signs in through: its
+    # HOMARR_SSO_CLIENT_ID is this client_id, and its secret this secret.
+    # Upstream's profile scope, unprefixed: Homarr keeps an OpenID account
+    # apart from a local one of the same name (packages/auth/adapter.ts), and
+    # syncs its groups from that scope's groups claim. No e-mail scope.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-homarr
+      identifiers: {name: Homarr}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: homarr
+        client_secret: !Env HOMARR_OIDC_CLIENT_SECRET
+        # Homarr exchanges one code per sign-in and keeps its own session.
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://home.%s/api/auth/callback/oidc, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    - model: authentik_core.application
+      id: app-homarr
+      identifiers: {slug: homarr}
+      attrs: {name: Homarr, group: Media, provider: !KeyOf provider-homarr}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-homarr, group: !KeyOf jellyfin-users}
+      attrs: {order: 0}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-homarr, group: !KeyOf gateway-admins}
+      attrs: {order: 1}
 
   outpost:
     # authentik_host is where the outpost sends a browser to sign in; empty,

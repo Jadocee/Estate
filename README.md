@@ -19,8 +19,8 @@ resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
 zone of its own, which an optional Cloudflare DDNS updater, with a token of
 its own, keeps at a dynamic WAN address. Every Authentik login presents a
 second factor, and Authentik itself is declared rather than clicked together:
-which group reaches each route, Jellyfin's OpenID client, and sign-up by
-single-use invitation alone.
+which group reaches each route, Jellyfin's and Homarr's OpenID clients, and
+sign-up by single-use invitation alone.
 
 ## Topology
 
@@ -242,7 +242,7 @@ matches the resolved address.
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
-│   │   ├── authentik/        blueprints: every route's access, Jellyfin's client, invitations, the second factor
+│   │   ├── authentik/        blueprints: every route's access, Jellyfin's and Homarr's clients, invitations, the second factor
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
@@ -287,8 +287,9 @@ an empty `ipAllowList` or ACL does not look like a failure until it is one.
 Two neighbours live in repositories of their own. The media VM is
 [selfhost-media](https://github.com/Jadocee/selfhost-media), which this
 gateway fronts through `config/templates/traefik/dynamic/media.yaml.tmpl`.
-`make validate` compares those routes with the ports it publishes, and the
-three shared values in both `.env` files, against a sibling checkout
+`make validate` compares those routes with the ports it publishes, the three
+shared values in both `.env` files, and Jellyfin's and Homarr's OpenID
+clients with what selfhost-media configures, against a sibling checkout
 (`../selfhost-media`, or `MEDIA_REPO`).
 
 The standby is the other: selfhost-gateway-failover, deployed to the Pi Zero
@@ -323,7 +324,7 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
-make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, and api.<domain>
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr, and api.<domain>
 make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make render       # re-render config after editing a template
