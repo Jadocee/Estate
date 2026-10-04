@@ -246,9 +246,12 @@ not converge; `make validate` runs it.
   kept: its key, `HOMARR_API_KEY`, is. The `stack` step makes both on a
   one-off Homarr that publishes nothing, before Homarr first starts, so its
   onboarding is never offered to anyone else.
-- **Sign-in** is Authentik's, with its second factor, and signing out of
-  Homarr signs out of Authentik too. Someone removed from a group keeps that
-  group's boards until their next sign-in, at most 12 hours later.
+- **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
+  ends its session and the gateway's for `home.${DOMAIN}`, and shows
+  Authentik's page, whose "Log out of authentik" ends Authentik's own; until
+  then, the next visit signs straight back in. Someone removed from a group
+  keeps that group's boards until their next sign-in, at most 12 hours
+  later.
 - **What it reaches.** The \*arrs and qBittorrent by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
   no Docker socket. Each browser fetches the icons from jsDelivr.
