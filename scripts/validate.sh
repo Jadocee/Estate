@@ -3968,6 +3968,104 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
     problems.append("Homarr's application is bound to %s, not a group: Homarr places an account by the groups it "
                     "admits, and this admits people no group names" % b)
 
+
+# Homarr's MCP endpoints make a lasting API key from any session that reaches
+# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
+# session and the groups it was made with. Each request below must be taken on
+# home.${DOMAIN} by a router on noop@internal, and Homarr's own pages by none,
+# as Traefik v3.7.13 chooses: the highest priority, a rule's length unless
+# set (pkg/server/router/router.go L245-247), and of equals none for certain.
+# Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
+# its name in any case; any other matcher this does not read leaves the
+# answer unknown, and unknown fails.
+def matches(node, req):
+    kind = node[0]
+    if kind == "not":
+        inner = matches(node[1], req)
+        return None if inner is None else not inner
+    if kind in ("and", "or"):
+        a, b = matches(node[1], req), matches(node[2], req)
+        if kind == "and":
+            return False if False in (a, b) else True if (a, b) == (True, True) else None
+        return True if True in (a, b) else False if (a, b) == (False, False) else None
+    name, args = node[1], node[2]
+    values = lambda: req["headers"].get(args[0].lower(), [])
+    try:
+        if spelt(name, "Host") and len(args) == 1:
+            return host_matches(args[0], req["host"])
+        if spelt(name, "Path") and len(args) == 1:
+            return req["path"] == args[0]
+        if spelt(name, "PathPrefix") and len(args) == 1:
+            return req["path"].startswith(args[0])
+        if spelt(name, "PathRegexp") and len(args) == 1:
+            return re.search(args[0], req["path"]) is not None
+        if spelt(name, "Method") and len(args) == 1:
+            return req["method"] == args[0].upper()
+        if spelt(name, "Header") and len(args) == 2:
+            return args[1] in values()
+        if spelt(name, "HeaderRegexp") and len(args) == 2:
+            return any(re.search(args[1], v) for v in values())
+    except re.error:
+        return None
+    return None
+
+
+served = []
+for key, r in http["routers"].items():
+    points = r.get("entrypoints") or ["websecure"]
+    if "websecure" not in points:
+        continue
+    rule = str(r.get("rule") or "")
+    try:
+        node = parse_rule(rule)
+    except (ValueError, IndexError):
+        node = None
+    try:
+        rank = int(r.get("priority") or 0) or len(rule)
+    except (TypeError, ValueError):
+        rank = len(rule)
+    served.append((rank, key.rsplit("@", 1)[0], node, str(r.get("service") or "")))
+served.sort(key=lambda s: -s[0])
+
+
+def taken(req):
+    for rank, name, node, service in served:
+        found = matches(node, req) if node else None
+        if found is False:
+            continue
+        if found is None:
+            return None, "router %s's rule, at priority %d, cannot be read for it" % (name, rank)
+        tied = [n for r, n, nd, _ in served if r == rank and n != name and (matches(nd, req) if nd else None) is not False]
+        if tied:
+            return None, "routers %s and %s may both take it at priority %d" % (name, tied[0], rank)
+        return (name, service), None
+    return None, "no router takes it"
+
+
+home = "home.%s" % domain
+for method, path, header, refused in (
+        ("POST", "/api/mcp/oauth/register", None, True), ("GET", "/api/mcp/oauth/authorize", None, True),
+        ("POST", "/api/mcp/oauth/token", None, True), ("POST", "/api/mcp", None, True),
+        ("POST", "/api/mcp/mcp", None, True), ("GET", "/.well-known/oauth-authorization-server", None, True),
+        ("GET", "/.WELL-KNOWN/oauth-protected-resource/api/mcp", None, True),
+        ("GET", "/api/trpc/apiKeys.getAll", ("ApiKey", "0.0"), True), ("GET", "/api/apps", ("ApiKey", "0.0"), True),
+        ("GET", "/api/trpc/board.getAllBoards", ("Authorization", "Bearer 0.0"), True),
+        ("GET", "/", None, False), ("GET", "/boards/media", None, False),
+        ("GET", "/api/trpc/board.getAllBoards", None, False), ("GET", "/api/auth/callback/oidc", None, False)):
+    what = "%s %s on %s%s" % (method, path, home, " with an %s header" % header[0] if header else "")
+    winner, why = taken({"host": home, "path": path, "method": method,
+                         "headers": {header[0].lower(): [header[1]]} if header else {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Homarr's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: %s" % (what, winner[0], (
+            "an API key outlives the session and the groups it was made with" if header else
+            "Homarr's MCP endpoints make a lasting API key from any session that reaches them")))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
+                        % (what, winner[0]))
+
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
@@ -4026,8 +4124,10 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
-      "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; and Homarr's client "
-      "returns to its own route and admits by group alone" % (sum(len(r) for r in guarded.values()), admin_routes))
+      "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
+      "returns to its own route and admits by group alone; and at home.%s Traefik refuses Homarr's MCP "
+      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route"
+      % (sum(len(r) for r in guarded.values()), admin_routes, domain))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when

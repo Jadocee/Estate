@@ -149,7 +149,8 @@ In this order. Each step names where its detail lives.
     factor, a household account lands on the media board and an
     administrator on the admin board, a load with a cold cache shows no 429
     (the browser's network panel, or Traefik's access log for `homarr@file`),
-    and Homarr's sign-out lands on Authentik's "logged out" page.
+    Homarr's sign-out lands on Authentik's "logged out" page, and
+    `./scripts/client-check.sh` finds Homarr's MCP endpoints refused.
 
 ---
 
