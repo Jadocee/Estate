@@ -22,8 +22,6 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr"
-
 # --- .env as Compose and the scripts both read it -----------------------------
 # Compose reads more than KEY=value, and load_env reads nothing else. A quoted
 # value, whitespace around it or around '=', a ' #' comment, a carriage return

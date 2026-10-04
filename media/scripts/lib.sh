@@ -103,6 +103,12 @@ MEDIA_NETWORKS=(
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
 MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
 
+# Every Compose profile a service carries. validate.sh refuses any other name
+# in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
+# the invariants to the model with all of these on.
+# shellcheck disable=SC2034  # read by validate.sh
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr"
+
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
 # what the seed step refuses in every mode.
