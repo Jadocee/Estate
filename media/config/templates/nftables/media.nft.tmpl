@@ -83,7 +83,7 @@ table inet media {
     # Authentik - where it is one more LAN client, admitted only to the routes
     # every LAN device already reaches.
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
-    iifname "media-direct" oifname "${LAN_IF}" ip saddr { 172.30.1.53, 172.30.1.96 } ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: the LDAP outpost, and Jellyfin's single sign-on"
+    iifname "media-direct" oifname "${LAN_IF}" ip saddr 172.30.1.96 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Jellyfin's single sign-on"
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
 
     iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress only: answers the Pi, starts nothing"

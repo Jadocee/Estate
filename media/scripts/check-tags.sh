@@ -2,11 +2,15 @@
 # Reports which pinned images have moved on upstream. It changes nothing:
 # bumping a tag is a decision, recorded in AGENTS.md, not a chore.
 #
-# Adapted from the gateway's scripts/check-tags.sh, with three differences:
+# Adapted from the gateway's scripts/check-tags.sh, with five differences:
 # the platform asserted is linux/amd64, which the VM is; GHCR tag lists are
 # paged, because the linuxserver repositories hold more than 6000 tags and a
-# single page would report a stale pin as current; and HELD below is this
-# stack's own. A registry that could not be asked is counted, not passed over.
+# single page would report a stale pin as current; on linuxserver, a candidate
+# in another shape is a build tag ending -ls<N>, and one in the pin's shape a
+# release that has such a build tag; a candidate on GHCR, in the pin's shape or
+# another, counts only once its image is dated newer than the pin's; and HELD
+# below is this stack's own. A registry that could not be asked is counted,
+# not passed over.
 #
 # A '!' marks a candidate whose leading version component differs from the
 # pin. Those are not drop-in: read the upstream release notes first.
@@ -29,7 +33,6 @@ TIMEOUT = 25
 HELD = {
     "docker.io/library/postgres": "a major is a pg_upgrade once there is data, not a tag",
     "docker.io/santiagosayshey/profilarr": "V2 is published but upstream calls it a closed beta",
-    "ghcr.io/goauthentik/ldap": "moves with AUTHENTIK_TAG in the gateway, never alone",
 }
 
 
@@ -129,6 +132,36 @@ def literal(tag):
     return max(words, key=len) if words else ""
 
 
+PRE = re.compile(r"(?i)(^|[^a-z])(a|b|alpha|beta|rc|pre|dev|nightly|edge|unstable|pr|custom)([^a-z]|$)")
+
+
+def lead_str(t):
+    m = re.match(r"v?\d+(?:\.\d+)+", t)
+    return m.group(0) if m else ""
+
+
+def lead(t):
+    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    integer or a date stamp, which cannot be told apart from a build number."""
+    m = lead_str(t)
+    return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
+
+
+def newest_built(repo, tag, newer):
+    """The first of newer whose linux/amd64 image was built after the pin."""
+    pinned_at = ghcr_created(repo, tag)
+    for c in newer:
+        if ghcr_created(repo, c) > pinned_at:
+            return c
+    return tag
+
+
+def target(release):
+    """The targetAbi of a plugin release as Jellyfin compares it with its own
+    version: as four components, the missing ones 0."""
+    return (tuple(int(x) for x in str(release.get("targetAbi", "0.0.0")).split(".")) + (0, 0, 0))[:4]
+
+
 behind = 0
 for image in (l.strip() for l in sys.stdin):
     if not image:
@@ -166,46 +199,63 @@ for image in (l.strip() for l in sys.stdin):
         candidates = {c for c in candidates
                       if any(re.match(r"^v?%s[^0-9]" % re.escape(c), b) for b in built)}
     newer = sorted((c for c in candidates if version(c) > version(tag)), key=version, reverse=True)
-    newest = tag
-    if newer and registry == "ghcr.io":
+    # A tag-shape change upstream (jellyfin 10.11.11 -> 12.1ubu2604-ls51, a v
+    # prefix gained or dropped) leaves nothing newer in the shape of the pin,
+    # and "current" would be reported for ever. The gateway compares leading
+    # versions across shapes; here, on linuxserver, only build tags, since its
+    # relics in other shapes (2021.12.16, 20.04.1) carry none. Those that do
+    # (qbittorrent 14.3.8.99202110081405-...-ls157, sonarr 5.14-2.0.0.5344-ls15)
+    # fail the dating below, which is why these are not capped at ten. As in
+    # the gateway, the leading version orders them, so the digits of a suffix
+    # (ubu2604) never outrank a third component; the build breaks a tie.
+    pin = lead(tag)
+    cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:len(pin)] > pin
+                    and not PRE.search(t[len(lead_str(t)):]) and t not in candidates
+                    and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
+                   key=lambda t: (lead(t), version(t)), reverse=True)
+    newest, how = tag, "newer"
+    if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
         # filter above - qbittorrent 14.3.9, built in 2021 - fail this.
         try:
-            pinned_at = ghcr_created(repo, tag)
-            for c in newer[:10]:
-                if ghcr_created(repo, c) > pinned_at:
-                    newest = c
-                    break
+            newest = newest_built(repo, tag, newer[:10]) if newer else tag
+            if newest == tag and cross:
+                newest, how = newest_built(repo, tag, cross), "newer in another tag shape"
         except Exception as exc:
             print("  ?  %-52s could not date the candidates: %s" % (image, exc))
             behind += 1
             continue
     elif newer:
         newest = newer[0]
+    elif cross:
+        newest, how = cross[0], "newer in another tag shape"
     if version(newest) <= version(tag):
         print("  ok %-52s current" % image)
     elif name in HELD:
         print("  -- %-52s held: %s (newest %s)" % (image, HELD[name], newest))
     else:
         major = "!" if version(newest)[:1] != version(tag)[:1] else " "
-        print(" %s-> %-52s newer: %s" % (major, image, newest))
+        print(" %s-> %-52s %s: %s" % (major, image, how, newest))
         behind += 1
 
 # The one pin that is not an image: the SSO plugin for Jellyfin, whose version
-# and hash sit in scripts/jellyfin-sso.sh. Only a release built for the ABI of
-# the pinned Jellyfin is a candidate.
+# and hash sit in scripts/jellyfin-sso.sh. Only a release the pinned Jellyfin
+# can load is a candidate: same line, and a target no newer than the image.
+# Jellyfin 10.11.11 skips a plugin whose targetAbi is above its own version,
+# 10.11.11.0, compared in all four components (PluginManager.cs, LoadManifest).
 label = "jellyfin-plugin-sso (scripts/jellyfin-sso.sh)"
 try:
     pinned = re.search(r"(?m)^SSO_VERSION=(\S+)$", open("scripts/jellyfin-sso.sh").read()).group(1)
-    abi = re.search(r"linuxserver/jellyfin:(\d+\.\d+)\.", open("stacks/library.yaml").read()).group(1)
+    jf = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
+    server = tuple(int(x) for x in jf.groups())
     manifest = fetch("https://raw.githubusercontent.com/9p4/jellyfin-plugin-sso/manifest-release/manifest.json")
     found = [v["version"] for plugin in manifest for v in plugin["versions"]
-             if str(v.get("targetAbi", "")).startswith(abi + ".")]
+             if server[:2] <= target(v) <= server + (0,)]
     newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))
     else:
-        print("  -> %-52s newer: %s - move SSO_VERSION and SSO_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        print("  -> %-52s newer: %s - move SSO_VERSION, SSO_SHA256 and SSO_ASSEMBLIES together" % ("%s %s" % (label, pinned), newest))
         behind += 1
 except Exception as exc:                                  # noqa: BLE001 - report, count
     print("  ?  %-52s could not query: %s" % (label, exc))
@@ -223,12 +273,13 @@ try:
     server = tuple(int(x) for x in jf.groups())
     manifest = fetch("https://raw.githubusercontent.com/intro-skipper/manifest/main/%d.%d/manifest.json" % server[:2])
     found = [v["version"] for plugin in manifest if plugin.get("guid") == guid for v in plugin["versions"]
-             if tuple(int(x) for x in str(v.get("targetAbi", "0.0.0")).split(".")[:3]) <= server]
+             if target(v) <= server + (0,)]
     newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))
     else:
-        print("  -> %-52s newer: %s - move INTRO_SKIPPER_VERSION and INTRO_SKIPPER_SHA256 together" % ("%s %s" % (label, pinned), newest))
+        print("  -> %-52s newer: %s - move INTRO_SKIPPER_VERSION, INTRO_SKIPPER_SHA256,"
+              " INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI together" % ("%s %s" % (label, pinned), newest))
         behind += 1
 except Exception as exc:                                  # noqa: BLE001 - report, count
     print("  ?  %-52s could not query: %s" % (label, exc))

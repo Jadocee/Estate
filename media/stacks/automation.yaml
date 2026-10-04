@@ -14,7 +14,7 @@ services:
   # answer, so its list has to follow COMPOSE_PROFILES rather than name
   # everything. It runs on every `up`, before anything that reads its output.
   config-render:
-    image: docker.io/library/alpine:3.24
+    image: docker.io/library/alpine:3.24.2
     container_name: media-config-render
     restart: "no"
     network_mode: none

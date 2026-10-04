@@ -23,11 +23,11 @@ declare -A WHAT=(
   [validate]="scripts/validate.sh"
   [host]="the account, the trees, Docker's daemon.json and the networks (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
-  [seed]="qBittorrent's account and key, Jellyfin's known proxy (root)"
+  [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper (root)"
-  [sso]="Jellyfin's sign-in through Authentik, once its client ID is in .env (root)"
+  [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
   [schedule]="the heal, backup, drill and smoke timers (root)"
   [smoke]="prove the running stack works and does not leak (root)"
@@ -62,7 +62,7 @@ step_preflight() {
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
-    echo "Missing: ${missing[*]}. docs/02-install.md, step 1, installs them." >&2
+    echo "Missing: ${missing[*]}. docs/02-install.md, section 1, installs them." >&2
     return 1
   fi
   local v
@@ -140,9 +140,12 @@ GEN
   }
   put() {
     local key="$1" value="$2"
-    python3 - .env "${key}" "${value}" <<'PUT'
-import sys
-path, key, value = sys.argv[1:]
+    # In the environment, which /proc shows only to this account and root; as
+    # an argument, every local account could read it while python ran.
+    PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
+import os, sys
+path, key = sys.argv[1:]
+value = os.environ["PUT_VALUE"]
 lines = open(path).read().splitlines()
 for i, line in enumerate(lines):
     if line.startswith(key + "="):
@@ -152,17 +155,32 @@ else:
     lines.append(f"{key}={value}")
 open(path, "w").write("\n".join(lines) + "\n")
 PUT
+    # load_env exported the empty value, and the stack step's Compose takes
+    # this process's environment over .env.
+    export "${key}=${value}"
     changed=1
   }
-  state() { as_root test -e "$1"; }
+  # Whether an app has left state at the path, asked as root and answered in
+  # words: sudo exits 1 when it cannot authenticate, as test does for a
+  # missing path, so no answer stops the step.
+  state() {
+    local answer
+    answer="$(as_root sh -c "if $1; then echo yes; else echo no; fi" sh "$2")" || true
+    case "${answer}" in
+      yes|no) echo "${answer}" ;;
+      *) echo "sudo failed, so whether $2 holds state is unknown; nothing was generated over it." >&2
+         return 1 ;;
+    esac
+  }
 
-  local app key file existing
+  local app key file existing held
   for pair in sonarr:SONARR_API_KEY radarr:RADARR_API_KEY prowlarr:PROWLARR_API_KEY \
               lidarr:LIDARR_API_KEY bookshelf:BOOKSHELF_API_KEY; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
     file="${CONFIG_ROOT}/${app}/config.xml"
-    if state "${file}"; then
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
       existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')"
       if [[ -z "${existing}" ]]; then
         echo "${file} exists and holds no API key this can adopt; set ${key} by hand." >&2
@@ -176,15 +194,35 @@ PUT
     fi
   done
 
-  if [[ -z "${QBITTORRENT_PASSWORD:-}" || -z "${QBITTORRENT_API_KEY:-}" ]]; then
-    if state "${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"; then
-      echo "qBittorrent already has a configuration, and .env lacks its password or API key." >&2
-      echo "Put the account you use into .env, then: docker compose stop qbittorrent &&" >&2
+  # The *arrs store qBittorrent's password, so one its configuration holds is
+  # never replaced. Its API key is stored nowhere but there, and every consumer
+  # reads it from .env: the configuration's is adopted, or a new one made,
+  # which the seed step then writes into it.
+  file="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
+  if [[ -z "${QBITTORRENT_PASSWORD:-}" ]]; then
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      echo "qBittorrent already has a configuration, and .env lacks its password." >&2
+      echo "Put the account you use into .env and run this again, then, with qBittorrent stopped," >&2
       echo "sudo ./scripts/seed.sh --converge. Every *arr that stores the password needs it too." >&2
       return 1
     fi
-    [[ -n "${QBITTORRENT_PASSWORD:-}" ]] || { put QBITTORRENT_PASSWORD "$(gen 24)"; echo "generated QBITTORRENT_PASSWORD"; }
-    [[ -n "${QBITTORRENT_API_KEY:-}" ]] || { put QBITTORRENT_API_KEY "$(gen qbt)"; echo "generated QBITTORRENT_API_KEY"; }
+    put QBITTORRENT_PASSWORD "$(gen 24)"
+    echo "generated QBITTORRENT_PASSWORD"
+  fi
+  if [[ -z "${QBITTORRENT_API_KEY:-}" ]]; then
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    existing=""
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"^WebUI\\APIKey=(qbt_[A-Za-z0-9]{28})$", sys.stdin.read(), re.M); print(m.group(1) if m else "")')" || return 1
+    fi
+    if [[ -n "${existing}" ]]; then
+      put QBITTORRENT_API_KEY "${existing}"
+      echo "adopted QBITTORRENT_API_KEY from ${file}"
+    else
+      put QBITTORRENT_API_KEY "$(gen qbt)"
+      echo "generated QBITTORRENT_API_KEY"
+    fi
   fi
 
   # Postgres takes its password once, at initdb; a new one would not open the
@@ -192,7 +230,8 @@ PUT
   for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
-    if as_root sh -c "[ -n \"\$(ls -A '${CONFIG_ROOT}/${app}' 2>/dev/null)\" ]"; then
+    held="$(state '[ -n "$(ls -A "$1" 2>/dev/null)" ]' "${CONFIG_ROOT}/${app}")" || return 1
+    if [[ "${held}" == yes ]]; then
       echo "${CONFIG_ROOT}/${app} holds a database, and ${key} is empty." >&2
       echo "Restore the old .env's value, or remove that directory to start the database afresh." >&2
       return 1
@@ -225,9 +264,37 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
+  # Compose counts a service whose profile is off as declared, not orphaned
+  # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
+  # container running on the configuration it last had, and heal.sh would
+  # bring a namespace member of it back. A service no stack file declares any
+  # more is an orphan, which --remove-orphans removes and rm refuses by name.
+  local enabled declared svc off=()
+  enabled="$(docker compose config --services)" || return 1
+  declared="$(docker compose --profile '*' config --services)" || return 1
+  while IFS= read -r svc; do
+    if grep -qxF "${svc}" <<<"${declared}" && ! grep -qxF "${svc}" <<<"${enabled}"; then off+=("${svc}"); fi
+  done < <(docker ps -a --filter label=com.docker.compose.project=media \
+             --format '{{.Label "com.docker.compose.service"}}' | sort -u)
+  if (( ${#off[@]} )); then
+    echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
+    docker compose rm -s -f "${off[@]}"
+  fi
   # Compose recreates whatever a changed .env or stack file touched; the
   # namespace members follow gluetun through depends_on restart: true.
-  docker compose up -d --remove-orphans --wait --wait-timeout 600
+  # It cannot see daemon.json: a container live-restore kept running through
+  # host-prep's restart of Docker keeps the DNS servers it started with, which
+  # the firewall stops admitting once DNS_SERVERS changes.
+  local since name started stale=() recreate=()
+  since="$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 0)"
+  while read -r name started; do
+    if (( $(date -d "${started}" +%s) < since )); then stale+=("${name#/}"); fi
+  done < <(docker ps -q --filter name=^media- | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}')
+  if (( ${#stale[@]} )); then
+    echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
+    recreate=(--force-recreate)
+  fi
+  docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
 }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
@@ -250,12 +317,16 @@ elif [[ -n "${from}" ]]; then
   while [[ "${run[0]}" != "${from}" ]]; do run=("${run[@]:1}"); done
 fi
 
+step_failed() {
+  echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
+}
 for s in "${run[@]}"; do
   echo "==> ${s}: ${WHAT[${s}]}"
   ${dry} && continue
-  if ! "step_${s}"; then
-    echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
-    exit 1
-  fi
+  # Called bare: as a condition, set -e would be off for the whole step, and
+  # a command failing part-way through it would pass unnoticed.
+  trap step_failed EXIT
+  "step_${s}"
+  trap - EXIT
 done
 echo "Done."

@@ -16,9 +16,14 @@ esac
 
 (
   exec >/proc/1/fd/1 2>&1
+  # The key reaches wget in a wgetrc of its own, not as --header: an argument
+  # is in a /proc cmdline every account on the VM can read. wget takes
+  # --config only from a regular file (utils.c, file_exists_p), not stdin.
+  conf="$(mktemp)"
+  trap 'rm -f "${conf}"' EXIT
+  printf 'header = Authorization: Bearer %s\n' "${QBITTORRENT_API_KEY}" >"${conf}"
   tries=0
-  until wget -q -O /dev/null -T 10 \
-      --header "Authorization: Bearer ${QBITTORRENT_API_KEY}" \
+  until wget -q -O /dev/null -T 10 --config="${conf}" \
       --post-data "json={\"listen_port\":${port},\"random_port\":false,\"upnp\":false}" \
       http://127.0.0.1:8080/api/v2/app/setPreferences; do
     tries=$((tries + 1))

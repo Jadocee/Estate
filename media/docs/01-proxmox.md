@@ -320,12 +320,15 @@ Setup's `transcode` step, or `make transcode` later, proves each one on the
 card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
 container, as its account, the way Jellyfin 10.11 does. A codec passes only if
 its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
-encoded on the card. The step then sets Jellyfin's Dashboard, Playback,
-Transcoding page to NVENC with exactly those codecs. It names anything the
-card cannot do and sets nothing until the list is corrected, because
-Jellyfin fails every stream in a codec it believes the card decodes when the
-card cannot. `make smoke` repeats the proof daily, so a kernel or driver
-update that takes the card away is reported before a film fails to play.
+encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
+make a sample of it, and the step and `make smoke` say so; any other codec it
+cannot make a sample of fails. The step then sets Jellyfin's Dashboard,
+Playback, Transcoding page to NVENC with exactly those codecs. It names
+anything the card cannot do and sets nothing until the list is corrected,
+because Jellyfin fails every stream in a codec it believes the card decodes
+when the card cannot. `make smoke` repeats the proof daily, so a kernel or
+driver update that takes the card away is reported before a film fails to
+play.
 
 | Codec | The GTX 1070 Ti decodes | and encodes |
 |---|---|---|
@@ -352,6 +355,7 @@ GPU workers; a Dispatcharr stream profile whose FFmpeg arguments use
 | `make transcode`: `nvidia-smi is not in the container` | Jellyfin's container was made without the card: `make up` recreates it from `COMPOSE_FILE` |
 | `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `apt install libnvidia-encode1 libnvcuvid1` |
 | `make transcode`: `the card refused it` | the card cannot decode that codec: take it out of `JELLYFIN_HW_DECODE` |
+| `make transcode`: `NVDEC was not tried on` | FFmpeg could not make that codec's sample, so the card was never asked: run it again, and if it still fails, take the codec out of `JELLYFIN_HW_DECODE` for the CPU to decode |
 
 ## 4. Backups, and rebuilding the VM
 

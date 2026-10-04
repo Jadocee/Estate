@@ -72,11 +72,11 @@ make setup
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account, the trees, `daemon.json`, the five networks |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
-| `seed` | root | qBittorrent's account, key and binding; Jellyfin's known proxy |
+| `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images and waits for every container |
-| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio |
+| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 9 below) |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
-| `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`) for the gateway's Authentik to answer, saying what stands in the way |
+| `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
@@ -119,8 +119,9 @@ Authentik session first and then for the app's own login.
    seeding).
 4. **Jellyfin** - `https://media.${DOMAIN}`: the wizard, then libraries at
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
-   the wizard makes stays the one local administrator, with a long password:
-   it is the way in while Authentik is down. The Pi is already a known proxy.
+   the wizard makes stays the one local administrator, with a long password
+   and a name that does not begin `sso-` (docs/03-services.md): it is the way
+   in while Authentik is down. The Pi is already a known proxy.
    With an Intel or AMD GPU, Dashboard, Playback, Transcoding: VAAPI or QSV,
    device `/dev/dri/renderD128`. Make an API key (Dashboard, API Keys) for the
    \*arrs, Seerr, Jellystat, Janitorr and the next step, and put it in
@@ -139,8 +140,8 @@ Authentik session first and then for the app's own login.
    waits for that, up to fifteen minutes, and says each minute what it is
    waiting on: a name that does not resolve, nothing listening, a
    certificate not yet issued, Authentik starting, or Authentik without the
-   `jellyfin` application the gateway's blueprints declare. A refusal or a wrong issuer
-   ends the wait at once, since waiting cannot fix either.
+   `jellyfin` application the gateway's blueprints declare. A 403 refusal or
+   a wrong issuer ends the wait at once, since waiting cannot fix either.
 
    People join by invitation: on the Pi, `make invite FOR=<name>` prints a
    link that works once and expires. Whoever opens it chooses a username and
@@ -150,7 +151,9 @@ Authentik session first and then for the app's own login.
    for the password and the second factor. On a television or phone app,
    choose Quick Connect: the app shows a code; approve it from the browser, in
    your user menu, Quick Connect. Someone in neither group is refused, the
-   gateway's own `akadmin` included.
+   gateway's own `akadmin` included. After someone's first sign-in, run
+   `make sso` again: the plugin makes each account with no password, and
+   `make sso` gives it a random one (docs/04-security.md).
 6. **Seerr** (`requests`) - `https://requests.${DOMAIN}`: set it up with
    Jellyfin at `http://jellyfin:8096` as the local administrator, then add
    Sonarr and Radarr at `sonarr:8989` and `radarr:7878` with their `.env`
@@ -170,7 +173,10 @@ Authentik session first and then for the app's own login.
 9. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
    at their route, each with its own login. docs/03-services.md lists every
-   address.
+   address. Once autobrr's account exists, make a key in its Settings, API
+   keys, put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
+   check fails without it, since it reads each action's seeding limits
+   (docs/03-services.md, seeding).
 10. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
    a local Jellyfin account for it - a program's, the one other local account -
    in `JANITORR_JELLYFIN_USER` and
@@ -190,6 +196,13 @@ nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
 install-only steps, applies the firewall only when what it would load differs
-from what is loaded, and lets Compose recreate whatever the change touched.
+from what is loaded or from what the next boot would load, and lets Compose
+recreate whatever the change touched.
+A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
+recreates every container: one that kept running through Docker's restart
+keeps the DNS servers it started with.
 Every `up` also re-renders the profile-aware configurations, so switching a
-profile on or off updates Decluttarr's and Unpackerr's lists with it.
+profile on or off updates Decluttarr's and Unpackerr's lists with it. A
+profile switched off has its containers removed by the stack step of
+`make reload` or `make setup`: Compose itself leaves them running, `make up`
+included.

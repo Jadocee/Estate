@@ -41,12 +41,12 @@ fi
 # dump would sit in 'activating' forever and never reach 'failed' - and so
 # never alert. Each gets a bound.
 service() {
-  local name="$1" timeout="$2" exec="$3" description="$4"
+  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
   cat >"${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
 After=docker.service
-Requires=docker.service
+${docker}=docker.service
 ${on_failure}
 
 [Service]
@@ -71,7 +71,9 @@ service media-heal 5min "${ROOT}/scripts/heal.sh" "Rejoin gluetun's namespace me
 timer media-heal "Every two minutes, rejoin stale namespace members" \
   "OnBootSec=3min" "OnUnitActiveSec=2min" "AccuracySec=15s"
 
-service media-backup 2h "${ROOT}/scripts/backup.sh" "Back up the media stack's configuration and databases"
+# Wants=, not Requires=: a required unit that fails to start cancels this one
+# (systemd.unit(5)), and backup.sh needs Docker only for the Postgres dumps.
+service media-backup 2h "${ROOT}/scripts/backup.sh" "Back up the media stack's configuration and databases" Wants
 timer media-backup "Nightly media stack backup" \
   "OnCalendar=*-*-* 03:15" "RandomizedDelaySec=20min" "Persistent=true"
 
@@ -79,7 +81,11 @@ service media-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest me
 timer media-drill "Weekly media restore drill" \
   "OnCalendar=Sun *-*-* 04:40" "RandomizedDelaySec=20min" "Persistent=true"
 
-service media-smoke 15min "${ROOT}/scripts/smoke.sh" "Prove the running media stack works and does not leak"
+# Longer than the fifteen minutes jellyfin-transcode.sh gives the card's
+# probe, which the smoke test reaches only after its own probes have waited
+# out theirs: a card that hangs then fails by name, and the host checks after
+# it still run.
+service media-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running media stack works and does not leak"
 timer media-smoke "Daily media smoke test" \
   "OnCalendar=*-*-* 05:30" "RandomizedDelaySec=20min" "Persistent=true"
 

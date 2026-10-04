@@ -28,18 +28,26 @@ fi
 want="$(readlink "/proc/${gluetun_pid}/ns/net")"
 
 stale=()
+enabled=""
 while IFS=$'\t' read -r name mode running pid service; do
   [[ "${mode}" == container:* ]] || continue
   if [[ "${running}" == "true" ]]; then
     have="$(readlink "/proc/${pid}/ns/net" 2>/dev/null || true)"
     [[ "${have}" == "${want}" ]] && continue
+    echo "${name}: not in gluetun's current namespace"
   elif [[ "${mode#container:}" == "${gluetun_id}" ]]; then
     # Stopped, but still pointed at the gluetun that is running: its restart
     # policy or its operator will bring it back into the right namespace.
     continue
+  else
+    # Stopped, and pointed at a gluetun that is gone, so only a recreate
+    # starts it again - unless COMPOSE_PROFILES leaves it out, which keeps it
+    # down, and naming it to Compose below would turn its profile back on.
+    [[ -n "${enabled}" ]] || enabled="$(docker compose config --services)"
+    grep -qxF "${service}" <<< "${enabled}" || continue
+    echo "${name}: stopped, and joined to a gluetun that is gone"
   fi
   stale+=("${service}")
-  echo "${name}: not in gluetun's current namespace"
 done < <(docker ps -aq --filter label=com.docker.compose.project=media |
          xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Running}}{{"\t"}}{{.State.Pid}}{{"\t"}}{{index .Config.Labels "com.docker.compose.service"}}' |
          sed 's|^/||')

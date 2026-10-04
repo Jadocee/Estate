@@ -17,7 +17,10 @@
 # Then what the limit cannot see. A force-started torrent, which no share
 # limit stops, fails while it seeds; and with the limit at 0, so does a private
 # indexer in Prowlarr without a Seed Ratio, whose every download would be a
-# hit-and-run.
+# hit-and-run. So does an autobrr action, with the autobrr profile on, that
+# would stop a private tracker's torrent short of what Prowlarr gives the same
+# tracker, its Seed Ratio or its Seed Time, or with none there, as it
+# completes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,11 +45,14 @@ if [[ "$(docker inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" 
   echo "FAIL  media-qbittorrent is not running: docker compose up -d qbittorrent" >&2
   exit 1
 fi
+autobrr=""
+profile_on autobrr && autobrr="http://${VM_MEDIA_HOST}:7474/api"
 
 api_out="$(QBT="http://${VM_MEDIA_HOST}:8080/api/v2" QBT_KEY="${QBITTORRENT_API_KEY}" \
   PROWLARR="http://${VM_MEDIA_HOST}:9696/api/v1" PROWLARR_KEY="${PROWLARR_API_KEY}" \
+  AUTOBRR="${autobrr}" AUTOBRR_KEY="${AUTOBRR_API_KEY:-}" \
   MODE="${mode}" RATIO="${ratio}" python3 - <<'PY'
-import json, os, urllib.error, urllib.parse, urllib.request
+import functools, json, os, re, urllib.error, urllib.parse, urllib.request
 
 env = os.environ
 ratio = float(env["RATIO"]) if env["RATIO"] else None
@@ -79,7 +85,7 @@ def share_limits():
     if not wrong:
         print("OK    qBittorrent %s" % policy)
     elif env["MODE"] == "check":
-        print("FAIL  qBittorrent's share limits differ from .env in: %s" % ", ".join(wrong))
+        print("FAIL  qBittorrent's share limits differ from .env in: %s - make seeding" % ", ".join(wrong))
         return
     else:
         qbt("/app/setPreferences", {"json": json.dumps(dict(want, **({} if ratio is None else {"max_ratio": ratio})))})
@@ -104,16 +110,24 @@ def share_limits():
         print("note  %d torrent(s) seed to limits of their own, an indexer's Seed Ratio or a category's: %s"
               % (len(own), names(own)))
 
+setting = lambda i, name: next((f.get("value") for f in i.get("fields", [])
+                                if f.get("name") == "torrentBaseSettings." + name), None)
+positive = lambda value: isinstance(value, (int, float)) and value > 0
+is_private = lambda i: str(i.get("privacy")).lower() == "private"
+autobrr = lambda path: call(env["AUTOBRR"] + path, {"X-API-Token": env["AUTOBRR_KEY"]})
+
+# Read at most once, for both checks below.
+@functools.lru_cache(maxsize=None)
+def prowlarr():
+    return attempt("Prowlarr", "PROWLARR_API_KEY", lambda: [
+        i for i in call(env["PROWLARR"] + "/indexer", {"X-Api-Key": env["PROWLARR_KEY"]})
+        if str(i.get("protocol")).lower() == "torrent"])
+
 # With nothing seeded, a private tracker's torrent seeds only to the Seed Ratio
 # its indexer hands it through the *arrs.
-def private_indexers():
-    seed_ratio = lambda i: next((f.get("value") for f in i.get("fields", [])
-                                 if f.get("name") == "torrentBaseSettings.seedRatio"), None)
-    private = [i for i in call(env["PROWLARR"] + "/indexer", {"X-Api-Key": env["PROWLARR_KEY"]})
-               if i.get("enable") and str(i.get("protocol")).lower() == "torrent"
-               and str(i.get("privacy")).lower() == "private"]
-    bare = [i.get("name") for i in private
-            if not (isinstance(seed_ratio(i), (int, float)) and seed_ratio(i) > 0)]
+def private_indexers(indexers):
+    private = [i for i in indexers if i.get("enable") and is_private(i)]
+    bare = [i.get("name") for i in private if not positive(setting(i, "seedRatio"))]
     if bare:
         print("FAIL  %d private indexer(s) in Prowlarr give no Seed Ratio, so each of their torrents would stop as it"
               " completes, a hit-and-run: %s. Set one on each: Prowlarr, Indexers, edit, Seed Ratio"
@@ -121,17 +135,171 @@ def private_indexers():
     elif private:
         print("OK    Prowlarr's %d private indexer(s) each give their torrents a Seed Ratio to seed to" % len(private))
 
-def attempt(app, key, step):
+# autobrr makes its API keys itself, in its database, so there is none to put
+# in .env until someone has made autobrr's account; until then it has no
+# filters either.
+def autobrr_unkeyed():
     try:
-        step()
+        call(env["AUTOBRR"] + "/auth/onboard", {})
+    except urllib.error.HTTPError as exc:
+        if exc.code != 503:
+            raise
+        print("FAIL  autobrr has an account, and AUTOBRR_API_KEY is empty, so its actions cannot be read:"
+              " make a key in autobrr (Settings, API keys) and put it in .env")
+        return
+    print("note  autobrr has no account yet, so no filters; once it has, put a key from its Settings, API keys"
+          " in AUTOBRR_API_KEY")
+
+def autobrr_pushes():
+    filters = [autobrr("/filters/%d" % f["id"]) for f in autobrr("/filters") if f.get("enabled")]
+    pushes = [(f, a, i) for f in filters for a in f.get("actions") or [] if a.get("enabled")
+              for i in f.get("indexers") or [] if i.get("enabled")]
+    return (pushes, {d.get("id"): d for d in autobrr("/indexer")},
+            {f.get("indexer", {}).get("id"): f.get("url") or "" for f in autobrr("/feeds")})
+
+# autobrr v1.87.0 adds a torrent to qBittorrent with its action's limits, and
+# sends a ratio or a seeding time only above 0, the ratio to two places
+# (internal/action/run_qbittorrent.go; go-qbittorrent v1.18.0, domain.go). A
+# limit sent none, and the inactive one always, comes from the torrent's
+# category, then its parents, then the global one (qBittorrent 5.2.3,
+# torrentimpl.cpp, effectiveRatioLimit and its siblings), so the 0 autobrr's
+# form calls no limit is, under the default 0, a stop at completion. The
+# torrent stops at whichever limit it reaches first (sessionimpl.cpp,
+# processTorrentShareLimits), so every limit is held to what the tracker's
+# indexer in Prowlarr gives the *arrs: a ratio no lower than its Seed Ratio,
+# and a time no shorter than its Seed Time, or a longer Pack Seed Time, which
+# Prowlarr syncs to Sonarr for season packs and Lidarr for discographies, not
+# to Radarr (Applications/Sonarr/Sonarr.cs, Lidarr/Lidarr.cs,
+# Radarr/Radarr.cs), and to which every action is held here, as nothing tells
+# which take packs; with no Seed Time there, no time limit at all. autobrr's
+# indexer is matched to Prowlarr's by site, or for a feed read through
+# Prowlarr, by Prowlarr's indexer ID; a private tracker Prowlarr lacks must
+# seed at all.
+def autobrr_limits(pushes, defs, feeds, trackers, categories):
+    host = lambda url: urllib.parse.urlsplit(url).hostname or ""
+    same = lambda a, b: a and b and (a == b or a.endswith("." + b) or b.endswith("." + a))
+
+    def counterparts(d, feed):
+        sites = ([host(u) for u in (d.get("urls") or []) + [d.get("base_url") or ""]]
+                 if d.get("implementation") == "irc" else [host(feed)])
+        via = re.search(r":9696/(?:.*/)?(\d+)/(?:api|newznab)\b", feed)
+        return [t for t in trackers if via and t.get("id") == int(via.group(1)) or any(
+                same(s, host(u)) for s in sites for u in (t.get("indexerUrls") or []) + (t.get("legacyUrls") or []))]
+
+    # autobrr fills a template in the category from each release, then trims it
+    # (internal/domain/action.go, ParseMacros), and qBittorrent makes a category
+    # it lacks with no limits of its own (sessionimpl.cpp, addCategory), so a
+    # template is judged by the lowest limit any category, or none, would give.
+    def inherited(category, key, default, noun):
+        if "{{" in category:
+            value, source = min((inherited(c, key, default, noun)
+                                 for c in [""] + sorted(c for c in categories if "{{" not in c)),
+                                key=lambda found: found[0] if found[0] >= 0 else float("inf"))
+            return value, "%s, the lowest its category %s could take" % (source, category)
+        while category:
+            limit = categories.get(category, {}).get(key, -2)
+            if limit != -2:
+                return limit, "category %s's %s" % (category, noun)
+            category = category.rpartition("/")[0]
+        return default, "qBittorrent's global %s" % noun
+
+    failed, judged, unmatched, unknown, elsewhere = False, set(), set(), set(), set()
+    for f, a, i in pushes:
+        d, name = defs.get(i.get("id"), {}), i.get("name")
+        found = counterparts(d, feeds.get(i.get("id"), ""))
+        if not found and d.get("implementation") != "irc":
+            unknown.add(name)
+            continue
+        if not (any(map(is_private, found)) if found else is_private(d)):
+            continue
+        where = 'action "%s" in filter "%s"' % (a.get("name"), f.get("name"))
+        if a.get("type") != "QBITTORRENT":
+            elsewhere.add("%s (%s)" % (where, a.get("type")))
+            continue
+        if not found:
+            unmatched.add(name)
+        judged.add((f.get("id"), a.get("id")))
+        need = max([r for r in (setting(t, "seedRatio") for t in found) if positive(r)], default=0)
+        times = [(setting(t, "seedTime"), setting(t, "packSeedTime")) for t in found]
+        due = max([s for s, _ in times], default=0) if all(positive(s) for s, _ in times) else None
+        pack = max([p for _, p in times if positive(p)], default=0)
+        category = (a.get("category") or "").strip()
+        (have, source), *spans = [
+            (float("%.2f" % a["limit_ratio"]), "its own Ratio limit") if positive(a.get("limit_ratio"))
+            else inherited(category, "ratio_limit", -1 if ratio is None else ratio, "ratio limit"),
+            (a["limit_seed_time"], "its own Seed time limit") if positive(a.get("limit_seed_time"))
+            else inherited(category, "seeding_time_limit", -1, "seeding time limit"),
+            inherited(category, "inactive_seeding_time_limit", -1, "inactive seeding time limit")]
+        stops = []
+        fix = "%s the action's Ratio limit, under Limits" % ("raise" if source.startswith("its own") else "set")
+        if have == 0:
+            stops.append(("as they complete, at ratio 0, %s, a hit-and-run on a private tracker" % source, fix))
+        elif 0 < have < need:
+            stops.append(("at ratio %g, %s, below the Seed Ratio of %g that Prowlarr gives the same tracker"
+                          % (have, source, need), fix))
+        for (minutes, source), doing in zip(spans, ("of seeding", "inactive")):
+            fix = ("%s the action's Seed time limit, under Limits" % ("clear" if due is None else "raise")
+                   if source.startswith("its own")
+                   else "lift that limit in qBittorrent, or give the action another Category")
+            if minutes == 0:
+                stops.append(("as they complete, at %s of 0, a hit-and-run on a private tracker" % source, fix))
+            elif minutes > 0 and due is None:
+                stops.append(("after %d minute(s) %s, %s, whatever their ratio, and Prowlarr gives the same tracker no"
+                              " Seed Time" % (minutes, doing, source), fix))
+            elif 0 < minutes < due:
+                stops.append(("after %d minute(s) %s, %s, short of the Seed Time of %d minutes that Prowlarr gives the"
+                              " same tracker" % (minutes, doing, source, due), fix))
+            elif 0 < minutes < pack:
+                stops.append(("after %d minute(s) %s, %s, short of the Pack Seed Time of %d minutes that Prowlarr gives"
+                              " the same tracker for season packs and discographies, applied to every action as this"
+                              " cannot tell which take packs" % (minutes, doing, source, pack), fix))
+        for how, fix in stops:
+            print("FAIL  autobrr's %s would stop %s's torrents %s: %s" % (where, name, how, fix))
+        failed = failed or bool(stops)
+    if judged and not failed:
+        print("OK    autobrr's %d qBittorrent action(s) for private trackers each seed to the tracker's Seed Ratio or"
+              " Seed Time" % len(judged))
+    elif not judged and not unknown:
+        print("OK    autobrr pushes no private tracker's torrent to qBittorrent")
+    if unmatched:
+        print("note  %d private indexer(s) in autobrr have none in Prowlarr for the same tracker, so their actions are"
+              " held only to seeding at all: %s" % (len(unmatched), names(sorted(unmatched))))
+    if unknown:
+        print("note  %d autobrr feed(s) match no indexer in Prowlarr, and autobrr calls every feed private, so their"
+              " actions were not judged: %s" % (len(unknown), names(sorted(unknown))))
+    if elsewhere:
+        print("note  %d autobrr action(s) hand a private tracker's releases to something other than qBittorrent, whose"
+              " seeding this does not read: %s" % (len(elsewhere), names(sorted(elsewhere))))
+
+# An API that has failed is not asked again, so each failure is reported once.
+down = set()
+
+def attempt(app, key, step):
+    if app in down:
+        return None
+    try:
+        return step()
     except urllib.error.HTTPError as exc:
         print("FAIL  %s answered HTTP %d%s" % (app, exc.code, " - %s is refused" % key if exc.code in (401, 403) else ""))
     except (urllib.error.URLError, OSError, ValueError) as exc:
         print("FAIL  %s's API could not be used: %s" % (app, exc))
+    down.add(app)
 
 attempt("qBittorrent", "QBITTORRENT_API_KEY", share_limits)
-if ratio == 0:
-    attempt("Prowlarr", "PROWLARR_API_KEY", private_indexers)
+if ratio == 0 and prowlarr() is not None:
+    private_indexers(prowlarr())
+if not env["AUTOBRR"]:
+    print("note  autobrr is off, so only the *arrs add torrents to qBittorrent")
+elif not env["AUTOBRR_KEY"]:
+    attempt("autobrr", "AUTOBRR_API_KEY", autobrr_unkeyed)
+else:
+    read = attempt("autobrr", "AUTOBRR_API_KEY", autobrr_pushes)
+    if read and not read[0]:
+        print("OK    autobrr has no enabled action in an enabled filter, so it adds nothing to qBittorrent")
+    elif read:
+        categories = attempt("qBittorrent", "QBITTORRENT_API_KEY", lambda: qbt("/torrents/categories") or {})
+        if prowlarr() is not None and categories is not None:
+            autobrr_limits(*read, prowlarr(), categories)
 PY
 )"
 printf '%s\n' "${api_out}"

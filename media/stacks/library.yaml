@@ -31,8 +31,9 @@ services:
     ports:
       - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096:8096
     networks:
-      # Fixed, like the LDAP outpost's, for the firewall's exception that lets
-      # single sign-on exchange its code with Authentik on the Pi.
+      # Fixed, outside the dynamic range, so the firewall's one exception to
+      # "direct egress is internet only" - single sign-on exchanging its code
+      # with Authentik on the Pi's 443 - can never fall to another container.
       direct:
         ipv4_address: 172.30.1.96
       apps: {}
@@ -42,30 +43,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 90s
-
-  # Household accounts for Jellyfin, from the Authentik on the Pi. LDAP is
-  # checked server-side, so a television app logs in with the same password as
-  # a browser; forward auth and OIDC reach browsers only.
-  authentik-ldap:
-    <<: *hardening
-    # Keep in step with AUTHENTIK_TAG in the gateway: an outpost is supported
-    # against the server release it was built with.
-    image: ghcr.io/goauthentik/ldap:2026.8.3
-    container_name: media-authentik-ldap
-    profiles: [ldap]
-    cap_drop:
-      - ALL
-    environment:
-      AUTHENTIK_HOST: https://auth.${DOMAIN}
-      AUTHENTIK_INSECURE: "false"
-      AUTHENTIK_TOKEN: ${AUTHENTIK_LDAP_TOKEN:-}
-    networks:
-      # A fixed address outside the dynamic range, so the firewall's one
-      # exception to "direct egress is internet only" - this container to the
-      # Pi on 443 - can never fall to another container.
-      direct:
-        ipv4_address: 172.30.1.53
-      apps: {}
 
 networks:
   direct:

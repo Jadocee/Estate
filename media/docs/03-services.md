@@ -24,7 +24,6 @@
 | Decluttarr | `media-decluttarr` | – | none | – |
 | Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | – | none, `media_db` only | – |
-| LDAP outpost, the alternative to SSO | `media-authentik-ldap` | 3389 on `media_apps` | the Pi's 443, nothing else | – |
 | config-render | `media-config-render` | – | no network at all | – |
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
@@ -34,9 +33,11 @@ anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
 ## Reaching one service from another
 
 Every service answers to its own name on `media_apps`, including the ones
-inside gluetun's namespace, which gluetun carries as aliases. So
-`http://<service>:<port>` works from anywhere in the stack, and is what every
-setting below uses unless noted.
+inside gluetun's namespace, which gluetun carries as aliases, but three:
+Tdarr, on `media_direct` alone, which nothing in the stack calls; Jellystat's
+Postgres, on `media_db`, which only Jellystat reaches; and config-render,
+which has no network. So `http://<service>:<port>` works from anywhere in the
+stack, and is what every setting below uses unless noted.
 
 | From | To | Address |
 |---|---|---|
@@ -48,7 +49,6 @@ setting below uses unless noted.
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
-| Jellyfin | the LDAP outpost, if used instead | `ldap://authentik-ldap:3389` |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
@@ -69,9 +69,12 @@ servers and FlareSolverr off `media_apps`.
 
 **Port forwarding.** Mullvad offers none; everything still works, seeding
 less. A provider with a static port (AirVPN): set `FIREWALL_VPN_INPUT_PORTS`
-and `TORRENT_PORT` to it. A provider with a dynamic one (ProtonVPN, PIA): set
-`VPN_PORT_FORWARDING=on`, and gluetun hands each new port to qBittorrent
-through `qbittorrent-port.sh` and qBittorrent's API key.
+and `TORRENT_PORT` to it. qBittorrent takes it from its configuration file
+only, so on a running stack `make reload` stops at its `seed` step until, with
+qBittorrent stopped, `sudo ./scripts/seed.sh --converge` writes it there. A
+provider with a dynamic one (ProtonVPN, PIA): set `VPN_PORT_FORWARDING=on`,
+and gluetun hands each new port to qBittorrent through `qbittorrent-port.sh`
+and qBittorrent's API key.
 
 **qBittorrent 5.2.** Answers a login with 204 and no body where earlier
 releases said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API key
@@ -95,8 +98,31 @@ grabbed; the library keeps its hardlinked copies.
   qBittorrent with each torrent, and that torrent seeds to them. A Seed Time
   alone is not enough, since a blank ratio falls back to the global 0, and
   `make seeding` fails while an enabled private indexer has no Seed Ratio.
-  autobrr, which pushes straight to qBittorrent, sets the same in each
-  action's Limits.
+- **autobrr** pushes straight to qBittorrent with the limits in each
+  action's Limits, so give every action for a private tracker a Ratio limit
+  at least the Seed Ratio its indexer has in Prowlarr. A Ratio limit of 0,
+  which autobrr's form calls no limit, sends none: the torrent takes its
+  category's limit in qBittorrent, or the global 0, and stops as it
+  completes. A Seed time limit stops the torrent too, at whichever comes
+  first, and so does a time limit on its category: leave the action's at 0
+  unless the indexer in Prowlarr has a Seed Time, and then make it no
+  shorter, nor shorter than a longer Pack Seed Time. Prowlarr gives the Pack
+  Seed Time only to Sonarr, for season packs, and Lidarr, for discographies,
+  but nothing in an action says whether it takes packs, so the check holds
+  every action to it, a film's too. With the `autobrr` profile on,
+  `make seeding` reads autobrr's enabled filters through
+  `AUTOBRR_API_KEY` (autobrr, Settings, API keys) and fails an action that
+  would stop a private tracker's torrent short of that Seed Ratio or Seed
+  Time, by its own limits or its category's, or, for a tracker Prowlarr does
+  not have, as it completes. A Category holding a template, such as
+  `{{ .Indexer }}`, is judged by the lowest limit any category, or the
+  global one, would give it. It finds the tracker in Prowlarr by its
+  address, or for a Torznab feed read through Prowlarr, by the indexer
+  number in the feed's URL. An action that hands the release to an \*arr
+  instead is noted, not judged: Sonarr applies the Seed Ratio of its indexer
+  named as the autobrr indexer's External Identifier, `<name> (Prowlarr)`
+  for one synced from Prowlarr, and with no such indexer, none. Radarr and
+  Lidarr were not read, and are presumed the same.
 - **A force-started torrent** ignores every share limit. Keep the \*arrs'
   qBittorrent client at Initial State "Started"; the check fails while one
   seeds.
@@ -145,9 +171,25 @@ Authentik's `jellyfin` provider, maps `JELLYFIN_SSO_USER_GROUP` and
 Authentik" to the login page. The provider's settings are the script's: change
 them in `.env`, not on the plugin's page, where a rewrite would undo them. A
 rewrite carries the plugin's links from Authentik accounts to Jellyfin users
-with it, because the plugin replaces a provider's configuration whole. Browsers sign in through
-Authentik; television and phone apps by Quick Connect, approved from a signed-in
-browser; Seerr through Jellyfin, by the same Quick Connect.
+with it, because the plugin replaces a provider's configuration whole.
+Browsers sign in through Authentik; television and phone apps by Quick
+Connect, approved from a signed-in browser; Seerr through Jellyfin, by the
+same Quick Connect.
+
+**Single-sign-on accounts** appear in Jellyfin as `sso-<username>`: the
+Authentik username, prefixed. The gateway's Authentik adds the prefix to the
+`preferred_username` it gives Jellyfin, and the plugin signs each person in as
+the Jellyfin account of that name, ignoring case, making it at their first
+sign-in. The prefix keeps a username chosen at an invitation from landing on
+the local administrator or on any other local account. So no local account may
+be named `sso-` anything, in upper or lower case: the person with the matching
+Authentik username would sign in as it, and keep it. `make sso` and the smoke
+test fail such an account by name; rename or delete it. The accounts the
+plugin makes refuse every password, an empty one included, so they sign in
+through Authentik or Quick Connect only. Saving one on its user page in the
+dashboard, a rename included, undoes that until `make sso` runs, and one made
+since the last `make sso` then takes an empty password: run it after someone
+first signs in, and after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
@@ -169,12 +211,9 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
   **Media segment providers**.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
 
-**The LDAP outpost** is the alternative: Jellyfin household accounts from the
-Authentik on the Pi, checked by password. Create an LDAP provider and outpost
-in Authentik, put the outpost's token in `AUTHENTIK_LDAP_TOKEN`, enable
-`ldap`, and point Jellyfin's LDAP plugin at `authentik-ldap:3389`. LDAP is
-checked by Jellyfin, server-side, so a television app types the same password
-as a browser. With the gateway requiring a second factor, a bind cannot enrol
-one, so every user must already hold TOTP and type the code after the password
-(`password;123456`) - on a television too. That is why single sign-on, with
-Quick Connect, is the chosen path.
+**The LDAP outpost** is gone. Its binds used the bare username, while single
+sign-on's accounts are `sso-<username>`, so each person had two Jellyfin
+accounts; its provider and outpost were made by hand in Authentik, outside the
+gateway's blueprints; and a bind cannot enrol a second factor. Browsers sign
+in through the SSO plugin, and television and phone apps by Quick Connect.
+docs/05-operations.md says what to remove from a VM that ran it.

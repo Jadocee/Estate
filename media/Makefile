@@ -60,7 +60,7 @@ restore: ## Restore ARCHIVE=/path/to/media-*.tar.gz over CONFIG_ROOT
 firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 	@sudo ./scripts/firewall.sh
 
-firewall-check: ## Compare the loaded firewall with what .env renders
+firewall-check: ## Compare the firewall loaded now and at the next boot with what .env renders
 	@sudo ./scripts/firewall.sh --check
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding

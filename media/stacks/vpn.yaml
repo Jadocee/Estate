@@ -2,6 +2,8 @@
 # providers shares gluetun's network namespace. None of these containers has an
 # interface of its own, so none can be configured onto a path that bypasses
 # the tunnel: there is no second path. AGENTS.md section 5 has the reasoning.
+# MEDIA_TUNNELLED in scripts/lib.sh names them, and validate.sh holds this
+# file to it.
 
 x-hardening: &hardening
   restart: unless-stopped

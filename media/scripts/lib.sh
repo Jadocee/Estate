@@ -3,13 +3,15 @@
 
 # .env is a Compose env file, not a shell script. Sourcing it would execute
 # anything it contains and expand a doubled '$$' into a process ID, so every
-# script parses it literally through here - the same function the gateway's
-# scripts/lib.sh carries.
+# script parses it literally through here. The gateway's scripts/lib.sh
+# carries the same function without the test for '=', so it still exports a
+# bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
   [[ -f "${file}" ]] || { echo "Missing ${file} — copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ "${line}" == *=* ]] || continue
     key="${line%%=*}"
     value="${line#*=}"
     [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
@@ -26,6 +28,50 @@ render_trees() {
     sh "${root}/scripts/render.sh"
 }
 
+# The values render.sh writes into table inet media as they stand, and nft -c
+# takes a port range or a second address where one belongs: a wider kill
+# switch, another host admitted to every published port and to SSH. Their
+# rules live here alone, so validate.sh, which fails each line printed, and
+# firewall.sh, which refuses to render while there is one, cannot drift
+# apart. Reads the environment load_env exported; prints nothing when all
+# five hold.
+firewall_values() {
+  python3 - <<'FWPY'
+import ipaddress, os, re
+env, out = os.environ, []
+docker_range = ipaddress.ip_network("172.30.0.0/16")
+def address(name, value, shown):
+    try:
+        a = ipaddress.IPv4Address(value)
+    except ValueError:
+        out.append(f"{shown} is not an IPv4 address")
+        return
+    if a in docker_range:
+        out.append(f"{name} {a} is inside 172.30.0.0/16, the stack's container networks")
+    if not a.is_private:
+        out.append(f"{name} {a} is not a private address")
+    elif a.is_unspecified or a.is_loopback or a.is_link_local or a.is_reserved:
+        out.append(f"{name} {a} is not a LAN host's address: it is unspecified, loopback, link-local or reserved")
+if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", env.get("LAN_IF", "")):
+    out.append(f"LAN_IF={env.get('LAN_IF', '')!r} is not an interface name")
+address("PI_LAN_IP", env.get("PI_LAN_IP", ""), f"PI_LAN_IP={env.get('PI_LAN_IP', '')!r}")
+for s in env.get("DNS_SERVERS", "").split(","):
+    address("DNS_SERVERS", s.strip(), f"DNS_SERVERS entry {s!r}")
+try:
+    admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
+    if admin.prefixlen < 24:
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+except ValueError:
+    out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
+port = env.get("VPN_ENDPOINT_PORT", "")
+if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
+    out.append(f"VPN_ENDPOINT_PORT={port!r} is not a port")
+elif port in ("53", "853"):
+    out.append(f"VPN_ENDPOINT_PORT {port} is a DNS port: the second kill switch would then let DNS off the VPN bridge")
+print("\n".join(out))
+FWPY
+}
+
 require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }
@@ -36,10 +82,9 @@ require_root() {
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
 # for fixed addresses, so no container Docker addresses itself can inherit
-# one - the firewall's Authentik exception is keyed on the LDAP outpost's
-# 172.30.1.53 and Jellyfin's 172.30.1.96. Names
-# stay under 15 characters, the kernel's limit. validate.sh compares this list
-# with the stacks and with the firewall template.
+# one - the firewall's Authentik exception is keyed on Jellyfin's
+# 172.30.1.96. Names stay under 15 characters, the kernel's limit. validate.sh
+# compares this list with the stacks and with the firewall template.
 # shellcheck disable=SC2034  # read by every script that sources this file
 MEDIA_NETWORKS=(
   "media_vpn|172.30.0.0/24|172.30.0.128/25|false|media-vpn"
@@ -48,6 +93,21 @@ MEDIA_NETWORKS=(
   "media_apps|172.30.3.0/24|172.30.3.128/25|true|media-apps"
   "media_db|172.30.4.0/24|172.30.4.128/25|true|media-db"
 )
+
+# The services that talk to indexers, trackers, subtitle sites or IPTV
+# providers, and so belong in gluetun's namespace (AGENTS.md, invariant 3): out
+# of it, one reaches them from the home address. Named here because membership
+# read from the stacks alone cannot miss a service moved out of it: validate.sh
+# compares this list with the namespace both ways, and smoke.sh fails one
+# running outside it.
+# shellcheck disable=SC2034  # read by validate.sh and smoke.sh
+MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
+
+# What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
+# Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
+# what the seed step refuses in every mode.
+# shellcheck disable=SC2034  # read by validate.sh and seed.sh
+QBT_USER_REFUSED='[,;="\\\x00-\x1f]|^[@\s]|\s$'
 
 # The trees every container expects to find. A bind-mount source that does not
 # exist is created by Docker as root, which the containers then cannot write.
@@ -67,8 +127,10 @@ media_dirs() {
 }
 
 # Whether a Compose profile is in COMPOSE_PROFILES, as Compose would read it.
+# validate.sh allows the variable to be absent, which means none.
 profile_on() {
-  [[ ",${COMPOSE_PROFILES// /}," == *",${1:?},"* ]]
+  local profiles="${COMPOSE_PROFILES:-}"
+  [[ ",${profiles// /}," == *",${1:?},"* ]]
 }
 
 # Jellyfin back from a restart: its healthcheck passing, within five minutes.
@@ -82,25 +144,94 @@ jellyfin_wait_healthy() {
   return 1
 }
 
+# One SHA-256 over every assembly in a plugin's directory, each with its path,
+# and over every link there, by where it points. Jellyfin's account owns the
+# directory and can change it while it is read, so nothing in it is followed
+# or waited on: each entry is opened from its directory's descriptor, never
+# through a link and without blocking, and read only if it is then a regular
+# file, to the size it had then and no more than 64 MiB. Jellyfin loads every
+# .dll in the tree, not only the plugin's own (PluginManager.cs,
+# TryGetPluginDlls), and reports the version the assembly itself declares.
+plugin_assemblies() {
+  python3 - "$1" <<'PY'
+import hashlib, os, stat, sys
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+def kind(mode):
+    return {stat.S_IFDIR: b"d", stat.S_IFCHR: b"c", stat.S_IFBLK: b"b", stat.S_IFIFO: b"p",
+            stat.S_IFSOCK: b"s", stat.S_IFREG: b"f"}.get(stat.S_IFMT(mode), b"U")
+listed, summed = [], []
+try:
+    todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
+except OSError:
+    todo, listed = [], [b"? . "]
+while todo:
+    fd, top = todo.pop()
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        names = []
+        listed.append(b"? " + top + b" ")
+    for name in names:
+        path = top + b"/" + os.fsencode(name)
+        dll = path[-4:].lower() == b".dll"
+        try:
+            mode = os.lstat(name, dir_fd=fd).st_mode
+            if stat.S_ISLNK(mode):
+                listed.append(b"l " + path + b" " + os.fsencode(os.readlink(name, dir_fd=fd)))
+            elif stat.S_ISDIR(mode):
+                todo.append((os.open(name, flags | os.O_DIRECTORY, dir_fd=fd), path))
+                if dll:
+                    listed.append(b"d " + path + b" ")
+            elif dll and not stat.S_ISREG(mode):
+                listed.append(kind(mode) + b" " + path + b" ")
+            elif dll:
+                f = os.open(name, flags, dir_fd=fd)
+                try:
+                    st = os.fstat(f)
+                    if not stat.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
+                        listed.append(b"%s %s %d" % (kind(st.st_mode), path, st.st_size))
+                        continue
+                    digest, left = hashlib.sha256(), st.st_size
+                    while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
+                        digest.update(chunk)
+                        left -= len(chunk)
+                    summed.append((path, digest.hexdigest().encode()))
+                finally:
+                    os.close(f)
+        except OSError:
+            listed.append(b"? " + path + b" ")
+    os.close(fd)
+# In the form the pins were taken in: find's '%y %p %l' lines, then sha256sum's.
+lines = [line + b"\n" for line in sorted(listed)] + [h + b"  " + p + b"\n" for p, h in sorted(summed)]
+print(hashlib.sha256(b"".join(lines)).hexdigest())
+PY
+}
+
 # A Jellyfin plugin from its release archive at the pinned version, refused
 # unless the archive matches the pinned SHA-256: a plugin runs inside Jellyfin
 # with all of its access, and a catalogue checks only an MD5 from a manifest
-# its own publisher writes. Every other version of the plugin is removed.
-# Returns 0 when the pinned version is in place, 10 when it was installed now
-# and Jellyfin must restart to load it, and 1 when it is missing (check) or
-# could not be installed.
-#   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll>
+# its own publisher writes. What is installed is held to a second pin, its
+# assemblies' (plugin_assemblies), on every run, since the archive's is
+# checked only as it is downloaded. Every other version of the plugin is
+# removed. Returns 0 when the pinned build is in place, 10 when it was
+# installed now and Jellyfin must restart to load it, and 1 when it is missing
+# or another build (check) or could not be installed.
+#   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll> <assemblies sha256>
 jellyfin_plugin() {
-  local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7"
-  local dir="${plugins}/${name}_${version}" tmp
-  if [[ -f "${dir}/${dll}" ]]; then
-    echo "OK    the ${name} plugin ${version} is installed"
-    return 0
+  local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7" assemblies="$8"
+  local dir="${plugins}/${name}_${version}" tmp got other=""
+  if [[ -f "${dir}/${dll}" && ! -L "${dir}" ]]; then
+    if [[ "$(plugin_assemblies "${dir}")" == "${assemblies}" ]]; then
+      echo "OK    the ${name} plugin ${version} is installed, its assemblies the pinned build's"
+      return 0
+    fi
+    other="its assemblies are not the pinned build's"
   fi
   if [[ "${mode}" == check ]]; then
-    echo "FAIL  the ${name} plugin ${version} is not installed"
+    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed} - sudo ./scripts/${0##*/}"
     return 1
   fi
+  [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}; installing it again"
   tmp="$(mktemp -d)"
   if ! curl -fsSL --max-time 120 -o "${tmp}/plugin.zip" "${url}"; then
     echo "FAIL  the ${name} plugin ${version} could not be downloaded from ${url}" >&2
@@ -117,14 +248,33 @@ if sys.argv[3] not in archive.namelist():
 archive.extractall(sys.argv[2])
 PY
   then
-    install -d -o "${PUID}" -g "${PGID}" -m 0750 "${plugins}"
-    find "${plugins}" -mindepth 1 -maxdepth 1 -type d -name "${name}_*" -exec rm -rf {} +
-    mv "${tmp}/plugin" "${dir}"
-    chown -R "${PUID}:${PGID}" "${dir}"
-    chmod -R u=rwX,g=rX,o= "${dir}"
-    rm -rf "${tmp}"
-    echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
-    return 10
+    got="$(plugin_assemblies "${tmp}/plugin")"
+    if [[ "${got}" != "${assemblies}" ]]; then
+      echo "FAIL  the ${name} plugin archive matches its pinned SHA-256, but its assemblies hash to ${got}," \
+           "not the pinned ${assemblies}; nothing was installed" >&2
+      rm -rf "${tmp}"
+      return 1
+    fi
+    # Owner and modes are set here, where only root can reach. The rest runs
+    # as Jellyfin's account, which owns the plugins directory and so whatever
+    # is planted there: a link it planted leads nowhere it could not already
+    # write. It starts in the plugins directory's parent, so it needs no way
+    # through the directories above. A step that fails takes the half-copied
+    # plugin with it, since the next run takes the DLL's presence as the
+    # install; and as the callers test this function's status, errexit is
+    # off in here.
+    chown -R "${PUID}:${PGID}" "${tmp}"
+    chmod -R u=rwX,g=rX,o= "${tmp}/plugin"
+    # shellcheck disable=SC2016  # the inner shell's $1 to $4
+    if (cd -- "${plugins%/*}" && setpriv --reuid="${PUID}" --regid="${PGID}" --clear-groups -- sh -c '
+          install -d -m 0750 "$1" &&
+          find "$1" -mindepth 1 -maxdepth 1 -name "$2_*" -exec rm -rf {} + &&
+          mv -T "$3" "$1/$4" || { rm -rf "$1/$4"; exit 1; }' sh "${plugins##*/}" "${name}" "${tmp}/plugin" "${dir##*/}"); then
+      rm -rf "${tmp}"
+      echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
+      return 10
+    fi
+    echo "FAIL  the ${name} plugin ${version} could not be put in ${plugins}; nothing was installed" >&2
   fi
   rm -rf "${tmp}"
   return 1

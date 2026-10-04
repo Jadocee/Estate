@@ -3,9 +3,14 @@
 ## Updating
 
 Every image is pinned to an exact release. `make check-tags` asks each
-registry what is newer and changes nothing; a pin moves by editing its stack
-file, reading the release notes first when the leading version changes (marked
-`!`), and recording anything surprising in AGENTS.md. Then:
+registry what is newer and changes nothing. A release published only in
+another tag shape is reported as newer in another tag shape, as Jellyfin 12
+is: linuxserver has published it as build tags such as `12.1ubu2604-ls51`,
+with no plain `12.1`. `validate.sh` refuses such a pin for now: its exact-tag
+rule and its Intro Skipper check read Jellyfin's version as three parts
+(AGENTS.md section 7). A pin moves by editing its stack file, reading the
+release notes first when the leading version changes (marked `!`), and
+recording anything surprising in AGENTS.md. Then:
 
 ```bash
 make update        # validate, pull, recreate what changed
@@ -13,19 +18,49 @@ make smoke
 ```
 
 linuxserver rebuilds a release tag weekly with its base image's security
-fixes, so `make update` also brings those in without a version change. Three
+fixes, so `make update` also brings those in without a version change. Two
 pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
-Postgres (a major is a migration once there is data), Profilarr (V2 is a
-closed beta) and the LDAP outpost (it moves with the gateway's `AUTHENTIK_TAG`).
+Postgres (a major is a migration once there is data) and Profilarr (V2 is a
+closed beta).
 
-One pin is not an image: Jellyfin's SSO plugin, whose version and SHA-256 sit
-together in `scripts/jellyfin-sso.sh`. `make check-tags` reports a newer
-release built for the pinned Jellyfin. To move it, read its changelog, set
-`SSO_VERSION`, download the release and set `SSO_SHA256` to its `sha256sum`,
-then `make sso`: the script refuses a download that does not match, installs
-the new version, removes the old one and restarts Jellyfin once. A Jellyfin
-major needs a plugin built for it first, which is why `check-tags` compares
-only releases with the pinned Jellyfin's ABI.
+Two pins are not images: Jellyfin's SSO plugin and Intro Skipper, each with
+its version and two hashes together, in `scripts/jellyfin-sso.sh` and
+`scripts/jellyfin-plugins.sh`; Intro Skipper's also carry `INTRO_SKIPPER_ABI`,
+the Jellyfin release its build targets. `make check-tags` reports a newer
+release of either built for the pinned Jellyfin. To move the SSO plugin, read
+its changelog, set `SSO_VERSION`, download the release and set `SSO_SHA256` to
+its `sha256sum`, then `make sso`: the script refuses a download that does not
+match, and then an archive whose assemblies do not match `SSO_ASSEMBLIES`,
+naming their hash. Set `SSO_ASSEMBLIES` to that and run `make sso` again: it
+installs the new version, removes the old one and restarts Jellyfin once. A
+Jellyfin major needs a plugin built for it first, which is why `check-tags`
+compares only releases the pinned Jellyfin loads: built for its release line,
+and for no later release than it. Intro Skipper moves the same way, with
+`INTRO_SKIPPER_ABI` set to the new build's target and `make plugins` in place
+of `make sso`.
+
+### A VM that ran the LDAP outpost
+
+The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
+
+1. Delete `ldap` from `COMPOSE_PROFILES`, and the `AUTHENTIK_LDAP_TOKEN` line,
+   from `.env`. `make validate` fails on the first and notes the second.
+2. `make reload`. Its `firewall` step drops `172.30.1.53` from the exception
+   to the Pi's 443, and its `stack` step removes `media-authentik-ldap`.
+   Compose counts a container whose service no stack file declares as an
+   orphan, and stops and removes it only with `--remove-orphans`, which
+   `make reload`, `make up`, `make update` and `make restart` pass. A plain
+   `docker compose up -d` only warns of it, and `make down` and
+   `make restore` leave it running. To remove the container alone:
+   `docker rm -f media-authentik-ldap`.
+3. In Jellyfin's Dashboard, Plugins, uninstall LDAP Authentication, then
+   restart Jellyfin. The accounts it made carry the bare username, beside
+   each person's `sso-` account. Without the plugin Jellyfin refuses their
+   passwords, but a device already signed in to one stays signed in until
+   the account is deleted, under Dashboard, Users.
+4. On the gateway, delete the outpost, its application and its provider in
+   Authentik, which revokes the token (its docs/01-install.md, Post-install,
+   step 4), and take `ldap` out of `MEDIA_PROFILES`.
 
 ## Backups
 
@@ -35,23 +70,30 @@ only releases with the pinned Jellyfin's ABI.
   list, copied through SQLite's online backup API and checked with
   `quick_check` - a database file copied while it is written can restore to
   something that does not open, or opens and is wrong;
-- Jellystat's and Dispatcharr's Postgres, through `pg_dump`;
+- Jellystat's and Dispatcharr's Postgres, through `pg_dump`. With its
+  profile on, a server that is not running fails the backup, a Docker that
+  will not start included: its data directory is never copied as files, so
+  the archive would hold no trace of it. Until a backup passes again, what
+  changed since the newest archive is in none;
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  the live database files and `rendered/`, which every `up` writes again;
+  Dispatcharr's recordings, the live database files and `rendered/`, which
+  every `up` writes again;
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none - an archive is a weaker place for the stack's credentials
-  than the VM;
+  than the VM. With a recipient set and `age` not installed, the backup
+  fails rather than leave `.env` out;
 - a `MANIFEST` of checksums over all of it.
 
-It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library is not
-backed up here; docs/01-proxmox.md section 4 covers rebuilding the VM from
-the archive.
+It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library and
+Dispatcharr's recordings are not backed up here; docs/01-proxmox.md section 4
+covers rebuilding the VM from the archive.
 
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
-archive into a scratch directory, verifies every checksum, runs
-`integrity_check` on every database, and has `pg_restore` read every dump. It
-touches nothing live, which is why it can run unattended. Both refuse a
-corrupted database and a tampered archive; that was tested.
+archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
+Debian 13 holds in memory), verifies every checksum, runs `integrity_check` on
+every database, and has `pg_restore` read every dump to its end. It touches
+nothing live, which is why it can run unattended. Both refuse a corrupted
+database and a tampered archive; that was tested.
 
 To restore:
 
@@ -60,9 +102,25 @@ make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
 ```
 
 It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks
-the archive, reloads the Postgres dumps into fresh servers and starts
-everything again. The drill runs first; a restore of an archive that fails it
-does not begin.
+the archive, reloads each Postgres dump into a fresh server in one transaction,
+once its container has settled (Dispatcharr's after its own migrations), and
+starts everything again. The drill runs first; a restore of an archive that
+fails it does not begin.
+
+Dispatcharr's recordings are in no archive, so a restore leaves them in the
+tree moved aside, and Dispatcharr starts with none. Before removing that tree,
+move them back with Dispatcharr stopped (the moved tree's name is in the
+restore's output):
+
+```bash
+docker stop media-dispatcharr
+sudo mv /srv/media/config.pre-restore-20261003-101500/dispatcharr/recordings /srv/media/config/dispatcharr/
+docker start media-dispatcharr
+```
+
+`mv` refuses if Dispatcharr has recorded since the restore: move what it
+recorded into the old `recordings` first. A recording made after the archive
+comes back as a file the restored database does not list.
 
 ## The namespace repair
 
@@ -72,12 +130,14 @@ at all. They fail closed; they also stay broken. `media-heal.timer` runs
 `scripts/heal.sh` every two minutes, compares each member's namespace with
 gluetun's by inode, and recreates only the stranded ones. Compose's own
 `depends_on: restart: true` covers the case where Compose recreates gluetun.
+A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 
 ## When something is wrong
 
 | Symptom | Likely cause |
 |---|---|
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
+| `media-drill` fails with "docker could not run pg_restore" | Docker could not pull `postgres:18.6-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls; or it could not reach its daemon. The line before says which. The archive was not judged: `make drill` once Docker answers |
 | gluetun never becomes healthy; its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
@@ -85,22 +145,54 @@ gluetun's by inode, and recreates only the stranded ones. Compose's own
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
 | "Sign in with Authentik" returns to Jellyfin with an error | The provider's redirect URI is not exactly `https://media.${DOMAIN}/sso/OID/redirect/authentik`, or its slug is not `jellyfin`; `sudo ./scripts/jellyfin-sso.sh --check` says which half fails |
 | Authentik signs someone in but Jellyfin refuses them | They are in neither `JELLYFIN_SSO_USER_GROUP` nor `JELLYFIN_SSO_ADMIN_GROUP` in Authentik |
-| `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which: `auth.${DOMAIN}` does not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi); nothing accepts a connection (the gateway is down, or the firewall's exception for `172.30.1.96` is not loaded: `make firewall-check`); the certificate is not trusted yet; the gateway answers 502 to 504 while Authentik starts; 404, no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares; 403, the gateway refusing this VM's address; or an issuer naming another `DOMAIN` |
+| `make sso` or `make smoke` fails a local Jellyfin account `sso-…` | It was made in the dashboard with the prefix single sign-on gives Authentik's users, and whoever holds that Authentik username would sign in as it. Rename or delete it; a household member signs in through Authentik instead |
+| `make smoke` says an account linked to Authentik also signs in with a password, or an empty one | Someone saved it on its user page in Jellyfin's dashboard, a rename included, which writes Jellyfin's default provider back; or single sign-on made or took it before `make sso` set the plugin's default provider. `make sso` marks it again, and Jellyfin then refuses every password for it. One without a password first gets a random one, which signs out its devices: each signs in again, a television by Quick Connect |
+| The local administrator's password is refused, or it is no longer an administrator | It was linked to Authentik on the plugin's `/SSOViews/linking` page and has since signed in through Authentik. That marks it as the plugin's, and sets its administrator right from the Authentik identity's groups, which takes the right away unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. "Restoring the local administrator", below |
+| Jellyfin's log warns that an `sso-` user has an invalid or missing authentication provider | Intended: the account names the SSO plugin as its provider, which Jellyfin does not have, so its own login refuses every password for it. Authentik and Quick Connect still sign it in |
+| `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which: `auth.${DOMAIN}` does not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi); nothing accepts a connection (the gateway is down); no answer within 10 seconds (this VM's firewall drops the request because its exception for `172.30.1.96` is not loaded as `.env` renders it: `make firewall-check`; or the gateway is slow); the certificate is not trusted yet; the gateway answers 502 to 504 while Authentik starts; 404, no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares; 403, the gateway refusing this VM's address; or an issuer naming another `DOMAIN` |
 | Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds to limits of its own, its indexer's Seed Ratio or its category's, which the smoke test notes |
-| A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed; `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead |
+| A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed; `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first; `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one; Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them, and Activity, Queue says why; or its download client has Remove Completed off |
-| Decluttarr restarts every few seconds | A client it was given does not answer, or an \*arr names its download client something other than `qBittorrent` |
+| `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | A client it was given does not answer, or an \*arr names its download client something other than `qBittorrent` |
 | `config-render` exited 1 | A template needs a token that is empty - usually Janitorr's. `docker compose logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`; check that AdGuard answers there |
 | Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
 | No skip button on an episode | Intro Skipper has not analysed it yet: episodes are analysed as they arrive, and the rest nightly by Dashboard > Scheduled Tasks > *Detect and Analyze Media Segments*. Otherwise this device's Settings > Playback > Media Segment Actions say *None*, or the library's Media segment providers leave Intro Skipper unticked |
-| Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version and SHA-256 move together in `scripts/jellyfin-plugins.sh`. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
+| Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
 | Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
 | `docker compose up` fails: `could not select device driver "nvidia"` | Docker has not picked up the NVIDIA Container Toolkit: `sudo systemctl restart docker` |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
+
+## Restoring the local administrator
+
+When the administrator from the first-run wizard was linked to Authentik and
+has signed in through it, Jellyfin refuses its password, and it may no longer
+be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY` acts as
+an administrator. From the repository on the VM, list the accounts:
+
+```bash
+key="$(sudo sed -n 's/^JELLYFIN_API_KEY=//p' .env)"
+api="http://$(sudo sed -n 's/^VM_MEDIA_HOST=//p' .env):8096"
+curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users" \
+  | python3 -c 'import json, sys; [print(u["Id"], u["Name"]) for u in json.load(sys.stdin)]'
+```
+
+Then give the administrator's account, by its ID, Jellyfin's own provider
+and the administrator right:
+
+```bash
+id=...
+curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users/${id}" \
+  | python3 -c 'import json, sys; p = json.load(sys.stdin)["Policy"]; p.update(IsAdministrator=True, AuthenticationProviderId="Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"); print(json.dumps(p))' \
+  | curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" -H 'Content-Type: application/json' -d @- "${api}/Users/${id}/Policy"
+```
+
+Its password works again. Sign in with it, not through Authentik, and remove
+the link on `/SSOViews/linking` before anything signs in through Authentik as
+it again; the page refuses the API key.
 
 ## Migrating from the old stack
 
@@ -122,8 +214,11 @@ kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
 4. **Secrets.** Leave the \*arr keys empty in `.env`: the `env` step adopts
    each one from its `config.xml`, so every consumer configured with the old
    keys keeps working. Put qBittorrent's existing account into
-   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, then
-   `sudo ./scripts/seed.sh --converge` with it stopped, which adds the API key.
+   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, leave `QBITTORRENT_API_KEY`
+   empty, and run `./scripts/setup.sh --only env`: it adopts the key
+   qBittorrent's configuration holds, or makes one. Then, with qBittorrent
+   stopped, `sudo ./scripts/seed.sh --converge` writes the account and the key
+   into that configuration.
 5. **Paths.** In each \*arr, move the root folders to `/data/media/...`
    (Mass Editor, and "No, I'll move the files myself") and the download
    client's category paths to `/data/torrents/...`. In qBittorrent, point

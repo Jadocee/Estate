@@ -12,12 +12,12 @@ require_root
 load_env "${ROOT}/.env"
 
 for tool in docker nft python3; do
-  command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, step 1)." >&2; exit 1; }
+  command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
-  echo "note: qemu-guest-agent is not installed. Proxmox then cannot freeze the"
-  echo "      filesystem for a consistent backup or shut the VM down cleanly:"
-  echo "      apt install qemu-guest-agent, and enable the agent in the VM's options."
+  echo "note: qemu-guest-agent is not installed. Proxmox then cannot shut the VM"
+  echo "      down cleanly or show its address: apt install qemu-guest-agent, and"
+  echo "      enable the agent in the VM's options."
 fi
 
 # --- the account ------------------------------------------------------------
@@ -44,16 +44,42 @@ fi
 # --- the trees --------------------------------------------------------------
 # setgid on the data tree so everything created under it keeps the stack's
 # group, whichever account creates it; with UMASK=002 that keeps it writable.
+# That account can replace anything inside DATA_ROOT, so below it the tree is
+# walked by file descriptor and never through a link: a chown by path would
+# follow one, and hand that account whatever directory it names.
+data_dirs=()
 while IFS= read -r dir; do
   if [[ "${dir}" == "${DATA_ROOT}"/* ]]; then
-    install -d -o "${PUID}" -g "${PGID}" -m 2775 "${dir}"
+    data_dirs+=("${dir#"${DATA_ROOT}"/}")
   else
     install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
   fi
 done < <(media_dirs)
-chown "${PUID}:${PGID}" "${DATA_ROOT}" "${DATA_ROOT}/torrents" "${DATA_ROOT}/media" \
-  "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
-chmod 2775 "${DATA_ROOT}" "${DATA_ROOT}/torrents" "${DATA_ROOT}/media"
+install -d -o "${PUID}" -g "${PGID}" -m 2775 "${DATA_ROOT}"
+PUID="${PUID}" PGID="${PGID}" python3 - "${DATA_ROOT}" "${data_dirs[@]}" <<'TREES'
+import os, sys
+root, uid, gid = sys.argv[1], int(os.environ["PUID"]), int(os.environ["PGID"])
+top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+for rel in sys.argv[2:]:
+    fd, here = os.dup(top), root
+    for name in rel.split("/"):
+        here += "/" + name
+        try:
+            os.mkdir(name, 0o2775, dir_fd=fd)
+        except FileExistsError:
+            pass
+        try:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        except OSError:
+            sys.exit(f"{here} is a link or a file, not a directory, and only the containers write there.\n"
+                     "Nothing was changed through it. See what replaced it, then run this again.")
+        os.close(fd)
+        fd = below
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, 0o2775)
+    os.close(fd)
+TREES
+chown "${PUID}:${PGID}" "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
 chmod 0750 "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
 chmod 0700 "${CONFIG_ROOT}/rendered"
 
@@ -78,9 +104,13 @@ if [[ "$(stat -c %d "${DATA_ROOT}")" == "$(stat -c %d /)" ]]; then
   echo "note: DATA_ROOT is on the VM's root filesystem. A full library then fills"
   echo "      the disk the OS and the databases need."
 fi
-if [[ -d "${BACKUP_DEST}" && "$(stat -c %d "${BACKUP_DEST}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
+# backup.sh makes BACKUP_DEST at its first run; until then, the nearest
+# directory that exists is the filesystem it will land on.
+backup_on="${BACKUP_DEST}"
+until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
+if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
   echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
-  echo "      both. Proxmox's own backup of this disk is then the only other copy."
+  echo "      both, and this host keeps no other copy (docs/01-proxmox.md, section 4)."
 fi
 echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${group}."
 
@@ -111,8 +141,8 @@ else
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter name=^media- 2>/dev/null)" ]]; then
-    echo "Existing media-* containers keep their old settings until recreated:"
-    echo "  docker compose up -d --force-recreate"
+    echo "Running media-* containers keep their old DNS servers until recreated,"
+    echo "which the stack step of make reload or make setup does."
   fi
 fi
 rm -f "${candidate}"

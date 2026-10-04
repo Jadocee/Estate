@@ -24,13 +24,25 @@ fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-PROBE=docker.io/library/alpine:3.24
+PROBE=docker.io/library/alpine:3.24.2
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
 TRACE="${SMOKE_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}"
 probe() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" >/dev/null 2>&1; }
 probe_out() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+# A probe that must fail prints its command's status from inside the container,
+# so a container that never started (a missing network, say) is not read as a
+# block.
+no_egress() {
+  local rc
+  rc="$(docker run --rm --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
+  case "${rc}" in
+    0) bad "$2" ;;
+    [1-9]*) pass "$3" ;;
+    *) bad "no probe ran on $1, so whether it has egress is unverified" ;;
+  esac
+}
 trace_ip() { sed -n 's/^ip=//p'; }
 
 # --- containers -------------------------------------------------------------
@@ -42,6 +54,17 @@ fi
 for svc in "${services[@]}"; do
   [[ "${svc}" == "config-render" ]] && continue
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "media-${svc}" 2>/dev/null)"
+  # Docker restarts a container that ran ten seconds or more at once
+  # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
+  # running, and mostly as healthy: Decluttarr waits thirty seconds before it
+  # exits. RestartCount counts Docker's own restarts; any other start, by hand,
+  # by Compose or at boot, sets it back to 0.
+  read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "media-${svc}" 2>/dev/null)
+  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
+     && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
+    bad "media-${svc} exited and was restarted within five minutes (restart count ${restarts}) - docker compose logs ${svc}"
+    continue
+  fi
   case "${state}" in
     "running healthy") pass "media-${svc} is running and healthy" ;;
     "running none") pass "media-${svc} is running (no healthcheck)" ;;
@@ -57,13 +80,19 @@ render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-
 gluetun_pid="$(docker inspect -f '{{.State.Pid}}' media-gluetun 2>/dev/null)"
 if [[ -n "${gluetun_pid}" && "${gluetun_pid}" != "0" ]]; then
   want="$(readlink "/proc/${gluetun_pid}/ns/net")"
-  while IFS=$'\t' read -r name mode pid; do
-    [[ "${mode}" == container:* && -n "${pid}" && "${pid}" != "0" ]] || continue
+  while IFS=$'\t' read -r name mode pid svc; do
+    if [[ "${mode}" != container:* ]]; then
+      [[ " ${MEDIA_TUNNELLED[*]} " == *" ${svc} "* ]] \
+        && bad "${name} is not in gluetun's namespace, so what it fetches leaves outside the tunnel - its stack must give it network_mode: service:gluetun"
+      continue
+    fi
+    [[ -n "${pid}" && "${pid}" != "0" ]] || continue
     [[ "$(readlink "/proc/${pid}/ns/net")" == "${want}" ]] \
       && pass "${name} shares gluetun's namespace" \
       || bad "${name} is in a stale namespace - scripts/heal.sh repairs it"
   done < <(docker ps -q --filter label=com.docker.compose.project=media |
-           xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Pid}}' | sed 's|^/||')
+           xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Pid}}{{"\t"}}{{index .Config.Labels "com.docker.compose.service"}}' |
+           sed 's|^/||')
 
   for chain in INPUT OUTPUT FORWARD; do
     policy="$(docker exec media-gluetun iptables -S "${chain}" 2>/dev/null | head -n1)"
@@ -88,21 +117,17 @@ if [[ -z "${direct_ip}" ]]; then
 else
   pass "media_direct reaches the internet (${direct_ip}) - the probes' control"
   if [[ -z "${tunnel_ip}" ]]; then
-    bad "Sonarr cannot reach the internet: the tunnel is down or DNS through it fails"
+    bad "Sonarr cannot reach ${TRACE}: the tunnel is down or does not carry it - docker compose logs gluetun"
   elif [[ "${tunnel_ip}" == "${direct_ip}" ]]; then
     bad "Sonarr's egress address is the home address ${direct_ip}: the namespace is leaking"
   else
     pass "the namespace egresses as ${tunnel_ip}, not the home address"
   fi
-  probe media_vpn "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
-    || pass "media_vpn carries the tunnel and nothing else - the second kill switch holds"
-  probe media_ingress "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "media_ingress reached the internet" \
-    || pass "media_ingress has no egress"
-  probe media_apps "wget -q -T 8 -O /dev/null ${TRACE}" \
-    && bad "media_apps reached the internet" \
-    || pass "media_apps has no egress"
+  no_egress media_vpn "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
+    "media_vpn carries the tunnel and nothing else - the second kill switch holds"
+  no_egress media_ingress "media_ingress reached the internet" "media_ingress has no egress"
+  no_egress media_apps "media_apps reached the internet" "media_apps has no egress"
+  no_egress media_db "media_db reached the internet" "media_db has no egress"
 fi
 if probe media_direct "nslookup one.one.one.one"; then
   pass "media_direct resolves through DNS_SERVERS"
@@ -121,25 +146,32 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
     || pass "gluetun's control server is loopback only"
   if profile_on flaresolverr; then
     probe media_apps "nc -z -w 5 flaresolverr 8191" \
-      && bad "FlareSolverr answers on media_apps - gluetun did not apply post-rules.txt" \
+      && bad "FlareSolverr answers on media_apps - post-rules.txt does not refuse it, or gluetun did not apply the file" \
       || pass "FlareSolverr is loopback only"
   fi
   if profile_on iptv; then
-    probe media_apps "nc -z -w 5 dispatcharr 5432" \
-      && bad "Dispatcharr's Postgres answers on media_apps - gluetun did not apply post-rules.txt" \
-      || pass "Dispatcharr's Postgres, Redis and backends are loopback only"
+    # Every server post-rules.txt refuses for it: each listens on every
+    # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.31.0).
+    for server in Postgres:5432 uWSGI:5656 Redis:6379 Daphne:8001; do
+      probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
+        && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}) - post-rules.txt does not refuse it, or gluetun did not apply the file" \
+        || pass "Dispatcharr's ${server%:*} is loopback only"
+    done
   fi
 else
   bad "media_apps cannot reach http://sonarr:8989 - the alias or the namespace is broken"
 fi
 
 # --- authentication -------------------------------------------------------------
+# Each key reaches curl on stdin, as a header file (-H @-): an argument is in a
+# /proc cmdline every local account can read, and curl leaves -H there
+# (tool_getparam.c at curl-8_14_1 clears only ARG_CLEAR options).
 check_arr() {
   local name="$1" port="$2" key="$3" version="$4"
   local url="http://${VM_MEDIA_HOST}:${port}/api/${version}/system/status"
   local anon keyed
   anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${url}")"
-  keyed="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H "X-Api-Key: ${key}" "${url}")"
+  keyed="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- "${url}" <<<"X-Api-Key: ${key}")"
   if [[ "${anon}" == "401" && "${keyed}" == "200" ]]; then
     pass "${name} refuses anonymous API calls and takes the key from .env"
   else
@@ -154,19 +186,27 @@ profile_on books && check_arr Bookshelf 8787 "${BOOKSHELF_API_KEY}" v1
 
 qbt="http://${VM_MEDIA_HOST}:8080/api/v2/app/preferences"
 qbt_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${qbt}")"
-qbt_prefs="$(curl -fsS -m 10 -H "Authorization: Bearer ${QBITTORRENT_API_KEY}" "${qbt}" 2>/dev/null)"
+qbt_prefs="$(curl -fsS -m 10 -H @- "${qbt}" <<<"Authorization: Bearer ${QBITTORRENT_API_KEY}" 2>/dev/null)"
 if [[ "${qbt_anon}" == "403" && -n "${qbt_prefs}" ]]; then
   pass "qBittorrent refuses anonymous API calls and takes the key from .env"
   iface="$(printf '%s' "${qbt_prefs}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("current_network_interface",""))')"
   [[ "${iface}" == "wg0" ]] \
     && pass "qBittorrent is bound to wg0" \
     || bad "qBittorrent is bound to '${iface}', not wg0 - scripts/seed.sh seeds it"
+  # The refusal above is seen from media-vpn's gateway, where Docker
+  # masquerades the VM's own connections (iptabler/network.go at
+  # docker-v29.8.1, MASQ LOCAL HOST), an address neither of qBittorrent's
+  # bypasses names. What they let in is the namespace's loopback, or the Pi.
+  bypass="$(printf '%s' "${qbt_prefs}" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(" ".join(k for k in ("bypass_local_auth", "bypass_auth_subnet_whitelist_enabled") if p.get(k) is not False))' 2>/dev/null || echo "unreadable preferences")"
+  [[ -z "${bypass}" ]] \
+    && pass "qBittorrent asks every address to log in, localhost and the LAN included" \
+    || bad "qBittorrent lets some addresses in without a login (${bypass}) - stop it and run sudo ./scripts/seed.sh --converge"
   if seeding_out="$("${ROOT}/scripts/qbittorrent-seeding.sh" --check 2>&1)"; then
     while IFS= read -r line; do pass "${line#OK    }"; done < <(grep '^OK' <<<"${seeding_out}")
     printf '%s\n' "${seeding_out}" | grep '^note' | sed 's/^/      /'
   else
-    bad "qBittorrent's seeding differs from .env - make seeding:"
-    printf '%s\n' "${seeding_out}" | grep -v '^OK' | sed 's/^/      /'
+    bad "qBittorrent's seeding fails its check:"
+    printf '%s\n' "${seeding_out}" | sed 's/^/      /'
   fi
 else
   bad "qBittorrent: anonymous ${qbt_anon}, and the .env API key was $([[ -n "${qbt_prefs}" ]] || echo "not ")accepted"
@@ -176,7 +216,8 @@ if profile_on tdarr; then
   tdarr_url="http://${VM_MEDIA_HOST}:8265/api/v2/cruddb"
   tdarr_body='{"data":{"collection":"NodeJSONDB","mode":"getAll"}}'
   tdarr_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d "${tdarr_body}" "${tdarr_url}")"
-  tdarr_keyed="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -H "x-api-key: ${TDARR_API_KEY}" -d "${tdarr_body}" "${tdarr_url}")"
+  tdarr_keyed="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -H @- -d "${tdarr_body}" \
+                   "${tdarr_url}" <<<"x-api-key: ${TDARR_API_KEY}")"
   if [[ "${tdarr_anon}" == "401" && "${tdarr_keyed}" == "200" ]]; then
     pass "Tdarr refuses anonymous API calls and takes the key from .env"
   else
@@ -191,15 +232,15 @@ if plugins_out="$("${ROOT}/scripts/jellyfin-plugins.sh" --check 2>&1)"; then
   pass "Jellyfin's pinned plugins match .env: Intro Skipper $([[ "${JELLYFIN_INTRO_SKIPPER:-true}" == true ]] && echo installed || echo absent)"
   printf '%s\n' "${plugins_out}" | grep '^skip' | sed 's/^/      /'
 else
-  bad "Jellyfin's plugins have drifted - sudo ./scripts/jellyfin-plugins.sh:"
-  printf '%s\n' "${plugins_out}" | grep -v '^OK' | sed 's/^/      /'
+  bad "Jellyfin's pinned plugins fail their check:"
+  printf '%s\n' "${plugins_out}" | sed 's/^/      /'
 fi
 
 if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
-    pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, the button, Quick Connect and discovery"
+    pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, its accounts, the button, Quick Connect and discovery"
   else
-    bad "Jellyfin's single sign-on has drifted - sudo ./scripts/jellyfin-sso.sh:"
+    bad "Jellyfin's single sign-on fails its check:"
     printf '%s\n' "${sso_out}" | grep -v '^OK' | sed 's/^/      /'
   fi
 fi
@@ -208,10 +249,10 @@ fi
 # Jellyfin, and it would then fail every transcode it was told to give it.
 if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then
   if gpu_out="$("${ROOT}/scripts/jellyfin-transcode.sh" --check 2>&1)"; then
-    pass "Jellyfin's card, $(sed -n 's/^OK    the card is //p' <<<"${gpu_out}"), does every codec .env gives it"
-    printf '%s\n' "${gpu_out}" | grep '^skip' | sed 's/^/      /'
+    pass "Jellyfin's card, $(sed -n 's/^OK    the card is //p' <<<"${gpu_out}"), does every codec .env gives it that could be tried on it"
+    printf '%s\n' "${gpu_out}" | grep -E '^(skip|note)' | sed 's/^/      /'
   else
-    bad "Jellyfin cannot transcode on the NVIDIA card as .env declares - make transcode:"
+    bad "Jellyfin's transcoding on the NVIDIA card fails its check:"
     printf '%s\n' "${gpu_out}" | grep -Ev '^(OK|note)' | sed 's/^/      /'
   fi
 fi
@@ -223,10 +264,11 @@ else
   pass "no docker-proxy - published ports keep the source address"
 fi
 if nft list table inet media >/dev/null 2>&1; then
-  if "${ROOT}/scripts/firewall.sh" --check >/dev/null 2>&1; then
-    pass "table inet media is loaded and matches .env"
+  if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
+    pass "table inet media is loaded and matches .env, as does /etc/nftables.conf, which nftables.service loads at boot"
   else
-    bad "table inet media differs from what .env renders - sudo ./scripts/firewall.sh"
+    bad "the firewall, as loaded or as persisted, is not what .env renders - sudo ./scripts/firewall.sh:"
+    printf '%s\n' "${fw_out}" | sed 's/^/      /'
   fi
 else
   bad "table inet media is not loaded: every published port is open to the LAN"

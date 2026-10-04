@@ -35,7 +35,6 @@ that the download side has no path to the internet but the tunnel.
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
-| Authentik LDAP outpost, the alternative to SSO | `ldap` | the Pi's Traefik only | – |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
@@ -60,7 +59,7 @@ flowchart LR
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
     INGRESS["media_ingress<br/>jellystat"]
-    APPS["media_apps, internal<br/>every service by name"]
+    APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render"]
 
     FW --> GLU
     FW --> DIRECT
@@ -87,6 +86,13 @@ Three properties carry the design, each enforced twice:
   `PI_LAN_IP` too, so the admin apps keep their own logins behind Authentik:
   the \*arrs take Forms authentication from `.env` and cannot be switched to
   "disabled for local addresses".
+- **What does not need the internet cannot reach it, and nothing reaches the
+  LAN.** Five declared networks with pinned bridge names give four egress
+  classes: tunnel, internet-only, none and internal. A bridge Docker invents
+  for an undeclared network is dropped both ways.
+
+Two more carry what the household meets:
+
 - **One identity for Jellyfin.** `make sso` installs the SSO plugin at a
   pinned release, refused unless its SHA-256 matches, and points it at
   Authentik: members of one group may sign in, of another are administrators,
@@ -100,10 +106,6 @@ Three properties carry the design, each enforced twice:
   mapping included, and only then sets Jellyfin to exactly those. A codec the
   card cannot do is named, never enabled, and `make smoke` repeats the proof
   daily.
-- **What does not need the internet cannot reach it, and nothing reaches the
-  LAN.** Five declared networks with pinned bridge names give four egress
-  classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
@@ -152,7 +154,7 @@ compose.gpu-intel.yaml    /dev/dri for Jellyfin, Tdarr, Dispatcharr
 compose.gpu-nvidia.yaml   the NVIDIA Container Toolkit equivalent
 stacks/
   vpn.yaml                gluetun and its namespace
-  library.yaml            Jellyfin, the LDAP outpost
+  library.yaml            Jellyfin
   requests.yaml           Seerr
   automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres

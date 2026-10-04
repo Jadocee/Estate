@@ -24,8 +24,14 @@ else
   age="none found"
 fi
 
-curl -fsS -m 20 \
-  -H "Title: media VM: ${unit} failed" \
-  -H "Tags: warning" \
-  -d "$(hostname): ${unit} ended with result '${result}'. Newest backup: ${age}." \
-  "${ALERT_URL}" >/dev/null
+# The URL goes in on stdin, not argv: an ntfy topic is the credential, and an
+# argument is readable from /proc/<pid>/cmdline by every local account while
+# curl runs. The gateway's alert.sh does the same.
+code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
+  curl -K - -fsS -m 20 -o /dev/null -w '%{http_code}' \
+    -H "Title: media VM: ${unit} failed" \
+    -H "Tags: warning" \
+    -d "$(hostname): ${unit} ended with result '${result}'. Newest backup: ${age}.")" || exit
+# -f fails only 400 and above; a redirect, which curl does not follow here,
+# delivered nothing.
+[[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }

@@ -28,12 +28,15 @@ require_root
 load_env "${ROOT}/.env"
 
 # The pin. A new release is a decision: read its changelog, then move the
-# version and the hash together. Each build targets one Jellyfin release,
-# INTRO_SKIPPER_ABI, and Jellyfin refuses a build for a newer release than its
-# own: validate.sh compares it with the Jellyfin image, and check-tags.sh
-# reports only builds the pinned Jellyfin can load.
+# version and both hashes together: the archive's, and its assemblies' as
+# plugin_assemblies in scripts/lib.sh takes it, which a converge prints when
+# it differs. Each build targets one Jellyfin release, INTRO_SKIPPER_ABI, and
+# Jellyfin refuses a build for a newer release than its own: validate.sh
+# compares it with the Jellyfin image, and check-tags.sh reports only builds
+# the pinned Jellyfin can load.
 INTRO_SKIPPER_VERSION=1.10.11.24
 INTRO_SKIPPER_SHA256=719c7131455bb12461ed88cdbdec8bca02fd2ae406e7c4cbf0e18e458d8d5755
+INTRO_SKIPPER_ASSEMBLIES=8b3da6970b590e1e7b3def3611fba011bb2cda7414a45f9cbcdc245302b8cf23
 INTRO_SKIPPER_ABI=10.11.11.0
 INTRO_SKIPPER_GUID=c83d86bb-a1e0-4c35-a113-e2101cf4ee6b
 INTRO_SKIPPER_URL="https://github.com/intro-skipper/intro-skipper/releases/download/10.11/v${INTRO_SKIPPER_VERSION}/intro-skipper-v${INTRO_SKIPPER_VERSION}.zip"
@@ -55,7 +58,7 @@ fi
 if [[ "${wanted}" == true ]]; then
   installed=0
   jellyfin_plugin "${mode}" "${plugins}" "Intro Skipper" "${INTRO_SKIPPER_VERSION}" \
-    "${INTRO_SKIPPER_SHA256}" "${INTRO_SKIPPER_URL}" IntroSkipper.dll || installed=$?
+    "${INTRO_SKIPPER_SHA256}" "${INTRO_SKIPPER_URL}" IntroSkipper.dll "${INTRO_SKIPPER_ASSEMBLIES}" || installed=$?
   case "${installed}" in
     0) ;;
     10) restart=1 ;;
@@ -63,9 +66,15 @@ if [[ "${wanted}" == true ]]; then
   esac
   # Its audio analysis fingerprints with Chromaprint, which Jellyfin's own
   # FFmpeg carries; without it, every analysis fails at once.
+  # Docker counts a paused container, or one in a restart loop, as running, and
+  # refuses it exec (daemon/exec.go, getActiveContainer).
+  rc=0
   muxers="$(timeout -k 5 30 docker exec media-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -muxers \
-             </dev/null 2>/dev/null)" || true
-  if grep -qw chromaprint <<<"${muxers}"; then
+             </dev/null 2>&1)" || rc=$?
+  if (( rc != 0 )); then
+    echo "FAIL  Jellyfin's FFmpeg could not be asked for its muxers (exit ${rc}${muxers:+: $(tail -n 1 <<<"${muxers}")})"
+    fail=1
+  elif grep -qw chromaprint <<<"${muxers}"; then
     echo "OK    Jellyfin's FFmpeg has Chromaprint, which Intro Skipper's audio analysis needs"
   else
     echo "FAIL  Jellyfin's FFmpeg lacks Chromaprint, so Intro Skipper's analysis would fail at once"
@@ -76,7 +85,7 @@ else
   if (( ${#present[@]} == 0 )); then
     echo "OK    Intro Skipper is not installed, as JELLYFIN_INTRO_SKIPPER=false declares"
   elif [[ "${mode}" == check ]]; then
-    echo "FAIL  Intro Skipper is installed, and JELLYFIN_INTRO_SKIPPER=false"
+    echo "FAIL  Intro Skipper is installed, and JELLYFIN_INTRO_SKIPPER=false - make plugins"
     fail=1
   else
     rm -rf "${present[@]}"

@@ -142,7 +142,9 @@ probe="$(timeout -k 10 900 docker exec -u "${PUID}:${PGID}" -e DECODE="${decode}
 gpu="$(sed -n 's/^GPU=//p' <<<"${probe}")"
 if [[ -z "${gpu}" ]]; then
   why="$(sed -n 's/^NOGPU=//p' <<<"${probe}")"
-  say FAIL "media-jellyfin cannot use an NVIDIA card: ${why:-$(tail -n 1 <<<"${probe}")} (docs/01-proxmox.md, section 3)"
+  why="${why:-$(tail -n 1 <<<"${probe}")}"
+  (( rc == 124 || rc == 137 )) && why="${why:-it did not answer within fifteen minutes}"
+  say FAIL "media-jellyfin cannot use an NVIDIA card: ${why:-the probe printed nothing (exit ${rc})} (docs/01-proxmox.md, section 3)"
   exit 1
 fi
 if ! grep -qx 'DONE=' <<<"${probe}"; then
@@ -150,7 +152,7 @@ if ! grep -qx 'DONE=' <<<"${probe}"; then
   exit 1
 fi
 say OK "the card is ${gpu%%,*}, on driver $(cut -d, -f2 <<<"${gpu}" | tr -d ' ')"
-failed=0
+failed=0 untried=0
 while IFS= read -r line; do
   rest="${line#*=}"
   case "${line}" in
@@ -158,7 +160,8 @@ while IFS= read -r line; do
     ENCODE_FAIL=*)     say FAIL "NVENC cannot encode ${rest%% *}: ${rest#* }"; failed=1 ;;
     DECODE_OK=*)       say OK "NVDEC decodes ${rest} into GPU memory" ;;
     DECODE_FAIL=*)     say FAIL "NVDEC cannot decode ${rest%% *}: ${rest#* }"; failed=1 ;;
-    DECODE_UNTESTED=*) say note "${rest%% *} decoding is taken on trust: ${rest#* }" ;;
+    DECODE_UNTESTED=vc1\ *) say note "${rest%% *} decoding is taken on trust: ${rest#* }" ;;
+    DECODE_UNTESTED=*) say FAIL "NVDEC was not tried on ${rest%% *}: ${rest#* }"; failed=1 untried=1 ;;
     UNKNOWN=*)         say FAIL "JELLYFIN_HW_DECODE names ${rest}, which is not a codec this knows"; failed=1 ;;
     TONEMAP_OK=*)      say OK "HDR10 is decoded, tone-mapped and encoded on the card" ;;
     TONEMAP_FAIL=*)    say FAIL "HDR tone mapping on the card failed: ${rest}"; failed=1 ;;
@@ -166,7 +169,11 @@ while IFS= read -r line; do
   esac
 done <<<"${probe}"
 if (( failed )); then
-  say FAIL "Jellyfin was left as it was: take what the card cannot do out of JELLYFIN_HW_DECODE or JELLYFIN_HW_ENCODE"
+  if (( untried )); then
+    say FAIL "Jellyfin was left as it was: run make transcode again, or take out of JELLYFIN_HW_DECODE or JELLYFIN_HW_ENCODE what the card cannot do or FFmpeg cannot make a sample of"
+  else
+    say FAIL "Jellyfin was left as it was: take what the card cannot do out of JELLYFIN_HW_DECODE or JELLYFIN_HW_ENCODE"
+  fi
   exit 1
 fi
 if [[ -z "${JELLYFIN_API_KEY:-}" ]]; then
@@ -234,7 +241,7 @@ try:
               % (", ".join(decode) or "nothing", ", ".join(encode),
                  ", tone mapping HDR" if want["EnableTonemapping"] else ""))
     elif env["MODE"] == "check":
-        print("FAIL  Jellyfin's transcoding differs from .env in: %s" % ", ".join(wrong))
+        print("FAIL  Jellyfin's transcoding differs from .env in: %s - make transcode" % ", ".join(wrong))
     else:
         have.update(want)
         call("POST", "/System/Configuration/encoding", have)

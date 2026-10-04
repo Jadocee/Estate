@@ -7,7 +7,8 @@
 #
 # A file that already exists belongs to its application and is left alone.
 # qBittorrent's account and key are still compared with .env, because the
-# consumers read them from there; --converge rewrites just those keys, and
+# consumers read them from there, and so is a static forwarded port, which
+# reaches qBittorrent no other way; --converge rewrites just those keys, and
 # only while the container is stopped, since qBittorrent rewrites its own file
 # on exit.
 set -euo pipefail
@@ -40,7 +41,7 @@ if [[ "${mode}" == "converge" ]] &&
 fi
 
 MODE="${mode}" QBT_CONF="${qbt_conf}" JF_NET="${jf_net}" \
-PUID="${PUID}" PGID="${PGID}" python3 - <<'SEED'
+PUID="${PUID}" PGID="${PGID}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" python3 - <<'SEED'
 import base64, hashlib, hmac, os, re, secrets, sys
 
 mode = os.environ["MODE"]
@@ -52,6 +53,17 @@ password = os.environ["QBITTORRENT_PASSWORD"]
 api_key = os.environ["QBITTORRENT_API_KEY"]
 pi = os.environ["PI_LAN_IP"]
 port = os.environ.get("TORRENT_PORT") or "6881"
+
+# The name goes into qBittorrent.conf unquoted, and Qt reads that as INI
+# (qsettings.cpp, readIniLine, iniUnescapedStringList, stringToVariant): a
+# semicolon starts a comment, a comma makes a list, which qBittorrent reads as
+# no name and so opens no WebUI, and a leading @ marks a type. Qt's own save
+# quotes a name with an equals sign and escapes a control character
+# (iniEscapedString), after which --check finds the name differs every time.
+# The pattern is QBT_USER_REFUSED in scripts/lib.sh, which validate.sh applies.
+if re.search(os.environ["QBT_USER_REFUSED"], user):
+    sys.exit("FAIL     qBittorrent.conf would not keep QBITTORRENT_USER as written: use no comma, semicolon, "
+             "equals sign, quote, backslash or control character, no leading @, and no space at either end")
 
 # qBittorrent 5.2.3, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
 # iterations, a 16-byte salt and a 64-byte key, stored as base64(salt):base64(key).
@@ -72,16 +84,52 @@ def verifies(stored):
     salt, key = base64.b64decode(m.group(1)), base64.b64decode(m.group(2))
     return hmac.compare_digest(pbkdf2(password, salt), key)
 
+# Each file's directory is its application's, and so is anything planted in
+# it. Nothing there is followed: a link in the directory's place or the
+# file's fails, and one at the temporary name is removed, rather than take
+# root's read, write or chown to wherever it leads on the host.
+def refuse(path, exc):
+    sys.exit(f"FAIL     {path} was left alone: {exc.strerror}, and root follows no link its application could put there")
+
+def opendir(path):
+    return os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+def read(path):
+    try:
+        dfd = opendir(path)
+        try:
+            fd = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        refuse(path, exc)
+    with os.fdopen(fd) as fh:
+        return fh.read()
+
 def write(path, text, mode_bits):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".seeding"
-    with open(tmp, "w") as fh:
-        fh.write(text)
-    os.chmod(tmp, mode_bits)
-    os.chown(tmp, uid, gid)
-    os.replace(tmp, path)
-    for d in (os.path.dirname(path),):
-        os.chown(d, uid, gid)
+    name = os.path.basename(path)
+    tmp = name + ".seeding"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dfd = opendir(path)
+        try:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except FileNotFoundError:
+                pass
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode_bits, dir_fd=dfd)
+            with os.fdopen(fd, "w") as fh:
+                os.fchmod(fd, mode_bits)
+                os.fchown(fd, uid, gid)
+                fh.write(text)
+            os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            os.fchown(dfd, uid, gid)
+        finally:
+            os.close(dfd)
+    except OSError as exc:
+        refuse(path, exc)
 
 problems = []
 
@@ -114,20 +162,20 @@ WebUI\\ReverseProxySupportEnabled=true
 WebUI\\TrustedReverseProxiesList={pi}
 """
 
-if not os.path.exists(qbt_conf):
+qbt_text = read(qbt_conf)
+if qbt_text is None:
     if mode == "check":
         problems.append(f"{qbt_conf} does not exist yet; setup.sh seeds it before the first start")
     else:
         write(qbt_conf, SEEDED_QBT.replace("{hash}", hash_line()), 0o600)
         print(f"seeded   {qbt_conf}")
 else:
-    with open(qbt_conf) as fh:
-        lines = fh.read().splitlines()
+    lines = qbt_text.splitlines()
     section, found = None, {}
     for i, line in enumerate(lines):
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
-        elif section == "Preferences" and "=" in line:
+        elif section in ("Preferences", "BitTorrent") and "=" in line:
             k, v = line.split("=", 1)
             found[k] = (i, v)
     want = {
@@ -137,6 +185,10 @@ else:
         "WebUI\\LocalHostAuth": lambda v: v == "true",
         "WebUI\\AuthSubnetWhitelistEnabled": lambda v: v == "false",
     }
+    # A dynamic port is gluetun's hook's to set, and TORRENT_PORT is then empty.
+    static = bool(os.environ.get("TORRENT_PORT")) and os.environ.get("VPN_PORT_FORWARDING") != "on"
+    if static:
+        want["Session\\Port"] = lambda v: v == port
     wrong = [k for k, ok in want.items() if k not in found or not ok(found[k][1])]
     if wrong and mode != "converge":
         problems.append("qBittorrent's " + ", ".join(k.split("\\")[1] for k in wrong) +
@@ -148,24 +200,25 @@ else:
             "WebUI\\APIKey": api_key,
             "WebUI\\LocalHostAuth": "true",
             "WebUI\\AuthSubnetWhitelistEnabled": "false",
+            "Session\\Port": port,
         }
-        missing = []
+        missing = {}
         for k in wrong:
             if k in found:
                 lines[found[k][0]] = f"{k}={fresh[k]}"
             else:
-                missing.append(f"{k}={fresh[k]}")
-        if missing:
+                missing.setdefault("BitTorrent" if k.startswith("Session\\") else "Preferences", []).append(f"{k}={fresh[k]}")
+        for name, entries in missing.items():
             try:
-                at = lines.index("[Preferences]") + 1
+                at = lines.index(f"[{name}]") + 1
             except ValueError:
-                lines += ["", "[Preferences]"]
+                lines += ["", f"[{name}]"]
                 at = len(lines)
-            lines[at:at] = missing
+            lines[at:at] = entries
         write(qbt_conf, "\n".join(lines) + "\n", 0o600)
         print("converged qBittorrent: " + ", ".join(k.split("\\")[1] for k in wrong))
     else:
-        print("ok       qBittorrent's account and API key match .env")
+        print("ok       qBittorrent's " + ("account, API key and port" if static else "account and API key") + " match .env")
 
 # ------------------------------------------------------------------- Jellyfin
 SEEDED_NET = f"""<?xml version="1.0" encoding="utf-8"?>
@@ -176,16 +229,15 @@ SEEDED_NET = f"""<?xml version="1.0" encoding="utf-8"?>
 </NetworkConfiguration>
 """
 
-if not os.path.exists(jf_net):
+jf_text = read(jf_net)
+if jf_text is None:
     if mode == "check":
         problems.append(f"{jf_net} does not exist yet; setup.sh seeds it before the first start")
     else:
         write(jf_net, SEEDED_NET, 0o640)
         print(f"seeded   {jf_net}")
-else:
-    with open(jf_net) as fh:
-        if f"<string>{pi}</string>" not in fh.read():
-            print(f"note     Jellyfin's known proxies do not list {pi}: Dashboard -> Networking")
+elif f"<string>{pi}</string>" not in jf_text:
+    print(f"note     Jellyfin's known proxies do not list {pi}: Dashboard -> Networking")
 
 for p in problems:
     print("FAIL     " + p, file=sys.stderr)
