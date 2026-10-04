@@ -122,6 +122,9 @@ BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconIma
          "customCss": None, "iconColor": None, "itemRadius": "lg", "disableStatus": False}
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
+# The owner's split: the household views, and the gateway's administrators
+# alone act through the integrations and see qBittorrent's and Prowlarr's.
+OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr"}
 
 
 # --- the declaration -----------------------------------------------------------
@@ -229,6 +232,9 @@ def load():
         g = mapping("groups.%s" % name, g, {"home", "interact"})
         if not isinstance(g.get("interact", False), bool):
             bad("groups.%s.interact is %r, not true or false" % (name, g["interact"]))
+        elif g.get("interact") and name != OPERATORS:
+            bad("groups.%s sets interact: only %s, the gateway's administrators, act through the integrations"
+                % (name, OPERATORS))
 
     apps = mapping("apps", top.get("apps") or {}, None)
     for key, a in apps.items():
@@ -277,7 +283,8 @@ def load():
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", name):
             bad("the board name %r is not letters, digits, '-' or '_', which Homarr refuses (validation/src/board.ts)" % (name,))
         b = mapping(where, b, {"view", "tiles", "apps", "widgets"}, ("view",))
-        if not group_list(where + ".view", b.get("view", []), groups):
+        viewers = set(group_list(where + ".view", b.get("view", []), groups))
+        if not viewers:
             bad("%s is viewed by no group" % where)
         if "apps" in b:
             if not isinstance(b["apps"], list):
@@ -305,6 +312,9 @@ def load():
                     bad("%s names the integration %r, which integrations does not declare" % (ww, i))
                 elif w.get("kind") in WIDGETS and (integrations[i] or {}).get("kind") not in WIDGETS[w["kind"]][0]:
                     bad("%s, of the kind %s, takes no %s integration (%s)" % (ww, w["kind"], integrations[i].get("kind"), i))
+                elif (integrations[i] or {}).get("kind") in OPERATED and viewers - {OPERATORS}:
+                    bad("%s shows %s to %s: qBittorrent's and Prowlarr's widgets go only on a board %s alone view"
+                        % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
             for layout in ("base", "mobile"):
                 position("%s.%s" % (ww, layout), w.get(layout), layout)
     for item, wheres in item_ids.items():

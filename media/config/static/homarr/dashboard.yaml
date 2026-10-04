@@ -31,8 +31,10 @@ search_engines:
 # pausing torrents or testing indexers. It is not granted integration by
 # integration, because Homarr v2.1.2 lets anyone who names an integration act
 # through a grant any group holds on it (packages/auth/permissions/
-# integration-permissions.ts). First in this list wins the home board for
-# someone in both.
+# integration-permissions.ts). Only gateway-admins may hold it, and only a
+# board they alone view may show qBittorrent or Prowlarr: homarr.sh refuses
+# either otherwise. First in this list wins the home board for someone in
+# both.
 groups:
   gateway-admins: {home: admin, interact: true}
   jellyfin-users: {home: media}

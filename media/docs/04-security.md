@@ -175,7 +175,8 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7.
+  in AGENTS.md section 7. It also refuses that permission for any other group,
+  and qBittorrent's or Prowlarr's widgets on a board anyone else views.
 
 ## Checking it from the LAN
 
