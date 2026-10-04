@@ -32,6 +32,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 
 # name|needs root|description
 STEPS=(
@@ -46,7 +48,7 @@ STEPS=(
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
-  "schedule|yes|Log rotation, pruning, backup, drill, standby sync (scripts/schedule.sh)"
+  "schedule|yes|Log rotation, pruning, backup, drill, standby sync, heartbeat (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
@@ -281,6 +283,14 @@ step_preflight() {
     command -v "${tool}" >/dev/null ||
       echo "    WARNING: ${tool} absent — the firewall and schedule steps need it"
   done
+  # The failover step installs dig, and with failover off nothing does, while
+  # the schedule step installs no timer at all without it once HEARTBEAT_URL
+  # is set. A subshell, so .env never reaches the steps after this one.
+  if ! command -v dig >/dev/null && [[ -f .env ]] &&
+     ( load_env "${ROOT}/.env"
+       [[ -n "${HEARTBEAT_URL:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
+    echo "    WARNING: dig absent — the schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
+  fi
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
   docker_access_ok || return $?
@@ -448,7 +458,9 @@ step_vpn() {
 # config-render rewrites every file on each 'up', but 'up' recreates only the
 # services whose own Compose configuration changed. The others go on with what
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
-# Traefik with its static file and the LAPI key - its routes it watches. So a
+# Traefik with its static file and, for its decision stream, the LAPI key - its
+# routes it watches, and each rebuild of them re-reads the key for AppSec alone
+# (bouncer.go at v1.7.1 starts the stream once per process). So a
 # changed .env or template reached the routes and nothing else, and after a
 # plain 'make up' it still does. The stack step recreates each reader whose
 # files now differ from what it started with. That is recorded in READ_RECORD
@@ -459,13 +471,26 @@ step_vpn() {
 # and it is recreated. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
 READ_RECORD="${ROOT}/config/rendered/.readers"
+# What a reader mounts from config/static, by path under it. Read at its start
+# like its render, and no 'up' recreates it for a changed one, since a bind
+# mount's contents are not part of Compose's model: acquis.yaml changed by a
+# 'git pull' reached CrowdSec only at its next restart. Each counts as part of
+# its reader's tree, and only below the reader's own name, where tree_hash
+# looks; validate.sh fails a reader's static mount missing here or elsewhere.
+STATIC_READS=(crowdsec/acquis.yaml)
 
 # One line per rendered file, its hash and path, then one per file, '@', its
-# mtime in seconds and as a date to the nanosecond, and its path.
+# mtime in seconds and as a date to the nanosecond, and its path. Nothing when
+# config-render could not be read, so the caller's check of that still holds.
 rendered_state() {
-  docker compose run --rm --no-deps -T config-render sh -c '
+  local out
+  out="$(docker compose run --rm --no-deps -T config-render sh -c '
     cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort > /tmp/files &&
-      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null
+      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null)"
+  [[ -n "${out}" ]] || return 0
+  printf '%s\n' "${out}"
+  (cd "${ROOT}/config/static" && for f in "${STATIC_READS[@]}"; do
+     sha256sum "${f}" | sed 's|  |  ./|'; stat -c '@ %Y %y ./%n' "${f}"; done)
 }
 
 # A reader's tree in a rendered_state listing, without Traefik's dynamic
@@ -500,7 +525,7 @@ reader_state() {
 }
 
 step_stack() {
-  local before after state_before state_after line svc seen start_ns stale=() why=()
+  local before after state_before state_after line svc seen start_ns active stale=() why=()
   if [[ ${DRY_RUN} -eq 1 ]]; then
     printf '    would run: docker compose up -d, then recreate any of %s still running on an older render\n' "${READERS[*]}"
     return 0
@@ -508,6 +533,15 @@ step_stack() {
   before="$(rendered_state)"
   state_before="$(reader_state)"
   docker compose up -d || return 1
+  # Compose leaves a container running when its profile is switched off, down
+  # included, so a DDNS updater whose token was cleared would go on writing
+  # WG_HOST with it.
+  active="$(docker compose config --services 2>/dev/null)" || active=""
+  if [[ -n "${active}" ]] && ! grep -qx cloudflare-ddns <<<"${active}" &&
+     docker inspect gw-cloudflare-ddns >/dev/null 2>&1; then
+    echo "    removing gw-cloudflare-ddns: COMPOSE_PROFILES no longer names ddns"
+    docker rm -f gw-cloudflare-ddns >/dev/null || return 1
+  fi
   after="$(rendered_state)"
   if [[ -z "${after}" ]]; then
     echo "    could not read what config-render wrote: docker compose run --rm config-render ls -R /out" >&2
@@ -553,6 +587,7 @@ step_stack() {
 firewall_current() {
   (
     load_env "${ROOT}/.env"
+    trusted_admin_lan || exit 1
     stage="$(mktemp -d)"
     trap 'rm -rf "${stage}"' EXIT
     render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1
@@ -601,7 +636,15 @@ step_firewall() {
     skip "the ruleset and the network units already match .env, and the ruleset is loaded"
     return 0
   fi
-  run as_root ./scripts/dmz-setup.sh
+  run as_root ./scripts/dmz-setup.sh || return
+  # The DDNS updater's last cycle ran under the ruleset this one replaced - on
+  # the reload that first loads gw-ddns's rules, a first cycle that reached
+  # nothing - and its next is five minutes away, after the smoke step reads it.
+  # Restarted, it runs one now.
+  if [[ ${DRY_RUN} -eq 0 && "$(docker inspect -f '{{.State.Running}}' gw-cloudflare-ddns 2>/dev/null)" == true ]]; then
+    echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
+    docker restart gw-cloudflare-ddns >/dev/null || return 1
+  fi
 }
 
 # Blocklists need AdGuard's admin account, which only exists once the setup
@@ -629,7 +672,10 @@ step_smoke() {
   # Advisory, not fatal: several of its checks depend on the post-install
   # wizards in docs/01-install.md, which cannot be automated, so a first run
   # legitimately fails on AdGuard, which serves no DNS until its wizard is done,
-  # and on acme.json. The install has already happened by this point either way.
+  # on acme.json, and, as root or where sudo does not ask, on wg-easy's TOTP,
+  # which needs a code from the operator's authenticator, so no script here
+  # turns it on, and which goes on only after the vpn step above. The install
+  # has already happened by this point either way.
   ./scripts/smoke.sh ||
     echo "    smoke test not clean — finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
@@ -688,8 +734,10 @@ Reload complete. What .env also names, and no script here can change:
   Router      PI_LAN_IP: its reservation, the WireGuard forward, the
               advertised DNS and the static route to the DMZ. WG_PORT: the
               one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
-  Public DNS  WG_HOST: an A record at the WAN address, DNS-only. DOMAIN:
-              no address records at all, publicly
+  Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
+              gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set; its
+              proxy status stays as you leave it. DOMAIN: no address records
+              at all, publicly
   AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
               DOMAIN, if peers at home should reach wg0 directly
               (docs/01-install.md, Changing .env after the install)
@@ -722,18 +770,21 @@ Setup complete. What is not automated, because it needs a browser or a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
-  3. wg-easy   https://vpn.<domain> — log in as admin, enable TOTP. After
-               that no script can write to it: make reload names any value
-               to set by hand (docs/01-install.md)
+  3. wg-easy   https://vpn.<domain> — log in as admin, open Account and
+               Enable Two Factor Authentication; sudo make smoke and the
+               daily run fail until it is on. After that no script can
+               write to it: make reload names any value to set by hand
+               (docs/01-install.md)
   4. Authentik https://auth.<domain> — sign in as akadmin with
                AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
                routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
-               selfhost-gateway-backup on a Pi Zero 2 W, put its AdGuard
+               selfhost-gateway-failover on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and
-               STANDBY_ADGUARD_PASSWORD, and make reload again.
+               STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here and
+               name it as STANDBY_ADGUARD_CERT, and make reload again.
                docs/07-standby.md §8
 
 Then confirm the parts that fail silently:

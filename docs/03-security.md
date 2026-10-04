@@ -7,15 +7,18 @@ Two signal sources feed one agent:
 | Source | Acquisition | Detects |
 |---|---|---|
 | Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
-| AppSec (WAF) | in-band, port 7422 | payloads, before they reach the backend |
+| AppSec (WAF) | in-band, port 7422 | probes for known CVEs (the hub's `vpatch-*` virtual patches) and a few generic rules, from callers outside `clientTrustedIPs`; no CRS, so generic SQL injection, XSS and command injection pass. `lan-only` refuses every caller it sees, so it yields bans, not a filter in front of a backend |
 
-Two that look like sources are not. The Authentik server log has no parser in
-the CrowdSec hub, so failed logins against the IdP produce no decision. The
-host's `auth.log` is not read either: only `@trusted_admin` reaches sshd, and
-every address in it is whitelisted, so SSH brute force could ban no one, and
-making those ranges bannable would let a mistyped password cut the operator
-off DNS and the recovery tools. CrowdSec therefore mounts no host log
-(AGENTS.md §5).
+Two that look like sources are not, by decision. The Authentik server log is
+not read: the hub's one parser for it is a third-party author's
+(`firix/authentik`), and no source outside the whitelist reaches Authentik — a
+DMZ host meets `lan-only` at Traefik first — so it could ban no one (AGENTS.md
+§7.6). Failed logins against the IdP produce no decision, and the second
+factor is the control. The host's `auth.log` is not read either: only
+`@trusted_admin` reaches sshd, and every address in it is whitelisted, so SSH
+brute force could ban no one, and making those ranges bannable would let a
+mistyped password cut the operator off DNS and the recovery tools. CrowdSec
+therefore mounts no host log (AGENTS.md §5).
 
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
@@ -26,30 +29,35 @@ The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated` and
 `chain-identity` as the **first** middleware, so a banned address is dropped
 before Authentik, rate limiting or any backend is touched. Nothing is
-published, so every caller that reaches those chains normally sits in
-`clientTrustedIPs` and passes uninspected; the plugin is a tripwire for the
-caller from outside the trusted ranges. That is a DMZ host, which `gateway.nft`
-lets reach Traefik, or one from the internet arriving through a forward put
-back on the router. CrowdSec can ban either, and `lan-only` refuses both in
-any case.
+published, so every household caller sits in `clientTrustedIPs` and passes
+uninspected; the plugin inspects only callers from outside the trusted ranges.
+There are two kinds: a DMZ host, which `gateway.nft` lets reach Traefik, and
+the Pi's own containers, whose connections arrive from a `${DOCKER_SUBNET}`
+bridge address (Uptime Kuma's certificate monitor asks `auth.${DOMAIN}` every
+minute, and the engine's whitelist spares it). A caller from the internet
+through a forward put back on the router is dropped by `gateway.nft` before it
+reaches Traefik. CrowdSec can ban a DMZ host, and `lan-only` refuses both kinds
+in any case, so AppSec protects no backend here: it yields alerts and
+decisions.
 
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only decides"])
+  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
-  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["lan-only admits it: the backend"])
-  TRUST -->|"no — a DMZ host, or a caller through<br/>a forward put back on the router"| DEC
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, rate-limit, and<br/>on chain-authenticated,<br/>authentik"])
+  TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
-  DEC{"does the streamed decision<br/>cache hold this source?"}
+  DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
   DEC -->|"yes"| B403(["403"])
   DEC -->|"no — or LAPI unreachable,<br/>which updateMaxFailure -1<br/>makes a non-event"| WAF
 
   WAF{"AppSec verdict"}
   WAF -->|"blocked, or an unreadable body"| B403
   WAF -->|"500 — fail CLOSED"| B403
+  WAF -->|"401: its key check timed out<br/>with nothing cached — fail CLOSED"| B403
   WAF -->|"unreachable — fail OPEN"| LANO
   WAF -->|"clean"| LANO{"lan-only, next in the chain"}
   LANO -->|"always, for a source outside the trusted ranges"| B403
@@ -67,10 +75,14 @@ operator should see, so the request is refused.
 
 The module path is worth checking if you ever edit it. This repository
 previously named `maxlanternier/...`, which does not exist — it 404s on the Go
-module proxy and is absent from the Traefik plugin catalogue. Traefik treats an
-unresolvable plugin as a fatal startup error, so the gateway would not have
-come up at all; and had it been merely optional, every public route would have
-been serving without an IPS while appearing to be configured for one.
+module proxy and is absent from the Traefik plugin catalogue. Traefik downloads
+the plugin at every start, and `traefik.yaml` sets `abortOnPluginFailure:
+true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
+fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
+when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
+running, and every router whose chain names `crowdsec` fails to build and
+answers 404 (v3.7.13 `cmd/traefik/traefik.go:248-255`): the routes break rather
+than serve without the bouncer.
 `chain-internal` deliberately omits it: LAN and VPN sources are already
 constrained by `ipAllowList`, and banning yourself from the Traefik dashboard
 is an unpleasant way to learn about `crowdsecMode`.
@@ -80,10 +92,16 @@ internal traffic is never evaluated against decisions.
 
 **Mode: `stream`, not `live`.** The bouncer holds a local copy of the decision
 list and refreshes it every 15 seconds, so a request never blocks on a LAPI
-round trip and a CrowdSec outage degrades to "decisions go stale" rather than
-"all ingress returns 403". Traefik therefore depends on CrowdSec only with
-`service_started` — protection and availability both hold, which is why this is
-preferred to picking a side between them.
+round trip. It is also the only mode that can keep serving when the LAPI cannot
+be reached: `live` answers a failed lookup with a ban, and `stream` does the
+same after `updateMaxFailure` failed polls, unless that is `-1`, as it is here.
+Traefik therefore depends on CrowdSec only with `service_started`. That is a
+side picked, not a trade-off avoided: during an outage availability holds and
+protection decays. Bans already held are enforced until they expire, and no new
+ones arrive; AppSec inspects nothing (`crowdsecAppsecUnreachableBlock:
+"false"`); and a Traefik restarted before CrowdSec is back starts with no bans
+at all. AGENTS.md §5's fail-open row and the comment in `crowdsec.yaml.tmpl`
+give the reasons.
 
 Internal sources are whitelisted twice over: at the bouncer via
 `clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
@@ -93,7 +111,8 @@ merely ignored. The engine's list is `whitelists.yaml.tmpl` alone:
 every RFC 1918 address. The DMZ is in neither list, on purpose. It is the
 segment trusted least, so a DMZ host that probes Traefik earns a decision like
 any outside caller, and the host bouncer then cuts it off from everything
-through the Pi, its own routes included.
+through the Pi, its own routes included, for four hours (the image's default
+profile, AGENTS.md §5) unless the decision is deleted sooner.
 
 ### Operating it
 
@@ -108,18 +127,49 @@ docker compose exec crowdsec cscli hub list
 ```
 
 `BOUNCER_KEY_traefik` registers the bouncer on start from
-`CROWDSEC_BOUNCER_KEY`, and the same value is rendered into the plugin
-middleware. The registration happens only under a name CrowdSec does not
-already hold, so a database kept from an earlier install, or a key changed in
-`.env` since, leaves the old key registered. The plugin is then refused on
-every poll, and AppSec's 401 becomes a 403 for every public request from
-outside the trusted ranges, which nobody at home sees. `bouncer-setup.sh`
-registers both keys again whenever the LAPI refuses one, and `make smoke`
-fails a bouncer that has not pulled decisions in the last two minutes.
+`CROWDSEC_BOUNCER_KEY`. The same value is rendered to
+`/etc/traefik/crowdsec-lapi-key`, mode 0600 and outside the `dynamic/`
+directory Traefik's file provider reads, and the plugin reads it through
+`crowdsecLapiKeyFile`. It is never inlined into the middleware: `api@internal`
+publishes plugin options to every LAN and WireGuard client (AGENTS.md §5), and
+`make validate` fails a rendered `dynamic/` that carries it. The registration
+happens only under a name CrowdSec does not already hold, so a database kept
+from an earlier install, or a key changed in `.env` since, leaves the old key
+registered. The plugin is then refused on every poll, and AppSec's 401 becomes
+a 403 for every public request from outside the trusted ranges, which nobody at
+home sees. `bouncer-setup.sh` registers both keys again whenever the LAPI
+refuses one, and `make smoke` fails a bouncer that has not pulled decisions in
+the last two minutes.
 
-Set `CROWDSEC_ENROLL_KEY` to attach the instance to a CrowdSec console account
-— optional, and the agent works fully offline without it, though it then loses
-the community blocklist.
+**The Central API and the console.** Without a console account the agent is
+still online. `DISABLE_ONLINE_API: "false"` registers the instance with
+CrowdSec's Central API on its first start, and from then on it sends the alerts
+its hub scenarios raise — scenario, source address, decision — and usage
+metrics, and pulls the community blocklist every two hours. The list's size
+follows how much the instance contributes, not enrolment. Enrolling attaches
+the instance to a CrowdSec console account, which adds the console, the
+blocklists subscribed there and, on a paid plan, the console's power to add and
+delete decisions on this LAPI (AGENTS.md §5). It is a hand step, made once:
+
+```bash
+docker compose exec crowdsec cscli console enroll --disable context \
+  --name pi-gateway --tags raspberry-pi --tags gateway --tags traefik <key>
+# accept it in the console, then:
+docker compose restart crowdsec
+```
+
+Not through the environment: the image's entrypoint enrols again at every
+start, under `set -e`, so a key the console refuses, or a console error, stops
+CrowdSec before its Local API and AppSec start; and it enrols with context
+sharing on, which sends every alert's request paths, query strings included,
+to the console. `make smoke` fails while context sharing is on.
+
+Nor does the agent run offline either way. Every start asks
+`version.crowdsec.net` which hub branch to use and exits when it cannot, so
+CrowdSec restarts in a loop until the WAN returns; and a first start without
+egress leaves `online_api_credentials.yaml` empty and the Central API off for
+good. `cscli capi status` says so, and `cscli capi register -f
+/etc/crowdsec/online_api_credentials.yaml` followed by a restart repairs it.
 
 ### Beyond HTTP — the host bouncer
 
@@ -127,7 +177,33 @@ The plugin only sees traffic that traverses Traefik. WireGuard (UDP 51820),
 DNS (53), SSH (22) and Squid (3128) do not, so a decision used to mean "banned
 from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
 that: it runs on the host, because a container cannot sensibly own the Pi's
-ruleset, and drops banned sources before any gateway rule can accept them.
+ruleset, and drops banned sources before any gateway rule sees them.
+
+Three properties of that drop are easy to miss:
+
+- **It works both ways.** The bouncer matches the source address alone, in
+  `input` and `forward`, with no exemption for established connections
+  (`nftables_context.go:275-335` at v0.0.36), so nothing on the Pi, in its
+  containers or in the DMZ can reach a banned address either: a connection
+  opens, its replies are dropped, and it times out. That covers Squid's
+  fetches, Unbound's recursion and a DMZ host's egress.
+- **It enforces the community blocklist on every port.** With the online API
+  on, the Central API's 3,000 to 15,000 addresses are dropped here like local
+  bans, WireGuard's port included, so a roaming peer whose public address there
+  is on the list cannot connect from that network. `whitelists.yaml` cannot
+  spare it: it is a parser whitelist, which filters the logs CrowdSec reads and
+  never a decision pulled from the Central API, added by `cscli` or sent by the
+  console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.1). Only a LAPI
+  allowlist does: `cscli allowlists create roaming -d 'WireGuard peer egress'`,
+  then `cscli allowlists add roaming <address>`. `cscli decisions list` hides
+  the community blocklist; `-a` shows it.
+- **It enforces addresses, not ranges.** A `Range` decision — `cscli decisions
+  add --range`, a console blocklist, the image's `default_range_remediation`
+  profile — is cut at its `/` into its first address (`normalizedDecisions`,
+  `nftables.go:280`, into a set with no interval flag), and the Traefik plugin
+  looks a request up by its exact address (`bouncer.go:367` at v1.7.1), so
+  neither bouncer enforces the rest of the range. Ban the addresses that matter
+  one by one, or refuse a range in `gateway.nft`.
 
 ```mermaid
 flowchart LR
@@ -135,9 +211,9 @@ flowchart LR
   WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DOCKER_SUBNET}, loopback; not ${DMZ_SUBNET}"]
   BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
   TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
-  DROP(["DROP — the source loses HTTP, DNS,<br/>WireGuard, SSH and Squid at once"])
+  DROP(["DROP — an Ip-scoped ban: the source loses HTTP,<br/>DNS, WireGuard, SSH and Squid at once,<br/>and nothing here can reach it either"])
 
-  WL -.->|"the engine never issues a decision for these,<br/>which is the ONLY thing sparing an internal source:<br/>the bouncer has no trusted-IP concept of its own"| LAPI
+  WL -.->|"the engine's detections never ban these, which is<br/>the ONLY thing sparing an internal source: it filters no<br/>cscli, console or Central API decision, and the bouncer<br/>has no trusted-IP concept of its own"| LAPI
   LAPI --> BNC --> TBL --> DROP
 ```
 
@@ -145,7 +221,16 @@ The two enforcement points do not fail alike, and that asymmetry is deliberate.
 When CrowdSec is unreachable the plugin keeps serving — `updateMaxFailure: "-1"`
 — while the host bouncer goes on enforcing the set it already holds, because a
 loaded nftables set needs nothing running to keep working. An outage therefore
-loosens the HTTP layer and leaves the kernel layer exactly as it was.
+loosens the HTTP layer and leaves the kernel layer as it was, each ban ending
+at its decision's own expiry, unless the bouncer restarts during it. Stopping
+it removes its table; the new process builds an empty one, its first pull
+fails, and it removes that too and exits, so systemd starts it again every
+10 s until the LAPI answers. A reboot, a package upgrade (its `prerm` stops the
+unit) and a crash are such restarts, and after one the kernel holds no ban
+until CrowdSec answers. Do not restart the bouncer while CrowdSec is down, and
+never run `crowdsec-firewall-bouncer -t` on the live host: the configuration
+test builds the same table and deletes it on exit, and the running bouncer
+does not make it again.
 
 ```bash
 sudo ./scripts/bouncer-setup.sh
@@ -171,36 +256,59 @@ the package. Three things make it work:
   before starting the bouncer, which otherwise exits on `access forbidden`.
 - **Its own table, hooked first.** The bouncer owns `table crowdsec` at priority
   −20; the gateway's own chains sit at 0 (input) and −10 (forward). A ban is
-  therefore evaluated before any accept rule. The corollary is invariant 9:
-  **never `nft flush ruleset`** to reload policy, or every active ban is
-  discarded until the next refresh. `gateway.nft` deletes and recreates only its
+  therefore the first verdict, though it would hold at any priority: an accept
+  hands a packet on to the next base chain, and a drop is final. The corollary
+  is invariant 9: **never `nft flush ruleset`** to reload policy, or every
+  active ban is gone until the bouncer restarts, because it builds its table
+  only when it starts. `gateway.nft` deletes and recreates only its
   own tables, `dmz-setup.sh`'s revert snapshots and restores those two alone,
   and `nftables.service`, whose Debian unit stops with a full flush on every
   package upgrade, stops through a drop-in that deletes only them. `make smoke`
   fails while the unit still flushes.
 
 Verify enforcement rather than assuming it — a bouncer that registered but is
-not banning looks identical to one that works:
+not banning looks identical to one that works. `sudo ./scripts/smoke.sh` does
+it, and so does the daily run under `gateway-smoke.timer`, which runs as root.
+`make smoke`, run unprivileged, tries `sudo -n` and otherwise reports the
+check skipped; a sudoers grant of `python3`, which forges the datagram below,
+is a grant of root, however narrow it looks. It adds a two-minute decision for
+`203.0.113.250`, an RFC 5737 address no client can hold, and waits up to three
+of the bouncer's pulls for it to reach a set in `table ip crowdsec`. A rule in
+the bouncer's `input` chain and one in its `forward` chain must drop every
+packet from that set, with only counters and other drops ahead of either. Then
+it forges a datagram from that address to `127.0.0.1`, which must die on the
+input rule, its counter rising, while the same datagram from `203.0.113.251`
+arrives. The decision is deleted when the run ends or is interrupted, and
+expires two minutes after it was added if the run is killed outright; its
+alert stays in `cscli alerts list`. The forward chain is read, not exercised,
+and nothing forged crosses a wire. The same by hand:
 
 ```bash
 docker compose exec crowdsec cscli bouncers list
-docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.250 --duration 2m
 
-# The bouncer creates its own table. Ask nftables what exists rather than
-# assuming a family: it is not in the `inet` family the gateway's own table
-# uses, and the set names differ between IPv4 and IPv6.
+# Not the `inet` family the gateway's own table uses: the bouncer makes one
+# table per address family, and a set and a rule per decision origin, so a
+# decision added here lands in crowdsec-blacklists-cscli.
 sudo nft list tables                 # expect a 'crowdsec' table alongside 'gateway'
-sudo nft list table ip crowdsec | head -20
+sudo nft list table ip crowdsec      # the address in the set, and a drop on it in
+                                     # crowdsec-chain-input and crowdsec-chain-forward
 
-docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.250
 ```
 
 If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
 enforcing regardless of what `cscli bouncers list` reports — registration and
 enforcement are different things.
 
-The package name is the one part of this deployment not pinned by the
-repository; it varies between distributions and occasionally between releases.
+The repository fixes the bouncer's package name, not its version:
+`bouncer-setup.sh` installs whatever `crowdsec-firewall-bouncer-nftables` the
+CrowdSec apt source serves (0.0.36 for `any/any` and bookworm on 2026-10-03),
+and `make check-tags`, which reads image tags, does not watch it. Its option
+names and its fatal first pull (AGENTS.md §5) were read at 0.0.36; after an
+upgrade, `crowdsec-firewall-bouncer -version` and `-T` show what is running.
+The Debian packages the host relies on — Docker, nftables, keepalived,
+logrotate — are likewise whatever the distribution ships.
 
 ## A second factor for every login
 
@@ -246,10 +354,10 @@ Two consequences to plan for:
   administrator of its own for the same reason (selfhost-media's
   docs/04-security.md).
 
-The LDAP outpost is the exception worth knowing: an LDAP bind cannot enrol a
-device, so a user binding through it must already have TOTP and append the
-code to the password (`password;123456`). With Jellyfin on the SSO plugin
-instead, the outpost is not needed.
+selfhost-media's LDAP outpost, whose binds could not enrol a device, is
+retired: Jellyfin signs in through its SSO plugin, and devices by Quick
+Connect. What an install made for it in Authentik is deleted by hand
+(docs/01-install.md, Post-install, step 4).
 
 ## Who reaches what
 
@@ -285,8 +393,16 @@ fails a `chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
 chain that shares a host with a `chain-admin` route, since both share that
-host's provider and bindings, and a household group placed under
-`gateway-admins`: a group binding admits the members of every group below the
+host's provider and bindings. The one route exempt is `authentik-outpost`,
+which answers `/outpost.goauthentik.io/` on every host on `chain-identity`, so
+to the whole LAN; it carries no forward auth and needs no binding. There a
+forward-auth provider answers its sign-in, callback and sign-out endpoints,
+the forward-auth ones being left to the host's own router, and 404 for
+anything else: it passes nothing on to the application
+(`src/outpost/proxy/application/mod.rs:127-165` at 2026.8.3). A session it
+issues is used only through the host's own route, behind `admin-only`.
+`make validate` also fails a household group placed under `gateway-admins`:
+a group binding admits the members of every group below the
 bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
 member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3).
 `make smoke` compares Authentik's live bindings and group parents with the
@@ -297,14 +413,40 @@ Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
 `gateway-admins` alone, was admitted to Sonarr and Proxmox and refused
 Jellyfin.
 
-Every provider also has `intercept_header_auth` off. On, the outpost takes an
-`Authorization` header as credentials, and an app password there signs in
-without the second factor. Off, the header reaches the application, which is
-what the \*arrs' and Proxmox's own logins need. And every provider states no
-unauthenticated paths, no cookie domain and no sign-in flow of its own: a
-path in `skip_path_regex` is answered with no session at all, a cookie domain
-hands one host's session to every name under it, and a provider's own flow
-replaces the brand's. `make smoke` fails any of the three, whoever set it.
+Every provider also has `intercept_header_auth` off, as upstream advises where
+the application reads `Authorization` itself, which the \*arrs' and Proxmox's
+own logins do. That setting does not decide who signs in: the 2026.8.3 outpost
+takes an `Authorization` header as credentials either way, and a Basic app
+password there signs in with no second factor
+(`src/outpost/proxy/auth.rs:226-269`; run, with the setting off). So Traefik
+never sends the outpost one. The `authentik` middleware passes it the session
+cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers alone, and the
+outpost's router leaves the forward-auth endpoints under
+`/outpost.goauthentik.io/auth/` to each host's own router, where a client's
+header would otherwise reach them directly. The application still receives the
+header. `make validate` fails either undone. And every provider states no
+unauthenticated paths, no cookie domain and no sign-in flow of its own: a path
+in `skip_path_regex` is answered with no session at all, a cookie domain hands
+one host's session to every name under it, and a provider's own flow replaces
+the brand's. `make smoke` fails any of the three, whoever set it.
+
+That compares settings. `make smoke` also asks the outpost itself, at
+`authentik-server:9000` with the forwarded headers the `authentik` middleware
+sends, for every forward-auth host the blueprints declare: with no session,
+with the session cookie it issued but its signature altered, and with that
+cookie as issued, whose session never signed in. Each must be sent to sign in
+at `auth.${DOMAIN}`, and each answer carries the session cookie again: the
+altered one must come back with a new session id, since the outpost keeps an
+id only when the cookie's signature verifies, and the issued one with its own
+id, without which the first proves nothing. A 200 is a route open to anyone
+who reaches it, and a 404 a host the outpost has no provider for; both fail.
+It asks the outpost rather than the route because from the Pi a request
+through Traefik meets `lan-only` or `admin-only` first; `client-check.sh` sees
+the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
+2026.8.3 with these blueprints: all seventeen hosts were sent to sign in all
+three ways, the altered cookie given a new session and the issued one keeping
+its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
+out of the outpost, failed the check.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
@@ -324,10 +466,17 @@ one outside the house can resolve its name.
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the
-service runs. When a request matches `chain-authenticated`, Traefik on the Pi
-calls Authentik locally and only proxies onward once it receives a 200. The VM
-never sees an unauthenticated request and needs no Authentik awareness of its
-own; `apps.${DOMAIN}` on a VM is protected identically to a container on the Pi.
+service runs. Both routes to the Proxmox host and its apps VM, `pve` and
+`apps`, carry `chain-admin` (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`),
+so Traefik on the Pi first admits the source only from `${ADMIN_SUBNET}` or
+`${WG_SUBNET}`, then asks Authentik locally, and proxies onward on any 2xx
+answer (`pkg/middlewares/auth/forward.go:285` at v3.7.13). The outpost sends
+one, a bare 200, only for a request carrying a valid session for that host's
+provider, and `access.yaml` lets only `gateway-admins` obtain one for these
+applications; anything else gets a redirect to sign in, a 401 or an error. The
+VM never sees an unauthenticated request and needs no Authentik awareness of
+its own; `apps.${DOMAIN}` on a VM is protected identically to Dozzle or an
+\*arr UI on the Pi.
 
 Two conditions make that true rather than merely intended:
 
@@ -341,9 +490,11 @@ Two conditions make that true rather than merely intended:
    `forward`, hooked ahead of Docker's own rules, and uses `input` only for the
    host services — SSH — that genuinely terminate there. WireGuard peers are
    the case the VM cannot judge: masqueraded, they arrive as `${PI_LAN_IP}`,
-   so `gateway.nft` stops them on the Pi instead (docs/04-services.md). Apply
-   the equivalent on every VM you proxy, and verify it from a LAN host that is
-   not the Pi rather than assuming it.
+   so `gateway.nft` stops them on the Pi instead, at `${VM_MEDIA_HOST}` and
+   `${VM_APPS_HOST}`, on every port but SSH (docs/04-services.md). Apply the
+   equivalent on every VM you proxy, give it a `wg0` drop of its own beside
+   those two, and verify it from a LAN host that is not the Pi, and from a
+   WireGuard peer, rather than assuming it.
 2. **Trust the proxy, not the client.** Authentik passes identity in
    `X-authentik-*` headers. Those are only meaningful because Traefik is the
    sole path in; a VM that also accepts direct traffic can be handed forged
@@ -527,10 +678,22 @@ Rotation of the live access log is a host job, installed by
 `scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
 access log on `SIGUSR1`, and the only way to send that signal is
 `docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`) — as it
-should. `copytruncate` would avoid the host dependency and is the wrong answer:
-Traefik would keep writing at its old offset into a fresh file, producing a
-sparse file with a hole where the last hour of requests used to be. Both
-CrowdSec and Vector follow the new inode by themselves.
+should. `copytruncate` would avoid the host dependency, but it exists for a
+program that cannot be told to reopen its log, and it loses whatever is written
+between the copy and the truncation. Traefik appends, so a truncated file stays
+dense; it is that window, not a sparse file, that rules it out.
+
+Vector reads the renamed file to its end before letting go, so it keeps every
+line. CrowdSec does not: its tailer (nxadm/tail v1.4.11, `ReOpen`) closes the
+file at the rename and waits for the new `access.log`, so its log scenarios
+never see what Traefik writes between logrotate's rename and the postrotate's
+`USR1`, the time of two docker calls, once a day. AppSec is unaffected, since
+it sees each request from the bouncer rather than from the log. The loss is
+accepted: having CrowdSec also read `access.log.1` would make it read a whole
+day again at the next rotation. The same happens, more widely, at every start
+of the agent, which opens the access log at its end (AGENTS.md §5): requests
+logged while `gw-crowdsec` is stopped, recreated or restarting are never
+analysed.
 
 The same script installs the archive prune timer (`LOG_RETENTION_DAYS`) and the
 weekly restore drill. Raising the retention means re-running it, because the
@@ -593,6 +756,13 @@ stays paused.
   on only where Kuma can look the TLD up.
 - AdGuard's rewrite and its recursion are asked at `${PI_LAN_IP}:53`, the
   address the LAN uses; with failover on, at `${DNS_VIP}` and the standby too.
+- While `CF_DDNS_API_TOKEN` is set, `${WG_HOST}` is asked at `1.1.1.1`, a
+  public resolver, since AdGuard may answer it with a rewrite: a record
+  deleted, or its zone moved or lapsed, shows there and not at home. Kuma
+  cannot know the WAN address, so a stale record still answers; `make smoke`
+  compares it with the address the DDNS updater last set. `make validate`
+  fails the updater turned on without a dns monitor that asks a public
+  resolver for `WG_HOST`.
 - A media monitor waits for its profile in `MEDIA_PROFILES`, selfhost-media's
   `COMPOSE_PROFILES` copied here, and asks what that service's own healthcheck
   asks. `make validate` compares both against a sibling checkout.
@@ -621,5 +791,8 @@ account and every monitor again. A monitor made by hand is lost with the
 volume, which is one more reason to declare it.
 
 **What it cannot see.** It runs on the Pi, so a Pi that is off or has lost its
-internet is silence (AGENTS.md §7.19), and it cannot report its own outage.
-`make smoke` fails when it cannot reach Kuma.
+internet is silence to it (AGENTS.md §7.19), and it cannot report its own
+outage. `make smoke` fails when it cannot reach Kuma, and with `HEARTBEAT_URL`
+set the heartbeat reports, off the Pi, both those silences and a Kuma that has
+stopped recording its checks
+([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)).

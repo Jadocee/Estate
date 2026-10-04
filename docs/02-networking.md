@@ -17,7 +17,8 @@ Consequences of the change: the UI is routed by the file provider to
 reachable on the Pi's LAN interface directly — `gateway.nft` admits it from
 `@trusted_admin`, and from `gw_edge` to `<PI_LAN_IP>`, where Traefik's route
 and Uptime Kuma's monitor ask it; every other bridge is refused, though not
-every other `gw_edge` container (AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot
+every other `gw_edge` container, which is why the admin account must have TOTP
+on (AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot
 hold a login: the session cookie is `Secure`, as it must be for the
 `https://vpn.<domain>` route through `chain-internal`, and a browser discards
 it over plain HTTP. When Traefik itself is the thing that is down, the recovery
@@ -134,10 +135,10 @@ at all, so a device off the tunnel cannot even learn that a name exists. The
 one public record is `${WG_HOST}`, in a zone of its own.
 
 `chain-identity` applies to exactly two routes, `auth.${DOMAIN}` and the
-`/outpost.goauthentik.io/` prefix that every forward-auth redirect lands on;
-using it anywhere else fails validation. Naming the exception is the point:
-those two routers once carried no chain at all, which is how a rule gets broken
-without anyone deciding to break it.
+`/outpost.goauthentik.io/` prefix on every protected host, where the sign-in
+callback and sign-out land; using it anywhere else fails validation. Naming the
+exception is the point: those two routers once carried no chain at all, which
+is how a rule gets broken without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:
@@ -168,15 +169,16 @@ internet. Publishing anything again reverses a recorded decision (AGENTS.md
 ### What LAN membership grants
 
 The tables above say what a chain reaches. They do not say who is on the LAN,
-and six rendered enumerations treat that as a credential:
+and seven rendered enumerations treat that as a credential:
 
 | Where | What membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 |
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1` |
+| `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal` route — the recovery tools, and Jellyfin |
-| CrowdSec whitelist | decisions are never raised against the address |
+| `admin-only` | every `chain-admin` route — keyed on `${ADMIN_SUBNET}`, so LAN membership alone does not buy it |
+| CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
-| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
 Nothing in this repository *decides* membership — the router's DHCP does that —
@@ -193,10 +195,14 @@ for each, the grants above that the address actually holds. Those grants are
 read out of the templates, as `render.sh` renders them, on every run rather
 than restated in the script, so widening `lan-only` — by a variable or a
 literal range — shows up in the next report instead of silently making the
-tool wrong. A grant it cannot read as address ranges fails the run rather than
-printing less than the truth. The baseline is refused while any source did not
-answer, because the next run that reaches it would report everything it sees
-as new; `make inventory-baseline FORCE=1` records it anyway.
+tool wrong. From the nftables ruleset it reads every rule that admits by
+source — an accept naming one, or a drop of every source outside one that
+matches more than the interface, as the LAN's gate on Traefik does — so a new
+one is reported without a change to the script. A grant it cannot read as
+address ranges fails the run rather than printing less than the truth. The
+baseline is refused while any source did not answer, because the next run that
+reaches it would report everything it sees as new;
+`make inventory-baseline FORCE=1` records it anyway.
 
 Two limits, both structural. The Pi is not the LAN's default gateway, so every
 source is a device *volunteering* something: a device that never queries
@@ -208,17 +214,20 @@ the address reservations in [05-router.md](05-router.md) §1 are what make the
 `ALERT_URL`.
 
 A television, a bridged access point and a shared Wi-Fi passphrase all
-add to that set, and `make validate` passes identically either way. So does the
+add to that set (there is no guest access, so the passphrase is the
+household's alone and is rotated if it is ever shared: AGENTS.md §5), and
+`make validate` passes identically either way. So does the
 standby resolver at `${STANDBY_LAN_IP}`, an always-on member while failover
 is on. `standby.nft`, loaded then, drops it to sshd and wg-easy's UI, above the
 `trusted_admin` accepts, and to
-everything Traefik publishes, so the `lan-only`, `clientTrustedIPs` and
-`forwardedHeadersTrustedIPs` rows reach nothing for it. Without that drop it
+everything Traefik publishes, so the `lan-only` and `clientTrustedIPs` rows
+reach nothing for it. Without that drop it
 would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
 standby's own firewall confines its containers' egress to the internet, so a
 compromised AdGuard or Unbound there cannot use the rest of the table. The
-host itself still holds the CrowdSec whitelist and Squid rows. Note also
-what is not in the Pi's path at all: a LAN device reaching
+host itself still holds the CrowdSec whitelist and Squid rows, and the
+`lan_nets` row's reach into every DMZ host, which nothing drops for it. Note
+also what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
 here can see. For the Proxmox host, its own firewall can refuse it
 (docs/08-proxmox.md §8).
@@ -255,7 +264,7 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Television | offered, not enforced | yes, if it asks | none outbound | the device | `${DNS_VIP}` — follows it |
 | IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device | `${DNS_VIP}` — follows it |
 | **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it; away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
-| Guest device | only if it takes DHCP and complies | while it complies | none | outside this repository | `${DNS_VIP}` if it takes DHCP |
+| Guest device | **none** — there is no guest access, by decision (AGENTS.md §5) | — | none | who holds the Wi-Fi passphrase, which is the household's alone and rotated if shared (06-segments.md §3.2) | none. One given the passphrase is a wireless client above, holding everything LAN membership grants until it is rotated |
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
 | Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5); a VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | selfhost-media's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |
@@ -295,9 +304,14 @@ a pass that means nothing. From an ordinary LAN machine outside
 `${ADMIN_SUBNET}`:
 
 ```bash
-curl -sI https://traefik.${DOMAIN}   # 200 or 302 — chain-internal admits the LAN
-curl -sI https://pve.${DOMAIN}       # 403       — chain-admin does not
+curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # 200 or 302 — chain-internal admits the LAN
+curl -sI https://pve.${DOMAIN}                                   # 403       — chain-admin does not
 ```
+
+The first is a GET because `api@internal` registers its routes for GET alone
+(Traefik v3.7.13 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+405 even for an admitted client. The 403 comes from `admin-only`, before any
+service, whatever the method.
 
 Both halves are needed: the first alone cannot tell a working allowlist from a
 missing route, and the second alone cannot tell a narrow `admin-only` from a
@@ -350,7 +364,7 @@ entire point:
 | DMZ → VPN | **drop** | as above |
 | DMZ → router | **drop** | no management plane access |
 | DMZ → internet | allow, masqueraded | updates, outbound API calls |
-| DMZ → Pi | ports 53, 80, 443 only | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
+| DMZ → Pi | ports 53, 80, 443 only, as published | DNS and Traefik, nothing else — granted in `forward`, since both are containers |
 | DMZ → Pi (ICMP) | echo-request, dest-unreachable, time-exceeded | diagnostics; these terminate on the Pi rather than crossing it |
 | DMZ, from outside `${DMZ_SUBNET}` | **drop**, first in `input` and `forward` | forged: a DMZ host posing as a LAN device |
 | any → established | allow | replies to permitted flows |
@@ -362,9 +376,11 @@ order is where the enforcement actually lives.
 flowchart TB
   P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R0
   R0{"from outside ${DMZ_SUBNET}?"} -->|"yes"| D0(["drop — forged, before<br/>even ct state established"])
-  R0 -->|"no"| R1
-  R1{"to @docker_nets on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
-  R1 -->|"no"| R2{"to @docker_nets on 80 or 443?"}
+  R0 -->|"no"| RL
+  RL{"first addressed to 127.0.0.0/8,<br/>before Docker's DNAT?"} -->|"yes"| DL(["drop — loopback is<br/>the host's alone"])
+  RL -->|"no"| R1
+  R1{"ct status dnat, to @docker_nets<br/>on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
+  R1 -->|"no"| R2{"ct status dnat, to @docker_nets<br/>on 80 or 443?"}
   R2 -->|"yes"| A2(["accept — Traefik, and nothing else on that network"])
   R2 -->|"no"| R3{"to @lan_nets, @vpn_nets,<br/>@docker_nets or ${ROUTER_IP}?"}
   R3 -->|"yes"| D1(["drop"])
@@ -381,6 +397,14 @@ above a terminal accept that has no port match at all. And that enforcement is
 exactly as wide as those two drops: `53` and `853`, out `${LAN_IF}`. DoH on 443
 is indistinguishable from any other HTTPS request and leaves through `A3`, here
 as everywhere else in this deployment.
+
+`ct status dnat` in `R1` and `R2` is what holds the DMZ to the published
+ports. A DMZ host's default route is this Pi, so it can address a container
+directly, and that packet was never DNAT'd: it falls through to `R3`. `RL`
+guards every source, not the DMZ alone. Docker translates a packet sent to a
+loopback publish, the LAPI's `127.0.0.1:808`, as it does any other, and without
+`RL` that packet would meet whichever grant its translated port matched
+(AGENTS.md §7.21).
 
 Because `${DMZ_SUBNET}` traffic can never initiate a connection into
 `${LAN_SUBNET}`, a compromised public web service can be used to attack — at
@@ -418,12 +442,13 @@ sudo ./scripts/dmz-setup.sh
 sudo nft list ruleset
 ```
 
-`dmz-setup.sh` snapshots the running ruleset, applies the new one, then waits
-120 seconds for you to type `keep`. If you do not — because you have just locked
-yourself out — it restores the snapshot automatically. Firewall changes on a
-headless remote gateway should never be one-way. The revert covers the
-addressing too: the networkd units, and NetworkManager's unmanaged-devices
-file where it wrote one. `12-lan.network` carries `KeepConfiguration=static`,
+`dmz-setup.sh` snapshots the gateway's two tables, `inet gateway` and
+`ip gateway_nat`, applies the new ones, then waits 120 seconds for you to type
+`keep`. If you do not — because you have just locked yourself out — it
+restores the snapshot automatically. Firewall changes on a headless remote
+gateway should never be one-way. The revert covers the addressing too: the
+networkd units, and NetworkManager's unmanaged-devices file where it wrote
+one. `12-lan.network` carries `KeepConfiguration=static`,
 so neither the change nor its revert strips `${DNS_VIP}` from `${LAN_IF}`.
 
 One mistake survives that test, so the script checks it before asking. A wrong
@@ -434,27 +459,50 @@ anything. After applying, it reverts unless the default route goes via
 `${ROUTER_IP}` and the router answers ARP there. Proving that usually takes a
 second; a gateway that never answers costs about 40 seconds before the revert.
 
+Another survives it that no check on the Pi can see: a `trusted_admin` that
+shuts out the next login, because the session applying it is established and
+outlives the reload. When the candidate's set differs from the loaded one — a
+first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds —
+the script says so before `Proceed?`, and within the same 120 seconds asks
+whether a fresh SSH login has succeeded: from `${LAN_SUBNET}`, or with the
+switch on from `${ADMIN_SUBNET}` and from a WireGuard peer. Anything but `y`
+reverts ([06-segments.md](06-segments.md) §2.1). A set it cannot compare, it
+says so and treats as changed.
+
 Both `input` and `forward` are default-drop. The `forward` chain enumerates
 a short list of permitted flows: established/related; the DMZ to AdGuard and
 Traefik on their published ports; DMZ egress to the internet, with every private
 range dropped first so the accept cannot pick up anything but the internet; VPN
-peers to anywhere; LAN into the DMZ; and Docker bridge traffic in both
-directions (the last is required because published ports are DNAT'd into
-container addresses). Forwarded VRRP is dropped above the VPN and bridge
-accepts, and so, with failover on, are the drops for the standby, which
-`forward` reaches by a jump to `standby_forward`: anything forwarded to the
-standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that;
-anything forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge
-the sync, AdGuard and Unbound share; and the standby's own traffic to Traefik's
-published ports. Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the
-standby cannot tell a VPN peer from the Pi (AGENTS.md §5). Anything not listed
-is dropped and rate-limit logged.
+peers to the LAN, the DMZ and the internet; LAN into the DMZ; and Docker bridge
+traffic, anything out of the bridges and into them only what Docker DNAT'd from
+a published port (`ct status dnat`), since a host that routes
+`${DOCKER_SUBNET}` via the Pi could otherwise address a container directly.
+Above all of them it drops whatever was first addressed to `127.0.0.0/8`:
+Docker DNATs a loopback publish such as the LAPI's for a packet from anywhere,
+and the host's own connections to it never cross `forward` (AGENTS.md §7.21).
+Forwarded VRRP is dropped above the VPN and bridge accepts, and so, with
+failover on, are the drops for the standby, which `forward` reaches by a jump
+to `standby_forward`: anything forwarded to the standby's SSH, at
+`${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that; anything forwarded
+to its AdGuard API unless it comes from `gw-dns`, the bridge the sync, AdGuard
+and Unbound share; and the standby's own traffic to Traefik's published ports.
+Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the standby cannot tell
+a VPN peer from the Pi (AGENTS.md §5). Anything not listed is dropped and
+rate-limit logged.
+
+One bridge is narrower than the rest: `gw-ddns`, which holds the optional DDNS
+updater and its token, reaches public addresses on 443 and 53 and nothing
+else, by drops of its own above the VPN and bridge accepts. From outside the
+bridges only what Docker DNAT'd enters it, and the updater publishes nothing.
 
 ### Interaction with Docker
 
-Docker manages its own `iptables` rules. The `inet gateway` table hooks
-`forward` at priority `filter - 10`, so it is evaluated before Docker's chains;
-a drop there is final, and an accept still leaves Docker's own policy to apply.
+Docker manages its own `iptables` rules, through iptables-nft, in tables of its
+own. `host-prep.sh` refuses Docker's nftables backend and iptables-legacy,
+because everything below was written beside those tables (AGENTS.md §5). The
+`inet gateway` table hooks `forward` at priority `filter - 10`, so it is
+evaluated before Docker's chains; a drop there is final, and an accept still
+leaves Docker's own policy to apply.
 
 **A published container port is filtered in `forward`, not in `input`.** This is
 the single most important thing to understand about this ruleset, and an earlier
@@ -509,7 +557,8 @@ dangerous.
 
 | Traffic | Cacheable | Why |
 |---|---|---|
-| Debian, Ubuntu, Proxmox repositories | **yes** | still plain HTTP by default; packages are signed, so transport encryption buys little |
+| Debian, Ubuntu and Proxmox repositories as their installers and container images write them | **yes** | plain HTTP: `archive` and `security.ubuntu.com`, `deb.debian.org` from Debian's container images (read from `debian:trixie`) and netinst (its documented default, not checked against the installer: unverified), Proxmox's No-Subscription repositories (docs/08-proxmox.md §6). Packages are signed, so transport encryption buys little |
+| Debian's official cloud images; Proxmox's enterprise repositories | no | HTTPS by default. The cloud images read `https://deb.debian.org` from `/etc/apt/mirrors/debian.list` and `debian-security.list`, as two GitHub copies of `debian-cloud-images` have it; salsa.debian.org, its home, could not be reached, so this is unverified upstream. The enterprise repositories also need a subscription |
 | HTTP ISO and image downloads | **yes** | plain HTTP |
 | Container image pulls | no | HTTPS; Squid sees `CONNECT registry-1.docker.io:443` and can only relay the tunnel |
 | Alpine `apk`, most language package managers | no | HTTPS by default |
@@ -517,9 +566,14 @@ dangerous.
 
 Three things follow, and none of them are faults to be fixed:
 
-1. **This does not speed up browsing.** LAN clients use the router as their
-   default gateway, so their traffic never reaches the Pi at all — only DMZ,
-   VPN and explicitly-configured clients pass through Squid.
+1. **This does not speed up browsing.** Nothing is intercepted: Squid has no
+   intercept port and the ruleset no redirect, so only a client configured to
+   use the proxy passes through it. LAN clients use the router as their
+   default gateway, so their traffic never reaches the Pi at all; VPN peers'
+   traffic crosses the Pi but is routed past Squid, not through it; and DMZ
+   hosts cannot use it even when configured, since `forward` grants the DMZ
+   only 53, 80 and 443 and `http_access` admits only `lan`, `wg` and
+   `containers`.
 2. **A transparent cache would require intercepting TLS.** SSL-bump means a
    private CA on every device, broken certificate pinning, and a gateway able
    to read every session. It is rejected; see AGENTS.md §5.
@@ -541,6 +595,14 @@ export http_proxy=http://<PI_LAN_IP>:3128
 
 Do not set `Acquire::https::Proxy` expecting cache hits — HTTPS repositories
 tunnel through and are only proxied, never stored.
+
+A VM made from Debian's cloud images (`genericcloud`, `nocloud`) names its
+mirrors in `/etc/apt/mirrors/debian.list` and `debian-security.list`, as
+`https://` (unverified upstream, as above: read the VM's own files). For cache
+hits, change both to `http://`
+(`sudo sed -i 's#^https://#http://#' /etc/apt/mirrors/debian*.list`); apt still
+verifies the signed Release files. Left as they are, the VM's updates tunnel
+through Squid and nothing is stored.
 
 ### Tuning, and why
 

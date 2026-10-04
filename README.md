@@ -1,8 +1,9 @@
 # Raspberry Pi 4 Gateway Stack
 
-Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
-both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS, with
-an optional standby on a Pi Zero 2 W that takes the LAN's resolver address
+Containerised edge gateway: Traefik (ingress), CrowdSec (IPS, with AppSec's
+virtual patches as a ban source, enforced both in Traefik and in the host's
+nftables), AdGuard Home + Unbound (DNS, with an optional standby on a Pi
+Zero 2 W that takes the LAN's resolver address
 when they fail — [docs/07-standby.md](docs/07-standby.md)),
 Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
 access — it does nothing for a device that stays at home; see
@@ -15,10 +16,11 @@ Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN and WireGuard peers under
 `${DOMAIN}`, a private zone with no public records, whose names only AdGuard
 resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
-zone of its own. Every Authentik login presents a second factor, and
-Authentik itself is declared rather than clicked together: which group reaches
-each route, Jellyfin's OpenID client, and sign-up by single-use invitation
-alone.
+zone of its own, which an optional Cloudflare DDNS updater, with a token of
+its own, keeps at a dynamic WAN address. Every Authentik login presents a
+second factor, and Authentik itself is declared rather than clicked together:
+which group reaches each route, Jellyfin's OpenID client, and sign-up by
+single-use invitation alone.
 
 ## Topology
 
@@ -41,7 +43,7 @@ flowchart TB
     KA["keepalived — host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
-  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-backup: AdGuard and Unbound only"]
+  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-failover: AdGuard and Unbound only"]
   DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
   ROOT(["Root servers"])
 
@@ -52,9 +54,9 @@ flowchart TB
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
-  GW -->|"forward — oifname gw-*"| TFK
-  GW -->|"forward — oifname gw-*"| AG
-  GW -->|"forward — oifname gw-*"| SQ
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| TFK
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| AG
+  GW -->|"forward — oifname { the six }<br/>ct status dnat"| SQ
   GW -->|"input — udp ${WG_PORT}"| WGE
   GW -->|"input — VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
   KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
@@ -63,11 +65,14 @@ flowchart TB
   TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
 ```
 
-Order is the part the box diagram has to earn. The bouncer's `crowdsec` table
-hooks at priority `-20`, below the gateway table's own hooks, so a ban is
-enforced before any gateway rule can accept the packet — and because it hooks
-`forward` as well as `input`, one decision costs the source DNS and Squid too,
-not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
+Order is what the diagram's boxes cannot show: it decides what each table
+sees, and in which hook. The bouncer's `crowdsec` table hooks at priority
+`-20`, below the gateway table's own hooks, so a ban is the first verdict a
+packet meets. Being first keeps banned sources out of the gateway's counters
+and drop log; the ban itself would hold at any priority, since an accept hands
+the packet on to the next base chain and a drop is final. Because the bouncer
+hooks `forward` as well as `input`, one decision costs the source DNS and Squid
+too, not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
 time a packet for a published port reaches a filter hook its destination is
 already the container's address and it is being *forwarded*, which is why
 Traefik, AdGuard and Squid are granted in `forward` and a rule for them in
@@ -81,7 +86,7 @@ only on the DMZ, the one segment the Pi actually routes.
 The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
 the Pi. keepalived, a host service rather than a container, keeps that address
 on this Pi while AdGuard, Unbound and the clock pass their probes, and a Pi
-Zero 2 W running selfhost-gateway-backup takes it over when they do not. The
+Zero 2 W running selfhost-gateway-failover takes it over when they do not. The
 standby covers DNS and ad-blocking and nothing else. Traefik, WireGuard, the
 DMZ, Authentik and Squid all stop with the Pi. DMZ hosts, VPN peers and Squid
 keep resolving at `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
@@ -99,6 +104,7 @@ rules for one; nothing covers DNS while the Pi's AdGuard is down.
 | `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
+| `gw_ddns` | the DDNS updater alone; `gateway.nft` lets it reach public addresses on 443 and 53 and nothing else | no |
 
 The table gives membership. Three things it cannot show are worth a picture,
 and drawing the full membership graph on top of them only produces crossings:
@@ -113,14 +119,17 @@ flowchart LR
   NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
 
   SQ["squid"] --- NEDGE{{"gw_edge"}}
-  NEDGE -.->|"so Squid can resolve and reach every other<br/>container by name — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
+  NEDGE -.->|"so Squid can reach every other container<br/>by address — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
 ```
 
 `gw_security` is deliberately not `internal`: sealing it would break detection
 rather than harden it. And Squid sitting on `gw_edge` is why its configuration
 has to deny `internal_dst` — without that deny a LAN client could proxy to
-`gw-dozzle` or `authentik-server` by name and arrive behind the Traefik chain
-that was supposed to authenticate them.
+a container's `gw_edge` address and arrive behind the Traefik chain that was
+supposed to authenticate them. Container names do not resolve through Squid:
+`dns_nameservers ${PI_LAN_IP}` replaces Docker's resolver, and AdGuard holds
+no container names. The deny would refuse them anyway, since a `dst` ACL
+matches the resolved address.
 
 ## Design decisions
 
@@ -143,7 +152,7 @@ that was supposed to authenticate them.
    resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
    address that keepalived moves to a Pi
    Zero 2 W running
-   [selfhost-gateway-backup](https://github.com/Jadocee/selfhost-gateway-backup)
+   [selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover)
    whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
    same rewrite and carries the Pi's rules, allowlists and clients, pushed
    every 15 minutes and read back. It has lean blocklists of its own, because
@@ -163,15 +172,20 @@ that was supposed to authenticate them.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
    hop on every request — material on a Pi 4. With nothing published it screens
-   only callers from outside the trusted ranges: DMZ hosts, and anyone a
-   mistake at the router lets in. A tripwire now, not the front door. CrowdSec
-   itself only needs to be reachable on `gw_security`, which is why that
-   network is not `internal`: the agent requires egress for hub updates and the
-   community blocklist.
+   only callers from outside the trusted ranges: DMZ hosts, and the Pi's own
+   containers, which reach Traefik from a bridge address. `lan-only`, next in
+   the chain, refuses every one of them: a tripwire now, not the front door,
+   and AppSec a source of bans rather than a filter in front of a backend. A
+   forward put back on the router brings no one in, since `gateway.nft` drops
+   it before Traefik. CrowdSec itself only needs to be reachable on
+   `gw_security`, which is why that network is not `internal`: the agent
+   requires egress for hub updates and the community blocklist.
 6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
    HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
    the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
-   Squid as well. The LAPI is published on loopback for it and nowhere else.
+   Squid as well, and nothing here can reach it either: its replies are dropped
+   too. It enforces addresses, never ranges. The LAPI is published on loopback
+   for it and nowhere else.
 7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
    Traefik exposes nothing without an explicit router; admin interfaces carry a
    source restriction regardless of whether authentication also protects them,
@@ -209,7 +223,7 @@ that was supposed to authenticate them.
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
-│   ├── access.yaml           wg-easy, Squid
+│   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
 │   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status)
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
@@ -238,18 +252,20 @@ that was supposed to authenticate them.
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
+│   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync, heartbeat
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
 │   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
+│   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently
@@ -273,12 +289,12 @@ gateway fronts through `config/templates/traefik/dynamic/media.yaml.tmpl`.
 three shared values in both `.env` files, against a sibling checkout
 (`../selfhost-media`, or `MEDIA_REPO`).
 
-The standby is the other: selfhost-gateway-backup, deployed to the Pi Zero
+The standby is the other: selfhost-gateway-failover, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
 `dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
 these. `make validate` compares them against a sibling checkout
-(`../selfhost-gateway-backup`, or `STANDBY_REPO`). Either comparison says "not
-checked" when its checkout is absent.
+(`../selfhost-gateway-failover`, where `git clone` puts it, or `STANDBY_REPO`).
+Either comparison says "not checked" when its checkout is absent.
 
 ## Documentation
 
@@ -314,7 +330,8 @@ make failover-status  # who holds DNS_VIP, the handover flag, and whether the st
 make handover     # hand DNS_VIP to the standby for planned work, if it answers (FORCE=1 overrides)
 make reclaim      # take it back
 make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
-make ban IP=x     # add a CrowdSec decision
+make ban IP=x     # add a CrowdSec decision; refuses a whitelisted address, and restarts the host
+                  # bouncer when the address is already in its sets, so the longer ban holds
 make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores
@@ -339,17 +356,28 @@ docs/07-standby.md §8 has what surrounds it.
 ## Sizing and alternatives
 
 Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
-further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
-is comfortable, 4 GB is tight, 2 GB is not viable.
+further 100–400 MB with AppSec enabled (about 100 MB idle on amd64, more under
+load, not yet measured on the Pi), and Vector under 100 MB; an 8 GB Pi 4 is
+comfortable, 4 GB is tight, 2 GB is not viable.
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
 makes authentication depend on Proxmox being up — including the route you use
 to reach Proxmox when it is misbehaving. The gateway should not require the
 thing it is a gateway to. Budget for the 8 GB board.
 
-If genuinely constrained, drop the two AppSec collections and set
-`crowdsecAppsecEnabled: "false"`; IP-based detection is retained at a fraction
-of the memory cost. Vector can be scaled down by archiving only the Traefik
-access log — remove the `container_stream` input from the archive sink.
+If genuinely constrained, turn AppSec off in three places at once, or CrowdSec
+will not start: delete the `source: appsec` document from
+`config/static/crowdsec/acquis.yaml`; move `crowdsecurity/appsec-virtual-patching`
+and `crowdsecurity/appsec-generic-rules` from `COLLECTIONS` to
+`DISABLE_COLLECTIONS` in `stacks/security.yaml`; and set
+`crowdsecAppsecEnabled: "false"` in
+`config/templates/traefik/dynamic/crowdsec.yaml.tmpl`. CrowdSec v1.8.1 exits at
+start, its Local API with it, when the acquisition names an appsec-config that
+is not installed, and taking the collections out of `COLLECTIONS` alone
+uninstalls nothing from `gw_crowdsec_config`, so on an existing install it
+saves nothing. IP-based detection is retained. The saving is modest: about
+5 MiB idle and 25 MiB under load on amd64. Vector can be scaled down by
+archiving only the Traefik access log — remove the `container_stream` input
+from the archive sink.
 
 Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the

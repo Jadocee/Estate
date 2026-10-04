@@ -28,6 +28,18 @@ command -v nft >/dev/null ||
 command -v ss >/dev/null ||
   { echo "Install iproute2 first: without ss nothing can say who holds the LAPI's port." >&2; exit 1; }
 
+# The bouncer merges ${BOUNCER_CONF}.local over the file this script writes
+# (cfg.MergedConfig at v0.0.36), so a key left there by a hand install, or by
+# upstream's documented override, silently replaces the rendered one - api_url
+# included, which would undo the privileged port (AGENTS.md §5). Refused before
+# anything is registered, installed or restarted, since the package's postinst
+# starts the bouncer too (debian/*.postinst at v0.0.36).
+if [[ -e "${BOUNCER_CONF}.local" ]]; then
+  echo "${BOUNCER_CONF}.local exists, and crowdsec-firewall-bouncer merges it over the file this" >&2
+  echo "script writes. Move it aside, or fold what it sets into config/templates/bouncer/." >&2
+  exit 1
+fi
+
 # The bouncer's own api_url, so this script and the bouncer cannot disagree on
 # where the LAPI is; validate.sh compares it with what stacks/security.yaml
 # publishes.
@@ -168,6 +180,10 @@ if ! dpkg-query -W -f='${Status}' "${PACKAGE}" 2>/dev/null | grep -q 'install ok
     apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} anyway." >&2
   fi
   if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1; then
+    # The key stays armoured: apt reads a .asc keyring itself, through sqv or
+    # gpgv (methods/sqv.cc and apt-pkg/contrib/gpgv.cc at apt 3.0.3), so the
+    # steps need no gpg, which trixie's apt only suggests. The key is read as
+    # _apt (sources.list(5)), so its mode cannot be left to root's umask.
     cat <<HAND
 
 apt finds no ${PACKAGE}: the CrowdSec package repository is not
@@ -175,9 +191,10 @@ configured on this host, or its index for this release is empty. To add it by
 hand, with the distribution-neutral source, and then re-run this script:
 
   sudo install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor |
-    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg >/dev/null
-  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
+  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey |
+    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc >/dev/null
+  sudo chmod 0644 /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc
+  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
     sudo tee /etc/apt/sources.list.d/crowdsec_crowdsec.list
 HAND
     # Upstream's installer writes a source naming this host's release. For
@@ -208,10 +225,15 @@ ASK
     fi
     curl -fsSL https://install.crowdsec.net | bash
   fi
-  # The package name is the one part of this deployment not pinned by the
-  # repository; it differs between distributions and occasionally releases.
+  # The name is fixed above; the version is whatever the CrowdSec source serves,
+  # with no apt pin, and AGENTS.md §5 read the bouncer's behaviour at 0.0.36.
   # --reinstall also puts back a binary deleted from an installed package.
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${PACKAGE}"
+  # A package removed but not purged keeps this script's configuration; when
+  # the new version ships a changed default, dpkg asks which to keep and,
+  # without a terminal, fails ("end of file on stdin at conffile prompt", dpkg
+  # 1.22.22). Ours is kept, and is installed again below in any case.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${PACKAGE}"
   [[ -x /usr/bin/crowdsec-firewall-bouncer ]] ||
     { echo "${PACKAGE} is installed, but /usr/bin/crowdsec-firewall-bouncer is not." >&2; exit 1; }
 fi
@@ -266,11 +288,10 @@ echo "Its table is separate from the gateway's and hooks ahead of it:"
 nft list tables | sed 's/^/  /'
 cat <<'NOTE'
 
-Verify enforcement end to end with a decision against a harmless address:
-
-  docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 2m
-  sudo nft list table ip crowdsec | head -40
-  docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+sudo ./scripts/smoke.sh verifies enforcement end to end, as the daily
+gateway-smoke.timer run does: it adds a two-minute decision for a documentation
+address, finds it in the bouncer's set and that set's drop rules, and forges a
+datagram from it that must be dropped (docs/03-security.md).
 
 Never flush the whole ruleset to reload the gateway policy — dmz-setup.sh
 replaces only the gateway tables, which leaves active bans in place.

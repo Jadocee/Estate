@@ -52,6 +52,15 @@ http:
         # the read is uncapped and Traefik warns once per router on every
         # reload. Over the cap it answers 401: closed, not open.
         maxResponseBodySize: 65536
+        # The outpost is sent the session cookie and, with trustForwardHeader,
+        # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
+        # 2026.8.3 outpost signs in an app password with no second factor,
+        # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
+        # 226-269). Empty, the list sends every header. The application still
+        # receives Authorization: Traefik forwards the request, not this list.
+        authRequestHeaders:
+          - Cookie
+          - User-Agent
         authResponseHeaders:
           - X-authentik-username
           - X-authentik-groups
@@ -69,8 +78,11 @@ http:
     # Nothing here is published to the internet: the router forwards the
     # WireGuard port alone, and every chain admits the LAN and wg0 at most.
     # crowdsec stays first on the two chains that carry it as a tripwire. It
-    # inspects only callers outside the trusted ranges, and those reach Traefik
-    # only through a forward someone put back on the router.
+    # inspects only callers outside the trusted ranges, its clientTrustedIPs
+    # being lan-only's: DMZ hosts, which gateway.nft lets reach 80 and 443, and
+    # the Pi's own containers, whose connections arrive from a bridge address.
+    # lan-only refuses all of them next. A forward put back on the router
+    # brings no one this far: gateway.nft drops it first.
     chain-authenticated:
       chain:
         middlewares:

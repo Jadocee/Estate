@@ -20,6 +20,8 @@ note() { printf 'note  %s\n' "$1"; }
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 load_env "${ROOT}/.env"
 
 # Without it every check below that reads YAML is a note, and the authentik
@@ -65,7 +67,7 @@ done
 # like: the example once carried a real-looking DOMAIN and WG_HOST that no
 # pattern here matched, so an unedited copy passed and every peer configuration
 # made from it dialled someone else's host.
-placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
+placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
@@ -103,8 +105,19 @@ fi
 # DOMAIN is the private zone: AdGuard answers every name in it, and publicly
 # it holds no address records at all. The WireGuard endpoint is the one name
 # the internet must find, so a WG_HOST inside DOMAIN would need the public
-# record the private zone exists not to have.
-wg_host="${WG_HOST:-}"; wg_host="${wg_host,,}"; zone="${DOMAIN:-}"; zone="${zone,,}"
+# record the private zone exists not to have. The DDNS updater publishes the
+# name as UTS #46 maps it (favonia 1.17.1, internal/domain/domain.go;
+# observed): case folded, a full-width letter or dot made ASCII, a final dot
+# or an empty final xn-- label dropped without a word, and leading or further
+# final dots with a notice. So WG_HOST is held to labels of ASCII letters,
+# digits and inner hyphens, a final dot at most, which the mapping changes
+# only in case, and the test reads it folded.
+wg_host="${WG_HOST:-}"; zone="${DOMAIN:-}"
+if [[ -n "${wg_host}" ]] &&
+   ! LC_ALL=C grep -qxE '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.?' <<<"${wg_host}"; then
+  bad "WG_HOST ${wg_host} is not a host name: labels of letters, digits and inner hyphens, none empty, a final dot at most — write an IDN in its xn-- form"
+fi
+wg_host="$(sed 's/^\.*//; s/\.*$//' <<<"${wg_host,,}")"; zone="$(sed 's/^\.*//; s/\.*$//' <<<"${zone,,}")"
 if [[ -n "${wg_host}" && -n "${zone}" && ( "${wg_host}" == "${zone}" || "${wg_host}" == *".${zone}" ) ]]; then
   bad "WG_HOST ${WG_HOST} is inside DOMAIN, the private zone, which publishes no records — give it a name in the public zone"
 fi
@@ -112,6 +125,40 @@ fi
 if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" &&
       "${CROWDSEC_BOUNCER_KEY:-}" == "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" ]]; then
   bad "CROWDSEC_BOUNCER_KEY and CROWDSEC_FIREWALL_BOUNCER_KEY must differ — one key per bouncer"
+fi
+# CrowdSec registers each key as Compose interpolates it, '$' included, and
+# bouncer-setup.sh holds each as load_env reads it, literally. Traefik's key
+# file is rendered in config-render from the interpolated value, so
+# bouncer-setup.sh finds the literal key refused and registers it in place of
+# the one Traefik holds. The host bouncer's configuration is rendered on the
+# host, literally, so it is refused until bouncer-setup.sh registers the literal
+# key again; even then the bouncer expands '$NAME' in it once more, from its
+# own environment (csstring.StrictExpand in its Execute, at v0.0.36), and
+# presents another key whenever that name is set there.
+if [[ "${CROWDSEC_BOUNCER_KEY:-}" == *'$'* ]]; then
+  bad "CROWDSEC_BOUNCER_KEY contains '\$': Compose interpolates it into the key CrowdSec registers and the one Traefik reads, and load_env does not, so bouncer-setup.sh would register a key Traefik does not hold"
+fi
+if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
+  bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': Compose interpolates it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
+fi
+# Traefik's plugin checks its key against a header-token pattern when it builds
+# the middleware (validateParamsAPIKey, configuration.go:380-386 at v1.7.1):
+# letters, digits, space and ! # $ % & ' * + , - . / = ^ _ ` | ~, so ( ) : ; < >
+# ? @ [ \ ] { } and '"' are refused. CrowdSec registers any string, so such a
+# key is accepted by the LAPI while every router on chain-identity and
+# chain-authenticated is left unbuilt, auth.DOMAIN and the outpost path
+# included. The key is held to what openssl writes, narrower than that: '$'
+# and quotes are kept out because Compose rewrites them and load_env, which
+# bouncer-setup.sh registers from, does not, and the rest with them. A '$' the
+# plugin would take is left to the check above, which says what it does here.
+csbkey="${CROWDSEC_BOUNCER_KEY:-}"
+plugin_key=$'^[A-Za-z0-9 !#$%&\'*+,./=^_`|~-]*$'
+if [[ -n "${csbkey}" && "${csbkey}" != generate-with* && ! "${csbkey}" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
+  if [[ ! "${csbkey}" =~ ${plugin_key} ]]; then
+    bad "CROWDSEC_BOUNCER_KEY holds a character Traefik's CrowdSec plugin refuses, and the plugin takes auth.${DOMAIN:-DOMAIN} down with it: use A-Z a-z 0-9 . _ ~ + / = - alone (openssl rand -hex 32)"
+  elif [[ "${csbkey}" != *'$'* ]]; then
+    bad "CROWDSEC_BOUNCER_KEY must use only A-Z a-z 0-9 . _ ~ + / = - (openssl rand -hex 32): the plugin admits more, but this repository holds the key to what openssl writes, since Compose rewrites '\$' and quotes and load_env does not"
+  fi
 fi
 
 # wg-easy takes the password once, on its first start, and INIT bypasses the
@@ -252,6 +299,26 @@ else
   note "failover is off (DNS_VIP and STANDBY_LAN_IP are empty): the router advertises PI_LAN_IP, and nothing takes DNS over while AdGuard is down"
 fi
 
+# trusted_admin, what sshd and wg-easy's API on 51821 admit, is the whole LAN
+# until TRUSTED_ADMIN_NARROW=1 narrows it to ADMIN_SUBNET (AGENTS.md §5).
+# trusted-admin.sh derives its LAN half for every script that renders nftables,
+# so the rendering below is what dmz-setup.sh would load, and the checks of the
+# rendered set hold it to what the switch asks for. A second derivation would
+# go unseen: render.sh fails a rendering that lacks the value, not one given it
+# from somewhere else.
+NARROW=0
+[[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]] && NARROW=1
+trusted_admin_lan 2>/dev/null ||
+  bad "TRUSTED_ADMIN_NARROW is '${TRUSTED_ADMIN_NARROW}': 1 narrows trusted_admin to ADMIN_SUBNET, 0 or nothing leaves it the LAN, and dmz-setup.sh refuses the rest"
+derived="$(grep -nE '\bTRUSTED_ADMIN_LAN(\+|:)?=|-v +TRUSTED_ADMIN_LAN\b' scripts/*.sh Makefile 2>/dev/null |
+           grep -v '^scripts/trusted-admin\.sh:')"
+if [[ -n "${derived}" ]]; then
+  bad "TRUSTED_ADMIN_LAN is set outside scripts/trusted-admin.sh, so what renders there can differ from what dmz-setup.sh loads:"
+  sed 's/^/      /' <<<"${derived}"
+else
+  pass "trusted_admin's LAN half is derived in scripts/trusted-admin.sh alone"
+fi
+
 # Half a pair installs no sync timer, and the standby then serves whatever it
 # was set up with while the operator believes it mirrors the Pi. The sync logs
 # in to both AdGuards, so the standby's pair is useless without the Pi's.
@@ -265,19 +332,104 @@ elif [[ -n "${STANDBY_ADGUARD_USER:-}" ]] &&
   bad "STANDBY_ADGUARD_* is set but ADGUARD_USER/ADGUARD_PASSWORD are not — the sync reads"
   printf '      the Pi'"'"'s own AdGuard with them, so schedule.sh installs nothing\n'
 fi
-# The push is plain HTTP on the LAN, so the standby's password is on the wire
-# every fifteen minutes. The Pi's own must never travel with it.
+# The standby holds its own password, on a lesser box. The Pi's own must never
+# be there with it.
 if [[ -n "${STANDBY_ADGUARD_PASSWORD:-}" &&
       "${STANDBY_ADGUARD_PASSWORD}" == "${ADGUARD_PASSWORD:-}" ]]; then
-  bad "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD — the standby's password crosses the"
-  printf '      LAN in cleartext on every sync, so reusing it hands out the Pi'"'"'s AdGuard too\n'
+  bad "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD — the standby holds its password, so reusing"
+  printf '      it puts the Pi'"'"'s AdGuard login on the Zero\n'
 fi
 
-# Compose reads COMPOSE_PROFILES from .env, and `up -d` would then start the
-# standby sync as a long-running service outside its timer and its checks.
-if grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES[[:space:]]*=' .env; then
-  bad "COMPOSE_PROFILES is set in .env — 'make up' would start the standby sync, which runs"
-  printf '      only from gateway-standby-sync.timer through scripts/standby-sync.sh\n'
+# The sync reaches the standby over HTTPS alone, trusting the certificate its
+# adguard-setup.sh made and nothing else, so the file named here is the whole
+# of that trust. A CA would admit whatever it signs for the standby's address,
+# a second certificate would be trusted too, and a key has no business on
+# this Pi. The sync reads the file as its image's USER 1001, not as root
+# (adguardhome-sync v0.9.3 Dockerfile L57). Expiry fails every sync, which
+# alerts; here it is only a note, so a lapse on the optional standby never
+# holds up this Pi's make up, restart or update.
+sb_cert="${STANDBY_ADGUARD_CERT:-}"
+if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_LAN_IP:-}" ]]; then
+  :
+elif [[ -z "${sb_cert}" ]]; then
+  bad "STANDBY_ADGUARD_CERT is unset — the sync reaches the standby only over HTTPS, trusting the"
+  printf '      certificate its adguard-setup.sh made, tls/adguard.crt there (docs/07-standby.md §8)\n'
+elif [[ "${sb_cert}" != /* ]]; then
+  bad "STANDBY_ADGUARD_CERT is ${sb_cert}, not an absolute path — Compose would resolve it from stacks/"
+elif [[ ! -f "${sb_cert}" || ! -r "${sb_cert}" ]]; then
+  bad "STANDBY_ADGUARD_CERT ${sb_cert} is missing or unreadable — copy tls/adguard.crt from the standby (docs/07-standby.md §8)"
+elif sb_mode="$(stat -L -c %a "${sb_cert}")" && (( (8#${sb_mode} & 8#004) == 0 )); then
+  bad "STANDBY_ADGUARD_CERT ${sb_cert} is mode ${sb_mode}, not readable by all — the sync reads it as uid 1001"
+  printf '      in its container, not as root, and a public certificate needs no secrecy: chmod 644 it\n'
+elif ! command -v openssl >/dev/null; then
+  note "openssl absent — STANDBY_ADGUARD_CERT was not checked, so the sync's trust in the standby is unverified"
+else
+  sb_certs="$(grep -c -- '-----BEGIN CERTIFICATE-----' "${sb_cert}")"
+  sb_names="$(openssl x509 -in "${sb_cert}" -noout -ext subjectAltName 2>/dev/null |
+              grep -oE '(IP Address|DNS|email|URI):[^, ]+' | tr '\n' ' ')"
+  sb_names="${sb_names% }"
+  if grep -q -- 'PRIVATE KEY-----' "${sb_cert}"; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} holds a private key — only the standby's certificate belongs"
+    printf '      on this Pi: delete the file and copy tls/adguard.crt alone\n'
+  elif [[ "${sb_certs}" == 0 ]]; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} holds no PEM certificate — it is empty, DER or another PEM type,"
+    printf '      and the sync would trust nothing: copy tls/adguard.crt from the standby as it is\n'
+  elif [[ "${sb_certs}" != 1 ]]; then
+    bad "STANDBY_ADGUARD_CERT holds ${sb_certs} certificates, not one — the sync would trust each of them"
+  elif ! openssl x509 -in "${sb_cert}" -noout 2>/dev/null; then
+    bad "STANDBY_ADGUARD_CERT ${sb_cert} is not a certificate openssl can read"
+  elif openssl x509 -in "${sb_cert}" -noout -ext basicConstraints 2>/dev/null | grep -q 'CA:TRUE'; then
+    bad "STANDBY_ADGUARD_CERT is a CA certificate — the sync would trust anything it signs for ${STANDBY_LAN_IP}"
+  elif [[ "${sb_names}" != "IP Address:${STANDBY_LAN_IP}" ]]; then
+    bad "STANDBY_ADGUARD_CERT names ${sb_names:-nothing}, not IP Address:${STANDBY_LAN_IP} alone — it is"
+    printf '      not the certificate the standby'"'"'s adguard-setup.sh makes for STANDBY_LAN_IP\n'
+  else
+    sb_end="$(openssl x509 -in "${sb_cert}" -noout -enddate 2>/dev/null | cut -d= -f2)"
+    sb_fp="$(openssl x509 -in "${sb_cert}" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+    if ! openssl x509 -in "${sb_cert}" -noout -checkend 0 >/dev/null 2>&1; then
+      note "the standby's certificate expired on ${sb_end}, so every sync fails until make adguard on the"
+      printf '      standby makes a new one and its tls/adguard.crt is copied to %s (docs/07-standby.md §9.6)\n' "${sb_cert}"
+    else
+      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}; SHA-256 ${sb_fp}"
+      if ! openssl x509 -in "${sb_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+        note "the standby's certificate expires within 30 days: make adguard on the standby renews it, then copy tls/adguard.crt here"
+      fi
+    fi
+  fi
+fi
+
+# Compose reads COMPOSE_PROFILES from .env and starts what it names at every
+# `up -d`. Never the standby sync, which would run as a long-lived service
+# outside its timer and its checks. The DDNS updater is the one profile .env
+# names, and only together with its token: the profile alone starts it with
+# none, and the token alone starts nothing. Read from the file as Compose
+# reads it, the last line winning and an export prefix allowed, which
+# load_env skips.
+ddns_profile=0
+compose_profiles="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES[[:space:]]*=' .env | tail -n1)"
+IFS=',' read -ra listed <<<"${compose_profiles#*=}"
+for profile in "${listed[@]}"; do
+  profile="${profile//[[:space:]]/}"
+  case "${profile}" in
+    "") ;;
+    ddns) ddns_profile=1 ;;
+    standby-sync)
+      bad "COMPOSE_PROFILES names standby-sync — 'make up' would start the standby sync, which runs"
+      printf '      only from gateway-standby-sync.timer through scripts/standby-sync.sh\n' ;;
+    *) bad "COMPOSE_PROFILES names ${profile}, which is not ddns, the one profile .env may name here" ;;
+  esac
+done
+# The updater's token is its own, scoped to WG_HOST's zone. The ACME token
+# edits the private zone; shared, either container could rewrite the other's
+# zone, and revoking one would stop both.
+ddns_token="${CF_DDNS_API_TOKEN:-}"
+if [[ -n "${ddns_token}" && "${ddns_token}" == "${CF_DNS_API_TOKEN:-}" ]]; then
+  bad "CF_DDNS_API_TOKEN equals CF_DNS_API_TOKEN — the DDNS updater needs a token of its own, on WG_HOST's zone alone"
+fi
+if [[ -n "${ddns_token}" && ${ddns_profile} -eq 0 ]]; then
+  bad "CF_DDNS_API_TOKEN is set but COMPOSE_PROFILES does not name ddns — 'make up' would not start the updater"
+elif [[ -z "${ddns_token}" && ${ddns_profile} -eq 1 ]]; then
+  bad "COMPOSE_PROFILES names ddns but CF_DDNS_API_TOKEN is empty — the updater would start with no token"
 fi
 
 if [[ ! "${LOG_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]]; then
@@ -312,7 +464,7 @@ if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
                VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
-               WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
+               WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" NARROW="${NARROW}" \
                python3 - <<'ADDRPY'
 import ipaddress, os, re
 
@@ -388,6 +540,20 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
                    "chain-admin accepts, and neither node is an administrator" % (name, addr, admin))
     if dmz is not None and addr in dmz:
         out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
+
+# Narrowed, trusted_admin is ADMIN_SUBNET and WG_SUBNET: an ADMIN_SUBNET apart
+# from the LAN shuts every LAN address out of sshd, and one holding the whole
+# LAN narrows nothing.
+if env["NARROW"] == "1":
+    if admin is None or admin.version != 4:
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 narrows sshd and wg-easy's API to ADMIN_SUBNET %r, which is "
+                   "not an IPv4 network" % env.get("ADMIN_SUBNET", ""))
+    elif lan is not None and admin.supernet_of(lan):
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 with ADMIN_SUBNET %s, which holds the whole of LAN_SUBNET %s, "
+                   "narrows nothing" % (admin, lan))
+    elif lan is not None and not admin.subnet_of(lan):
+        out.append("FAIL TRUSTED_ADMIN_NARROW=1 narrows sshd and wg-easy's API to ADMIN_SUBNET %s, outside "
+                   "LAN_SUBNET %s, so no LAN address would reach either" % (admin, lan))
 
 if env.get("DNS_VIP") and same(env["DNS_VIP"], env.get("STANDBY_LAN_IP", "")):
     out.append("FAIL DNS_VIP and STANDBY_LAN_IP are the same address - the standby needs its own, "
@@ -535,6 +701,20 @@ if [[ "${failover_renders}" == "nftables/standby.nft keepalived/keepalived.conf 
   pass "the standby's firewall rules and keepalived.conf render $( ((FAILOVER)) && echo "with failover on" || echo "only when failover is on, so neither exists now")"
 fi
 
+# api@internal serves every plugin option to the LAN and WireGuard peers, so the
+# bouncer key reaches Traefik as a file outside the directory its file provider
+# reads (AGENTS.md §5). The key is handed to grep on a descriptor, not argv. A
+# short one can occur in the templates by chance, and is weak besides.
+if [[ -d "${RENDERED}/traefik/dynamic" && -n "${CROWDSEC_BOUNCER_KEY:-}" ]]; then
+  if (( ${#CROWDSEC_BOUNCER_KEY} < 32 )); then
+    bad "CROWDSEC_BOUNCER_KEY is ${#CROWDSEC_BOUNCER_KEY} characters, under 32 (openssl rand -hex 32 writes 64): whether the rendered traefik/dynamic carries it cannot be told"
+  elif grep -rqF -f <(printf '%s\n' "${CROWDSEC_BOUNCER_KEY}") "${RENDERED}/traefik/dynamic"; then
+    bad "the rendered traefik/dynamic carries CROWDSEC_BOUNCER_KEY, which api@internal publishes to every LAN and WireGuard client — the plugin reads it through crowdsecLapiKeyFile"
+  else
+    pass "CROWDSEC_BOUNCER_KEY is in no file Traefik's file provider reads"
+  fi
+fi
+
 # config-render passes an explicit subset of variables. Rendering the
 # container-side trees with exactly that subset means a template that starts
 # using a new variable fails here, rather than silently blanking it in
@@ -592,7 +772,8 @@ fi
 # published there, on loopback alone and below 1024, where no local account but
 # root can take the port while CrowdSec is down. And the DMZ must stay bannable:
 # neither the rendered whitelist nor the image's crowdsecurity/whitelists, which
-# spares every RFC 1918 address, may cover DMZ_SUBNET.
+# spares every RFC 1918 address, may cover DMZ_SUBNET, and no caller may spare
+# itself by naming a crawler in its own PTR record (seo-bots-whitelist).
 if command -v python3 >/dev/null; then
   crowdsec_problems="$(
     compose config --format json 2>/dev/null |
@@ -621,6 +802,8 @@ for p in lapi:
                         % (p.get("host_ip") or "every address", p.get("published")))
 if "crowdsecurity/whitelists" not in ((svc.get("environment") or {}).get("DISABLE_PARSERS") or "").split():
     problems.append("crowdsec does not disable crowdsecurity/whitelists, which spares every RFC 1918 source, the DMZ included")
+if "crowdsecurity/seo-bots-whitelist" not in ((svc.get("environment") or {}).get("DISABLE_POSTOVERFLOWS") or "").split():
+    problems.append("crowdsec does not disable crowdsecurity/seo-bots-whitelist, which spares any source whose own PTR names a search-engine crawler")
 # Read as CrowdSec reads it, as YAML: every document, and every node nested
 # under one, may carry a whitelist. A line pattern missed an entry with a
 # trailing comment, a quoted one and a flow list, and read a file it found
@@ -679,12 +862,67 @@ print("\n".join(problems) or "CLEAN")
 ' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
   )"
   case "${crowdsec_problems}" in
-    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision" ;;
+    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision, whatever its reverse DNS says" ;;
     UNREADABLE|"") bad "could not read crowdsec from 'docker compose config' — the LAPI's port and the DMZ's CrowdSec standing are unverified" ;;
     *) while IFS= read -r line; do bad "${line}"; done <<<"${crowdsec_problems}" ;;
   esac
 else
   note "python3 absent — skipping the LAPI port and CrowdSec whitelist checks"
+fi
+
+# The host bouncer reads its configuration into fixed structs with yaml.v2 and
+# drops any key they lack without a word, so a misspelt option is its default:
+# the package's own example still carries log_compression and log_max_backups,
+# which nothing reads. These are the keys v0.0.36 parses (pkg/cfg/config.go
+# and logging.go, and go-cs-bouncer v0.0.21's StreamBouncer); a key added here
+# is checked against the installed version's source first, and smoke.sh fails
+# an installed version the audit has not read.
+if python3 -c 'import yaml' 2>/dev/null; then
+  bouncer_rc=0
+  bouncer_keys="$(python3 - "${RENDERED}/bouncer/firewall-bouncer.yaml" 2>&1 <<'BOUNCERPY'
+import sys, yaml
+top = {"mode", "pid_dir", "update_frequency", "daemonize", "disable_ipv6", "disable_ipv4",
+       "deny_action", "deny_log", "deny_log_prefix", "blacklists_ipv4", "blacklists_ipv6",
+       "ipset_type", "ipset_size", "ipset_disable_timeouts", "iptables_chains",
+       "iptables_v4_chains", "iptables_v6_chains", "iptables_add_rule_comments",
+       "supported_decisions_types", "nftables", "nftables_hooks", "pf", "prometheus",
+       "log_level", "log_mode", "log_dir", "log_max_size", "log_max_files", "log_max_age",
+       "compress_logs", "api_key", "api_url", "insecure_skip_verify", "cert_path", "key_path",
+       "ca_cert_path", "retry_initial_connect", "scopes", "scenarios_containing",
+       "scenarios_not_containing", "origins"}
+family = {"enabled", "set-only", "table", "chain", "priority"}
+nested = {"nftables": {"ipv4", "ipv6"}, "pf": {"anchor_name", "batch_size"},
+          "prometheus": {"enabled", "listen_addr", "listen_port"}}
+try:
+    conf = yaml.safe_load(open(sys.argv[1]))
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered firewall-bouncer.yaml: {exc}")
+if not isinstance(conf, dict):
+    sys.exit("the rendered firewall-bouncer.yaml is not a mapping")
+def unknown(found, known):
+    return sorted(str(k) for k in set(found) - known)
+unread = unknown(conf, top)
+for key, known in nested.items():
+    if isinstance(conf.get(key), dict):
+        unread += ["%s.%s" % (key, k) for k in unknown(conf[key], known)]
+        if key == "nftables":
+            for fam in ("ipv4", "ipv6"):
+                if isinstance(conf[key].get(fam), dict):
+                    unread += ["nftables.%s.%s" % (fam, k) for k in unknown(conf[key][fam], family)]
+if unread:
+    print("UNREAD " + " ".join(unread))
+BOUNCERPY
+)" || bouncer_rc=$?
+  # Only a run that exits 0 is a verdict, so neither an error message nor a
+  # key that happens to spell one is mistaken for a list of keys.
+  case "${bouncer_rc}:${bouncer_keys}" in
+    0:) pass "every key in the host bouncer's configuration is one crowdsec-firewall-bouncer v0.0.36 reads" ;;
+    "0:UNREAD "*) bad "the host bouncer ignores these keys, so each is silently its default: ${bouncer_keys#UNREAD }" ;;
+    *) bad "the host bouncer's key check did not run to completion - unverified, not passed:"
+       printf '%s\n' "${bouncer_keys}" | sed 's/^/      /' ;;
+  esac
+else
+  note "PyYAML absent — the host bouncer's keys were not checked"
 fi
 
 # Dozzle's setup wizard may write any setting not fixed by environment, without
@@ -756,9 +994,24 @@ elif os.path.realpath(mounts[0].get("source") or "") != source or not mounts[0].
     problems.append("%s is mounted from %s (read-only: %s), not from this checkout's %s, read-only"
                     % (target, mounts[0].get("source"), bool(mounts[0].get("read_only")), template))
 try:
-    lines = open(template).read().splitlines(keepends=True)
+    raw = open(template, "rb").read()
 except OSError as exc:
     sys.exit(print("\n".join(problems + ["cannot read %s: %s" % (template, exc)])))
+# HAProxy splits its configuration at \n alone (3.4.0 src/tools.c:7636), then
+# ends a line early at a \r as at a `#` (src/tools.c:6655-6661), where Python's
+# splitlines also breaks at \r, \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029. A
+# rule after `# off` and a \f or a \r was a comment to HAProxy and a rule here,
+# kept the hash, and archive was served (observed on 3.4.2). So the template
+# holds printable ASCII, tabs and newlines alone, is split at \n, and is hashed
+# as the bytes it is.
+raw_lines = re.findall(rb"[^\n]*\n|[^\n]+\Z", raw)
+stray = [n for n, l in enumerate(raw_lines, 1) if re.search(rb"[^\t\n -~]", l)]
+if stray:
+    problems.append("%s holds a byte other than printable ASCII, a tab or a newline on line %s%s, which "
+                    "HAProxy may read otherwise than this check, so what it serves is unverified"
+                    % (template, ", ".join(map(str, stray[:5])),
+                       " and %d more" % (len(stray) - 5) if len(stray) > 5 else ""))
+lines = [l.decode("utf-8", "replace") for l in raw_lines]
 begins = [i for i, l in enumerate(lines) if l.strip().startswith("# BEGIN selfhost-gateway")]
 ends = [i for i, l in enumerate(lines) if l.strip() == "# END selfhost-gateway"]
 if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
@@ -766,22 +1019,72 @@ if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
                     "it holds %d BEGIN and %d END" % (template, len(begins), len(ends)))
 else:
     b, e = begins[0], ends[0]
-    got = hashlib.sha256("".join(lines[:b] + lines[e + 1:]).encode()).hexdigest()
+    got = hashlib.sha256(b"".join(raw_lines[:b] + raw_lines[e + 1:])).hexdigest()
     if got != want_sum:
         problems.append("outside its marked block %s is no longer upstream's %s haproxy.cfg (sha256 %s, want %s)"
                         % (template, want_tag, got, want_sum))
-    allows = [i for i, l in enumerate(lines) if re.match(r"\s*http-request\s+allow\b", l)]
-    if allows and allows[0] < b:
-        problems.append("the marked block sits below an http-request allow, which HAProxy applies first")
-    rules = [l for l in lines[b:e + 1] if re.match(r"\s*http-request\b", l)]
-    rule = re.fullmatch(r"\s*http-request deny if \{ path,url_dec -m reg -i (\S+) \} "
-                        r"!\{ path,url_dec -m reg -i (\S+) \}\s*", rules[0]) if len(rules) == 1 else None
-    if not rule:
+    # The hash above cannot see where the block sits. Its rule judges only what
+    # reaches its own section: moved into backend docker-events, it stops
+    # nothing but /events, and archive is served again (observed on 3.4.2).
+    # Sections as HAProxy 3.4.0 registers them (REGISTER_CONFIG_SECTION and
+    # flt_spoe.c), by first word, whatever the indentation.
+    heads = [i for i, l in enumerate(lines) if re.match(
+        r"\s*(global|defaults|frontend|backend|listen|userlist|peers|mailers|resolvers|namespace_list|"
+        r"traces|fcgi-app|log-forward|log-profile|http-errors|crt-store|healthcheck|ring|acme|cache|"
+        r"spoe-agent|spoe-group|spoe-message)(\s|$)", l)]
+    head = max((i for i in heads if i < b), default=None)
+    section = lines[head].split() if head is not None else []
+    if section[:2] != ["frontend", "dockerfrontend"]:
+        problems.append("the marked block sits in '%s', not in frontend dockerfrontend, which every request "
+                        "passes; there it judges only what reaches that section" % " ".join(section or ["no section"]))
+    else:
+        end = min((i for i in heads if i > head), default=len(lines))
+        frontend = range(head + 1, end)
+        gets = [i for i in frontend if re.match(r"\s*http-request\s+deny\s+unless\s+METH_GET\b", lines[i])]
+        allows = [i for i in frontend if re.match(r"\s*http-request\s+allow\b", lines[i])]
+        if not gets or not allows or not gets[0] < b or not e < allows[0]:
+            problems.append("the marked block does not sit between frontend dockerfrontend's 'http-request deny "
+                            "unless METH_GET' and its first http-request allow, which HAProxy applies first")
+    # Anything else in the block may undo the rule unseen: a `.if` that is
+    # never true around it, or an allow whose keyword is quoted, kept the hash
+    # and served archive (observed on 3.4.2). So the block holds the rule and
+    # comments alone.
+    body = [l.strip() for l in lines[b + 1:e] if l.strip() and not l.lstrip().startswith("#")]
+    form = re.compile(r"http-request deny if \{ path,url_dec -m reg -i (\S+) \} "
+                      r"!\{ path,url_dec -m reg -i (\S+) \}")
+    rules = [m for m in map(form.fullmatch, body) if m]
+    others = [l for l in body if not form.fullmatch(l)]
+    rule = rules[0] if len(rules) == 1 and not others else None
+    # HAProxy reads each word before it compiles one: `\x2e` is a bare dot to
+    # it, `\\`, `\t`, `\n`, `\r`, `\#`, `\'`, `\"` and `\ ` are escapes, a quote
+    # or a `#` changes the word, and a `$` counts only between double quotes
+    # (3.4.0 src/tools.c parse_line, opts at src/cfgparse.c:1489-1490); the
+    # entrypoint's sed rewrites `${BIND_CONFIG}` first (docker-socket-proxy
+    # v0.5.0 docker-entrypoint.sh). A regex `|\x2e\x2a` kept the hash and every
+    # test below, and served archive (observed on 3.4.2). PCRE2 then compiles
+    # bytes: HAProxy asks for neither UTF nor UCP (3.4.0 src/regex.c:345-351),
+    # so -i folds ASCII letters alone (PCRE2 10.47 pcre2_chartables.c.dist),
+    # where Python's re.I folds ſ to s and ı to i; `containerſ` passed every
+    # test, and archive was served (observed). So a word holds printable ASCII
+    # alone, no POSIX class, and a backslash only before \d, \w, \s, \b, their
+    # capitals, or a punctuation mark but another backslash, which both read
+    # alike.
+    unread = [x for x in rule.groups()
+              if re.search(r"[^!-~]|['\"#]|\$\{|\[[:.=]|\\(?![dDwWsSbB])([A-Za-z0-9\\]|$)", x)] if rule else []
+    if others:
+        problems.append("the marked block holds what this check reads as neither its rule nor a comment, "
+                        "and any of it may undo the rule unseen: %s" % ", ".join("'%s'" % l for l in others))
+    elif not rule:
         problems.append("the marked block does not hold the single 'http-request deny if { ... } !{ ... }' "
                         "rule this check reads, so what it refuses is unverified")
+    elif unread:
+        problems.append("the marked rule's regex %s holds a character other than printable ASCII, an escape, "
+                        "a quote, a '#', a '${' or a POSIX class that HAProxy, PCRE2 or the entrypoint reads "
+                        "otherwise than this check would, so what it refuses is unverified"
+                        % " and ".join("'%s'" % x for x in unread))
     else:
-        # HAProxy's -m reg searches unanchored, and -i ignores case.
-        scope, keep = (re.compile(x, re.I) for x in rule.groups())
+        # HAProxy's -m reg searches unanchored, and -i ignores case, in ASCII.
+        scope, keep = (re.compile(x, re.ASCII | re.I) for x in rule.groups())
         cid = "0123456789ab" * 5 + "cdef"
         must_refuse = ["/containers/gw-wg-easy/archive", "/v1.47/containers/gw-wg-easy/archive",
                        "/containers/%s/export" % cid, "/containers/gw-wg-easy/changes",
@@ -975,8 +1278,9 @@ fi
 # is read with its profile. Each rule below is a way the sync goes wrong quietly.
 if command -v python3 >/dev/null; then
   compose --profile standby-sync config --format json >"${RENDERED}/.compose-sync.json" 2>/dev/null
-  syncsvc="$(python3 - "${RENDERED}/.compose-sync.json" 2>&1 <<'SYNCPY'
-import json, re, sys
+  syncsvc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" STANDBY_ADGUARD_CERT="${STANDBY_ADGUARD_CERT:-}" \
+             python3 - "${RENDERED}/.compose-sync.json" 2>&1 <<'SYNCPY'
+import json, os, re, sys
 
 try:
     svc = json.load(open(sys.argv[1]))["services"]["adguardhome-sync"]
@@ -1020,6 +1324,52 @@ for key in sorted(env):
                         "replica, and the README's doubled names are never read" % key)
 if "PRINT_CONFIG_ONLY" in env or str(env.get("LOG_LEVEL", "")).lower() == "debug":
     problems.append("PRINT_CONFIG_ONLY or LOG_LEVEL=debug is set - both write the passwords to the journal")
+# HTTPS to the standby, trusting its own certificate alone. Go 1.27 reads
+# SSL_CERT_FILE in place of the system bundle but still reads every file in
+# /etc/ssl/certs, where this image keeps the public roots, unless SSL_CERT_DIR
+# names another directory (crypto/x509 root.go L153-L204).
+want_url = "https://%s:3443" % os.environ.get("STANDBY_LAN_IP", "")
+if env.get("REPLICA1_URL") != want_url:
+    problems.append("REPLICA1_URL is %r, not %r - the standby's API is HTTPS on 3443, its firewall admits "
+                    "nothing else, and plain HTTP would carry its password in clear" % (env.get("REPLICA1_URL"), want_url))
+pin_dir = "/etc/standby-adguard"
+if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR") != pin_dir:
+    problems.append("SSL_CERT_FILE is %r and SSL_CERT_DIR %r, not %s/adguard.crt and %s - Go would trust "
+                    "the image's public roots as well as the standby's certificate"
+                    % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
+# The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
+# file or a flag (--replica-insecure-skip-verify) switches verification off
+# where nothing above would see it (v0.9.3 Dockerfile L52-L53,
+# internal/config/file.go L12-L25, flags.go L72-L76); Go reads every file in
+# SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
+for key in ("command", "entrypoint"):
+    if svc.get(key):
+        problems.append("%s is %s - the image's own CMD is the one verified, and a flag such as "
+                        "--replica-insecure-skip-verify would switch the pin off unseen" % (key, svc[key]))
+for key in ("volumes_from", "configs", "secrets"):
+    if svc.get(key):
+        problems.append("%s is set - the tool needs no file but the pin: one at "
+                        "/config/adguardhome-sync.yaml is its configuration, and one in %s is trusted"
+                        % (key, pin_dir))
+pins = svc.get("volumes") or []
+want_src = os.environ.get("STANDBY_ADGUARD_CERT") or "/dev/null"
+if [v.get("target") for v in pins] != [pin_dir + "/adguard.crt"]:
+    problems.append("the service mounts %s, not %s/adguard.crt alone - a file at "
+                    "/config/adguardhome-sync.yaml is the tool's configuration, and whatever else is in "
+                    "%s is trusted too" % ([v.get("target") for v in pins], pin_dir, pin_dir))
+elif pins[0].get("type") != "bind" or not pins[0].get("read_only") or \
+        (pins[0].get("bind") or {}).get("create_host_path") is not False:
+    problems.append("%s/adguard.crt is not a read-only bind with create_host_path false" % pin_dir)
+elif pins[0].get("source") != want_src:
+    problems.append("%s/adguard.crt is mounted from %r, not STANDBY_ADGUARD_CERT (%r)"
+                    % (pin_dir, pins[0].get("source"), want_src))
+for key in sorted(env):
+    if key.endswith("INSECURE_SKIP_VERIFY"):
+        problems.append("%s is set - the tool would accept any certificate, from anyone who answers for "
+                        "the standby's address" % key)
+if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
+    problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
+                    "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
 if svc.get("depends_on"):
     problems.append("depends_on is set - compose run would start, and could recreate, gw-adguardhome")
 if svc.get("ports"):
@@ -1032,7 +1382,7 @@ print("\n".join(problems) if problems else "CLEAN")
 SYNCPY
 )"
   if [[ "${syncsvc}" == CLEAN ]]; then
-    pass "the standby sync runs once, exits, and leaves blocklists, query log and stats to the standby"
+    pass "the standby sync runs once, exits, leaves blocklists, query log and stats to the standby, and reaches it over HTTPS trusting its certificate alone"
   elif [[ "${syncsvc}" == UNREADABLE ]]; then
     bad "could not read the adguardhome-sync service from 'docker compose --profile standby-sync config' — its settings are unverified"
   else
@@ -1041,6 +1391,104 @@ SYNCPY
   fi
 else
   note "python3 absent — the standby sync's settings were not checked"
+fi
+
+# The DDNS updater, favonia/cloudflare-ddns 1.17.1, read from Compose's model
+# with its profile on, whether or not .env turns it on, so a Pi that turns it
+# on later starts what was checked. PROXIED is a fallback at that tag: a record
+# it creates takes it, while one that exists keeps its own proxy status, so a
+# proxied value here would be the only thing that makes a new WG_HOST proxied,
+# and nothing would put it back. WireGuard is UDP, which Cloudflare's proxy
+# does not carry. The rest keep it to WG_HOST's A record, IPv4 alone, its own
+# token and its own bridge, unprivileged on a read-only root.
+if command -v python3 >/dev/null; then
+  compose --profile ddns config --format json >"${RENDERED}/.compose-ddns.json" 2>/dev/null
+  ddnssvc="$(ACME="${CF_DNS_API_TOKEN:-}" OWN="${CF_DDNS_API_TOKEN:-}" HOST="${WG_HOST:-}" \
+               python3 - "${RENDERED}/.compose-ddns.json" 2>&1 <<'DDNSPY'
+import json, os, re, sys
+
+try:
+    model = json.load(open(sys.argv[1]))
+    svc = model["services"]["cloudflare-ddns"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+env = svc.get("environment") or {}
+problems = []
+
+image = svc.get("image") or ""
+if not re.fullmatch(r"favonia/cloudflare-ddns:\d+\.\d+\.\d+", image):
+    problems.append("image %r is not favonia/cloudflare-ddns:X.Y.Z - its behaviour was verified against "
+                    "one release" % image)
+if svc.get("profiles") != ["ddns"]:
+    problems.append("profiles is %r, not ['ddns'] - every Pi would start it, with a token or not"
+                    % svc.get("profiles"))
+token = env.get("CLOUDFLARE_API_TOKEN")
+if token != os.environ["OWN"]:
+    problems.append("CLOUDFLARE_API_TOKEN is not CF_DDNS_API_TOKEN from .env")
+if token and token == os.environ["ACME"]:
+    problems.append("CLOUDFLARE_API_TOKEN is CF_DNS_API_TOKEN, the ACME token, which edits the private zone")
+for key in ("CF_API_TOKEN", "CLOUDFLARE_API_TOKEN_FILE", "CF_API_TOKEN_FILE"):
+    if key in env:
+        problems.append("%s is set - the token is CF_DDNS_API_TOKEN, passed as CLOUDFLARE_API_TOKEN alone" % key)
+if env.get("PROXIED") != "false":
+    problems.append("PROXIED is %r, not \"false\" - a record it creates would be proxied, which WireGuard "
+                    "cannot cross, and it keeps an existing record's proxy status, so nothing puts it back"
+                    % env.get("PROXIED"))
+# A name as the updater reads it, case folded and its end dots dropped
+# (internal/domain/domain.go); WG_HOST may hold nothing else it would map.
+def name(s):
+    return s.strip(".").lower()
+
+
+if name(env.get("IP4_DOMAINS") or "") != name(os.environ["HOST"]) or not name(os.environ["HOST"]):
+    problems.append("IP4_DOMAINS is %r, not WG_HOST (%s) - the updater keeps that one record"
+                    % (env.get("IP4_DOMAINS"), os.environ["HOST"]))
+for key in ("DOMAINS", "IP6_DOMAINS", "WAF_LISTS"):
+    if env.get(key):
+        problems.append("%s is set - the updater keeps WG_HOST's A record and nothing else" % key)
+if env.get("IP6_PROVIDER") != "none":
+    problems.append("IP6_PROVIDER is %r, not none - IPv6 is off end to end (AGENTS.md §7.2)"
+                    % env.get("IP6_PROVIDER"))
+if env.get("IP4_PROVIDER") != "cloudflare.trace":
+    problems.append("IP4_PROVIDER is %r, not cloudflare.trace - the address is read from the party that "
+                    "holds the record, and from no one else" % env.get("IP4_PROVIDER"))
+if env.get("DELETE_ON_STOP") != "false":
+    problems.append("DELETE_ON_STOP is %r, not \"false\" - a make down would delete WG_HOST"
+                    % env.get("DELETE_ON_STOP"))
+if str(env.get("QUIET", "false")).lower() not in ("false", "f", "0"):
+    problems.append("QUIET is set - make smoke reads the address the updater set from its info lines")
+if svc.get("read_only") is not True:
+    problems.append("read_only is not true - it writes nothing")
+if "ALL" not in [str(c).upper() for c in svc.get("cap_drop") or []] or svc.get("cap_add") or svc.get("privileged"):
+    problems.append("it keeps a capability - it needs none")
+if "no-new-privileges:true" not in (svc.get("security_opt") or []):
+    problems.append("security_opt lacks no-new-privileges:true")
+if svc.get("user") != "65534:65534":
+    problems.append("user is %r, not \"65534:65534\" - nobody: not root, and not the image's 1000, which is "
+                    "the first login account on Raspberry Pi OS" % svc.get("user"))
+if svc.get("ports") or svc.get("volumes") or svc.get("network_mode"):
+    problems.append("it publishes a port, mounts a volume or sets network_mode - it needs none of them")
+nets = sorted((svc.get("networks") or {}).keys())
+named = [((model.get("networks") or {}).get(n) or {}).get("name") for n in nets]
+if named != ["gw_ddns"]:
+    problems.append("networks are %s, not gw_ddns alone - gateway.nft narrows gw-ddns to HTTPS and DNS, "
+                    "and no other bridge" % named)
+print("\n".join(problems) if problems else "CLEAN")
+DDNSPY
+)"
+  if [[ "${ddnssvc}" == CLEAN && -n "${ddns_token}" ]]; then
+    pass "the DDNS updater keeps WG_HOST's A record alone, DNS-only, IPv4 only, with its own token, unprivileged on its own bridge"
+  elif [[ "${ddnssvc}" == CLEAN ]]; then
+    pass "the DDNS updater is off (CF_DDNS_API_TOKEN is empty), and would keep WG_HOST's A record alone, DNS-only, if turned on"
+  elif [[ "${ddnssvc}" == UNREADABLE ]]; then
+    bad "could not read the cloudflare-ddns service from 'docker compose --profile ddns config' — its settings are unverified"
+  else
+    bad "the DDNS updater is misconfigured, or the check itself failed:"
+    printf '%s\n' "${ddnssvc}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — the DDNS updater's settings were not checked"
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
@@ -1131,6 +1579,73 @@ else
   note "PyYAML absent — Traefik's aliasHeadersStrategy was not checked"
 fi
 
+# No entry point may trust a caller's X-Forwarded-For. Traefik deletes it from
+# every caller outside forwardedHeaders.trustedIPs, and with none set that is
+# every caller, so the CrowdSec plugin judges the TCP peer as lan-only does.
+# Trusted, the header reaches the plugin, which takes the client from it
+# whatever the sender (pkg/ip/ip.go at v1.7.1): a caller naming a WG_SUBNET
+# address would skip the bouncer and the WAF, and AppSec would file its alerts,
+# and the bans they raise, against an address of the caller's choosing. The
+# plugin's forwardedHeadersCustomName reaches the same end through a header
+# Traefik leaves alone: with no forwardedHeadersTrustedIPs its pool is empty,
+# and getIP takes the rightmost value whoever sent it (ip.go:23-43, 96-129).
+if python3 -c 'import yaml' 2>/dev/null; then
+  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${RENDERED}/traefik/dynamic" 2>&1 <<'FWDPY'
+import os, sys, yaml
+try:
+    eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit(f"could not read the rendered traefik.yaml: {exc}")
+if not eps:
+    sys.exit("the rendered traefik.yaml declares no entry points")
+trusting = [name for name, ep in eps.items()
+            if isinstance(ep, dict) and any(str(k).lower() == "forwardedheaders" for k in ep)]
+if trusting:
+    print("EP " + " ".join(trusting))
+# Traefik hands a plugin its options through mapstructure, which matches them
+# without regard to case.
+if not os.path.isdir(sys.argv[2]):
+    sys.exit("the rendered traefik/dynamic is missing")
+for root, _, names in sorted(os.walk(sys.argv[2])):
+    for f in sorted(n for n in names if n.endswith((".yaml", ".yml"))):
+        try:
+            doc = yaml.safe_load(open(os.path.join(root, f))) or {}
+        except (OSError, yaml.YAMLError) as exc:
+            sys.exit(f"could not read the rendered {f}: {exc}")
+        http = {str(k).lower(): v for k, v in doc.items()}.get("http") if isinstance(doc, dict) else None
+        mws = {str(k).lower(): v for k, v in http.items()}.get("middlewares") if isinstance(http, dict) else None
+        for name, mw in (mws or {}).items():
+            plugin = {str(k).lower(): v for k, v in mw.items()}.get("plugin") if isinstance(mw, dict) else None
+            for conf in (plugin or {}).values():
+                for key in (conf or {}) if isinstance(conf, dict) else ():
+                    if str(key).lower() in ("forwardedheaderscustomname", "forwardedheaderstrustedips"):
+                        print("MW %s %s" % (name, key))
+print("CLEAN")
+FWDPY
+)"
+  if [[ "${forwarding}" == CLEAN ]]; then
+    pass "no Traefik entry point trusts a caller's X-Forwarded-For, and no plugin middleware names a forwarded header"
+  elif [[ "${forwarding}" =~ ^((EP|MW) [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
+    while read -r kind what; do
+      case "${kind}" in
+        EP)
+          bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
+          printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
+          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
+        MW)
+          bad "middleware ${what% *} sets ${what##* } - the CrowdSec plugin must judge the TCP peer, as lan-only"
+          printf '      does; a header it took the client from would let a caller name a trusted address\n'
+          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
+      esac
+    done <<<"${forwarding%CLEAN}"
+  else
+    bad "the Traefik forwardedHeaders check itself failed:"
+    printf '%s\n' "${forwarding}" | sed 's/^/      /'
+  fi
+else
+  note "PyYAML absent — Traefik's forwardedHeaders was not checked"
+fi
+
 # What dmz-setup.sh loads: gateway.nft, then standby.nft into the chains it
 # declares empty, when failover is configured. Checked as that one file.
 NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
@@ -1214,17 +1729,18 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   # reads it, the chain is walked as the kernel walks it, standby chains are
   # read in place of their jumps, nested ones too, and any accept that could
   # admit that traffic first fails the check. A rule it cannot read - a
-  # verdict map, a `$variable`, a word it does not know, such as `ct original`,
+  # verdict map, a `$variable`, a word it does not know, such as `ct reply`,
   # and all that follows it, or a protocol, state or interface pattern it does
   # not recognise - counts as one that may admit; a file it cannot read - a
-  # rule added from outside its chain, an include - leaves every result below
-  # unverified, which fails too.
+  # rule added from outside its chain, an include, a DNAT of its own - leaves
+  # every result below unverified, which fails too.
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
-                python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
-import ipaddress, os, re, sys
+                ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" \
+                VM_APPS_HOST="${VM_APPS_HOST:-}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
+import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
 env = os.environ
@@ -1242,8 +1758,8 @@ out = []
 # statement, except inside braces, where a set or an anonymous chain may run
 # over several lines. A statement this does not model - a rule added, inserted
 # or replaced from outside its chain block, an include, a second base chain on
-# the same hook - stops the check, which then reports every rule-order result
-# as unverified, never as passed.
+# the same hook, a nat chain on prerouting - stops the check, which then
+# reports every rule-order result as unverified, never as passed.
 class Unread(Exception):
     pass
 
@@ -1410,6 +1926,14 @@ try:
                         (family, tname, cname) != ("inet", "gateway", own):
                     raise Unread("hooks %s %s's chain %s at %s as well, and this check reads only "
                                  "inet gateway's %s" % (family, tname, cname, hook, own))
+    # Every DNAT'd packet below is one Docker translated for a published port.
+    # A translation of this ruleset's own would pass as one, the LAPI's port
+    # forwarded from PI_LAN_IP included.
+    for (family, tname), table in TABLES.items():
+        for cname, c in table["chains"].items():
+            if family in ("ip", "inet") and c["type"] == "nat" and c["hook"] == "prerouting":
+                raise Unread("translates destinations in %s %s's chain %s, which this check would read "
+                             "as ports Docker published" % (family, tname, cname))
 except Unread as e:
     sys.exit("the rendered ruleset %s" % e)
 except (IndexError, OSError) as e:
@@ -1424,7 +1948,7 @@ SETS = {n: (None if s["filled"] or not s["elements"] or any(e.startswith("$") fo
 
 
 class Rules(list):
-    policy = None
+    policy = hook = None
 
 
 def body(name):
@@ -1433,7 +1957,7 @@ def body(name):
         out.append("FAIL chain %s not found in the rendered ruleset" % name)
         return Rules()
     rules = Rules(c["rules"])
-    rules.policy = c["policy"] if c["hook"] else None
+    rules.policy, rules.hook = c["policy"] if c["hook"] else None, c["hook"]
     return rules
 
 
@@ -1461,7 +1985,7 @@ def chain(name):
 
     top = body(name)
     rules = Rules(inline(top, (name,)))
-    rules.policy = top.policy
+    rules.policy, rules.hook = top.policy, top.hook
     return rules
 
 
@@ -1470,7 +1994,15 @@ def first(rules, pred):
 
 
 def vrrp(r):
-    return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
+    # A protocol match that takes 112 as field() reads one: decimal, hex,
+    # octal, the name, or a member of a set. A negated match is not one.
+    toks = r.items
+    for i in range(len(toks) - 2):
+        if (toks[i], toks[i + 1]) in (("ip", "protocol"), ("meta", "l4proto")):
+            value = toks[i + 3] if toks[i + 2] in EQ and i + 3 < len(toks) else toks[i + 2]
+            if field(("ip", "protocol"), items(value), dict(proto=112)):
+                return True
+    return False
 
 
 # --- What a rule would do to a class of packets -----------------------------
@@ -1551,19 +2083,37 @@ def port_cut(h, o):
     return ([(a, c - 1)] if a < c else []) + ([(d + 1, b)] if d < b else [])
 
 
+def number(v):
+    # As nftables 1.1.3's scanner reads one (src/scanner.l:854-875): hex after
+    # 0x, octal after any other leading 0, so `0160` is 112, and decimal else.
+    # A leading 0 before an 8 or 9 is a name to nft, never a number.
+    v = v.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
+        return int(v, 16)
+    if re.fullmatch(r"0[0-7]*|[1-9][0-9]*", v):
+        return int(v, 8 if v.startswith("0") else 10)
+    raise ValueError("not a number: %s" % v)
+
+
 def spans(values):
     found = []
     for v in values:
         lo, _, hi = str(v).partition("-")
-        found.append((int(lo), int(hi or lo)))
+        found.append((number(lo), number(hi or lo)))
     return found
 
 
+class Besides(tuple):
+    """Any interface but these, as a packet's iif."""
+
+
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
-             ("udp", "dport"), ("th", "dport"), ("ct", "state")}
+             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status")}
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
-UNMODELLED = {("ip", "ttl"), ("icmp", "type"), ("icmp", "code")}
+UNMODELLED = {("icmp", "type"), ("icmp", "code")}
+# Where the flow was addressed before any DNAT.
+ORIGINAL = ("ct", "original", "ip", "daddr")
 
 
 def field(sel, values, pkt):
@@ -1572,36 +2122,50 @@ def field(sel, values, pkt):
     if values is None or sel in UNMODELLED:
         return None
     if sel[0] in IFACES:
+        name = pkt["iif" if sel[0].startswith("i") else "oif"]
+        # None is any interface at all, which a name or a pattern may or may
+        # not take; Besides is any but those it holds, which a match naming
+        # only those, spelt out, never takes.
+        if isinstance(name, Besides) and set(values) <= set(name):
+            return False
+        if name is None or isinstance(name, Besides):
+            return None
         if sel[0] in ("iif", "oif") and any(v.isdigit() for v in values):
             return None
         if any(NOT_A_GLOB.search(v) for v in values):
             return None
-        return any(fnmatchcase(pkt["iif" if sel[0].startswith("i") else "oif"], v) for v in values)
+        return any(fnmatchcase(name, v) for v in values)
     if sel in (("ip", "saddr"), ("ip", "daddr")):
         return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
+    if sel == ORIGINAL:
+        # None where the packet may or may not have been DNAT'd, and so may
+        # have been addressed anywhere.
+        return None if pkt["orig"] is None else cover(pkt["orig"], nets(values), lambda h, o: h.overlaps(o),
+                                                      addr_cut)
     if sel in (("ip", "protocol"), ("meta", "l4proto")):
-        # A number, decimal or hex as nft's scanner reads one, or a name this
-        # knows; any other name comes from the host's /etc/protocols, which this
-        # does not read.
+        # A number as number() reads one, or a name this knows; any other name
+        # comes from the host's /etc/protocols, which this does not read.
         protos = set()
         for v in values:
-            if re.fullmatch(r"[0-9]+", v):
-                protos.add(int(v))
-            elif re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
-                protos.add(int(v, 16))
-            elif v in PROTOS:
+            try:
+                protos.add(number(v))
+            except ValueError:
+                if v not in PROTOS:
+                    return None
                 protos.add(PROTOS[v])
-            else:
-                return None
         return pkt["proto"] in protos
-    if sel[1] == "dport":
-        return cover(pkt["dport"], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
+    if sel[1] in ("dport", "ttl"):
+        return cover(pkt[sel[1]], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
     if sel == ("ct", "state"):
         if not set(values) <= CT_STATES:
             return None
         # The states this packet could be in: all of them listed, none, or some.
         listed = set(values) & pkt["ct"]
         return True if listed == pkt["ct"] else False if not listed else None
+    if sel == ("ct", "status"):
+        # Whether Docker DNAT'd the flow, the one status read here; None where
+        # the packet may or may not have been.
+        return pkt["dnat"] if values == ["dnat"] else None
     return None
 
 
@@ -1640,20 +2204,23 @@ def judge(rule, pkt):
             sel = None
         elif t in IFACES:
             sel = (t,)
+        elif toks[i:i + len(ORIGINAL)] == list(ORIGINAL):
+            sel = ORIGINAL
         elif isinstance(nxt, str) and (t, nxt) in SELECTORS | UNMODELLED:
             sel = (t, nxt)
         else:
             sel = None
         j = i + len(sel or ())
-        neg = False
+        op = None
         if sel is not None and j < len(toks) and toks[j] in EQ + NE:
-            neg, j = toks[j] in NE, j + 1
+            op, j = toks[j], j + 1
+        neg = op in NE
         if sel is None or j >= len(toks):
             # Something this does not read: it may or may not match, and what
             # follows may be its operand rather than a match of its own - in
-            # `ct original ip daddr X`, the address is the original one, not
-            # the one the packet carries now - so from here on nothing can rule
-            # the rule out.
+            # `ct reply ip saddr X`, the address is the reply's, not the one
+            # the packet carries now - so from here on nothing can rule the
+            # rule out.
             got, i, unread = None, i + 1, True
         elif toks[j] in OPS:
             got, i = None, j + 1
@@ -1662,7 +2229,13 @@ def judge(rule, pkt):
                 got = field(sel, items(toks[j]), pkt)
             except ValueError:
                 got = None
-            if got is not None and neg:
+            if sel == ("ct", "status") and (op or isinstance(toks[j], Group)):
+                # nft tests the bit only for a flag standing alone. With `==`,
+                # `!=` or braces it compares the whole status word (nftables
+                # 1.0.9 and 1.1.3, --debug=netlink), which on a DNAT'd flow holds
+                # other bits besides: `!= dnat` matches it, `== dnat` never does.
+                got = None
+            elif got is not None and neg:
                 got = not got
             # `tcp dport != 22` still means tcp: the protocol is not negated.
             # `th` carries no protocol of its own, and in another protocol's
@@ -1681,14 +2254,24 @@ def judge(rule, pkt):
     return None, None if opaque else result
 
 
-def walk(rules, pkt, grant=False, raw=False):
+def at_hook(rules, pkt):
+    # In the input hook a packet has no output device: oifname reads "" and
+    # oif 0 (Linux v6.12 net/ipv4/ip_input.c:254-256, net/netfilter/
+    # nft_meta.c:201-209), so `oifname X` matches nothing there.
+    return dict(pkt, oif="") if rules.hook == "input" else pkt
+
+
+def walk(rules, pkt, grant=False, raw=False, whole=False):
     """What decides first: ('drop', i), ('accept', i), ('maybe', i) for a
     rule that might admit it, or ('policy', None) when the chain's policy
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
     where its standby jumps sit, those jumps are passed over; in a chain()
-    every one has been read in place, and one left is judged like any rule."""
+    every one has been read in place, and one left is judged like any rule.
+    Asking whether all of it is admitted (whole), an accept that may match
+    admits no more than part of it and passes the rest on."""
+    pkt = at_hook(rules, pkt)
     for i, r in enumerate(rules):
         if raw and re.fullmatch(r"jump standby_\w+", r):
             continue
@@ -1700,6 +2283,8 @@ def walk(rules, pkt, grant=False, raw=False):
                 return "drop", i
             if grant:
                 return "maybe", i
+            continue
+        if whole and verdict == "accept" and match is None:
             continue
         return ("accept" if match is True and verdict == "accept" else "maybe"), i
     # A base chain with no policy accepts what reaches its end.
@@ -1724,9 +2309,13 @@ sb = host(standby) if standby else [lan]
 outside = list(ipaddress.ip_network("0.0.0.0/0").address_exclude(lan))
 
 
-def packets(senders, daddr, proto, dport, oif=None, ct=("new",)):
+def packets(senders, daddr, proto, dport, oif=None, ct=("new",), ttl=("0-255",), dnat=None, orig=None):
+    # `orig`, where a DNAT'd flow was first addressed; what was not DNAT'd was
+    # addressed where it is going.
     return [dict(iif=iif, saddr=src, daddr=daddr, proto=PROTOS[proto], dport=spans(dport),
-                 oif=oif or env["LAN_IF"], ct=set(ct)) for iif, src in senders]
+                 oif=oif or env["LAN_IF"], ct=set(ct), ttl=spans(ttl), dnat=dnat,
+                 orig=daddr if dnat is False else orig)
+            for iif, src in senders]
 
 
 def who(pkt):
@@ -1738,7 +2327,7 @@ def who(pkt):
 
 
 def to(pkt):
-    p = {1: "icmp", 6: "tcp", 17: "udp", 112: "VRRP"}.get(pkt["proto"], pkt["proto"])
+    p = {1: "icmp", 6: "tcp", 17: "udp", 112: "VRRP"}.get(pkt["proto"], "protocol %d" % pkt["proto"])
     d = ",".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in pkt["dport"])
     return "%s %s%s" % (",".join(map(str, pkt["daddr"])), p, " " + d if d else "")
 
@@ -1776,17 +2365,59 @@ raw_in, raw_fwd = body("input"), body("forward")
 adverts = ("new", "established")
 from_sb = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
 anyone = ipaddress.ip_network("0.0.0.0/0")
-forged = packets([(env["LAN_IF"], list(anyone.address_exclude(host(standby)[0])) if standby else [anyone])] +
-                 peers + bridges, host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts)
+others = list(anyone.address_exclude(host(standby)[0])) if standby else [anyone]
+# keepalived 2.3.3 binds its read socket to the instance's interface, LAN_IF
+# (keepalived/vrrp/vrrp.c:2751-2760, vrrp_scheduler.c:509-513), so an advert on
+# a bridge, docker0, the DMZ or wg0 never reaches it, and the drop there is
+# defence in depth. One a process on the Pi sends to PI_LAN_IP does, over lo:
+# the kernel gives a packet looped to a local address the device holding that
+# address as its input device (Linux v6.12 net/ipv4/route.c:2780-2783;
+# observed). The catch-all is held to what the text check it replaced
+# required, protocol 112 dropped with no other condition. lo, the DMZ and
+# docker0, where an ad-hoc `docker run` lands, deliver here rather than route,
+# so at the TTL the advert was sent with (observed). Then any interface at all,
+# a bridge Docker names br-* or one added later, to any address, in any state,
+# at any TTL. Nothing checks a source on its way in, and a container holds
+# CAP_NET_RAW by default, so the standby's own address comes too: from every
+# interface but LAN_IF, and on LAN_IF below TTL 255, as a sender beyond the
+# router has it. What is left, that address on LAN_IF at TTL 255, is what the
+# standby's accept is for; only a catch-all that drops protocol 112 with no
+# other condition, or none but sparing that, stops the rest.
+forged = packets([(env["LAN_IF"], others)] + peers + bridges +
+                 [(env["DMZ_IF"], [ipaddress.ip_network(env["DMZ_SUBNET"], strict=False)]),
+                  ("lo", [anyone]), ("docker0", [anyone])],
+                 host(env["PI_LAN_IP"]), "vrrp", [], ct=adverts) + \
+    packets([(None, others)], [anyone], "vrrp", [], ct=CT_STATES)
+if standby:
+    forged += packets([(Besides([env["LAN_IF"]]), sb)], [anyone], "vrrp", [], ct=CT_STATES) + \
+        packets([(env["LAN_IF"], sb)], [anyone], "vrrp", [], ct=CT_STATES, ttl=("0-254",))
+
+
+@contextlib.contextmanager
+def cleared():
+    # Narrowed, trusted_admin leaves the standby out, so input's policy stops it
+    # at 22 and 51821 wherever standby_input sits and whatever that holds. The
+    # way back from a lockout clears the switch through `make dmz`, which checks
+    # nothing (AGENTS.md §8), so what keeps the standby out is judged with the
+    # whole LAN in the set, as the switch cleared renders it.
+    kept = SETS.get("trusted_admin")
+    SETS["trusted_admin"] = None if kept is None else kept + [env["LAN_SUBNET"]]
+    try:
+        yield
+    finally:
+        SETS["trusted_admin"] = kept
+
+
+later = " (or will once TRUSTED_ADMIN_NARROW is cleared)" if env["NARROW"] == "1" else ""
 # What each standby chain stops, from its own address or any LAN host's.
 stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) + \
     packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [51821])
-stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000]) + \
+stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000, 3443]) + \
     packets([(env["LAN_IF"], sb)], docker, "tcp", [80, 443], "gw-edge") + \
     packets([(env["LAN_IF"], sb)], docker, "udp", [443], "gw-edge")
 for target, rules, stops, what in (
         ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
-        ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first"),
+        ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first" + later),
         ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
@@ -1795,8 +2426,9 @@ for target, rules, stops, what in (
         guard = min((at for pkt in from_sb for verdict, at in [walk(rules, pkt, grant=True, raw=True)]
                      if at is not None), default=None)
     else:
-        guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt, raw=True)]
-                     if verdict in ("accept", "maybe") and at is not None), default=None)
+        with cleared():
+            guard = min((at for pkt in stops for verdict, at in [walk(rules, pkt, raw=True)]
+                         if verdict in ("accept", "maybe") and at is not None), default=None)
     if len(jumps) != 1:
         out.append("FAIL %s jumps to %s %d times, not once" % (base, target, len(jumps)))
     elif guard is not None and guard < jumps[0]:
@@ -1824,14 +2456,26 @@ for r in inp:
         out.append("FAIL input accepts VRRP although failover is off: %s" % r)
     elif "ip saddr %s " % standby not in r + " " or "ip ttl 255" not in r:
         out.append("FAIL input accepts VRRP without both the standby's source and TTL 255: %s" % r)
+
+
+def forger(p):
+    if p["iif"] is None:
+        return "any host but the standby, on any interface, to any address, in any conntrack state"
+    if isinstance(p["iif"], Besides):
+        return ("the standby's address on any interface but %s, to any address, in any conntrack state"
+                % env["LAN_IF"])
+    if p["iif"] == env["LAN_IF"] and p["saddr"] == sb:
+        return "the standby's address on %s below TTL 255" % p["iif"]
+    if p["iif"] == env["LAN_IF"]:
+        return "any host on %s but the standby" % p["iif"]
+    return who(p)
+
+
 # The catch-all is what keeps every later accept - established, lo, wg0 - from
-# admitting protocol 112 from anyone else.
-catchall = first(inp, lambda r: re.fullmatch(r"(ip protocol|meta l4proto) (112|vrrp) (drop|reject)", r))
-if catchall is None:
-    out.append("FAIL input has no 'ip protocol 112 drop', so the accepts below it admit VRRP from anywhere")
+# admitting protocol 112 from anyone else. It is judged by what it stops, not by
+# how it is spelt.
 order = []
-must_drop(order, "input", inp, forged, lambda p: "VRRP from %s" % (
-    "any host on %s but the standby" % p["iif"] if p["iif"] == env["LAN_IF"] else who(p)))
+must_drop(order, "input", inp, forged, lambda p: "VRRP from " + forger(p))
 
 fwd = chain("forward")
 must_drop(order, "forward", fwd, packets(peers + bridges, [lan], "vrrp", []), lambda p: "VRRP from %s" % who(p))
@@ -1843,22 +2487,27 @@ must_drop(order, "forward", fwd, packets(bridges, host(router), "tcp", ["1-65535
 if failover:
     # The standby takes PI_LAN_IP for the Pi, and everything forwarded here
     # leaves as PI_LAN_IP: peers and containers alike.
-    must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s" % to(p))
+    with cleared():
+        must_drop(order, "input", inp, stops_in, lambda p: "the standby to %s%s" % (to(p), later))
+    # Plain HTTP to the standby's AdGuard from anything forwarded, gw_dns
+    # included: the sync speaks HTTPS on 3443, and only gw_dns may.
     must_drop(order, "forward", fwd, packets(peers + bridges, host(standby), "tcp", [22]) +
               packets(peers + bridges, host(vip), "tcp", [22]) +
-              packets(peers + [b for b in bridges if b[0] != "gw-dns"], host(standby), "tcp", [3000]),
+              packets(peers + bridges, host(standby), "tcp", [3000]) +
+              packets(peers + [b for b in bridges if b[0] != "gw-dns"], host(standby), "tcp", [3443]),
               lambda p: "%s to %s" % (who(p), to(p)))
     must_drop(order, "forward", fwd, [p for p in stops_fwd if p["iif"] == env["LAN_IF"]],
               lambda p: "the standby to %s, and so wg-easy's login through Traefik" % to(p))
 out.extend("FAIL " + o for o in order)
 print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
 
-# Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
+# Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM admits
 # for Traefik, so only this Pi can tell a peer from a route.
 media = []
-must_drop(media, "forward", fwd, packets(peers, host(env["VM_MEDIA_HOST"]), "tcp", ["1-21", "23-65535"]) +
-          packets(peers, host(env["VM_MEDIA_HOST"]), "udp", ["1-21", "23-65535"]),
-          lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
+for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-21", "23-65535"]) +
+              packets(peers, host(env[vm]), "udp", ["1-21", "23-65535"]),
+              lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
 print("\n".join("MEDIA " + m for m in media))
 
 # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -1906,31 +2555,230 @@ for label, senders, ports, daddr in (
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
 print("\n".join("HOST " + m for m in services))
 
+# trusted_admin as nft reads it: the LAN, or with TRUSTED_ADMIN_NARROW=1
+# ADMIN_SUBNET alone of it, and WG_SUBNET. The walks follow, since a second
+# accept would undo the narrowing with the set still reading right, and a drop
+# above the accepts would shut the operator out at the next login, which
+# dmz-setup.sh's auto-revert cannot see. Narrowed, all of ADMIN_SUBNET must get
+# in; otherwise only its part of the LAN, for nothing else of it changes at the
+# next login, and HOST above stops callers from outside the LAN and the VPN.
+# Narrowed to a range not strictly inside the LAN, which the address check
+# refuses, the walks pass without anything narrowed, and must not read as proof.
+admins = []
+narrow = env["NARROW"] == "1"
+try:
+    admin_net = ipaddress.IPv4Network(env["ADMIN_SUBNET"], strict=False)
+except ValueError:
+    admin_net = None
+if narrow and (admin_net is None or admin_net == lan or not admin_net.subnet_of(lan)):
+    admins.append("trusted_admin is unverified: ADMIN_SUBNET %r is not a range strictly inside LAN_SUBNET %s" % (
+        env["ADMIN_SUBNET"], lan))
+held = SETS.get("trusted_admin")
+want = admin_net if narrow else lan
+try:
+    got = None if held is None else list(ipaddress.collapse_addresses(nets(held)))
+except (TypeError, ValueError):
+    got = None
+if got is None:
+    admins.append("trusted_admin's elements cannot be read from the rendered gateway.nft")
+elif want is not None and got != list(ipaddress.collapse_addresses([want, wg])):
+    admins.append("trusted_admin holds %s, not %s %s and WG_SUBNET %s" % (
+        ", ".join(map(str, got)), "ADMIN_SUBNET" if narrow else "LAN_SUBNET", want, wg))
+callers = []
+if admin_net is not None and (narrow or admin_net.overlaps(lan)):
+    callers = [(env["LAN_IF"], [admin_net if narrow or admin_net.subnet_of(lan) else lan])]
+for port in (22, 51821):
+    for pkt in packets(callers + peers, host(env["PI_LAN_IP"]), "tcp", [port]):
+        verdict, at = walk(inp, pkt, grant=True, whole=True)
+        if verdict == "accept":
+            continue
+        caller = "WireGuard peers" if pkt["iif"] == "wg0" else "ADMIN_SUBNET"
+        part = [r for r in inp[:len(inp) if at is None else at] if judge(r, at_hook(inp, pkt)) == ("accept", None)]
+        admins.append("input %s %s to the host's tcp %d%s, which the next login from there needs" % (
+            {"drop": "drops", "maybe": "may not admit", "policy": "never admits"}[verdict],
+            "what '%s' leaves of %s" % (part[0], caller) if part else caller, port,
+            " at '%s'" % inp[at] if at is not None else ""))
+    if narrow and admin_net is not None:
+        must_drop(admins, "input", inp, packets([(env["LAN_IF"], addr_cut(lan, admin_net))], [anyone], "tcp", [port]),
+                  lambda p: "LAN hosts outside ADMIN_SUBNET to the host's %s" % to(p).split(" ", 1)[1])
+print("\n".join("ADMIN " + m for m in admins))
+if not admins and narrow:
+    print("ADMINOK trusted_admin is ADMIN_SUBNET and WG_SUBNET: they and WireGuard peers reach sshd and "
+          "wg-easy's API, and no other LAN host does")
+elif not admins and callers:
+    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and ADMIN_SUBNET and WireGuard peers reach sshd "
+          "and wg-easy's API")
+elif not admins:
+    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and WireGuard peers reach sshd and wg-easy's API; "
+          "ADMIN_SUBNET %r holds no LAN address, so TRUSTED_ADMIN_NARROW=1 would be refused" % env["ADMIN_SUBNET"])
+
+# Published ports are DNAT'd in prerouting, so what reaches a container bridge
+# from outside the bridges without `ct status dnat` was routed at a container's
+# own address, and would reach every port it listens on. Docker drops most of
+# it first, but only by default (AGENTS.md §7.21), so each stops here, over TCP,
+# UDP and ICMP, whether it comes from the LAN, from outside it, from a peer or
+# from the DMZ, and docker0 is held to the same. What Docker DNAT'd still
+# passes: Traefik, AdGuard and Squid for the LAN and the peers here, the DMZ's
+# grants below.
+direct = []
+for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
+                      ("callers on %s from outside the LAN" % env["LAN_IF"], (env["LAN_IF"], outside)),
+                      ("WireGuard peers", peers[0]), ("the DMZ", (env["DMZ_IF"], dmz_net))):
+    sent = []
+    for oif, daddr in [(b[0], docker) for b in bridges] + [("docker0", [anyone])]:
+        sent += packets([sender], daddr, "tcp", ["1-65535"], oif, dnat=False) + \
+            packets([sender], daddr, "udp", ["1-65535"], oif, dnat=False) + \
+            packets([sender], daddr, "icmp", [], oif, dnat=False)
+    must_drop(direct, "forward", fwd, sent,
+              lambda p: "%s to a container's own address on %s, %s" % (label, p["oif"], to(p)))
+# Docker DNATs a port published on loopback for a packet addressed to it from
+# any interface, so a host that sends 127.0.0.1:808 here reaches the LAPI as a
+# DNAT'd flow. Only Docker's raw drop stops that otherwise, and it can be off.
+# From a container it takes a forged packet, which Docker's default NET_RAW
+# allows.
+loopback = ipaddress.ip_network("127.0.0.0/8")
+for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
+                      ("callers on %s from outside the LAN" % env["LAN_IF"], (env["LAN_IF"], outside)),
+                      ("WireGuard peers", peers[0]), ("the DMZ", (env["DMZ_IF"], dmz_net))) + \
+        tuple(("containers on %s" % b[0], b) for b in bridges + [("docker0", [anyone])]):
+    sent = []
+    for oif in [b[0] for b in bridges] + ["docker0"]:
+        sent += packets([sender], docker, "tcp", ["1-65535"], oif, dnat=True, orig=[loopback]) + \
+            packets([sender], docker, "udp", ["1-65535"], oif, dnat=True, orig=[loopback])
+    must_drop(direct, "forward", fwd, sent,
+              lambda p: "%s to a port published on %s, the LAPI's 127.0.0.1:808 among them, DNAT'd onto %s, %s"
+              % (label, loopback, p["oif"], to(p)))
+# The standby's drops to Traefik are its own (standby_forward), so it is not
+# one of the LAN hosts asked here. A published port is reached at one of the
+# host's addresses, loopback apart.
+lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
+published_on = list(anyone.address_exclude(loopback))
+for label, sender in (("the LAN", (env["LAN_IF"], lan_hosts)), ("WireGuard peers", peers[0])):
+    for pkt in packets([sender], docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "udp", [443], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "tcp", [3128], "gw-edge", dnat=True, orig=published_on) + \
+            packets([sender], docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
+            packets([sender], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            direct.append("forward %s published %s to %s%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], label, " at '%s', above any grant" % fwd[at] if at is not None else ""))
+# wg0's accept names its out-interfaces, so what peers reach rests on that set:
+# every LAN host but the Pi and the standby, whose drops are their own, port 22
+# alone on the media and apps VMs, whose drops take the rest, the DMZ, and the
+# internet, over TCP and UDP.
+public = [anyone]
+for n in ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+          "192.168.0.0/16", "224.0.0.0/3"]:
+    public = [piece for h in public for piece in addr_cut(h, ipaddress.ip_network(n))]
+peer_lan = [lan]
+for a in [env["PI_LAN_IP"], env["VM_MEDIA_HOST"], env["VM_APPS_HOST"], standby, vip]:
+    if a:
+        peer_lan = [piece for h in peer_lan for piece in addr_cut(h, host(a)[0])]
+for where, oif, daddr, ports in (("the LAN", env["LAN_IF"], peer_lan, ["1-65535"]),
+                                 ("the media VM", env["LAN_IF"], host(env["VM_MEDIA_HOST"]), [22]),
+                                 ("the apps VM", env["LAN_IF"], host(env["VM_APPS_HOST"]), [22]),
+                                 ("the DMZ", env["DMZ_IF"], dmz_net, ["1-65535"]),
+                                 ("the internet", env["LAN_IF"], public, ["1-65535"])):
+    for pkt in packets(peers, daddr, "tcp", ports, oif, dnat=False) + \
+            packets(peers, daddr, "udp", ports, oif, dnat=False):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            direct.append("forward %s WireGuard peers' %s to %s on %s%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], where, oif, " at '%s', above any grant" % fwd[at] if at is not None else ""))
+print("\n".join("DIRECT " + m for m in direct))
+
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
 # the routing decision: granted in forward or not at all, and above every drop
 # that would take them.
 dmz = [(env["DMZ_IF"], dmz_net)]
-for pkt in packets(dmz, docker, "udp", [53], "gw-edge") + packets(dmz, docker, "tcp", [53], "gw-edge") + \
-        packets(dmz, docker, "tcp", [80, 443], "gw-edge") + packets(dmz, docker, "udp", [443], "gw-edge"):
+for pkt in packets(dmz, docker, "udp", [53], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "tcp", [53], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) + \
+        packets(dmz, docker, "udp", [443], "gw-edge", dnat=True, orig=published_on):
     verdict, at = walk(fwd, pkt, grant=True)
     if verdict != "accept":
         print("DMZ forward %s the DMZ's %s to the containers%s" % (
             {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
             to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+
+# gw-ddns holds the DDNS updater and its Cloudflare token: HTTPS and DNS to
+# public addresses, and nothing else, read as the chain walks. Any accept above
+# its drops - the wg0 accepts, the bridge accept - admits what they exist to
+# stop, and a grant below them never matches. What it must reach it addresses
+# itself: it is asked of the internet less this network, loopback and
+# 224.0.0.0/3, the same addresses as the peers' internet above, and not
+# DNAT'd. What it must not reach is asked DNAT'd or not, since a connection to
+# a port published on one of the host's addresses is DNAT'd onto another
+# bridge.
+egress = []
+updater = [b for b in bridges if b[0] == "gw-ddns"]
+private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12",
+                                             "192.168.0.0/16", "169.254.0.0/16")]
+internet = [anyone]
+for net in private:
+    internet = [piece for h in internet for piece in addr_cut(h, net)]
+routable = internet
+for net in ("0.0.0.0/8", "127.0.0.0/8", "224.0.0.0/3"):
+    routable = [piece for h in routable for piece in addr_cut(h, ipaddress.ip_network(net))]
+if not updater:
+    egress.append("host-prep.sh creates no gw-ddns bridge, so the DDNS updater's egress is unverified")
+
+
+def every(daddr, oif=None, tcp=("1-65535",), udp=("1-65535",)):
+    # tcp and udp on these ports, icmp, and every other protocol number, any of
+    # which a rule may name.
+    return packets(updater, daddr, "tcp", list(tcp), oif) + packets(updater, daddr, "udp", list(udp), oif) + \
+        [dict(p, proto=n) for n in range(256) if n not in (6, 17) for p in packets(updater, daddr, "icmp", [], oif)]
+
+
+for pkts in [every([lan], env["LAN_IF"]), every(dmz_net, env["DMZ_IF"]), every([wg], "wg0"),
+             every(private, env["LAN_IF"]), every(private, "docker0"),
+             [p for b, _ in bridges for p in every(docker, b)]]:
+    must_drop(egress, "forward", fwd, pkts, lambda p: "the DDNS updater to %s via %s" % (to(p), p["oif"]))
+must_drop(egress, "forward", fwd, every(internet, tcp=("1-52", "54-442", "444-65535"), udp=("1-52", "54-65535")),
+          lambda p: "the DDNS updater to public addresses over %s" % to(p).split(" ", 1)[1])
+for pkt in packets(updater, routable, "tcp", [443], dnat=False) + \
+        packets(updater, routable, "tcp", [53], dnat=False) + packets(updater, routable, "udp", [53], dnat=False):
+    verdict, at = walk(fwd, pkt, grant=True)
+    if verdict != "accept":
+        egress.append("forward %s the DDNS updater's %s to public addresses%s" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+print("\n".join("DDNS " + e for e in egress))
+# And nothing else, on any bridge: Squid's 3128 among them, so a DMZ host
+# cannot use the proxy even when configured to.
+closed = []
+for name, net in bridges:
+    must_drop(closed, "forward", fwd, packets(dmz, net, "tcp", ["1-52", "54-79", "81-442", "444-65535"], name) +
+              packets(dmz, net, "udp", ["1-52", "54-442", "444-65535"], name),
+              lambda p: "the DMZ to the containers' %s on %s" % (to(p).split(" ", 1)[1], p["oif"]))
+    if closed:
+        break
+print("\n".join("DMZ " + m for m in closed))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
-    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drop to VM_MEDIA_HOST is unverified'
+    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drops to VM_MEDIA_HOST and VM_APPS_HOST are unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
+    order+=$'\nADMIN trusted_admin and who it admits are unverified'
+    order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
+    order+=$'\nDDNS the DDNS updater\'s egress is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
+  ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
   media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
   services="$(sed -n 's/^HOST //p' <<<"${order}")"
+  direct="$(sed -n 's/^DIRECT //p' <<<"${order}")"
+  admins="$(sed -n 's/^ADMIN //p' <<<"${order}")"
+  adminok="$(sed -n 's/^ADMINOK //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -1938,7 +2786,7 @@ ORDERPY
   # and enforces nothing - which is exactly how the DMZ lost its DNS and Traefik
   # access while appearing to have it - and so does a grant below a drop.
   if [[ -z "${dmz}" ]]; then
-    pass "the DMZ's container services are granted in the forward chain, above every drop that would take them"
+    pass "the DMZ's container services are granted in the forward chain, above every drop that would take them, and no other container port is"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
@@ -1955,15 +2803,15 @@ ORDERPY
     done <<<"${order}"
   fi
 
-  # Peers leave wg0 masqueraded to PI_LAN_IP, the address the media VM admits
-  # for Traefik, so only this Pi can tell a peer from a route. Below the wg0
+  # Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM
+  # admits for Traefik, so only this Pi can tell a peer from a route. Below the wg0
   # accept the drop never matches, and every peer reaches the apps unguarded.
   # It must stop every port but SSH, over TCP and UDP alike: any narrower drop
   # leaves some app reachable around Traefik.
   if [[ -n "${media}" ]]; then
     bad "${media}"
   else
-    pass "WireGuard peers reach the media VM through Traefik only, SSH aside"
+    pass "WireGuard peers reach the media and apps VMs through Traefik only, SSH aside"
   fi
 
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -1987,6 +2835,47 @@ ORDERPY
     done <<<"${services}"
   else
     pass "no container, DMZ host or caller from outside the LAN and the VPN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside"
+  fi
+
+  # Who of the LAN reaches them: the whole of it, or with TRUSTED_ADMIN_NARROW=1
+  # ADMIN_SUBNET alone. Either way ADMIN_SUBNET's part of the LAN and WireGuard
+  # peers must, since an established session survives a reload that shuts out
+  # the next login.
+  if [[ -n "${admins}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${admins}"
+  elif [[ -n "${adminok}" ]]; then
+    pass "${adminok}"
+  else
+    bad "trusted_admin and who it admits are unverified: the walk reported nothing"
+  fi
+
+  # A host that routes DOCKER_SUBNET via this Pi addresses the containers
+  # directly, and only `ct status dnat` tells that from a published port. An
+  # accept into a bridge without it, or wg0's accept naming no out-interface,
+  # hands every published port at the container's own address, the LAPI's
+  # among them, to whoever sends there wherever Docker's raw drop is off; and
+  # without the drop of what was addressed to loopback, so does 127.0.0.1:808.
+  # wg0's accept is bounded, so peers must still reach the LAN, SSH on the
+  # media and apps VMs among it, the DMZ and the internet through it.
+  if [[ -n "${direct}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${direct}"
+  else
+    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the media and apps VMs' SSH among it, the DMZ and the internet"
+  fi
+
+  # The DDNS updater holds a token that edits WG_HOST's zone and needs only
+  # Cloudflare and DNS, so its bridge reaches public addresses on 443 and 53
+  # and nothing else: not the LAN, the DMZ, a peer or another container.
+  if [[ -n "${ddns}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${ddns}"
+  else
+    pass "gw-ddns reaches public addresses on HTTPS and DNS alone, and no private address by any protocol"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
@@ -2055,8 +2944,9 @@ fi
 
 # nftables.service stops, and so is try-restarted by every nftables upgrade,
 # with Debian's `flush ruleset` unless dmz-setup.sh's drop-in replaces it. The
-# stop must remove exactly the tables gateway.nft owns, and no script may flush
-# the whole ruleset: Docker's tables and the bouncer's bans are not ours.
+# stop must remove exactly the tables gateway.nft owns, and no script or
+# nftables file may flush the whole ruleset: Docker's tables and the bouncer's
+# bans are not ours.
 if ! nftstop="$(python3 - <<'STOPPY'
 import pathlib, re
 out = []
@@ -2072,20 +2962,161 @@ if not owned or owned != deleted:
                % (sorted(deleted) or "nothing", sorted(owned)))
 if [l for l in code(stop) if not re.fullmatch(r"(delete )?table \w+ \w+", l)]:
     out.append("FAIL gateway-stop.nft does more than create and delete the gateway's tables")
-stops = [l for l in code(dropin) if l.startswith("ExecStop=")]
+# systemd 257 ends a line at a newline, a carriage return or a NUL, and takes
+# a comment only as a whole line (v257.13 src/basic/fileio.c:1453-1465,
+# src/shared/conf-parser.c:358-360).
+unit = [l.strip(" \t") for l in re.split(r"[\n\r\0]", dropin) if l.strip(" \t")[:1] not in ("", "#", ";")]
+stops = [l for l in unit if l.startswith("ExecStop=")]
 if stops != ["ExecStop=", "ExecStop=-/usr/sbin/nft -f /etc/nftables-gateway-stop.nft"]:
     out.append("FAIL the nftables.service drop-in does not clear Debian's ExecStop and run "
                "/etc/nftables-gateway-stop.nft in its place: %s" % stops)
+if unit != ["[Service]"] + stops:
+    out.append("FAIL the nftables.service drop-in sets more than [Service]'s ExecStop, and nothing reads "
+               "the rest for a flush: %s" % unit)
 for src, dst in (("gateway-stop.nft", "/etc/nftables-gateway-stop.nft"),
                  ("nftables.service.d/gateway.conf", "/etc/systemd/system/nftables.service.d/gateway.conf")):
     if not re.search(r"install [^\n]*config/static/nftables/%s\"[ \\\n]*%s\b" % (re.escape(src), re.escape(dst)), setup):
         out.append("FAIL dmz-setup.sh does not install config/static/nftables/%s as %s" % (src, dst))
-for f in sorted(pathlib.Path("scripts").glob("*.sh")):
-    if f.name == "validate.sh":
-        continue
-    for n, l in enumerate(f.read_text().splitlines(), 1):
-        if re.search(r"\bnft\b[^#\n]*\bflush ruleset\b", l.split("#")[0]):
-            out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
+# What would reach nft is not knowable from the text: a variable may name it,
+# a pipe, a heredoc or another shell may feed it. So `flush ruleset` fails
+# wherever a script's code holds it, a message included, and quoted apart inside
+# a `python3 -c` or `sh -c` string too. This is a tripwire for this repository's
+# own files, not a reading of bash: invariant 9 in AGENTS.md says what it reads
+# and what it leaves to review.
+flush = re.compile(r"""\bflush[\s,{}"'\\]+ruleset\b""")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\.|[^\s;&|<>()'"\\])+)""")
+WORD = re.compile(r"[^\s;&|<>()]*")
+COMMAND = ("$(", "$((", "((")
+CLOSE = {"'": "'", "$'": "'", '"': '"', "${": "}"}
+
+
+def shell(text):
+    """The script with comments, quotes, escapes and continuations gone but
+    for a quote inside another, a newline that ends a command a `;`, each
+    heredoc body as it stands but for its quotes, and a [[ ]] test's pattern
+    left out; and the line each character came from."""
+    kept, at, heredocs, inword, line, i = [], [], [], set(), 1, 0
+    # What is open, innermost last: a quote, a `${`, or a command - the script,
+    # a `$(` or arithmetic - with its depth of `(`, whether a [[ ]] test is open
+    # in it, and whether the test's next word is a pattern. `skip` is where the
+    # pattern being left out began; `inword` holds each character that ends no
+    # word: an escaped one, and the `)` that closes a `$(` or a `$((`.
+    stack, skip = [["$(", 0, False, False]], None
+
+    def keep(chars):
+        if skip is None:
+            kept.extend(chars)
+            at.extend([line] * len(chars))
+
+    def eol(i):
+        end = text.find("\n", i)
+        return len(text) if end < 0 else end
+
+    while i < len(text):
+        c, ctx = text[i], stack[-1]
+        kind = ctx[0]
+        if kind in COMMAND:
+            j = i - 1
+            while j in inword and text[j] == "\n":
+                j -= 2
+            if skip and (len(stack), ctx[1]) == skip and c in " \t\n;&<>)":
+                skip = None
+            if skip is None and not c.isspace() and (j < 0 or text[j] in " \t\n;&|()<>" and j not in inword):
+                if c == "#":
+                    i = eol(i)
+                    continue
+                word = WORD.match(text, i).group()
+                if ctx[3]:
+                    ctx[3], skip = False, None if c in ";&|<>" else (len(stack), ctx[1])
+                elif text.startswith("((", i):
+                    keep("((")
+                    stack.append(["((", 0, False, False])
+                    i += 2
+                    continue
+                elif word in ("[[", "]]"):
+                    ctx[2] = word == "[["
+                elif ctx[2] and word in ("=", "==", "!=", "=~"):
+                    ctx[3] = True
+        if c == "\\" and kind != "'":
+            if text[i + 1:i + 2] == "\n":
+                line += 1
+            else:
+                keep(text[i:i + 2] if kind == "$'" or kind == '"' and text[i + 1:i + 2] not in '$`"\\'
+                     else text[i + 1:i + 2])
+            inword.add(i + 1)
+            i += 2
+            continue
+        if c == CLOSE.get(kind):
+            keep(c * (kind == "${"))
+            stack.pop()
+            i += 1
+            continue
+        if kind in COMMAND + ('"', "${") and text.startswith(("$(", "${"), i):
+            n = 2 + text.startswith("$((", i)
+            keep(text[i:i + n])
+            stack.append([text[i:i + n], 0, False, False])
+            # A command substitution in a pattern runs, so it is read.
+            skip = None if text[i + 1] == "(" else skip
+            i += n
+            continue
+        if kind in ("'", "$'", '"'):
+            keep(c)
+            line += c == "\n"
+            i += 1
+            continue
+        if c in "'\"":
+            stack.append(["$'" if c == "'" and text[i - 1:i] == "$" and i - 1 not in inword else c])
+            i += 1
+            continue
+        if c == ")" and kind in COMMAND and not ctx[1] and len(stack) > 1:
+            n = 1 + (kind != "$(" and text.startswith("))", i))
+            keep(text[i:i + n])
+            stack.pop()
+            if kind != "((":
+                inword.add(i + n - 1)
+            skip = skip if skip and skip[0] <= len(stack) else None
+            i += n
+            continue
+        ctx[1] += (c == "(") - (c == ")" and ctx[1] > 0)
+        if (kind == "$(" and text.startswith("<<", i) and not text.startswith("<<<", i)
+                and (text[i - 1:i] != "<" or i - 1 in inword)):
+            heredoc = HEREDOC.match(text, i)
+            if heredoc:
+                heredocs.append((heredoc.group(1), re.sub(r"[\"'\\]", "", heredoc.group(2))))
+        # A newline in the script's own code ends the command, outside an
+        # array's list or a subshell; in quotes or a heredoc body, Python or
+        # another shell may read it as a blank.
+        keep(";" if c == "\n" and kind in COMMAND and not ctx[1] else c)
+        i += 1
+        if c == "\n":
+            line += 1
+            for dash, delim in heredocs:
+                while i < len(text):
+                    end = eol(i)
+                    row, i = text[i:end], end + 1
+                    if (row.lstrip("\t") if dash else row) == delim:
+                        line += 1
+                        break
+                    keep(re.sub(r"[\"']", "", row) + "\n")
+                    line += 1
+            heredocs = []
+    return "".join(kept), at
+
+
+def flushes(text):
+    code, at = shell(text)
+    return sorted({at[m.start()] for m in flush.finditer(code)})
+
+
+scripts = [f for f in sorted(pathlib.Path("scripts").glob("*.sh")) if f.name != "validate.sh"]
+for f in scripts + sorted(pathlib.Path("config").rglob("*.sh")) + [pathlib.Path("Makefile")]:
+    for n in flushes(f.read_text()):
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban" % (f, n))
+for f in sorted(pathlib.Path("config").rglob("*.nft")) + sorted(pathlib.Path("config").rglob("*.nft.tmpl")):
+    text = re.sub(r'"[^"]*"|#[^\n]*', lambda m: " " + "\n" * m.group().count("\n"), f.read_text())
+    for m in flush.finditer(text):
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes Docker's tables and every ban"
+                   % (f, text.count("\n", 0, m.start()) + 1))
 print("\n".join(out + ["DONE"]))
 STOPPY
 )" || [[ "${nftstop}" != *DONE ]]; then
@@ -2094,7 +3125,7 @@ else
   nftstop="${nftstop%DONE}"
 fi
 if [[ -z "${nftstop//[[:space:]]/}" ]]; then
-  pass "nftables.service stops on the gateway's own tables, and no script flushes the whole ruleset"
+  pass "nftables.service stops on the gateway's own tables and its drop-in sets nothing else, and no script or nftables file spells out a flush of the whole ruleset"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -2588,11 +3619,11 @@ def leaves(name, seen=()):
 
 
 # Whether a rule can match a request for a host, as Traefik v3.7 reads it:
-# Host without regard to case and a leading *. as one label, HostRegexp as an
-# unanchored search, any other matcher as satisfiable for every host, and &&,
-# || and ! with Go's precedence, which the rule parser takes from go/parser.
-# Each answer is True, False or None for "may"; a rule this cannot parse may
-# match any host.
+# Host as host_matches below, HostRegexp as an unanchored search, and, given a
+# path, Path, PathPrefix and PathRegexp against it; any other matcher as
+# satisfiable for every request, and &&, || and ! with Go's precedence, which
+# the rule parser takes from go/parser. Each answer is True, False or None for
+# "may"; a rule this cannot parse may match any host.
 def parse_rule(rule):
     toks, i = [], 0
     while i < len(rule):
@@ -2652,36 +3683,49 @@ def parse_rule(rule):
     return node
 
 
-def host_only(node):
+PATHS = ("Path", "PathPrefix", "PathRegexp")
+
+
+def decided(node, path):
     if node[0] == "m":
-        return node[1] in ("Host", "HostRegexp")
-    return all(host_only(n) for n in node[1:])
+        return node[1] in ("Host", "HostRegexp") or path is not None and node[1] in PATHS
+    return all(decided(n, path) for n in node[1:])
 
 
-def can_match(node, host):
+# Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
+# reads it at v3.7.13: without regard to case, `*` as every host, a leading *
+# as the first label, empty or not, and a trailing dot on the argument ignored.
+def host_matches(expr, host):
+    def domain(want):
+        return want == (".".join(["*"] + host.split(".")[1:]) if want.startswith("*") else host)
+    expr = expr.lower()
+    return expr == "*" or domain(expr) or expr.endswith(".") and domain(expr[:-1])
+
+
+def can_match(node, host, path=None):
     kind = node[0]
     if kind == "m":
         name, args = node[1], node[2]
-        if name == "Host":
-            if len(args) != 1:
-                return None
-            want = args[0].strip().lower()
-            label = host[:-len(want) + 1] if want.startswith("*.") and host.endswith(want[1:]) else ""
-            return want == host or bool(label) and "." not in label
-        if name == "HostRegexp":
-            if len(args) != 1:
-                return None
-            try:
-                return re.search(args[0], host) is not None
-            except re.error:
-                return None
-        return True
-    if kind == "not":
-        if not host_only(node[1]):
+        if not decided(node, path):
             return True
-        inner = can_match(node[1], host)
+        if len(args) != 1:
+            return None
+        if name == "Host":
+            return host_matches(args[0], host)
+        if name == "Path":
+            return path == args[0]
+        if name == "PathPrefix":
+            return path.startswith(args[0])
+        try:
+            return re.search(args[0], host if name == "HostRegexp" else path) is not None
+        except re.error:
+            return None
+    if kind == "not":
+        if not decided(node[1], path):
+            return True
+        inner = can_match(node[1], host, path)
         return None if inner is None else not inner
-    a, b = can_match(node[1], host), can_match(node[2], host)
+    a, b = can_match(node[1], host, path), can_match(node[2], host, path)
     if kind == "and":
         return False if False in (a, b) else True if (a, b) == (True, True) else None
     return True if True in (a, b) else False if (a, b) == (False, False) else None
@@ -2757,8 +3801,8 @@ for host, routes in sorted(guarded.items()):
         problems.append("%s is in mode %s: every provider here answers for its own host alone, so no session "
                         "cookie is shared with the other names in DOMAIN" % (pname, p["mode"]))
     if p["intercept_header_auth"]:
-        problems.append("%s takes an Authorization header as credentials, which signs in without the second factor"
-                        % pname)
+        problems.append("%s has intercept_header_auth on, which upstream advises against where the application "
+                        "reads Authorization itself, as the *arrs and Proxmox do" % pname)
     if (p.get("skip_path_regex") or "").strip() or (p.get("cookie_domain") or "").strip() or p.get("authentication_flow"):
         problems.append("%s sets skip_path_regex, cookie_domain or authentication_flow: a path through with no "
                         "session, a cookie shared across names, or a sign-in without the brand's second factor" % pname)
@@ -2767,6 +3811,46 @@ for host, (pname, p) in sorted(providers.items()):
         problems.append("access.yaml has a provider for %s (%s), and no router with forward auth answers for it"
                         % (host, pname))
 
+# The outpost signs in an Authorization header, Bearer or Basic with an app
+# password, with no second factor and whatever intercept_header_auth says
+# (2026.8.3: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
+# none, and no router may hand a client the endpoints that read one.
+for name, m in sorted(middlewares.items()):
+    fa = m.get("forwardauth")
+    if not isinstance(fa, dict) or "/outpost.goauthentik.io/" not in str(fa.get("address") or ""):
+        continue
+    # paerser v0.2.2 splits a string on commas and trims each name
+    # (parser/element_fill.go:145-174); an empty list sends every header.
+    names = fa.get("authrequestheaders")
+    names = names.split(",") if isinstance(names, str) else names if isinstance(names, list) else []
+    sent = [h for h in (str(h).strip().lower() for h in names) if h]
+    if not sent or "authorization" in sent:
+        problems.append("middleware %s sends the outpost %s, and an app password there signs in with no second "
+                        "factor" % (name, "Authorization" if sent else "every request header, Authorization among them"))
+# The four endpoints, two of the suffixes auth/envoy{*rest} takes
+# (src/outpost/proxy/application/mod.rs:142-162), and any other path: the
+# whole subtree stays out of reach.
+OUTPOST_AUTH = ["/outpost.goauthentik.io/auth/" + p for p in ("traefik", "nginx", "caddy", "envoy", "envoy/x",
+                                                              "envoyx", "x")]
+for key, r in sorted(http["routers"].items()):
+    name, provider = key.rsplit("@", 1)
+    ref = str(r.get("service") or "")
+    svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, provider)) or {}
+    urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
+    if not any(re.match(r"https?://authentik-server[:/]", str(u)) for u in urls):
+        continue
+    try:
+        rule = parse_rule(str(r.get("rule") or ""))
+    except (ValueError, IndexError):
+        rule = None
+    for host in sorted(guarded):
+        reached = [p for p in OUTPOST_AUTH if rule is None or can_match(rule, host, p) is not False]
+        if reached:
+            problems.append("router %s hands a client %s on %s, and the outpost's endpoints under "
+                            "/outpost.goauthentik.io/auth/ sign in whatever Authorization header they are sent"
+                            % (name, reached[0], host))
+            break
+
 outpost = declared["outpost"] or {}
 unserved = sorted(set(declared["forward_auth"]) - set(outpost.get("providers") or []))
 if unserved:
@@ -2774,6 +3858,88 @@ if unserved:
 if outpost.get("authentik_host") != "https://auth.%s" % domain:
     problems.append("the embedded outpost signs browsers in at %r, not https://auth.%s"
                     % (outpost.get("authentik_host"), domain))
+
+# sign_out and the outpost's other paths are served by its own handlers
+# (src/outpost/proxy/application/mod.rs at 2026.8.3), which only router
+# authentik-outpost reaches. Forward auth handles the sign-in callback and a
+# signed logout itself (handlers/forward.rs:98-108) and lets the rest through
+# to the protected route, so that router must answer every path under
+# /outpost.goauthentik.io/ on every forward-auth host but the forward-auth
+# endpoints under auth/, which the check above keeps from every router, and,
+# being on chain-identity, nothing else. This reads its rule for "must" where
+# can_match reads for "may": Host and PathPrefix alone, in the four spellings
+# Traefik's parser registers (pkg/rules/parser.go at v3.7.13) and with
+# arguments it accepts, each leaf True, False or None and combined as Kleene's
+# logic does.
+def spelt(name, matcher):
+    return name in (matcher, matcher.lower(), matcher.upper(), matcher.capitalize())
+
+
+def readable(node):
+    if node[0] != "m":
+        return all(readable(n) for n in node[1:])
+    name, args = node[1], node[2]
+    return len(args) == 1 and (spelt(name, "Host") and args[0].isascii()
+                               or spelt(name, "PathPrefix") and args[0].startswith("/"))
+
+
+def kleene(node, leaf):
+    kind = node[0]
+    if kind == "m":
+        return leaf(node[1], node[2][0])
+    if kind == "not":
+        inner = kleene(node[1], leaf)
+        return None if inner is None else not inner
+    a, b = kleene(node[1], leaf), kleene(node[2], leaf)
+    if kind == "and":
+        return False if False in (a, b) else True if (a, b) == (True, True) else None
+    return True if True in (a, b) else False if (a, b) == (False, False) else None
+
+
+OUTPOST_PREFIX = "/outpost.goauthentik.io/"
+OUTPOST_ENDPOINTS = OUTPOST_PREFIX + "auth/"
+
+
+# Whether the rule matches every path under the prefix on this host, those
+# under auth/ aside: a prefix there holds none of the rest.
+def covers(node, host):
+    return kleene(node, lambda name, arg: host_matches(arg, host) if spelt(name, "Host") else
+                  True if OUTPOST_PREFIX.startswith(arg) else False if arg.startswith(OUTPOST_ENDPOINTS)
+                  else None if arg.startswith(OUTPOST_PREFIX) else False)
+
+
+# Whether it may match a path outside the prefix, on any host.
+def strays(node):
+    return kleene(node, lambda name, arg: False if spelt(name, "PathPrefix") and arg.startswith(OUTPOST_PREFIX)
+                  else None) is not False
+
+
+outpost_rule = routers.get("authentik-outpost", ("",))[0]
+try:
+    reach = parse_rule(outpost_rule)
+except (ValueError, IndexError):
+    reach = None
+if "authentik-outpost" not in routers:
+    problems.append("no router is named authentik-outpost, so /outpost.goauthentik.io/ on every forward-auth host "
+                    "reaches the route it protects instead of Authentik")
+elif reach is None or not readable(reach):
+    problems.append("cannot read router authentik-outpost's rule \"%s\": only Host and PathPrefix, joined by &&, || "
+                    "and !, are read here, so whether it answers /outpost.goauthentik.io/ on every forward-auth host, and "
+                    "nothing else, is unverified, not passed" % outpost_rule)
+else:
+    covered = {host: covers(reach, host) for host in sorted(guarded)}
+    missed = [host for host, ok in covered.items() if ok is False]
+    partly = [host for host, ok in covered.items() if ok is None]
+    if missed:
+        problems.append("router authentik-outpost does not answer /outpost.goauthentik.io/ on %s, so there the path "
+                        "reaches the route it protects instead of Authentik" % ", ".join(missed))
+    if partly:
+        problems.append("router authentik-outpost is not shown to answer every path under /outpost.goauthentik.io/ "
+                        "but auth/ on %s, so there the rest reach the route it protects instead of Authentik"
+                        % ", ".join(partly))
+    if strays(reach):
+        problems.append("router authentik-outpost may answer paths outside /outpost.goauthentik.io/, and any it takes "
+                        "reach Authentik on chain-identity instead of the route they belong to")
 
 oidc, enrol = declared["oidc"] or {}, declared["enrollment"]
 if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
@@ -2838,9 +4004,11 @@ for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
 print("\n".join("FAIL " + p for p in problems) if problems else
-      "OK %d routes carry forward auth, each host with its own provider in the embedded outpost; the %d on "
-      "chain-admin admit gateway-admins alone and share no host with a looser route, and invitations lead to "
-      "Jellyfin, outside gateway-admins, through a second factor" % (sum(len(r) for r in guarded.values()), admin_routes))
+      "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
+      "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
+      "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
+      "prefix, and invitations lead to Jellyfin, outside gateway-admins, through a second factor"
+      % (sum(len(r) for r in guarded.values()), admin_routes))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -2873,9 +4041,10 @@ if python3 -c 'import yaml' 2>/dev/null; then
     sed 's/^/      /' "${RENDERED}/.kuma.err"
   else
     watched_rc=0
-    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
+    watched="$(DOMAIN="${DOMAIN}" PI_LAN_IP="${PI_LAN_IP}" WG_HOST="${WG_HOST:-}" DDNS="${ddns_token:+on}" \
+                 python3 - "${RENDERED}/.kuma.json" "${TRAEFIK_MODEL}" \
                  scripts/schedule.sh config/templates/uptime-kuma stacks/*.yaml 2>&1 <<'KUMAPY'
-import glob, json, os, re, sys, yaml
+import glob, ipaddress, json, os, re, sys, yaml
 from urllib.parse import urlsplit
 
 declared = json.load(open(sys.argv[1]))
@@ -2950,6 +4119,23 @@ if missing:
     problems.append("no monitor watches %s, and unmonitored gives no reason: a route added without its monitor is "
                     "one nobody hears fail" % ", ".join(missing))
 
+# The DDNS updater has no route and no unit. What it keeps is watched instead,
+# as the internet resolves it, while it runs: from a resolver of the gateway's
+# own, AdGuard may answer WG_HOST with a rewrite to PI_LAN_IP.
+def is_public(server):
+    try:
+        return ipaddress.ip_address(server).is_global
+    except ValueError:
+        return False
+
+
+if os.environ.get("DDNS") and not any(
+        m["type"] == "dns" and str(m.get("hostname", "")).lower() == os.environ["WG_HOST"].lower()
+        and is_public(str(m.get("server", ""))) for m in declared["monitors"].values()):
+    problems.append("the DDNS updater runs, and no dns monitor asks a public resolver for WG_HOST (%s): a "
+                    "record deleted or a zone lapsed is heard only when a peer away from home fails"
+                    % os.environ["WG_HOST"])
+
 names = {}
 for key, m in watched.items():
     names.setdefault(m["name"], []).append(key)
@@ -2959,11 +4145,14 @@ for name, keys in sorted(names.items()):
     if len(keys) > 1:
         problems.append("%s are all named %r in Uptime Kuma" % (", ".join(sorted(keys)), name))
 
-# Every unit schedule.sh writes, and whether it alerts and reports.
+# Every unit schedule.sh writes, and whether it alerts and reports. The
+# heartbeat's report of success is its own ping, which the check at
+# HEARTBEAT_URL misses, off the Pi, when it stops.
 units = {}
 for m in re.finditer(r"cat >/etc/systemd/system/([\w@.-]+)\.service <<'?(\w+)'?\n(.*?)\n\2\n",
                      open(schedule).read(), re.S):
-    units[m.group(1)] = ("${ONFAILURE}" in m.group(3), "${KUMAPUSH}" in m.group(3))
+    units[m.group(1)] = ("${ONFAILURE}" in m.group(3), "${KUMAPUSH}" in m.group(3),
+                         "ExecStart=${ROOT}/scripts/heartbeat.sh" in m.group(3))
 jobs = set()
 for path in glob.glob(os.path.join(templates, "*.tmpl")):
     jobs.update(re.findall(r"(?m)^\s+job:\s*(\S+)\s*$", open(path).read()))
@@ -2971,11 +4160,11 @@ pushes = 0
 for key, m in sorted(watched.items()):
     if m["type"] == "push":
         pushes += 1
-        if not units.get(m["job"], (False, False))[1]:
+        if not units.get(m["job"], (False, False, False))[1]:
             problems.append("push monitor %s waits for %s, and no unit schedule.sh writes by that name reports to "
                             "it with ${KUMAPUSH}: it would go down and stay down" % (key, m["job"]))
-for unit, (alerts, reports) in sorted(units.items()):
-    if alerts and not reports:
+for unit, (alerts, reports, offbox) in sorted(units.items()):
+    if alerts and not (reports or offbox):
         problems.append("%s alerts when it fails and does not report to Uptime Kuma when it succeeds, so it is "
                         "never missed if it stops running" % unit)
     if reports and unit not in jobs:
@@ -2986,8 +4175,9 @@ if not units:
 
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routers are each watched at their own backend or listed as unmonitored with a reason, and every job "
-      "that alerts on failure reports success to one of the %d push monitors (%d monitors, %d set aside for a media "
-      "profile that is off)" % (len(routers), pushes, len(declared["monitors"]), len(declared["skipped"])))
+      "that alerts on failure reports success to one of the %d push monitors, or is the heartbeat (%d monitors, %d "
+      "set aside for a media profile that is off)" % (len(routers), pushes, len(declared["monitors"]),
+                                                    len(declared["skipped"])))
 KUMAPY
 )" || watched_rc=$?
     case "${watched_rc}:${watched}" in
@@ -3056,7 +4246,7 @@ else
   logs="${RENDERED}/synclogs"
   mkdir -p "${logs}"
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
-  pair='"from":"adguardhome:3000","to":"192.0.2.3:3000"'
+  pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:36\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.3\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:187\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
@@ -3100,7 +4290,180 @@ if [[ -n "${ALERT_URL:-}" ]]; then
        printf '      would be sent in clear\n' ;;
   esac
 else
-  note "ALERT_URL unset — a failed backup, drill or smoke test tells nobody"
+  note "ALERT_URL unset — a failed backup, drill, smoke test, off-box push, standby sync or heartbeat tells nobody"
+fi
+
+# ---------------------------------------------------------------------------
+# HEARTBEAT_URL is a healthchecks ping URL, and the UUID or ping key in it is
+# the credential: anyone holding it can report this Pi healthy. heartbeat.sh
+# adds /fail and /log to it, so it must end at the check itself
+# (healthchecks v4.4 hc/api/urls.py), and hands it to curl's config on stdin
+# inside quotes, where a quote or '#' in the host sends every ping to the
+# server's root instead. An '@' is refused only before the path, where it
+# would make what follows it the host; in the path curl sends it as path.
+#
+# It is the one alert that does not depend on this house, so its host must not
+# be in it: a name under DOMAIN is answered by AdGuard's rewrite with the Pi,
+# and an address on LAN_SUBNET, DMZ_SUBNET or DOCKER_SUBNET goes down with the
+# power and the WAN the check is there to watch. A name in some other zone that
+# resolves into the house cannot be told from here (docs/01-install.md).
+# ---------------------------------------------------------------------------
+heartbeat_shape='^https://[^/?#@[:space:]"\]+(/[^/?#[:space:]"\]+)+/?$'
+heartbeat_home=""
+if [[ "${HEARTBEAT_URL:-}" =~ ${heartbeat_shape} ]]; then
+  heartbeat_home="$(HEARTBEAT_URL="${HEARTBEAT_URL}" DOMAIN="${DOMAIN:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
+                    STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
+                    DMZ_SUBNET="${DMZ_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
+                    python3 - 2>/dev/null <<'HOMEPY'
+import ipaddress, os, urllib.parse
+
+env = os.environ
+host = (urllib.parse.urlsplit(env["HEARTBEAT_URL"]).hostname or "").rstrip(".")
+domain = env.get("DOMAIN", "").lower().rstrip(".")
+try:
+    addr = ipaddress.ip_address(host)
+except ValueError:
+    addr = None
+
+def inside():
+    for name in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP"):
+        try:
+            if addr == ipaddress.ip_address(env.get(name, "")):
+                return name
+        except ValueError:
+            pass
+    for name in ("LAN_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
+        try:
+            if addr in ipaddress.ip_network(env.get(name, ""), strict=False):
+                return "on " + name
+        except ValueError:
+            pass
+    return None
+
+where = inside() if addr is not None else None
+if not host:
+    print("could not be read")
+elif domain and (host == domain or host.endswith("." + domain)):
+    print("%s is under DOMAIN, which AdGuard answers with the Pi's own address" % host)
+elif host == "localhost" or (addr is not None and addr.is_loopback):
+    print("%s is this host" % host)
+elif where:
+    print("%s is %s" % (host, where))
+else:
+    print("outside")
+HOMEPY
+)"
+fi
+if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+  note "HEARTBEAT_URL unset — a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (AGENTS.md §7.19)"
+elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
+  bad "HEARTBEAT_URL is not https — the check's UUID would cross the internet in clear, and"
+  printf '      anyone on the path could report this Pi healthy with it\n'
+elif [[ ! "${HEARTBEAT_URL}" =~ ${heartbeat_shape} ]]; then
+  bad "HEARTBEAT_URL is not a ping URL heartbeat.sh can extend: it needs a path with no empty segment,"
+  printf "      and no query, fragment, space, quote or backslash, nor an '@' before the path (https://hc-ping.com/<uuid>)\n"
+elif [[ "${HEARTBEAT_URL%/}" =~ /(fail|start|log|[0-9]+)$ ]]; then
+  bad "HEARTBEAT_URL ends in /${BASH_REMATCH[1]}, a healthchecks endpoint: give the check's own URL,"
+  printf '      to which heartbeat.sh adds /fail and /log itself\n'
+elif [[ "${heartbeat_home}" != outside ]]; then
+  bad "HEARTBEAT_URL's host ${heartbeat_home:-could not be read} — a check in the house goes"
+  printf '      down with the Pi, the power and the WAN it is there to report\n'
+else
+  pass "HEARTBEAT_URL is an https ping URL, which gateway-heartbeat.timer pings every five minutes"
+fi
+
+# ---------------------------------------------------------------------------
+# forward drops everything the gw-* bridges send to 100.64.0.0/10, the router's
+# WAN side under CGNAT and a tailnet's addresses alike, and the drop stands
+# (AGENTS.md §5). Uptime Kuma sends ALERT_URL's notifications, Vector ships to
+# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS, adguardhome-sync and Kuma
+# reach the standby and DNS_VIP, and Traefik and Kuma reach the VMs, Proxmox
+# and the DMZ hosts, all from those bridges: an address there fails only when
+# it is first needed, and a LAN there takes every LAN host but this Pi.
+# alert.sh and heartbeat.sh run on the host, which the drop does not cover, so
+# HEARTBEAT_URL is not read here. An address in any form inet_aton reads is
+# caught, since glibc's getaddrinfo, which Kuma's axios ends in, reads them all
+# (2.39, observed), and so is an IPv6 literal mapping one: Go dials it as IPv4
+# (1.24, observed), and Linux connects a dual-stack TCP socket to it over IPv4
+# (v6.12 net/ipv6/tcp_ipv6.c:220-246; not observed, as no kernel here has
+# IPv6). A name is not resolved, so one whose public record is in the range is
+# not.
+# ---------------------------------------------------------------------------
+if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
+               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+               VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+               DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
+               STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
+               python3 - 2>&1 <<'CGNATPY'
+import csv, ipaddress, os, socket, urllib.parse
+
+env = os.environ
+out = []
+called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
+          ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
+# go-arg reads the variable as one CSV record (v1.6.1 parse.go), and Dozzle
+# v11.1.1 takes the URL before the first '|' of each (container/host.go).
+for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
+    if entry.strip():
+        called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))
+for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST", "DMZ_WEB_HOST", "DMZ_API_HOST"):
+    if env.get(name):
+        called.append((name, "Traefik's route and Kuma's monitor", "//" + env[name]))
+# REPLICA1_URL in stacks/dns.yaml, and uptime-kuma/failover.yaml.tmpl; DNS_VIP
+# is forwarded while the standby holds it.
+for name, who in (("STANDBY_LAN_IP", "adguardhome-sync and Kuma's monitor"), ("DNS_VIP", "Kuma's monitor")):
+    if env.get(name):
+        called.append((name, who, "//" + env[name]))
+cgnat = ipaddress.ip_network("100.64.0.0/10")
+try:
+    lan = ipaddress.ip_network(env.get("LAN_SUBNET", ""), strict=False)
+except ValueError:
+    lan = None
+if lan is not None and lan.overlaps(cgnat):
+    out.append("FAIL LAN_SUBNET %s overlaps 100.64.0.0/10, which forward drops from every gw-* container, so no "
+               "container reaches a LAN host but this Pi; the range is carrier-grade NAT's shared space (RFC 6598), "
+               "not a LAN's, so the drop stands (AGENTS.md §5): number the LAN outside it" % lan)
+for name, who, url in called:
+    if not url:
+        continue
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        host = ""
+    if not host:
+        out.append("NOTE %s holds no host this can read, so it was not checked against 100.64.0.0/10 - "
+                   "unverified, not passed" % name)
+        continue
+    try:
+        addr = ipaddress.IPv4Address(socket.inet_aton(host))
+    except OSError:
+        try:
+            addr = ipaddress.IPv6Address(host).ipv4_mapped
+        except ValueError:
+            if host == "ts.net" or host.endswith(".ts.net"):
+                out.append("NOTE %s names %s, a Tailscale name this does not resolve: the containers ask the public "
+                           "resolvers host-prep.sh gives Docker, never MagicDNS, and an answer in 100.64.0.0/10 is "
+                           "dropped (AGENTS.md §5)" % (name, host))
+            continue
+    if addr is not None and addr in cgnat:
+        out.append("FAIL %s names %s, inside 100.64.0.0/10, which forward drops from every gw-* container, so %s "
+                   "would never reach it; an exception would open that address to every container on the bridge, "
+                   "so the drop stands (AGENTS.md §5): use an address outside it"
+                   % (name, host if host == str(addr) else "%s (%s)" % (host, addr), who))
+if not [o for o in out if o.startswith("FAIL") or o.endswith("unverified, not passed")]:
+    out.append("OK   no address a container calls is in 100.64.0.0/10, which forward drops from the containers")
+print("\n".join(out + ["DONE"]))
+CGNATPY
+  )" || [[ "${cgnat}" != *DONE ]]; then
+  bad "the 100.64.0.0/10 destination check did not run to completion - unverified, not passed"
+else
+  while IFS= read -r line; do
+    case "${line}" in
+      OK*)   pass "${line#OK   }" ;;
+      FAIL*) bad "${line#FAIL }" ;;
+      NOTE*) note "${line#NOTE }" ;;
+    esac
+  done <<<"${cgnat%DONE}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -3458,13 +4821,13 @@ fi
 
 # ---------------------------------------------------------------------------
 # gateway.nft accepts container traffic by interface NAME now, not by the
-# `br-*` wildcard, so the five bridge names have to be identical in two files
+# `br-*` wildcard, so the six bridge names have to be identical in two files
 # that nothing else connects. A name in one and not the other is not a syntax
 # error and `nft -c` cannot see it: the ruleset loads, and the containers on
 # the missing bridge lose every forwarded packet.
 #
 # Rule by rule, not as one pool of names. A set that names any bridge names all
-# five: one short of them, in an accept, cuts that network off; in a drop, such
+# six: one short of them, in an accept, cuts that network off; in a drop, such
 # as the one keeping containers off the router, it exempts that network. And no
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.
@@ -3484,6 +4847,8 @@ if block:
 
 # Interfaces this design accepts traffic from or to besides the bridges.
 OTHERS = {"lo", "wg0", "docker0", "${LAN_IF}", "${DMZ_IF}"}
+# Out of the bridges anything; into them only a published port (AGENTS.md §5).
+SHAPES = {"iifname": "iifname %s accept", "oifname": "oifname %s ct status dnat accept"}
 problems, sets = [], {"iifname": 0, "oifname": 0}
 for path in sys.argv[1:]:
     text = re.sub(r"#[^\n]*", "", re.sub(r'comment "[^"]*"', "", pathlib.Path(path).read_text()))
@@ -3504,7 +4869,7 @@ for path in sys.argv[1:]:
                                 % (where, len(set(names) & declared), len(declared), ", ".join(sorted(
                                     ["missing " + n for n in declared - set(names)]
                                     + ["unknown " + n for n in set(names) - declared]))))
-            elif accepts and not negated and rule == "%s %s accept" % (kind, " ".join(operand.split())):
+            elif accepts and not negated and kind in SHAPES and rule == SHAPES[kind] % " ".join(operand.split()):
                 sets[kind] += 1
         for name in names:
             if name.startswith("gw-") and name not in declared:
@@ -3516,7 +4881,7 @@ for path in sys.argv[1:]:
             problems.append("%s accepts every interface but %s" % (where, ", ".join(names)))
 for kind, count in sorted(sets.items()):
     if count != 1:
-        problems.append("gateway.nft has %d '%s { <every bridge> } accept' rules, not one" % (count, kind))
+        problems.append("gateway.nft has %d '%s' rules, not one" % (count, SHAPES[kind] % "{ <every bridge> }"))
 
 if not declared:
     problems.append("no bridge names found in host-prep.sh's NETWORKS array")
@@ -3541,20 +4906,42 @@ else
 fi
 
 # A malformed line in the blocklist file drops that list silently - the applier
-# skips it and AdGuard simply never blocks what it would have blocked.
+# skips it and AdGuard simply never blocks what it would have blocked. The
+# AdGuard DNS filter's source address is the list AdGuard already enables as
+# filter_1, under a URL it counts as another list, and so is filter_1's own
+# address spelt any other way (AGENTS.md §7.22). Both addresses are read from
+# adguard-filters.sh and compared as it compares them.
 FILTERS=config/static/adguard/filters.tsv
 if [[ -f "${FILTERS}" ]]; then
-  filter_problems="$(awk -F'\t' '
+  filter_1="$(sed -n 's/^FILTER_1="\(https:\/\/[^"]*\)"$/\1/p' scripts/adguard-filters.sh)"
+  dns_source="$(sed -n 's/^DNS_FILTER_SOURCE="\(https:\/\/[^"]*\)"$/\1/p' scripts/adguard-filters.sh)"
+  if [[ -z "${filter_1}" || -z "${dns_source}" ]]; then
+    bad "could not read FILTER_1 and DNS_FILTER_SOURCE from scripts/adguard-filters.sh - filters.tsv's copies of the AdGuard DNS filter are unverified, not passed"
+  fi
+  filter_problems="$(awk -F'\t' -v filter_1="${filter_1}" -v source="${dns_source}" '
+    function same(u,   n, h) {
+      sub(/[?#].*/, "", u)
+      if (!match(u, /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\/]*/)) return u
+      n = RLENGTH
+      h = tolower(substr(u, 1, n))
+      if (h ~ /^https:/) sub(/:443$/, "", h)
+      else if (h ~ /^http:/) sub(/:80$/, "", h)
+      return h substr(u, n + 1)
+    }
     /^[[:space:]]*(#|$)/ { next }
     NF != 2       { printf "      not exactly one tab: %s\n", substr($0, 1, 60); next }
     $2 !~ /^https:\/\// { printf "      not an https URL: %s\n", $1 }
+    source != "" && same($2) == same(source) {
+      printf "      a second copy of filter_1, which AdGuard enables itself: %s\n", $1 }
+    filter_1 != "" && same($2) == same(filter_1) && $2 != filter_1 {
+      printf "      filter_1 at another spelling of its address, which AdGuard holds as another list: %s\n", $1 }
     { if (seen[$2]++) printf "      duplicate URL: %s\n", $1 }
   ' "${FILTERS}")"
-  if [[ -z "${filter_problems}" ]]; then
-    pass "$(grep -cvE '^[[:space:]]*(#|$)' "${FILTERS}") AdGuard blocklists are well formed"
-  else
+  if [[ -n "${filter_problems}" ]]; then
     bad "config/static/adguard/filters.tsv has malformed entries:"
     printf '%s\n' "${filter_problems}"
+  elif [[ -n "${filter_1}" && -n "${dns_source}" ]]; then
+    pass "$(grep -cvE '^[[:space:]]*(#|$)' "${FILTERS}") AdGuard blocklists are well formed"
   fi
 fi
 
@@ -3637,9 +5024,16 @@ fi
 # gives two MASTERs rather than an error. The standby cannot see this checkout,
 # so the comparison lives here, against a sibling checkout of it.
 # ---------------------------------------------------------------------------
-STANDBY_REPO="${STANDBY_REPO:-${ROOT}/../selfhost-gateway-backup}"
+if [[ -z "${STANDBY_REPO:-}" ]]; then
+  STANDBY_REPO="${ROOT}/../selfhost-gateway-failover"
+  # The name these documents gave the checkout until they used the
+  # repository's own, kept so such a checkout is not silently passed over.
+  if [[ ! -f "${STANDBY_REPO}/compose.yaml" && -f "${ROOT}/../selfhost-gateway-backup/compose.yaml" ]]; then
+    STANDBY_REPO="${ROOT}/../selfhost-gateway-backup"
+  fi
+fi
 if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
-  note "standby parity NOT checked — no selfhost-gateway-backup checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
+  note "standby parity NOT checked — no selfhost-gateway-failover checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
   parity="$(python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
 import pathlib, re, sys
@@ -3766,6 +5160,36 @@ else:
               "MASTERs, and differing scripts break the priority order: %s" % ", ".join(diff))
     else:
         print("OK   VRRP version, router id, advert interval, VIP and health scripts agree")
+
+# Where the sync pushes: REPLICA1_URL here, and on the standby the port it
+# publishes on STANDBY_LAN_IP, its forward grant from the Pi, and the port
+# adguard-setup.sh gives AdGuard's HTTPS.
+dns = (read(gw / "stacks/dns.yaml") or b"").decode(errors="replace")
+url = re.search(r"(?m)^\s*REPLICA1_URL:\s*[\"']?https://\$\{STANDBY_LAN_IP[^}]*\}:(\d+)[\"']?\s*$", dns)
+if not url:
+    print("FAIL stacks/dns.yaml has no REPLICA1_URL of https://${STANDBY_LAN_IP}:<port>")
+else:
+    port = url.group(1)
+    compose_sb = (read(sb / "compose.yaml") or b"").decode(errors="replace")
+    nft_sb = "\n".join(re.sub(r"#.*", "", l) for l in (read(sb / "config/templates/nftables/standby.nft.tmpl")
+                                                         or b"").decode(errors="replace").splitlines())
+    setup_sb = (read(sb / "scripts/adguard-setup.sh") or b"").decode(errors="replace")
+    pub = re.findall(r"(?m)^\s*-\s*[\"']?\$\{STANDBY_LAN_IP[^}]*\}:%s:(\d+)/tcp[\"']?\s*$" % port, compose_sb)
+    missing = []
+    if len(pub) != 1:
+        missing.append("compose.yaml publishes ${STANDBY_LAN_IP}:%s/tcp %d times, not once" % (port, len(pub)))
+    elif not re.search(r"[\"']port_https[\"']:\s*%s\b" % pub[0], setup_sb):
+        missing.append("adguard-setup.sh does not set port_https to %s, where compose.yaml forwards %s"
+                       % (pub[0], port))
+    if not re.search(r"(?m)\bct status dnat tcp dport %s ip saddr \$\{PI_LAN_IP\} accept\b" % port, nft_sb):
+        missing.append("standby.nft.tmpl has no 'ct status dnat tcp dport %s ip saddr ${PI_LAN_IP} accept'"
+                       % port)
+    if missing:
+        print("FAIL the standby does not serve the sync as this Pi pushes it, to https://STANDBY_LAN_IP:%s "
+              "from PI_LAN_IP alone: %s" % (port, "; ".join(missing)))
+    else:
+        print("OK   the standby publishes, admits from the Pi and serves HTTPS on %s, where REPLICA1_URL "
+              "pushes" % port)
 print("DONE")
 PARITYPY
 )"
@@ -4016,7 +5440,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"
@@ -4027,6 +5451,51 @@ if [[ -z "${uncovered}" ]]; then
   pass "setup.sh covers every installer script"
 else
   bad "not referenced by setup.sh, and not listed as outside it: ${uncovered}"
+fi
+
+# The stack step recreates a reader whose files changed, and its files are its
+# render and what STATIC_READS names under its own name: tree_hash counts a
+# file for a reader only below ./<reader>/. A file a reader mounts from
+# config/static and that list omits, or holds elsewhere, reaches the running
+# container only at its next restart, as acquis.yaml once did.
+if command -v python3 >/dev/null; then
+  static_missing="$(
+    compose config --format json 2>/dev/null |
+    READERS="$(sed -n 's/^READERS=(\(.*\))$/\1/p' scripts/setup.sh)" \
+    STATIC_READS="$(sed -n 's/^STATIC_READS=(\(.*\))$/\1/p' scripts/setup.sh)" \
+    STATIC_DIR="${ROOT}/config/static" python3 -c '
+import json, os, sys
+try:
+    services = json.load(sys.stdin)["services"]
+except (ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+readers = os.environ["READERS"].split()
+if not readers:
+    sys.exit(print("UNREADABLE"))
+static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
+listed = set(os.environ["STATIC_READS"].split())
+missing = []
+for name in readers:
+    for vol in (services.get(name) or {}).get("volumes") or []:
+        src = os.path.realpath(vol.get("source") or "")
+        rel = src[len(static):]
+        if vol.get("type") != "bind" or not src.startswith(static):
+            continue
+        if rel not in listed:
+            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh omits" % (name, rel))
+        elif not rel.startswith(name + "/"):
+            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh lists outside "
+                           "config/static/%s/, the only place tree_hash counts it for %s" % (name, rel, name, name))
+print("\n".join(missing) or "CLEAN")
+'
+  )"
+  case "${static_missing}" in
+    CLEAN) pass "every file a reader mounts from config/static is in setup.sh's STATIC_READS, under its own name" ;;
+    UNREADABLE|"") bad "could not compare the readers' static mounts with STATIC_READS — unverified, not passed" ;;
+    *) while IFS= read -r line; do bad "${line}: make reload would not apply a change to it"; done <<<"${static_missing}" ;;
+  esac
+else
+  note "python3 absent — the readers' static mounts were not compared with STATIC_READS"
 fi
 
 # And every script it does name has to exist and be runnable.

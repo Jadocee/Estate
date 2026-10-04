@@ -10,3 +10,7 @@ Gateway=${ROUTER_IP}
 # link - a restart, a package upgrade, dmz-setup.sh's revert - and DNS_VIP is
 # keepalived's. `static` keeps permanent foreign addresses, which the VIP is.
 KeepConfiguration=static
+# IPv6 is off end to end (AGENTS.md §5). Unset, networkd solicits and acts on
+# the router's advertisements, and dmz-setup.sh hands it this link before it
+# loads gateway.nft, which drops them.
+IPv6AcceptRA=no

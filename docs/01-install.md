@@ -29,14 +29,14 @@ later command as you could not read it.
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
-| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it |
+| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, or, for CrowdSec, on an older `config/static/crowdsec/acquis.yaml` |
 | `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's client and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
-| `firewall` | yes | VLAN and default-drop policy, auto-reverting |
+| `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)) |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
-| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, and the standby sync once its account is in `.env` |
+| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, the standby sync once its account is in `.env`, and the heartbeat once `HEARTBEAT_URL` is |
 | `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
 | `smoke` | no | proves the running deployment works — advisory on a first run |
 
@@ -71,7 +71,7 @@ the volumes `host` creates.
 **Failover is optional, and off in `.env.example`.** With `DNS_VIP` and
 `STANDBY_LAN_IP` empty, the router advertises `PI_LAN_IP`, and the `failover`
 step says so and removes anything an earlier run installed. The standby is a
-Pi Zero 2 W running its own repository, selfhost-gateway-backup.
+Pi Zero 2 W running its own repository, selfhost-gateway-failover.
 [07-standby.md](07-standby.md) §8 turns failover on before building it: this
 Pi then holds `DNS_VIP` alone until the standby answers, and `make smoke` says
 "no standby". With `ADGUARD_USER` and `ADGUARD_PASSWORD` set, `failover-setup.sh` also
@@ -124,7 +124,8 @@ Individual steps, when something needs redoing:
   twice failing. A TCP router must carry an allowlist of `lan-only`'s or
   `admin-only`'s range, and a UDP router, which can carry none, fails.
   `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
-  outside the private `${DOMAIN}`;
+  outside the private `${DOMAIN}`, read as the DDNS updater reads it, its
+  labels ASCII letters, digits and inner hyphens with a final dot at most;
 - `LAN_SUBNET`, `WG_SUBNET`, `DMZ_SUBNET` and `DOCKER_SUBNET` do not overlap,
   `DOCKER_SUBNET` holds every network `host-prep.sh` makes, and
   `LOG_REMOTE_URL`, when set, is https;
@@ -137,8 +138,17 @@ Individual steps, when something needs redoing:
 - `DNS_VIP` and `STANDBY_LAN_IP` are both set or both empty, and when set are
   two distinct addresses inside a /24 `LAN_SUBNET`, clear of every declared
   host and outside `ADMIN_SUBNET` and the DMZ. The standby's AdGuard account
-  needs `STANDBY_LAN_IP`, its password is not the Pi's, no AdGuard credential
-  contains a `$`, and `.env` sets no `COMPOSE_PROFILES`;
+  needs `STANDBY_LAN_IP`, its password is not the Pi's, and no AdGuard
+  credential contains a `$`;
+- `COMPOSE_PROFILES` names no profile but `ddns`, and names it exactly when
+  `CF_DDNS_API_TOKEN` is set, a token that is not `CF_DNS_API_TOKEN`. Whether
+  or not the DDNS updater is on, its service, read from Compose's model with
+  its profile on, keeps `WG_HOST`'s A record and no other, with `PROXIED`
+  exactly `"false"`, IPv4 alone, its own token, `DELETE_ON_STOP` off, as
+  `65534:65534` with no capability on a read-only root, on `gw_ddns` alone;
+  `gw-ddns` reaches public addresses on 443 and 53 and nothing else, by any
+  protocol and through any interface, walked as the chain walks; and while the
+  updater runs, an Uptime Kuma monitor asks a public resolver for `WG_HOST`;
 - AdGuard publishes 53 on `PI_LAN_IP`, on `DNS_VIP` too with failover on, and
   nowhere else, and Unbound sits at `172.28.1.53`, AdGuard's upstream. With
   failover on, on the gateway itself, `net.ipv4.ip_nonlocal_bind` is 1, and
@@ -155,17 +165,18 @@ Individual steps, when something needs redoing:
   failover off nothing accepts VRRP. With it on, the VRRP accept comes before
   `ct state established`, no VRRP drop comes before it, and every drop that
   keeps the standby and this Pi apart comes before any accept that could admit
-  what it stops: the standby's way to this Pi's SSH and wg-easy, its own SSH
-  at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from anything but
-  `gw-dns`, and its traffic to Traefik. The ruleset is read as `nft` reads it,
-  quotes, comments and braces included, and a standby chain is read in place
-  of its jump, up to sixteen chains deep; a rule the check cannot read, such
-  as a verdict map, a `$variable`, everything after a word it does not know,
-  such as `ct original`, or a protocol, connection state or interface pattern
-  it does not recognise, counts as one that may admit, and a ruleset it cannot
-  read, such as one with an `insert rule` or an `include`, fails every order
-  check as unverified;
-- with a checkout of selfhost-gateway-backup beside this one (or
+  what it stops: the standby's way to this Pi's SSH and wg-easy, judged with
+  `trusted_admin` holding the whole LAN even when `TRUSTED_ADMIN_NARROW=1`,
+  its own SSH at `STANDBY_LAN_IP` and at `DNS_VIP`, its AdGuard API from
+  anything but `gw-dns`, and its traffic to Traefik. The ruleset is read as
+  `nft` reads it, quotes, comments and braces included, and a standby chain is
+  read in place of its jump, up to sixteen chains deep; a rule the check
+  cannot read, such as a verdict map, a `$variable`, everything after a word
+  it does not know, such as `ct reply`, or a protocol, connection state or
+  interface pattern it does not recognise, counts as one that may admit, and a
+  ruleset it cannot read, such as one with an `insert rule` or an `include`,
+  fails every order check as unverified;
+- with a checkout of selfhost-gateway-failover beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
 - `host-prep.sh` creates every external network and volume, and `setup.sh`
@@ -239,12 +250,12 @@ changes only what differs:
 | Step | In a reload |
 |---|---|
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
-| `host` | this host's resolvers, sysctls and Docker settings |
-| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes |
+| `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater |
+| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or, for CrowdSec, a changed `config/static/crowdsec/acquis.yaml`, which it mounts as it is. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` reaches Jellyfin's client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
-| `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always |
+| `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always, and for a fresh SSH login first, inside the same 120 seconds, when `trusted_admin` changes, then restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
 | `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
 | `failover`, `schedule` | rewritten, and reloaded where their inputs changed |
 | `smoke` | the whole deployment, checked afterwards |
@@ -258,11 +269,14 @@ device already imported.
 on its first start, into a database of its own. The vpn step sets them there
 through wg-easy's API. While the database already agrees with `.env` it
 changes nothing and needs no login, which is what keeps a reload working once
-TOTP is on; when a value differs and TOTP is on, the step stops and names the
-values to set by hand in the UI. A configuration is generated when it is
+TOTP is on. When a value differs, it reads TOTP from the database as well: with
+TOTP on it does not try a login wg-easy would refuse, but stops and names each
+value and where in the UI to set it. A configuration is generated when it is
 downloaded, so every download carries the new values at once, and every device
-that imported one earlier keeps the old ones until it imports again. The step
-lists those peers, and what each change means for them:
+that imported one earlier keeps the old ones until it imports again. When the
+step writes through the API, it lists those peers, and the public record or
+router forward that must move; with TOTP on it lists neither, and each of the
+following is done by hand:
 
 - `WG_HOST`: they keep dialling the old name, and connect for as long as it
   resolves publicly to the WAN address. Keep the old record until every peer
@@ -278,15 +292,19 @@ lists those peers, and what each change means for them:
 
 **`WG_HOST` is in the public zone.** It names the WireGuard endpoint and
 nothing else, and it is the one public record: `${DOMAIN}` is private, and
-`make validate` refuses a `WG_HOST` inside it. wg-easy's admin UI stays at
-`https://vpn.${DOMAIN}`, under the wildcard certificate, and the endpoint
-needs no certificate at all, so the Cloudflare token and DNS-01 are
-unaffected. Two things follow:
+`make validate` refuses a `WG_HOST` inside it in any spelling the DDNS
+updater would publish there: it drops a final dot or an empty final `xn--`
+label and folds capitals, full-width letters and dots without a word, so each
+label of `WG_HOST` is ASCII letters, digits and inner hyphens, an IDN in its
+`xn--` form. wg-easy's admin UI stays at `https://vpn.${DOMAIN}`, under the
+wildcard certificate, and the endpoint needs no certificate at all, so the
+Cloudflare token and DNS-01 are unaffected. Two things follow:
 
 - **its public record is its own.** Give it an A record at the WAN address,
-  DNS-only if it is on Cloudflare, or let a DDNS client keep it; the ER7206's
-  own DDNS client serves here, since no certificate is involved. `make smoke`
-  checks that it resolves publicly to this connection's WAN address;
+  DNS-only if it is on Cloudflare, or, where that address is not static, let
+  the optional DDNS updater keep it (Post-install, step 6). `make smoke`
+  checks that it resolves publicly to this connection's WAN address, and with
+  the updater on, to the address the updater last set;
 - **AdGuard's `*.${DOMAIN}` rewrite no longer covers it.** At home it resolves
   to the WAN address, where `vpn.${DOMAIN}` resolved to `${PI_LAN_IP}`, so a
   peer at home reaches wg0 only if the router sends traffic for its own WAN
@@ -302,7 +320,8 @@ bound to them:
 - `WG_ADMIN_PASSWORD`: wg-easy hashes it once. Change the password in the UI,
   then in `.env`; or set the account to `.env`'s with
   `docker compose exec -it wg-easy cli db:admin:reset`, which also turns TOTP
-  off;
+  off, so turn it on again: `sudo make smoke` and the daily run fail until it
+  is;
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
@@ -345,12 +364,18 @@ holds one wildcard rather than a certificate per hostname, that Squid denies
 private destinations, a LAN host's and a container's address alike, that the
 host bouncer owns its nftables table, that it
 and Traefik's CrowdSec plugin have both pulled decisions in the last two
-minutes, which proves each is loaded and holds a key the LAPI accepts, that
-Authentik's MFA stage still forces enrolment, that Uptime Kuma holds exactly
+minutes, which proves each is loaded and holds a key the LAPI accepts, that a
+two-minute ban on a documentation address reaches the bouncer's set and drops a
+datagram forged from it (docs/03-security.md), that Authentik's MFA stage still
+forces enrolment and its outpost sends every forward-auth host to sign in when
+no one has, that wg-easy's database agrees with `.env` and holds no enabled
+admin account that opens with its password alone, that Uptime Kuma holds
+exactly
 its declared monitors, that the router offers the Pi no UPnP, NAT-PMP, SNMP,
 SSH, Telnet or web UI (docs/05-router.md §11), that `${WG_HOST}` resolves
-publicly to this connection's WAN address and not to a Cloudflare proxy, and
-that `${DOMAIN}` resolves publicly to nothing at all. What Kuma's monitors
+publicly to this connection's WAN address and not to a Cloudflare proxy — with
+the DDNS updater on, to the address it last set, its newest cycle finished —
+and that `${DOMAIN}` resolves publicly to nothing at all. What Kuma's monitors
 report at that moment, down or paused, is printed as a note: telling you is
 Kuma's job, through `ALERT_URL`.
 
@@ -402,12 +427,16 @@ is at fault), whether the standby would give the same answer if it took over
 whether known-listed names are blocked from there, and both
 halves of the chain split — expecting the forward-auth redirect rather than a
 403 when the client is inside `${ADMIN_SUBNET}`. Run it once wired and once
-wireless: the wireless run is the test of the access point's bridging.
+wireless: the wireless run is the test of the access point's bridging. With
+`TRUSTED_ADMIN_NARROW=1` a laptop outside `${ADMIN_SUBNET}` cannot `ssh pi`;
+paste what `make client-env` prints on the Pi into its shell instead.
 
 A first run legitimately fails on AdGuard, which serves no DNS at all until
-its setup wizard is done, and on `acme.json`, because both depend on the
-post-install steps below. Run it again once those are done. `make setup` runs it last and treats the result as advisory for the
-same reason.
+its setup wizard is done, on `acme.json`, and, run as root or where sudo does
+not ask, on wg-easy's TOTP, which needs a code from the operator's
+authenticator and so no script here turns on. All three depend on the
+post-install steps below: run it again once those are done. `make setup` runs
+it last and treats the result as advisory for the same reason.
 
 It cannot see two things, and says so: whether any given device honours the
 advertised resolver, and anything resolving over DNS-over-HTTPS. Those are
@@ -426,13 +455,14 @@ sudo ./scripts/schedule.sh
 ```
 
 That installs `gateway-alert@.service` and puts `OnFailure=` on the nightly
-backup, the weekly restore drill, the daily smoke test, the off-box push and
-the standby sync, when those two are configured. The smoke test, the push and
-the sync report their second consecutive failure, not their first, and the
-sync, which runs every 15 minutes, then reminds at most hourly while it keeps
-failing. The alert carries the unit name, its result and how old the newest
-backup is — deliberately not the failing unit's log output, which holds tokens
-and addresses that a notification service is a weaker place to keep than the
+backup, the weekly restore drill, the daily smoke test, and the off-box push,
+the standby sync and the heartbeat below, when each is configured. The smoke
+test, the push, the sync and the heartbeat report their second consecutive
+failure, not their first, and the sync and the heartbeat, which run every 15
+and every 5 minutes, then remind at most hourly while they keep failing. The
+alert carries the unit name, its result and how old the newest backup is —
+deliberately not the failing unit's log output, which holds tokens and
+addresses that a notification service is a weaker place to keep than the
 gateway.
 
 Leave `ALERT_URL` empty and none of it is installed; clearing it and re-running
@@ -460,9 +490,78 @@ The standby covers the first of those. It alerts from its own `ALERT_URL`, a
 different ntfy topic, when it has held `DNS_VIP` for five to ten minutes
 ([07-standby.md](07-standby.md)). The reverse holds while the standby sync is
 configured: a dead standby fails it, and this Pi reports that about 30 minutes
-in. A WAN outage, and a power cut that takes both boxes, are still silence,
-and silence looks like success. Covering those needs
-an off-box service expecting a periodic check-in — AGENTS.md §7.19.
+in. A WAN outage, and a power cut that takes both boxes, are silence to both,
+and silence looks like success. The heartbeat below turns that silence into
+an alert, raised outside the house (AGENTS.md §7.19).
+
+### Being told when the Pi goes quiet
+
+The Pi pings a check on [healthchecks.io](https://healthchecks.io) every five
+minutes, and the check alerts when the pings stop: a Pi that is off, a power
+cut, a WAN outage, or a Pi wedged as a whole. It is hosted on purpose, outside
+the house's power and WAN (AGENTS.md §5).
+
+1. Create a check in a healthchecks.io project; the free plan is enough. An
+   instance of healthchecks hosted somewhere other than this house takes the
+   same URL. `make validate` refuses one under `DOMAIN` or on the Pi's own
+   networks, but cannot see where another name resolves: an instance on the
+   Proxmox host, under a name of its own, goes down with the house all the
+   same. Give it the **Simple** schedule, a **period of 5 minutes** and a
+   **grace time of 10 minutes**: the Pi pings on every fifth minute, holds one
+   failed run before it reports, and a run takes up to two minutes, so a
+   shorter grace pages for a ping that is merely late. Leave its HTTP methods
+   and filtering rules at their defaults. A check that reads the body for
+   keywords ignores the empty success ping, or counts it as a failure.
+2. Point the check's integrations at something that does not run in this
+   house: email, or one of its phone integrations. Not an ntfy instance behind
+   this Pi.
+3. Put its ping URL in `.env` and install the timer:
+
+   ```bash
+   # .env
+   HEARTBEAT_URL=https://hc-ping.com/<uuid>
+   ```
+
+   ```bash
+   make validate                     # refuses anything but an https ping URL outside the house
+   sudo ./scripts/schedule.sh        # installs gateway-heartbeat.timer
+   sudo systemctl start gateway-heartbeat.service
+   journalctl -u gateway-heartbeat.service -n 3    # "OK: AdGuard, Unbound, Traefik, ..."
+   ```
+
+   The check turns green at the first ping. The standby has one of its own,
+   to a separate check ([07-standby.md](07-standby.md) §8).
+
+A ping means healthy, not merely powered. `scripts/heartbeat.sh` sends it only
+while AdGuard answers the `*.${DOMAIN}` rewrite on `${PI_LAN_IP}:53`, Unbound
+answers behind it, Traefik answers HTTPS on `${PI_LAN_IP}:443`, both CrowdSec
+bouncers pulled decisions in the last two minutes, and Uptime Kuma recorded a
+check in the last five. Otherwise it sends the reasons, one line each, to the
+check's `/fail`, which alerts at once and shows them in the check's events. It
+holds the first failed run, which it records at `/log` without changing the
+check's state, so a `make restart` pages nobody. Nothing else is sent: no
+addresses, names or log lines, though healthchecks keeps the house's WAN
+address and curl's version with every ping. The ping leaves from the host
+through the router, as `ALERT_URL`'s alerts do, and resolves through the
+host's own resolver list, whose last line is public, so a Pi whose AdGuard has
+died can still say so.
+
+It needs `dig` (`sudo apt install bind9-dnsutils`), which `make failover`
+installs, `setup.sh`'s preflight warns of, and `schedule.sh` asks for. It asks
+AdGuard the names keepalived's probe asks, `vrrp-probe.<domain>` and
+`alive.gw-health`, and `make failover` keeps those out of AdGuard's query log
+and statistics only with failover on: with it off, both appear there every
+five minutes, 576 entries a day. The unit fails only when the check could
+not be told, and `ALERT_URL` reports the second such run, then hourly: a
+deleted or mistyped check pages nobody by itself. Clearing `HEARTBEAT_URL` and
+re-running `schedule.sh` removes the timer; `make validate` notes it unset.
+
+Prove the path once, from the far end:
+
+```bash
+sudo systemctl stop gateway-heartbeat.timer    # the check pages about 15 minutes after the last ping
+sudo systemctl start gateway-heartbeat.timer   # and recovers at the next
+```
 
 ## Generating secrets
 
@@ -736,13 +835,16 @@ migrates forward only.
 Two things are outside the backup by design: `.env` unless you encrypted it,
 and the host-level configuration — re-run `dmz-setup.sh`, `bouncer-setup.sh`,
 `failover-setup.sh` and `schedule.sh` after rebuilding a Pi, then, with
-failover on, `make standby-sync`, which pushes the restored AdGuard's settings to the
-standby and proves the restored AdGuard still accepts `ADGUARD_USER` and
-`ADGUARD_PASSWORD`. The standby itself is not backed up at all: it is rebuilt
-from its repository and the first sync. A freshly rebuilt standby holds only
-its `adguard-setup.sh` seeds, and the sync recognises that and pushes. One
-that was only partly reset, or whose blocklists changed, is refused as
-changed on the standby, and its first push is `make standby-sync FORCE=1`
+failover on, copy the standby's certificate back to the path
+`STANDBY_ADGUARD_CERT` names, which the backup does not hold either
+([07-standby.md](07-standby.md) §8 step 4), and run `make standby-sync`, which
+pushes the restored AdGuard's settings to the standby and proves the restored
+AdGuard still accepts `ADGUARD_USER` and `ADGUARD_PASSWORD`. The standby
+itself is not backed up at all: it is rebuilt from its repository and the
+first sync. A freshly rebuilt standby holds only its `adguard-setup.sh` seeds,
+and the sync recognises that and pushes. One that was only partly reset, or
+whose blocklists changed, is refused as changed on the standby, and its first
+push is `make standby-sync FORCE=1`
 ([07-standby.md](07-standby.md) §10).
 
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
@@ -790,19 +892,101 @@ the Pi's, clears them. The key each provider needs:
   keep hidden versions for longer than a compromise could go unnoticed. The
   probe exercises `deleteFiles` alone, so confirm the rest in the key's
   capability list: `writeBuckets` could set a lifecycle rule that deletes.
-- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
-  the Pi's user allowing `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`
-  on the bucket and nothing else. In particular it must not allow
-  `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+- **S3:** versioning on, or Object Lock in compliance mode, and this policy
+  for the Pi's user and nothing else, with the bucket's name for `<bucket>`:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::<bucket>"
+      },
+      {
+        "Effect": "Allow",
+        "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+        "Resource": "arn:aws:s3:::<bucket>/*"
+      }
+    ]
+  }
+  ```
+
+  In particular it must not allow `s3:DeleteObject`,
+  `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
   is there because rclone 1.60.1 reads an object's head before it replaces
   it, and stops on any answer but 404 (`fs/operations/operations.go`,
-  `copyFile`). Lifecycle rules are set with another credential. The probe
-  asks for `DeleteObject` with no version, which is what rclone sends
+  `copyFile`). `s3:CreateBucket` is not, because the push passes
+  `--s3-no-check-bucket`: without it rclone 1.60.1 asks to create the bucket
+  before its first write to it, and stops on the refusal (`backend/s3/s3.go`,
+  `makeBucket`). `AbortMultipartUpload` is there because rclone sends a backup
+  of 200 MiB or more in parts and, when that upload fails or is stopped with
+  `SIGINT` or `SIGTERM`, abandons it with this call (`backend/s3/s3.go`,
+  `uploadMultipart`, and `lib/atexit`). Refused, as it is when granted on
+  `arn:aws:s3:::<bucket>` rather than its objects, it says so only at debug
+  level, and the parts stay, billed and in no listing of the bucket's objects.
+  The call cannot remove a stored object or version: it names an upload in
+  progress by its ID, and AWS documents that after a successful complete "the
+  parts no longer exist", and that in a versioned bucket "completing a
+  multipart upload always creates a new version". The S3 API reference's list
+  of what to deny "to block users or accounts from removing or deleting
+  objects" is `s3:DeleteObject`, `s3:DeleteObjectVersion` and
+  `s3:PutLifecycleConfiguration` (`PutBucketLifecycleConfiguration`).
+  Lifecycle rules are set with another credential, one of them below. The
+  probe asks for `DeleteObject` with no version, which is what rclone sends
   (`backend/s3/s3.go`, `Remove`); the deny on `DeleteObjectVersion` it does
   not exercise, so check that once by hand, with the Pi's credential:
   `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
   must be refused.
+
+On S3, a push whose abort never arrives leaves its parts as well: one killed
+outright, by a power cut, `SIGKILL` or a hang-up, as when the SSH session
+running `make backup-push` drops, and one that failed because the uplink
+did, whose abort fails with it. A lifecycle rule ends any upload still
+incomplete a day after it began. systemd stops a timed push after two hours
+(`TimeoutStartSec=2h` in `gateway-backup-push.service`), so a day leaves a
+wide margin, and AWS documents that the rule "does not apply to objects, no
+objects are deleted by this lifecycle action". As `lifecycle.json`:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-multipart-uploads",
+      "Filter": { "Prefix": "" },
+      "Status": "Enabled",
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
+```
+
+Set with the bucket owner's credential, never the Pi's:
+
+```bash
+aws s3api get-bucket-lifecycle-configuration --bucket <bucket> --query '{Rules: Rules}'
+aws s3api get-bucket-lifecycle-configuration --bucket <bucket> \
+  --query TransitionDefaultMinimumObjectSize --output text
+aws s3api put-bucket-lifecycle-configuration --bucket <bucket> \
+  --lifecycle-configuration file://lifecycle.json \
+  --transition-default-minimum-object-size <what the second printed>
+```
+
+A put replaces the bucket's whole lifecycle configuration, and AWS's
+reference says to include in it whatever is to be kept. So add any rules the
+first command prints to the file's `Rules`, and pass back what the second
+prints with `--transition-default-minimum-object-size`: the CLI takes that
+setting only as its own option, and refuses it inside the file. Leave the
+option out if the second printed `None`, or if both answered
+`NoSuchLifecycleConfiguration`, which they do when the bucket has no rules.
+What S3 sets when a put leaves the option out has not been verified.
+The policy and the rule are as AWS documents them; check another
+S3-compatible service against its own documentation. MinIO, for one, refuses
+the rule (`internal/bucket/lifecycle/rule.go` at
+`RELEASE.2025-07-23T15-54-02Z`), and itself removes uploads older than its
+`stale_uploads_expiry`, a day by default.
 
 A remote with no credential that can write without deleting — OneDrive,
 Google Drive, Dropbox, a plain SFTP account — is not supported: the push makes
@@ -874,7 +1058,7 @@ sees is a hold that goes stale in silence.
 
 **AdGuard and Unbound are pinned in two repositories.** The standby runs the
 same tags, and a `stacks/dns.yaml` bump is half a change until
-selfhost-gateway-backup's `compose.yaml` carries it too. The standby moves
+selfhost-gateway-failover's `compose.yaml` carries it too. The standby moves
 first, then this Pi, in the same sitting, because every sync in between fails
 on the version difference ([07-standby.md](07-standby.md) §9.4). `make pull`
 fetches the standby sync's own image too, although `make up` never starts it.
@@ -949,7 +1133,11 @@ ahead of the code.
    there, and does not re-enable a list you disabled in the UI — so the file is
    the default set rather than an enforced one. A list you *delete* in the UI
    is missing by URL and comes back the next time the script runs, so disable
-   one rather than deleting it. With `ADGUARD_USER` and
+   one rather than deleting it. The AdGuard DNS filter the wizard enables is one
+   of the set, named at the same address, so it is found rather than added a
+   second time. A copy at the list's source address, which the file named until
+   October 2026, counts as the list too: the script adds nothing beside it, and
+   disables it while the wizard's copy is enabled. With `ADGUARD_USER` and
    `ADGUARD_PASSWORD` in `.env`, `scripts/setup.sh` applies them for you on a
    rebuild; without them the script prompts. None of these lists reaches the
    standby, which owns a lean set of its own.
@@ -977,15 +1165,26 @@ ahead of the code.
    which sets the two things wg-easy 15 cannot take from the environment: the
    masquerade device (`${LAN_IF}`, where wg-easy's own default is `eth0`) and a
    peer keepalive of 25. Both must be in place **before the first peer is
-   created** — a peer copies the keepalive when it is made. Then log in at
-   `https://vpn.<domain>` as `admin` and **enable TOTP**: v15's Hooks tab runs
-   arbitrary shell as root in the host network namespace, so this account can
-   rewrite the firewall. `INIT_*` is applied once, so `make reload` is what
-   keeps wg-easy to `.env` afterwards. wg-easy refuses Basic authentication
-   for a TOTP account, so once TOTP is on a reload cannot write to it: while
-   wg-easy's database agrees with `.env` no login is needed, and when a value
-   differs the reload names what to set in the UI. `make smoke` reads the
-   database daily and names every value that no longer matches `.env`
+   created** — a peer copies the keepalive when it is made — and before TOTP,
+   because the script writes them through a login that TOTP refuses. Then
+   **turn on TOTP**: log in at `https://vpn.<domain>` as `admin`, open
+   **Account** from the menu under the account's name, choose **Enable Two
+   Factor Authentication**, add the key to an authenticator app, and confirm
+   it with a code. Until a code confirms it, TOTP is off, and `sudo make smoke`
+   and the daily run fail with these steps; an unprivileged `make smoke`
+   without a sudo that does not ask cannot read the database, and skips the
+   check. v15's Hooks tab runs arbitrary shell as root in the host network
+   namespace, so this account can rewrite the firewall, and every `gw_edge`
+   container reaches its login at `${PI_LAN_IP}:51821`. With TOTP on, the
+   password alone no longer opens it, but wg-easy 15.4.0 does not limit how
+   fast codes are tried, so a container that holds the password, as Dozzle and
+   Vector can, is slowed rather than stopped (AGENTS.md §5). `INIT_*` is
+   applied once, so `make reload` is what keeps wg-easy to `.env` afterwards.
+   wg-easy refuses Basic authentication for a TOTP account, so once TOTP is on
+   a reload cannot write to it: while wg-easy's database agrees with `.env` no
+   login is needed, and when a value differs the reload names each one and
+   where in the UI to set it. The daily `make smoke` reads the database, names
+   every value that no longer matches `.env`, and fails while TOTP is off
    ([Changing `.env` after the install](#changing-env-after-the-install)).
 4. **Authentik** — `https://auth.<domain>`, from the LAN or over WireGuard:
    Authentik is not public. Sign in as `akadmin` with
@@ -1043,6 +1242,23 @@ ahead of the code.
    `make reload`. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
+
+   An install that served selfhost-media's LDAP outpost, now retired, still
+   holds its outpost, application and provider, made by hand outside the
+   blueprints, which nothing removes. Delete each under Applications: the
+   outpost first, under Outposts, which also deletes its service account
+   `ak-outpost-<uuid>` and with it the token selfhost-media kept as
+   `AUTHENTIK_LDAP_TOKEN`; then its application, under Applications; then its
+   provider, under Providers. If the provider's Bind Flow was made for it,
+   rather than `default-authentication-flow`, delete that flow too, under
+   Flows and Stages, Flows: a flow runs in any browser at
+   `https://auth.<domain>/if/flow/<slug>/` unless its Authentication setting
+   requires an outpost, and signs in whoever passes its stages, second factor
+   or not. Delete any account made only for Jellyfin's LDAP plugin to bind
+   with, under Directory, Users, and take `ldap` out of `MEDIA_PROFILES`:
+   `make validate` fails it once the selfhost-media checkout beside it
+   (`../selfhost-media`, or `MEDIA_REPO`) no longer runs it, and without one
+   only notes that the parity was not checked.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for
    `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
    and nothing in the public zone needs one. DNS-01 is used so no port needs
@@ -1055,15 +1271,16 @@ ahead of the code.
    key pair first and ignores the token silently.
 
 6. **Public DNS records** — exactly one. Nothing in this repository creates
-   it, and the install completes without it, because DNS-01 only ever writes a
-   `_acme-challenge` TXT record. Create an A record for `${WG_HOST}`, in the
-   public zone, pointing at the WAN address and set to **DNS-only (grey
-   cloud)**, or let a DDNS client keep it. `${DOMAIN}` is the private zone:
-   give it **no** address records, and delete any `${DOMAIN}` or
-   `*.${DOMAIN}` record left from before, because every name in it is
-   answered by AdGuard alone, on the LAN and over WireGuard. The zone itself
-   must still be on Cloudflare, since the certificate's DNS-01 challenge
-   writes into it. `make smoke` fails if it resolves publicly.
+   it but the optional DDNS updater below, and the install completes without
+   it, because DNS-01 only ever writes a `_acme-challenge` TXT record. Create
+   an A record for `${WG_HOST}`, in the public zone, pointing at the WAN
+   address and set to **DNS-only (grey cloud)**, or let the updater keep it.
+   `${DOMAIN}` is the private zone: give it **no** address records, and
+   delete any `${DOMAIN}` or `*.${DOMAIN}` record left from before, because
+   every name in it is answered by AdGuard alone, on the LAN and over
+   WireGuard. The zone itself must still be on Cloudflare, since the
+   certificate's DNS-01 challenge writes into it. `make smoke` fails if it
+   resolves publicly.
 
    Proxying is Cloudflare's dashboard default, so the wrong setting is the one
    you land on by doing nothing. A proxied `${WG_HOST}` resolves, so every
@@ -1073,9 +1290,44 @@ ahead of the code.
    If the WAN address is not static the record goes stale at the next lease,
    and **every check inside the house still passes**; only a peer away from
    home finds the tunnel gone. `make smoke` compares the record with the WAN
-   address for that reason. Decide now whether the address is static or
-   whether a DDNS updater is needed; the ER7206's own DDNS provider list does
-   not include Cloudflare.
+   address for that reason. The ER7206's own DDNS provider list does not
+   include Cloudflare, so where the address is not static, the optional
+   `gw-cloudflare-ddns` keeps the record (AGENTS.md §5). It needs a **second
+   token**, never `CF_DNS_API_TOKEN`:
+
+   - Create a custom API token with `Zone:DNS:Edit` and `Zone:Zone:Read`,
+     its zone resources **the one zone that holds `${WG_HOST}`**, and nothing
+     at account level. The updater finds that zone with the same
+     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.17.1
+     `internal/api/cloudflare_records.go`, `listZoneMeta`, observed against a
+     stand-in for the API), and Cloudflare's own API schema accepts only
+     `Zone Zone Read` for it (cloudflare/api-schemas `openapi.json`, the
+     `x-api-token-group` of `GET /zones`), whatever the updater's README says
+     of the "Edit zone DNS" template. Not verified against Cloudflare itself.
+     A client IP filter on the token cannot help: the address it would name
+     is the one that moves.
+   - Put it in `.env` as `CF_DDNS_API_TOKEN`, set `COMPOSE_PROFILES=ddns`, and
+     run `make reload`. The stack step starts `gw-cloudflare-ddns`, whose
+     first cycle runs at once. On an install from before the DDNS updater,
+     the first reload, with the updater on or off, also creates `gw_ddns` in
+     the host step and loads its rules in the firewall step; if that reload
+     turns the updater on, its first cycle ran before those rules and reached
+     nothing, so the firewall step, once you answer `keep`, restarts it
+     rather than leave the next cycle five minutes away, after the reload's
+     own `make smoke`. Once the rules are loaded, the first cycle reaches
+     Cloudflare. `make validate` refuses the token equal to `CF_DNS_API_TOKEN`,
+     either line without the other, and any proxied setting.
+   - It creates the record DNS-only when there is none, and corrects only
+     its address after that: a record proxied by hand **stays proxied**, and
+     the updater only logs that it differs. Leave it grey. `make smoke` fails
+     a proxied `${WG_HOST}`, a record that is not what the updater last set,
+     and an updater whose last cycle failed, a revoked token among them.
+
+   Two tokens keep the blast radius apart only while `${DOMAIN}` and
+   `${WG_HOST}` are two Cloudflare zones, as `.env.example` lays them out: a
+   `${WG_HOST}` inside the zone that holds `${DOMAIN}` gives either token the
+   other's records. To turn it off, empty both lines and `make reload`; the
+   record stays as the updater last left it.
 
    **Check `acme.json` after first issuance.** Every router asks for the same
    `${DOMAIN}` + `*.${DOMAIN}` pair, so ACME should deduplicate them into a

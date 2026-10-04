@@ -25,9 +25,9 @@ services:
       # Read on every start, and only the exact string "true" counts. Without it
       # wg0 takes a ULA address, peers get an IPv6 address, and ip6tables
       # masquerades their v6 traffic out of LAN_IF - a path gateway.nft's
-      # family-agnostic `iifname "wg0" accept` admits and nothing else here
-      # accounts for. INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not
-      # out of a peer's own edits.
+      # family-agnostic `wg0` accept admits and nothing else here accounts for.
+      # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
+      # peer's own edits.
       DISABLE_IPV6: "true"
       # The in-app release check fetches api.github.com from the host namespace;
       # make check-tags already watches this pin.
@@ -85,10 +85,57 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Keeps WG_HOST's A record at this connection's WAN address, where that
+  # address is not static (AGENTS.md §5). Optional: it runs while
+  # CF_DDNS_API_TOKEN is set and COMPOSE_PROFILES names ddns, which make
+  # validate requires together. The token is read as ${CF_DDNS_API_TOKEN:-},
+  # so a Pi without one parses as before, without a warning. It is its own,
+  # never CF_DNS_API_TOKEN.
+  #
+  # 1.17.1 exactly: the address detection, the record handling and the
+  # settings below were read and run against this tag. It reads its address
+  # from Cloudflare's own trace endpoints, the party that holds the record, and
+  # touches A records named WG_HOST and nothing else. PROXIED is a fallback at
+  # this tag, not a rule: a record it creates is DNS-only, but one that exists
+  # keeps its proxy status, and a changed one is only logged
+  # (internal/setter/setter.go, resolveScalarValue). make smoke fails a proxied
+  # WG_HOST. DELETE_ON_STOP false, or a make down deletes the one public
+  # record. EMOJI false keeps its log plain for make smoke and the archive.
+  cloudflare-ddns:
+    image: favonia/cloudflare-ddns:1.17.1
+    container_name: gw-cloudflare-ddns
+    profiles: ["ddns"]
+    restart: unless-stopped
+    # nobody, not the image's 1000:1000, which on Raspberry Pi OS is the first
+    # login account.
+    user: "65534:65534"
+    environment:
+      TZ: ${TZ}
+      CLOUDFLARE_API_TOKEN: ${CF_DDNS_API_TOKEN:-}
+      IP4_DOMAINS: ${WG_HOST:-}
+      IP4_PROVIDER: cloudflare.trace
+      # IPv6 stays off end to end (AGENTS.md §7.2).
+      IP6_PROVIDER: none
+      PROXIED: "false"
+      DELETE_ON_STOP: "false"
+      EMOJI: "false"
+    networks:
+      # Its own bridge, whose rules in gateway.nft admit HTTPS and DNS to
+      # public addresses and nothing else.
+      - ddns
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+
 networks:
   edge:
     external: true
     name: gw_edge
+  ddns:
+    external: true
+    name: gw_ddns
 
 volumes:
   wg-easy:

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs keepalived, which holds DNS_VIP on this Pi while its AdGuard, Unbound
 # and clock pass their probes, and lets the standby (a Pi Zero 2 W running
-# selfhost-gateway-backup) take it when they do not. docs/07-standby.md has the
-# mechanism, the weights and the acceptance drills.
+# selfhost-gateway-failover) take it when they do not. docs/07-standby.md has
+# the mechanism, the weights and the acceptance drills.
 #
 # Failover is optional. With DNS_VIP and STANDBY_LAN_IP both empty it is off:
 # the router advertises PI_LAN_IP, and this removes whatever an earlier run
@@ -85,6 +85,11 @@ PROBE_NAMES="vrrp-probe.${DOMAIN} alive.gw-health"
 # should not, and keeps going. Any of them means an instance tracking less than
 # its configuration says.
 DANGER='Disabling track script|track script .* not found|SECURITY VIOLATION|Unsafe permissions|Unable to set default user|not executable for uid'
+# What the parent logs when a reload would change one of seven settings only a
+# restart can. It then signals no child, and the VRRP process runs on with the
+# configuration it had (keepalived 2.3.3 keepalived/core/main.c:784-827 and
+# :937-938, 2.2.7 :792-835 and :945-946).
+REFUSED='Cannot change .* at a reload'
 
 command -v nft >/dev/null ||
   { echo "Install nftables first: apt install nftables" >&2; exit 1; }
@@ -253,6 +258,13 @@ journal="$(journalctl -u keepalived -b --since "@${since}" --no-pager -o cat 2>&
 if [[ -z "${journal//[[:space:]]/}" || "${journal}" == "-- No entries --" ]]; then
   echo "keepalived has logged nothing readable since this run started or reloaded it, so" >&2
   echo "its track scripts cannot be confirmed. Check 'journalctl -u keepalived -b' by hand." >&2
+  exit 1
+fi
+if refusal="$(grep -E "${REFUSED}" <<<"${journal}")"; then
+  echo "keepalived refused the reload, and runs on with the configuration it had before:" >&2
+  printf '%s\n' "${refusal}" | sed 's/^/  /' >&2
+  echo "That change takes a restart, which releases DNS_VIP for a few seconds: run" >&2
+  echo "'systemctl restart keepalived', then re-run this script." >&2
   exit 1
 fi
 if complaints="$(grep -E "${DANGER}" <<<"${journal}")"; then

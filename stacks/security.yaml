@@ -12,8 +12,16 @@ services:
       # and the AppSec listener, so the docker datasource is never instantiated
       # and the socket proxy was reachable for nothing. Re-add both together
       # with any docker acquisition, per invariant 1.
-      # crowdsecurity/linux stays for its date and GeoIP enrichers. Its sshd
-      # parsers read nothing: no host log is acquired (AGENTS.md §5).
+      # crowdsecurity/linux must stay. Its syslog-logs carries the s00-raw node
+      # crowdsecurity/non-syslog, which sets evt.Parsed.program from the
+      # acquisition's type label; traefik-logs and appsec-logs filter on that
+      # field, and without it every Traefik and AppSec line stops at s00-raw,
+      # counted as unparsed and never logged. linux also brings the date and
+      # GeoIP enrichers and whitelist-good-actors; its sshd parsers read
+      # nothing, since no host log is acquired (AGENTS.md §5). The image
+      # installs linux at build time, so this entry records it rather than
+      # installing it, and DISABLE_COLLECTIONS naming it removes all of the
+      # above, enrichers PARSERS lists included.
       COLLECTIONS: >-
         crowdsecurity/traefik
         crowdsecurity/http-cve
@@ -27,11 +35,21 @@ services:
       # it at every start, so an existing gw_crowdsec_config loses it at its
       # next one too, and the rendered whitelist mounted below is the only one.
       DISABLE_PARSERS: crowdsecurity/whitelists
+      # whitelist-good-actors, which crowdsecurity/linux also pulls in, spares
+      # any source whose PTR ends in a search-engine crawler's domain, and
+      # v1.8.1 reads that PTR without confirming it forward
+      # (pkg/parser/enrich_dns.go:26), so a caller that sets its own PTR is
+      # never banned. Nothing is published, so no crawler reaches Traefik and
+      # the whitelist could spare only a spoofer (AGENTS.md §5).
+      DISABLE_POSTOVERFLOWS: crowdsecurity/seo-bots-whitelist
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
-      ENROLL_KEY: ${CROWDSEC_ENROLL_KEY:-}
-      ENROLL_INSTANCE_NAME: pi-gateway
-      ENROLL_TAGS: raspberry-pi gateway traefik
+      # No ENROLL_KEY. The entrypoint enrols again at every start, under set -e
+      # and with context sharing on (docker_start.sh and cscli console enroll
+      # at v1.8.1): a console that refuses the key or errors keeps the LAPI and
+      # AppSec down, and every alert it is sent carries its requests' query
+      # strings. Enrol once by hand instead (docs/03-security.md); the
+      # enrolment lasts in gw_crowdsec_config.
       DISABLE_ONLINE_API: "false"
     ports:
       # LAPI on loopback only, for the host firewall bouncer. Containers reach

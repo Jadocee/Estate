@@ -4,35 +4,56 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
 
 require_root
 load_env "${ROOT}/.env"
 
 command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2; exit 1; }
 command -v ping >/dev/null || { echo "Install iputils-ping: apt install iputils-ping" >&2; exit 1; }
+command -v unshare >/dev/null || { echo "unshare is missing: apt install util-linux" >&2; exit 1; }
 
 # 12-lan.network gives this Pi PI_LAN_IP/24, and the kernel will not install a
 # gateway outside it. Refused before anything is touched: the revert is a risk
-# of its own (AGENTS.md 7.20), so a mistake visible in .env never reaches it.
+# of its own (AGENTS.md §5, the row on the gateway's two tables), so a mistake
+# visible in .env never reaches it.
 if [[ "${PI_LAN_IP%.*}" != "${ROUTER_IP%.*}" ]]; then
   echo "ROUTER_IP ${ROUTER_IP} is not on ${PI_LAN_IP}/24, so it cannot be this Pi's gateway." >&2
   echo "Correct PI_LAN_IP and ROUTER_IP in .env ('make validate' checks both) and retry." >&2
   exit 1
 fi
 
-echo "Current addressing on ${LAN_IF}:"
-ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
-cat <<WARN
+# A dotted quad as one number, or a failure for anything else. A leading zero
+# is refused: nft reads 010 as octal.
+quad() {
+  local o='(0|[1-9][0-9]{0,2})' octet n=0
+  [[ "$1" =~ ^${o}\.${o}\.${o}\.${o}$ ]] || return 1
+  for octet in "${BASH_REMATCH[@]:1}"; do
+    ((octet < 256)) || return 1
+    n=$((n << 8 | octet))
+  done
+  echo "${n}"
+}
 
-This will switch ${LAN_IF} to static ${PI_LAN_IP}/24 via ${ROUTER_IP},
-create VLAN ${DMZ_VLAN_ID} as ${DMZ_IF} (${DMZ_PI_IP}/24), and load a
-default-drop input and forward policy.
-
-The ruleset auto-reverts after 120 seconds unless confirmed, so a mistake
-locks you out only temporarily.
-WARN
-read -r -p "Proceed? [y/N] " reply
-[[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
+# trusted_admin, what sshd and wg-easy's API on 51821 admit, is the whole LAN
+# until TRUSTED_ADMIN_NARROW=1 narrows it to ADMIN_SUBNET (AGENTS.md §5).
+# Narrowed, ADMIN_SUBNET must be a range inside the LAN, refused here as
+# ROUTER_IP is: nft resolves a name in the set, and loads a mistyped prefix as
+# the range it names, so a typo either shuts out the next login or admits more
+# than the LAN.
+trusted_admin_lan || exit 1
+if [[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]]; then
+  admin_bits=32 lan_bits="${LAN_SUBNET#*/}"
+  [[ "${TRUSTED_ADMIN_LAN}" == */* ]] && admin_bits="${TRUSTED_ADMIN_LAN#*/}"
+  if [[ ! "${admin_bits}" =~ ^(0|[1-9][0-9]?)$ || ! "${lan_bits}" =~ ^(0|[1-9][0-9]?)$ ]] ||
+     ! admin_addr="$(quad "${TRUSTED_ADMIN_LAN%/*}")" || ! lan_addr="$(quad "${LAN_SUBNET%/*}")" ||
+     ((admin_bits > 32 || admin_bits <= lan_bits || (admin_addr ^ lan_addr) >> (32 - lan_bits) != 0)); then
+    echo "TRUSTED_ADMIN_NARROW=1 narrows SSH and wg-easy's API to ADMIN_SUBNET '${TRUSTED_ADMIN_LAN}', which is not a range inside LAN_SUBNET ${LAN_SUBNET}." >&2
+    echo "Correct ADMIN_SUBNET ('make validate' checks it) or clear TRUSTED_ADMIN_NARROW, and retry." >&2
+    exit 1
+  fi
+fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
@@ -48,6 +69,54 @@ if [[ -f "${STAGE}/nftables/standby.nft" ]]; then
   cat "${STAGE}/nftables/standby.nft" >>"${CANDIDATE}"
 fi
 nft -c -f "${CANDIDATE}"
+
+# An established session survives the reload, so the auto-revert cannot catch
+# a trusted_admin that shuts out the next login. nft lists the candidate's set
+# from a network namespace of its own, gone with the command, so it compares
+# exactly with the loaded one; a set it cannot list counts as changed.
+ADMIN_BEFORE="$(nft list set inet gateway trusted_admin 2>/dev/null || true)"
+ADMIN_CHANGED=0
+ADMIN_CHANGES="changes"
+if ! ADMIN_AFTER="$(unshare --net sh -c 'nft -f "$1" && nft list set inet gateway trusted_admin' \
+                      sh "${CANDIDATE}" 2>"${STAGE}/compare.err")" || [[ -z "${ADMIN_AFTER}" ]]; then
+  echo "trusted_admin could not be compared with the loaded set, so it is treated as changed:" >&2
+  sed 's/^/  /' "${STAGE}/compare.err" >&2
+  ADMIN_CHANGED=1
+  ADMIN_CHANGES="may change"
+elif [[ "${ADMIN_AFTER}" != "${ADMIN_BEFORE}" ]]; then
+  ADMIN_CHANGED=1
+fi
+if [[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]]; then
+  FRESH="from ${ADMIN_SUBNET} and from a WireGuard peer"
+else
+  FRESH="from ${LAN_SUBNET}"
+fi
+
+echo "Current addressing on ${LAN_IF}:"
+ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
+cat <<WARN
+
+This will switch ${LAN_IF} to static ${PI_LAN_IP}/24 via ${ROUTER_IP},
+create VLAN ${DMZ_VLAN_ID} as ${DMZ_IF} (${DMZ_PI_IP}/24), and load a
+default-drop input and forward policy.
+
+The ruleset auto-reverts after 120 seconds unless confirmed, so a mistake
+locks you out only temporarily.
+WARN
+if [[ ${ADMIN_CHANGED} -eq 1 ]]; then
+  cat <<WARN
+
+******************************************************************************
+  This ${ADMIN_CHANGES} trusted_admin, the addresses sshd and wg-easy's API on
+  51821 admit, to ${TRUSTED_ADMIN_LAN} and ${WG_SUBNET}. This session survives the
+  reload whatever the set says, so the auto-revert CANNOT catch a lockout that
+  appears only at the next login. Before typing 'keep', log in afresh over SSH
+  ${FRESH}, and answer the prompt for it.
+******************************************************************************
+WARN
+fi
+read -r -p "Proceed? [y/N] " reply
+[[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
 
 # Snapshot BEFORE touching anything. The auto-revert used to cover only the
 # ruleset, but switching ${LAN_IF} from DHCP to static is the likelier way to
@@ -254,7 +323,20 @@ echo
 echo "Ruleset and addressing applied, and ${ROUTER_IP} answers as the gateway."
 echo "Verify from another terminal NOW —"
 echo "check both connectivity and that ${PI_LAN_IP} still answers."
-if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
+# One 120-second window for both prompts: the candidate is never left loaded
+# longer waiting for an answer.
+deadline=$((SECONDS + 120))
+if [[ ${ADMIN_CHANGED} -eq 1 ]]; then
+  echo "The ruleset ${ADMIN_CHANGES} trusted_admin: this session proves nothing about the next login."
+  if ! read -r -t 120 -p "Logged in afresh over SSH ${FRESH}? [y/N] " fresh ||
+     [[ "${fresh}" != "y" && "${fresh}" != "Y" ]]; then
+    trap - ERR INT TERM HUP
+    revert
+    exit 1
+  fi
+fi
+left=$((deadline - SECONDS))
+if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
   trap - ERR INT TERM HUP
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf

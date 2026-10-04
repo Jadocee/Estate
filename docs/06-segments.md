@@ -39,17 +39,17 @@ hostile, what could it reach, and what does closing that cost?*
 
 ### `${LAN_SUBNET}` is this deployment's credential
 
-The answer to "what could it reach" is unusually specific here, because six
+The answer to "what could it reach" is unusually specific here, because seven
 rendered enumerations key on LAN membership:
 
 | Where | What LAN membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace |
+| `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
+| `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
-| CrowdSec whitelist | decisions are never raised against the address |
+| CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
-| `forwardedHeadersTrustedIPs` | the source may declare its own client address |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
 docs/02-networking.md explains at length why LAN and VPN sources are trusted.
@@ -61,11 +61,12 @@ identically either way.
 One member is this deployment's own: the standby resolver at
 `${STANDBY_LAN_IP}` (docs/07-standby.md). It is the exception with written
 limits. `gateway.nft` drops it to 22 and 51821 above the `trusted_admin`
-accepts, and to everything Traefik publishes, so the `lan-only`,
-`clientTrustedIPs` and `forwardedHeadersTrustedIPs` rows reach nothing for it.
+accepts, and to everything Traefik publishes, so the `lan-only` and
+`clientTrustedIPs` rows reach nothing for it.
 Its own firewall keeps its containers' egress off every private address, so
 what it runs cannot use the rest of this table. The host keeps the CrowdSec
-whitelist and Squid rows.
+whitelist and Squid rows, and the `lan_nets` row's reach into every DMZ host,
+which nothing drops for it.
 
 ### The direction nobody argues
 
@@ -121,6 +122,22 @@ inside this repository, where it can be rendered, validated and reverted:
 
 `chain-internal` cannot simply be narrowed the same way, because Jellyfin is on
 it — see §2.4.
+
+`trusted_admin`, the set that admits sshd and wg-easy's UI on 51821 in the
+host namespace, can be narrowed the same way, to `${ADMIN_SUBNET}` plus
+`${WG_SUBNET}`, and the code is in place behind `TRUSTED_ADMIN_NARROW=1` in
+`.env`. It ships **off**, and the set stays the whole LAN until the operator
+turns it on (AGENTS.md §5, §7.10). It is the dangerous half: the SSH session
+that applies it is established and survives the reload, so `dmz-setup.sh`'s
+120-second auto-revert passes while the next login fails. Turning it on
+requires, in order: a second way in proved first, a console on the Pi or a
+WireGuard peer, which `input`'s `iifname "wg0" accept` admits whatever the set
+holds; your admin machines reserved into `${ADMIN_SUBNET}`; the switch applied
+through `dmz-setup.sh`, never by hand; and, before typing `keep`, a fresh SSH
+login from `${ADMIN_SUBNET}` and another from the peer. `dmz-setup.sh` asks for
+both whenever the set changes and reverts on anything but `y`. It narrows the
+host's own ports only: wg-easy's login through `vpn.${DOMAIN}` stays on
+`chain-internal`, open to the LAN, for the recovery property.
 
 ### 2.2 Does it still go through AdGuard?
 
@@ -205,7 +222,7 @@ The media stack's VPN covers its download containers, on a different machine.
 | gluetun on the media VM | its guarantee is namespace sharing (`network_mode: service:gluetun`), which is why it is a structural kill switch rather than a firewall rule. Physical hardware cannot join a container's namespace. Reproducing it means a tunnel container, a kill switch and policy routing — and this tree contains no `ip rule`, no fwmark and no secondary routing table |
 | the router's own VPN | already rejected: 05-router.md §7, AGENTS.md §5 |
 | a VPN app on the TV | breaks the TV's primary function, and an Australian exit does not help. Netflix documents that a VPN connection is served only the titles it holds worldwide rights to, and refuses outright with "You seem to be using a VPN or proxy" (E106); ABC iview documents that a VPN prevents it establishing your location, and that one set to Australia may still fail. None of them publishes the detection mechanism, so this repository does not assert one |
-| **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. `iifname "wg0" accept` gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
+| **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. The `wg0` accept gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
 
 A VPN app on the TV also collides with the AdGuard half of the same question.
 Resolve at home while egressing through a provider and you have exactly the
@@ -252,7 +269,9 @@ None of them is hypothetical.
    Jellyfin together while the query log shows nothing. Either add the segment
    to both files or decide deliberately that it is bannable.
 3. **Discovery ends, permanently.** There is no mDNS reflector, no Avahi, no
-   SSDP relay and no IGMP proxy in this deployment. Casting, AirPlay, DLNA,
+   SSDP relay and no IGMP proxy in this deployment, by decision (AGENTS.md
+   §5): one is reconsidered only as part of a segmentation plan that says
+   which services may cross, and in which direction. Casting, AirPlay, DLNA,
    Spotify Connect, vendor remote apps, Wake-on-LAN (an L2 broadcast) and
    Jellyfin's own client auto-discovery (UDP 7359) all die at a routed
    boundary. A unicast permit does not restore them, because the discovery
@@ -352,10 +371,10 @@ callers from outside the LAN, which would otherwise take a subnet it does not
 know for the internet and refuse it Traefik:
 
 ```
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 53 accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets tcp dport 53 accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets tcp dport { 80, 443 } accept
-iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets udp dport 443 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat udp dport 53 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat tcp dport 53 accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept
+iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat udp dport 443 accept
 iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets counter drop
 ```
 
@@ -467,6 +486,7 @@ precisely why it survives a bridge-mode conversion that otherwise went right.
 | any VPN client or server **off** | a VPN-client SSID is a second egress policy with no kill switch, on hardware this repository neither renders nor validates; a VPN server is the second remote-access path 05-router.md §7 rejects |
 | static management address, reserved on the ER7206 | the same arrangement §1 of 05-router.md uses for the Pi, and for the same reason |
 | uplink port untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | a consumer AP is a transparent layer-2 bridge. A port left tagged for VLAN 20 puts wireless clients inside the DMZ with a passphrase as the only barrier |
+| passphrase known to the household alone, and **rotated if it is ever shared** | there is no guest access (AGENTS.md §5). Whoever holds the passphrase is a `${LAN_SUBNET}` member with everything §1's table grants, and nothing here records who joined, so changing it on the AP, then on every household device, is the only way to take that back |
 
 Two practical notes. On most consumer hardware **the mode change
 factory-resets the unit**, so record the SSID and passphrase first and re-enter
@@ -506,7 +526,7 @@ box forwards.
 
 Bridging costs the incidental inbound barrier the downstream NAT provided.
 Every wireless device is now individually inside `${LAN_SUBNET}` and therefore
-inside all six enumerations in §1. That is the trade, stated plainly: legible
+inside all seven enumerations in §1. That is the trade, stated plainly: legible
 logs and one fewer undocumented policy, in exchange for a larger trusted set.
 The `lan-only` split in §2.1 is what pays most of it back.
 
@@ -523,11 +543,13 @@ Wi-Fi.
 and passes LAN→WAN, and it does not know its WAN is your trusted LAN. So the
 direction nobody needed is blocked and the one that matters is wide open,
 masqueraded to a single address that inherits `lan-only`, `@trusted_admin`'s
-SSH and 51821 grants, Squid's `allow lan`, `clientTrustedIPs` and the CrowdSec
-whitelist. The ER7206 cannot filter it either: that address and the Pi are on
-one subnet, so the traffic is switched and never routed. The genuine fault is
-the WAN's placement inside `${LAN_SUBNET}`, which is why the answer is bridge
-mode rather than a different NAT arrangement.
+SSH and 51821 grants (unless `TRUSTED_ADMIN_NARROW=1` keys that set on
+`${ADMIN_SUBNET}`, §2.1), `@lan_nets`'s reach into every DMZ host, Squid's
+`allow lan`, `clientTrustedIPs` and the CrowdSec whitelist. The ER7206 cannot
+filter it either: that address and the Pi are on one subnet, so the traffic is
+switched and never routed. The genuine fault is the WAN's placement inside
+`${LAN_SUBNET}`, which is why the answer is bridge mode rather than a different
+NAT arrangement.
 
 **A guest SSID as the IoT boundary — rejected.** Both of its plausible shapes
 are bad, and which one you have is unverifiable from here. If the guest bridge
@@ -615,6 +637,10 @@ decision is not the hardware — it is where those wireless VLANs terminate. On
 the ER7206 means policy this repository cannot validate; on the Pi means
 clients it cannot serve DHCP to.
 
+The plan decides discovery as well. A reflector for mDNS and SSDP is
+reconsidered with it and never on its own (AGENTS.md §5); without one, casting
+and every other discovered service stop at the new boundary (§2.4).
+
 ---
 
 ## 4. Verification
@@ -661,6 +687,11 @@ sudo nmap --script broadcast-dhcp-discover -e <iface>   # one offer, from ${ROUT
 sudo tcpdump -ni ${LAN_IF} icmp              # source must be the client's own address
 ```
 
+With `TRUSTED_ADMIN_NARROW=1` the Pi refuses `ssh pi` from a client outside
+`${ADMIN_SUBNET}`, the one that must prove `chain-admin` refuses the LAN: run
+`make -s client-env` on the Pi and paste what it prints into that client's
+shell instead of the `eval`.
+
 The tcpdump is the decisive test — it reads the source address rather than the
 reply, so the `input` chain's blanket ICMP accept cannot make it pass
 spuriously. If every wireless device shows the same address, the box is still
@@ -679,15 +710,18 @@ translating or still relaying DNS.
   uplink port's VLAN membership: untagged VLAN 1, not a member of VLAN
   `${DMZ_VLAN_ID}`. This is the one failure with no software mitigation.
 - **These will succeed, and that is the honest documentation of what LAN
-  membership grants — not a check that must fail:**
+  membership grants — not a check that must fail, unless
+  `TRUSTED_ADMIN_NARROW=1` (§2.1):**
 
   ```bash
   nc -vz -w3 ${PI_LAN_IP} 22
   nc -vz -w3 ${PI_LAN_IP} 51821
   nc -vz -w3 ${PROXMOX_HOST} 8006
-  curl -sI https://traefik.${DOMAIN}
+  curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}
   ```
 
+  With `TRUSTED_ADMIN_NARROW=1` the first two time out from a client outside
+  `${ADMIN_SUBNET}` and connect from inside it, the switch's proof from the LAN.
   But `curl -sI https://pve.${DOMAIN}` and `curl -sI https://logs.${DOMAIN}`
   from a client outside `${ADMIN_SUBNET}` must return 403, and the same two
   from a machine inside it must not — that pair is the §2.1 split's proof, and
@@ -745,7 +779,7 @@ no shell.
   Those settings are also not in `backup.sh`.
 - **Telemetry, by any network control available here.** Segmentation does not
   touch the risk most people buy it for.
-- **Membership of `${LAN_SUBNET}`.** Six enumerations key on it and nothing
+- **Membership of `${LAN_SUBNET}`.** Seven enumerations key on it and nothing
   records or detects who joins.
 
 Two failure modes worth expecting rather than diagnosing from scratch: an

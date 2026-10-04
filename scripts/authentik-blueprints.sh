@@ -15,7 +15,9 @@
 # embedded outpost's providers and sign-in address; the three groups, the
 # parents of every group a blueprint declares, and that no group the household
 # lands in sits under gateway-admins, whatever the blueprints say;
-# Jellyfin's client, its secret and its profile scope compared by hash, and
+# Jellyfin's client, its secret and its profile scope compared by hash, that
+# scope judged to be the only one and to put sso- before preferred_username,
+# and held with --check to upstream's, which it copies but for that line, and
 # that no two usernames differ only in case; the invitation flow and every
 # policy that decides whether one of its stages runs; and the second factor:
 # the stage, that the brand's sign-in flow runs it before it logs anyone in,
@@ -77,7 +79,7 @@ esac
 # tags these files use are understood, and each only as far as the comparison
 # needs: a !Find stays a lookup, a !KeyOf becomes the name of its entry.
 DECLARED_PY="$(cat <<'PY'
-import hashlib, json, os, sys
+import difflib, hashlib, json, os, re, sys
 import yaml
 
 ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
@@ -262,6 +264,70 @@ def scope(value, by_id):
     return "%s sha256:%s" % (e["attrs"].get("scope_name"), sha256(e["attrs"].get("expression")))
 
 
+# Code as two copies of it are compared: its ends trimmed, as Authentik keeps
+# it, and each line's trailing whitespace dropped, a CR with it.
+def code_lines(code):
+    return [line.rstrip() for line in (code or "").strip().split("\n")]
+
+
+# A line that sets preferred_username, however its key is quoted: up to where
+# its value begins, then the value.
+PREFERRED = re.compile(r"""^(\s*(['"])preferred_username\2\s*:\s*)(.*)$""")
+SSO = '"sso-" + '
+
+
+def shown(lines):
+    return " and ".join(repr(line) for line in lines) or "nothing"
+
+
+# Jellyfin's profile scope is upstream's with sso- before preferred_username
+# (AGENTS.md §5). Judged as well as compared: an access.yaml that hands Jellyfin
+# the bare username would otherwise apply, and then compare clean. Authentik
+# merges every profile scope a client lists, ordered by scope name alone
+# (2026.8.3 providers/oauth2/views/userinfo.py), so a second one may decide the
+# claim. With check, the copy is held to upstream's too: an upgrade that
+# changes upstream's leaves the copy as it was, still matching what was applied
+# from it.
+def profile_drift(oidc, upstream, check):
+    profiles = [s for s in oidc["scopes"] if s.split(" ", 1)[0] == "profile"]
+    if not oidc["profiles"]:
+        return ["Jellyfin's client has no profile scope of its own, so its preferred_username is not "
+                "sso-<username>, the name that keeps an invitee off every other Jellyfin account; list access.yaml's "
+                "scope-jellyfin-profile, and no other profile scope"]
+    if len(profiles) > 1:
+        return ["Jellyfin's client lists %d profile scopes, which Authentik merges in no set order, so its "
+                "preferred_username may not be sso-<username>; list access.yaml's scope-jellyfin-profile alone"
+                % len(profiles)]
+    mine = code_lines(oidc["profiles"][0])
+    have = [line for line in mine if PREFERRED.match(line)]
+    out = []
+    if not have or not all(PREFERRED.match(line).group(3).startswith(SSO) for line in have):
+        out.append("Jellyfin's profile scope has %s for preferred_username, not a line that puts %sbefore its "
+                   "value, the name that keeps an invitee off every other Jellyfin account; put the prefix back in "
+                   "access.yaml" % (shown(have), SSO))
+    if not check:
+        return out
+    if upstream is None:
+        return out + ["Authentik's own profile scope, goauthentik.io/providers/oauth2/scope-profile, could not be "
+                      "read, so whether Jellyfin's, a copy of it, has fallen behind is unverified"]
+    theirs = code_lines(upstream)
+    want = [m.group(1) + SSO + m.group(3) for m in map(PREFERRED.match, theirs) if m]
+    if have != want and not out:
+        out.append("Jellyfin's profile scope has %s where upstream's, with the sso- prefix, gives %s"
+                   % (shown(have), shown(want)))
+    mine = [line for line in mine if not PREFERRED.match(line)]
+    theirs = [line for line in theirs if not PREFERRED.match(line)]
+    if sha256("\n".join(mine)) != sha256("\n".join(theirs)):
+        hunks = [h for h in difflib.SequenceMatcher(None, theirs, mine, autojunk=False).get_opcodes()
+                 if h[0] != "equal"]
+        (_, i1, i2, j1, j2), more = hunks[0], len(hunks) - 1
+        out.append("Jellyfin's profile scope is not upstream's beyond its preferred_username line: upstream's has %s "
+                   "where the copy in access.yaml has %s%s; copy upstream's code again, keeping the sso- prefix"
+                   % (shown(theirs[i1:i2]), shown(mine[j1:j2]),
+                      ", and they differ in %d more place%s" % (more, "s" if more > 1 else "") if more else ""))
+    return out
+
+
 # Instances that apply Authentik's bootstrap blueprint: itself, and the events
 # blueprint, whose first entry applies it by path (2026.8.3
 # blueprints/default/events-default.yaml).
@@ -320,6 +386,8 @@ def declared():
                                         for r in attrs.get("redirect_uris") or []),
                 "signing_key": label(attrs.get("signing_key"), by_id),
                 "scopes": sorted(scope(m, by_id) for m in attrs.get("property_mappings") or []),
+                "profiles": [by_id[m[1]]["attrs"].get("expression") for m in attrs.get("property_mappings") or []
+                             if m[0] == "ref" and by_id[m[1]]["attrs"].get("scope_name") == "profile"],
                 "authentication_flow": label(attrs.get("authentication_flow"), by_id),
                 "app": app["identifiers"]["slug"] if app else None,
                 "bindings": bindings(access, by_id, app["id"]) if app else []}
@@ -388,7 +456,8 @@ def compare(want, have, check=False):
     """Each difference, as (the blueprint that declares it, bootstrap for the
     one the script puts right itself, or - for one only a person can, and what
     it means). With check, also what an install leaves until its first sign-in,
-    which make smoke reports and a converge must not stop at."""
+    and upstream code a copy here has fallen behind, which make smoke reports
+    and a converge must not stop at."""
     out = []
     auth = (want["outpost"] or {}).get("authentik_host") or "auth.<domain>"
     # Until Authentik records its setup, / sends every visitor to the
@@ -445,8 +514,9 @@ def compare(want, have, check=False):
         if h["mode"] != w["mode"]:
             out.append(("access.yaml", "%s is in mode %s, not %s" % (name, h["mode"], w["mode"])))
         if h["intercept_header_auth"] != w["intercept_header_auth"]:
-            out.append(("access.yaml", "%s takes an Authorization header as credentials, which passes "
-                                       "without the second factor" % name))
+            out.append(("access.yaml", "%s has intercept_header_auth %s, not %s as access.yaml states"
+                        % (name, "on" if h["intercept_header_auth"] else "off",
+                           "on" if w["intercept_header_auth"] else "off")))
         # Each is wrong whatever a blueprint says, so the value is judged and
         # not compared.
         if h["skip_path_regex"].strip():
@@ -517,6 +587,7 @@ def compare(want, have, check=False):
         if hj["bindings"] != wj["bindings"]:
             out.append(("access.yaml", "%s admits %s, not %s" % (
                 wj["name"], ", ".join(hj["bindings"]) or "anyone who can sign in", ", ".join(wj["bindings"]))))
+    out.extend(("-", d) for d in profile_drift(wj, have.get("upstream_profile"), check))
     we, he = want["enrollment"], have["enrollment"]
     if not he:
         out.append(("enrollment.yaml", "there is no %s flow, so make invite has nothing to invite to" % we["slug"]))
@@ -712,6 +783,10 @@ if j:
         "scopes": sorted("%s %s" % (m.scope_name, m.managed or "sha256:" + sha256(m.expression)) for m in scopes),
         "authentication_flow": j.authentication_flow.slug if j.authentication_flow else None,
         "app": app.slug if app else None, "bindings": bindings(app) if app else []}
+# Upstream's profile scope as it runs: the row Authentik's own blueprint keeps,
+# which the worker rewrites as it starts on an image whose blueprint changed.
+upstream = ScopeMapping.objects.filter(managed="goauthentik.io/providers/oauth2/scope-profile").first()
+state["upstream_profile"] = upstream.expression if upstream else None
 flow = Flow.objects.filter(slug="household-enrollment").first()
 if flow:
     bound = list(FlowStageBinding.objects.filter(target=flow).order_by("order").select_related("stage"))

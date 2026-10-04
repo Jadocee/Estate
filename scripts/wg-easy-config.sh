@@ -17,11 +17,15 @@
 # Idempotent: the database is read first, and when it already agrees with .env
 # nothing is written and no login is needed, which is what keeps this working
 # once TOTP is on - wg-easy refuses Basic authentication for a TOTP account.
-# Otherwise each value is read through the API and written only if it differs.
-# Run it before the first peer is created: a peer copies the default keepalive
-# when it is made, so a later change reaches new peers only.
+# Otherwise each value is read through the API and written only if it differs,
+# unless the database shows admin's TOTP on: then it names what to set in the
+# UI instead of asking. Run it before the first peer is created: a peer copies
+# the default keepalive when it is made, so a later change reaches new peers
+# only. Turn TOTP on after its first run (docs/01-install.md, Post-install).
 #
-#   --check     compare only, and change nothing; what make smoke runs
+#   --check     compare only, and change nothing; what make smoke runs. It
+#               also fails while an admin account that has a password has no
+#               TOTP (AGENTS.md §5)
 #   --renumber  move the tunnel to WG_SUBNET as well
 set -uo pipefail
 
@@ -49,14 +53,20 @@ KEEPALIVE=25
 [[ "${WG_PORT}" =~ ^[0-9]+$ ]] || { echo "WG_PORT must be a port number, not '${WG_PORT}'." >&2; exit 1; }
 
 # Compares wg-easy's database with .env, read-only: one line per value that
-# disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not or cannot
+# disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not, 3 when it
+# does not and admin has TOTP on, so a login would be refused, 4 when it cannot
 # be read, and 2 when it cannot be looked at from here - the volume is Docker's,
 # so reading it needs root, or a sudo that does not ask. Converging from a
 # terminal, sudo may ask: with TOTP on, this read is the only way a run can
 # succeed. Two of the lines are worse than drift: a setup_step other than 0
 # means the wizard that creates the administrator for any anonymous caller is
 # open, and eth0 as the device on a Pi whose LAN is not eth0 means peers reach
-# nothing.
+# nothing. Under --check, an admin account with a password and no TOTP is a
+# line too.
+#
+# TOTP is read here, never inferred from the API: 15.4.0 answers a TOTP
+# account's Basic login with the same 401 "Session failed" as a wrong password
+# (server/utils/session.ts L102-108), so a refusal cannot tell the two apart.
 db_check() {
   local db py
   if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
@@ -69,9 +79,10 @@ db_check() {
   else echo "reading the volume needs root; re-run with sudo to check it"; return 2
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
-  "${py[@]}" - "${db}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" <<'WGPY'
+  "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
+      "${DOMAIN:-<DOMAIN>}" <<'WGPY'
 import json, sqlite3, sys
-db, lan_if, subnet, port, host, dns, keepalive = sys.argv[1:8]
+db, mode, lan_if, subnet, port, host, dns, keepalive, domain = sys.argv[1:10]
 try:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     step = con.execute("select setup_step from general_table").fetchone()[0]
@@ -80,28 +91,50 @@ try:
     uhost, uport, udns, ka = con.execute(
         "select host, port, default_dns, default_persistent_keepalive from user_configs_table where id = 'wg0'").fetchone()
     post_up = con.execute("select post_up from hooks_table where id = 'wg0'").fetchone()[0]
+    # Role 1 is roles.ADMIN (shared/utils/permissions.ts). TOTP is on only once
+    # a code has confirmed the key: setup stores the key with totp_verified 0.
+    bare = con.execute("select username, totp_key is not null from users_table"
+                       " where role = 1 and enabled and password is not null and not totp_verified").fetchall()
+    totp = con.execute("select totp_verified from users_table where username = 'admin'").fetchone()
 except (sqlite3.Error, TypeError) as exc:
     print(f"could not read {db}: {exc}")
-    sys.exit(1)
+    sys.exit(4)
+# With admin's TOTP on, make reload's login is refused, so each fix is in the UI.
+totp = bool(totp and totp[0])
+def fix(ui):
+    return f"set {ui}" if totp else "make reload applies .env"
 out = []
 if step != 0 or users == 0:
     out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
 if dev != lan_if:
-    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN - make reload applies .env")
+    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN - {fix('Device in Admin > Interface, then Restart Interface there')}")
 if cidr != subnet:
-    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env; make reload RENUMBER=1 moves every peer")
+    move = (f"put WG_SUBNET back to {cidr} in .env, or Change CIDR in Admin > Interface and Restart Interface there,"
+            " which breaks every configuration imported so far") if totp else "make reload RENUMBER=1 moves every peer"
+    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env; {move}")
 if str(iport) != port or str(uport) != port:
-    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port} - make reload applies .env")
+    pages = [p for p, off in (("Admin > Interface", str(iport) != port), ("Admin > Config", str(uport) != port)) if off]
+    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port} - {fix('Port in ' + ' and '.join(pages))}")
 if uhost != host:
-    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host} - make reload applies .env")
+    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host} - {fix('Host in Admin > Config')}")
 if json.loads(udns or "[]") != [dns]:
-    out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; make reload applies .env")
+    out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; {fix('DNS in Admin > Config')}")
 if str(ka) != keepalive:
-    out.append(f"new peers get keepalive {ka}, not {keepalive} - make reload applies .env")
+    out.append(f"new peers get keepalive {ka}, not {keepalive} - {fix('Persistent Keepalive in Admin > Config')}")
+# Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
+# seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
 if "ip6tables" in (post_up or ""):
-    out.append("PostUp still carries an ip6tables masquerade - DISABLE_IPV6 was unset at some start")
+    out.append("PostUp still carries an ip6tables masquerade - DISABLE_IPV6 was unset at some start; wg-easy strips it as it"
+               " starts with DISABLE_IPV6 \"true\": docker compose up -d --force-recreate wg-easy. If it survives that, it was"
+               " edited: delete it from PostUp and PostDown in Admin > Hooks")
+if mode == "check":
+    for name, begun in bare:
+        state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
+        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host - "
+                   f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
+                   f"and Enable Two Factor Authentication with a code from an authenticator app")
 print("\n".join(out) if out else "CLEAN")
-sys.exit(1 if out else 0)
+sys.exit(0 if not out else 3 if totp else 1)
 WGPY
 }
 
@@ -119,6 +152,23 @@ login was needed: device ${LAN_IF}, wg0 on ${WG_PORT}, tunnel ${WG_SUBNET}, peer
 dialling ${WG_HOST}:${WG_PORT} and resolving through ${PI_LAN_IP}, keepalive ${KEEPALIVE}.
 ALREADY
   exit 0
+fi
+# A login would be refused whatever the password, and the refusal could not
+# say why, so it is not attempted.
+if [[ ${db_rc} -eq 3 ]]; then
+  cat >&2 <<TOTP
+wg-easy's database differs from .env, and admin has TOTP on, so wg-easy refuses
+this script's login whatever the password. Fix each line by hand, as it says;
+the UI is at https://vpn.${DOMAIN:-<DOMAIN>}:
+
+$(sed 's/^/  /' <<<"${db_said}")
+
+Then run this again: once the database agrees, no login is needed. A device
+that imported its configuration before a change keeps the old values until it
+imports again, and a new WG_HOST or WG_PORT needs its public record or router
+forward moved by hand (docs/01-install.md, Changing .env after the install).
+TOTP
+  exit 1
 fi
 
 API="${WG_EASY_API:-http://127.0.0.1:51821/api}"
@@ -157,11 +207,17 @@ DNS_JSON="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "${P
 # 15.4.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
 # already done" when it starts on a database that already holds one.
 refused() {
-  local logs init
+  local logs init or_totp=$',\nor TOTP is on, which refuses Basic authentication'
   logs="$(docker logs gw-wg-easy 2>&1)" || logs=""
   init="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
           sed -n 's/^INIT_PASSWORD=//p')"
   echo "wg-easy refused the login as admin with WG_ADMIN_PASSWORD." >&2
+  # Had the database shown admin's TOTP on, this run would have stopped before
+  # asking.
+  if [[ ${db_rc} -eq 1 ]]; then
+    echo "Its database shows no TOTP for admin, so TOTP is not the cause." >&2
+    or_totp=""
+  fi
   # Running this again unchanged would be refused again: with TOTP on, only a
   # database read can let a run through, and this one could not read it.
   if [[ ${db_rc} -eq 2 ]]; then
@@ -182,10 +238,9 @@ first start changes nothing. make validate also names any .env line Compose
 reads differently from this script.
 WHY
   elif [[ "${logs}" == *"Creating initial user"* ]]; then
-    cat >&2 <<'WHY'
+    cat >&2 <<WHY
 This container created the account with this password, so it has been changed
-since, in the UI or with wg-easy's CLI, or TOTP is on, which refuses Basic
-authentication.
+since, in the UI or with wg-easy's CLI${or_totp}.
 WHY
   elif [[ "${logs}" == *"Setup already done"* ]]; then
     cat >&2 <<'WHY'
@@ -197,10 +252,10 @@ others survived too, CrowdSec and Postgres still hold that install's secrets
 (docs/01-install.md, Reinstalling).
 WHY
   else
-    cat >&2 <<'WHY'
+    cat >&2 <<WHY
 Its log no longer says who created the account. It predates this container,
 or WG_ADMIN_PASSWORD changed after the first start, or the password was changed
-in the UI, or TOTP is on, which refuses Basic authentication.
+in the UI${or_totp}.
 WHY
   fi
   cat >&2 <<FIX
@@ -215,10 +270,12 @@ With no peers worth keeping, starting wg-easy afresh works too:
   docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
   sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
 
-Then run this again. To keep TOTP on, set what .env says by hand instead:
+Then run this again, and turn TOTP on in the UI afterwards: sudo make smoke
+and the daily run fail until it is. Or leave the account as it is, and set what
+.env says by hand:
 
   Admin > Config     host ${WG_HOST}, port ${WG_PORT}, DNS ${PI_LAN_IP}, keepalive ${KEEPALIVE}
-  Admin > Interface  device ${LAN_IF}, port ${WG_PORT}
+  Admin > Interface  device ${LAN_IF}, port ${WG_PORT}, then Restart Interface
 FIX
 }
 
@@ -364,3 +421,12 @@ ${WG_SUBNET}, which breaks every configuration imported so far:
 CIDR
   exit 1
 fi
+
+# The login above worked, and wg-easy refuses one from a TOTP account, so admin
+# has none (server/utils/session.ts L102-108).
+cat <<'NOTOTP'
+
+admin has no TOTP, which is why this login worked. Turn it on now
+(docs/01-install.md, Post-install, step 3): sudo make smoke and the daily run
+fail until it is.
+NOTOTP

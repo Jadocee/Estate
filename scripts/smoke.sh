@@ -6,17 +6,22 @@
 # resolves and rewrites, that DNS_VIP, when failover is on, is held by a
 # healthy node with a standby ready to take it and the sync keeping it current,
 # that Traefik holds one wildcard rather than a certificate per hostname, that
-# Squid denies private destinations, that the host bouncer is enforcing, that
-# wg-easy's database still agrees with .env and its setup wizard is closed, that
-# Authentik holds what its blueprints declare, that Uptime Kuma holds the
-# monitors declared for it, that the router offers the Pi nothing to manage it
-# or open a port with, and that the one public record points where it should
-# while DOMAIN publishes none.
+# Squid denies private destinations, that a ban reaches the host bouncer and
+# drops a packet, that wg-easy's database still agrees with .env, its setup
+# wizard is closed and no admin account opens with its password alone, that
+# Authentik holds what its blueprints declare and its outpost refuses a
+# request without a session, that Uptime Kuma holds the monitors declared for
+# it, that the router offers the Pi nothing to manage it or open a port with,
+# and that the one public record points where it should while DOMAIN publishes
+# none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, one throwaway container
-# on gw_socket, which asks the socket proxy what it serves, and, under --strict
-# as root, the time it listed the containers; safe to re-run.
+# on gw_socket, which asks the socket proxy what it serves, a two-minute
+# CrowdSec decision for a documentation address, deleted before the run ends
+# though its alert stays in CrowdSec's history, two datagrams forged onto
+# loopback, and, under --strict as root, the time it listed the containers;
+# safe to re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
@@ -66,13 +71,33 @@ need() { command -v "$1" >/dev/null 2>&1; }
 # must be no `|| echo` fallback here — that was the defect described above.
 http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
 
-# The first A answer from a server, returning dig's own status: 9 means nothing
-# replied at all, which is a different repair from a wrong answer.
+# Asks SERVER for NAME's A record, in this shell, leaving the first address in
+# the answer in dns_addr and the reply's own status in dns_status: NOERROR,
+# NXDOMAIN, SERVFAIL, REFUSED and so on, or "no reply". Only NOERROR and
+# NXDOMAIN say anything about the name, so only they return 0, and an empty
+# dns_addr with either means it has no address. 9 is dig's own: nothing
+# replied at all, which is a different repair from a wrong answer. Any other
+# reply is 1. dig +short printed nothing and exited 0 for SERVFAIL and REFUSED
+# alike (9.18.39, observed), which read as a name without an address. The
+# status is the ->>HEADER<<- comment line, printed alike by 9.18.39 and 9.20.18
+# (bin/dig/dig.c:841 and :881). -r keeps out the operator's ~/.digrc, which dig
+# reads before its command line (preparse_args, dig.c:2580-2586 and
+# :2949-2955): a +nottlid there drops the column the address is read from, and
+# a +short the status line.
 ask() {  # ask NAME SERVER
   local out rc
-  out="$(dig +short +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
-  grep -E '^[0-9.]+$' <<<"${out}" | head -n1
-  return "${rc}"
+  dns_addr=""; dns_status="no reply"
+  out="$(dig -r +noall +comments +answer +time=3 +tries=1 A "$1" "@$2" 2>/dev/null)"; rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+    [[ ${rc} -eq 9 ]] || dns_status="dig exit ${rc}"
+    return "${rc}"
+  fi
+  dns_status="$(sed -n 's/^;; ->>HEADER<<-.* status: \([A-Z0-9]*\),.*/\1/p' <<<"${out}" | tail -n1)"
+  case "${dns_status}" in
+    NOERROR|NXDOMAIN) ;;
+    *) dns_status="${dns_status:-a reply without a status line}"; return 1 ;;
+  esac
+  dns_addr="$(awk '$4 == "A" && $5 ~ /^[0-9.]+$/ { print $5; exit }' <<<"${out}")"
 }
 
 need docker || { echo "docker is not installed — run this on the Pi, after 'make up'." >&2; exit 1; }
@@ -205,7 +230,7 @@ if [[ ${agh_wizard} -eq 1 ]]; then
   printf '      until it is done. Run it at https://dns.%s (docs/01-install.md, Post-install), and\n' "${DOMAIN}"
   printf '      point the router at this Pi only after that. The DNS checks below wait for it.\n'
 elif need dig; then
-  public="$(ask example.com "${PI_LAN_IP}")"; rc=$?
+  ask example.com "${PI_LAN_IP}"; rc=$?; public="${dns_addr}"
   if [[ ${rc} -eq 9 ]]; then
     bad "nothing answers on ${PI_LAN_IP}:53 — gw-adguardhome is down, or is not publishing 53 there"
   else
@@ -220,7 +245,7 @@ elif need dig; then
     # has died. This is Unbound's own TTL-0 record, which no cache keeps while
     # AdGuard's cache_ttl_min is 0 (asserted below), so only a live Unbound
     # behind AdGuard can produce it.
-    alive="$(ask alive.gw-health "${PI_LAN_IP}")"
+    ask alive.gw-health "${PI_LAN_IP}"; alive="${dns_addr}"
     if [[ "${alive}" == 127.0.0.53 ]]; then
       pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
     else
@@ -228,7 +253,7 @@ elif need dig; then
       printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53 (docs/01-install.md, Post-install)\n'
     fi
 
-    rewrite="$(ask "media.${DOMAIN}" "${PI_LAN_IP}")"
+    ask "media.${DOMAIN}" "${PI_LAN_IP}"; rewrite="${dns_addr}"
     if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
       pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
     elif [[ -z "${rewrite}" ]]; then
@@ -273,11 +298,31 @@ else
   fi
 fi
 
+# IPv6 is off end to end, and nothing here filters or resolves it (AGENTS.md
+# §5). Whether the router keeps it off cannot be seen from here: on LAN_IF
+# neither networkd (IPv6AcceptRA=no in 12-lan.network) nor the kernel
+# (networkd sets its accept_ra to 0) acts on the router's advertisements, and
+# gateway.nft's input chain drops them besides, so from make dmz on the Pi
+# takes no address or route from it. client-check.sh looks from a client. What
+# the Pi can check is that it routes none. The kernel forwards on any non-zero
+# value (ip6_forward, Linux 6.12).
+v6fwd="$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null)"
+if [[ ! -d /proc/sys/net/ipv6 ]]; then
+  pass "this kernel has no IPv6, so the Pi forwards none"
+else
+  case "${v6fwd}" in
+    0) pass "the kernel forwards no IPv6" ;;
+    ''|*[!0-9-]*) skip "whether the kernel forwards IPv6 — net.ipv6.conf.all.forwarding is unreadable" ;;
+    *) bad "the kernel forwards IPv6 (net.ipv6.conf.all.forwarding is ${v6fwd}), through rules written for IPv4 —"
+       printf '      make reload runs scripts/host-prep.sh, which turns it off\n' ;;
+  esac
+fi
+
 standby_ok=0
 if [[ ${FAILOVER} -eq 1 ]]; then
   if need dig; then
-    vip_rw="$(ask "media.${DOMAIN}" "${DNS_VIP}")"; vip_rc=$?
-    vip_alive="$(ask alive.gw-health "${DNS_VIP}")"
+    ask "media.${DOMAIN}" "${DNS_VIP}"; vip_rc=$?; vip_rw="${dns_addr}"
+    ask alive.gw-health "${DNS_VIP}"; vip_alive="${dns_addr}"
     if [[ ${agh_wizard} -eq 1 && ${vip_rc} -eq 9 ]]; then
       note "DNS via DNS_VIP — nothing answers there while this Pi holds it and AdGuard's wizard is pending (above)"
     elif [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
@@ -290,8 +335,8 @@ if [[ ${FAILOVER} -eq 1 ]]; then
         "${vip_alive:-nothing}" "${PI_LAN_IP}"
     fi
 
-    sb_rw="$(ask "media.${DOMAIN}" "${STANDBY_LAN_IP}")"; sb_rc=$?
-    sb_alive="$(ask alive.gw-health "${STANDBY_LAN_IP}")"
+    ask "media.${DOMAIN}" "${STANDBY_LAN_IP}"; sb_rc=$?; sb_rw="${dns_addr}"
+    ask alive.gw-health "${STANDBY_LAN_IP}"; sb_alive="${dns_addr}"
     if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
       standby_ok=1
       pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
@@ -312,6 +357,12 @@ KA_DROPPED='Disabling track script|track script .* not found|SECURITY VIOLATION|
 KA_DROPPED+='|Unable to set default user|Unable to set uid|not executable for uid|Cannot find script'
 KA_DROPPED+='|Permissions failure for script|Unable to access script|[Tt]rack file directory .* does not exist'
 KA_DROPPED+='| - removing'
+# The line keepalived's parent writes when a reload would change one of seven
+# settings only a restart can. It then signals no child, so the VRRP process
+# runs on with what it read before, whatever the file now says (keepalived
+# 2.3.3 keepalived/core/main.c:784-827 and :937-938, 2.2.7 :792-835 and
+# :945-946; observed with 2.3.3 built from its tag).
+KA_REFUSED='Cannot change .* at a reload'
 if [[ ${FAILOVER} -eq 0 ]]; then
   if [[ -n "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
     bad "only one of DNS_VIP and STANDBY_LAN_IP is set — failover needs both, or neither (make validate)"
@@ -340,13 +391,17 @@ else
   # then reads the whole configuration again (keepalived 2.3.3
   # keepalived/vrrp/vrrp_daemon.c:824, 2.2.7 :785). The parent's own
   # "Reloading ..." is no boundary: when it refuses a change it signals no
-  # child, and they run on as before (core/main.c reload_config, do_reload).
+  # child, and they run on as before (KA_REFUSED, above), which fails below.
   # The template starts no checker or BFD child, whose reloads log the same
   # word. The state is kept across a reload, so it is read from the whole run.
+  # The lines are kept by index: appending each to one string is quadratic
+  # under mawk, Debian's awk. Over 100,000 lines that took about two minutes
+  # on an x86 host, where this takes under a fifth of a second; the Pi was not
+  # timed.
   ka_loaded="${ka_log}"; ka_reloaded=0
   if grep -qx 'Reloading' <<<"${ka_log}"; then
     ka_reloaded=1
-    ka_loaded="$(awk '$0 == "Reloading" { kept = "" } { kept = kept $0 "\n" } END { printf "%s", kept }' <<<"${ka_log}")"
+    ka_loaded="$(awk '$0 == "Reloading" { n = 0 } { kept[++n] = $0 } END { for (i = 1; i <= n; i++) print kept[i] }' <<<"${ka_log}")"
   fi
   # PID 1's lines are readable only with the whole system journal. On a long
   # run the journal's size cap rotates away keepalived's start-up lines, and
@@ -374,6 +429,12 @@ else
       note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
     else
       pass "keepalived is active and its journal shows no dropped script, track file or VIP$( ((ka_reloaded)) && printf ' since its last reload')"
+    fi
+    refused="$(grep -E "${KA_REFUSED}" <<<"${ka_loaded}" | sort -u)"
+    if [[ -n "${refused}" ]]; then
+      bad "keepalived refused a reload, and runs on with the configuration it read before the change:"
+      printf '%s\n' "${refused}" | sed 's/^/      /'
+      printf '      sudo systemctl restart keepalived applies it, releasing DNS_VIP for a few seconds\n'
     fi
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
@@ -480,6 +541,29 @@ else
       bad "the standby sync last ran ${sync_min} min ago — the timer fires every 15 minutes, so it has stopped"
     fi
   fi
+fi
+# The sync trusts the standby's own certificate alone and stops at its expiry,
+# so its last 30 days fail here, daily, while there is time to renew it. The
+# file is held to validate.sh's shape first: openssl reads DER, which the sync
+# cannot, and only the first of several certificates, where the sync trusts each.
+if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+  :
+elif [[ -z "${STANDBY_ADGUARD_CERT:-}" || ! -r "${STANDBY_ADGUARD_CERT}" ]]; then
+  bad "STANDBY_ADGUARD_CERT is unset or unreadable — the sync cannot verify the standby (docs/07-standby.md §8)"
+elif sb_mode="$(stat -L -c %a "${STANDBY_ADGUARD_CERT}")" && (( (8#${sb_mode} & 8#004) == 0 )); then
+  bad "STANDBY_ADGUARD_CERT is mode ${sb_mode}, not readable by all, and the sync reads it as uid 1001: chmod 644 it"
+elif [[ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "${STANDBY_ADGUARD_CERT}")" != 1 ]] ||
+     grep -q -- 'PRIVATE KEY-----' "${STANDBY_ADGUARD_CERT}"; then
+  bad "STANDBY_ADGUARD_CERT is not one PEM certificate and nothing else — make validate says what is wrong"
+elif ! need openssl; then
+  skip "the standby's certificate — openssl is not installed"
+elif ! sb_end="$(openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -enddate 2>/dev/null)"; then
+  bad "STANDBY_ADGUARD_CERT is not a certificate openssl can read — the sync cannot verify the standby"
+elif ! openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+  bad "the standby's certificate ends ${sb_end#notAfter=}, within 30 days or already: make adguard on the"
+  printf '      standby renews it; copy its tls/adguard.crt to STANDBY_ADGUARD_CERT. The sync stops at expiry\n'
+else
+  pass "the standby's certificate, which the sync pins, is good until ${sb_end#notAfter=}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -740,12 +824,16 @@ else
   else
     pass "gw-docker-socket-proxy runs this checkout's template"
   fi
-  # The proxy's own image, already here, has a busybox wget; ${c} and ${p} are
-  # the probe shell's own.
+  # The proxy's own image, already here, has a busybox wget; ${c}, ${m}, ${t}
+  # and ${p} are the probe shell's own. Without its client every path would
+  # read as 000, a proxy that never answered, so the image is asked first.
   # shellcheck disable=SC2016
   sockprobe="$(timeout 120 docker run --rm --pull never --network gw_socket --read-only \
       --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
     c=gw-docker-socket-proxy
+    m=""
+    for t in wget sed tail; do command -v "${t}" >/dev/null || m="${m} ${t}"; done
+    [ -z "${m}" ] || { echo "MISSING${m}"; exit; }
     for p in "/containers/${c}/archive?path=/etc/hostname" "/v1.44/containers/${c}/archive?path=/etc/hostname" \
              "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
              "/containers/${c}/attach/ws?stream=1&stdin=1" \
@@ -755,7 +843,10 @@ else
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
     done' </dev/null 2>&1)"
-  if ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
+  missing="$(sed -n 's/^MISSING //p' <<<"${sockprobe}")"
+  if [[ -n "${missing}" ]]; then
+    bad "the socket proxy's image has no ${missing// / or }, which the probe runs in it, so what it serves under /containers was not asked: ${proxy_image}"
+  elif ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
     skip "what the socket proxy serves under /containers — no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
   else
     served=""; refused=""; unreached=""
@@ -791,6 +882,126 @@ if docker compose exec -T crowdsec cscli lapi status >/dev/null 2>&1; then
   pass "CrowdSec LAPI is answering"
 else
   bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
+fi
+
+# With context sharing on, every alert sent to a CrowdSec console carries the
+# paths of its requests, query strings and their tokens included. cscli console
+# enroll turns it on by default (cliconsole/console.go at v1.8.1), so a hand
+# enrolment without --disable context, or `cscli console enable -a`, would.
+# `-o raw` reads console.yaml and asks the Central API nothing.
+if ! console="$(docker compose exec -T crowdsec cscli console status -o raw 2>/dev/null)"; then
+  bad "could not read CrowdSec's console options — whether it shares alert context is unknown"
+elif grep -qx 'context,true' <<<"${console}"; then
+  bad "CrowdSec shares alert context with its console: every alert sent carries its requests' query strings"
+  printf '      docker compose exec crowdsec cscli console disable context, then docker compose restart crowdsec\n'
+elif grep -qx 'context,false' <<<"${console}"; then
+  pass "CrowdSec sends no alert context to a console"
+else
+  bad "could not find the context option in CrowdSec's console status — whether it shares alert context is unknown"
+fi
+
+# Detection itself, which nothing above shows: cscli lapi status passes with
+# every Traefik line unparsed, and a missing AppSec listener reads to the plugin
+# as unreachable, which crowdsecAppsecUnreachableBlock "false" lets through. A
+# load error in either ends the agent instead, which the restart check catches.
+# Traefik's log is read from its end at each start, so a CrowdSec that started
+# minutes ago may not have seen a line yet; Uptime Kuma writes one a minute.
+if ! need python3; then
+  skip "whether CrowdSec parses Traefik's log and AppSec answers — python3 is not installed"
+else
+  cs_up=0
+  cs_started="$(docker inspect -f '{{.State.StartedAt}}' gw-crowdsec 2>/dev/null)"
+  cs_start_s="$(date -d "${cs_started}" +%s 2>/dev/null)" && cs_up=$(( $(date +%s) - cs_start_s ))
+  acq="$(docker compose exec -T crowdsec cscli metrics show acquisition -o json 2>/dev/null)"
+  verdict="$(python3 -c '
+import json, sys
+try:
+    m = (json.load(sys.stdin) or {}).get("acquisition") or {}
+except ValueError:
+    raise SystemExit(print("UNREADABLE"))
+s = m.get("file:/var/log/traefik/access.log")
+if s is None:
+    raise SystemExit(print("NONE"))
+r, p, u = (int(s.get(k) or 0) for k in ("reads", "parsed", "unparsed"))
+# A stray line costs nothing; a label or parser that stopped matching costs all.
+print("IDLE" if r == 0 else "OK %d" % r if p and not u else
+      "SOME %d %d %d" % (r, p, u) if p and u * 100 <= r else "BAD %d %d %d" % (r, p, u))
+' <<<"${acq}" 2>/dev/null)"
+  case "${verdict}" in
+    NONE|IDLE)
+      if (( cs_up > 0 && cs_up < 300 )); then
+        skip "whether CrowdSec parses Traefik's log — it started ${cs_up} s ago and has read no line yet"
+      else
+        bad "CrowdSec has read no line of Traefik's access log since it started: its acquisition is gone, or Traefik writes elsewhere"
+      fi ;;
+    OK*) pass "CrowdSec parsed every one of the ${verdict#OK } Traefik log lines it read" ;;
+    SOME*)
+      read -r _ reads parsed unparsed <<<"${verdict}"
+      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started; ${unparsed} it could not" ;;
+    BAD*)
+      read -r _ reads parsed unparsed <<<"${verdict}"
+      bad "CrowdSec read ${reads} lines of Traefik's access log and parsed ${parsed} (${unparsed} not): its type label or the hub's parser no longer matches" ;;
+    *) bad "could not read CrowdSec's acquisition metrics — whether it parses Traefik's log is unknown" ;;
+  esac
+
+  # Parsed is not attributed: a field Traefik renamed is counted as parsed and
+  # leaves no source_ip for any scenario. The line goes to cscli by file, never
+  # as an argument, since an access-log line can carry a token in its query.
+  explained="$(docker compose exec -T crowdsec sh -c 'l=/tmp/smoke-explain.log
+    tail -n 1 /var/log/traefik/access.log > "$l" && cat "$l" && echo "--explain--" &&
+      cscli explain --file "$l" --type traefik -v 2>&1; rm -f "$l"' 2>/dev/null)"
+  attributed="$(python3 -c '
+import json, re, sys
+line, _, out = sys.stdin.read().partition("--explain--")
+if not line.strip():
+    raise SystemExit(print("EMPTY"))
+try:
+    host = json.loads(line).get("ClientHost") or ""
+except ValueError:
+    raise SystemExit(print("NOTJSON"))
+got = re.findall(r"evt\.Meta\.source_ip : (\S+)", out)
+print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (host, got[0] if got else "nothing"))
+' <<<"${explained}" 2>/dev/null)"
+  case "${attributed}" in
+    OK*) pass "CrowdSec attributes the last Traefik log line to its client, ${attributed#OK }" ;;
+    EMPTY) skip "whether CrowdSec attributes a Traefik line to its client — the access log is empty" ;;
+    NOHOST) bad "the last Traefik log line carries no ClientHost: its format changed, and CrowdSec can name no source" ;;
+    BAD*)
+      read -r _ host got <<<"${attributed}"
+      bad "CrowdSec parses the last Traefik log line to source_ip ${got}, not its ClientHost ${host}: no HTTP scenario can name a source" ;;
+    *) bad "could not have CrowdSec explain the last Traefik log line (${attributed:-no answer})" ;;
+  esac
+
+  # The README switches AppSec off with crowdsecAppsecEnabled "false", the
+  # plugin's default when unset (configuration.go:137 at v1.7.1); the plugin
+  # then asks nothing on 7422, and silence there is no fault. Traefik matches
+  # the key in any case and reads the value with strconv.ParseBool, so the key
+  # spelt any way with a value ParseBool takes for true means it asks.
+  cs_tmpl=config/templates/traefik/dynamic/crowdsec.yaml.tmpl
+  appsec_opt="$(sed -nE "s/^[[:space:]]*[\"']?crowdsecAppsecEnabled[\"']?:[[:space:]]*//Ip" "${cs_tmpl}" 2>/dev/null)"
+  if [[ -f "${cs_tmpl}" ]] && ! grep -Eq "^[\"']?(1|t|T|true|True|TRUE)[\"']?[[:space:]]*(#.*)?$" <<<"${appsec_opt}"; then
+    if grep -Eq "^source:[[:space:]]*[\"']?appsec" config/static/crowdsec/acquis.yaml; then
+      note "Traefik's plugin asks AppSec nothing, and acquis.yaml still runs it: the README's way to switch it off is half done"
+    else
+      note "AppSec is switched off: Traefik's plugin asks it nothing and acquis.yaml runs none, so no request is inspected"
+    fi
+  else
+    # AppSec asked as the plugin asks, with the plugin's key. The key reaches nc
+    # on stdin, from the shell's printf builtin, so it is in no process's argv.
+    appsec="$(docker compose exec -T crowdsec sh -c 'printf "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Crowdsec-Appsec-Api-Key: %s\r\nX-Crowdsec-Appsec-Ip: 127.0.0.1\r\nX-Crowdsec-Appsec-Host: smoke.invalid\r\nX-Crowdsec-Appsec-Verb: GET\r\nX-Crowdsec-Appsec-Uri: /\r\nX-Crowdsec-Appsec-User-Agent: gateway-smoke\r\nConnection: close\r\n\r\n" "${BOUNCER_KEY_traefik}" |
+      nc -w 5 127.0.0.1 7422 | head -n 1' 2>/dev/null | tr -d '\r')"
+    rules="$(docker compose exec -T crowdsec cscli appsec-rules list -o raw 2>/dev/null | awk -F, 'NR > 1 && $2 == "enabled" && $1 ~ /vpatch-/' | wc -l)"
+    if [[ "${appsec}" == "HTTP/1.1 200"* && "${rules}" -gt 0 ]]; then
+      pass "AppSec answers Traefik's key on 7422, with ${rules} virtual patches enabled"
+    elif [[ "${appsec}" == "HTTP/1.1 401"* ]]; then
+      bad "AppSec refuses Traefik's key (401), so the plugin answers 403 to every request it should inspect"
+      printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+    elif [[ -z "${appsec}" ]]; then
+      bad "nothing answered on CrowdSec's 7422: Traefik's plugin passes uninspected what it cannot reach"
+    else
+      bad "AppSec answered '${appsec}' on 7422 with ${rules:-0} virtual patches enabled — whether it inspects anything is unknown"
+    fi
+  fi
 fi
 
 # The host bouncer runs as root and enforces whatever answers at its api_url,
@@ -829,6 +1040,15 @@ fi
 # sees. A pull in the last two minutes proves a bouncer is loaded and its key
 # works; the plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
+# The plugin starts its decision stream once per process, with the key it read
+# then (bouncer.go at v1.7.1); a route rebuild hands AppSec a new key, never the
+# stream. So when the LAPI accepts the key in .env and Traefik still is not
+# pulling, it is pulling with an older one, and only recreating it helps.
+stale_stream_hint() {
+  [[ "$1" == traefik ]] || return 0
+  printf '      if bouncer-setup.sh then finds the key accepted, Traefik is pulling with an older\n'
+  printf '      one, read when it started: make reload, or docker compose up -d --force-recreate traefik\n'
+}
 if ! need python3; then
   skip "whether Traefik's plugin and the host bouncer pull decisions — python3 is not installed"
 elif ! pulls="$(docker compose exec -T crowdsec cscli bouncers list -o json 2>/dev/null)"; then
@@ -840,7 +1060,8 @@ else
     case "${age}" in
       never)
         bad "${what} (bouncer '${name}') has never pulled decisions: it has only just started, its key is refused, or it is not running"
-        printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n' ;;
+        printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+        stale_stream_hint "${name}" ;;
       *[!0-9]*|'')
         bad "could not read CrowdSec's bouncer list: ${age}" ;;
       *)
@@ -849,6 +1070,7 @@ else
         else
           bad "${what} last pulled decisions $((age / 60)) min ago (bouncer '${name}'): its key is refused, or it stopped"
           printf '      sudo ./scripts/bouncer-setup.sh registers both keys in .env again\n'
+          stale_stream_hint "${name}"
         fi ;;
     esac
   done < <(python3 -c '
@@ -872,6 +1094,7 @@ for name in ("traefik", "firewall"):
 ' <<<"${pulls}")
 fi
 
+bouncer_table=0
 if ! need systemctl; then
   skip "host bouncer — systemctl is not available"
 elif ! systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
@@ -884,12 +1107,208 @@ else
   if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
   if "${nftq[@]}" list table ip crowdsec >/dev/null 2>&1; then
     pass "the host bouncer is running and owns table ip crowdsec"
+    bouncer_table=1
   elif [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
     skip "the bouncer's table — nft needs root; re-run with sudo to check it"
   else
     bad "the bouncer is active but table ip crowdsec does not exist — it registered"
     printf '      and is enforcing nothing, which is indistinguishable from working\n'
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# A ban, end to end. Everything above holds while the bouncer drops nothing: a
+# set it fills that no rule reads, a rule that only counts, a chain on a hook
+# the packets never take. So a two-minute decision is added for an address in
+# RFC 5737's TEST-NET-3, which no client can hold, and it must reach a set in
+# table ip crowdsec within three of the bouncer's pulls, with a rule in each of
+# its input and forward chains dropping every packet from that set with only
+# counters and other drops ahead of it. The bouncer makes a set and its rules
+# for each decision origin when the first decision of that origin arrives
+# (cs-firewall-bouncer v0.0.36 pkg/nftables/nftables.go L142-171), so the first
+# run may leave an empty crowdsec-blacklists-cscli behind. Then a datagram
+# forged from the address is sent to 127.0.0.1, which loopback delivers without
+# a route lookup or source check, through the input hook. It must not arrive,
+# and the rule's counter must rise, while the same datagram from the next
+# address, which no decision names, does arrive; without that, something else
+# here drops forged loopback traffic and the first proves nothing. The forward
+# chain is read, not exercised. An EXIT trap deletes the decision when the run
+# ends or is interrupted; its two minutes are the backstop when the run is
+# killed outright.
+# ---------------------------------------------------------------------------
+ban_ip=203.0.113.250
+ban_peer=203.0.113.251
+pull="$(sed -n 's/^update_frequency: \([0-9]\{1,3\}\)s$/\1/p' config/templates/bouncer/firewall-bouncer.yaml.tmpl)"
+inside=""
+need python3 && inside="$(python3 -c '
+import ipaddress, sys
+found = []
+for name, value in zip(sys.argv[3::2], sys.argv[4::2]):
+    try:
+        net = ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        continue
+    if any(ipaddress.ip_address(a) in net for a in sys.argv[1:3]):
+        found.append("%s %s" % (name, value))
+print(", ".join(found))
+' "${ban_ip}" "${ban_peer}" LAN_SUBNET "${LAN_SUBNET:-}" WG_SUBNET "${WG_SUBNET:-}" \
+  DOCKER_SUBNET "${DOCKER_SUBNET:-}" DMZ_SUBNET "${DMZ_SUBNET:-}")"
+# The set of table ip crowdsec holding address $1, the hooks whose chains reach
+# a rule dropping every packet from that set, and the input rule's packet count.
+# The bouncer writes only counters and, per origin, a lookup, counter and drop
+# (v0.0.36 pkg/nftables/nftables_context.go L170-215, L275-346), so a chain is
+# read only as far as its first rule of any other kind: an accept, return, jump,
+# goto or verdict map ahead of the drop may let a packet past it.
+ban_state() {
+  "${nftq[@]}" -j list table ip crowdsec 2>/dev/null | python3 -c '
+import json, sys
+ip = sys.argv[1]
+try:
+    objs = [next(iter(o.items())) for o in json.load(sys.stdin)["nftables"]]
+except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+    sys.exit(print("unreadable"))
+hook = {o["name"]: o.get("hook") for k, o in objs if k == "chain"}
+counter = {o["name"]: o.get("packets", 0) for k, o in objs if k == "counter"}
+saddr = {"payload": {"protocol": "ip", "field": "saddr"}}
+best = None
+for k, s in objs:
+    if k != "set" or not any((e.get("elem") or {}).get("val") == ip if isinstance(e, dict) else e == ip
+                             for e in s.get("elem") or []):
+        continue
+    hooks, packets, ended = set(), -1, set()
+    for r in (o for k2, o in objs if k2 == "rule"):
+        if r.get("chain") in ended:
+            continue
+        ex = r.get("expr") or []
+        kinds = [next(iter(e)) for e in ex]
+        if set(kinds) - {"match", "counter", "log", "drop"}:
+            ended.add(r.get("chain"))
+            continue
+        if not ex or kinds.count("match") != 1 or kinds[-1] != "drop":
+            continue
+        m = ex[kinds.index("match")]["match"]
+        if m.get("left") != saddr or m.get("right") != "@" + s["name"] or m.get("op") not in ("==", "in"):
+            continue
+        ended.add(r.get("chain"))
+        hooks.add(hook.get(r.get("chain")))
+        if hook.get(r.get("chain")) == "input":
+            c = next((e["counter"] for e in ex if "counter" in e), None)
+            packets = counter.get(c, 0) if isinstance(c, str) else (c or {}).get("packets", -1)
+    row = (len(hooks & {"input", "forward"}), s["name"], ",".join(sorted(h for h in hooks if h)) or "-", packets)
+    best = max(best or row, row)
+if best:
+    print("%s %s %s" % best[1:])
+' "$1"
+}
+if [[ ${bouncer_table} -ne 1 ]]; then
+  skip "a ban end to end — table ip crowdsec could not be read above"
+elif ! need python3; then
+  skip "a ban end to end — python3 is not installed"
+elif [[ -z "${pull}" ]]; then
+  skip "a ban end to end — update_frequency in config/templates/bouncer/firewall-bouncer.yaml.tmpl is not whole seconds"
+elif [[ -n "${inside}" ]]; then
+  skip "a ban end to end — ${ban_ip} and ${ban_peer} must be no client's, and ${inside} covers them"
+elif state="$(ban_state "${ban_ip}")"; [[ "${state}" == unreadable ]]; then
+  skip "a ban end to end — nft -j list table ip crowdsec gave no JSON to read"
+elif [[ -n "${state}" ]]; then
+  skip "a ban end to end — ${ban_ip} is still in ${state%% *} from a run in the last two minutes; run again after"
+else
+  unban() { docker compose exec -T crowdsec cscli decisions delete --ip "${ban_ip}" >/dev/null 2>&1; }
+  # An EXIT trap set above, as the AdGuard check sets one, runs after unban and
+  # is set again once the decision is gone.
+  ban_trap="$(trap -p EXIT)"; ban_trap="${ban_trap#trap -- }"; ban_trap="${ban_trap% EXIT}"
+  eval "ban_trap=${ban_trap:-''}"
+  trap 'unban; eval "${ban_trap}"' EXIT
+  if ! added="$(docker compose exec -T crowdsec cscli decisions add --ip "${ban_ip}" --duration 2m \
+                  --reason "make smoke: a ban end to end" 2>&1)"; then
+    bad "CrowdSec would not add a two-minute decision for ${ban_ip}: $(tail -n 1 <<<"${added}")"
+  else
+    waited=0
+    while state="$(ban_state "${ban_ip}")"; [[ -z "${state}" ]] && (( waited < 3 * pull )); do
+      sleep 2; waited=$((waited + 2))
+    done
+    read -r ban_set ban_hooks ban_before <<<"${state}"
+    if [[ "${state}" == unreadable ]]; then
+      skip "a ban end to end — nft -j list table ip crowdsec stopped giving JSON to read"
+    elif [[ -z "${state}" ]]; then
+      bad "a decision for ${ban_ip} reached none of the host bouncer's sets in ${waited} s, three of its pulls: it takes no decisions from the LAPI"
+    elif [[ ",${ban_hooks}," != *,input,* || ",${ban_hooks}," != *,forward,* ]]; then
+      bad "${ban_ip} reached ${ban_set}, but table ip crowdsec drops every packet from that set, with only counters and other drops ahead, only on: ${ban_hooks} — the ban is held, not enforced"
+    else
+      if [[ "${EUID}" -eq 0 ]]; then pyq=(python3); else pyq=(sudo -n python3); fi
+      forged="$("${pyq[@]}" -c '
+import socket, struct, sys
+rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+rx.bind(("127.0.0.1", 0))
+rx.settimeout(1)
+port = rx.getsockname()[1]
+tx = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+for src in sys.argv[1:3]:
+    udp = struct.pack("!HHHH", port, port, 8 + len(src), 0) + src.encode()
+    tx.sendto(struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, socket.IPPROTO_UDP, 0,
+                          socket.inet_aton(src), socket.inet_aton("127.0.0.1")) + udp, ("127.0.0.1", 0))
+got = set()
+try:
+    while len(got) < 2:
+        data, peer = rx.recvfrom(64)
+        if data == peer[0].encode():
+            got.add(peer[0])
+except socket.timeout:
+    pass
+print(" ".join(str(int(a in got)) for a in sys.argv[1:3]))
+' "${ban_ip}" "${ban_peer}" 2>&1)"
+      read -r _ _ ban_after <<<"$(ban_state "${ban_ip}")"
+      # The verdict is the last line: sudo or python3 may warn on stderr first.
+      case "$(tail -n 1 <<<"${forged}")" in
+        "0 1")
+          if [[ "${ban_after}" =~ ^[0-9]+$ && "${ban_before}" =~ ^[0-9]+$ ]] && (( ban_after > ban_before )); then
+            pass "a ban drops packets: ${ban_ip} reached ${ban_set} after ${waited} s, whose rules drop it on input and forward with only counters and other drops ahead, and a datagram forged from it died on the input rule while one from ${ban_peer} arrived"
+          else
+            bad "a datagram forged from ${ban_ip} was dropped, but not by the bouncer's rule on ${ban_set}, whose counter went from ${ban_before} to ${ban_after:-nothing}"
+          fi ;;
+        "1 "*)
+          bad "a datagram forged from ${ban_ip} reached 127.0.0.1 although ${ban_ip} is in ${ban_set}: the bouncer's input chain does not drop it" ;;
+        "0 0")
+          skip "whether a ban drops a packet — a datagram forged from ${ban_peer}, which no decision names, did not arrive either, so something else here drops forged loopback traffic" ;;
+        *)
+          skip "whether a ban drops a packet — no datagram could be forged: $(tail -n 1 <<<"${forged}")" ;;
+      esac
+    fi
+  fi
+  unban
+  if [[ -n "${ban_trap}" ]]; then trap -- "${ban_trap}" EXIT; else trap - EXIT; fi
+fi
+
+# validate.sh holds the bouncer's configuration to the keys one release reads,
+# and nothing pins the release apt installs. Another may read a key
+# differently, or not at all, while every check above still passes. dpkg also
+# gives the version of a package removed but not purged; one held is installed.
+BOUNCER_AUDITED=(0.0.36 0.0.38)
+if ! need dpkg-query; then
+  skip "the host bouncer's release — dpkg-query is not available"
+elif ! bouncer_pkg="$(dpkg-query -W -f='${db:Status-Status} ${Version}' crowdsec-firewall-bouncer-nftables 2>/dev/null)" ||
+     [[ "${bouncer_pkg%% *}" != installed ]]; then
+  bad "crowdsec-firewall-bouncer-nftables is not installed${bouncer_pkg:+ (dpkg: ${bouncer_pkg%% *})}: sudo ./scripts/bouncer-setup.sh"
+else
+  bouncer_ver="${bouncer_pkg#* }"
+  bouncer_up="${bouncer_ver#*:}"; bouncer_up="${bouncer_up%%-*}"
+  if [[ " ${BOUNCER_AUDITED[*]} " == *" ${bouncer_up} "* ]]; then
+    pass "crowdsec-firewall-bouncer ${bouncer_ver} is a release its configuration was audited against"
+  else
+    bad "crowdsec-firewall-bouncer ${bouncer_ver} is installed, a release its configuration was not audited against (audited: ${BOUNCER_AUDITED[*]})"
+    printf '      audit the template and the key list in validate.sh at that tag, then add it to BOUNCER_AUDITED (AGENTS.md §7.8)\n'
+  fi
+fi
+
+# The bouncer merges a .yaml.local over its configuration (cfg.MergedConfig at
+# v0.0.36), and every check here reads the rendered template, not what the
+# bouncer runs: api_url there would undo the port only root can bind, silently.
+bouncer_conf=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+if [[ -e "${bouncer_conf}.local" ]]; then
+  bad "${bouncer_conf}.local exists and overrides the rendered bouncer configuration —"
+  printf '      fold what it sets into config/templates/bouncer/, then remove it\n'
+elif [[ -e "${bouncer_conf}" ]]; then
+  pass "no .yaml.local overrides the host bouncer's rendered configuration"
 fi
 
 # Debian's nftables.service stops with `nft flush ruleset`, and its package
@@ -915,13 +1334,17 @@ fi
 # wg-easy. From 15 it keeps its configuration in its own database, seeded once
 # from INIT_*, so .env reaches it only through wg-easy-config.sh, which make
 # reload runs. The database is the truth, so it is read and compared, by that
-# script's --check, so the comparison is written once.
+# script's --check, so the comparison is written once. The admin account is
+# root in the host network namespace, and every gw_edge container reaches its
+# login, so its TOTP must be on (AGENTS.md §5); that is read there too, since
+# the API's Basic authentication answers a TOTP account as it answers a wrong
+# password.
 # ---------------------------------------------------------------------------
 wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
-  0) pass "wg-easy's database agrees with .env, and its setup is closed" ;;
-  2) skip "wg-easy's database — ${wgcheck}" ;;
-  *) bad "wg-easy's database disagrees with .env, or could not be read:"
+  0) pass "wg-easy's database agrees with .env, its setup is closed, and every enabled admin account with a password has TOTP on" ;;
+  2) skip "wg-easy's database and its admins' TOTP — ${wgcheck}" ;;
+  *) bad "wg-easy's database disagrees with .env or has an admin without TOTP, or could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 
@@ -946,6 +1369,123 @@ case $? in
      printf '      instead. A binding named above as one no blueprint declares is removed in Authentik: an\n'
      printf '      apply never removes one.\n' ;;
 esac
+
+# ---------------------------------------------------------------------------
+# The outpost, asked as Traefik asks it. The comparison above reads what
+# Authentik holds; this asks whether it refuses. The authentik middleware sends
+# each request on a forward-auth route to authentik-server:9000 on gw_edge, and
+# the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
+# (2026.8.3 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
+# Pi a request through Traefik meets lan-only or admin-only first, as the chain
+# split above does, so the outpost is asked directly, for every forward-auth
+# host the blueprints declare: with no session, then with the session cookie it
+# issued but its signature altered, then with that cookie as issued, whose
+# session never signed in. Each must be sent to sign in at auth.${DOMAIN}
+# (handlers/mod.rs L85-130), and each answer sets the cookie again: a session id
+# kept only when the cookie's signature verifies, a new one otherwise. So the
+# altered cookie must come back with a new session id, and the issued one with
+# its own; without the second, the first proves nothing. The id is what follows
+# the cookie's 44-character HMAC once percent-decoded (cookie 0.18.1
+# src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
+# L220-225). Only the HMAC's first character is altered, an escape counting as
+# one, so an outpost that skipped the check would find the same id. A 2xx is the
+# request let through, and Traefik passes it on (v3.7.13
+# pkg/middlewares/auth/forward.go L285); a 404 is a host the outpost has no
+# provider for, answered by the core instead (src/server/mod.rs L259-290). The
+# outpost keeps nothing for a session that never signed in, so this writes
+# nothing.
+# ---------------------------------------------------------------------------
+ak_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_edge").IPAddress}}' gw-authentik-server 2>/dev/null)"
+[[ "${ak_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || ak_ip=""
+fa_hosts=""
+need python3 && fa_hosts="$("${ROOT}/scripts/authentik-blueprints.sh" --expected 2>/dev/null | python3 -c '
+import json, sys
+from urllib.parse import urlsplit
+try:
+    for provider in json.load(sys.stdin)["forward_auth"].values():
+        print(urlsplit(provider["external_host"]).hostname or "")
+except (ValueError, KeyError, TypeError, AttributeError):
+    pass
+' | sort -u | grep .)"
+# Sets ak_code, ak_where, ak_cookie and its session id ak_sid from the outpost's
+# answer for host $1, sending cookie $2 when given.
+outpost_ask() {
+  local cookie=() head signed
+  [[ -n "${2:-}" ]] && cookie=(-H "Cookie: $2")
+  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "X-Forwarded-Proto: https" \
+            -H "X-Forwarded-Host: $1" -H "X-Forwarded-Uri: /" -H "X-Forwarded-Method: GET" \
+            "http://${ak_ip}:9000/outpost.goauthentik.io/auth/traefik" 2>/dev/null | tr -d '\r')"
+  ak_code="$(awk 'NR == 1 {print $2}' <<<"${head}")"
+  ak_where="$(sed -n 's/^[Ll]ocation: //p' <<<"${head}" | head -n 1)"
+  ak_cookie="$(sed -n 's/^[Ss]et-[Cc]ookie: \(authentik_proxy_[0-9a-f]*=[^;]*\).*/\1/p' <<<"${head}" | head -n 1)"
+  signed="${ak_cookie#*=}"
+  printf -v signed '%b' "${signed//%/\\x}"
+  ak_sid="${signed:44}"
+}
+if ! need curl; then
+  skip "whether the outpost refuses a request without a session — curl is not installed"
+elif [[ -z "${ak_ip}" ]]; then
+  bad "gw-authentik-server has no gw_edge address, so Traefik's forward auth has no outpost to ask"
+elif [[ -z "${fa_hosts}" ]]; then
+  skip "whether the outpost refuses a request without a session — the blueprints' forward-auth hosts could not be read"
+else
+  signin="https://auth.${DOMAIN}/application/o/authorize/?"
+  admitted=""; unsigned=""; unkept=""; wrong=""; unreached=""; hosts=0
+  while read -r host; do
+    hosts=$((hosts + 1))
+    issued="" sid=""
+    for how in "no session" "an altered session cookie" "a session that never signed in"; do
+      case "${how}" in
+        "no session") outpost_ask "${host}" ;;
+        "an altered"*)
+          issued="${ak_cookie}" sid="${ak_sid}" value="${ak_cookie#*=}"
+          case "${value}" in
+            A*)   value="B${value:1}" ;;
+            %??*) value="A${value:3}" ;;
+            *)    value="A${value:1}" ;;
+          esac
+          outpost_ask "${host}" "${issued%%=*}=${value}" ;;
+        *) outpost_ask "${host}" "${issued}" ;;
+      esac
+      case "${ak_code}" in
+        302) if [[ "${ak_where}" != "${signin}"* ]]; then
+               wrong+="${host} (${how}: 302 to ${ak_where:-nowhere}) "
+             elif [[ -z "${ak_sid}" ]]; then
+               wrong+="${host} (${how}: no session cookie in the answer) "
+             elif [[ "${how}" == "an altered"* && "${ak_sid}" == "${sid}" ]]; then
+               unsigned+="${host} "
+             elif [[ "${how}" == "a session"* && "${ak_sid}" != "${sid}" ]]; then
+               unkept+="${host} "
+             else
+               continue
+             fi ;;
+        2??) admitted+="${host} (${how}: ${ak_code}) " ;;
+        404) wrong+="${host} (404: the outpost has no provider for it) " ;;
+        "")  unreached+="${host} " ;;
+        *)   wrong+="${host} (${how}: ${ak_code}) " ;;
+      esac
+      break
+    done
+  done <<<"${fa_hosts}"
+  if [[ -n "${admitted}" ]]; then
+    bad "the embedded outpost let requests through without a signed-in session: ${admitted% } — anyone who reaches those routes is in"
+  fi
+  if [[ -n "${unsigned}" ]]; then
+    bad "the embedded outpost kept the session of a cookie whose signature was altered: ${unsigned% } — it takes any session id it is handed as its own"
+  fi
+  if [[ -n "${unkept}" ]]; then
+    bad "the embedded outpost began a new session for its own cookie sent back unaltered: ${unkept% } — so a new one for an altered cookie proves nothing"
+  fi
+  if [[ -n "${wrong}" ]]; then
+    bad "the embedded outpost did not answer these with a redirect to sign in at auth.${DOMAIN} and a session cookie: ${wrong% }"
+  fi
+  if [[ -n "${unreached}" ]]; then
+    bad "gw-authentik-server did not answer on ${ak_ip}:9000 for: ${unreached% } — Traefik answers 500 on their routes"
+  fi
+  if [[ -z "${admitted}${unsigned}${unkept}${wrong}${unreached}" ]]; then
+    pass "the embedded outpost sends all ${hosts} forward-auth hosts to sign in at auth.${DOMAIN}, with no session, with its cookie's signature altered, which it replaced, and with its cookie as issued, which it kept"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # Uptime Kuma, live: the one thing watching between these runs, and so the one
@@ -1114,38 +1654,24 @@ ROUTERPY
 fi
 
 # ---------------------------------------------------------------------------
-# The public record. Nothing here creates it, every other check passes without
-# it, and only someone away from the house can see it fail — which is exactly
-# why it belongs in a check that runs at home. Comparing against the WAN
-# address as seen from outside is what catches the stale record; comparing
-# against Cloudflare's ranges is what catches the proxied one.
+# The public record. Nothing here creates it but the optional DDNS updater,
+# every other check passes without it, and only someone away from the house
+# can see it fail — which is exactly why it belongs in a check that runs at
+# home. Comparing against the WAN address as seen from outside is what catches
+# the stale record; comparing against Cloudflare's ranges is what catches the
+# proxied one. With the updater on, the record must also hold what the updater
+# last set, read from its own log, and its last cycle must have finished: it
+# keeps a record's proxy status as it finds it (AGENTS.md §5), so a record
+# proxied by hand stays proxied, and only this says so.
 # ---------------------------------------------------------------------------
-if ! need dig || ! need curl; then
-  skip "public DNS record — dig and curl are both needed"
-else
-  wan=""
-  for svc in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
-    wan="$(curl -sS --max-time 8 "${svc}" 2>/dev/null | tr -d '[:space:]')"
-    [[ "${wan}" =~ ^[0-9.]+$ ]] && break || wan=""
-  done
-  # dig prints its own errors on stdout, ";; no servers could be reached" last
-  # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
-  # answers and dig's status says whether 1.1.1.1 replied at all (ask, above).
-  public="$(ask "${WG_HOST}" 1.1.1.1)"; pub_rc=$?
-
-  if [[ ${pub_rc} -ne 0 ]]; then
-    skip "public DNS record — 1.1.1.1 did not answer for ${WG_HOST} (dig exit ${pub_rc})"
-  elif [[ -z "${public}" ]]; then
-    bad "${WG_HOST} does not resolve publicly — no peer outside the house can find wg0"
-  elif [[ -z "${wan}" ]]; then
-    skip "public record comparison — could not determine this connection's WAN address"
-  elif [[ "${public}" == "${wan}" ]]; then
-    pass "${WG_HOST} resolves to ${public}, which is this connection's WAN address"
-  else
-    bad "${WG_HOST} resolves to ${public}, but this connection's WAN address is ${wan}."
-    if need python3; then
-      cf="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
-      if [[ -n "${cf}" ]] && printf '%s' "${cf}" | python3 -c '
+# Why WG_HOST answers an address it should not. A Cloudflare address means the
+# record is proxied, which WireGuard cannot cross; anything else, the second
+# argument says.
+explain_record() {  # explain_record ADDRESS OTHERWISE
+  local cf
+  need python3 || return 0
+  cf="$(curl -sS --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null)"
+  if [[ -n "${cf}" ]] && printf '%s' "${cf}" | python3 -c '
 import ipaddress, sys
 a = ipaddress.ip_address(sys.argv[1])
 for line in sys.stdin:
@@ -1158,34 +1684,114 @@ for line in sys.stdin:
     except ValueError:
         continue
 raise SystemExit(1)
-' "${public}" 2>/dev/null; then
-        printf '      That is a Cloudflare address: the record is proxied. WireGuard cannot\n'
-        printf '      work through it, CrowdSec will ban the edge, and HTTP/3 is inert.\n'
-        printf '      Set the record to DNS-only (grey cloud).\n'
-      else
-        printf '      The record is stale — it points at a WAN address you no longer have.\n'
-      fi
-    fi
+' "$1" 2>/dev/null; then
+    printf '      That is a Cloudflare address: the record is proxied. WireGuard cannot\n'
+    printf '      work through it, CrowdSec will ban the edge, and HTTP/3 is inert.\n'
+    printf '      Set the record to DNS-only (grey cloud).\n'
+    [[ -n "${CF_DDNS_API_TOKEN:-}" ]] &&
+      printf '      The DDNS updater keeps the proxy status it finds, so it will not.\n'
+  else
+    printf '      %s\n' "$2"
+  fi
+  return 0
+}
+
+# What the DDNS updater last set, from its log, as state|address|line: the
+# address of the last cycle that confirmed WG_HOST's A record, and whether the
+# newest cycle did (ok), is under way (pending) or failed. favonia 1.17.1
+# opens each cycle with its detection and closes it with one of three lines
+# on the record (internal/updater/updater.go, internal/setter/setter.go), read
+# here without its name: it keeps WG_HOST's alone, which make validate
+# requires, and prints the name as it reads it, end dots dropped and an xn--
+# label in Unicode (internal/domain/fqdn.go), not as .env spells it. Its
+# failures begin "Failed to" or "Could not". EMOJI is false in the stack.
+ddns_state() {
+  docker logs --tail 400 gw-cloudflare-ddns 2>&1 | awk '
+    { line = tolower($0) }
+    match($0, /Detected IPv4 address: [0-9.]+$/) {
+      seen = substr($0, RSTART + 23); state = "pending"; why = ""; next
+    }
+    line ~ /^[^a-z]*(the a records for .* are already up to date|updated an outdated a record for |added a new a record for )/ {
+      if (state != "failed") { set = seen; state = "ok" }
+      next
+    }
+    line ~ /^[^a-z]*(failed to|could not|no valid ipv4)/ { state = "failed"; why = $0 }
+    END { print state "|" set "|" why }'
+}
+
+if ! need dig || ! need curl; then
+  skip "public DNS record — dig and curl are both needed"
+else
+  wan=""
+  for svc in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
+    wan="$(curl -sS --max-time 8 "${svc}" 2>/dev/null | tr -d '[:space:]')"
+    [[ "${wan}" =~ ^[0-9.]+$ ]] && break || wan=""
+  done
+  # dig prints its own errors on stdout, ";; no servers could be reached" last
+  # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
+  # answers, and the reply's status says whether 1.1.1.1 said anything about
+  # the name (ask, above). A SERVFAIL is 1.1.1.1 failing to resolve it, which
+  # is this record's failure; a REFUSED is about the asker, not the name.
+  ask "${WG_HOST}" 1.1.1.1; pub_rc=$?; public="${dns_addr}"
+
+  ddns_set=""
+  if [[ -n "${CF_DDNS_API_TOKEN:-}" ]]; then
+    IFS='|' read -r ddns_now ddns_set ddns_why <<<"$(ddns_state)"
+    case "${ddns_now}" in
+      ok) ;;
+      pending) [[ -n "${ddns_set}" ]] ||
+        skip "the DDNS updater's first cycle — it has detected an address and not yet confirmed ${WG_HOST}" ;;
+      failed)
+        bad "the DDNS updater's last cycle did not confirm ${WG_HOST}'s record:"
+        printf '      %s\n' "${ddns_why}"
+        printf '      docker logs gw-cloudflare-ddns says why. "Invalid access token": make a new token\n'
+        printf '      (docs/01-install.md). "No valid IPv4 addresses": it reached neither Cloudflare nor DNS;\n'
+        printf '      make reload loads the gw-ddns rules if they are missing, and restarts it only then;\n'
+        printf '      docker restart gw-cloudflare-ddns runs a cycle at once\n' ;;
+      *) bad "gw-cloudflare-ddns has logged no cycle — the DDNS updater is not running: docker logs gw-cloudflare-ddns" ;;
+    esac
+  fi
+
+  if [[ ${pub_rc} -ne 0 && "${dns_status}" != SERVFAIL ]]; then
+    skip "public DNS record — 1.1.1.1 gave no answer for ${WG_HOST} (${dns_status})"
+  elif [[ -z "${public}" ]]; then
+    bad "${WG_HOST} does not resolve publicly (1.1.1.1 answers ${dns_status}) — no peer outside the house can find wg0"
+  elif [[ -n "${ddns_set}" && "${public}" != "${ddns_set}" ]]; then
+    bad "${WG_HOST} resolves to ${public}, but the DDNS updater last set ${ddns_set}."
+    explain_record "${public}" "Changed outside the updater, or 1.1.1.1 still holds the old answer for up to its TTL."
+  elif [[ -z "${wan}" ]]; then
+    skip "public record comparison — could not determine this connection's WAN address"
+  elif [[ "${public}" == "${wan}" && -n "${ddns_set}" ]]; then
+    pass "${WG_HOST} resolves to ${public}, the address the DDNS updater last set and this connection's WAN address"
+  elif [[ "${public}" == "${wan}" ]]; then
+    pass "${WG_HOST} resolves to ${public}, which is this connection's WAN address"
+  elif [[ -n "${ddns_set}" ]]; then
+    bad "${WG_HOST} resolves to ${public}, which the DDNS updater set, but this connection's WAN address is ${wan}."
+    printf '      Cloudflare'"'"'s trace, which the updater reads, and %s disagree about it.\n' "${svc}"
+  else
+    bad "${WG_HOST} resolves to ${public}, but this connection's WAN address is ${wan}."
+    explain_record "${public}" "The record is stale — it points at a WAN address you no longer have."
   fi
 
   # The private zone. AdGuard answers every name in DOMAIN, and a public record
   # for one points the internet at a gateway that serves it nothing: it only
   # says the name exists. The random label catches a wildcard. Each name's own
-  # dig status is the control that 1.1.1.1 was asked: no reply is not "no
+  # reply is the control that 1.1.1.1 was asked: only NOERROR and NXDOMAIN say
+  # whether it has a record, and no reply, a SERVFAIL or a REFUSED is not "no
   # record".
-  if [[ ${pub_rc} -ne 0 ]]; then
+  if [[ ${pub_rc} -eq 9 ]]; then
     skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for WG_HOST, so it was not asked"
   else
     leaked=""; unasked=""
     for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
-      addr="$(ask "${name}" 1.1.1.1)" || { unasked+="${name} "; continue; }
-      [[ -n "${addr}" ]] && leaked+="${name} -> ${addr}; "
+      ask "${name}" 1.1.1.1 || { unasked+="${name} (${dns_status}), "; continue; }
+      [[ -n "${dns_addr}" ]] && leaked+="${name} -> ${dns_addr}; "
     done
     if [[ -n "${leaked}" ]]; then
       bad "the private zone resolves publicly: ${leaked%; }"
       printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
     elif [[ -n "${unasked}" ]]; then
-      skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for ${unasked% }"
+      skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for ${unasked%, }"
     else
       pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
     fi
@@ -1209,8 +1815,9 @@ else
 fi
 echo
 echo "What it cannot see: whether any device uses $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP) as its only resolver,"
-echo "anything resolving over DoH, and the chain split (test those from a LAN"
-echo "client with client-check.sh — docs/02-networking.md explains why); the"
-echo "standby's own filtering and memory (its make smoke); and a dual MASTER that"
-echo "has already healed (read both nodes' keepalived journals, docs/07-standby.md)."
+echo "or IPv6 from the router, anything resolving over DoH, and the chain split"
+echo "(test those from a LAN client with client-check.sh — docs/02-networking.md"
+echo "and docs/05-router.md §1 explain why); the standby's own filtering and"
+echo "memory (its make smoke); and a dual MASTER that has already healed (read both"
+echo "nodes' keepalived journals, docs/07-standby.md)."
 exit "${fail}"

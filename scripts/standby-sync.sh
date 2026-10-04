@@ -16,6 +16,11 @@
 #
 # This Pi owns what is mirrored; the standby owns its blocklists, query log and
 # statistics. Edit the Pi, never the standby (docs/07-standby.md).
+#
+# The standby is reached over HTTPS on 3443 only, trusting STANDBY_ADGUARD_CERT,
+# the certificate its adguard-setup.sh made, and nothing else: here and in the
+# tool's container alike. A certificate that does not verify fails the run;
+# nothing falls back to plain HTTP.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +39,7 @@ die()  { printf 'FAIL  %s\n' "$1" >&2; exit 1; }
 # the environment load_env exported, never through argv.
 syncpy() {
   python3 - "$@" <<'SYNCPY'
-import base64, json, os, sys, urllib.error, urllib.request
+import base64, json, os, ssl, sys, urllib.error, urllib.request
 
 SIDES = {
     "origin": ("SYNC_ORIGIN_URL", "ADGUARD_USER", "ADGUARD_PASSWORD", "this Pi"),
@@ -84,7 +89,16 @@ def fetch(side):
     base = os.environ[url_var].rstrip("/") + "/control"
     auth = "Basic " + base64.b64encode(
         ("%s:%s" % (os.environ[user_var], os.environ[pw_var])).encode()).decode()
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    handlers = [urllib.request.ProxyHandler({})]
+    if side == "replica":
+        if not base.startswith("https://"):
+            sys.exit("%s: %s is not https - its password never travels in plain HTTP" % (label, base))
+        try:
+            pinned = ssl.create_default_context(cafile=os.environ["STANDBY_ADGUARD_CERT"])
+        except (OSError, ssl.SSLError) as exc:
+            sys.exit("%s: cannot load STANDBY_ADGUARD_CERT: %s" % (label, exc))
+        handlers.append(urllib.request.HTTPSHandler(context=pinned))
+    opener = urllib.request.build_opener(*handlers)
 
     def get(path):
         req = urllib.request.Request(base + path)
@@ -310,10 +324,12 @@ for var in ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PA
   [[ -n "${!var:-}" ]] ||
     die "${var} is unset in .env; the sync needs both AdGuard accounts (schedule.sh installs it only then)"
 done
-# validate.sh refuses this too, but the timer never runs validate, and the
-# standby's password crosses the LAN in cleartext on every push.
+# validate.sh refuses both of these too, but the timer never runs validate. The
+# standby holds its own password, and this Pi's must never be on it.
 [[ "${STANDBY_ADGUARD_PASSWORD}" != "${ADGUARD_PASSWORD}" ]] ||
-  die "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD; the push would send this Pi's admin password over the LAN"
+  die "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD; the standby would hold this Pi's admin password"
+[[ -n "${STANDBY_ADGUARD_CERT:-}" && -r "${STANDBY_ADGUARD_CERT}" ]] ||
+  die "STANDBY_ADGUARD_CERT is unset or unreadable; the standby is reached only over HTTPS, trusting its own certificate (docs/07-standby.md §8)"
 for var in STANDBY_LAN_IP PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || die "${var} is unset in .env"
 done
@@ -349,7 +365,7 @@ agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddr
 [[ -n "${agh_ip}" && "${agh_ip}" != "<no value>" ]] ||
   die "push held: gw-adguardhome has no address on gw_dns - is the stack up?"
 export SYNC_ORIGIN_URL="http://${agh_ip}:3000"
-export SYNC_REPLICA_URL="http://${STANDBY_LAN_IP}:3000"
+export SYNC_REPLICA_URL="https://${STANDBY_LAN_IP}:3443"
 
 syncpy snapshot origin "${WORK}/pi.json" || die "push held: cannot read this Pi's AdGuard"
 # The tool deletes every standby rewrite this Pi lacks. Without the wildcard

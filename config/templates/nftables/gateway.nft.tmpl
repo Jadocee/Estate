@@ -2,8 +2,8 @@
 
 # Only the gateway tables are replaced. The firewall bouncer owns a separate
 # `crowdsec` table hooked at priority -20, ahead of everything below; never
-# flush the whole ruleset to apply this file or every active ban is discarded
-# until the bouncer's next refresh.
+# flush the whole ruleset to apply this file or every active ban is gone until
+# the bouncer restarts, since it builds its table only when it starts.
 
 table inet gateway
 delete table inet gateway
@@ -21,10 +21,15 @@ table inet gateway {
     elements = { ${WG_SUBNET} }
   }
 
+  # Who reaches sshd, and wg-easy's API on 51821 directly; its route through
+  # Traefik stays on chain-internal. TRUSTED_ADMIN_LAN is LAN_SUBNET, or
+  # ADMIN_SUBNET once TRUSTED_ADMIN_NARROW=1: it is never in .env, and
+  # scripts/trusted-admin.sh derives it for every script that renders this file
+  # (AGENTS.md §5, .env.example).
   set trusted_admin {
     type ipv4_addr
     flags interval
-    elements = { ${LAN_SUBNET}, ${WG_SUBNET} }
+    elements = { ${TRUSTED_ADMIN_LAN}, ${WG_SUBNET} }
   }
 
   set docker_nets {
@@ -93,7 +98,8 @@ table inet gateway {
     # account row).
     iifname "gw-edge" ip daddr ${PI_LAN_IP} tcp dport 51821 accept comment "Traefik's route and Kuma's monitor reach the wg-easy API"
 
-    # The standby sits inside trusted_admin by address, so its drops come first.
+    # The standby sits inside trusted_admin by address while that is the whole
+    # LAN, so its drops come first; narrowed, they still do.
     jump standby_input
 
     ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"
@@ -114,16 +120,27 @@ table inet gateway {
 
     tcp flags syn tcp option maxseg size set rt mtu comment "clamp MSS, prevents VPN stalls on PPPoE links"
 
+    # Docker DNATs a port published on 127.0.0.1, the LAPI's 808, for a packet
+    # addressed to it from any interface, before the routing decision. A host
+    # that sends 127.0.0.1:808 to this Pi therefore arrives here DNAT'd to the
+    # LAPI, past every `ct status dnat` below, and only Docker's raw drop, which
+    # can be turned off, stood in its way (AGENTS.md §7.21). The host's own
+    # connections to it never pass this chain.
+    ct original ip daddr 127.0.0.0/8 drop comment "a loopback publish is the host's alone"
+
     # AdGuard, Traefik and Squid are containers with published ports, so Docker
     # DNATs their traffic in prerouting. By the time a packet arrives here its
     # destination is the container address and it is being FORWARDED - it never
     # reaches the input chain. The DMZ's three permitted services are therefore
     # granted here; the input chain's DMZ rules cover only host-namespace
-    # services, of which wg-easy's UI is the one that matters.
-    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 53 accept comment "DMZ resolves via AdGuard"
-    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport 53 accept
-    iifname "${DMZ_IF}" ip daddr @docker_nets tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
-    iifname "${DMZ_IF}" ip daddr @docker_nets udp dport 443 accept comment "HTTP/3"
+    # services, of which wg-easy's UI is the one that matters. `ct status dnat`
+    # tells a published port from a packet routed at a container's own address,
+    # which reaches AdGuard and Traefik there wherever Docker's raw drop is off,
+    # and under gateway mode nat-unprotected Unbound too, around AdGuard.
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat udp dport 53 accept comment "DMZ resolves via AdGuard"
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport 53 accept
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
+    iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat udp dport 443 accept comment "HTTP/3"
 
     iifname "${DMZ_IF}" ip daddr @lan_nets drop comment "DMZ must not initiate into the LAN"
     iifname "${DMZ_IF}" ip daddr @vpn_nets drop comment "DMZ must not initiate into the VPN"
@@ -136,8 +153,20 @@ table inet gateway {
     # to try (docs/05-router.md §11). Under CGNAT the router's WAN address is in
     # 100.64.0.0/10, which nothing here has business with either; a public WAN
     # address cannot be named here, so the router must refuse by source.
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ip daddr ${ROUTER_IP} drop comment "containers must not reach the router"
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
+
+    # gw_ddns holds the DDNS updater alone, and it needs two things: Cloudflare
+    # over HTTPS, and DNS, which Docker's embedded resolver forwards from inside
+    # the container's namespace to the resolvers host-prep.sh sets, so through
+    # here (moby docker-v29.8.1 daemon/libnetwork/resolver.go L483-L499). It
+    # holds a token that edits WG_HOST's zone, and reaches nothing else: no
+    # private address, no other port. Above the wg0 and bridge accepts, which
+    # would admit what these drop.
+    iifname "gw-ddns" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "the DDNS updater reaches no private address"
+    iifname "gw-ddns" oifname "${LAN_IF}" tcp dport 443 accept comment "the DDNS updater asks Cloudflare"
+    iifname "gw-ddns" oifname "${LAN_IF}" meta l4proto { tcp, udp } th dport 53 accept comment "and resolves through Docker's DNS"
+    iifname "gw-ddns" drop comment "and does nothing else"
 
     # Egress is an allowlist by exclusion: everything private is dropped first,
     # so a private range that is not one of the sets above cannot slip through
@@ -162,12 +191,16 @@ table inet gateway {
     # outside the LAN, and they stop here rather than at Traefik's allowlists.
     iifname "${LAN_IF}" ip saddr != @lan_nets ip daddr @docker_nets meta l4proto { tcp, udp } th dport { 80, 443 } drop comment "nothing is public: Traefik answers the LAN, wg0 and the DMZ"
 
-    # Peers leave wg0 masqueraded to PI_LAN_IP, the one address the media VM
-    # admits, so to the VM a peer is Traefik. Its apps are reached through the
-    # routes, where chain-admin applies; SSH stays open for administration.
+    # Peers leave wg0 masqueraded to PI_LAN_IP, the one address each proxied VM
+    # admits, so to a VM a peer is Traefik. Their apps are reached through the
+    # routes, where chain-admin applies; SSH stays open for administration. A
+    # VM added to the file provider needs its own line here.
     iifname "wg0" ip daddr ${VM_MEDIA_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the media VM through Traefik, not around it"
+    iifname "wg0" ip daddr ${VM_APPS_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the apps VM through Traefik, not around it"
 
-    iifname "wg0" accept comment "VPN peers reach LAN, DMZ and internet"
+    # By interface: peers reach the containers as the LAN does, through the
+    # published-port accept below, and not at the containers' own addresses.
+    iifname "wg0" oifname { "${LAN_IF}", "${DMZ_IF}" } accept comment "VPN peers reach LAN, DMZ and internet"
     oifname "wg0" accept
 
     # The LAN's own addresses only. The router reaches the DMZ through its
@@ -179,20 +212,34 @@ table inet gateway {
     # Named, not `br-*`. The wildcard also matched any bridge Docker happened to
     # create - another Compose project's default network, a hand-made one - and
     # handed its containers the same forwarded-traffic trust as the gateway's
-    # own. host-prep.sh pins these five names and validate.sh fails if the two
+    # own. host-prep.sh pins these six names and validate.sh fails if the two
     # lists drift apart. Adding a network is now a deliberate act in both places.
     #
-    # All five, including the `internal` ones: container-to-container traffic on
+    # All six, including the `internal` ones: container-to-container traffic on
     # one bridge still traverses this chain with iifname == oifname, so leaving
-    # gw-identity out would cut Authentik off from its own database.
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "container egress and same-bridge traffic"
-    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security" } accept comment "published-port DNAT into containers"
+    # gw-identity out would cut Authentik off from its own database. gw-ddns
+    # meets its own drop above first, so here it gains nothing.
+    #
+    # Into a bridge from anywhere else, only what Docker DNAT'd from a published
+    # port. The rest was routed at a container's own address - by a LAN host
+    # with a route to DOCKER_SUBNET via this Pi, say. Docker drops that itself on
+    # the internal networks in every configuration, and on the other four for
+    # an unpublished port unless gateway mode is nat-unprotected, but a
+    # published port, the LAPI's 8080 included, is stopped there only by its
+    # raw drop, which can be turned off (AGENTS.md §7.21). The DDNS updater
+    # publishes none, so from outside the bridges nothing reaches it. Spell the
+    # test `ct status dnat` and nothing else: with `!=`, `==` or braces nft
+    # compares the whole status word, which on a DNAT'd flow holds other bits
+    # besides, so `!= dnat` matches it and `== dnat` never does.
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } accept comment "container egress and same-bridge traffic"
+    oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
     # docker0 stays: an ad-hoc `docker run` for troubleshooting lands there, and
     # unlike `br-*` it is one named interface rather than a pattern. Nothing in
     # this deployment uses it - backup.sh and restore.sh mount volumes and need
     # no network - so it can be removed if that trade is ever worth making.
+    # Into it, as into the six, only a published port.
     iifname "docker0" accept
-    oifname "docker0" accept
+    oifname "docker0" ct status dnat accept
 
     limit rate 5/minute log prefix "nft-forward-drop " level info
     counter comment "dropped-forward"

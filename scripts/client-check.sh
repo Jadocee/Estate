@@ -7,6 +7,10 @@
 #   on the client:  eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"
 #                   ./scripts/client-check.sh [--strict]
 #
+# With TRUSTED_ADMIN_NARROW=1 the Pi refuses SSH from outside ADMIN_SUBNET,
+# where the run proving chain-admin refuses the LAN is made: paste what make
+# client-env prints on the Pi into that client's shell instead.
+#
 # Why a second script exists at all: the Pi is not the LAN's default gateway
 # and cannot observe LAN traffic, so "is this device using AdGuard" is a
 # question only the device can answer. And Docker source-NATs a connection
@@ -35,7 +39,7 @@ for arg in "$@"; do
   case "${arg}" in
     --strict) STRICT=1 ;;
     --print-env) MODE=print-env ;;
-    -h|--help) sed -n '2,29p' "$0" | sed 's/^# *//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# *//'; exit 0 ;;
     *) echo "Unknown argument: ${arg}" >&2; exit 1 ;;
   esac
 done
@@ -606,7 +610,7 @@ else
       5*)  bad "admin-only admitted this client but forward auth failed (${code}) — Traefik cannot reach Authentik" ;;
       *)   bad "pve.${DOMAIN} → ${code}: expected the forward-auth redirect (302)" ;;
     esac
-    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${ADMIN_SUBNET}; run once from an ordinary LAN address"
+    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${ADMIN_SUBNET}; run once from an ordinary LAN address, given make client-env's output by hand if it cannot ssh to the Pi"
   else
     case "${code}" in
       403) pass "chain-admin refuses this client, which is outside ${ADMIN_SUBNET} (pve.${DOMAIN} → 403)" ;;
