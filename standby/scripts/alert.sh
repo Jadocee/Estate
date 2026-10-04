@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reports a failed standby unit to ALERT_URL. Invoked by systemd, never by hand:
 # scripts/schedule.sh writes standby-alert@.service and puts
-# OnFailure=standby-alert@%n.service on standby-watch.service and
-# standby-smoke.service. Adapted from the gateway's alert.sh.
+# OnFailure=standby-alert@%n.service on standby-watch.service,
+# standby-smoke.service and, when HEARTBEAT_URL is set,
+# standby-heartbeat.service. Adapted from the gateway's alert.sh.
 #
 # Guarded, as on the gateway: with ALERT_URL unset, schedule.sh installs neither
 # the template unit nor the OnFailure lines, and removes both if they are
@@ -60,6 +61,14 @@ case "${UNIT}" in
     repeat_secs=3600
     priority=high
     meaning="this standby holds DNS_VIP (the Pi 4 is down, unhealthy or handed over), holds it while the Pi still answers (a split-brain, the Pi's Unbound or clock failing, or a handover: the watch's journal says which), or its keepalived is not running cleanly"
+    ;;
+  # The heartbeat fails only when HEARTBEAT_URL could not be told, every five
+  # minutes. One miss is a blip on the way out; two in a row is a ping that is
+  # not arriving, which a deleted or mistyped check never pages for.
+  standby-heartbeat.service)
+    threshold=2
+    repeat_secs=3600
+    meaning="this standby could not tell HEARTBEAT_URL whether it is healthy, so the check off-site hears nothing from it"
     ;;
   standby-smoke.service)
     threshold=2

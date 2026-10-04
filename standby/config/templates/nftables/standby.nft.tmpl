@@ -37,7 +37,7 @@ table inet standby {
 
     ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
 
-    # DNS and AdGuard's admin port are published container ports, so their
+    # DNS and AdGuard's admin ports are published container ports, so their
     # traffic is DNATed and forwarded and never reaches this chain; see forward.
     # sshd is the one host service offered. The gateway drops what it forwards
     # to port 22 at STANDBY_LAN_IP and at DNS_VIP, so PI_LAN_IP as a source is a
@@ -66,8 +66,9 @@ table inet standby {
     iifname "${LAN_IF}" oifname "sb-dns" ct status dnat meta l4proto { tcp, udp } th dport 53 ip saddr @lan_nets accept comment "the LAN resolves through AdGuard"
     # PI_LAN_IP is also every VPN peer and container the gateway masquerades;
     # the gateway forwards nothing to this port but gw_dns traffic, where its
-    # sync runs, so here the source is that network or the gateway host.
-    iifname "${LAN_IF}" oifname "sb-dns" ct status dnat tcp dport 3000 ip saddr ${PI_LAN_IP} accept comment "the gateway's sync reaches AdGuard's API"
+    # sync runs, so here the source is that network or the gateway host. HTTPS
+    # only: nothing admits AdGuard's plain-HTTP port 3000 from the LAN.
+    iifname "${LAN_IF}" oifname "sb-dns" ct status dnat tcp dport 3443 ip saddr ${PI_LAN_IP} accept comment "the gateway's sync reaches AdGuard's API over HTTPS"
 
     iifname "sb-dns" oifname "sb-dns" accept comment "AdGuard to Unbound, and same-bridge traffic"
 

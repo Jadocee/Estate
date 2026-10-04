@@ -56,19 +56,22 @@ services:
     # without it the bind fails and takes STANDBY_LAN_IP:53 down with the
     # container.
     #
-    # 3000 is AdGuard's admin API, published because the gateway's sync pushes
-    # to it at STANDBY_LAN_IP:3000 in plain HTTP. standby.nft forwards it from
-    # PI_LAN_IP alone, and the gateway forwards nothing to it but gw_dns
+    # 3443 is AdGuard's admin API over HTTPS, with the certificate
+    # adguard-setup.sh makes, published because the gateway's sync pushes to it
+    # at STANDBY_LAN_IP:3443 and pins that certificate. standby.nft forwards it
+    # from PI_LAN_IP alone, and the gateway forwards nothing to it but gw_dns
     # traffic, where its sync container runs - so that source means the gateway
     # host or that network, not a VPN peer or another container it masquerades.
-    # adguard-setup.sh reaches it from this host, which never meets the forward
-    # chain; a person reaches it with ssh -L from ADMIN_SUBNET.
+    # 3000 is the same API in plain HTTP, for this host alone: standby.nft
+    # forwards nothing to it, so only adguard-setup.sh, smoke.sh and ssh -L from
+    # ADMIN_SUBNET reach it, from this host, which never meets the forward chain.
     ports:
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:53:53/udp"
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:53:53/tcp"
       - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/udp"
       - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/tcp"
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3000:3000/tcp"
+      - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3443:3443/tcp"
     volumes:
       - adguard-work:/opt/adguardhome/work
       - adguard-conf:/opt/adguardhome/conf

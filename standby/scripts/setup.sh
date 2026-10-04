@@ -35,9 +35,9 @@ STEPS=(
   "host|yes|Docker's settings, sysctls, memory cgroup, radios, resolver, sb_dns (scripts/host-prep.sh)"
   "firewall|yes|Static address and default-drop policy, auto-reverting (scripts/firewall-setup.sh)"
   "stack|no|Start the containers over the loaded firewall (docker compose up -d)"
-  "adguard|no|Close AdGuard's setup wizard and apply the standby's settings (scripts/adguard-setup.sh)"
+  "adguard|no|Close AdGuard's setup wizard and apply the standby's settings and certificate (scripts/adguard-setup.sh)"
   "failover|yes|keepalived: take DNS_VIP whenever the Pi 4 cannot hold it (scripts/failover-setup.sh)"
-  "schedule|yes|Five-minute takeover watch, daily smoke test, alerts (scripts/schedule.sh)"
+  "schedule|yes|Five-minute takeover watch, daily smoke test, alerts, heartbeat (scripts/schedule.sh)"
   "smoke|no|Prove the standby actually works (scripts/smoke.sh)"
 )
 
@@ -148,6 +148,7 @@ PY
       STANDBY_LAN_IP      this Zero's own address
       DNS_VIP             the floating address the router's DHCP advertises
       ALERT_URL           optional: its own ntfy topic, not the gateway's
+      HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's
 
     Then, on the Pi 4, copy this file's ADGUARD_USER and ADGUARD_PASSWORD into
     the gateway's .env as STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD.
@@ -257,7 +258,8 @@ Setup complete. What is left happens on the gateway and the router:
 
   1. Gateway   in selfhost-gateway's .env, set STANDBY_ADGUARD_USER and
                STANDBY_ADGUARD_PASSWORD to this standby's ADGUARD_USER and
-               ADGUARD_PASSWORD, then on the Pi 4:
+               ADGUARD_PASSWORD, copy tls/adguard.crt (never a key) to the
+               Pi 4 and name it there as STANDBY_ADGUARD_CERT, then on the Pi 4:
                  sudo ./scripts/schedule.sh   (installs the 15-minute sync)
                  make standby-sync            (the first push, verified)
                From then on, edit AdGuard on the Pi, never here: the next

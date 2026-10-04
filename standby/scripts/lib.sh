@@ -25,6 +25,15 @@ render_trees() {
     sh "${root}/scripts/render.sh"
 }
 
+# The blueprints and the monitors are YAML, read by python3 through PyYAML,
+# which Raspberry Pi OS does not install with python3. Asked first, so a step
+# does not fail on it after minutes of waiting for what it would read.
+require_pyyaml() {
+  python3 -c 'import yaml' 2>/dev/null && return 0
+  echo "PyYAML is missing, and ${1:?} reads YAML with it: sudo apt install python3-yaml" >&2
+  return 1
+}
+
 require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }
