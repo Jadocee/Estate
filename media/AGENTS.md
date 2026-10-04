@@ -418,13 +418,14 @@ make smoke
     Alpine's package patches only `redis.conf` (aports, `community/redis`),
     which `/app/redis.conf` replaces, so the real image keeps upstream's
     default, on. `make smoke` fails it if that is wrong.
-18. **Sign-in was tested against a stand-in identity provider**, not
-    Authentik 2026.8.3, which the disk could not hold beside the rest: an
-    OpenID provider on the Pi's address with the issuer, scopes and
-    `groups` claim Authentik's defaults give, under a test CA. Authentik's
-    own refusal of someone in neither group, its second factor and its
-    "logged out" page are the gateway's, and were not run with Homarr. Nor
-    was forward auth: the chain measured in section 8 had no outpost.
+18. **Sign-in has not run through the Pi itself.** It ran against
+    Authentik 2026.8.3 with the gateway's blueprints, its embedded outpost
+    and Traefik v3.7.13 serving the gateway's rendered routes and
+    middlewares (section 8), but under a test CA in place of Let's
+    Encrypt's wildcard, on one Docker bridge standing for both the LAN and
+    `media_ingress`, with CrowdSec's plugin a no-op, without this VM's
+    firewall in the path, and with Seerr and Jellyfin as stand-ins behind
+    their routes. WireGuard was not in it.
 19. **Homarr answers its neighbours around nginx, and around forward
     auth.** Next.js on 3000 and the websocket server on 3001 listen on every
     interface, so every container on `media_ingress` and `media_apps`
@@ -1626,3 +1627,44 @@ model `COMPOSE_FILE` starts.
     client ID, secret, groups and issuer were what its `access.yaml`
     declares. Its one failure was Jellyfin's client secret, which the two
     test `.env` files do not share.
+- Homarr against Authentik 2026.8.3 (`authentik/server:2026.8.3`, the same
+  index digest as GHCR's), from the gateway's `identity.yaml` with its
+  blueprints applied by its own `authentik-blueprints.sh`, and Traefik
+  v3.7.13 serving the gateway's rendered `media.yaml`, `middlewares.yaml` and
+  `authentik.yaml` under a test CA, the outpost answering forward auth for
+  `home.${DOMAIN}` (section 7, item 18, says what stood in). Homarr ran from
+  `stacks/dashboard.yaml` on the stand-in image, with a test override for
+  names and the CA. alice was in `jellyfin-users`, bob in `gateway-admins`,
+  carol in neither, each with a TOTP device; Playwright drove Chromium:
+  - From an empty `CONFIG_ROOT/homarr`, `homarr.sh` bootstrapped and
+    converged, its discovery reaching Authentik through Traefik from
+    `172.30.2.75`; a second converge set nothing. `--check` passed before
+    the sign-ins and after them, which it counted as two accounts made
+    through Authentik.
+  - Anonymous, `/`, `/boards/media`, `/boards/admin`, `/manage` and a tRPC
+    path each ended on Authentik's sign-in form.
+  - alice, through her password and second factor, landed on the media
+    board, with Jellyfin's and Seerr's tiles and the calendar showing the
+    stand-in Radarr's film; her account had no e-mail and no permission.
+    Seerr's tile opened `https://requests.${DOMAIN}` through the gateway's
+    route. `/boards/admin` said "Board not found"; the admin board by name,
+    saving the media board and the qBittorrent integration each got 404,
+    and `integration.all` was empty. With the IDs, `widget.downloads.pause`
+    and `widget.indexerManager.testAllIndexers` got 403, and neither
+    stand-in heard from her.
+  - bob landed on the admin board, saw the stand-in's torrent, and its
+    "Pause all clients/items" reached qBittorrent; testing the indexers
+    reached Prowlarr. He opened the media board too, and saving the admin
+    board got 404.
+  - carol passed forward auth, `home` being unbound, and Authentik refused
+    her Homarr's client ("Permission denied"); Homarr had no session for her
+    and listed her no board.
+  - Homarr's Log-out landed on Authentik's "You've logged out of Homarr
+    forward auth" page, and the next visit signed straight back in.
+  - With `interact` granted per integration, as first declared, alice's two
+    calls succeeded and reached the stand-ins, and a request with no session
+    read the download list (section 5, item 25).
+  - Through the gateway's `chain-identity` as it stood, a cold-cache load of
+    Authentik's sign-in page had 30 or 31 of 89 requests answered 429 and
+    never drew its form (the gateway's AGENTS.md section 5). Without its
+    rate limit, none of 94, and no 429 on `home.${DOMAIN}` in any run.
