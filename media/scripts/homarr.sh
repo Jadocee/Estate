@@ -931,7 +931,7 @@ def homes_part(api, want, board_ids):
                 out.append(("home", g["name"], "the home board of %s is not %s" % (g["name"], g["home"] or "none")))
         order = [g["name"] for g in have if g["name"] != EVERYONE]
         if order[:len(declared)] != declared:
-            out.append(("order", None, "the groups stand in the order %s, not with %s first" % (listed(order), ", ".join(declared))))
+            out.append(("order", None, "the groups stand in the order %s, not with %s first" % (", ".join(order) or "none", ", ".join(declared))))
         return out
     have = read()
     off = wrong(have)

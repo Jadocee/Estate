@@ -1713,3 +1713,9 @@ model `COMPOSE_FILE` starts.
     and `jellyfin-users` added to the admin board's viewers. The first two
     passed before; each now fails, naming the group or the widget, and the
     file as it stands passes.
+  - The groups' order is named as Homarr holds it. With `jellyfin-users`,
+    `gateway-admins` and `credentials-admin` saved in that order, the
+    previous `--check` named them sorted, `credentials-admin,
+    gateway-admins, jellyfin-users`, and its converge said the same; this
+    one names them in Homarr's order, a converge put `gateway-admins` and
+    `jellyfin-users` first, and `--check` passed.
