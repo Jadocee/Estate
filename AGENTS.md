@@ -1368,8 +1368,13 @@ runs is worse than no step.
     open turns the board's fetches into redirects until the page is loaded
     again, and Homarr reads an account's groups only at sign-in, so a member
     removed from `jellyfin-users` keeps that board until Homarr's session
-    ends, up to the 12 hours selfhost-media sets. None of it has run against
-    Authentik and Homarr together.
+    ends, up to the 12 hours selfhost-media sets. The sign-out was run
+    against Authentik 2026.8.3 with the blueprints applied and a stand-in
+    for Homarr's image (selfhost-media AGENTS.md section 8): Homarr's
+    Log-out landed on Authentik's "You've logged out of Homarr forward auth"
+    page, which offers "Log out of authentik", and the next load of
+    `home.${DOMAIN}` signed straight back in with no second factor asked.
+    The other two were not run against Authentik.
 
 ---
 
