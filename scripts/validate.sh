@@ -4614,6 +4614,12 @@ else:
     if "rate-limit" in household:
         out.append("FAIL chain-household carries rate-limit, which answers part of a Homarr board's first load 429")
 
+# chain-identity serves Authentik's sign-in page, whose first load exceeds a
+# rate limit as a board's does (AGENTS.md §5).
+if "rate-limit" in chain("chain-identity"):
+    out.append("FAIL chain-identity carries rate-limit, which answers part of Authentik's sign-in page's first load "
+               "429, so the page never draws")
+
 lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
 
 # Exact coverage, not a per-range test: two halves of the LAN cover it while

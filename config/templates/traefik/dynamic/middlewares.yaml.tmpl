@@ -95,14 +95,15 @@ http:
 
     # Authentik's own routes. Every household device signs in here, so it
     # admits the whole of lan-only rather than admin-only, and it cannot sit
-    # behind the authentication it provides. Nothing else may use it.
+    # behind the authentication it provides. Nothing else may use it. No rate
+    # limit: the sign-in page's first load is some 90 requests within half a
+    # second, which rate-limit answers 429 in part, and the page never draws.
     chain-identity:
       chain:
         middlewares:
           - crowdsec
           - security-headers
           - lan-only
-          - rate-limit
           - compress
 
     chain-internal:

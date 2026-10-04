@@ -47,7 +47,7 @@ flowchart TB
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
-  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, rate-limit, and<br/>on chain-authenticated,<br/>authentik"])
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, and on<br/>chain-authenticated,<br/>rate-limit and authentik"])
   TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
 
   DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
