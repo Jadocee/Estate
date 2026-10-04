@@ -244,8 +244,13 @@ not converge; `make validate` runs it.
   its only administrator, and exists for the script. Homarr offers no sign-in
   with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never
   kept: its key, `HOMARR_API_KEY`, is. The `stack` step makes both on a
-  one-off Homarr that publishes nothing, before Homarr first starts, so its
-  onboarding is never offered to anyone else.
+  one-off Homarr that publishes nothing, whenever Homarr's database is
+  missing or its onboarding is not finished, whatever `.env` holds, and so
+  do `make up`, `make restart`, `make update`, `make dashboard` and
+  `make restore`, so its onboarding is offered to no one else. Only a plain
+  `docker compose up -d` skips that. Who finished an onboarding is not read:
+  a database someone finished on Homarr's own page is left as it is until
+  `make dashboard` fails on it, naming the remedy.
 - **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
   ends its session and the gateway's for `home.${DOMAIN}`, and shows
   Authentik's page, whose "Log out of authentik" ends Authentik's own; until

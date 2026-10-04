@@ -280,8 +280,9 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
-  # Homarr's first start offers its onboarding to whoever claims it first, so
-  # its account and key are made before Compose starts it (homarr.sh).
+  # Homarr offers its onboarding to whoever claims it first on a database
+  # without its account, so the account is made before Compose starts it
+  # (homarr.sh).
   ./scripts/homarr.sh --bootstrap
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its

@@ -382,7 +382,10 @@ encrypted (docs/05-operations.md).
    library. Then mount both (step 4).
 3. Install the stack with your `.env` (docs/02-install.md, section 3).
 4. Restore the newest archive:
-   `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`.
+   `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`. With
+   Homarr on, step 3 made a new key for the empty database it found: put
+   back the `HOMARR_API_KEY` your saved `.env` holds, or empty it and
+   `make dashboard`.
 
 ## 5. The way back in
 

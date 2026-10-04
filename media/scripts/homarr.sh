@@ -12,8 +12,8 @@
 #   sign-in          - Authentik alone, and its discovery document as Homarr
 #                      reaches it
 #
-#   ./scripts/homarr.sh               converge; makes the account first if HOMARR_API_KEY is empty
-#   ./scripts/homarr.sh --bootstrap   only make the account and its key, if HOMARR_API_KEY is empty
+#   ./scripts/homarr.sh               converge; makes the account first if Homarr's database needs it
+#   ./scripts/homarr.sh --bootstrap   only make the account and its key, if Homarr's database needs it
 #   ./scripts/homarr.sh --check       report drift, change nothing
 #   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Docker
 #
@@ -41,7 +41,6 @@ if [[ "${mode}" != expected ]] && ! profile_on homarr; then
   [[ "${mode}" == bootstrap ]] || echo "skip  Homarr is not configured (the homarr profile is off)"
   exit 0
 fi
-[[ "${mode}" == bootstrap && -n "${HOMARR_API_KEY:-}" ]] && exit 0
 if [[ "${mode}" != bootstrap ]] && ! python3 -c 'import yaml' 2>/dev/null; then
   echo "PyYAML is missing, and config/static/homarr/dashboard.yaml is YAML: sudo apt install python3-yaml" >&2
   exit 2
@@ -1063,9 +1062,10 @@ fi
 # --- the account -------------------------------------------------------------------
 # Homarr's onboarding belongs to whoever claims it first, so the account and
 # its key are made on a one-off that publishes no port and offers passwords,
-# before the service first serves anyone. Without its key, a converge makes
-# them again: on a database that has the account, by resetting its password
-# through Homarr's own CLI.
+# before the service serves anyone from a database without them: a new one, a
+# lost one, or one restored from before the profile was on, whatever .env
+# holds. Without its key, a converge makes them again: on a database that has
+# the account, by resetting its password through Homarr's own CLI.
 bootstrap_undo() {
   docker rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
   if [[ "$1" == true ]]; then docker compose up -d --no-deps homarr >/dev/null 2>&1 || true; fi
@@ -1102,12 +1102,38 @@ bootstrap() {
   load_env "${ROOT}/.env"
 }
 
-if [[ -z "${HOMARR_API_KEY:-}" ]]; then
-  if [[ "${mode}" == check ]]; then
+# Where onboarding stands in the database Compose would start Homarr on, read
+# by the image's own node (node:sqlite, Node 24) in a container with no
+# network: "absent" without one. Homarr's every write locks the whole file
+# (journal mode delete), so the read waits up to five seconds for one, as
+# Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js);
+# node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
+onboarding() {
+  local image
+  image="$(docker compose config --images homarr 2>/dev/null)" || return 1
+  # shellcheck disable=SC2016  # JavaScript, not the shell's
+  docker run --rm --quiet --network none --user "${PUID}:${PGID}" --entrypoint node \
+    --mount "type=bind,src=${CONFIG_ROOT},dst=/config,readonly" "${image}" -e '
+      const path = "/config/homarr/db/db.sqlite";
+      try { require("node:fs").statSync(path); } catch (e) { if (e.code === "ENOENT") { console.log("absent"); process.exit(0); } throw e; }
+      const { DatabaseSync } = require("node:sqlite");
+      const row = new DatabaseSync(path, { readOnly: true, timeout: 5000 }).prepare("SELECT step FROM onboarding").get();
+      console.log(row ? row.step : "none");'
+}
+
+if [[ "${mode}" == check ]]; then
+  if [[ -z "${HOMARR_API_KEY:-}" ]]; then
     echo "FAIL  HOMARR_API_KEY is empty: make dashboard makes it"
     exit 1
   fi
-  bootstrap
+else
+  step="$(onboarding)" || true
+  case "${step}" in
+    finish) [[ -n "${HOMARR_API_KEY:-}" ]] || bootstrap ;;
+    absent|start|user|group|setup) bootstrap ;;
+    *) echo "FAIL  where onboarding stands in ${CONFIG_ROOT}/homarr/db/db.sqlite could not be read (${step:-no answer}), so Homarr is left as it is" >&2
+       exit 1 ;;
+  esac
   [[ "${mode}" == bootstrap ]] && exit 0
 fi
 

@@ -79,7 +79,7 @@ make setup
 | `host` | root | the account, the trees, `daemon.json`, the five networks |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
-| `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr first starts (step 7 below), and waits for every container |
+| `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a private indexer in Prowlarr without a Seed Ratio; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 10 below) |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
@@ -173,8 +173,8 @@ Authentik session first and then for the app's own login.
    `HOMARR_SECRET_ENCRYPTION_KEY`; the `firewall` step loads Homarr's one
    exception, to the Pi's 443 for Authentik, and waits for `keep`; the `stack`
    step makes Homarr's only local account, `homarr-converge`, and its key,
-   `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr first
-   serves anyone; the `dashboard` step declares the rest. On the Pi, add
+   `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr
+   serves anyone from its database; the `dashboard` step declares the rest. On the Pi, add
    `homarr` to the gateway's `MEDIA_PROFILES` and `make reload` there, so
    Uptime Kuma watches it. Then open `https://home.${DOMAIN}` from any LAN
    device or WireGuard peer: Authentik asks for the password and the second

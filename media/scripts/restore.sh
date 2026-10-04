@@ -142,9 +142,13 @@ restore_pg jellystat-db media-jellystat-db "${scratch}/postgres/jellystat.dump" 
 restore_pg dispatcharr media-dispatcharr "${scratch}/postgres/dispatcharr.dump" \
   "pgrep -f bin/uwsgi" -h /var/run/postgresql -U dispatch -d dispatcharr
 
+# A database restored from before the homarr profile was on has no account,
+# and Homarr would offer its onboarding to the first person through Authentik.
 if [[ -n "${SUDO_USER:-}" ]] && command -v sudo >/dev/null; then
+  sudo -u "${SUDO_USER}" "${ROOT}/scripts/homarr.sh" --bootstrap
   sudo -u "${SUDO_USER}" docker compose up -d
 else
+  "${ROOT}/scripts/homarr.sh" --bootstrap
   docker compose up -d
 fi
 echo "Restored. Check the apps, then remove ${aside} once satisfied."

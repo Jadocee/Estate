@@ -140,7 +140,8 @@ groups allow and so has to know who they are.
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
-  Homarr with `credentials` on, before the service first starts. The one-off
+  Homarr with `credentials` on, before the service starts on a database
+  without it, as `homarr.sh` reads the database itself. The one-off
   publishes nothing, so for its minute only the VM and the containers on its
   two networks reach it; it is removed before the service starts. Its
   password is generated, used once to make the key, and never stored. The
