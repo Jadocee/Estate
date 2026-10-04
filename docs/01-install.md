@@ -1200,7 +1200,9 @@ ahead of the code.
      access and is why the worker has none. Each `chain-admin` application is
      bound to `gateway-admins`, so a household member who can sign in still
      cannot open Sonarr, Proxmox or Dozzle; `api.<domain>`, on
-     `chain-authenticated`, admits anyone who can sign in;
+     `chain-authenticated`, and `home.<domain>`, on `chain-household`, admit
+     anyone who can sign in, and Homarr's own sign-in then decides who gets a
+     board;
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
      `JELLYFIN_OIDC_CLIENT_SECRET`: selfhost-media's docs/02-install.md takes
      it from there;

@@ -5,9 +5,9 @@
 #
 # Every chain-admin router has an application here bound to gateway-admins.
 # An application with no binding admits anyone who can sign in, which is what
-# chain-authenticated means and nothing else may. make validate fails on a
-# router without its provider, a provider without its router, and an admin
-# application without its binding.
+# chain-authenticated and chain-household mean and nothing else may. make
+# validate fails on a router without its provider, a provider without its
+# router, and an admin application without its binding.
 #
 # The worker applies this when it first finds it and whenever the file
 # changes. DOMAIN and JELLYFIN_OIDC_CLIENT_SECRET arrive through the worker's
@@ -332,36 +332,6 @@ entries:
       identifiers: {slug: api}
       attrs: {name: DMZ API, group: DMZ, provider: !KeyOf provider-api}
 
-  outpost:
-    # authentik_host is where the outpost sends a browser to sign in; empty,
-    # the embedded one sends it to http://localhost. Both attributes are
-    # replaced rather than merged, so a provider attached here by hand is
-    # dropped at the next apply: a new route's provider belongs above.
-    - model: authentik_outposts.outpost
-      identifiers:
-        managed: goauthentik.io/outposts/embedded
-      attrs:
-        config:
-          authentik_host: !Format [https://auth.%s, !Context domain]
-        providers:
-          - !KeyOf provider-pve
-          - !KeyOf provider-apps
-          - !KeyOf provider-logs
-          - !KeyOf provider-status
-          - !KeyOf provider-qbit
-          - !KeyOf provider-prowlarr
-          - !KeyOf provider-sonarr
-          - !KeyOf provider-radarr
-          - !KeyOf provider-bazarr
-          - !KeyOf provider-lidarr
-          - !KeyOf provider-bookshelf
-          - !KeyOf provider-autobrr
-          - !KeyOf provider-iptv
-          - !KeyOf provider-stats
-          - !KeyOf provider-tdarr
-          - !KeyOf provider-profilarr
-          - !KeyOf provider-api
-
   jellyfin:
     # Upstream's profile scope, but preferred_username is sso-<username>. The
     # SSO plugin signs that claim in as whichever Jellyfin account bears the
@@ -423,3 +393,50 @@ entries:
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-jellyfin, group: !KeyOf jellyfin-admins}
       attrs: {order: 1}
+
+  homarr:
+    # Forward auth on home.DOMAIN, unbound like the DMZ API's: anyone who can
+    # sign in passes the edge, and Homarr's own sign-in decides who gets a
+    # board. Hidden from the library: it guards the host, and opens nothing.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-home
+      identifiers: {name: Homarr forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://home.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-home
+      identifiers: {slug: home}
+      attrs: {name: Homarr forward auth, group: Media, provider: !KeyOf provider-home, meta_hide: true}
+
+  outpost:
+    # authentik_host is where the outpost sends a browser to sign in; empty,
+    # the embedded one sends it to http://localhost. Both attributes are
+    # replaced rather than merged, so a provider attached here by hand is
+    # dropped at the next apply: a new route's provider belongs above. Last,
+    # since Authentik resolves !KeyOf only to an entry it has already applied.
+    - model: authentik_outposts.outpost
+      identifiers:
+        managed: goauthentik.io/outposts/embedded
+      attrs:
+        config:
+          authentik_host: !Format [https://auth.%s, !Context domain]
+        providers:
+          - !KeyOf provider-pve
+          - !KeyOf provider-apps
+          - !KeyOf provider-logs
+          - !KeyOf provider-status
+          - !KeyOf provider-qbit
+          - !KeyOf provider-prowlarr
+          - !KeyOf provider-sonarr
+          - !KeyOf provider-radarr
+          - !KeyOf provider-bazarr
+          - !KeyOf provider-lidarr
+          - !KeyOf provider-bookshelf
+          - !KeyOf provider-autobrr
+          - !KeyOf provider-iptv
+          - !KeyOf provider-stats
+          - !KeyOf provider-tdarr
+          - !KeyOf provider-profilarr
+          - !KeyOf provider-home
+          - !KeyOf provider-api

@@ -90,7 +90,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH aside"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: home<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM - selfhost-media"]
     direction TB
@@ -107,7 +107,7 @@ flowchart TB
 
 | Concern | The gateway | selfhost-media |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
@@ -150,11 +150,12 @@ each monitor's profile and path with the service it watches.
 ### Placement — resolved
 
 **The media VM stays on the LAN, reached from outside over WireGuard**, with
-Jellyfin and Seerr on `chain-internal` and every other UI on `chain-admin`. A
-media stack wants LAN storage, and the DMZ policy drops DMZ → LAN; placing it
-in the DMZ would force storage onto a virtual disk or a passthrough controller
-to avoid punching an SMB/NFS hole through the boundary, and would publish
-nothing: the DMZ answers the LAN and WireGuard peers only, like every route.
+Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household` and every
+other UI on `chain-admin`. A media stack wants LAN storage, and the DMZ policy
+drops DMZ → LAN; placing it in the DMZ would force storage onto a virtual disk
+or a passthrough controller to avoid punching an SMB/NFS hole through the
+boundary, and would publish nothing: the DMZ answers the LAN and WireGuard
+peers only, like every route.
 
 Consequences, accepted deliberately:
 

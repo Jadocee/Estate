@@ -137,6 +137,12 @@ monitors:
     profile: requests
     url: http://${VM_MEDIA_HOST}:5055/api/v1/status
     routers: [seerr]
+  homarr:
+    name: Homarr
+    group: media
+    profile: homarr
+    url: http://${VM_MEDIA_HOST}:7575/api/health/live
+    routers: [homarr]
   bazarr:
     name: Bazarr
     group: media

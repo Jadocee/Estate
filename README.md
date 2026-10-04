@@ -159,13 +159,15 @@ matches the resolved address.
    512 MB cannot hold the Pi's. One advertised address rather than two keeps
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
-4. **Four middleware chains, one per router, none open to the internet.**
+4. **Five middleware chains, one per router, none open to the internet.**
    `chain-internal` (the LAN and VPN), `chain-authenticated` (the same, plus
-   forward auth), `chain-identity` (Authentik's own routes) and `chain-admin`
-   (a narrower admin range, plus forward auth — a television on the LAN is not
-   in the admin range, so `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it;
-   a direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic,
-   which only the host's own firewall can refuse, docs/08-proxmox.md §8).
+   forward auth and a rate limit), `chain-household` (the same without the
+   rate limit, which a dashboard's first load exceeds: Homarr's),
+   `chain-identity` (Authentik's own routes) and `chain-admin` (a narrower
+   admin range, plus forward auth — a television on the LAN is not in the
+   admin range, so `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a
+   direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic, which
+   only the host's own firewall can refuse, docs/08-proxmox.md §8).
    Every router picks exactly one, and validation fails if any
    router has none, or has one that would answer a caller from outside the LAN
    and WireGuard — so a forward put back on the router would publish nothing.

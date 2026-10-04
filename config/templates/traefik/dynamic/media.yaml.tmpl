@@ -91,6 +91,25 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Household-facing, and behind forward auth as well as Homarr's own
+    # sign-in through Authentik: no board answers anyone Authentik has not
+    # signed in, whatever Homarr's settings say. chain-household, because a
+    # board's first load is some 65 requests within a second, which
+    # chain-authenticated's rate limit answers 429 in part.
+    homarr:
+      rule: 'Host(`home.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: homarr
+      middlewares:
+        - chain-household
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     bazarr:
       rule: 'Host(`bazarr.${DOMAIN}`)'
       entryPoints:
@@ -245,6 +264,12 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:5055'
+
+    homarr:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:7575'
 
     bazarr:
       loadBalancer:

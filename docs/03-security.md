@@ -43,7 +43,7 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal or chain-admin —<br/>no crowdsec middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin"])
+  CH -->|"chain-internal, chain-admin or<br/>chain-household — no crowdsec<br/>middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin and<br/>chain-household"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
@@ -323,12 +323,12 @@ completes, and every login after presents one. Recovery codes count as a
 device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
-`chain-admin` and `chain-authenticated`, and OpenID clients such as Jellyfin's
-SSO plugin, and the invitation flow, which runs the same stage before a new
-account's first session begins. Tested against 2026.8.3: a first login was
-stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP, and completed;
-an edit to the stage was caught by the smoke check and undone by
-`scripts/authentik-blueprints.sh`.
+`chain-admin`, `chain-authenticated` and `chain-household`, and OpenID clients
+such as Jellyfin's SSO plugin, and the invitation flow, which runs the same
+stage before a new account's first session begins. Tested against 2026.8.3: a
+first login was stopped at the stage, offered WebAuthn or TOTP, enrolled TOTP,
+and completed; an edit to the stage was caught by the smoke check and undone
+by `scripts/authentik-blueprints.sh`.
 
 The stage only asks where it runs, so the check reads that too: the brand
 answering for `auth.${DOMAIN}` must sign people in through
@@ -381,15 +381,17 @@ flowchart LR
   S -->|"yes"| B{"the application's bindings"}
   B -->|"gateway-admins, and a member"| OK(["the route"])
   B -->|"gateway-admins, and not a member"| NO(["access denied"])
-  B -->|"none: api.${DOMAIN} alone"| ANY(["anyone who signed in"])
+  B -->|"none: api.${DOMAIN}<br/>and home.${DOMAIN}"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, and api.${DOMAIN}"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}<br/>and home.${DOMAIN}"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
 `chain-admin` application to `gateway-admins`, and leaves unbound only
-`api.${DOMAIN}`, whose chain means anyone who can sign in. `make validate`
-fails a `chain-admin` router whose application admits anyone else, a router
+`api.${DOMAIN}` and `home.${DOMAIN}`, whose chains, `chain-authenticated` and
+`chain-household`, mean anyone who can sign in; at `home.${DOMAIN}` Homarr's
+own sign-in then decides who gets a board. `make validate` fails a
+`chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
 chain that shares a host with a `chain-admin` route, since both share that

@@ -120,6 +120,20 @@ http:
           - compress
           - authentik
 
+    # Household apps used in a browser that also sign in through Authentik
+    # themselves: chain-admin's composition with chain-internal's range, so
+    # every LAN device and WireGuard peer reaches them, and only through
+    # forward auth. No rate limit, which a single-page app's first load
+    # exceeds, and no CrowdSec, as chain-admin and chain-internal carry none:
+    # lan-only refuses every caller it would judge.
+    chain-household:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - compress
+          - authentik
+
   serversTransports:
     insecure:
       insecureSkipVerify: true

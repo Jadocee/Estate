@@ -4579,6 +4579,22 @@ if "lan-only" not in chain_internal:
 if "admin-only" in chain_internal:
     out.append("FAIL chain-internal uses admin-only, which locks the LAN out of the recovery tools")
 
+# chain-household is Homarr's: every LAN device and WireGuard peer, only
+# through forward auth, and with no rate limit, which a board's first load
+# exceeds (AGENTS.md §5).
+household = chain("chain-household")
+if not household:
+    out.append("FAIL chain-household is missing - Homarr's route names it")
+else:
+    if "authentik" not in household:
+        out.append("FAIL chain-household does not carry authentik, so Homarr answers every lan-only source with no "
+                   "Authentik session, whatever its own settings say")
+    if "lan-only" not in household or "admin-only" in household:
+        out.append("FAIL chain-household does not admit lan-only's range alone, so the household is refused Homarr "
+                   "from its own devices")
+    if "rate-limit" in household:
+        out.append("FAIL chain-household carries rate-limit, which answers part of a Homarr board's first load 429")
+
 lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
 
 # Exact coverage, not a per-range test: two halves of the LAN cover it while
@@ -4624,12 +4640,12 @@ for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
 print("\n".join(out + ["DONE"]))
 CHAINPY
   )" || [[ "${chains}" != *DONE ]]; then
-    chains="FAIL the chain-admin check did not run to completion - unverified, not passed"
+    chains="FAIL the chain-admin and chain-household check did not run to completion - unverified, not passed"
   else
     chains="${chains%DONE}"
   fi
   if [[ -z "${chains//[[:space:]]/}" ]]; then
-    pass "chain-admin is narrower than chain-internal, and not vacuously so"
+    pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue
@@ -4640,7 +4656,7 @@ CHAINPY
     done <<<"${chains}"
   fi
 else
-  note "PyYAML absent - the chain-admin narrowing was NOT verified"
+  note "PyYAML absent - the chain-admin narrowing and chain-household were NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
