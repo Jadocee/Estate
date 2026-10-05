@@ -67,6 +67,34 @@ integrations:
   prowlarr:    {name: Prowlarr, kind: prowlarr, url: "http://prowlarr:9696", secret: PROWLARR_API_KEY, app: prowlarr}
   qbittorrent: {name: qBittorrent, kind: qBittorrent, url: "http://qbittorrent:8080", secret: QBITTORRENT_API_KEY, app: qbittorrent}
 
+# What it costs to keep all this running, in Australian dollars, as the media
+# board's notebook shows it to everyone who views that board: each line per
+# month and per year, each part's subtotal and the total. homarr.sh works the
+# table out from these figures at every converge, and make smoke fails while
+# Homarr's copy differs. A figure not yet known is null: its line shows a dash
+# and counts in no total, and make validate lists it. Move as_at to the day
+# the figures were last checked.
+costs:
+  as_at: 2026-10-05
+  # The bill's tariff, in cents per kWh, and each device's average draw in
+  # watts, as a plug-in meter reads it over a day; each counts as running all
+  # year.
+  cents_per_kwh: null
+  electricity:
+    - {name: Proxmox host and its drives, watts: null}
+    - {name: Raspberry Pi 4 gateway, watts: null}
+    - {name: Raspberry Pi Zero 2 W standby, watts: null}
+  # Each bill as it is charged, per month or per year.
+  subscriptions:
+    - {name: Commercial VPN, amount: null, per: month}
+    - {name: Domain name, amount: null, per: year}
+    - {name: Off-site backup storage, amount: null, per: month}
+  # What each cost to buy, spread over the years it is expected to last.
+  hardware:
+    - {name: Proxmox host, price: null, years: 5}
+    - {name: Media drives, price: null, years: 5}
+    - {name: Raspberry Pi 4 gateway, price: null, years: 5}
+
 # Positions are [x, y, width, height] on the base layout (12 columns, from
 # 768 px) and the mobile one (3 columns). Tiles are the apps listed, laid out
 # left to right from "tiles", skipping any whose profile is off.
@@ -79,6 +107,8 @@ boards:
       # What is coming, read through Sonarr and Radarr. Being on a board a
       # group can view lets that group query these integrations, read-only.
       media-calendar: {kind: calendar, integrations: [sonarr, radarr, lidarr], base: [0, 2, 8, 4], mobile: [0, 1, 3, 4]}
+      # costs, above, as a table; a notebook shows nothing else here.
+      media-costs: {kind: notebook, content: costs, base: [0, 6, 8, 6], mobile: [0, 5, 3, 8]}
   admin:
     view: [gateway-admins]
     widgets:
