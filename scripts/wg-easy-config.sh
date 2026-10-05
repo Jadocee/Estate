@@ -21,7 +21,8 @@
 # unless the database shows admin's TOTP on: then it names what to set in the
 # UI instead of asking. Run it before the first peer is created: a peer copies
 # the default keepalive when it is made, so a later change reaches new peers
-# only. Turn TOTP on after its first run (docs/01-install.md, Post-install).
+# only. Turn TOTP on after its first run, then change the password in the UI
+# and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md, Post-install).
 #
 #   --check     compare only, and change nothing; what make smoke runs. It
 #               also fails while an admin account that has a password has no
@@ -130,9 +131,11 @@ if "ip6tables" in (post_up or ""):
 if mode == "check":
     for name, begun in bare:
         state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
+        then = (", then change its password under Password there and leave WG_ADMIN_PASSWORD in .env as it is"
+                " (docs/01-install.md, Post-install, step 3)") if name == "admin" else ""
         out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host - "
                    f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
-                   f"and Enable Two Factor Authentication with a code from an authenticator app")
+                   f"and Enable Two Factor Authentication with a code from an authenticator app{then}")
 print("\n".join(out) if out else "CLEAN")
 sys.exit(0 if not out else 3 if totp else 1)
 WGPY
@@ -270,9 +273,10 @@ With no peers worth keeping, starting wg-easy afresh works too:
   docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
   sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
 
-Then run this again, and turn TOTP on in the UI afterwards: sudo make smoke
-and the daily run fail until it is. Or leave the account as it is, and set what
-.env says by hand:
+Then run this again, and afterwards turn TOTP on in the UI, then change the
+password there and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md,
+Post-install, step 3): sudo make smoke and the daily run fail until TOTP is
+on. Or leave the account as it is, and set what .env says by hand:
 
   Admin > Config     host ${WG_HOST}, port ${WG_PORT}, DNS ${PI_LAN_IP}, keepalive ${KEEPALIVE}
   Admin > Interface  device ${LAN_IF}, port ${WG_PORT}, then Restart Interface
@@ -426,7 +430,8 @@ fi
 # has none (server/utils/session.ts L102-108).
 cat <<'NOTOTP'
 
-admin has no TOTP, which is why this login worked. Turn it on now
+admin has no TOTP, which is why this login worked. Turn it on now, then change
+the password in the UI and leave WG_ADMIN_PASSWORD in .env as it is
 (docs/01-install.md, Post-install, step 3): sudo make smoke and the daily run
-fail until it is.
+fail until TOTP is on.
 NOTOTP

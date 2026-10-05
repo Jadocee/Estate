@@ -317,11 +317,14 @@ Cloudflare token and DNS-01 are unaffected. Two things follow:
 **Values a reload does not change**, because state that outlives `.env` is
 bound to them:
 
-- `WG_ADMIN_PASSWORD`: wg-easy hashes it once. Change the password in the UI,
-  then in `.env`; or set the account to `.env`'s with
-  `docker compose exec -it wg-easy cli db:admin:reset`, which also turns TOTP
-  off, so turn it on again: `sudo make smoke` and the daily run fail until it
-  is;
+- `WG_ADMIN_PASSWORD`: wg-easy hashes it once, and Post-install step 3
+  replaces it in the UI. Change the password in the UI alone, never here:
+  with TOTP on nothing logs in with this line, and a new value would put the
+  live password in the container's environment at the next reload. Or set the
+  account back to this line's with
+  `docker compose exec -it wg-easy cli db:admin:reset`, which asks for the
+  password and also turns TOTP off, so do step 3 again, TOTP and then a new
+  password: `sudo make smoke` and the daily run fail until TOTP is on;
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
@@ -598,7 +601,9 @@ reads it again, so changing it in `.env` later changes nothing; reset it with
 `docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
 environment, which container inspect exposes to Traefik, Dozzle and Vector
 through the socket proxy — the same class as `PG_PASS` today. Changing it in
-the UI after install leaves that copy inert. The list, inspect, logs and
+the UI once TOTP is on, as Post-install step 3 does, leaves that copy inert,
+as long as `.env` keeps the old value: a new one there reaches the
+container's environment at the next reload. The list, inspect, logs and
 stats are all the proxy serves them under `/containers`: its template
 refuses `archive`, `export` and `attach/ws`, which would hand out wg-easy's
 database, keys and all (AGENTS.md §5).
@@ -614,7 +619,7 @@ ones:
 
 | Volume | Holds | Bound to |
 |---|---|---|
-| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD` |
+| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD`, until Post-install step 3 changes it in the UI |
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
 | `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
@@ -641,7 +646,9 @@ the host itself, from the firewall to the timers, is rewritten by its own step.
 If one is missed, it shows up later:
 
 - `gw_wg_easy`: the vpn step says wg-easy refused the login, and that the
-  container never created the account;
+  container never created the account. Once TOTP was on in it, the step reads
+  that and does not log in: it passes, or names what to set in the UI, and
+  the account keeps the password and TOTP it had;
 - `gw_crowdsec_data`: the bouncer step finds the LAPI refusing a key and
   registers that key again, so this one repairs itself;
 - `gw_uptime_kuma`: the monitors step says Uptime Kuma refused the login.
@@ -1181,13 +1188,21 @@ ahead of the code.
    container reaches its login at `${PI_LAN_IP}:51821`. With TOTP on, the
    password alone no longer opens it, but wg-easy 15.4.0 does not limit how
    fast codes are tried, so a container that holds the password, as Dozzle and
-   Vector can, is slowed rather than stopped (AGENTS.md §5). `INIT_*` is
-   applied once, so `make reload` is what keeps wg-easy to `.env` afterwards.
-   wg-easy refuses Basic authentication for a TOTP account, so once TOTP is on
-   a reload cannot write to it: while wg-easy's database agrees with `.env` no
-   login is needed, and when a value differs the reload names each one and
-   where in the UI to set it. The daily `make smoke` reads the database, names
-   every value that no longer matches `.env`, and fails while TOTP is off
+   Vector can, is slowed rather than stopped (AGENTS.md §5). So, on the same
+   page, **change the password** as well: under **Password**, give
+   `WG_ADMIN_PASSWORD` as the current one and a new one of at least 12
+   characters, kept in your password manager, then choose **Update
+   Password**. Leave `WG_ADMIN_PASSWORD` in `.env` as it is. The copy in the
+   container's environment, the one Dozzle and Vector can read, is then a dead
+   password, and with TOTP on nothing here logs in with it; a new value in
+   `.env` would put the live password back there at the next reload. Nothing
+   checks this step. `INIT_*` is applied once, so `make reload` is what keeps
+   wg-easy to `.env` afterwards. wg-easy refuses Basic authentication for a
+   TOTP account, so once TOTP is on a reload cannot write to it: while
+   wg-easy's database agrees with `.env` no login is needed, and when a value
+   differs the reload names each one and where in the UI to set it. The daily
+   `make smoke` reads the database, names every value that no longer matches
+   `.env`, and fails while TOTP is off
    ([Changing `.env` after the install](#changing-env-after-the-install)).
 4. **Authentik** — `https://auth.<domain>`, from the LAN or over WireGuard:
    Authentik is not public. Sign in as `akadmin` with

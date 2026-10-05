@@ -11,10 +11,11 @@ AGENTS.md is the design record and wins wherever the two disagree. This file
 orders work and says when each item is done; it does not restate why a
 decision stands.
 
-**Status, 2026-10-03, end of the agent pass.** Every Agent item below is
-struck: done, or done in code with its operator step in section 0. Every
-Decision is answered and recorded in AGENTS.md §5. The work is on branch
-`ccr-62698136-0x3sli` in all three repositories, and lands together: the
+**Status, 2026-10-05.** Every Agent item below is struck: done, or done in
+code with its operator step in section 0. Every Decision is answered and
+recorded in AGENTS.md §5. The agent pass merged into `dev` in all three
+repositories on 2026-10-04 (here PRs #30 and #31, selfhost-media's #10 and
+#11, the standby's #1), so the Pi, the Zero and the VM pull it together: the
 gateway's `make validate` checks the standby's and the media repository's
 parity. What is left is the operator's: section 0 orders this pass's steps,
 and section 1's bring-up, M4, section 3's first-run checks on the VM and
@@ -62,10 +63,16 @@ Zero or the media VM.
 
 In this order. Each step names where its detail lives.
 
-1. **Before merging the gateway branch**, run L7's live test against the
-   running Traefik: AGENTS.md §7a item 5 gives the commands and the expected
-   routers. The rule changed from `HostRegexp` to ``Host(`*.${DOMAIN}`)``.
-   The pull it needs puts this pass's scripts under the Pi's timers at once:
+1. **L7's live test, on both sides of the pull** (AGENTS.md §7a item 5 gives
+   the commands and the expected routers). The gateway branch merged (PR #30)
+   before this test ran, so it is still owed. Run it against the running
+   Traefik while the Pi still serves the old `HostRegexp` rule; if the Pi has
+   pulled already, only the second run remains. Then pull, and add
+   `HOMARR_OIDC_CLIENT_SECRET` to `.env`, set to the output of
+   `openssl rand -hex 32`: `make validate`, which `make render` runs first,
+   and every Compose command refuse to run without it (step 11). Then
+   `make render`, which brings in ``Host(`*.${DOMAIN}`)``, and run the test
+   again. The pull puts this pass's scripts under the Pi's timers at once:
    with failover configured, `gateway-standby-sync.timer` fails every run
    until step 2 is done, and the daily `gateway-smoke.timer` fails on checks
    later steps satisfy, such as wg-easy's TOTP (step 5). Run steps 1 to 3 in
@@ -78,13 +85,12 @@ In this order. Each step names where its detail lives.
    `make firewall` (keep), `make up`, `make adguard`; copy only the
    certificate to the Pi's `STANDBY_ADGUARD_CERT`. Every sync fails until
    both are done.
-3. **On the Pi**, first add `HOMARR_OIDC_CLIENT_SECRET` to `.env`, set to the
-   output of `openssl rand -hex 32`: `make validate`, and every Compose
-   command, refuse to run without it (step 11). Then `make reload`, and type
-   `keep` at the firewall step. This loads B1's `ct status dnat` accepts and
-   loopback drop, D1's `IPv6AcceptRA=no`, D2's `gw-ddns` rules and B2's switch
-   (off). Inside the 120-second window, run the checks in AGENTS.md §7.21;
-   then the `nft list table ip raw` and `nc` checks it lists.
+3. **On the Pi**, with `HOMARR_OIDC_CLIENT_SECRET` in `.env` (step 1),
+   `make reload`, and type `keep` at the firewall step. This loads B1's
+   `ct status dnat` accepts and loopback drop, D1's `IPv6AcceptRA=no`, D2's
+   `gw-ddns` rules and B2's switch (off). Inside the 120-second window, run
+   the checks in AGENTS.md §7.21; then the `nft list table ip raw` and `nc`
+   checks it lists.
 4. **Set the new `.env` values** where wanted, each documented in
    `.env.example`: `CF_DDNS_API_TOKEN` together with `COMPOSE_PROFILES=ddns`,
    since `make validate` refuses either without the other (D2: a token of its
@@ -98,9 +104,17 @@ In this order. Each step names where its detail lives.
    `make reload`. The Zero gets a `HEARTBEAT_URL` of its own, in its `.env`;
    on the Zero, `make schedule` installs its timer, since the standby has no
    `make reload`.
-5. **wg-easy's TOTP** (D9, B3): after the vpn step, turn it on in wg-easy's
-   UI (Account, Enable Two Factor Authentication). `sudo make smoke` fails
-   until it is on.
+5. **wg-easy's TOTP, then its password** (D9, B3): after the vpn step, turn
+   TOTP on in wg-easy's UI (Account, Enable Two Factor Authentication), then,
+   on the same page, change the password (Password, Update Password) to a new
+   one kept in your password manager, never in `.env`. Leave
+   `WG_ADMIN_PASSWORD` as it is: the copy in the container's environment,
+   which Dozzle and Vector can read through the socket proxy, is then a dead
+   password, and with TOTP on nothing here logs in with it; a new value in
+   `.env` would put the live one back there at the next reload. TOTP alone
+   only slows a holder of the password, since 15.4.0 limits no code guesses
+   (AGENTS.md §5). `sudo make smoke` fails until TOTP is on; nothing checks
+   the password (docs/01-install.md, Post-install step 3).
 6. **Authentik** (D5): delete the hand-made LDAP outpost, its application and
    its provider, and take `ldap` out of `MEDIA_PROFILES` in the Pi's `.env`,
    as step 8 takes it out of the media VM's `COMPOSE_PROFILES`
@@ -257,7 +271,7 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 | --- | --- | --- |
 | ~~B1~~ | `forward`'s accepts into the container bridges had no `ct status dnat` | Done in code, measured on a Docker 29 testbed rather than the Pi; `validate.sh` fails its removal; §7.21 struck with the Pi checks to run (section 0 step 3) |
 | ~~B2~~ | `trusted_admin` covers the whole LAN | Done in code behind `TRUSTED_ADMIN_NARROW`, off by default; §7.10 stays open until the operator turns it on after proving a second admin path (section 0 step 9) |
-| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on (section 0 step 5) |
+| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on, then changes the password in the UI and leaves `.env`'s (section 0 step 5) |
 | ~~B4~~ | AdGuard's DNS filter loaded twice | Done in code: `filters.tsv` names `filter_1`'s own URL and `adguard-filters.sh` disables the duplicate when the operator runs it (section 0 step 7); §7.22 struck |
 
 ---
@@ -272,7 +286,7 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 | ~~L4~~ | 34 unverified findings | Done: 80 re-derived by cluster; 58 confirmed and fixed or recorded, 21 refuted, one unverified (L4-agent-17), whose Pi test is section 0 step 10; §7.7 struck and the verdicts recorded in §7a's third pass |
 | ~~L5~~ | Vector filed records by the day it read them | Done: the remap parses the record's own time |
 | ~~L6~~ | The standby's AdGuard API was cleartext HTTP | Done in both repositories; the operator applies it (section 0 step 2) |
-| ~~L7~~ | The outpost's `HostRegexp` left the domain's dots unescaped | Done in code; the live test before merging is the operator's (section 0 step 1) |
+| ~~L7~~ | The outpost's `HostRegexp` left the domain's dots unescaped | Done in code, and merged (PR #30) before its live test, which the operator runs on both sides of the pull (section 0 step 1) |
 
 ---
 
