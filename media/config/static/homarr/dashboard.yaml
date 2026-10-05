@@ -17,6 +17,13 @@ settings:
   appearance: {defaultColorScheme: auto}
   search: {defaultSearchEngineId: null}
 
+# Homarr's custom CSS, the file named here beside this one: its branding
+# setting, which Homarr puts in a <style> in the head of every page, the
+# sign-in page included (apps/nextjs/src/app/[locale]/layout.tsx), and keeps
+# to 16,384 characters. To change the look, change that file, then make
+# dashboard.
+css: custom.css
+
 # One search engine, the library's. Homarr seeds Google's, YouTube's and its
 # documentation's again at every start that finds none (packages/db/
 # migrations/seed.ts at v2.1.2), so none would not last past a restart; this

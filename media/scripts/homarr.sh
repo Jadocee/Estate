@@ -4,8 +4,9 @@
 #   the account      - homarr-converge, the only local one, made with its API
 #                      key on a one-off that publishes nothing, before Homarr
 #                      first serves anyone; its password is never kept
-#   settings         - the server's, its background jobs, its search engine, and
-#                      no invite or other key
+#   settings         - the server's, its custom CSS from its own file, its
+#                      background jobs, its search engine, and no invite or
+#                      other key
 #   apps             - the links on the boards, and what Homarr pings for each
 #   integrations     - the services the boards read, each with its key from
 #                      .env; one whose key is made in its own app waits for it
@@ -62,7 +63,7 @@ api() {
   MODE="$1" API="${API}" BOOT="${BOOT}" KEY="${HOMARR_API_KEY:-}" PROFILES="${COMPOSE_PROFILES:-}" \
   KNOWN="${KNOWN_PROFILES}" DECLARATION="${ROOT}/config/static/homarr/dashboard.yaml" ENV_FILE="${ROOT}/.env" \
     python3 - <<'PY'
-import http.cookiejar, json, os, re, secrets, string, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import hashlib, http.cookiejar, json, os, re, secrets, string, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 env = os.environ
 mode = env["MODE"]
@@ -162,6 +163,10 @@ EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
 # keys, so either would show every viewer what everyone watches or requests.
 OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr", "jellyfin", "seerr"}
 
+# A text's length as Homarr limits it: JavaScript's, in UTF-16 code units.
+def js_len(s):
+    return len(s.encode("utf-16-le")) // 2
+
 
 # --- the declaration -----------------------------------------------------------
 def load():
@@ -235,8 +240,8 @@ def load():
         elif isinstance(node, str):
             yield where, node
 
-    top = mapping("the declaration", doc, {"settings", "search_engines", "groups", "apps", "integrations", "boards", "costs"},
-                  ("search_engines", "groups", "apps", "integrations", "boards"))
+    top = mapping("the declaration", doc, {"settings", "css", "search_engines", "groups", "apps", "integrations", "boards",
+                                           "costs"}, ("search_engines", "groups", "apps", "integrations", "boards"))
     for where, s in strings(top, ""):
         rest = s.replace("${DOMAIN}", "")
         if "$" in rest:
@@ -247,6 +252,32 @@ def load():
     for key, fields in settings.items():
         if key in DEFAULTS:
             mapping("settings.%s" % key, fields, set(DEFAULTS[key]))
+
+    # The custom CSS lives in its own file beside the declaration, read as it
+    # is but for a byte-order mark, which would void its first rule. Homarr
+    # keeps 16,384 characters (packages/server-settings/src/index.ts) and puts
+    # the text in a <style>.
+    css = None
+    if "css" in top:
+        name = top["css"]
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.css", name):
+            bad("css is %r, not the name of a .css file beside the declaration" % (name,))
+        else:
+            try:
+                with open(os.path.join(os.path.dirname(env["DECLARATION"]), name), encoding="utf-8-sig") as f:
+                    css = f.read()
+            except OSError as exc:
+                bad("css names %s, which cannot be read: %s" % (name, exc.strerror or exc))
+            except UnicodeDecodeError as exc:
+                bad("css names %s, which is not UTF-8: %s" % (name, exc))
+        if css is not None:
+            size = js_len(css)
+            if size > 16384:
+                bad("css's %s is %s characters, and Homarr keeps 16,384 at most" % (name, format(size, ",")))
+            if "</" in css:
+                bad("css's %s holds </, which could end Homarr's <style> early" % name)
+        if isinstance(settings.get("branding"), dict) and "customCss" in settings["branding"]:
+            bad("settings.branding.customCss and css both declare the custom CSS: keep it in the file css names")
 
     engines = mapping("search_engines", top.get("search_engines") or {}, None)
     if not engines:
@@ -493,6 +524,8 @@ def load():
                "search_engines": {k: {"name": e["name"], "short": e["short"], "urlTemplate": sub(e["url"]), "iconUrl": sub(e["icon"]),
                                       "description": None} for k, e in engines.items()},
                "apps": {}, "integrations": {}, "boards": {}}
+        if css is not None:
+            out["settings"]["branding"]["customCss"] = css
         for key, a in apps.items():
             if enabled(a):
                 out["apps"][key] = {"name": a["name"], "href": sub(a["href"]), "pingUrl": sub(a["ping"]) if a.get("ping") else None,
@@ -730,7 +763,12 @@ def settings_part(api, want):
         say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s"
             % listed(want))
         return
-    shown = ", ".join("%s.%s is %s, not %s" % (k, f, json.dumps(v), json.dumps(want[k][f])) for (k, f), v in sorted(off.items()))
+    # A long text, as the custom CSS is, is shown by its length and digest.
+    def brief(v):
+        if isinstance(v, str) and len(v) > 60:
+            return "%s characters (sha256 %s)" % (format(js_len(v), ","), hashlib.sha256(v.encode()).hexdigest()[:12])
+        return json.dumps(v)
+    shown = ", ".join("%s.%s is %s, not %s" % (k, f, brief(v), brief(want[k][f])) for (k, f), v in sorted(off.items()))
     if drift("the server settings differ: %s" % shown):
         for k in sorted({k for k, _ in off}):
             api.m("serverSettings.saveSettings", {"settingsKey": k, "value": want[k]})

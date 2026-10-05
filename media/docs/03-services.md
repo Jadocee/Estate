@@ -274,6 +274,18 @@ not converge; `make validate` runs it.
   `null` shows as a dash and is left out of every total, and `make validate`
   lists each one. Everyone who views the media board sees the table,
   outside users included.
+- **Its look** is `config/static/homarr/custom.css`, Homarr's custom CSS,
+  which `css:` in `dashboard.yaml` names: an aurora behind the page, a
+  frosted header, glass cards that lift on hover inside a turning gradient
+  ring, glass menus and inputs, a cyan focus ring, and no scrollbars, so a
+  widget that scrolls shows no sign of it. Anyone whose system asks for
+  reduced motion gets none. Homarr puts it in every page, the sign-in page
+  included, so everyone sees it. To change the look, edit the file and run
+  `make dashboard`. `make validate` refuses a file Homarr would not keep
+  whole, over 16,384 characters, or one holding `</`, which could end its
+  `<style>` early; `make smoke` names a CSS changed in Homarr's settings by
+  its length and the start of its SHA-256, which `sha256sum` prints for the
+  file.
 - **Its own account.** `homarr-converge` is Homarr's only local account and
   its only administrator, and exists for the script. Homarr offers no sign-in
   with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never

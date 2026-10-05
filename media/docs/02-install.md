@@ -181,9 +181,10 @@ Authentik session first and then for the app's own login.
    factor, and Homarr opens on the media board for `jellyfin-users` and on the
    admin board for `gateway-admins`. Authentik refuses anyone in neither
    group. Nothing is set in Homarr's own UI: edit
-   `config/static/homarr/dashboard.yaml`, then `make dashboard`
-   (docs/03-services.md, Homarr). Its `costs:` ship as `null`, so the media
-   board's cost summary shows dashes until the household's figures are in.
+   `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
+   look, then `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
+   ship as `null`, so the media board's cost summary shows dashes until the
+   household's figures are in.
    Jellyfin's, Seerr's, Jellystat's, autobrr's and Bazarr's widgets wait for
    their keys, which each app makes after its first start: `make validate`
    names each one that is empty and where to get it. Put it in `.env`, then
