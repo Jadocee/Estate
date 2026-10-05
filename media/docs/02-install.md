@@ -182,7 +182,8 @@ Authentik session first and then for the app's own login.
    admin board for `gateway-admins`. Authentik refuses anyone in neither
    group. Nothing is set in Homarr's own UI: edit
    `config/static/homarr/dashboard.yaml`, then `make dashboard`
-   (docs/03-services.md, Homarr).
+   (docs/03-services.md, Homarr). Its `costs:` ship as `null`, so the media
+   board's cost summary shows dashes until the household's figures are in.
 8. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
    turn on Forms authentication - Bazarr ships with none, and everything on
    the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and

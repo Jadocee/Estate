@@ -235,8 +235,9 @@ the file as it resolves with this `.env`'s profiles, and refuses one it could
 not converge; `make validate` runs it.
 
 - **Who sees what.** Homarr takes each person's groups from Authentik at every
-  sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, and a
-  calendar of what Sonarr and Radarr expect. `gateway-admins` view it too,
+  sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, a
+  calendar of what Sonarr and Radarr expect, and what the server costs to
+  run. `gateway-admins` view it too,
   and land on the admin board: qBittorrent's downloads, which they may pause,
   resume and remove; Prowlarr's indexers, which they may test; the calendar,
   what is missing, and a link to every admin app the profiles enable. Their
@@ -244,6 +245,16 @@ not converge; `make validate` runs it.
   group holds another, so nobody changes a board, an app or an integration
   from the UI. Requests are made in Seerr, as each person, never
   from a board.
+- **What it costs.** Under the calendar, the media board shows what the
+  server costs to run, in Australian dollars per month and per year:
+  electricity, from each device's average draw and the bill's tariff; the
+  subscriptions; and the hardware, spread over the years it is expected to
+  last. The figures are `costs:` in `config/static/homarr/dashboard.yaml`
+  and `homarr.sh` works the table out from them, so a change is a figure
+  there, `as_at` moved to the day, and `make dashboard`. A figure left
+  `null` shows as a dash and is left out of every total, and `make validate`
+  lists each one. Everyone who views the media board sees the table,
+  outside users included.
 - **Its own account.** `homarr-converge` is Homarr's only local account and
   its only administrator, and exists for the script. Homarr offers no sign-in
   with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never

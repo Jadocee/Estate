@@ -769,7 +769,11 @@ fi
 homarr_rc=0
 "${ROOT}/scripts/homarr.sh" --expected > "${work}/homarr.json" 2>&1 || homarr_rc=$?
 case "${homarr_rc}" in
-  0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone" ;;
+  0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone"
+     python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1])).get("notes") or []))' "${work}/homarr.json" 2>/dev/null |
+       while IFS= read -r line; do
+         [[ -z "${line}" ]] || note "${line}"
+       done ;;
   2) if profile_on homarr; then
        bad "config/static/homarr/dashboard.yaml was NOT read: $(head -n1 "${work}/homarr.json")"
      else

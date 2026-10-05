@@ -10,6 +10,8 @@
 #   integrations     - the *arrs and qBittorrent, each with its key from .env
 #   groups           - Authentik's, one of them acting through every integration
 #   boards           - private, their items, who may view them, home boards
+#   costs            - the cost summary a board's notebook shows, worked out
+#                      here from the declared figures
 #   sign-in          - Authentik alone, and its discovery document as Homarr
 #                      reaches it
 #
@@ -93,12 +95,14 @@ def changed(noun, done, gone):
 # What this script can converge, from Homarr's own definitions at v2.1.2: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes
-# and whether it refuses to save without one (widget-integration-map.ts).
+# and whether it refuses to save without one (widget-integration-map.ts). A
+# notebook takes none, and holds only what this script writes from costs.
 KINDS = {"sonarr", "radarr", "lidarr", "prowlarr", "qBittorrent"}
 WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr"}, False),
            "downloads": ({"qBittorrent"}, True),
            "indexerManager": ({"prowlarr"}, True),
-           "mediaMissing": ({"sonarr", "radarr"}, True)}
+           "mediaMissing": ({"sonarr", "radarr"}, True),
+           "notebook": (set(), False)}
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "PROWLARR_API_KEY", "QBITTORRENT_API_KEY"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
@@ -206,7 +210,7 @@ def load():
         elif isinstance(node, str):
             yield where, node
 
-    top = mapping("the declaration", doc, {"settings", "search_engines", "groups", "apps", "integrations", "boards"},
+    top = mapping("the declaration", doc, {"settings", "search_engines", "groups", "apps", "integrations", "boards", "costs"},
                   ("search_engines", "groups", "apps", "integrations", "boards"))
     for where, s in strings(top, ""):
         rest = s.replace("${DOMAIN}", "")
@@ -310,10 +314,16 @@ def load():
                     bad("%s.tiles.%s is not from: [x, y], size: [width, height], per_row: n" % (where, layout))
         for key, w in (mapping(where + ".widgets", b.get("widgets") or {}, None)).items():
             ww = "%s.widgets.%s" % (where, key)
-            w = mapping(ww, w, {"kind", "integrations", "base", "mobile"}, ("kind", "base", "mobile"))
+            w = mapping(ww, w, {"kind", "integrations", "base", "mobile", "content"}, ("kind", "base", "mobile"))
             item_ids.setdefault(key, []).append(where)
             if w.get("kind") not in WIDGETS:
                 bad("%s has the kind %r; homarr.sh places %s" % (ww, w.get("kind"), listed(WIDGETS)))
+            elif w["kind"] == "notebook" and w.get("content") != "costs":
+                bad("%s is a notebook, which shows only what homarr.sh works out from costs: give it content: costs" % ww)
+            elif w["kind"] == "notebook" and "costs" not in top:
+                bad("%s shows costs, which the declaration does not declare" % ww)
+            elif w["kind"] != "notebook" and "content" in w:
+                bad("%s sets content, which only a notebook takes" % ww)
             for i in w.get("integrations") or []:
                 if i not in integrations:
                     bad("%s names the integration %r, which integrations does not declare" % (ww, i))
@@ -333,6 +343,108 @@ def load():
             bad("groups.%s.home is %r, which boards does not declare" % (name, home))
         elif home is not None and name not in ((boards[home] or {}).get("view") or []):
             bad("groups.%s.home is the board %s, which %s cannot view" % (name, home, name))
+
+    # The cost summary, worked out here from the declared figures, so the
+    # notebook that shows it holds nothing typed into Homarr. A null figure is
+    # one not yet known: its line shows a dash and counts in no total. The HTML
+    # is the form Homarr's editor saves itself (TipTap 3.30, with the notebook's
+    # extensions), so a save from the UI would change nothing either.
+    costs_content, notes = None, []
+    if "costs" in top:
+        import datetime, html
+        from decimal import Decimal, ROUND_HALF_UP
+        hours = Decimal(8766)
+        unknown = []
+        c = mapping("costs", top["costs"], {"as_at", "cents_per_kwh", "electricity", "subscriptions", "hardware"}, ("as_at",))
+
+        def figure(where, value, nullable=True, above_zero=False):
+            if value is None and nullable:
+                unknown.append(where[len("costs."):])
+                return None
+            if (isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf")
+                    or value < 0 or (above_zero and value == 0) or value >= 10 ** 7):
+                bad("%s is %r, not %s" % (where, value, "a number above 0" if above_zero else
+                                          "a number from 0, or null while it is not known" if nullable else "a number from 0"))
+                return None
+            return Decimal(str(value))
+
+        plain = lambda d: format(d.normalize(), "f")
+        dollars = lambda d: "${:,.2f}".format(d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        price = lambda d: dollars(d)[:-3] if dollars(d).endswith(".00") else dollars(d)
+        as_at = c.get("as_at")
+        if isinstance(as_at, str):
+            try:
+                as_at = datetime.date.fromisoformat(as_at)
+            except ValueError:
+                pass
+        if type(as_at) is not datetime.date:
+            bad("costs.as_at is %r, not a date such as 2026-10-05" % (as_at,))
+        cents = figure("costs.cents_per_kwh", c.get("cents_per_kwh"))
+        sections = []
+        for key, title, keys in (("electricity", "Electricity", ("name", "watts")),
+                                 ("subscriptions", "Subscriptions", ("name", "amount", "per")),
+                                 ("hardware", "Hardware, spread over its life", ("name", "price", "years"))):
+            entries = c.get(key) or []
+            if not isinstance(entries, list):
+                bad("costs.%s is not a list" % key)
+                continue
+            rows, seen = [], set()
+            for n, e in enumerate(entries):
+                where = "costs.%s[%d]" % (key, n)
+                e = mapping(where, e, set(keys), keys)
+                name = text(where + ".name", e.get("name"), r"\S(.{0,62}\S)?")
+                if name in seen:
+                    bad("costs.%s names %r twice" % (key, name))
+                seen.add(name)
+                if key == "electricity":
+                    w = figure(where + ".watts", e.get("watts"))
+                    year = None if w is None or cents is None else w * hours / 1000 * cents / 100
+                    label = name if w is None else "%s, %s W" % (name, plain(w))
+                elif key == "subscriptions":
+                    if e.get("per") not in ("month", "year"):
+                        bad("%s.per is %r, not month or year" % (where, e.get("per")))
+                    a = figure(where + ".amount", e.get("amount"))
+                    year = None if a is None else a * 12 if e.get("per") == "month" else a
+                    label = name if a is None else "%s, %s a %s" % (name, price(a), e.get("per"))
+                else:
+                    p = figure(where + ".price", e.get("price"))
+                    y = figure(where + ".years", e.get("years"), nullable=False, above_zero=True)
+                    year = None if p is None or y is None else p / y
+                    label = name if p is None or y is None else "%s, %s over %s year%s" % (name, price(p), plain(y), "" if y == 1 else "s")
+                rows.append((label, year))
+            if rows:
+                sections.append((title if key != "electricity" or cents is None else "%s, at %sc per kWh" % (title, plain(cents)), rows))
+        if not sections:
+            bad("costs declares no line, so its notebook would show an empty table")
+        if not problems:
+            cell = lambda tag, t, right=False, bold=False: '<%s colspan="1" rowspan="1"%s><p>%s</p></%s>' % (
+                tag, ' style="text-align: right;"' if right else "", "<strong>%s</strong>" % t if bold and t else t, tag)
+            money = lambda d: "\u2013" if d is None else dollars(d)
+            month = lambda d: None if d is None else d / 12
+            body = ["<tr>%s%s%s</tr>" % (cell("th", ""), cell("th", "Per month", True), cell("th", "Per year", True))]
+            total = None
+            for title, rows in sections:
+                known = [y for _, y in rows if y is not None]
+                subtotal = sum(known, Decimal(0)) if known else None
+                total = subtotal if total is None else total + (subtotal or 0)
+                body.append("<tr>%s%s%s</tr>" % (cell("td", html.escape(title, False), bold=True),
+                                                 cell("td", money(month(subtotal)), True, True), cell("td", money(subtotal), True, True)))
+                body += ["<tr>%s%s%s</tr>" % (cell("td", html.escape(label, False)), cell("td", money(month(y)), True),
+                                              cell("td", money(y), True)) for label, y in rows]
+            body.append("<tr>%s%s%s</tr>" % (cell("td", "Total", bold=True), cell("td", money(month(total)), True, True),
+                                             cell("td", money(total), True, True)))
+            months = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                      "November", "December")
+            after = ["As at %d %s %d, in Australian dollars." % (as_at.day, months[as_at.month - 1], as_at.year)]
+            if c.get("electricity"):
+                after.append("Electricity counts each device running all year, 8,766 hours, at its average draw.")
+            if unknown:
+                after.append("\u2013 marks a figure not yet known, left out of every total.")
+                notes.append("costs has %d figure%s not yet known, each shown as a dash and left out of every total: %s"
+                             % (len(unknown), "" if len(unknown) == 1 else "s", ", ".join(unknown)))
+            costs_content = ('<h3>What this costs to run</h3><table style="min-width: 75px;"><colgroup>%s</colgroup><tbody>%s'
+                             "</tbody></table>%s" % ('<col style="min-width: 25px;">' * 3, "".join(body),
+                                                      "".join("<p>%s</p>" % a for a in after)))
     if problems:
         return None, problems
 
@@ -367,8 +479,12 @@ def load():
                 if not ints and WIDGETS[w["kind"]][1]:
                     problems.append("the widget %s on the board %s is left with no integration with %s on, and Homarr refuses a %s widget without one"
                                     % (key, name, "COMPOSE_PROFILES=" + ",".join(sorted(on)) if on else "no profile", w["kind"]))
-                items.append({"id": key, "kind": w["kind"], "integrations": ints, "options": {}, "base": w["base"], "mobile": w["mobile"]})
+                options = ({"showToolbar": False, "allowReadOnlyCheck": False, "content": costs_content}
+                           if w["kind"] == "notebook" else {})
+                items.append({"id": key, "kind": w["kind"], "integrations": ints, "options": options, "base": w["base"],
+                              "mobile": w["mobile"]})
             out["boards"][name] = {"view": b["view"], "items": items}
+        out["notes"] = notes
         return out
 
     # Positions are judged with every profile on, where the most items stand.
