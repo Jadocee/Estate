@@ -113,8 +113,9 @@ In this order. Each step names where its detail lives.
    password, and with TOTP on nothing here logs in with it; a new value in
    `.env` would put the live one back there at the next reload. TOTP alone
    only slows a holder of the password, since 15.4.0 limits no code guesses
-   (AGENTS.md §5). `sudo make smoke` fails until TOTP is on; nothing checks
-   the password (docs/01-install.md, Post-install step 3).
+   (AGENTS.md §5). `sudo make smoke` fails until TOTP is on, and `make smoke`
+   while a password Dozzle and Vector can read still opens the account
+   (docs/01-install.md, Post-install step 3).
 6. **Authentik** (D5): delete the hand-made LDAP outpost, its application and
    its provider, and take `ldap` out of `MEDIA_PROFILES` in the Pi's `.env`,
    as step 8 takes it out of the media VM's `COMPOSE_PROFILES`
