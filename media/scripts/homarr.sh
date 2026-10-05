@@ -424,8 +424,8 @@ def load():
             body = ["<tr>%s%s%s</tr>" % (cell("th", ""), cell("th", "Per month", True), cell("th", "Per year", True))]
             total = None
             for title, rows in sections:
-                known = [y for _, y in rows if y is not None]
-                subtotal = sum(known, Decimal(0)) if known else None
+                counted = [y for _, y in rows if y is not None]
+                subtotal = sum(counted, Decimal(0)) if counted else None
                 total = subtotal if total is None else total + (subtotal or 0)
                 body.append("<tr>%s%s%s</tr>" % (cell("td", html.escape(title, False), bold=True),
                                                  cell("td", money(month(subtotal)), True, True), cell("td", money(subtotal), True, True)))
