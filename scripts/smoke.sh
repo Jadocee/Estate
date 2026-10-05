@@ -1347,6 +1347,16 @@ case $? in
   *) bad "wg-easy's database disagrees with .env or has an admin without TOTP, or could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
+# TOTP slows a holder of admin's password without stopping one, and Dozzle and
+# Vector can read the copy in the container's environment, so the install
+# changes the password in the UI and leaves .env alone (AGENTS.md §5). The same
+# script puts both to wg-easy's password login, which needs no root.
+wgpass="$("${ROOT}/scripts/wg-easy-config.sh" --check-password 2>&1)"
+case $? in
+  0) pass "neither the password in wg-easy's environment, which Dozzle and Vector can read, nor WG_ADMIN_PASSWORD opens admin's account" ;;
+  *) bad "a password Dozzle and Vector can read opens wg-easy's admin account, or whether one does could not be told:"
+     printf '%s\n' "${wgpass}" | sed 's/^/      /' ;;
+esac
 
 # ---------------------------------------------------------------------------
 # Authentik, live. The blueprints are only files until the worker has applied

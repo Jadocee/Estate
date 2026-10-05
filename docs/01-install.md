@@ -324,7 +324,7 @@ bound to them:
   account back to this line's with
   `docker compose exec -it wg-easy cli db:admin:reset`, which asks for the
   password and also turns TOTP off, so do step 3 again, TOTP and then a new
-  password: `sudo make smoke` and the daily run fail until TOTP is on;
+  password: `sudo make smoke` and the daily run fail until both are done;
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling));
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run;
@@ -435,11 +435,12 @@ wireless: the wireless run is the test of the access point's bridging. With
 paste what `make client-env` prints on the Pi into its shell instead.
 
 A first run legitimately fails on AdGuard, which serves no DNS at all until
-its setup wizard is done, on `acme.json`, and, run as root or where sudo does
-not ask, on wg-easy's TOTP, which needs a code from the operator's
-authenticator and so no script here turns on. All three depend on the
-post-install steps below: run it again once those are done. `make setup` runs
-it last and treats the result as advisory for the same reason.
+its setup wizard is done, on `acme.json`, on wg-easy's password, which only
+the operator changes, and, run as root or where sudo does not ask, on
+wg-easy's TOTP, which needs a code from the operator's authenticator and so
+no script here turns on. All four depend on the post-install steps below: run
+it again once those are done. `make setup` runs it last and treats the result
+as advisory for the same reason.
 
 It cannot see two things, and says so: whether any given device honours the
 advertised resolver, and anything resolving over DNS-over-HTTPS. Those are
@@ -1195,8 +1196,11 @@ ahead of the code.
    Password**. Leave `WG_ADMIN_PASSWORD` in `.env` as it is. The copy in the
    container's environment, the one Dozzle and Vector can read, is then a dead
    password, and with TOTP on nothing here logs in with it; a new value in
-   `.env` would put the live password back there at the next reload. Nothing
-   checks this step. `INIT_*` is applied once, so `make reload` is what keeps
+   `.env` would put the live password back there at the next reload.
+   `make smoke` and the daily run fail until this is done: they put that
+   copy, and `WG_ADMIN_PASSWORD` when it differs, to wg-easy's password
+   login, and fail while either opens the account, or while wg-easy cannot
+   be asked. `INIT_*` is applied once, so `make reload` is what keeps
    wg-easy to `.env` afterwards. wg-easy refuses Basic authentication for a
    TOTP account, so once TOTP is on a reload cannot write to it: while
    wg-easy's database agrees with `.env` no login is needed, and when a value

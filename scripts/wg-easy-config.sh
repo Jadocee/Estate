@@ -27,6 +27,10 @@
 #   --check     compare only, and change nothing; what make smoke runs. It
 #               also fails while an admin account that has a password has no
 #               TOTP (AGENTS.md §5)
+#   --check-password
+#               ask wg-easy's password login, changing nothing, whether a
+#               password Dozzle and Vector can read still opens admin's
+#               account; make smoke runs it too (AGENTS.md §5)
 #   --renumber  move the tunnel to WG_SUBNET as well
 set -uo pipefail
 
@@ -40,8 +44,9 @@ MODE=converge RENUMBER=0
 case "${1:-}" in
   --renumber) RENUMBER=1 ;;
   --check) MODE=check ;;
+  --check-password) MODE=password ;;
   "") ;;
-  *) echo "Usage: $0 [--check | --renumber]" >&2; exit 1 ;;
+  *) echo "Usage: $0 [--check | --check-password | --renumber]" >&2; exit 1 ;;
 esac
 
 KEEPALIVE=25
@@ -141,8 +146,74 @@ sys.exit(0 if not out else 3 if totp else 1)
 WGPY
 }
 
+# Whether a password Dozzle and Vector can read still opens admin's account:
+# the copy in gw-wg-easy's environment, which container inspect hands them
+# through the socket proxy, and WG_ADMIN_PASSWORD, which the next reload that
+# recreates the container puts there. Once TOTP is on, the install changes the
+# password in the UI and leaves .env alone (docs/01-install.md, Post-install
+# step 3), so neither should. Each is put to the password login, never to
+# Basic authentication, which answers a TOTP account as it answers a wrong
+# password: 15.4.0's answers 401 to a wrong password and to a disabled
+# account, and TOTP_REQUIRED or success to the right one
+# (api/auth/password.post.ts, UserService.login). Its session is a sealed
+# cookie, dropped here, so asking leaves nothing behind. Prints one line per
+# password that opens the account or could not be asked about; returns 0 when
+# neither opens it, 1 when one does, 4 when it cannot tell.
+password_check() {
+  local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how i open=0 unknown=0
+  local -a labels=() pws=()
+  if ! cenv="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
+    echo "could not read gw-wg-easy's environment: $(tr -s '\n' ' ' <<<"${cenv}" | sed 's/^ *//; s/ *$//')"
+    return 4
+  fi
+  cenv="$(sed -n 's/^INIT_PASSWORD=//p' <<<"${cenv}")"
+  if [[ -n "${cenv}" ]]; then
+    labels+=("the password in gw-wg-easy's environment") pws+=("${cenv}")
+  fi
+  if [[ "${WG_ADMIN_PASSWORD}" != "${cenv}" ]]; then
+    labels+=("WG_ADMIN_PASSWORD in .env") pws+=("${WG_ADMIN_PASSWORD}")
+  fi
+  for i in "${!pws[@]}"; do
+    if ! reply="$(printf '%s' "${pws[i]}" |
+        python3 -c 'import json, sys; print(json.dumps({"username": "admin", "password": sys.stdin.read(), "remember": False}))' |
+        curl -sS --max-time 10 -H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}' \
+          "${api}/auth/password" 2>/dev/null)"; then
+      echo "wg-easy is not answering on ${api}, so whether ${labels[i]} opens admin's account is unknown"
+      unknown=1
+      continue
+    fi
+    code="${reply##*$'\n'}" reply="${reply%$'\n'*}"
+    status=""
+    [[ "${code}" == 200 ]] && status="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' <<<"${reply}" 2>/dev/null)"
+    case "${code}:${status}" in
+      401:*) continue ;;
+      200:TOTP_REQUIRED) how="up to its code, which 15.4.0 lets a caller guess without limit" ;;
+      200:success) how="with no second factor" ;;
+      *) echo "wg-easy's password login answered ${code}${status:+ ${status}} for ${labels[i]}, so whether it opens admin's account is unknown"
+         unknown=1
+         continue ;;
+    esac
+    open=1
+    if [[ "${labels[i]}" == WG_ADMIN_PASSWORD* ]]; then
+      echo "${labels[i]} opens admin's account ${how}, and the next reload that recreates gw-wg-easy puts it in the container's environment," \
+           "where Dozzle and Vector can read it - change the password in wg-easy's UI once more, or set the line back to the value" \
+           "gw-wg-easy holds, and keep admin's password out of .env (docs/01-install.md, Post-install, step 3)"
+    else
+      echo "${labels[i]}, which Dozzle and Vector can read through the socket proxy, opens admin's account ${how} - change the password" \
+           "in wg-easy's UI under Account > Password, and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
+    fi
+  done
+  [[ ${open} -eq 1 ]] && return 1
+  [[ ${unknown} -eq 1 ]] && return 4
+  return 0
+}
+
 if [[ "${MODE}" == check ]]; then
   db_check
+  exit $?
+fi
+if [[ "${MODE}" == password ]]; then
+  password_check
   exit $?
 fi
 
@@ -275,8 +346,8 @@ With no peers worth keeping, starting wg-easy afresh works too:
 
 Then run this again, and afterwards turn TOTP on in the UI, then change the
 password there and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md,
-Post-install, step 3): sudo make smoke and the daily run fail until TOTP is
-on. Or leave the account as it is, and set what .env says by hand:
+Post-install, step 3): sudo make smoke and the daily run fail until both are
+done. Or leave the account as it is, and set what .env says by hand:
 
   Admin > Config     host ${WG_HOST}, port ${WG_PORT}, DNS ${PI_LAN_IP}, keepalive ${KEEPALIVE}
   Admin > Interface  device ${LAN_IF}, port ${WG_PORT}, then Restart Interface
@@ -433,5 +504,5 @@ cat <<'NOTOTP'
 admin has no TOTP, which is why this login worked. Turn it on now, then change
 the password in the UI and leave WG_ADMIN_PASSWORD in .env as it is
 (docs/01-install.md, Post-install, step 3): sudo make smoke and the daily run
-fail until TOTP is on.
+fail until both are done.
 NOTOTP

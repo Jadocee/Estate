@@ -779,7 +779,7 @@ Setup complete. What is not automated, because it needs a browser or a router:
   3. wg-easy   https://vpn.<domain> — log in as admin, open Account,
                Enable Two Factor Authentication, then change the password
                there and leave WG_ADMIN_PASSWORD in .env as it is; sudo make
-               smoke and the daily run fail until TOTP is on. After that no
+               smoke and the daily run fail until both are done. After that no
                script can write to it: make reload names any value to set by
                hand (docs/01-install.md)
   4. Authentik https://auth.<domain> — sign in as akadmin with
