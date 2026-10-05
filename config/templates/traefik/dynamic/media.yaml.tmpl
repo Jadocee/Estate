@@ -97,7 +97,7 @@ http:
     # board's first load is some 65 requests within a second, which
     # chain-authenticated's rate limit answers 429 in part.
     homarr:
-      rule: 'Host(`home.${DOMAIN}`)'
+      rule: 'Host(`mediahub.${DOMAIN}`)'
       entryPoints:
         - websecure
       service: homarr
@@ -122,7 +122,7 @@ http:
     # session. Above Homarr's own router, whose priority is its rule's length,
     # and below the outpost's 1000, whose prefix leads to Authentik.
     homarr-refused:
-      rule: 'Host(`home.${DOMAIN}`) && (PathRegexp(`(?i)^/api/mcp`) || PathRegexp(`(?i)^/\.?well-known/`) || HeaderRegexp(`ApiKey`, `.*`) || HeaderRegexp(`Authorization`, `.*`))'
+      rule: 'Host(`mediahub.${DOMAIN}`) && (PathRegexp(`(?i)^/api/mcp`) || PathRegexp(`(?i)^/\.?well-known/`) || HeaderRegexp(`ApiKey`, `.*`) || HeaderRegexp(`Authorization`, `.*`))'
       entryPoints:
         - websecure
       service: noop@internal

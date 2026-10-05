@@ -160,7 +160,7 @@ In this order. Each step names where its detail lives.
     `make reload` (Uptime Kuma watches it from then on) and `make validate`
     with the media checkout beside, which compares the secret, the client ID,
     the issuer and the groups. Last, from a LAN client and from a phone on
-    WireGuard, open `https://home.${DOMAIN}`: Authentik asks for the second
+    WireGuard, open `https://mediahub.${DOMAIN}`: Authentik asks for the second
     factor, a household account lands on the media board and an
     administrator on the admin board, a load with a cold cache shows no 429
     (the browser's network panel, or Traefik's access log for `homarr@file`),

@@ -395,19 +395,28 @@ entries:
       attrs: {order: 1}
 
   homarr:
-    # Forward auth on home.DOMAIN, unbound like the DMZ API's: anyone who can
-    # sign in passes the edge, and the client below decides who gets a Homarr
-    # identity. Hidden from the library, where the client's tile stands for it.
+    # Forward auth on mediahub.DOMAIN, unbound like the DMZ API's: anyone who
+    # can sign in passes the edge, and the client below decides who gets a
+    # Homarr identity. Hidden from the library, where the client's tile stands
+    # for it.
     - model: authentik_providers_proxy.proxyprovider
-      id: provider-home
+      id: provider-mediahub
       identifiers: {name: Homarr forward auth}
       attrs:
         <<: *forward-auth
-        external_host: !Format [https://home.%s, !Context domain]
+        external_host: !Format [https://mediahub.%s, !Context domain]
+    # Until 2026-10-05 Homarr was at home.DOMAIN, and this provider's
+    # application was home. An application holds its provider alone, so the
+    # old one goes before the new one takes it; where it never existed, this
+    # does nothing. Remove this entry before another application takes the
+    # slug home.
     - model: authentik_core.application
-      id: app-home
       identifiers: {slug: home}
-      attrs: {name: Homarr forward auth, group: Media, provider: !KeyOf provider-home, meta_hide: true}
+      state: absent
+    - model: authentik_core.application
+      id: app-mediahub
+      identifiers: {slug: mediahub}
+      attrs: {name: Homarr forward auth, group: Media, provider: !KeyOf provider-mediahub, meta_hide: true}
     # The client the media repository's Homarr signs in through: its
     # HOMARR_SSO_CLIENT_ID is this client_id, and its secret this secret.
     # Upstream's profile scope, unprefixed: Homarr keeps an OpenID account
@@ -425,7 +434,7 @@ entries:
         grant_types: [authorization_code]
         redirect_uris:
           - matching_mode: strict
-            url: !Format [https://home.%s/api/auth/callback/oidc, !Context domain]
+            url: !Format [https://mediahub.%s/api/auth/callback/oidc, !Context domain]
         signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
         property_mappings:
           - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
@@ -470,5 +479,5 @@ entries:
           - !KeyOf provider-stats
           - !KeyOf provider-tdarr
           - !KeyOf provider-profilarr
-          - !KeyOf provider-home
+          - !KeyOf provider-mediahub
           - !KeyOf provider-api
