@@ -776,11 +776,12 @@ Setup complete. What is not automated, because it needs a browser or a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
-  3. wg-easy   https://vpn.<domain> — log in as admin, open Account and
-               Enable Two Factor Authentication; sudo make smoke and the
-               daily run fail until it is on. After that no script can
-               write to it: make reload names any value to set by hand
-               (docs/01-install.md)
+  3. wg-easy   https://vpn.<domain> — log in as admin, open Account,
+               Enable Two Factor Authentication, then change the password
+               there and leave WG_ADMIN_PASSWORD in .env as it is; sudo make
+               smoke and the daily run fail until TOTP is on. After that no
+               script can write to it: make reload names any value to set by
+               hand (docs/01-install.md)
   4. Authentik https://auth.<domain> — sign in as akadmin with
                AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
                routes, groups and Jellyfin's client are already there.

@@ -98,9 +98,17 @@ In this order. Each step names where its detail lives.
    `make reload`. The Zero gets a `HEARTBEAT_URL` of its own, in its `.env`;
    on the Zero, `make schedule` installs its timer, since the standby has no
    `make reload`.
-5. **wg-easy's TOTP** (D9, B3): after the vpn step, turn it on in wg-easy's
-   UI (Account, Enable Two Factor Authentication). `sudo make smoke` fails
-   until it is on.
+5. **wg-easy's TOTP, then its password** (D9, B3): after the vpn step, turn
+   TOTP on in wg-easy's UI (Account, Enable Two Factor Authentication), then,
+   on the same page, change the password (Password, Update Password) to a new
+   one kept in your password manager, never in `.env`. Leave
+   `WG_ADMIN_PASSWORD` as it is: the copy in the container's environment,
+   which Dozzle and Vector can read through the socket proxy, is then a dead
+   password, and with TOTP on nothing here logs in with it; a new value in
+   `.env` would put the live one back there at the next reload. TOTP alone
+   only slows a holder of the password, since 15.4.0 limits no code guesses
+   (AGENTS.md §5). `sudo make smoke` fails until TOTP is on; nothing checks
+   the password (docs/01-install.md, Post-install step 3).
 6. **Authentik** (D5): delete the hand-made LDAP outpost, its application and
    its provider, and take `ldap` out of `MEDIA_PROFILES` in the Pi's `.env`,
    as step 8 takes it out of the media VM's `COMPOSE_PROFILES`
@@ -257,7 +265,7 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 | --- | --- | --- |
 | ~~B1~~ | `forward`'s accepts into the container bridges had no `ct status dnat` | Done in code, measured on a Docker 29 testbed rather than the Pi; `validate.sh` fails its removal; §7.21 struck with the Pi checks to run (section 0 step 3) |
 | ~~B2~~ | `trusted_admin` covers the whole LAN | Done in code behind `TRUSTED_ADMIN_NARROW`, off by default; §7.10 stays open until the operator turns it on after proving a second admin path (section 0 step 9) |
-| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on (section 0 step 5) |
+| ~~B3~~ | Every `gw_edge` container reaches wg-easy's login | Answered (D9): wg-easy's TOTP, enforced by `make smoke`; the operator turns it on, then changes the password in the UI and leaves `.env`'s (section 0 step 5) |
 | ~~B4~~ | AdGuard's DNS filter loaded twice | Done in code: `filters.tsv` names `filter_1`'s own URL and `adguard-filters.sh` disables the duplicate when the operator runs it (section 0 step 7); §7.22 struck |
 
 ---
