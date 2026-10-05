@@ -1390,7 +1390,8 @@ cost if true.
 **Eleven of the twelve are now settled** — struck through below, with the
 outcome under "Second pass" at the end of this section. **One remains open:**
 item 5 (the outpost `HostRegexp`) is rewritten and run against Traefik v3.7.13,
-and waits on the operator's test against the live deployment before it merges.
+and merged (PR #30) before the operator's test against the live deployment,
+which is still owed.
 Do not act on a struck item again; do not assume an unstruck one is wrong.
 §7.7's lost findings, re-derived, are recorded under "Third pass", last.
 
@@ -1551,8 +1552,9 @@ revisited later with the images run.
   registers for each (`pkg/rules/parser.go:43-46`) and with arguments Traefik
   accepts, and calls any other rule unreadable rather than passing it.
 
-  Before it merges, the operator runs this from a LAN client inside
-  `${ADMIN_SUBNET}`, with `D` and `P` set to `${DOMAIN}` and `${PI_LAN_IP}`:
+  It merged (PR #30) before this ran. The operator runs it from a LAN client
+  inside `${ADMIN_SUBNET}`, with `D` and `P` set to `${DOMAIN}` and
+  `${PI_LAN_IP}`:
 
   ```bash
   for h in "auth.$D" "media.$D" "pve.$D" "x.$D" "a.b.$D" "x.${D//./X}" "$D"; do
@@ -1572,7 +1574,9 @@ revisited later with the images run.
   ```
 
   once on the old rule, and again after pulling the change and running
-  `make render`. Both times `authentik-outpost@file` takes the first four
+  `make render`, whose `make validate` refuses to run until
+  `HOMARR_OIDC_CLIENT_SECRET` is in `.env` (PLAN.md section 0 step 1).
+  Both times `authentik-outpost@file` takes the first four
   names and never the apex; it takes `a.b` and the lookalike before the change
   only. Then, in a private window on that client, `https://pve.${DOMAIN}/`
   signs in through Authentik and lands back on Proxmox, and
