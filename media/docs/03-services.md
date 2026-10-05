@@ -216,8 +216,8 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
   **Media segment providers**.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
 
-**Homarr** is the household's dashboard at `home.${DOMAIN}`, with the `homarr`
-profile. What it shows, and to whom, is declared in
+**Homarr** is the household's dashboard at `mediahub.${DOMAIN}`, with the
+`homarr` profile. What it shows, and to whom, is declared in
 `config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`
 through Homarr's own API: the groups, the apps and their links, the
 integrations and their keys, the two boards,
@@ -298,7 +298,7 @@ not converge; `make validate` runs it.
   a database someone finished on Homarr's own page is left as it is until
   `make dashboard` fails on it, naming the remedy.
 - **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
-  ends its session and the gateway's for `home.${DOMAIN}`, and shows
+  ends its session and the gateway's for `mediahub.${DOMAIN}`, and shows
   Authentik's page, whose "Log out of authentik" ends Authentik's own; until
   then, the next visit signs straight back in. Someone removed from a group
   keeps that group's boards until their next sign-in, at most 12 hours

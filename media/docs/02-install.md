@@ -47,7 +47,7 @@ hand.
 
 So is Homarr's, for the `homarr` profile: the OpenID client `homarr`, which
 admits `jellyfin-users` and `gateway-admins`, its secret generated as
-`HOMARR_OIDC_CLIENT_SECRET`, and the route `home.${DOMAIN}` on
+`HOMARR_OIDC_CLIENT_SECRET`, and the route `mediahub.${DOMAIN}` on
 `chain-household`, which every LAN device and WireGuard peer reaches through
 Authentik.
 
@@ -176,7 +176,7 @@ Authentik session first and then for the app's own login.
    `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr
    serves anyone from its database; the `dashboard` step declares the rest. On the Pi, add
    `homarr` to the gateway's `MEDIA_PROFILES` and `make reload` there, so
-   Uptime Kuma watches it. Then open `https://home.${DOMAIN}` from any LAN
+   Uptime Kuma watches it. Then open `https://mediahub.${DOMAIN}` from any LAN
    device or WireGuard peer: Authentik asks for the password and the second
    factor, and Homarr opens on the media board for `jellyfin-users` and on the
    admin board for `gateway-admins`. Authentik refuses anyone in neither

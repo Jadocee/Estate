@@ -158,14 +158,16 @@ The contract, all of it:
   anything, ignoring case; `jellyfin-sso.sh --check` fails one (section 5).
 - Homarr's OpenID client is the gateway's too: its `access.yaml` declares
   the client ID `homarr`, the redirect URI
-  `https://home.${DOMAIN}/api/auth/callback/oidc` and the two groups the
-  client admits, `jellyfin-users` and `gateway-admins`, and
+  `https://mediahub.${DOMAIN}/api/auth/callback/oidc` and the two groups
+  the client admits, `jellyfin-users` and `gateway-admins`, and
   `HOMARR_SSO_CLIENT_SECRET` here is its `HOMARR_OIDC_CLIENT_SECRET`. The
   gateway's `validate.sh` compares the ID, the secret, the issuer's slug and
   the groups `config/static/homarr/dashboard.yaml` declares with what its
-  blueprint admits. The route, `home.${DOMAIN}`, is on `chain-household`, so
-  every request has passed Authentik before it arrives, and Homarr's
-  sign-out sends the browser to the outpost's `sign_out`.
+  blueprint admits. The route, `mediahub.${DOMAIN}`, is on
+  `chain-household`, so every request has passed Authentik before it
+  arrives, and Homarr's sign-out sends the browser to the outpost's
+  `sign_out` there, `AUTH_LOGOUT_REDIRECT_URL`, which the gateway's
+  `validate.sh` holds to the host of that redirect URI.
 
 ---
 
@@ -230,6 +232,7 @@ The contract, all of it:
 | **Homarr is declared** in `config/static/homarr/dashboard.yaml`, converged by `homarr.sh`, and `make smoke` fails drift | Homarr keeps its configuration in its database and offers its UI to change it; a declaration is reviewed, survives a lost database, and is what the next reload puts back. Each part is read back, compared and repaired only where it differs: every server setting, held to the file or to Homarr's default where the file says nothing (`packages/server-settings/src/index.ts`), the background jobs an administrator may switch off or reschedule, held on and at the schedules Homarr gives them (`packages/cron-jobs/src/jobs`), the search engine, apps, integrations, groups, boards by item ID with each item's kind, options, integrations and positions, the boards' settings and layouts, permissions, home boards, API keys, invitations, accounts and providers. An integration is rewritten only when it differs or its stored key fails Homarr's own connection test, since no read returns a key, so a second converge changed nothing: a logical dump of the database was the same either side of it (section 8). `--expected` resolves the file without Docker, and `validate.sh` fails one it could not converge. Not read back: trusted certificates and hostnames, custom widgets, the assistant's configuration and uploaded images, which only an administrator, the converge key, can change. Run on the stand-in, a branding `customCss` that injects into every page, a changed app name and `crawlingAndIndexing.noIndex` off each passed the previous `--check` and fail this one, and a converge puts them back; so with the status pings' job switched off and the icon updater rescheduled, which passed `--check` before the jobs were read (section 8) | Changing a board in Homarr's UI: the next reload undoes it, and the change is recorded nowhere |
 | **One search engine, Jellyfin's**, declared | Homarr seeds Google's, YouTube's and its documentation's at every start that finds none (`packages/db/migrations/seed.ts` at v2.1.2), so declaring none would last only to the next restart. Jellyfin's web client searches from `#/search?query=` (`src/apps/stable/routes/search.tsx` at 10.11.11), and a search then goes to the library and nowhere else. The design left search engines out; this row is the change, an owner's to reverse | `search_engines` emptied: `homarr.sh --expected` refuses it, as the three would be back after any restart |
 | **Homarr signs in through Authentik alone**: `AUTH_PROVIDERS=oidc`, and one local account, `homarr-converge`, the script's | With `credentials`, Homarr offers a password sign-in that never meets the second factor, and invitations and registration with it (`packages/api/src/router/invite/checks.ts`). Homarr's onboarding is first come, first served (`/api/onboarding/claim`), so the account and its API key are made before the service starts on a database without them, on a one-off with `credentials` on that publishes nothing. Whether one is needed is read from the database Compose would start Homarr on, not from `.env`: `homarr.sh` reads its onboarding step with the image's own node, in a container with no network, and makes the account wherever the database is missing or not `finish`, whatever `HOMARR_API_KEY` holds, as after a lost disk or a restore from before the profile was on, and fails rather than start Homarr on one it cannot read, after waiting five seconds for a write of Homarr's, which locks the whole file. Who finished the onboarding is not read: a database finished on Homarr's own page is left to the converge, which fails on it, naming the remedy. The password is generated, used once and never stored; a lost key is replaced through Homarr's CLI, `reset-password`, on the same one-off. The stack step, `make up`, `make restart`, `make update`, `make dashboard` and `make restore` bootstrap before Compose starts Homarr, and stop there, starting no service, when the bootstrap fails. Run on the stand-in: with a key in `.env` and `CONFIG_ROOT/homarr` emptied, `--bootstrap` made the account and a new key on the one-off, Compose then started Homarr at `finish`, and an anonymous onboarding claim was refused (section 8) | `credentials` in `AUTH_PROVIDERS` is a way in around Authentik. A plain `docker compose up -d` with the profile on, before `homarr.sh` has onboarded the database Homarr finds, starts Homarr with its onboarding open to the first person through Authentik who opens it |
+| **Homarr is at `mediahub.${DOMAIN}`**, the gateway's route, and signs out to the outpost's `sign_out` there | The owner asked on 2026-10-05 for the media server's dashboard to have an address of its own, not `home`, and chose `mediahub`. The name is the gateway's: its routers, the forward-auth provider's host and the client's redirect URI (its AGENTS.md section 5). Here it is spelled once, in `AUTH_LOGOUT_REDIRECT_URL`: Homarr builds its sign-in redirect from the host it is asked on, and `homarr.sh` asks the VM's own port. The gateway's `validate.sh` holds that URL to the host its Homarr client's redirect URI names | Renaming it here alone sends a sign-out to a host whose outpost holds no session, so it ends nothing and the next visit signs straight back in; the gateway's `make validate` fails it |
 | **Homarr may reach the Pi's 443**, from its fixed `172.30.2.75` on `media_ingress`, with `auth.${DOMAIN}` pinned to `PI_LAN_IP` by `extra_hosts` | As Jellyfin's row: the code is exchanged server to server, and Homarr is then one more LAN client through Traefik. `media_ingress` has no DNS path off the VM, so the name is pinned, not resolved. Homarr trusts Node's bundled roots and `/appdata/trusted-certificates`, not `NODE_EXTRA_CA_CERTS`, which the gateway's public wildcard does not need. Tested in a stand-in: its address opened the Pi's 443; a neighbour at a dynamic address, the Pi's 80 and another LAN host's 443 did not; with the rule moved below ingress's drop, Homarr's did not either; and with Homarr's packets to it dropped, `homarr.sh --check` named this VM's firewall | Widening the exception to `media_ingress` hands the Pi's routes to Jellystat and whatever joins it later |
 | **The media board is view-only, and requests are made in Seerr**; Seerr's and Jellyfin's integrations are on the admin board alone | Homarr asks Seerr with its administrator key only, so a request through Homarr's widget is made as Seerr's first user, approved at once and outside each person's quota, and `interact` lets whoever holds it approve or decline everyone's (`overseerr-integration.ts`; Seerr's `server/middleware/auth.ts`). An integration on a board opens every query of it to the board's viewers (`integration-query-permissions.ts`), through every widget that takes its kind, wherever that widget is (`createManyWidgetIntegrationMiddleware` checks kinds, not boards), so Jellyfin's would show every media user what everyone is watching, and Seerr's everyone's requests. The owner chose on 2026-10-05 to show both to `gateway-admins` alone, on the admin board: what is playing and what Jellyfin added last, and everyone's requests with their counts, which `gateway-admins` may approve or decline. `--expected`, so `make validate`, refuses a widget on either on a board any other group views. Run on the stand-in: alice, in `jellyfin-users`, got 403 from every query of Jellyfin and Seerr, from approving a request and from Seerr's search; bob, in `gateway-admins`, read them all and approved one, which reached Seerr (section 8) | Adding Seerr's request widget, or Jellyfin's "recently added", to the media board; `make validate` refuses either |
 | **Homarr reads every service here it has an integration for**: the \*arrs, Bookshelf as Readarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr and Jellystat, each with its key from `.env`; not Tdarr or gluetun | The owner asked on 2026-10-05 for the \*arrs', Jellystat's and the rest's integrations. Each kind is one Homarr v2.1.2 reads with an API key alone (`packages/definitions/src/integration.ts`), and Bookshelf kept Readarr's API, so it is a `readarr`. Profilarr and Dispatcharr have no integration at that tag. Tdarr sits on `direct` alone, which Homarr does not join, and gluetun's control server answers on its own loopback with a role for its version alone (`config/static/gluetun/auth.toml`): reading either needs a new network path, or a wider control server on the kill switch's container, and the owner chose to leave both out. The media board gets the \*arrs' calendar, Bookshelf's included, and Jellystat's four counts of the last 30 days' plays by kind, which are all Homarr can ask Jellystat for (`packages/integrations/src/stats/providers/jellystat.ts`); the rest go on the admin board. A key that only its app makes - Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's - may be empty: its integration then waits, with every widget it leaves with none, and `homarr.sh`, `make validate` and `make smoke` say where to get the key, rather than failing an install before the apps have started. Homarr tests Jellyfin with `/System/Ping`, which Jellyfin answers to anyone (`SystemController.cs` at 10.11.11), so a stale key passes Homarr's own test: `homarr.sh` also puts the stored key to `/System/Info` through Homarr's `integration.request`, which needs full access, `homarr-converge`'s alone, and a refused key is a difference a converge repairs (section 8). A widget on one profile's integrations alone carries that profile | Tdarr or gluetun's control server on `media_apps` for a widget: each widens what reaches what. A widget on one profile's integrations declared without that profile: `make validate` refuses the declaration whenever the profile is off |
@@ -450,7 +453,7 @@ make smoke
     while Authentik's session lives. An API key would outlast both, with
     the groups Homarr last read, and Homarr's MCP endpoints make one from
     any session that reaches them, so the gateway refuses those endpoints,
-    and any request carrying a key, at `home.${DOMAIN}` (its AGENTS.md
+    and any request carrying a key, at `mediahub.${DOMAIN}` (its AGENTS.md
     section 5). `homarr.sh --check` names any key but `HOMARR_API_KEY`'s,
     and a converge removes it.
 22. **What a board shows reaches everyone who views it.** The calendar shows
@@ -466,7 +469,7 @@ make smoke
     `media_ingress` or `media_apps` could reach its sign-in form while it
     runs, about 13 seconds here.
 24. **Icons are fetched from jsDelivr by each browser**, with
-    `https://home.${DOMAIN}` as the referring origin
+    `https://mediahub.${DOMAIN}` as the referring origin
     (`strict-origin-when-cross-origin`), as Seerr's posters already go out.
     Homarr itself fetches none.
 25. **Homarr counts a grant on an integration as everyone's.** Homarr
@@ -1846,3 +1849,24 @@ model `COMPOSE_FILE` starts.
     characters; the file behind a byte-order mark, and with CRLF line ends,
     to the file's own text; no `css` to Homarr's empty default; and
     `settings.branding.customCss` alone to its text.
+- The move to `mediahub.${DOMAIN}` (section 5), with the gateway's tree
+  beside this one:
+  - The gateway's `validate.sh` passed in both failover modes, its media
+    check reading this tree: "selfhost-media's Homarr gives boards to
+    exactly the groups its client admits (gateway-admins, jellyfin-users),
+    asks the issuer access.yaml declares, and signs out on its own host".
+    Copies of both trees with the rename left half done each failed it,
+    naming the part: `AUTH_LOGOUT_REDIRECT_URL` still on `home`, missing,
+    or on Homarr's host with another path; and the client's redirect URI,
+    the Homarr router, the refusal router and the forward-auth provider,
+    each left on `home`. The URL written with `${DOMAIN:?...}` passed.
+  - Against Authentik 2026.8.3 (`authentik/server:2026.8.3` from Google's
+    mirror of Docker Hub, the same index digest as GHCR's, whose blob host
+    refused this session), with the gateway's blueprints applied by its own
+    `authentik-blueprints.sh`: from the old declaration's state, the new
+    one without its `absent` entry was refused whole, and Authentik kept
+    what it had; with it, the forward-auth application became `mediahub`,
+    its host and the client's redirect URI moved, and a forced re-apply
+    changed nothing. The old declaration applied over that was refused the
+    same way.
+  - `validate.sh` passed with the `homarr` profile off and on.

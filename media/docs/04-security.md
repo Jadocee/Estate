@@ -158,7 +158,7 @@ groups allow and so has to know who they are.
   keeps its boards until their next sign-in, within the 12-hour session.
   An API key would outlast that, and Homarr's MCP endpoints make one from
   any session, so the gateway refuses them, and any request carrying a key,
-  at `home.${DOMAIN}`.
+  at `mediahub.${DOMAIN}`.
 - **Homarr talks to Authentik directly** to exchange the sign-in's code, as
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client

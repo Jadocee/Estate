@@ -35,7 +35,7 @@ that the download side has no path to the internet but the tunnel.
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
-| Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `home.${DOMAIN}`, chain-household |
+| Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
@@ -109,7 +109,7 @@ Three more carry what the household meets:
   card cannot do is named, never enabled, and `make smoke` repeats the proof
   daily.
 - **One page for the household.** Homarr, with the `homarr` profile, is the
-  dashboard at `home.${DOMAIN}`. It signs in through Authentik alone: the
+  dashboard at `mediahub.${DOMAIN}`. It signs in through Authentik alone: the
   household's group lands on a media board it may only view, with Seerr one
   click away for requests, Jellystat's count of recent plays and a table of
   what the server costs to run, and administrators on a board for the
