@@ -111,8 +111,10 @@ Three more carry what the household meets:
 - **One page for the household.** Homarr, with the `homarr` profile, is the
   dashboard at `home.${DOMAIN}`. It signs in through Authentik alone: the
   household's group lands on a media board it may only view, with Seerr one
-  click away for requests and a table of what the server costs to run, and
-  administrators on a board for the \*arrs, qBittorrent and the indexers.
+  click away for requests, Jellystat's count of recent plays and a table of
+  what the server costs to run, and administrators on a board for the
+  \*arrs, qBittorrent and the indexers, who is watching what in Jellyfin,
+  everyone's requests in Seerr, Bazarr and autobrr.
   `make dashboard` declares every board, group, permission and integration
   from `config/static/homarr/dashboard.yaml`, and `make smoke` names anything
   changed in Homarr's own UI.

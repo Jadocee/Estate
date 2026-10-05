@@ -184,10 +184,15 @@ Authentik session first and then for the app's own login.
    `config/static/homarr/dashboard.yaml`, then `make dashboard`
    (docs/03-services.md, Homarr). Its `costs:` ship as `null`, so the media
    board's cost summary shows dashes until the household's figures are in.
+   Jellyfin's, Seerr's, Jellystat's, autobrr's and Bazarr's widgets wait for
+   their keys, which each app makes after its first start: `make validate`
+   names each one that is empty and where to get it. Put it in `.env`, then
+   `make dashboard`.
 8. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
    turn on Forms authentication - Bazarr ships with none, and everything on
    the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
-   Radarr at `localhost:7878` with their keys.
+   Radarr at `localhost:7878` with their keys. Copy its own API key, under
+   Security on the same page, into `BAZARR_API_KEY` for Homarr's admin board.
 9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
    first start and register: the first account registered is Tdarr's
    administrator, and registration closes behind it. Until then, anyone who

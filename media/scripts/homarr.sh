@@ -7,7 +7,8 @@
 #   settings         - the server's, its background jobs, its search engine, and
 #                      no invite or other key
 #   apps             - the links on the boards, and what Homarr pings for each
-#   integrations     - the *arrs and qBittorrent, each with its key from .env
+#   integrations     - the services the boards read, each with its key from
+#                      .env; one whose key is made in its own app waits for it
 #   groups           - Authentik's, one of them acting through every integration
 #   boards           - private, their items, who may view them, home boards
 #   costs            - the cost summary a board's notebook shows, worked out
@@ -94,16 +95,38 @@ def changed(noun, done, gone):
 
 # What this script can converge, from Homarr's own definitions at v2.1.2: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
-# integration.ts, secretKinds), and the widgets, each with the kinds it takes
-# and whether it refuses to save without one (widget-integration-map.ts). A
-# notebook takes none, and holds only what this script writes from costs.
-KINDS = {"sonarr", "radarr", "lidarr", "prowlarr", "qBittorrent"}
-WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr"}, False),
-           "downloads": ({"qBittorrent"}, True),
-           "indexerManager": ({"prowlarr"}, True),
-           "mediaMissing": ({"sonarr", "radarr"}, True),
-           "notebook": (set(), False)}
-SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "PROWLARR_API_KEY", "QBITTORRENT_API_KEY"}
+# integration.ts, secretKinds), and the widgets, each with the kinds it takes,
+# whether it refuses to save without one, and how many it takes at most
+# (widget-integration-map.ts). A notebook takes none, and holds only what this
+# script writes from costs; a stats widget shows every figure its
+# integrations' providers offer (packages/integrations/src/stats/providers).
+KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "bazarr", "autobrr", "jellyfin", "seerr",
+         "jellystat"}
+METRICS = {"autobrr": ("approvedPushes", "rejectedPushes", "filters", "indexers"),
+           "jellystat": ("songs", "movies", "episodes", "other")}
+WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
+           "downloads": ({"qBittorrent"}, True, None),
+           "indexerManager": ({"prowlarr"}, True, None),
+           "mediaMissing": ({"sonarr", "radarr"}, True, None),
+           "mediaServer": ({"jellyfin"}, True, None),
+           "mediaReleases": ({"jellyfin"}, True, None),
+           "mediaRequests-requestList": ({"seerr"}, True, None),
+           "mediaRequests-requestStats": ({"seerr"}, True, None),
+           "bazarr": ({"bazarr"}, True, 1),
+           "stats": (set(METRICS), True, None),
+           "notebook": (set(), False, None)}
+SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY", "PROWLARR_API_KEY",
+           "QBITTORRENT_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY", "SEERR_API_KEY",
+           "JELLYSTAT_API_KEY"}
+# The keys that exist only in each app, after its first start, and where to
+# get them; setup.sh generates the rest. While one is empty, its integration
+# waits for it, with every widget it leaves with none, and says so rather
+# than fails.
+LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
+         "AUTOBRR_API_KEY": "make one in autobrr's Settings, API keys",
+         "JELLYFIN_API_KEY": "make one in Jellyfin's Dashboard, API Keys",
+         "SEERR_API_KEY": "copy Seerr's from its Settings, General",
+         "JELLYSTAT_API_KEY": "make one in Jellystat's Settings, API Keys"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
 # other field is held to them. The analytics identity is Homarr's own, which
@@ -134,8 +157,10 @@ BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconIma
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
 # The owner's split: the household views, and the gateway's administrators
-# alone act through the integrations and see qBittorrent's and Prowlarr's.
-OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr"}
+# alone act through the integrations and see qBittorrent's, Prowlarr's,
+# Jellyfin's and Seerr's. Homarr asks the last two with their administrators'
+# keys, so either would show every viewer what everyone watches or requests.
+OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr", "jellyfin", "seerr"}
 
 
 # --- the declaration -----------------------------------------------------------
@@ -314,8 +339,13 @@ def load():
                     bad("%s.tiles.%s is not from: [x, y], size: [width, height], per_row: n" % (where, layout))
         for key, w in (mapping(where + ".widgets", b.get("widgets") or {}, None)).items():
             ww = "%s.widgets.%s" % (where, key)
-            w = mapping(ww, w, {"kind", "integrations", "base", "mobile", "content"}, ("kind", "base", "mobile"))
+            w = mapping(ww, w, {"profile", "kind", "integrations", "base", "mobile", "content"}, ("kind", "base", "mobile"))
+            p = profile(ww, w)
             item_ids.setdefault(key, []).append(where)
+            names = w.get("integrations") or []
+            if not isinstance(names, list):
+                bad("%s.integrations is not a list" % ww)
+                names = []
             if w.get("kind") not in WIDGETS:
                 bad("%s has the kind %r; homarr.sh places %s" % (ww, w.get("kind"), listed(WIDGETS)))
             elif w["kind"] == "notebook" and w.get("content") != "costs":
@@ -324,14 +354,22 @@ def load():
                 bad("%s shows costs, which the declaration does not declare" % ww)
             elif w["kind"] != "notebook" and "content" in w:
                 bad("%s sets content, which only a notebook takes" % ww)
-            for i in w.get("integrations") or []:
+            elif WIDGETS[w["kind"]][1] and not names:
+                bad("%s names no integration, and Homarr refuses a %s widget without one" % (ww, w["kind"]))
+            elif WIDGETS[w["kind"]][2] is not None and len(names) > WIDGETS[w["kind"]][2]:
+                bad("%s names %d integrations, and a %s widget takes %d at most" % (ww, len(names), w["kind"], WIDGETS[w["kind"]][2]))
+            for i in names:
                 if i not in integrations:
                     bad("%s names the integration %r, which integrations does not declare" % (ww, i))
-                elif w.get("kind") in WIDGETS and (integrations[i] or {}).get("kind") not in WIDGETS[w["kind"]][0]:
-                    bad("%s, of the kind %s, takes no %s integration (%s)" % (ww, w["kind"], integrations[i].get("kind"), i))
-                elif (integrations[i] or {}).get("kind") in OPERATED and viewers - {OPERATORS}:
-                    bad("%s shows %s to %s: qBittorrent's and Prowlarr's widgets go only on a board %s alone view"
-                        % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
+                    continue
+                entry = integrations[i] if isinstance(integrations[i], dict) else {}
+                if w.get("kind") in WIDGETS and entry.get("kind") not in WIDGETS[w["kind"]][0]:
+                    bad("%s, of the kind %s, takes no %s integration (%s)" % (ww, w["kind"], entry.get("kind"), i))
+                if p is not None and entry.get("profile") not in (None, p):
+                    bad("%s has the profile %s and names the integration %s, whose profile is another" % (ww, p, i))
+                if entry.get("kind") in OPERATED and viewers - {OPERATORS}:
+                    bad("%s shows %s to %s: a widget on qBittorrent, Prowlarr, Jellyfin or Seerr goes only on a board %s"
+                        " alone view" % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
             for layout in ("base", "mobile"):
                 position("%s.%s" % (ww, layout), w.get(layout), layout)
     for item, wheres in item_ids.items():
@@ -448,7 +486,7 @@ def load():
     if problems:
         return None, problems
 
-    def resolve(on):
+    def resolve(on, every_key=False):
         enabled = lambda e: (e or {}).get("profile") is None or e["profile"] in on
         out = {"settings": {k: dict(v, **(settings.get(k) or {})) for k, v in DEFAULTS.items()}, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
                                                 for n, g in groups.items()],
@@ -459,10 +497,15 @@ def load():
             if enabled(a):
                 out["apps"][key] = {"name": a["name"], "href": sub(a["href"]), "pingUrl": sub(a["ping"]) if a.get("ping") else None,
                                     "iconUrl": sub(a["icon"]), "description": None}
+        waiting = {}
         for key, i in integrations.items():
-            if enabled(i):
-                out["integrations"][key] = {"name": i["name"], "kind": i["kind"], "url": sub(i["url"]), "secret": i["secret"],
-                                            "app": i.get("app")}
+            if not enabled(i):
+                continue
+            if i["secret"] in LATER and not env.get(i["secret"]) and not every_key:
+                waiting[key] = []
+                continue
+            out["integrations"][key] = {"name": i["name"], "kind": i["kind"], "url": sub(i["url"]), "secret": i["secret"],
+                                        "app": i.get("app")}
         for name, b in boards.items():
             items = []
             tiles = [a for a in b.get("apps") or [] if a in out["apps"]]
@@ -475,20 +518,46 @@ def load():
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openInNewTab": True, "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
+                if not enabled(w):
+                    continue
                 ints = [i for i in w.get("integrations") or [] if i in out["integrations"]]
+                held = [i for i in w.get("integrations") or [] if i in waiting]
+                if not ints and held and WIDGETS[w["kind"]][1]:
+                    for i in held:
+                        waiting[i].append((name, key))
+                    continue
                 if not ints and WIDGETS[w["kind"]][1]:
-                    problems.append("the widget %s on the board %s is left with no integration with %s on, and Homarr refuses a %s widget without one"
+                    problems.append("the widget %s on the board %s is left with no integration with %s on, and Homarr refuses a %s widget"
+                                    " without one: give it the profile its integrations need"
                                     % (key, name, "COMPOSE_PROFILES=" + ",".join(sorted(on)) if on else "no profile", w["kind"]))
-                options = ({"showToolbar": False, "allowReadOnlyCheck": False, "content": costs_content}
-                           if w["kind"] == "notebook" else {})
+                # A stats widget's figures name its integrations by Homarr's
+                # IDs, which board_items puts in for these keys.
+                if w["kind"] == "notebook":
+                    options = {"showToolbar": False, "allowReadOnlyCheck": False, "content": costs_content}
+                elif w["kind"] == "stats":
+                    options = {"entries": [{"id": "%s-%s" % (i, m), "integration": i, "metric": m}
+                                           for i in ints for m in METRICS[out["integrations"][i]["kind"]]]}
+                else:
+                    options = {}
                 items.append({"id": key, "kind": w["kind"], "integrations": ints, "options": options, "base": w["base"],
                               "mobile": w["mobile"]})
             out["boards"][name] = {"view": b["view"], "items": items}
         out["notes"] = notes
+        out["waiting"] = []
+        for key, held in waiting.items() if "homarr" in on else ():
+            by_board = {}
+            for board, item in held:
+                by_board.setdefault(board, []).append(item)
+            out["waiting"].append("%s is empty, so Homarr's %s integration waits for it%s: %s, put it in .env, then"
+                                  " make dashboard" % (integrations[key]["secret"], integrations[key]["name"],
+                                                       ", with " + " and ".join("the %s board's %s" % (b, listed(ks))
+                                                                                for b, ks in sorted(by_board.items()))
+                                                       if by_board else "", LATER[integrations[key]["secret"]]))
         return out
 
-    # Positions are judged with every profile on, where the most items stand.
-    for name, b in resolve(known)["boards"].items():
+    # Positions are judged with every profile on and every key set, where the
+    # most items stand.
+    for name, b in resolve(known, every_key=True)["boards"].items():
         for layout in ("base", "mobile"):
             for n, one in enumerate(b["items"]):
                 x1, y1, w1, h1 = one[layout]
@@ -802,7 +871,13 @@ def integrations_part(api, want, app_ids):
             (extra.append(i) if key is None or key in mine else mine.__setitem__(key, i))
         return mine, extra
     # A test that fails for any reason but a refused or unreadable key says
-    # the service is not answering, which no converge changes.
+    # the service is not answering, which no converge changes. Homarr tests
+    # Jellyfin with /System/Ping, which Jellyfin answers to anyone
+    # (Jellyfin.Api/Controllers/SystemController.cs at 10.11.11), so its
+    # stored key is put to /System/Info, which needs one, through Homarr's own
+    # request on the integration (integration-request.ts), which only an
+    # administrator may make.
+    keyed = {"jellyfin": "/System/Info"}
     down = {}
     def judge(key, have):
         w = want[key]
@@ -826,6 +901,15 @@ def integrations_part(api, want, app_ids):
                 wrong.append("%s refuses its stored key (authorization)" % w["name"])
             elif not test.get("success"):
                 down[key] = test.get("error") or "no answer"
+            elif w["kind"] in keyed:
+                try:
+                    reply = api.m("integration.request", {"integrationId": have["id"], "method": "GET", "path": keyed[w["kind"]]}) or {}
+                except ApiError as exc:
+                    reply = {"error": str(exc)}
+                if reply.get("status") in (401, 403):
+                    wrong.append("%s refuses its stored key (HTTP %d on %s)" % (w["name"], reply["status"], keyed[w["kind"]]))
+                elif not reply.get("ok"):
+                    down[key] = reply.get("error") or "HTTP %s on %s" % (reply.get("status"), keyed[w["kind"]])
         return wrong
     mine, extra = read()
     off = {k: judge(k, mine[k]) if k in mine else ["missing"] for k in want}
@@ -948,6 +1032,10 @@ def board_items(board, want, app_ids, integration_ids):
     items = []
     for item in want["items"]:
         options = dict(item["options"], appId=app_ids.get(item["app"])) if item["kind"] == "app" else dict(item["options"])
+        if item["kind"] == "stats":
+            options["entries"] = [{"id": e["id"], "integrationId": integration_ids[e["integration"]], "metric": e["metric"],
+                                   "label": "", "hidden": False, "compact": False}
+                                  for e in item["options"]["entries"] if e["integration"] in integration_ids]
         items.append({"id": item["id"], "kind": item["kind"], "options": options, "advancedOptions": ADVANCED,
                       "integrationIds": [integration_ids[i] for i in item["integrations"] if i in integration_ids],
                       "layouts": [{"layoutId": layouts[l], "sectionId": root["id"], "xOffset": item[l][0], "yOffset": item[l][1],
@@ -1196,6 +1284,8 @@ def converge(want):
     jobs_part(api)
     search_part(api, want["search_engines"])
     app_ids, extra_apps = apps_part(api, want["apps"])
+    for text in want["waiting"]:
+        say("skip", text)
     integration_ids = integrations_part(api, want["integrations"], app_ids)
     apps_prune(api, extra_apps)
     group_ids = groups_part(api, want["groups"])

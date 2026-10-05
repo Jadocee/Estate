@@ -176,7 +176,14 @@ groups allow and so has to know who they are.
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
   in AGENTS.md section 7. It also refuses that permission for any other group,
-  and qBittorrent's or Prowlarr's widgets on a board anyone else views.
+  and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board anyone
+  else views: whoever may view a board may query each integration on it
+  through every widget Homarr has for its kind
+  (`integration-query-permissions.ts`), so Jellyfin's would show every
+  media user what everyone watches, and Seerr's everyone's requests. No
+  group may send a request of its own through an integration's key
+  (`integration.request`), which needs full access, held by
+  `homarr-converge` alone.
 
 ## Checking it from the LAN
 

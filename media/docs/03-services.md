@@ -52,7 +52,7 @@ stack, and is what every setting below uses unless noted.
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
-| Homarr | Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent | `http://sonarr:8989` and so on, each with its key from `.env` - set by `make dashboard` |
+| Homarr | Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr, Jellystat | `http://sonarr:8989`, `http://jellyfin:8096` and so on, each with its key from `.env` - set by `make dashboard` |
 | Homarr | each app it shows, for its status dot | the path the app's own healthcheck asks, by name |
 | Homarr | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/homarr/`, through the Pi: `extra_hosts` pins the name to `PI_LAN_IP` |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
@@ -220,7 +220,7 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
 profile. What it shows, and to whom, is declared in
 `config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`
 through Homarr's own API: the groups, the apps and their links, the
-integrations with the \*arrs and qBittorrent and their keys, the two boards,
+integrations and their keys, the two boards,
 who may view each and whose home it is, the search engine, every server
 setting, held to Homarr's default where the file says nothing, and its
 background jobs, held on and at Homarr's own schedules.
@@ -236,15 +236,34 @@ not converge; `make validate` runs it.
 
 - **Who sees what.** Homarr takes each person's groups from Authentik at every
   sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, a
-  calendar of what Sonarr and Radarr expect, and what the server costs to
-  run. `gateway-admins` view it too,
-  and land on the admin board: qBittorrent's downloads, which they may pause,
-  resume and remove; Prowlarr's indexers, which they may test; the calendar,
-  what is missing, and a link to every admin app the profiles enable. Their
-  group holds one permission, to act through every integration, and no
-  group holds another, so nobody changes a board, an app or an integration
-  from the UI. Requests are made in Seerr, as each person, never
-  from a board.
+  calendar of what the \*arrs expect, Jellystat's count of the last 30
+  days' plays by kind, and what the server costs to run. `gateway-admins`
+  view it too, and land on the admin board: qBittorrent's downloads, which
+  they may pause, resume and remove; Prowlarr's indexers, which they may
+  test; the calendar and what is missing; who is watching what in Jellyfin,
+  and what it added last; everyone's requests in Seerr, which they may
+  approve or decline, and their counts; Bazarr's missing subtitles;
+  autobrr's pushes; and a link to every admin app the profiles enable.
+  Their group holds one permission, to act through every integration, and
+  no group holds another, so nobody changes a board, an app or an
+  integration from the UI. Requests are made in Seerr, as each person:
+  Homarr asks Seerr with its administrator key, so whatever is requested,
+  approved or declined through Homarr is done as Seerr's first user.
+  Whoever may view a board may read everything Homarr can ask of each
+  integration on it, through any widget, so Jellyfin and Seerr stay on the
+  admin board: `make validate` refuses either on a board anyone else views.
+- **Keys made in each app.** Jellyfin's, Seerr's, Jellystat's, autobrr's
+  and Bazarr's keys exist only once each has started:
+  `JELLYFIN_API_KEY`, `SEERR_API_KEY`, `JELLYSTAT_API_KEY`,
+  `AUTOBRR_API_KEY` and `BAZARR_API_KEY`. While one is empty, its
+  integration and the widgets on it wait: `make dashboard` leaves them out
+  and says where the app makes or shows its key, and `make validate` and
+  `make smoke` say so too. Put the key in `.env` and run `make dashboard`.
+  Homarr tests Jellyfin with a call it answers to anyone, so `homarr.sh`
+  also puts Jellyfin's stored key to a call that needs one: a key deleted
+  in Jellyfin fails `make smoke`, and `make dashboard` stores `.env`'s
+  again. Tdarr and gluetun are not read: Tdarr is on `direct` alone, and
+  gluetun's control server answers on its own loopback.
 - **What it costs.** Under the calendar, the media board shows what the
   server costs to run, in Australian dollars per month and per year:
   electricity, from each device's average draw and the bill's tariff; the
@@ -272,7 +291,7 @@ not converge; `make validate` runs it.
   then, the next visit signs straight back in. Someone removed from a group
   keeps that group's boards until their next sign-in, at most 12 hours
   later.
-- **What it reaches.** The \*arrs and qBittorrent by name on `media_apps`,
+- **What it reaches.** Each service it reads, by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
   no Docker socket. Each browser fetches the icons from jsDelivr.
 
