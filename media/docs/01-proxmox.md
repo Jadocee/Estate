@@ -423,9 +423,10 @@ runs reaches. `make proxmox-firewall` prints it from `.env`:
 A compromised Jellyfin that escaped its container and took root here would
 then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
 HTTPS and Squid.
-`validate.sh` walks the file over some 900 flows. Both policies drop, and the
-internet is listed rather than granted as "everything but home", so a line
-Proxmox could not parse would take reach away, never grant it.
+`validate.sh` walks the file over some 900 flows. The rules end in a drop
+each way, both policies drop as well, and the internet is listed rather than
+granted as "everything but home", so a line Proxmox could not parse, rule or
+option, would take reach away, never grant it.
 
 1. **The datacenter firewall is on**: the gateway's docs/08-proxmox.md,
    section 8. Without it the VM's rules do nothing, which step 5 catches.
@@ -443,8 +444,9 @@ Proxmox could not parse would take reach away, never grant it.
    ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' | ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw'
    ```
 
-   Proxmox skips a line it cannot parse, with a warning naming the file in
-   `journalctl -u pve-firewall`; look there once.
+   Then `pve-firewall compile >/dev/null`, in the same Shell, must print
+   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
+   it there alone; its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
    **Firewall** ticked; section 1 creates the VM with it ticked. If Hardware
    shows the change pending, in orange, shut the VM down and start it from

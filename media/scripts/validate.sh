@@ -438,10 +438,11 @@ fi
 # What make proxmox-firewall prints, walked as Proxmox evaluates it: past the
 # source filter, each rule of the direction in order, the first match
 # deciding, else the policy; a rule's addresses decide the family it exists
-# in. Proxmox is not here to ask, so the walk holds the file to what
-# docs/01-proxmox.md section 6 promises, and smoke.sh proves the host enforces
-# it. The internet the file lists is held to the complement of the set table
-# inet media calls private, so the two firewalls agree on what is home.
+# in. It holds the file to what docs/01-proxmox.md section 6 promises, and
+# smoke.sh proves the host enforces it; AGENTS.md section 8 records the file
+# read by Proxmox's own compiler and simulator. The internet the file lists
+# is held to the complement of the set table inet media calls private, so
+# the two firewalls agree on what is home.
 if ! pvefw="$(proxmox_firewall 2>&1)"; then
   bad "Proxmox's firewall for this VM did not render: ${pvefw}"
 else
@@ -508,13 +509,15 @@ for line in sections.get("RULES", []):
                 rule[flag] = value
             elif flag == "-dport" and rule.get("-p") in ("tcp", "udp"):
                 rule[flag] = ports(value)
+            elif flag == "-log" and value in ("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "nolog"):
+                rule[flag] = value
             else:
                 raise ValueError(f"uses {flag}, which the walk does not model")
         rules.append(rule)
     except ValueError as e:
         fail(f"the walk cannot read the Proxmox rule {line!r}: it {e}")
 
-def verdict(direction, src, dst, proto, dport=None):
+def verdict(direction, src, dst, proto, dport=None, policies=None):
     if direction == "OUT" and src.version == 4 and src != vm:
         return "DROP"
     for r in rules:
@@ -528,7 +531,7 @@ def verdict(direction, src, dst, proto, dport=None):
         if "-dport" in r and not any(lo <= (dport or -1) <= hi for lo, hi in r["-dport"]):
             continue
         return r["action"]
-    return options.get("policy_in" if direction == "IN" else "policy_out", "ACCEPT")
+    return (policies or options).get("policy_in" if direction == "IN" else "policy_out", "ACCEPT")
 
 def allowed(dst, proto, port):
     return (dst in resolvers and port == 53 and proto in ("tcp", "udp")) or \
@@ -541,11 +544,17 @@ def edges(n):
     return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
 probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, 8096)] + \
          [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
+# Proxmox reads an option it cannot parse as its default, and policy_out's is
+# ACCEPT, so every flow is walked a second time with both policies read so.
 groups = {"must": [], "wrong": []}
+lost = {"policy_in": "ACCEPT", "policy_out": "ACCEPT"}
 def expect(want_accept, direction, src, dst, proto, port, label):
+    shown = f"{direction} {src} -> {dst} {proto}{'/' + str(port) if port else ''}"
     got = verdict(direction, src, dst, proto, port)
     if (got == "ACCEPT") != want_accept:
-        groups["wrong"].append(f"{label}: {direction} {src} -> {dst} {proto}{'/' + str(port) if port else ''} is {got}")
+        groups["wrong"].append(f"{label}: {shown} is {got}")
+    elif verdict(direction, src, dst, proto, port, lost) != got:
+        groups["wrong"].append(f"{label}: {shown} is {got} only by the policy, which an unreadable option line would make ACCEPT")
     groups["must"].append(label)
 
 for r in resolvers:
@@ -597,7 +606,7 @@ if groups["wrong"]:
 elif not out:
     out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows: in, the Pi and "
                f"ADMIN_SUBNET's SSH and ping; out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
-               f"internet; nothing over IPv6, and nothing sent as another address")
+               f"internet; nothing over IPv6, nothing sent as another address, and so whatever the policies read")
 print("\n".join(out))
 PVEWALK
 )"

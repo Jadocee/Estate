@@ -75,10 +75,12 @@ FWPY
 # The firewall Proxmox keeps around this VM, /etc/pve/firewall/<vmid>.fw on
 # the host (docs/01-proxmox.md, section 6). The host enforces it at the VM's
 # network device, where nothing the VM runs, root included, can rewrite it.
-# Both policies drop. The LAN this VM may open is the resolvers' 53 and the
-# Pi's 443 and 3128, and the internet is the public IPv4 space, listed, so a
-# rule Proxmox could not parse would take reach away and never grant it. IPv6
-# has no rule at all. Reads the environment load_env exported, once
+# The LAN this VM may open is the resolvers' 53 and the Pi's 443 and 3128,
+# and the internet is the public IPv4 space, listed: Proxmox skips a rule it
+# cannot parse, which then takes reach away and never grants it. An option it
+# cannot parse falls back to its default, and policy_out's is ACCEPT, so the
+# rules end in a drop each way as well as both policies saying so. IPv6 has
+# no accept at all. Reads the environment load_env exported, once
 # firewall_values passed; prints the reason and fails on a value it cannot use.
 proxmox_firewall() {
   python3 - <<'PVEFW'
@@ -115,6 +117,8 @@ lines = ["[OPTIONS]", "enable: 1", "dhcp: 0", "ipfilter: 1", "macfilter: 1", "nd
 chunks = [public[i:i + 10] for i in range(0, len(public), 10)]
 for n, chunk in enumerate(chunks, 1):
     lines.append(f"OUT ACCEPT -dest {','.join(map(str, chunk))} # the internet, {n} of {len(chunks)}")
+lines += ["IN DROP # everything else, whatever policy_in says",
+          "OUT DROP -log info # everything else, whatever policy_out says"]
 print("\n".join(lines))
 PVEFW
 }
