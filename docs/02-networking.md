@@ -352,7 +352,8 @@ broken one. `scripts/smoke.sh` deliberately omits this check rather than
 shipping a version of it that cannot fail; `scripts/client-check.sh` runs both
 halves from a client, works out which side of `${ADMIN_SUBNET}` that client is
 on, and expects the forward-auth redirect rather than a 403 when it is inside.
-Run from a WireGuard peer it expects the dashboard's 403, and the redirect only
+Run from a WireGuard peer, given `make client-env`'s output by hand since a
+peer reaches no sshd, it expects the dashboard's 403, and the redirect only
 inside `WG_ADMIN_SUBNET`.
 
 **What no cell in that table covers is DNS-over-HTTPS.** A device resolving over

@@ -9,7 +9,8 @@
 #
 # With TRUSTED_ADMIN_NARROW=1 the Pi refuses SSH from outside ADMIN_SUBNET,
 # where the run proving chain-admin refuses the LAN is made: paste what make
-# client-env prints on the Pi into that client's shell instead.
+# client-env prints on the Pi into that client's shell instead. A WireGuard
+# peer reaches no sshd at all, so a run from one takes the pasted values too.
 #
 # Why a second script exists at all: the Pi is not the LAN's default gateway
 # and cannot observe LAN traffic, so "is this device using AdGuard" is a
@@ -39,7 +40,7 @@ for arg in "$@"; do
   case "${arg}" in
     --strict) STRICT=1 ;;
     --print-env) MODE=print-env ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# *//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# *//'; exit 0 ;;
     *) echo "Unknown argument: ${arg}" >&2; exit 1 ;;
   esac
 done
