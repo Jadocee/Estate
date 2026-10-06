@@ -398,11 +398,11 @@ unless told. Add one static route:
 Without it, administering DMZ hosts from a LAN machine fails while the same
 thing from the Pi succeeds — which reads as a firewall problem and is not one.
 
-**Do not add a route for `${WG_SUBNET}`.** wg-easy runs in the host namespace
-and source-NATs peer traffic to `${PI_LAN_IP}` before it reaches the LAN, so
-LAN devices only ever see the Pi. A route for the VPN range is unnecessary, and
-adding one invites the assumption that peers arrive un-NATted, which they do
-not. See docs/02-networking.md.
+**Do not add a route for `${WG_SUBNET}`.** A peer reaches no LAN device:
+`gateway.nft` drops `wg0` to every private address, and what a peer sends to
+the internet wg-easy source-NATs to `${PI_LAN_IP}` first. A route for the VPN
+range is unnecessary, and adding one invites the assumption that LAN hosts can
+reach the peers, which they cannot either. See docs/02-networking.md.
 
 ## 6. WAN, MTU and latency
 
@@ -493,7 +493,9 @@ nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 443   # times out — only WireGu
 nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out — SSH is never forwarded
 
 # The same phone with WireGuard on
-curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # -> 200/302: through the tunnel, resolved by AdGuard
+curl -so /dev/null -w '%{http_code}\n' https://media.${DOMAIN}     # -> 200/302: through the tunnel, resolved by AdGuard
+curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # -> 403: the recovery tools answer the LAN alone
+nc -vz -w3 ${PI_LAN_IP} 22                                        # -> times out: no peer reaches sshd
 
 # On the Pi, then from a machine in ${ADMIN_SUBNET}
 make smoke                  # the router offers the Pi no UPnP, NAT-PMP, SNMP, SSH, Telnet or web UI
@@ -574,12 +576,12 @@ internet, holds the WAN login and the one forward that is this deployment's
 whole public surface, and it is administered through a web page, which is
 where devices of its class are most often broken into.
 
-Everything on the Pi reaches the LAN as `${PI_LAN_IP}`: the host, every
-container once it is masqueraded, and every WireGuard peer. So the router
-must refuse that address everything it would let an administrator do.
-`gateway.nft` already drops the containers' traffic to `${ROUTER_IP}` on the
-Pi's side. The router's own settings are the other half, and the only one
-that covers the host's processes and the peers. `make smoke` probes them from
+Everything on the Pi reaches the LAN as `${PI_LAN_IP}`: the host, and every
+container once it is masqueraded. WireGuard peers leave as that address too,
+for the internet alone. So the router must refuse it everything it would let
+an administrator do. `gateway.nft` already drops the containers' traffic, and
+the peers', to `${ROUTER_IP}` on the Pi's side. The router's own settings are
+the other half, and the only one that covers the host's processes. `make smoke` probes them from
 the Pi every day. It fails if UPnP or NAT-PMP answers, if SNMP answers the
 community `public`, if SSH or Telnet accepts a connection, or if the web UI
 does, unless `${PI_LAN_IP}` is inside `${ADMIN_SUBNET}`.

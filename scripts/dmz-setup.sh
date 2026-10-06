@@ -87,7 +87,7 @@ elif [[ "${ADMIN_AFTER}" != "${ADMIN_BEFORE}" ]]; then
   ADMIN_CHANGED=1
 fi
 if [[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]]; then
-  FRESH="from ${ADMIN_SUBNET} and from a WireGuard peer"
+  FRESH="from ${ADMIN_SUBNET}"
 else
   FRESH="from ${LAN_SUBNET}"
 fi
@@ -108,10 +108,10 @@ if [[ ${ADMIN_CHANGED} -eq 1 ]]; then
 
 ******************************************************************************
   This ${ADMIN_CHANGES} trusted_admin, the addresses sshd and wg-easy's API on
-  51821 admit, to ${TRUSTED_ADMIN_LAN} and ${WG_SUBNET}. This session survives the
-  reload whatever the set says, so the auto-revert CANNOT catch a lockout that
-  appears only at the next login. Before typing 'keep', log in afresh over SSH
-  ${FRESH}, and answer the prompt for it.
+  51821 admit, to ${TRUSTED_ADMIN_LAN} alone: no WireGuard peer reaches either.
+  This session survives the reload whatever the set says, so the auto-revert
+  CANNOT catch a lockout that appears only at the next login. Before typing
+  'keep', log in afresh over SSH ${FRESH}, and answer the prompt for it.
 ******************************************************************************
 WARN
 fi

@@ -144,8 +144,8 @@ From a machine in `${ADMIN_SUBNET}`, open `https://${PROXMOX_HOST}:8006`.
 
 - Authentik asks first, with its second factor, then Proxmox's own login, all
   under the gateway's certificate.
-- It answers from `${ADMIN_SUBNET}` and over WireGuard only (`chain-admin`),
-  and needs the gateway installed.
+- It answers from `${ADMIN_SUBNET}`, and over WireGuard from `WG_ADMIN_SUBNET`
+  only (`chain-admin`), and needs the gateway installed.
 - Large uploads, such as an ISO, go through the direct address, or by
   **Download from URL** (section 10). Over HTTP/3, Traefik cuts off a request
   that takes more than a minute to arrive (AGENTS.md §8).
@@ -266,8 +266,9 @@ unless an alias named `local_network` says otherwise. So:
 3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
    Name `management`. Select it and **Add** two entries:
    - `${ADMIN_SUBNET}`;
-   - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and every WireGuard peer
-     arrive (docs/02-networking.md).
+   - `${PI_LAN_IP}`, as which Traefik and Uptime Kuma arrive, and with them
+     every request through `pve.${DOMAIN}`; a WireGuard peer is dropped on the
+     Pi before it reaches the host (docs/02-networking.md).
 4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
    **Yes**.
    - The input policy stays DROP.

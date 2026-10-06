@@ -114,15 +114,25 @@ Individual steps, when something needs redoing:
   the check was skipped rather than reporting the ruleset invalid;
 - `chain-admin` is genuinely narrower than `chain-internal` — it uses
   `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
-  not cover `${LAN_SUBNET}`;
+  not cover `${LAN_SUBNET}`, nor any part of `${WG_SUBNET}` outside
+  `WG_ADMIN_SUBNET`, which must lie in its upper half;
+- Traefik's dashboard, AdGuard and wg-easy are on `chain-recovery`, which
+  carries `home-only` and no Authentik, and `home-only` covers the whole LAN
+  and no part of `${WG_SUBNET}`;
+- a WireGuard peer, walked through the ruleset as `nft` reads it, reaches
+  AdGuard, Traefik and the internet and nothing else: no LAN or DMZ host, no
+  other peer, no other published port, not sshd or wg-easy's API. Nothing at
+  home opens a connection to a peer, and nothing on `wg0` sends as an address
+  outside `${WG_SUBNET}`;
 - every router carries exactly one `chain-*` from the file provider, and every
-  router's chain, expanded, carries `lan-only` or `admin-only`, so none would
-  answer the internet even if the router forwarded to it. The routers are read
-  as Traefik reads them: labels from Compose's merged model, every profile and
-  any `compose.override.yaml` included, and every `.yaml`, `.yml` and `.toml`
-  file under the dynamic directory, subdirectories too, with a name defined
-  twice failing. A TCP router must carry an allowlist of `lan-only`'s or
-  `admin-only`'s range, and a UDP router, which can carry none, fails.
+  router's chain, expanded, carries `lan-only`, `home-only` or `admin-only`, so
+  none would answer the internet even if the router forwarded to it. The
+  routers are read as Traefik reads them: labels from Compose's merged model,
+  every profile and any `compose.override.yaml` included, and every `.yaml`,
+  `.yml` and `.toml` file under the dynamic directory, subdirectories too, with
+  a name defined twice failing. A TCP router must carry an allowlist of
+  `lan-only`'s or `admin-only`'s range, and a UDP router, which can carry none,
+  fails.
   `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
   outside the private `${DOMAIN}`, read as the DDNS updater reads it, its
   labels ASCII letters, digits and inner hyphens with a final dot at most;

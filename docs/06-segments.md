@@ -39,20 +39,22 @@ hostile, what could it reach, and what does closing that cost?*
 
 ### `${LAN_SUBNET}` is this deployment's credential
 
-The answer to "what could it reach" is unusually specific here, because seven
+The answer to "what could it reach" is unusually specific here, because eight
 rendered enumerations key on LAN membership:
 
 | Where | What LAN membership grants |
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
-| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal` route — the recovery tools, and Jellyfin |
-| `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, so LAN membership alone no longer buys it |
+| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them |
+| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches |
+| `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
-docs/02-networking.md explains at length why LAN and VPN sources are trusted.
+docs/02-networking.md explains at length why LAN sources are trusted, and how
+much less a VPN source is.
 It never says who decides what is on the LAN — and nothing in this repository
 can. Plugging in a television, bridging an access point or reading out the
 Wi-Fi passphrase all add members to that set, and `make validate` passes
@@ -92,8 +94,9 @@ write the exception down. Segmentation stays a costed escalation rather than a
 default.
 
 The reasoning is not that the risk is imaginary — network position alone is the
-authentication for `chain-internal`, and Traefik's dashboard on that chain
-publishes the whole router, middleware and backend map to anyone who reaches it
+authentication for `chain-internal` and `chain-recovery`, and Traefik's
+dashboard on the latter publishes the whole router, middleware and backend map
+to anyone who reaches it
 (the bouncer key itself no longer appears there: it is read from a file outside
 the served directory, AGENTS.md §5). It is that a VLAN is an
 expensive way to buy that particular containment when a cheaper control sits
@@ -101,8 +104,9 @@ inside this repository, where it can be rendered, validated and reverted:
 
 > **The cheapest real control is to split `lan-only` in two — and it is now
 > applied.** It was used in exactly two places, `chain-internal` and
-> `chain-admin`. A second `ipAllowList`, `admin-only` (`${ADMIN_SUBNET}` plus
-> `${WG_SUBNET}`), is used by `chain-admin`, so the Proxmox, Dozzle and \*arr
+> `chain-admin`. A second `ipAllowList`, `admin-only` (`${ADMIN_SUBNET}`, plus
+> `WG_ADMIN_SUBNET`'s peers where set), is used by `chain-admin`, so the
+> Proxmox, Dozzle and \*arr
 > *routes* are no longer reachable by the TV, the vacuum, a guest's phone or
 > any bridged wireless device. One middleware definition, one substituted line, one
 > variable through invariant 4's three-place chain, no VLAN, no hardware, no
@@ -110,10 +114,10 @@ inside this repository, where it can be rendered, validated and reverted:
 > an `admin-only` range that covers `${LAN_SUBNET}`, which would read as
 > correct and enforce nothing.
 >
-> Price it honestly in the same breath. It leaves `chain-internal` alone, so
-> the Traefik dashboard, AdGuard and wg-easy stay open to the LAN — that is
-> AGENTS.md §4's recovery property and narrowing it is what makes a DNS outage
-> unrecoverable. It does not touch Squid's `allow lan`. It cannot touch a
+> Price it honestly in the same breath. It leaves the recovery tools alone, so
+> the Traefik dashboard, AdGuard and wg-easy stay open to the LAN, on
+> `chain-recovery` now — that is AGENTS.md §4's recovery property and narrowing
+> it is what makes a DNS outage unrecoverable. It does not touch Squid's `allow lan`. It cannot touch a
 > direct LAN connection to `${PROXMOX_HOST}:8006`, because both hosts are on
 > the LAN and that traffic is switched; the Pi is not in the path and never can
 > be. The host's own firewall can refuse it (docs/08-proxmox.md §8). And a device with root on it re-addresses around an `ipAllowList`. It
@@ -124,20 +128,20 @@ inside this repository, where it can be rendered, validated and reverted:
 it — see §2.4.
 
 `trusted_admin`, the set that admits sshd and wg-easy's UI on 51821 in the
-host namespace, can be narrowed the same way, to `${ADMIN_SUBNET}` plus
-`${WG_SUBNET}`, and the code is in place behind `TRUSTED_ADMIN_NARROW=1` in
+host namespace, and no WireGuard peer, can be narrowed the same way, to
+`${ADMIN_SUBNET}`, and the code is in place behind `TRUSTED_ADMIN_NARROW=1` in
 `.env`. It ships **off**, and the set stays the whole LAN until the operator
 turns it on (AGENTS.md §5, §7.10). It is the dangerous half: the SSH session
 that applies it is established and survives the reload, so `dmz-setup.sh`'s
 120-second auto-revert passes while the next login fails. Turning it on
-requires, in order: a second way in proved first, a console on the Pi or a
-WireGuard peer, which `input`'s `iifname "wg0" accept` admits whatever the set
-holds; your admin machines reserved into `${ADMIN_SUBNET}`; the switch applied
-through `dmz-setup.sh`, never by hand; and, before typing `keep`, a fresh SSH
-login from `${ADMIN_SUBNET}` and another from the peer. `dmz-setup.sh` asks for
-both whenever the set changes and reverts on anything but `y`. It narrows the
-host's own ports only: wg-easy's login through `vpn.${DOMAIN}` stays on
-`chain-internal`, open to the LAN, for the recovery property.
+requires, in order: a second way in proved first, a console on the Pi, since
+no WireGuard peer reaches sshd; your admin machines reserved into
+`${ADMIN_SUBNET}`; the switch applied through `dmz-setup.sh`, never by hand;
+and, before typing `keep`, a fresh SSH login from `${ADMIN_SUBNET}`.
+`dmz-setup.sh` asks for it whenever the set changes and reverts on anything but
+`y`. It narrows the host's own ports only: wg-easy's login through
+`vpn.${DOMAIN}` stays on `chain-recovery`, open to the whole LAN, for the
+recovery property.
 
 ### 2.2 Does it still go through AdGuard?
 
@@ -222,7 +226,7 @@ The media stack's VPN covers its download containers, on a different machine.
 | gluetun on the media VM | its guarantee is namespace sharing (`network_mode: service:gluetun`), which is why it is a structural kill switch rather than a firewall rule. Physical hardware cannot join a container's namespace. Reproducing it means a tunnel container, a kill switch and policy routing — and this tree contains no `ip rule`, no fwmark and no secondary routing table |
 | the router's own VPN | already rejected: 05-router.md §7, AGENTS.md §5 |
 | a VPN app on the TV | breaks the TV's primary function, and an Australian exit does not help. Netflix documents that a VPN connection is served only the titles it holds worldwide rights to, and refuses outright with "You seem to be using a VPN or proxy" (E106); ABC iview documents that a VPN prevents it establishing your location, and that one set to Australia may still fail. None of them publishes the detection mechanism, so this repository does not assert one |
-| **the TV reachable *over* the inbound VPN** | this works today and is easy to miss. The `wg0` accept gives peers the whole LAN, SNAT'd to `${PI_LAN_IP}`, so a phone abroad reaches the TV's control API. **Any segment silently removes this**, and no proposed ACL restores it |
+| **the TV reachable *over* the inbound VPN** | no longer: a peer reaches nothing at home directly, so a phone abroad does not reach the TV's control API, and casting to it from away was never possible. A peer reaches Jellyfin itself, through `media.${DOMAIN}` |
 
 A VPN app on the TV also collides with the AdGuard half of the same question.
 Resolve at home while egressing through a provider and you have exactly the
@@ -253,14 +257,15 @@ None of them is hypothetical.
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
    `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`.
    **Do not fix this by adding the segment to `lan-only`** — that one line
-   hands the TV every `chain-internal` route: Traefik's dashboard and the
-   service map it publishes, plus AdGuard and wg-easy. Since §2.1's
-   split, Dozzle, Proxmox and the \*arr UIs are no longer among them, which
-   narrows the blast radius without removing the objection. The
+   hands the TV every `chain-internal`, `chain-household`, `chain-identity`
+   and `chain-authenticated` route. The recovery tools moved to `home-only`,
+   and since §2.1's split Dozzle, Proxmox and the \*arr UIs are no longer
+   among them either, which narrows the blast radius without removing the
+   objection. The
    correct fix is a separate `ipAllowList` and a separate chain applied to the
    `jellyfin` router alone; `chain-identity` is the precedent for adding a
    chain rather than widening a shared one. Note what that drags with it:
-   README's "Five middleware chains", AGENTS.md §4's table and
+   README's "Six middleware chains", AGENTS.md §4's table and
    docs/02-networking.md's chain tables all become wrong together.
 2. **The TV becomes bannable, and the ban takes its DNS with it.** The new
    subnet is outside `whitelists.yaml.tmpl` and outside `clientTrustedIPs`. A
@@ -281,7 +286,8 @@ None of them is hypothetical.
    that is not on the Pi. The standby holds the same rewrite, but it answers
    `${PI_LAN_IP}`, and Jellyfin is reached through Traefik on the Pi, so a Pi
    outage stops playback either way.
-4. **Reachability over WireGuard is lost** — see §2.3's last row.
+4. **Reachability over WireGuard is not what changes** — a peer already
+   reaches no LAN device directly (§2.3's last row).
 5. **The TV is probably dual-homed.** A television on ethernet still has the
    Wi-Fi passphrase saved from setup, on a different MAC address. A
    reservation, a source-scoped ACL and a port PVID each cover one interface.
@@ -526,7 +532,7 @@ box forwards.
 
 Bridging costs the incidental inbound barrier the downstream NAT provided.
 Every wireless device is now individually inside `${LAN_SUBNET}` and therefore
-inside all seven enumerations in §1. That is the trade, stated plainly: legible
+inside all eight enumerations in §1. That is the trade, stated plainly: legible
 logs and one fewer undocumented policy, in exchange for a larger trusted set.
 The `lan-only` split in §2.1 is what pays most of it back.
 

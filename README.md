@@ -13,9 +13,12 @@ service and scheduled job watched, with its monitors declared in the
 repository), and docker-socket-proxy (no raw socket exposure).
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
-and the Proxmox host's included, answers the LAN and WireGuard peers under
-`${DOMAIN}`, a private zone with no public records, whose names only AdGuard
-resolves. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
+and the Proxmox host's included, answers the LAN under `${DOMAIN}`, a private
+zone with no public records, whose names only AdGuard resolves. A WireGuard
+peer reaches the household's routes through Traefik, AdGuard and the internet,
+and nothing at home directly: no recovery tool, no shell, and the
+administrative routes only from an administrator's own device, behind
+Authentik. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
 zone of its own, which an optional Cloudflare DDNS updater, with a token of
 its own, keeps at a dynamic WAN address. Every Authentik login presents a
 second factor, and Authentik itself is declared rather than clicked together:
@@ -159,15 +162,18 @@ matches the resolved address.
    512 MB cannot hold the Pi's. One advertised address rather than two keeps
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
-4. **Five middleware chains, one per router, none open to the internet.**
-   `chain-internal` (the LAN and VPN), `chain-authenticated` (the same, plus
-   forward auth and a rate limit), `chain-household` (the same without the
-   rate limit, which a dashboard's first load exceeds: Homarr's),
-   `chain-identity` (Authentik's own routes) and `chain-admin` (a narrower
-   admin range, plus forward auth — a television on the LAN is not in the
-   admin range, so `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a
-   direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic, which
-   only the host's own firewall can refuse, docs/08-proxmox.md §8).
+4. **Six middleware chains, one per router, none open to the internet.**
+   `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, for the
+   tools that must work while Authentik is down and so ask for no second
+   factor), `chain-authenticated` (the LAN and VPN, plus forward auth and a
+   rate limit), `chain-household` (the same without the rate limit, which a
+   dashboard's first load exceeds: Homarr's), `chain-identity` (Authentik's own
+   routes) and `chain-admin` (a narrower admin range, plus forward auth — a
+   television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
+   and the \*arr UIs refuse it, and of the peers only those in
+   `WG_ADMIN_SUBNET` are; a direct connection to `${PROXMOX_HOST}:8006` is
+   switched LAN traffic, which only the host's own firewall can refuse,
+   docs/08-proxmox.md §8).
    Every router picks exactly one, and validation fails if any
    router has none, or has one that would answer a caller from outside the LAN
    and WireGuard — so a forward put back on the router would publish nothing.

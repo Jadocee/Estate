@@ -1,5 +1,7 @@
+# The LAN and the containers. Not WireGuard peers: a key on a phone carries no
+# second factor, and the firewall offers peers no published port but
+# AdGuard's and Traefik's, so this is the second of two refusals.
 acl lan src ${LAN_SUBNET}
-acl wg src ${WG_SUBNET}
 acl containers src ${DOCKER_SUBNET}
 
 # Squid sits on gw_edge, the network Traefik and every routed service share, so
@@ -18,7 +20,6 @@ acl internal_dst dst 169.254.0.0/16
 http_access deny internal_dst
 
 http_access allow lan
-http_access allow wg
 http_access allow containers
 
 dns_nameservers ${PI_LAN_IP}

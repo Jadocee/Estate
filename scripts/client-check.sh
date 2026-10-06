@@ -47,9 +47,10 @@ done
 # The addressing a client needs, and all --print-env ever emits. .env itself
 # holds the Cloudflare token and every password and is never committed or
 # archived in plaintext (invariant 7); none of these values is a secret. The
-# failover pair is empty while failover is off, and is exported empty then.
-CLIENT_VARS=(DOMAIN PI_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET)
-FAILOVER_VARS=(DNS_VIP STANDBY_LAN_IP)
+# failover pair is empty while failover is off, and WG_ADMIN_SUBNET while no
+# peer administers; each is exported empty then.
+CLIENT_VARS=(DOMAIN PI_LAN_IP LAN_SUBNET ROUTER_IP ADMIN_SUBNET WG_SUBNET)
+OPTIONAL_VARS=(DNS_VIP STANDBY_LAN_IP WG_ADMIN_SUBNET)
 
 if [[ "${MODE}" == print-env ]]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,7 +61,7 @@ if [[ "${MODE}" == print-env ]]; then
     [[ -n "${!var:-}" ]] || { echo "${var} is not set in .env" >&2; exit 1; }
     printf 'export %s=%q\n' "${var}" "${!var}"
   done
-  for var in "${FAILOVER_VARS[@]}"; do
+  for var in "${OPTIONAL_VARS[@]}"; do
     printf 'export %s=%q\n' "${var}" "${!var:-}"
   done
   exit 0
@@ -556,11 +557,12 @@ fi
 #    pass on an address that was never this client's. SNI and the certificate
 #    are still checked, so the pin proves nothing about DNS and everything
 #    about the chains.
-#    lan-only must admit this client. admin-only must refuse it - unless it is
-#    inside ${ADMIN_SUBNET}, in which case forward auth must REDIRECT it: a
-#    2xx there means authentik has gone from chain-admin, a 5xx that Traefik
-#    cannot reach Authentik, and a 404 that no router matched at all, so no
-#    middleware was consulted.
+#    home-only must admit this client to the recovery tools, unless it is a
+#    WireGuard peer, which it must refuse. admin-only must refuse it - unless
+#    it is inside ${ADMIN_SUBNET}, or a peer inside WG_ADMIN_SUBNET, in which
+#    case forward auth must REDIRECT it: a 2xx there means authentik has gone
+#    from chain-admin, a 5xx that Traefik cannot reach Authentik, and a 404
+#    that no router matched at all, so no middleware was consulted.
 # ---------------------------------------------------------------------------
 explain_curl() {  # explain_curl URL RC
   case "$2" in
@@ -575,19 +577,31 @@ if ! need curl; then
   skip "chain split — curl is not installed"
 else
   pin=(--resolve "traefik.${DOMAIN}:443:${PI_LAN_IP}" --resolve "pve.${DOMAIN}:443:${PI_LAN_IP}")
+  # A peer away from home reaches the household's routes, and chain-admin only
+  # from WG_ADMIN_SUBNET; MYIP is its tunnel address when the route to the Pi
+  # is the tunnel.
+  peer=0; admin_peer=0
+  if [[ -n "${MYIP}" ]] && in_cidr "${MYIP}" "${WG_SUBNET}"; then
+    peer=1
+    [[ -n "${WG_ADMIN_SUBNET:-}" ]] && in_cidr "${MYIP}" "${WG_ADMIN_SUBNET}" && admin_peer=1
+  fi
 
   out="$(http "${pin[@]}" "https://traefik.${DOMAIN}/")"; rc=$?
   read -r code _ <<<"${out}"
   if [[ "${code}" == "000" ]]; then
     explain_curl "https://traefik.${DOMAIN}" "${rc}"
   elif [[ "${code}" == "404" ]]; then
-    bad "no router matched traefik.${DOMAIN} (404) — lan-only was never consulted; the dashboard router is missing"
+    bad "no router matched traefik.${DOMAIN} (404) — home-only was never consulted; the dashboard router is missing"
+  elif [[ ${peer} -eq 1 && "${code}" == "403" ]]; then
+    pass "chain-recovery refuses this WireGuard peer (traefik.${DOMAIN} → 403): the recovery tools answer the LAN alone"
+  elif [[ ${peer} -eq 1 ]]; then
+    bad "chain-recovery ADMITTED this WireGuard peer (traefik.${DOMAIN} → ${code}) from ${MYIP} — home-only has been widened to the tunnel"
   elif [[ "${code}" == "403" ]]; then
-    bad "chain-internal refused this client (403) — lan-only no longer covers ${MYIP:-this address}"
+    bad "chain-recovery refused this client (403) — home-only no longer covers ${MYIP:-this address}"
   elif [[ "${code}" =~ ^(200|30[1278])$ ]]; then
-    pass "chain-internal admits this client (traefik.${DOMAIN} → ${code})"
+    pass "chain-recovery admits this client (traefik.${DOMAIN} → ${code})"
   else
-    bad "traefik.${DOMAIN} → ${code}: not the 200 or 302 chain-internal gives an admitted client"
+    bad "traefik.${DOMAIN} → ${code}: not the 200 or 302 chain-recovery gives an admitted client"
   fi
 
   out="$(http "${pin[@]}" "https://pve.${DOMAIN}/")"; rc=$?
@@ -598,11 +612,13 @@ else
     bad "no router matched pve.${DOMAIN} (404) — admin-only was never consulted"
   elif [[ -z "${MYIP}" ]]; then
     skip "chain-admin — cannot tell which side of ${ADMIN_SUBNET} this client is on (pve.${DOMAIN} → ${code})"
-  elif in_cidr "${MYIP}" "${ADMIN_SUBNET}"; then
+  elif [[ ${admin_peer} -eq 1 ]] || { [[ ${peer} -eq 0 ]] && in_cidr "${MYIP}" "${ADMIN_SUBNET}"; }; then
+    inside="${ADMIN_SUBNET}"
+    [[ ${admin_peer} -eq 1 ]] && inside="WG_ADMIN_SUBNET ${WG_ADMIN_SUBNET}"
     case "${code}" in
-      403) bad "this client is inside ${ADMIN_SUBNET} but chain-admin refused it (403) — admin-only does not match .env" ;;
+      403) bad "this client is inside ${inside} but chain-admin refused it (403) — admin-only does not match .env" ;;
       302) if [[ "${loc}" == *"/outpost.goauthentik.io/"* || "${loc}" == "https://auth.${DOMAIN}/"* ]]; then
-             pass "chain-admin admits this client (inside ${ADMIN_SUBNET}) and forward auth redirected it to Authentik"
+             pass "chain-admin admits this client (inside ${inside}) and forward auth redirected it to Authentik"
            else
              bad "pve.${DOMAIN} redirected to ${loc:-nowhere} — not Authentik's login; forward auth is not in front of it"
            fi ;;
@@ -610,11 +626,13 @@ else
       5*)  bad "admin-only admitted this client but forward auth failed (${code}) — Traefik cannot reach Authentik" ;;
       *)   bad "pve.${DOMAIN} → ${code}: expected the forward-auth redirect (302)" ;;
     esac
-    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${ADMIN_SUBNET}; run once from an ordinary LAN address, given make client-env's output by hand if it cannot ssh to the Pi"
+    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${inside}; run once from an ordinary LAN address, given make client-env's output by hand if it cannot ssh to the Pi"
   else
+    outside="outside ${ADMIN_SUBNET}"
+    [[ ${peer} -eq 1 ]] && outside="a WireGuard peer outside WG_ADMIN_SUBNET${WG_ADMIN_SUBNET:+ ${WG_ADMIN_SUBNET}}"
     case "${code}" in
-      403) pass "chain-admin refuses this client, which is outside ${ADMIN_SUBNET} (pve.${DOMAIN} → 403)" ;;
-      *)   bad "chain-admin ADMITTED this client (pve.${DOMAIN} → ${code}) from ${MYIP}, outside ${ADMIN_SUBNET} —"
+      403) pass "chain-admin refuses this client, ${outside} (pve.${DOMAIN} → 403)" ;;
+      *)   bad "chain-admin ADMITTED this client (pve.${DOMAIN} → ${code}) from ${MYIP}, ${outside} —"
            printf '      admin-only has been widened, or this address is inside a range it should not be\n' ;;
     esac
   fi

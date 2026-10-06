@@ -422,9 +422,10 @@ chain drops anything it would route to port 22 at `${STANDBY_LAN_IP}`, or at
 `${DNS_VIP}`, which is the standby's address too while it holds it. It drops
 port 3443 at `${STANDBY_LAN_IP}` unless the packet came in on `gw-dns`, the
 bridge the sync runs on, and port 3000 there from everything. All four drops
-sit above the `wg0` accept and the bridge accepts, and `make validate`
-asserts each of them and its order. Without them, a VPN phone could reach the
-standby's shell or its admin API. AdGuard blocks an address for 15 minutes
+sit above the `wg0` rules and the bridge accepts, and `make validate`
+asserts each of them and its order. Without them, a container masqueraded to
+the Pi could reach the standby's shell or its admin API; a VPN phone is
+dropped to every private address, the standby's included, either way. AdGuard blocks an address for 15 minutes
 after five failed logins, so anything behind that address could also lock the
 sync out indefinitely.
 
@@ -447,7 +448,7 @@ and `make validate` holds that drop there with the switch on as well, judging
 it as the switch cleared would load it. The `forward` chain drops it to
 everything Traefik publishes, TCP 80 and 443 and UDP 443. Without the second,
 it would reach wg-easy's login through `https://vpn.${DOMAIN}`, which
-`chain-internal` admits from the LAN, and that login is root on the Pi's host
+`chain-recovery` admits from the LAN, and that login is root on the Pi's host
 network namespace (AGENTS.md §5). So no `${DOMAIN}` route answers the standby:
 `dns.`, `auth.` and `vpn.` alike. Its DNS at `${PI_LAN_IP}:53`, Squid on :3128
 and every DMZ host, which `lan_nets` admits it to, are unaffected. One
@@ -788,12 +789,13 @@ the profile.
 
 ### 9.5 Reaching the standby
 
-- **A shell.** SSH from `${ADMIN_SUBNET}` directly. From anywhere else, VPN
-  peers included, jump through the Pi: `ssh -J <pi> <standby>`, where the
-  standby is `${STANDBY_LAN_IP}`, never `${DNS_VIP}`: its firewall admits the
-  Pi's SSH to its own address only. The Pi drops what it would forward to
-  port 22 at `${STANDBY_LAN_IP}`, and at `${DNS_VIP}` while the standby holds
-  it, so a direct connection from a VPN peer never arrives.
+- **A shell.** SSH from `${ADMIN_SUBNET}` directly. From anywhere else on the
+  LAN, jump through the Pi: `ssh -J <pi> <standby>`, where the standby is
+  `${STANDBY_LAN_IP}`, never `${DNS_VIP}`: its firewall admits the Pi's SSH to
+  its own address only. The Pi drops what it would forward to port 22 at
+  `${STANDBY_LAN_IP}`, and at `${DNS_VIP}` while the standby holds it. A
+  WireGuard peer reaches neither the standby nor the Pi's sshd, so from away
+  the standby waits for home.
 - **AdGuard's UI.** Through a tunnel, never across the LAN:
 
   ```bash

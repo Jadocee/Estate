@@ -86,9 +86,9 @@ db_check() {
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
   "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
-      "${DOMAIN:-<DOMAIN>}" <<'WGPY'
-import json, sqlite3, sys
-db, mode, lan_if, subnet, port, host, dns, keepalive, domain = sys.argv[1:10]
+      "${DOMAIN:-<DOMAIN>}" "${WG_ADMIN_SUBNET:-}" <<'WGPY'
+import ipaddress, json, sqlite3, sys
+db, mode, lan_if, subnet, port, host, dns, keepalive, domain, admin_subnet = sys.argv[1:11]
 try:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     step = con.execute("select setup_step from general_table").fetchone()[0]
@@ -102,6 +102,7 @@ try:
     bare = con.execute("select username, totp_key is not null from users_table"
                        " where role = 1 and enabled and password is not null and not totp_verified").fetchall()
     totp = con.execute("select totp_verified from users_table where username = 'admin'").fetchone()
+    clients = con.execute("select name, ipv4_address, server_allowed_ips, enabled from clients_table").fetchall()
 except (sqlite3.Error, TypeError) as exc:
     print(f"could not read {db}: {exc}")
     sys.exit(4)
@@ -141,7 +142,44 @@ if mode == "check":
         out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host - "
                    f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
                    f"and Enable Two Factor Authentication with a code from an authenticator app{then}")
-print("\n".join(out) if out else "CLEAN")
+# A peer's server-side AllowedIPs are the sources wg0 accepts from it: its own
+# address, and Server Allowed IPs, a site-to-site range (server/utils/
+# wgHelper.ts, generateServerPeer). The firewall drops anything on wg0 from
+# outside WG_SUBNET, so a range outside it carries nothing, which is noted, and
+# only a range inside it is a disguise - another peer's address, an
+# administrator's in WG_ADMIN_SUBNET among them, which admin-only takes as the
+# credential (AGENTS.md §5).
+notes = []
+if mode == "check":
+    wg_net = ipaddress.ip_network(subnet, strict=False)
+    admin_net = ipaddress.ip_network(admin_subnet, strict=False) if admin_subnet else None
+    held = []
+    for name, addr, extra, enabled in clients:
+        try:
+            ranges = [ipaddress.ip_network(r, strict=False) for r in json.loads(extra or "[]")]
+        except (TypeError, ValueError):
+            out.append(f"peer {name}'s Server Allowed IPs, {extra}, cannot be read, so whose addresses it may send as is unknown")
+            continue
+        claims = [str(r) for r in ranges if r.version == 4 and r.overlaps(wg_net)]
+        dead = [str(r) for r in ranges if r.version == 4 and not r.overlaps(wg_net)]
+        if dead:
+            notes.append(f"note  peer {name}'s Server Allowed IPs {', '.join(dead)} lie outside WG_SUBNET {wg_net}, and the "
+                         f"firewall takes nothing else from wg0, so the site-to-site route they ask for carries nothing")
+        if claims:
+            admins = " - WG_ADMIN_SUBNET's among them" if admin_net and any(
+                ipaddress.ip_network(c).overlaps(admin_net) for c in claims) else ""
+            out.append(f"peer {name} is given Server Allowed IPs {', '.join(claims)} inside WG_SUBNET {wg_net}, so it can "
+                       f"send as another peer{admins}: clear them on its page at https://vpn.{domain}")
+        try:
+            inside = admin_net is not None and enabled and ipaddress.ip_address(addr) in admin_net
+        except ValueError:
+            inside = False
+        if inside:
+            held.append(f"{name} ({addr})")
+    if admin_net is not None:
+        notes.append(f"note  {len(held)} enabled peer(s) in WG_ADMIN_SUBNET {admin_net} reach chain-admin, behind "
+                     f"Authentik: {', '.join(held) or 'none'}")
+print("\n".join(notes + (out if out else ["CLEAN"])))
 sys.exit(0 if not out else 3 if totp else 1)
 WGPY
 }

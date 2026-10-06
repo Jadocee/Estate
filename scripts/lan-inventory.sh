@@ -8,7 +8,7 @@
 #   sudo ./scripts/lan-inventory.sh --strict     a new address, or a source that
 #                                                could not run, exits non-zero
 #
-# AGENTS.md §7.11: seven rendered enumerations treat presence on ${LAN_SUBNET}
+# AGENTS.md §7.11: eight rendered enumerations treat presence on ${LAN_SUBNET}
 # as a credential, and nothing recorded who held it or could notice a new
 # holder. This is the record. It does not decide membership - the router's DHCP
 # does that - it reports it, and says what each address is thereby entitled to.
@@ -173,8 +173,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# WireGuard peers. They are not on ${LAN_SUBNET}, but ${WG_SUBNET} is in most of
-# the grants below, so a peer holds nearly everything a LAN device does.
+# WireGuard peers. They are not on ${LAN_SUBNET}; ${WG_SUBNET} is in the grants
+# the household's routes need, and in admin-only only as WG_ADMIN_SUBNET.
 # ---------------------------------------------------------------------------
 # wg-easy runs in the host's network namespace, so the wg in its own image reads
 # the same wg0. Nothing here installs wireguard-tools on the host, and wg-easy
@@ -224,7 +224,7 @@ fi
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 
 RENDERED="${WORK}/rendered"
-{ trusted_admin_lan && render_trees "${ROOT}" "${RENDERED}" nftables traefik crowdsec squid; } > "${WORK}/render.log" 2>&1
+{ trusted_admin_lan && admin_peers && render_trees "${ROOT}" "${RENDERED}" nftables traefik crowdsec squid; } > "${WORK}/render.log" 2>&1
 render_rc=$?
 # render.sh writes a credential at 0600 and everything else at 0644. Nothing
 # here reads one, so none is left on disk for the length of the run.
@@ -400,6 +400,7 @@ except Unread as exc:
     broken.append(str(exc))
 SOURCES += [
     ("lan-only",          "every chain-internal route",           lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "lan-only")),
+    ("home-only",         "the recovery tools, with no session",  lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "home-only")),
     ("admin-only",        "chain-admin routes, with a session",   lambda: ip_allow_list("traefik/dynamic/middlewares.yaml", "admin-only")),
     ("crowdsec-whitelist","never earns a CrowdSec decision",      lambda: whitelist("crowdsec/whitelists.yaml")),
     ("clientTrustedIPs",  "skips the IP bouncer AND the WAF",     lambda: crowdsec_option("traefik/dynamic/crowdsec.yaml", "clientTrustedIPs")),

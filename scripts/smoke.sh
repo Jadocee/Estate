@@ -1338,13 +1338,15 @@ fi
 # root in the host network namespace, and every gw_edge container reaches its
 # login, so its TOTP must be on (AGENTS.md §5); that is read there too, since
 # the API's Basic authentication answers a TOTP account as it answers a wrong
-# password.
+# password. So is every peer's Server Allowed IPs, which must claim no other
+# peer's address, and with WG_ADMIN_SUBNET set, who holds an administrator's.
 # ---------------------------------------------------------------------------
 wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
-  0) pass "wg-easy's database agrees with .env, its setup is closed, and every enabled admin account with a password has TOTP on" ;;
+  0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another"
+     while IFS= read -r line; do note "${line#note  }"; done < <(grep '^note  ' <<<"${wgcheck}") ;;
   2) skip "wg-easy's database and its admins' TOTP — ${wgcheck}" ;;
-  *) bad "wg-easy's database disagrees with .env or has an admin without TOTP, or could not be read:"
+  *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, or could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 # TOTP slows a holder of admin's password without stopping one, and Dozzle and

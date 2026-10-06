@@ -132,10 +132,10 @@ In this order. Each step names where its detail lives.
    accounts, signing their devices out once; its docs/04-security.md); with
    autobrr on, set `AUTOBRR_API_KEY` and run `make seeding` (M6; its
    docs/02-install.md step 9); then `make validate` and `make smoke`.
-9. **B2, only once a second admin path is proven** (a console, or a
-   WireGuard peer that can `ssh` to the Pi): set `TRUSTED_ADMIN_NARROW=1`,
-   apply with `dmz-setup.sh`, and log in afresh from `ADMIN_SUBNET` and from
-   the peer before typing `keep` (`.env.example`, docs/06-segments.md §2.1).
+9. **B2, only once a second admin path is proven** (a console on the Pi: no
+   WireGuard peer reaches sshd): set `TRUSTED_ADMIN_NARROW=1`, apply with
+   `dmz-setup.sh`, and log in afresh from `ADMIN_SUBNET` before typing `keep`
+   (`.env.example`, docs/06-segments.md §2.1).
 10. **Then**, on the Pi, the two checks this pass could not run anywhere
     else. L4-agent-17, whether one AppSec runner can be held: the test in
     AGENTS.md §7.7, from a DMZ host, ending with `cscli decisions delete --ip`
