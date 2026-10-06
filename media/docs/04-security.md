@@ -45,13 +45,14 @@ records what was run and what it showed.
 
 From the VM, the Pi is one address, and it stands for more than Traefik.
 wg-easy masquerades every WireGuard peer to `PI_LAN_IP` before it reaches the
-LAN, and Docker masquerades the Pi's containers. A peer can therefore open
-`http://192.168.0.22:8989` directly, and the VM sees the same source as a
-request Traefik forwarded after Authentik approved it.
+LAN, and Docker masquerades the Pi's containers. A peer that the gateway let
+through could therefore open `http://192.168.0.22:8989` directly, and the VM
+would see the same source as a request Traefik forwarded after Authentik
+approved it.
 
 So the forward-auth layer is not the only lock, and the admin apps keep their
-own logins behind it: the peer drop closes the WireGuard half, but every
-container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed at Forms
+own logins behind it: the gateway's peer drop closes the WireGuard half, but
+every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed at Forms
 authentication, required for every address, by environment variable; the
 setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
 the same way, with its internal node given the API key it then needs.
@@ -60,8 +61,8 @@ have logins of their own, and Homarr signs its users in through Authentik
 itself. Bazarr ships without one, and with none hands its API key to anyone
 who opens it: turn it on (docs/02-install.md); `make smoke` fails until it
 is. And the gateway closes the gap from its side as well, by refusing
-WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach the stack
-through Traefik like everyone else.
+WireGuard peers everything on `VM_MEDIA_HOST`, SSH included, as on every other
+address at home, so they reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -199,8 +200,9 @@ nc -vz -w3 192.168.0.22 22      # SSH: times out unless this machine is in ADMIN
 curl -sI https://media.${DOMAIN} # through the Pi: 200 or 302
 ```
 
-From a WireGuard peer, the first two must time out as well once the gateway's
-rule is in place, and `https://sonarr.${DOMAIN}` must ask for Authentik.
+From a WireGuard peer all four must time out, SSH included, and
+`https://sonarr.${DOMAIN}` must answer 403, or, from a peer inside the
+gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
 
 ## What remains
 

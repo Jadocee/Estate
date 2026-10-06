@@ -141,7 +141,7 @@ services:
       <<: *lsio-env
       # Forms authentication, always. DisabledForLocalAddresses would exempt
       # every private source, and on this VM every request - Traefik's and
-      # every WireGuard peer's alike - arrives from PI_LAN_IP.
+      # every Pi container's alike - arrives from PI_LAN_IP.
       PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?PROWLARR_API_KEY must be set in .env}
       PROWLARR__AUTH__METHOD: Forms
       PROWLARR__AUTH__REQUIRED: Enabled
