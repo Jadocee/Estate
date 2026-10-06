@@ -198,6 +198,8 @@ if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", e
     fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.3 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
+if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
+    fail("BAZARR_API_KEY is not 32 lowercase hex characters, the form Bazarr makes its key in (Settings, General, Security)")
 if env.get("HOMARR_SECRET_ENCRYPTION_KEY") and not re.fullmatch(r"[0-9a-f]{64}", env["HOMARR_SECRET_ENCRYPTION_KEY"]):
     fail("HOMARR_SECRET_ENCRYPTION_KEY is not 64 lowercase hex characters, the form setup.sh generates;"
          " Homarr refuses a key that is not 64 hex characters")
@@ -770,7 +772,8 @@ homarr_rc=0
 "${ROOT}/scripts/homarr.sh" --expected > "${work}/homarr.json" 2>&1 || homarr_rc=$?
 case "${homarr_rc}" in
   0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone"
-     python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1])).get("notes") or []))' "${work}/homarr.json" 2>/dev/null |
+     python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("\n".join((d.get("notes") or []) + (d.get("waiting") or [])))' \
+       "${work}/homarr.json" 2>/dev/null |
        while IFS= read -r line; do
          [[ -z "${line}" ]] || note "${line}"
        done ;;

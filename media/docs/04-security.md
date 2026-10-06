@@ -158,7 +158,7 @@ groups allow and so has to know who they are.
   keeps its boards until their next sign-in, within the 12-hour session.
   An API key would outlast that, and Homarr's MCP endpoints make one from
   any session, so the gateway refuses them, and any request carrying a key,
-  at `home.${DOMAIN}`.
+  at `mediahub.${DOMAIN}`.
 - **Homarr talks to Authentik directly** to exchange the sign-in's code, as
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
@@ -176,7 +176,14 @@ groups allow and so has to know who they are.
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
   in AGENTS.md section 7. It also refuses that permission for any other group,
-  and qBittorrent's or Prowlarr's widgets on a board anyone else views.
+  and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board anyone
+  else views: whoever may view a board may query each integration on it
+  through every widget Homarr has for its kind
+  (`integration-query-permissions.ts`), so Jellyfin's would show every
+  media user what everyone watches, and Seerr's everyone's requests. No
+  group may send a request of its own through an integration's key
+  (`integration.request`), which needs full access, held by
+  `homarr-converge` alone.
 
 ## Checking it from the LAN
 

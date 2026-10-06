@@ -37,7 +37,7 @@ services:
       AUTH_OIDC_SCOPE_OVERWRITE: openid profile
       # Group changes in Authentik reach Homarr at the next sign-in only.
       AUTH_SESSION_EXPIRY_TIME: 12h
-      AUTH_LOGOUT_REDIRECT_URL: https://home.${DOMAIN}/outpost.goauthentik.io/sign_out
+      AUTH_LOGOUT_REDIRECT_URL: https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out
       NO_EXTERNAL_CONNECTION: "true"
       ENABLE_DOCKER: "false"
       LOG_LEVEL: info

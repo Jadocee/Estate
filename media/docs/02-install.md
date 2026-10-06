@@ -47,7 +47,7 @@ hand.
 
 So is Homarr's, for the `homarr` profile: the OpenID client `homarr`, which
 admits `jellyfin-users` and `gateway-admins`, its secret generated as
-`HOMARR_OIDC_CLIENT_SECRET`, and the route `home.${DOMAIN}` on
+`HOMARR_OIDC_CLIENT_SECRET`, and the route `mediahub.${DOMAIN}` on
 `chain-household`, which every LAN device and WireGuard peer reaches through
 Authentik.
 
@@ -176,18 +176,24 @@ Authentik session first and then for the app's own login.
    `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr
    serves anyone from its database; the `dashboard` step declares the rest. On the Pi, add
    `homarr` to the gateway's `MEDIA_PROFILES` and `make reload` there, so
-   Uptime Kuma watches it. Then open `https://home.${DOMAIN}` from any LAN
+   Uptime Kuma watches it. Then open `https://mediahub.${DOMAIN}` from any LAN
    device or WireGuard peer: Authentik asks for the password and the second
    factor, and Homarr opens on the media board for `jellyfin-users` and on the
    admin board for `gateway-admins`. Authentik refuses anyone in neither
    group. Nothing is set in Homarr's own UI: edit
-   `config/static/homarr/dashboard.yaml`, then `make dashboard`
-   (docs/03-services.md, Homarr). Its `costs:` ship as `null`, so the media
-   board's cost summary shows dashes until the household's figures are in.
+   `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
+   look, then `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
+   ship as `null`, so the media board's cost summary shows dashes until the
+   household's figures are in.
+   Jellyfin's, Seerr's, Jellystat's, autobrr's and Bazarr's widgets wait for
+   their keys, which each app makes after its first start: `make validate`
+   names each one that is empty and where to get it. Put it in `.env`, then
+   `make dashboard`.
 8. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
    turn on Forms authentication - Bazarr ships with none, and everything on
    the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
-   Radarr at `localhost:7878` with their keys.
+   Radarr at `localhost:7878` with their keys. Copy its own API key, under
+   Security on the same page, into `BAZARR_API_KEY` for Homarr's admin board.
 9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
    first start and register: the first account registered is Tdarr's
    administrator, and registration closes behind it. Until then, anyone who

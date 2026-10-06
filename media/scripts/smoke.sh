@@ -248,6 +248,7 @@ fi
 if profile_on homarr; then
   if dash_out="$("${ROOT}/scripts/homarr.sh" --check 2>&1)"; then
     pass "Homarr is as config/static/homarr/dashboard.yaml declares it, signs in through Authentik alone and reaches its discovery document"
+    printf '%s\n' "${dash_out}" | grep '^skip' | sed 's/^/      /' || true
   else
     bad "Homarr fails its check:"
     printf '%s\n' "${dash_out}" | grep -v '^OK' | sed 's/^/      /'
