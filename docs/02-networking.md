@@ -208,7 +208,7 @@ and eight rendered enumerations treat that as a credential:
 
 | Where | What membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1` |
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}` or `${VM_APPS_HOST}`, which `input` drops above it |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them, and to WireGuard peers as well |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor — to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}` and `${VM_APPS_HOST}` there with Traefik's own 418 |

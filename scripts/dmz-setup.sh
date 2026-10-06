@@ -55,6 +55,17 @@ if [[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]]; then
   fi
 fi
 
+# input drops the VMs from sshd and wg-easy's API by address. nft loads
+# 192.168.0.022 as 192.168.0.18, and resolves a name, so a typo would drop
+# another host, perhaps the one administering this Pi, and keep the VM in.
+for vm in VM_MEDIA_HOST VM_APPS_HOST; do
+  if ! quad "${!vm:-}" >/dev/null; then
+    echo "${vm} '${!vm:-}' is not a dotted quad, so the drop that keeps that VM from SSH and wg-easy's API would fall on another host." >&2
+    echo "Correct ${vm} ('make validate' checks it) and retry." >&2
+    exit 1
+  fi
+done
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null

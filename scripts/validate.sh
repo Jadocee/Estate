@@ -581,6 +581,20 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
     if dmz is not None and addr in dmz:
         out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
 
+# gateway.nft drops the VMs from sshd and wg-easy's API by address, and nft
+# reads a leading zero as octal and resolves a name (nftables 1.0.9, observed:
+# 192.168.0.022 loads as 192.168.0.18), so the drop would fall on another host.
+for name in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    raw = env.get(name, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address - gateway.nft drops that VM from sshd and wg-easy's API by it, "
+                   "and nft would read it as another host" % (name, raw))
+        continue
+    if addr.version != 4:
+        out.append("FAIL %s is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
+
 # Narrowed, trusted_admin is ADMIN_SUBNET alone: an ADMIN_SUBNET apart from the
 # LAN shuts every LAN address out of sshd, and one holding the whole LAN
 # narrows nothing.
@@ -2589,7 +2603,9 @@ print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host
 # @docker_nets, and a check that read only the rules spelling 51821 passed one
 # naming a range, or no port at all. Nothing on wg0 may wear another source:
 # a peer given a site-to-site range in wg-easy could otherwise send as
-# ADMIN_SUBNET, and nothing checks a source on its way in.
+# ADMIN_SUBNET, and nothing checks a source on its way in. Nor do the VMs,
+# which administer nothing and sit inside trusted_admin while that is the whole
+# LAN, so they are judged with the switch cleared, as the standby is.
 services = []
 wg = ipaddress.ip_network(env["WG_SUBNET"], strict=False)
 edge = [b for b in bridges if b[0] == "gw-edge"]
@@ -2609,6 +2625,11 @@ for label, senders, ports, daddr in (
     for port in ports:
         must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
+with cleared():
+    for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+        for port in (22, 51821):
+            must_drop(services, "input", inp, packets([(env["LAN_IF"], host(env[vm]))], [anyone], "tcp", [port]),
+                      lambda p: "%s (%s) to the host's tcp %d%s" % (vm, env[vm], port, later))
 # Nor any other service the host listens on, now or later: a peer reaches the
 # host for ICMP and WireGuard's own port alone.
 try:
@@ -2932,15 +2953,15 @@ ORDERPY
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is
-  # the host: whatever reaches either from a container, the DMZ, a WireGuard
-  # peer or outside the LAN fails here, read as the chain walks, not as a rule
-  # is spelt.
+  # the host: whatever reaches either from a container, a VM, the DMZ, a
+  # WireGuard peer or outside the LAN fails here, read as the chain walks, not
+  # as a rule is spelt.
   if [[ -n "${services}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${services}"
   else
-    pass "no container, DMZ host, WireGuard peer or caller from outside the LAN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside, and a peer reaches no other service of the host's"
+    pass "no container, VM, DMZ host, WireGuard peer or caller from outside the LAN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside, and a peer reaches no other service of the host's"
   fi
 
   # Who of the LAN reaches them: the whole of it, or with TRUSTED_ADMIN_NARROW=1
