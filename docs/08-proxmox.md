@@ -273,8 +273,9 @@ unless an alias named `local_network` says otherwise. So:
    **Yes**.
    - The input policy stays DROP.
    - The node's own Firewall option is already Yes.
-   - The VMs are unaffected. Each VM's firewall is a separate switch, left
-     off, because each guest filters for itself.
+   - The VMs are unaffected: each VM's firewall is a separate switch, off
+     until its guest asks for one. The media VM's does, once it runs
+     (selfhost-media's docs/01-proxmox.md, section 6).
 5. **Prove it:**
    - in the Shell, `pve-firewall localnet` reports `local_network` as user
      defined;
@@ -321,7 +322,9 @@ topic is the credential.
 - **The media VM.** Follow selfhost-media's docs/01-proxmox.md:
   - **Create VM** with the settings in its section 1;
   - the data disk of its section 2;
-  - the GTX 1070 Ti of its section 3.
+  - the GTX 1070 Ti of its section 3;
+  - once it runs, Proxmox's firewall around it, its section 6, which needs
+    section 8 here.
 - **The apps VM.** Bridged to `vmbr0`, with no VLAN tag, at
   `${VM_APPS_HOST}`. Its UI is on 8080, where the `apps` route forwards
   (docs/04-services.md).

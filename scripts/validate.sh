@@ -2719,7 +2719,8 @@ for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
               % (label, loopback, p["oif"], to(p)))
 # The standby's drops to Traefik are its own (standby_forward), so it is not
 # one of the LAN hosts asked here. A published port is reached at one of the
-# host's addresses, loopback apart.
+# host's addresses, loopback apart. The LAN's 80 is also selfhost-media's
+# proof of Proxmox's firewall around its VM, which alone must find it shut.
 lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
 published_on = list(anyone.address_exclude(loopback))
 for label, sender, edge in (("the LAN", (env["LAN_IF"], lan_hosts), [80, 443, 3128]),
