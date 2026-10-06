@@ -150,7 +150,7 @@ its way to Traefik.
 
 | Chain | Reachable from | For |
 |---|---|---|
-| `chain-recovery` | the LAN alone (`home-only`) | the recovery tools, which must work while Authentik is down |
+| `chain-recovery` | the LAN alone (`home-only`), and not the VMs, which `recovery-refused` answers 418 | the recovery tools, which must work while Authentik is down |
 | `chain-internal` | LAN and WireGuard (`lan-only`) | the household's media, the DMZ website |
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
@@ -173,7 +173,7 @@ circular dependency:
 
 | Surface | Chain | Reason |
 |---|---|---|
-| Traefik dashboard, AdGuard, wg-easy | `chain-recovery` | recovery tools — must work when Authentik is down, so they ask for no second factor and answer the LAN alone |
+| Traefik dashboard, AdGuard, wg-easy | `chain-recovery` | recovery tools — must work when Authentik is down, so they ask for no second factor and answer the LAN alone, the VMs refused |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
 | Uptime Kuma | `chain-admin` | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
@@ -185,7 +185,11 @@ peers, or `${ADMIN_SUBNET}` alone while that is empty) where `chain-internal`
 uses `lan-only`. The whole LAN includes every consumer appliance in the house,
 and the administrative surfaces do not have to accept it; the recovery tools on
 `chain-recovery` do, for the reason above, and no peer at all, since with no
-Authentik in front a WireGuard key would be all they asked for. Putting the \*arr stack
+Authentik in front a WireGuard key would be all they asked for. Nor the VMs:
+they run what answers the internet, the media VM's download clients above all,
+and need none of the tools, so `recovery-refused` takes every request either
+sends to the tools' three hosts, by the connection's own address, ahead of the
+tools' own routers. Putting the \*arr stack
 behind it matters: those panels hold indexer credentials, API keys and a file
 manager pointed at your storage, and network position alone is a weak claim once
 any device on the LAN is compromised. Putting AdGuard behind it would mean that
@@ -207,7 +211,7 @@ and eight rendered enumerations treat that as a credential:
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1` |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
 | `lan-only` | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them, and to WireGuard peers as well |
-| `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor — to the LAN alone |
+| `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor — to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}` and `${VM_APPS_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` route — keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |

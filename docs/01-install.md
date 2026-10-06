@@ -118,7 +118,9 @@ Individual steps, when something needs redoing:
   `WG_ADMIN_SUBNET`, which must lie in its upper half;
 - Traefik's dashboard, AdGuard and wg-easy are on `chain-recovery`, which
   carries `home-only` and no Authentik, and `home-only` covers the whole LAN
-  and no part of `${WG_SUBNET}`;
+  and no part of `${WG_SUBNET}`; on their hosts, `recovery-refused` takes
+  every request either VM sends, ahead of their routers, and no other LAN
+  address's;
 - a WireGuard peer, walked through the ruleset as `nft` reads it, reaches
   AdGuard, Traefik and the internet and nothing else: no LAN or DMZ host, no
   other peer, no other published port, not sshd or wg-easy's API. Nothing at

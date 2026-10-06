@@ -47,7 +47,7 @@ rendered enumerations key on LAN membership:
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them |
-| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches |
+| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}` or `${VM_APPS_HOST}`, which `recovery-refused` answers 418 |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
