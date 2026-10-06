@@ -552,7 +552,7 @@ for name, s in sorted(services.items()):
         if key.endswith("__AUTH__REQUIRED") and value != "Enabled":
             fail(f"{where} sets {key}={value} - every request here comes from PI_LAN_IP, which is a local address to it")
         if key.endswith("__AUTH__METHOD") and value != "Forms":
-            fail(f"{where} sets {key}={value}; External would trust the proxy that WireGuard peers also appear as")
+            fail(f"{where} sets {key}={value}; External would trust the proxy's address, which every container on the Pi also appears as")
     arr = [k for k in env if k.endswith("__AUTH__APIKEY")]
     if name in arrs:
         lacking = [k for k in (f"{arrs[name]}__AUTH__{v}" for v in ("APIKEY", "METHOD", "REQUIRED")) if k not in env]
