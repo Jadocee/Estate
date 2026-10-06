@@ -322,6 +322,43 @@ else
   pass "trusted_admin's LAN half is derived in scripts/trusted-admin.sh alone"
 fi
 
+# WG_ADMIN_SUBNET, the administrators' WireGuard devices, is admin-only's second
+# range, and an address there is the credential chain-admin takes from a peer
+# (AGENTS.md §5). wg-easy 15.4.0 gives each new peer the lowest free address
+# from the second of WG_SUBNET (src/server/utils/ip.ts,
+# nextIPFromUsedAddresses), so a range in its upper half is reached only once
+# the lower half is full; anywhere lower, the next household peer could be
+# given an administrator's address. Empty, no peer administers.
+admin_peers
+if [[ -n "${WG_ADMIN_SUBNET:-}" ]]; then
+  if wgadmin="$(WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET}" python3 -c '
+import ipaddress, os, re, sys
+raw = os.environ["WG_ADMIN_SUBNET"]
+try:
+    wg = ipaddress.IPv4Network(os.environ["WG_SUBNET"], strict=False)
+except ValueError:
+    sys.exit(print("WG_SUBNET is not an IPv4 range, so WG_ADMIN_SUBNET cannot be judged"))
+if not re.fullmatch(r"[0-9.]+/[0-9]{1,2}", raw):
+    sys.exit(print("WG_ADMIN_SUBNET %r is not an IPv4 range written address/prefix" % raw))
+try:
+    net = ipaddress.IPv4Network(raw)
+except ValueError as exc:
+    sys.exit(print("WG_ADMIN_SUBNET %r is not a range: %s" % (raw, exc)))
+half = wg.network_address + wg.num_addresses // 2
+if not net.subnet_of(wg) or net == wg:
+    print("WG_ADMIN_SUBNET %s is not a range strictly inside WG_SUBNET %s, the addresses peers are given" % (net, wg))
+elif net.network_address < half:
+    print("WG_ADMIN_SUBNET %s reaches below %s, the upper half of WG_SUBNET %s: wg-easy gives new peers the lowest "
+          "free address, so a household peer could be given one of these" % (net, half, wg))
+')" && [[ -z "${wgadmin}" ]]; then
+    pass "WG_ADMIN_SUBNET ${WG_ADMIN_SUBNET} is in WG_SUBNET's upper half, which wg-easy fills last: peers there reach chain-admin, behind Authentik"
+  else
+    bad "${wgadmin:-the WG_ADMIN_SUBNET check did not run}"
+  fi
+else
+  note "WG_ADMIN_SUBNET is empty: no WireGuard peer reaches chain-admin, so the *arrs, Proxmox, Dozzle and Kuma are administered from ADMIN_SUBNET alone"
+fi
+
 # Half a pair installs no sync timer, and the standby then serves whatever it
 # was set up with while the operator believes it mirrors the Pi. The sync logs
 # in to both AdGuards, so the standby's pair is useless without the Pi's.
@@ -544,9 +581,9 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
     if dmz is not None and addr in dmz:
         out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
 
-# Narrowed, trusted_admin is ADMIN_SUBNET and WG_SUBNET: an ADMIN_SUBNET apart
-# from the LAN shuts every LAN address out of sshd, and one holding the whole
-# LAN narrows nothing.
+# Narrowed, trusted_admin is ADMIN_SUBNET alone: an ADMIN_SUBNET apart from the
+# LAN shuts every LAN address out of sshd, and one holding the whole LAN
+# narrows nothing.
 if env["NARROW"] == "1":
     if admin is None or admin.version != 4:
         out.append("FAIL TRUSTED_ADMIN_NARROW=1 narrows sshd and wg-easy's API to ADMIN_SUBNET %r, which is "
@@ -746,6 +783,17 @@ print("DONE")
   if [[ ${#render_env[@]} -eq 0 ]]; then
     bad "could not read config-render's environment from 'docker compose config' —"
     printf '      invariant 4 is unverified; do not treat this run as a pass\n'
+  else
+    # admin-only's second range is derived twice, by Compose for config-render
+    # and by trusted-admin.sh for the host's renderings, which these checks
+    # read: the two must be one value, or the routes Traefik serves are not the
+    # routes judged here.
+    compose_peers="$(printf '%s\n' "${render_env[@]}" | sed -n 's/^ADMIN_PEERS=//p')"
+    if [[ "${compose_peers}" == "${ADMIN_PEERS}" ]]; then
+      pass "config-render's ADMIN_PEERS is the host's, ${ADMIN_PEERS}: what Traefik serves is what is judged here"
+    else
+      bad "config-render's ADMIN_PEERS is '${compose_peers}', the host's '${ADMIN_PEERS}' - stacks/core.yaml and scripts/trusted-admin.sh derive admin-only's second range differently"
+    fi
   fi
   if [[ ${#render_env[@]} -gt 0 ]]; then
     # Exported in a subshell emptied of every other variable, not handed to
@@ -1741,7 +1789,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
-                ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" \
+                ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
                 VM_APPS_HOST="${VM_APPS_HOST:-}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
@@ -2505,11 +2553,12 @@ out.extend("FAIL " + o for o in order)
 print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
 
 # Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM admits
-# for Traefik, so only this Pi can tell a peer from a route.
+# for Traefik, so only this Pi can tell a peer from a route. SSH too: a key on
+# a phone carries no second factor.
 media = []
 for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
-    must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-21", "23-65535"]) +
-              packets(peers, host(env[vm]), "udp", ["1-21", "23-65535"]),
+    must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-65535"]) +
+              packets(peers, host(env[vm]), "udp", ["1-65535"]),
               lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
 print("\n".join("MEDIA " + m for m in media))
 
@@ -2532,17 +2581,20 @@ must_drop(published, "forward", fwd, packets([(env["LAN_IF"], outside)], dmz_net
 print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host" % m for m in published))
 
 # The host's own services, sshd and wg-easy's API, whose admin account is root
-# on the host network namespace (AGENTS.md §5). Their audience is trusted_admin,
-# WireGuard peers and loopback, and gw_edge reaching wg-easy at PI_LAN_IP for
-# Traefik's route and Kuma's monitor. Every other container, every caller from
-# outside the LAN and the VPN, and the DMZ stop, whichever of the Pi's
-# addresses they ask. A container on any bridge reached the API while its
-# accept named @docker_nets, and a check that read only the rules spelling
-# 51821 passed one naming a range, or no port at all.
+# on the host network namespace (AGENTS.md §5). Their audience is trusted_admin
+# and loopback, and gw_edge reaching wg-easy at PI_LAN_IP for Traefik's route
+# and Kuma's monitor. Every other container, every caller from outside the LAN,
+# every WireGuard peer and the DMZ stop, whichever of the Pi's addresses they
+# ask. A container on any bridge reached the API while its accept named
+# @docker_nets, and a check that read only the rules spelling 51821 passed one
+# naming a range, or no port at all. Nothing on wg0 may wear another source:
+# a peer given a site-to-site range in wg-easy could otherwise send as
+# ADMIN_SUBNET, and nothing checks a source on its way in.
 services = []
 wg = ipaddress.ip_network(env["WG_SUBNET"], strict=False)
 edge = [b for b in bridges if b[0] == "gw-edge"]
 strangers = [n for o in outside for n in addr_cut(o, wg)]
+forged_wg = [("wg0", list(anyone.address_exclude(wg)))]
 for label, senders, ports, daddr in (
         (None, [b for b in bridges if b[0] != "gw-edge"], (22, 51821), [anyone]),
         # An ad-hoc `docker run` lands on docker0, whose subnet nothing here sets.
@@ -2550,21 +2602,35 @@ for label, senders, ports, daddr in (
         (None, edge, (22,), [anyone]),
         ("containers on gw-edge, at any address but PI_LAN_IP,", edge, (51821,),
          list(anyone.address_exclude(host(env["PI_LAN_IP"])[0]))),
-        ("callers on %s from outside the LAN and the VPN" % env["LAN_IF"], [(env["LAN_IF"], strangers)],
-         (22, 51821), [anyone]),
+        ("callers on %s from outside the LAN" % env["LAN_IF"], [(env["LAN_IF"], outside)], (22, 51821), [anyone]),
+        (None, peers, (22, 51821), [anyone]),
+        ("anything on wg0 sent from outside WG_SUBNET", forged_wg, (22, 51821), [anyone]),
         ("the DMZ", [(env["DMZ_IF"], dmz_net)], (22, 51821), [anyone])):
     for port in ports:
         must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
+# Nor any other service the host listens on, now or later: a peer reaches the
+# host for ICMP and WireGuard's own port alone.
+try:
+    wg_port = int(env["WG_PORT"])
+except ValueError:
+    wg_port = None
+    services.append("WG_PORT %r is not a port, so what peers reach on the host is unverified" % env["WG_PORT"])
+if wg_port is not None:
+    udp_rest = [r for r in ("1-%d" % (wg_port - 1) if wg_port > 1 else "", "%d-65535" % (wg_port + 1)
+                            if wg_port < 65535 else "") if r]
+    must_drop(services, "input", inp, packets(peers, [anyone], "tcp", ["1-65535"]) +
+              packets(peers, [anyone], "udp", udp_rest),
+              lambda p: "WireGuard peers to the host's %s" % to(p).split(" ", 1)[1])
 print("\n".join("HOST " + m for m in services))
 
 # trusted_admin as nft reads it: the LAN, or with TRUSTED_ADMIN_NARROW=1
-# ADMIN_SUBNET alone of it, and WG_SUBNET. The walks follow, since a second
+# ADMIN_SUBNET alone of it, and no peer. The walks follow, since a second
 # accept would undo the narrowing with the set still reading right, and a drop
 # above the accepts would shut the operator out at the next login, which
 # dmz-setup.sh's auto-revert cannot see. Narrowed, all of ADMIN_SUBNET must get
 # in; otherwise only its part of the LAN, for nothing else of it changes at the
-# next login, and HOST above stops callers from outside the LAN and the VPN.
+# next login, and HOST above stops peers and callers from outside the LAN.
 # Narrowed to a range not strictly inside the LAN, which the address check
 # refuses, the walks pass without anything narrowed, and must not read as proof.
 admins = []
@@ -2584,18 +2650,18 @@ except (TypeError, ValueError):
     got = None
 if got is None:
     admins.append("trusted_admin's elements cannot be read from the rendered gateway.nft")
-elif want is not None and got != list(ipaddress.collapse_addresses([want, wg])):
-    admins.append("trusted_admin holds %s, not %s %s and WG_SUBNET %s" % (
-        ", ".join(map(str, got)), "ADMIN_SUBNET" if narrow else "LAN_SUBNET", want, wg))
+elif want is not None and got != [want]:
+    admins.append("trusted_admin holds %s, not %s %s alone: no WireGuard peer administers the host" % (
+        ", ".join(map(str, got)), "ADMIN_SUBNET" if narrow else "LAN_SUBNET", want))
 callers = []
 if admin_net is not None and (narrow or admin_net.overlaps(lan)):
     callers = [(env["LAN_IF"], [admin_net if narrow or admin_net.subnet_of(lan) else lan])]
 for port in (22, 51821):
-    for pkt in packets(callers + peers, host(env["PI_LAN_IP"]), "tcp", [port]):
+    for pkt in packets(callers, host(env["PI_LAN_IP"]), "tcp", [port]):
         verdict, at = walk(inp, pkt, grant=True, whole=True)
         if verdict == "accept":
             continue
-        caller = "WireGuard peers" if pkt["iif"] == "wg0" else "ADMIN_SUBNET"
+        caller = "ADMIN_SUBNET"
         part = [r for r in inp[:len(inp) if at is None else at] if judge(r, at_hook(inp, pkt)) == ("accept", None)]
         admins.append("input %s %s to the host's tcp %d%s, which the next login from there needs" % (
             {"drop": "drops", "maybe": "may not admit", "policy": "never admits"}[verdict],
@@ -2606,13 +2672,13 @@ for port in (22, 51821):
                   lambda p: "LAN hosts outside ADMIN_SUBNET to the host's %s" % to(p).split(" ", 1)[1])
 print("\n".join("ADMIN " + m for m in admins))
 if not admins and narrow:
-    print("ADMINOK trusted_admin is ADMIN_SUBNET and WG_SUBNET: they and WireGuard peers reach sshd and "
-          "wg-easy's API, and no other LAN host does")
+    print("ADMINOK trusted_admin is ADMIN_SUBNET alone: it reaches sshd and wg-easy's API, and no other LAN host "
+          "and no WireGuard peer does")
 elif not admins and callers:
-    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and ADMIN_SUBNET and WireGuard peers reach sshd "
-          "and wg-easy's API")
+    print("ADMINOK trusted_admin is LAN_SUBNET alone, and ADMIN_SUBNET reaches sshd and wg-easy's API; no "
+          "WireGuard peer does")
 elif not admins:
-    print("ADMINOK trusted_admin is LAN_SUBNET and WG_SUBNET, and WireGuard peers reach sshd and wg-easy's API; "
+    print("ADMINOK trusted_admin is LAN_SUBNET alone, and no WireGuard peer reaches sshd or wg-easy's API; "
           "ADMIN_SUBNET %r holds no LAN address, so TRUSTED_ADMIN_NARROW=1 would be refused" % env["ADMIN_SUBNET"])
 
 # Published ports are DNAT'd in prerouting, so what reaches a container bridge
@@ -2621,8 +2687,8 @@ elif not admins:
 # it first, but only by default (AGENTS.md §7.21), so each stops here, over TCP,
 # UDP and ICMP, whether it comes from the LAN, from outside it, from a peer or
 # from the DMZ, and docker0 is held to the same. What Docker DNAT'd still
-# passes: Traefik, AdGuard and Squid for the LAN and the peers here, the DMZ's
-# grants below.
+# passes: Traefik, AdGuard and Squid for the LAN, Traefik and AdGuard alone for
+# the peers here, the DMZ's grants below.
 direct = []
 for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
                       ("callers on %s from outside the LAN" % env["LAN_IF"], (env["LAN_IF"], outside)),
@@ -2656,10 +2722,10 @@ for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
 # host's addresses, loopback apart.
 lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
 published_on = list(anyone.address_exclude(loopback))
-for label, sender in (("the LAN", (env["LAN_IF"], lan_hosts)), ("WireGuard peers", peers[0])):
-    for pkt in packets([sender], docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) + \
+for label, sender, edge in (("the LAN", (env["LAN_IF"], lan_hosts), [80, 443, 3128]),
+                            ("WireGuard peers", peers[0], [80, 443])):
+    for pkt in packets([sender], docker, "tcp", edge, "gw-edge", dnat=True, orig=published_on) + \
             packets([sender], docker, "udp", [443], "gw-edge", dnat=True, orig=published_on) + \
-            packets([sender], docker, "tcp", [3128], "gw-edge", dnat=True, orig=published_on) + \
             packets([sender], docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
             packets([sender], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
         verdict, at = walk(fwd, pkt, grant=True)
@@ -2667,30 +2733,64 @@ for label, sender in (("the LAN", (env["LAN_IF"], lan_hosts)), ("WireGuard peers
             direct.append("forward %s published %s to %s%s" % (
                 {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
                 to(pkt).split(" ", 1)[1], label, " at '%s', above any grant" % fwd[at] if at is not None else ""))
-# wg0's accept names its out-interfaces, so what peers reach rests on that set:
-# every LAN host but the Pi and the standby, whose drops are their own, port 22
-# alone on the media and apps VMs, whose drops take the rest, the DMZ, and the
-# internet, over TCP and UDP.
+# Peers reach the internet through the full tunnel, over TCP and UDP, and
+# nothing at home directly: no LAN host, the router, the VMs, Proxmox and the
+# standby among them, no DMZ host, no other peer, no other private address, by
+# any protocol. wg-easy masquerades them to PI_LAN_IP, which the VMs and
+# Proxmox admit, so what they reached there they would reach as the Pi. Nor
+# does anything at home open a connection into wg0, and nothing on wg0 may
+# send as an address outside WG_SUBNET, to Traefik or past it.
 public = [anyone]
 for n in ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
           "192.168.0.0/16", "224.0.0.0/3"]:
     public = [piece for h in public for piece in addr_cut(h, ipaddress.ip_network(n))]
-peer_lan = [lan]
-for a in [env["PI_LAN_IP"], env["VM_MEDIA_HOST"], env["VM_APPS_HOST"], standby, vip]:
-    if a:
-        peer_lan = [piece for h in peer_lan for piece in addr_cut(h, host(a)[0])]
-for where, oif, daddr, ports in (("the LAN", env["LAN_IF"], peer_lan, ["1-65535"]),
-                                 ("the media VM", env["LAN_IF"], host(env["VM_MEDIA_HOST"]), [22]),
-                                 ("the apps VM", env["LAN_IF"], host(env["VM_APPS_HOST"]), [22]),
-                                 ("the DMZ", env["DMZ_IF"], dmz_net, ["1-65535"]),
-                                 ("the internet", env["LAN_IF"], public, ["1-65535"])):
-    for pkt in packets(peers, daddr, "tcp", ports, oif, dnat=False) + \
-            packets(peers, daddr, "udp", ports, oif, dnat=False):
-        verdict, at = walk(fwd, pkt, grant=True)
-        if verdict != "accept":
-            direct.append("forward %s WireGuard peers' %s to %s on %s%s" % (
-                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
-                to(pkt).split(" ", 1)[1], where, oif, " at '%s', above any grant" % fwd[at] if at is not None else ""))
+for pkt in packets(peers, public, "tcp", ["1-65535"], env["LAN_IF"], dnat=False) + \
+        packets(peers, public, "udp", ["1-65535"], env["LAN_IF"], dnat=False):
+    verdict, at = walk(fwd, pkt, grant=True)
+    if verdict != "accept":
+        direct.append("forward %s WireGuard peers' %s to the internet on %s%s" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], env["LAN_IF"], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+
+
+def by_any(senders, daddr, oif):
+    return packets(senders, daddr, "tcp", ["1-65535"], oif, dnat=False) + \
+        packets(senders, daddr, "udp", ["1-65535"], oif, dnat=False) + \
+        packets(senders, daddr, "icmp", [], oif, dnat=False)
+
+
+home_private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12",
+                                                  "192.168.0.0/16", "169.254.0.0/16")]
+at_home = addr_cut(lan, host(env["PI_LAN_IP"])[0])
+for where, oif, daddr in (("the LAN", env["LAN_IF"], at_home), ("private addresses", env["LAN_IF"], home_private),
+                          ("the DMZ", env["DMZ_IF"], dmz_net), ("another peer", "wg0", [wg])):
+    must_drop(direct, "forward", fwd, by_any(peers, daddr, oif),
+              lambda p, w=where: "WireGuard peers to %s on %s, %s" % (w, p["oif"], to(p)))
+# Of the published ports, a peer reaches AdGuard's and Traefik's alone: Squid's
+# 3128 sits on gw_edge beside wg-easy's login, and so would whatever is
+# published next. docker0 holds none of the gateway's, so none of its ports.
+off_tcp, off_udp = ["1-52", "54-79", "81-442", "444-65535"], ["1-52", "54-442", "444-65535"]
+offered = []
+for oif in [b[0] for b in bridges] + ["docker0"]:
+    offered += packets(peers, docker, "tcp", off_tcp, oif, dnat=True, orig=published_on) + \
+        packets(peers, docker, "udp", off_udp, oif, dnat=True, orig=published_on)
+must_drop(direct, "forward", fwd, offered,
+          lambda p: "WireGuard peers to a published port that is neither AdGuard's nor Traefik's, on %s, %s"
+          % (p["oif"], to(p)))
+stray = addr_cut(anyone, docker[0])
+must_drop(direct, "forward", fwd,
+          packets(peers, stray, "tcp", [53, 80, 443], "docker0", dnat=True, orig=published_on) +
+          packets(peers, stray, "udp", [53, 443], "docker0", dnat=True, orig=published_on),
+          lambda p: "WireGuard peers to a port published on docker0, outside DOCKER_SUBNET, %s" % to(p).split(" ", 1)[1])
+for label, senders in (("the LAN", [(env["LAN_IF"], [lan])]), ("containers", bridges),
+                       ("containers on docker0", [("docker0", [anyone])]), ("the DMZ", [(env["DMZ_IF"], dmz_net)])):
+    must_drop(direct, "forward", fwd, by_any(senders, [wg], "wg0"),
+              lambda p, l=label: "%s opening a connection to a peer, %s" % (l, to(p)))
+must_drop(direct, "forward", fwd,
+          packets(forged_wg, docker, "tcp", [80, 443], "gw-edge", dnat=True, orig=published_on) +
+          packets(forged_wg, docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) +
+          by_any(forged_wg, [lan], env["LAN_IF"]) + by_any(forged_wg, public, env["LAN_IF"]),
+          lambda p: "wg0 sending from outside WG_SUBNET, to %s" % to(p))
 print("\n".join("DIRECT " + m for m in direct))
 
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
@@ -2709,7 +2809,7 @@ for pkt in packets(dmz, docker, "udp", [53], "gw-edge", dnat=True, orig=publishe
 
 # gw-ddns holds the DDNS updater and its Cloudflare token: HTTPS and DNS to
 # public addresses, and nothing else, read as the chain walks. Any accept above
-# its drops - the wg0 accepts, the bridge accept - admits what they exist to
+# its drops - the wg0 rules, the bridge accept - admits what they exist to
 # stop, and a grant below them never matches. What it must reach it addresses
 # itself: it is asked of the internet less this network, loopback and
 # 224.0.0.0/3, the same addresses as the peers' internet above, and not
@@ -2766,7 +2866,7 @@ ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
-    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA the wg0 drops to VM_MEDIA_HOST and VM_APPS_HOST are unverified'
+    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on VM_MEDIA_HOST and VM_APPS_HOST is unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
@@ -2807,14 +2907,15 @@ ORDERPY
   fi
 
   # Peers leave wg0 masqueraded to PI_LAN_IP, the address each proxied VM
-  # admits for Traefik, so only this Pi can tell a peer from a route. Below the wg0
-  # accept the drop never matches, and every peer reaches the apps unguarded.
-  # It must stop every port but SSH, over TCP and UDP alike: any narrower drop
-  # leaves some app reachable around Traefik.
+  # admits for Traefik, so only this Pi can tell a peer from a route. Below the
+  # internet accept a drop never matches, and every peer reaches the apps
+  # unguarded. It must stop every port, SSH among them, over TCP and UDP alike:
+  # any narrower drop leaves some app, or a login with no second factor,
+  # reachable around Traefik.
   if [[ -n "${media}" ]]; then
     bad "${media}"
   else
-    pass "WireGuard peers reach the media and apps VMs through Traefik only, SSH aside"
+    pass "WireGuard peers reach the media and apps VMs through Traefik alone, SSH included"
   fi
 
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -2830,20 +2931,20 @@ ORDERPY
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is
-  # the host: whatever reaches either from a container, the DMZ or outside the
-  # LAN and the VPN fails here, read as the chain walks, not as a rule is spelt.
+  # the host: whatever reaches either from a container, the DMZ, a WireGuard
+  # peer or outside the LAN fails here, read as the chain walks, not as a rule
+  # is spelt.
   if [[ -n "${services}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${services}"
   else
-    pass "no container, DMZ host or caller from outside the LAN and the VPN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside"
+    pass "no container, DMZ host, WireGuard peer or caller from outside the LAN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside, and a peer reaches no other service of the host's"
   fi
 
   # Who of the LAN reaches them: the whole of it, or with TRUSTED_ADMIN_NARROW=1
-  # ADMIN_SUBNET alone. Either way ADMIN_SUBNET's part of the LAN and WireGuard
-  # peers must, since an established session survives a reload that shuts out
-  # the next login.
+  # ADMIN_SUBNET alone. Either way ADMIN_SUBNET's part of the LAN must, since an
+  # established session survives a reload that shuts out the next login.
   if [[ -n "${admins}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
@@ -2860,14 +2961,15 @@ ORDERPY
   # hands every published port at the container's own address, the LAPI's
   # among them, to whoever sends there wherever Docker's raw drop is off; and
   # without the drop of what was addressed to loopback, so does 127.0.0.1:808.
-  # wg0's accept is bounded, so peers must still reach the LAN, SSH on the
-  # media and apps VMs among it, the DMZ and the internet through it.
+  # Peers must still reach the internet through the tunnel, and nothing at
+  # home but AdGuard's and Traefik's published ports.
   if [[ -n "${direct}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${direct}"
   else
-    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback, and peers still reach the LAN, the media and apps VMs' SSH among it, the DMZ and the internet"
+    pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback; peers reach AdGuard, Traefik and the internet, and no other published port, Squid's among them, no LAN or DMZ host, other peer or private address"
+    pass "nothing at home opens a connection to a WireGuard peer, and nothing on wg0 sends as an address outside WG_SUBNET"
   fi
 
   # The DDNS updater holds a token that edits WG_HOST's zone and needs only
@@ -3398,8 +3500,9 @@ fi
 #
 # Invariant 3: no router is reachable from the internet. The router forwards
 # the WireGuard port alone, and every route must refuse the internet by itself
-# as well: each router's middlewares, chains expanded, must carry lan-only or
-# admin-only. A route without one would be public the day a forward came back.
+# as well: each router's middlewares, chains expanded, must carry lan-only,
+# home-only or admin-only. A route without one would be public the day a
+# forward came back.
 #
 # chain-identity is Authentik's alone, by router: on anything else it serves
 # every lan-only source with no session.
@@ -3410,7 +3513,7 @@ import ipaddress, json, re, sys
 
 model = json.load(open(sys.argv[1]))
 http, tcp = model["http"], model["tcp"]
-GUARDS = {"lan-only@file", "admin-only@file"}
+GUARDS = {"lan-only@file", "home-only@file", "admin-only@file"}
 IDENTITY = {"authentik@docker", "authentik-outpost@file"}
 out = []
 
@@ -3458,8 +3561,9 @@ for key, r in sorted(http["routers"].items()):
                    % (where, carries))
     held = set().union(*(reach(m, provider) for m in mws)) if mws else set()
     if not held & GUARDS:
-        out.append("3 %s would answer the internet: %s" % (where, "%s, chains expanded, holds neither lan-only "
-                                                            "nor admin-only" % carries if mws else "it has no middleware"))
+        out.append("3 %s would answer the internet: %s" % (where, "%s, chains expanded, holds none of lan-only, "
+                                                            "home-only and admin-only" % carries
+                                                            if mws else "it has no middleware"))
     if "chain-identity@file" in held and key not in IDENTITY:
         out.append("I %s is on chain-identity, which only Authentik's own two routes may use: it serves "
                    "every lan-only source without a session" % where)
@@ -3472,7 +3576,7 @@ for key, r in sorted(tcp["routers"].items()):
     name, provider = key.rsplit("@", 1)
     held = [ranges(tcp["middlewares"].get(qualify(str(m), provider))) for m in r.get("middlewares") or []]
     if not any(h and h in allowed for h in held):
-        out.append("3 %s: TCP router %s carries no ipAllowList equal to lan-only's or admin-only's range"
+        out.append("3 %s: TCP router %s carries no ipAllowList equal to lan-only's, home-only's or admin-only's range"
                    % (r["source"], name))
 for key, r in sorted(model["udp"]["routers"].items()):
     out.append("3 %s: UDP router %s can carry no middleware, so nothing can refuse the internet on it"
@@ -3502,7 +3606,7 @@ ROUTESPY
       bad "a router would answer the internet (AGENTS.md invariant 3):"
       printf '%s\n' "${inv3}"
     elif [[ "${http_routers}" -gt 0 ]]; then
-      pass "all $((http_routers + stream_routers)) routers refuse the internet by themselves: each carries lan-only or admin-only"
+      pass "all $((http_routers + stream_routers)) routers refuse the internet by themselves: each carries lan-only, home-only or admin-only"
     fi
     if [[ -n "${strayid}" ]]; then
       bad "chain-identity is reserved for Authentik's own routes:"
@@ -4625,13 +4729,14 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
                  VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
+                 WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" \
                  python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
 import ipaddress, json, os, re, sys
 
 # The definitions Traefik serves: the first of each name across every file it
 # loads, not whichever middlewares.yaml happens to hold.
-mw = {k.rsplit("@", 1)[0]: v for k, v in json.load(open(sys.argv[1]))["http"]["middlewares"].items()
-      if k.endswith("@file")}
+model = json.load(open(sys.argv[1]))["http"]
+mw = {k.rsplit("@", 1)[0]: v for k, v in model["middlewares"].items() if k.endswith("@file")}
 out = []
 
 def chain(name):
@@ -4695,9 +4800,25 @@ if "admin-only" not in chain_admin:
 if "lan-only" in chain_admin:
     out.append("FAIL chain-admin still carries lan-only, so it is no narrower than chain-internal")
 if "lan-only" not in chain_internal:
-    out.append("FAIL chain-internal no longer uses lan-only - the recovery tools need the whole LAN")
+    out.append("FAIL chain-internal no longer uses lan-only - the household's own apps, Jellyfin for the television "
+               "among them, need every LAN device and peer")
 if "admin-only" in chain_internal:
-    out.append("FAIL chain-internal uses admin-only, which locks the LAN out of the recovery tools")
+    out.append("FAIL chain-internal uses admin-only, which locks the household out of its own apps")
+
+# chain-recovery holds the tools that must work while Authentik is down, so
+# they sit behind no second factor - Traefik's dashboard has no login at all -
+# and answer the LAN alone: never a peer, whose key is all it would take.
+recovery = chain("chain-recovery")
+if not recovery:
+    out.append("FAIL chain-recovery is missing - the recovery tools' routes name it")
+else:
+    if "home-only" not in recovery:
+        out.append("FAIL chain-recovery does not carry home-only, so the recovery tools answer outside the LAN")
+    if {"lan-only", "admin-only"} & set(recovery):
+        out.append("FAIL chain-recovery carries %s, which admits more than the LAN, or less of it, to tools with no "
+                   "second factor" % " and ".join(sorted({"lan-only", "admin-only"} & set(recovery))))
+    if "authentik" in recovery:
+        out.append("FAIL chain-recovery carries authentik, so the recovery tools fail while Authentik is down")
 
 # chain-household is Homarr's: every LAN device and WireGuard peer, only
 # through forward auth, and with no rate limit, which a board's first load
@@ -4747,6 +4868,53 @@ if admin and not uncovered(lan, admin):
 elif admin and not any(n.version == lan.version and n.subnet_of(lan) for n in admin):
     out.append("NOTE no admin-only range is inside %s - no LAN address reaches chain-admin" % lan)
 
+# home-only is the whole LAN and nothing more: the recovery tools must answer
+# every LAN device, and no WireGuard peer.
+home_ranges = ranges("home-only")
+home = [n for n in (parse("home-only", r) for r in home_ranges) if n is not None]
+try:
+    wg = ipaddress.ip_network(os.environ["WG_SUBNET"], strict=False)
+except ValueError:
+    wg = None
+    out.append("FAIL WG_SUBNET is not a range, so who of the peers reaches chain-admin and chain-recovery is unverified")
+if not home_ranges:
+    out.append("FAIL home-only is not defined, or declares no sourceRange")
+elif uncovered(lan, home):
+    out.append("FAIL home-only leaves %s of %s out, which the recovery tools must answer"
+               % (", ".join(map(str, uncovered(lan, home))), lan))
+if wg is not None and any(n.version == wg.version and n.overlaps(wg) for n in home):
+    out.append("FAIL home-only admits WireGuard peers (%s) to the recovery tools, which ask no second factor" % wg)
+if any(n.version == lan.version and not n.subnet_of(lan) and not (wg is not None and n.overlaps(wg)) for n in home):
+    out.append("FAIL home-only reaches outside %s" % lan)
+
+# A peer reaches chain-admin from WG_ADMIN_SUBNET alone, the administrators'
+# devices; with it empty, from nowhere.
+try:
+    admin_peers = ipaddress.ip_network(os.environ["WG_ADMIN_SUBNET"]) if os.environ["WG_ADMIN_SUBNET"] else None
+except ValueError:
+    admin_peers = None
+for n in admin:
+    if wg is not None and n.version == wg.version and n.overlaps(wg) and \
+            not (admin_peers is not None and n.subnet_of(admin_peers)):
+        out.append("FAIL admin-only admits %s, WireGuard peers %s - only WG_ADMIN_SUBNET%s may reach chain-admin"
+                   % (n, "outside WG_ADMIN_SUBNET" if admin_peers else "while WG_ADMIN_SUBNET is empty",
+                      " (%s)" % admin_peers if admin_peers else ""))
+
+# The recovery tools' own routers, by name, so a route moved back onto
+# chain-internal is seen whatever the chains say.
+routers = model["routers"]
+for key, label in (("dashboard@docker", "Traefik's dashboard"), ("adguard@docker", "AdGuard"),
+                   ("wireguard@file", "wg-easy")):
+    r = routers.get(key)
+    if r is None:
+        out.append("FAIL %s's router %s is not loaded, so where it answers is unverified" % (label, key))
+        continue
+    provider = key.rsplit("@", 1)[1]
+    held = [str(m) if "@" in str(m) else "%s@%s" % (m, provider) for m in r.get("middlewares") or []]
+    if held != ["chain-recovery@file"]:
+        out.append("FAIL %s's router %s carries %s, not chain-recovery: it has no second factor, and would answer "
+                   "WireGuard peers" % (label, key, ", ".join(held) or "no middleware"))
+
 # A host chain-admin protects must not sit inside the range that reaches it.
 # The media VM is the sharpest case: Docker there source-NATs the download
 # containers to the VM's own address, and AGENTS.md calls those the containers
@@ -4772,6 +4940,7 @@ CHAINPY
   fi
   if [[ -z "${chains//[[:space:]]/}" ]]; then
     pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
+    pass "the recovery tools are on chain-recovery, the LAN alone; peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue

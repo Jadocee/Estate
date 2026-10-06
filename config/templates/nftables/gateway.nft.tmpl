@@ -22,14 +22,16 @@ table inet gateway {
   }
 
   # Who reaches sshd, and wg-easy's API on 51821 directly; its route through
-  # Traefik stays on chain-internal. TRUSTED_ADMIN_LAN is LAN_SUBNET, or
+  # Traefik is on chain-recovery. TRUSTED_ADMIN_LAN is LAN_SUBNET, or
   # ADMIN_SUBNET once TRUSTED_ADMIN_NARROW=1: it is never in .env, and
   # scripts/trusted-admin.sh derives it for every script that renders this file
-  # (AGENTS.md §5, .env.example).
+  # (AGENTS.md §5, .env.example). No WireGuard peer is in it: a key on a phone
+  # carries no second factor, and administration from away goes through
+  # chain-admin, where Authentik asks for one.
   set trusted_admin {
     type ipv4_addr
     flags interval
-    elements = { ${TRUSTED_ADMIN_LAN}, ${WG_SUBNET} }
+    elements = { ${TRUSTED_ADMIN_LAN} }
   }
 
   set docker_nets {
@@ -55,11 +57,15 @@ table inet gateway {
     type filter hook input priority filter; policy drop;
 
     # Nothing checks a source address on its way in: rp_filter is off or loose
-    # on every interface here. The DMZ is the one segment whose source is known,
-    # so anything else from it is forged - a LAN address, typically, posing as
-    # a household device to AdGuard's per-client rate limit, or riding a LAN
-    # client's connection as "established". First, ahead of every grant.
+    # on every interface here. The DMZ and wg0 are the segments whose source is
+    # known, so anything else from them is forged - a LAN address, typically,
+    # posing as a household device to AdGuard's per-client rate limit, or as
+    # ADMIN_SUBNET to sshd and chain-admin, or riding a LAN client's connection
+    # as "established". On wg0 it is a peer given more than its own address,
+    # a site-to-site range in wg-easy, which is not supported. First, ahead of
+    # every grant.
     iifname "${DMZ_IF}" ip saddr != ${DMZ_SUBNET} drop comment "nothing from the DMZ but the DMZ's own addresses"
+    iifname "wg0" ip saddr != ${WG_SUBNET} drop comment "nothing from wg0 but WG_SUBNET's own addresses"
 
     # VRRP is judged per packet, ahead of conntrack: the standby's adverts would
     # otherwise ride this Pi's own outbound adverts back in as "established" and
@@ -70,7 +76,6 @@ table inet gateway {
     ct state established,related accept
     ct state invalid drop
     iif lo accept
-    iifname "wg0" accept
 
     ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
 
@@ -115,6 +120,7 @@ table inet gateway {
     # As in input: first, so a forged source is not judged by any grant below,
     # nor admitted as part of a LAN client's established connection.
     iifname "${DMZ_IF}" ip saddr != ${DMZ_SUBNET} drop comment "nothing from the DMZ but the DMZ's own addresses"
+    iifname "wg0" ip saddr != ${WG_SUBNET} drop comment "nothing from wg0 but WG_SUBNET's own addresses"
     ct state invalid drop
     ct state established,related accept
 
@@ -191,17 +197,23 @@ table inet gateway {
     # outside the LAN, and they stop here rather than at Traefik's allowlists.
     iifname "${LAN_IF}" ip saddr != @lan_nets ip daddr @docker_nets meta l4proto { tcp, udp } th dport { 80, 443 } drop comment "nothing is public: Traefik answers the LAN, wg0 and the DMZ"
 
-    # Peers leave wg0 masqueraded to PI_LAN_IP, the one address each proxied VM
-    # admits, so to a VM a peer is Traefik. Their apps are reached through the
-    # routes, where chain-admin applies; SSH stays open for administration. A
-    # VM added to the file provider needs its own line here.
-    iifname "wg0" ip daddr ${VM_MEDIA_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the media VM through Traefik, not around it"
-    iifname "wg0" ip daddr ${VM_APPS_HOST} meta l4proto { tcp, udp } th dport != 22 drop comment "peers reach the apps VM through Traefik, not around it"
-
-    # By interface: peers reach the containers as the LAN does, through the
-    # published-port accept below, and not at the containers' own addresses.
-    iifname "wg0" oifname { "${LAN_IF}", "${DMZ_IF}" } accept comment "VPN peers reach LAN, DMZ and internet"
-    oifname "wg0" accept
+    # A peer is a device away from home, its key a credential with no second
+    # factor. It gets what the DMZ gets, the resolver and the routes through
+    # Traefik, each chain judging it there by its own address, and the
+    # internet through the full tunnel; nothing at home directly. wg-easy
+    # masquerades it to PI_LAN_IP, the address the VMs and Proxmox admit, so
+    # anything it reached here it would reach as the Pi. Nor Squid, which sits
+    # on gw_edge beside wg-easy's login, and caches for the VMs, not for a
+    # phone away. Nor does anything open a connection to a peer, another peer
+    # included: replies are established.
+    iifname "wg0" ip daddr @docker_nets ct status dnat udp dport 53 accept comment "peers resolve via AdGuard"
+    iifname "wg0" ip daddr @docker_nets ct status dnat tcp dport 53 accept
+    iifname "wg0" ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept comment "and reach the routes through Traefik"
+    iifname "wg0" ip daddr @docker_nets ct status dnat udp dport 443 accept comment "HTTP/3"
+    iifname "wg0" oifname "${LAN_IF}" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "peers reach home through Traefik and AdGuard alone"
+    iifname "wg0" oifname "${LAN_IF}" accept comment "and the internet, through the full tunnel"
+    iifname "wg0" drop comment "and nothing else: no other published port, no DMZ host, no other peer"
+    oifname "wg0" drop comment "nothing opens a connection to a peer"
 
     # The LAN's own addresses only. The router reaches the DMZ through its
     # static route via this Pi and keeps the source, so a port forward or a

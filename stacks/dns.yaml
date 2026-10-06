@@ -79,7 +79,7 @@ services:
       traefik.docker.network: gw_edge
       traefik.http.routers.adguard.rule: Host(`dns.${DOMAIN}`)
       traefik.http.routers.adguard.entrypoints: websecure
-      traefik.http.routers.adguard.middlewares: chain-internal@file
+      traefik.http.routers.adguard.middlewares: chain-recovery@file
       traefik.http.routers.adguard.tls.certresolver: letsencrypt
       traefik.http.routers.adguard.tls.domains[0].main: ${DOMAIN}
       traefik.http.routers.adguard.tls.domains[0].sans: "*.${DOMAIN}"

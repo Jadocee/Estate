@@ -88,7 +88,7 @@ connect in to the Pi, while the VM's tunnel connects out to the provider.
 flowchart TB
   CLIENT(["LAN client"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
-  PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH aside"])
+  PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH included"])
 
   TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: home<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
 
@@ -109,7 +109,7 @@ flowchart TB
 |---|---|---|
 | Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
-| WireGuard peers | `forward` drops `wg0` to `${VM_MEDIA_HOST}`, SSH aside | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
+| WireGuard peers | `forward` drops `wg0` to every private address, `${VM_MEDIA_HOST}` and SSH included | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel; everything else through `DNS_SERVERS`, the Pi's AdGuard by default |
 | Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address; every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, and Homarr from its pinned `172.30.2.75`, the two addresses the VM's firewall lets reach the Pi's 443 |
 | Jellyfin's client | `access.yaml` declares it - client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins` - with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret; `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
@@ -123,8 +123,9 @@ rate; sending playback through a commercial VPN would be pointless and slow.
 `make validate` checks the first row and the last against a sibling checkout
 (`../selfhost-media`, or `MEDIA_REPO`): every routed port must be one the
 stacks publish on `${VM_MEDIA_HOST}` and the reverse, and the three shared
-values must agree when that checkout has a `.env`. It also checks that the
-peer drop sits above the `wg0` accept, where it can match.
+values must agree when that checkout has a `.env`. It also walks `forward`
+from `wg0` to both VMs on every port, SSH among them, and fails a rule that
+admits one.
 
 ### Why the peer drop is here
 
@@ -134,11 +135,13 @@ the VM admits, because it is Traefik's. Only this Pi still sees the peer's own
 address, on `wg0`, before the masquerade, so this is the one place a peer can
 be told from a route. Without the drop, every peer would reach every media UI
 past `chain-admin`, and the apps' own logins would be all that stood in the
-way. SSH stays open: an administrator on WireGuard still needs a shell, and
-the VM's own firewall and keys govern it. The apps VM at `${VM_APPS_HOST}` is
-in the same place and has the same drop: with only the media VM's, a peer in a
-network namespace stand-in reached its port 8080 directly, logged there as
-`${PI_LAN_IP}`, and with both it timed out while SSH still answered.
+way. SSH is dropped as well: the VM admits SSH from `${PI_LAN_IP}`, so a peer
+masqueraded to that address would reach it with a key on a phone and no
+second factor. A shell from away is Proxmox's console, through `chain-admin`
+on an administrator's own peer (docs/02-networking.md, Administering from
+away). The drop is not one rule per VM: `forward` drops `wg0` to every private
+address, so the apps VM at `${VM_APPS_HOST}`, and any VM added later, is held
+the same way without a line of its own.
 
 The optional services are Compose profiles on the VM, which this repository
 cannot see, so every one has its route here. A route whose service is off

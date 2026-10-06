@@ -114,15 +114,25 @@ Individual steps, when something needs redoing:
   the check was skipped rather than reporting the ruleset invalid;
 - `chain-admin` is genuinely narrower than `chain-internal` — it uses
   `admin-only`, `chain-internal` still uses `lan-only`, and `admin-only` does
-  not cover `${LAN_SUBNET}`;
+  not cover `${LAN_SUBNET}`, nor any part of `${WG_SUBNET}` outside
+  `WG_ADMIN_SUBNET`, which must lie in its upper half;
+- Traefik's dashboard, AdGuard and wg-easy are on `chain-recovery`, which
+  carries `home-only` and no Authentik, and `home-only` covers the whole LAN
+  and no part of `${WG_SUBNET}`;
+- a WireGuard peer, walked through the ruleset as `nft` reads it, reaches
+  AdGuard, Traefik and the internet and nothing else: no LAN or DMZ host, no
+  other peer, no other published port, not sshd or wg-easy's API. Nothing at
+  home opens a connection to a peer, and nothing on `wg0` sends as an address
+  outside `${WG_SUBNET}`;
 - every router carries exactly one `chain-*` from the file provider, and every
-  router's chain, expanded, carries `lan-only` or `admin-only`, so none would
-  answer the internet even if the router forwarded to it. The routers are read
-  as Traefik reads them: labels from Compose's merged model, every profile and
-  any `compose.override.yaml` included, and every `.yaml`, `.yml` and `.toml`
-  file under the dynamic directory, subdirectories too, with a name defined
-  twice failing. A TCP router must carry an allowlist of `lan-only`'s or
-  `admin-only`'s range, and a UDP router, which can carry none, fails.
+  router's chain, expanded, carries `lan-only`, `home-only` or `admin-only`, so
+  none would answer the internet even if the router forwarded to it. The
+  routers are read as Traefik reads them: labels from Compose's merged model,
+  every profile and any `compose.override.yaml` included, and every `.yaml`,
+  `.yml` and `.toml` file under the dynamic directory, subdirectories too, with
+  a name defined twice failing. A TCP router must carry an allowlist of
+  `lan-only`'s or `admin-only`'s range, and a UDP router, which can carry none,
+  fails.
   `gateway.nft` drops such callers before Traefik as well, and `WG_HOST` lies
   outside the private `${DOMAIN}`, read as the DDNS updater reads it, its
   labels ASCII letters, digits and inner hyphens with a final dot at most;
@@ -410,7 +420,7 @@ at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
 Both are questions a client has to answer for itself:
 
 ```bash
-make client-env                     # on the Pi: prints seven addressing values, nothing secret
+make client-env                     # on the Pi: prints nine addressing values, nothing secret
 eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
@@ -432,7 +442,10 @@ halves of the chain split — expecting the forward-auth redirect rather than a
 403 when the client is inside `${ADMIN_SUBNET}`. Run it once wired and once
 wireless: the wireless run is the test of the access point's bridging. With
 `TRUSTED_ADMIN_NARROW=1` a laptop outside `${ADMIN_SUBNET}` cannot `ssh pi`;
-paste what `make client-env` prints on the Pi into its shell instead.
+paste what `make client-env` prints on the Pi into its shell instead. A
+WireGuard peer reaches no sshd at all, so a run from one takes the pasted
+values too, and expects the peer's answers: 403 from the recovery tools, and
+the forward-auth redirect only inside `WG_ADMIN_SUBNET`.
 
 A first run legitimately fails on AdGuard, which serves no DNS at all until
 its setup wizard is done, on `acme.json`, on wg-easy's password, which only

@@ -43,7 +43,7 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-admin or<br/>chain-household — no crowdsec<br/>middleware at all"| ALLOW(["lan-only or admin-only<br/>decides, then authentik<br/>on chain-admin and<br/>chain-household"])
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin or chain-household —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin<br/>and chain-household"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
@@ -83,9 +83,9 @@ when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
 answers 404 (v3.7.13 `cmd/traefik/traefik.go:248-255`): the routes break rather
 than serve without the bouncer.
-`chain-internal` deliberately omits it: LAN and VPN sources are already
-constrained by `ipAllowList`, and banning yourself from the Traefik dashboard
-is an unpleasant way to learn about `crowdsecMode`.
+`chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
+sources are already constrained by `ipAllowList`, and banning yourself from the
+Traefik dashboard is an unpleasant way to learn about `crowdsecMode`.
 
 `clientTrustedIPs` whitelists the LAN and VPN ranges at the bouncer so
 internal traffic is never evaluated against decisions.
@@ -369,8 +369,9 @@ reaches another name in `${DOMAIN}` - the DMZ's `www` included. Who that
 provider admits is decided by its application's bindings, and an application
 with none admits anyone who can sign in. That is the hole an invitation would
 open on its own: a household member, signed in for Jellyfin, is inside
-`admin-only`'s range too whenever they are on WireGuard, and would reach
-Sonarr, Proxmox and Dozzle.
+`admin-only`'s range too whenever they are at home inside `${ADMIN_SUBNET}`, or
+on a peer inside `WG_ADMIN_SUBNET`, and would reach Sonarr, Proxmox and
+Dozzle.
 
 ```mermaid
 flowchart LR
@@ -492,10 +493,10 @@ Two conditions make that true rather than merely intended:
    `forward`, hooked ahead of Docker's own rules, and uses `input` only for the
    host services — SSH — that genuinely terminate there. WireGuard peers are
    the case the VM cannot judge: masqueraded, they arrive as `${PI_LAN_IP}`,
-   so `gateway.nft` stops them on the Pi instead, at `${VM_MEDIA_HOST}` and
-   `${VM_APPS_HOST}`, on every port but SSH (docs/04-services.md). Apply the
-   equivalent on every VM you proxy, give it a `wg0` drop of its own beside
-   those two, and verify it from a LAN host that is not the Pi, and from a
+   so `gateway.nft` stops them on the Pi instead, at every private address,
+   every VM included, on every port, SSH among them (docs/02-networking.md).
+   A VM you proxy needs nothing more on the Pi for peers; give it the VM-side
+   rules, and verify both from a LAN host that is not the Pi, and from a
    WireGuard peer, rather than assuming it.
 2. **Trust the proxy, not the client.** Authentik passes identity in
    `X-authentik-*` headers. Those are only meaningful because Traefik is the
@@ -534,8 +535,8 @@ workable answers, in order of preference:
   used only in a browser, has both: its own sign-in through Authentik, and
   forward auth on `chain-household` in front of it.
 - **Reach it over WireGuard.** Clients on the VPN hold a key on the device,
-  which is why nothing here is published at all. The tunnel is the way in; it
-  does not replace the login.
+  which is why nothing here is published at all. The tunnel is the way in to
+  the routes, and nothing more; it does not replace the login.
 - **Split the router by path** — API and streaming prefixes on one chain, the
   web UI on another. Available, but rejected in this build: every exempted
   prefix is a prefix trusted to the application, and the list drifts as the
@@ -553,6 +554,12 @@ things have to line up:
 3. Traefik's `lan-only` allowlist sees the real `10.8.0.x` source and admits it.
 4. Traefik proxies to `${VM_MEDIA_HOST}`, whose firewall accepts those ports
    only from `${PI_LAN_IP}`.
+
+Each of those is the only way through. The Pi drops a peer to
+`${VM_MEDIA_HOST}` itself, SSH included, so `media.${DOMAIN}` is the one door,
+and the admin apps behind `chain-admin` open from away only on an
+administrator's own device, inside `WG_ADMIN_SUBNET`, after Authentik
+(docs/02-networking.md, Administering from away).
 
 Step 3 is the fragile one, and it has now been made deterministic:
 `userland-proxy` is set to `false` in `/etc/docker/daemon.json`. With the
@@ -581,7 +588,7 @@ than proxying it.
 ## Dozzle
 
 Live container logs at `logs.${DOMAIN}`, behind `chain-admin` — the admin
-range or VPN, *and* an Authentik session. Logs contain request paths, hostnames, error traces
+range or an administrator's peer, *and* an Authentik session. Logs contain request paths, hostnames, error traces
 and occasionally tokens; the panel is treated as an admin surface, not a
 convenience.
 

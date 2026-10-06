@@ -21,17 +21,26 @@ http:
           - "${LAN_SUBNET}"
           - "${WG_SUBNET}"
 
+    # The LAN alone, for chain-recovery: tools that must work while Authentik
+    # is down, so they sit behind no second factor, and therefore answer
+    # nothing a WireGuard key alone can reach.
+    home-only:
+      ipAllowList:
+        sourceRange:
+          - "${LAN_SUBNET}"
+
     # Narrower than lan-only, and used only by chain-admin. Everything on the
     # LAN is trusted by position in five other places, and that set includes
     # every consumer appliance in the house; the administrative surfaces do not
-    # have to accept it. chain-internal keeps lan-only deliberately, because
-    # the recovery tools must stay reachable when Authentik is down and
-    # Jellyfin is on that chain for the television.
+    # have to accept it. Nor every peer: ADMIN_PEERS is WG_ADMIN_SUBNET, the
+    # administrators' own devices, whose addresses wg-easy hands out last, or
+    # with none ADMIN_SUBNET again, so no peer is admitted. Either way
+    # Authentik's second factor and gateway-admins still stand behind it.
     admin-only:
       ipAllowList:
         sourceRange:
           - "${ADMIN_SUBNET}"
-          - "${WG_SUBNET}"
+          - "${ADMIN_PEERS}"
 
     rate-limit:
       rateLimit:
@@ -106,11 +115,23 @@ http:
           - lan-only
           - compress
 
+    # The household's apps that sign their users in themselves, Jellyfin for
+    # the television among them, so every LAN device and peer reaches them.
     chain-internal:
       chain:
         middlewares:
           - security-headers
           - lan-only
+          - compress
+
+    # The recovery tools, Traefik's dashboard, AdGuard and wg-easy: no
+    # Authentik, so they work while it is down, and home-only, so from home
+    # alone. Traefik's dashboard has no login of its own.
+    chain-recovery:
+      chain:
+        middlewares:
+          - security-headers
+          - home-only
           - compress
 
     chain-admin:

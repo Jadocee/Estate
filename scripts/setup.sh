@@ -753,7 +753,8 @@ Reload complete. What .env also names, and no script here can change:
               in Kuma's settings too, or the monitors step is refused
   Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers
               after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
-              vpn step lists above
+              vpn step lists above; an administrator's own device, given an
+              address inside a changed WG_ADMIN_SUBNET in wg-easy
 RELOADED
 elif [[ ${status} -eq 0 ]]; then
   cat <<'DONE'
