@@ -15,12 +15,14 @@
 # *arr can import it.
 #
 # Then what the limit cannot see. A force-started torrent, which no share
-# limit stops, fails while it seeds; and with the limit at 0, so does a private
-# indexer in Prowlarr without a Seed Ratio, whose every download would be a
-# hit-and-run. So does an autobrr action, with the autobrr profile on, that
-# would stop a private tracker's torrent short of what Prowlarr gives the same
-# tracker, its Seed Ratio or its Seed Time, or with none there, as it
-# completes.
+# limit stops, fails while it seeds. With the limit at 0, so does a torrent not
+# marked private that seeds on, by share limits of its own or its category's;
+# so does a public indexer in Prowlarr with a Seed Ratio, which the *arrs hand
+# each of its torrents as one; and so does a private indexer without one,
+# whose every download would be a hit-and-run. So does an autobrr action, with
+# the autobrr profile on, that would stop a private tracker's torrent short of
+# what Prowlarr gives the same tracker, its Seed Ratio or its Seed Time, or
+# with none there, as it completes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -100,15 +102,32 @@ def share_limits():
     # qBittorrent's next pass over its share limits.
     seeding = [t for t in qbt("/torrents/info") if t.get("state") in ("uploading", "stalledUP", "queuedUP", "forcedUP")]
     forced = [t.get("name") for t in seeding if t.get("force_start")]
-    own = [t.get("name") for t in seeding if not t.get("force_start") and (
-           off_ratio(t.get("max_ratio", -1)) or t.get("max_seeding_time", -1) >= 0
-           or t.get("max_inactive_seeding_time", -1) >= 0)]
+    # A torrent seeds on by share limits of its own or its category's: a ratio
+    # limit other than .env's, or an action of Enable super seeding, which
+    # keeps it seeding once a limit is reached (sessionimpl.cpp,
+    # processTorrentShareLimits). Under a ratio limit of 0 a time limit changes
+    # nothing, as the ratio stops the torrent first.
+    own = [t for t in seeding if not t.get("force_start") and (
+           off_ratio(t.get("max_ratio", -1)) or t.get("super_seeding") or ratio > 0 and (
+           t.get("max_seeding_time", -1) >= 0 or t.get("max_inactive_seeding_time", -1) >= 0))]
+    # With nothing to seed, only a private tracker's torrent may seed on, and
+    # only to that tracker's peers; a public one's swarm is anyone's to join.
+    # qBittorrent reads the private flag from the torrent's metadata, which
+    # every seeding torrent has.
+    barred = lambda t: ratio == 0 and t.get("private") is not True
+    public = [t.get("name") for t in own if barred(t)]
+    rest = [t.get("name") for t in own if not barred(t)]
     if forced:
         print("FAIL  %d force-started torrent(s) seed on, since no share limit stops one: %s. Stop them, and keep"
               " the *arrs' qBittorrent client at Initial State Started" % (len(forced), names(forced)))
-    if own:
-        print("note  %d torrent(s) seed to limits of their own, an indexer's Seed Ratio or a category's: %s"
-              % (len(own), names(own)))
+    if public:
+        print("FAIL  %d public torrent(s) seed on by share limits of their own or their category's, though"
+              " QBITTORRENT_SEED_RATIO is 0: %s. Stop them, then clear where the limits came from: their indexer's Seed"
+              " Ratio in Prowlarr, their autobrr action's Ratio limit, or the torrent's or category's share limits in"
+              " qBittorrent, an action of Enable super seeding among them" % (len(public), names(public)))
+    if rest:
+        print("note  %d %storrent(s) seed to share limits of their own or their category's, an indexer's Seed Ratio"
+              " among them: %s" % (len(rest), "private " if ratio == 0 else "", names(rest)))
 
 setting = lambda i, name: next((f.get("value") for f in i.get("fields", [])
                                 if f.get("name") == "torrentBaseSettings." + name), None)
@@ -116,7 +135,7 @@ positive = lambda value: isinstance(value, (int, float)) and value > 0
 is_private = lambda i: str(i.get("privacy")).lower() == "private"
 autobrr = lambda path: call(env["AUTOBRR"] + path, {"X-API-Token": env["AUTOBRR_KEY"]})
 
-# Read at most once, for both checks below.
+# Read at most once, for every check below.
 @functools.lru_cache(maxsize=None)
 def prowlarr():
     return attempt("Prowlarr", "PROWLARR_API_KEY", lambda: [
@@ -134,6 +153,29 @@ def private_indexers(indexers):
               % (len(bare), names(bare)))
     elif private:
         print("OK    Prowlarr's %d private indexer(s) each give their torrents a Seed Ratio to seed to" % len(private))
+
+# And no other torrent seeds to one. An *arr hands each torrent its indexer's
+# Seed Ratio as a ratio limit of the torrent's own, over the global 0, so any
+# but 0 seeds it, a negative one without limit (torrentimpl.cpp,
+# setRatioLimit); a Seed Time alone seeds nothing, as the ratio stops the
+# torrent first. A semi-private tracker may ask for a ratio, so its indexer's
+# is noted, and any of its torrents not marked private fails as it seeds.
+def public_indexers(indexers):
+    given = lambda i: isinstance(setting(i, "seedRatio"), (int, float)) and setting(i, "seedRatio") != 0
+    privacy = lambda i: str(i.get("privacy")).lower()
+    public = [i for i in indexers if i.get("enable") and privacy(i) == "public"]
+    seeds = ["%s (%g)" % (i.get("name"), setting(i, "seedRatio")) for i in public if given(i)]
+    semi = ["%s (%g)" % (i.get("name"), setting(i, "seedRatio")) for i in indexers
+            if i.get("enable") and privacy(i) == "semiprivate" and given(i)]
+    if seeds:
+        print("FAIL  %d public indexer(s) in Prowlarr give a Seed Ratio, which seeds each of their torrents though"
+              " QBITTORRENT_SEED_RATIO is 0: %s. Clear it on each: Prowlarr, Indexers, edit, Seed Ratio"
+              % (len(seeds), names(seeds)))
+    elif public:
+        print("OK    Prowlarr's %d public indexer(s) give no Seed Ratio, so none of their torrents seeds" % len(public))
+    if semi:
+        print("note  %d semi-private indexer(s) in Prowlarr give a Seed Ratio, so their torrents seed, and any not"
+              " marked private fails while it does: %s" % (len(semi), names(semi)))
 
 # autobrr makes its API keys itself, in its database, so there is none to put
 # in .env until someone has made autobrr's account; until then it has no
@@ -288,6 +330,7 @@ def attempt(app, key, step):
 attempt("qBittorrent", "QBITTORRENT_API_KEY", share_limits)
 if ratio == 0 and prowlarr() is not None:
     private_indexers(prowlarr())
+    public_indexers(prowlarr())
 if not env["AUTOBRR"]:
     print("note  autobrr is off, so only the *arrs add torrents to qBittorrent")
 elif not env["AUTOBRR_KEY"]:

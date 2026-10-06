@@ -96,6 +96,15 @@ own size; empty seeds without limit. `make seeding` applies a change and
 stops within ten seconds, and the \*arrs then remove the torrents they
 grabbed; the library keeps its hardlinked copies.
 
+- **A public torrent never seeds.** Anyone can join its swarm, so with the
+  ratio at 0 the check fails while a torrent not marked private seeds on: by
+  a ratio limit of its own or its category's, such as the Seed Ratio an
+  indexer hands it or an autobrr action's Ratio limit, or by a share limit
+  action of Enable super seeding, which keeps a torrent seeding once it
+  reaches a limit. `make seeding` fails too while an enabled public indexer
+  in Prowlarr has a Seed Ratio, which the \*arrs would hand each of its
+  torrents; a semi-private indexer's is noted, and so is a private
+  tracker's torrent that seeds on.
 - **Private trackers** count seeding against the account, and a torrent that
   stops as it completes is a hit-and-run. Give each private indexer a Seed
   Ratio in Prowlarr (Indexers, edit), and a Seed Time too to stop at whichever

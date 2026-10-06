@@ -184,6 +184,27 @@ check_arr Prowlarr 9696 "${PROWLARR_API_KEY}" v1
 profile_on music && check_arr Lidarr 8686 "${LIDARR_API_KEY}" v1
 profile_on books && check_arr Bookshelf 8787 "${BOOKSHELF_API_KEY}" v1
 
+# Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and
+# with none it writes the key into the page it serves anyone; with Forms or
+# Basic authentication, only into a signed-in session's (bazarr/app/ui.py at
+# v1.6.2, catch_all). The key from .env is looked for as well as the name
+# Bazarr gives it, in case either changes.
+if profile_on subtitles; then
+  bazarr_page="$(curl -s -m 10 -w '\n%{http_code}' "http://${VM_MEDIA_HOST}:6767/")"
+  case "${bazarr_page##*$'\n'}" in
+    401) pass "Bazarr asks for a login, and keeps its API key from anyone without one" ;;
+    200)
+      if [[ "${bazarr_page}" != *"window.Bazarr"* ]]; then
+        bad "Bazarr's page at / is not one this check can read for its API key (no window.Bazarr)"
+      elif [[ "${bazarr_page}" == *'"apiKey"'* || ( -n "${BAZARR_API_KEY:-}" && "${bazarr_page}" == *"${BAZARR_API_KEY}"* ) ]]; then
+        bad "Bazarr has no login, so it hands its API key to anyone who opens it - in Settings, General, Security, set Authentication to Form"
+      else
+        pass "Bazarr asks for a login, and keeps its API key from anyone without one"
+      fi ;;
+    *) bad "Bazarr answered ${bazarr_page##*$'\n'} at / (want 200 or 401)" ;;
+  esac
+fi
+
 qbt="http://${VM_MEDIA_HOST}:8080/api/v2/app/preferences"
 qbt_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${qbt}")"
 qbt_prefs="$(curl -fsS -m 10 -H @- "${qbt}" <<<"Authorization: Bearer ${QBITTORRENT_API_KEY}" 2>/dev/null)"
