@@ -3956,12 +3956,13 @@ if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
 # Homarr builds its redirect URI from the host it is asked on, and gives an
 # account a board by the groups its client admits, by name: only a group
 # binding says who that is, and none at all would admit anyone who can sign in.
+homarr_host = "mediahub.%s" % domain
 homarr = declared["oidc"].get("Homarr") or {}
-if homarr.get("redirect_uris") != ["strict https://home.%s/api/auth/callback/oidc" % domain]:
-    problems.append("Homarr's redirect URI is %s, not strict https://home.%s/api/auth/callback/oidc, where Homarr's "
-                    "sign-in returns" % (homarr.get("redirect_uris"), domain))
-if not any("Host(`home.%s`)" % domain in rule for rule, _ in routers.values()):
-    problems.append("no router answers for home.%s, where Homarr's sign-in returns" % domain)
+if homarr.get("redirect_uris") != ["strict https://%s/api/auth/callback/oidc" % homarr_host]:
+    problems.append("Homarr's redirect URI is %s, not strict https://%s/api/auth/callback/oidc, where Homarr's "
+                    "sign-in returns" % (homarr.get("redirect_uris"), homarr_host))
+if not any("Host(`%s`)" % homarr_host in rule for rule, _ in routers.values()):
+    problems.append("no router answers for %s, where Homarr's sign-in returns" % homarr_host)
 if not any(b.startswith("group:") for b in homarr.get("bindings", [])):
     problems.append("Homarr's application is bound to no group: everyone who can sign in would get a Homarr account")
 for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group:")):
@@ -3972,9 +3973,10 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
 # them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
 # session and the groups it was made with. Each request below must be taken on
-# home.${DOMAIN} by a router on noop@internal, and Homarr's own pages by none,
-# as Traefik v3.7.13 chooses: the highest priority, a rule's length unless
-# set (pkg/server/router/router.go L245-247), and of equals none for certain.
+# mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
+# none, as Traefik v3.7.13 chooses: the highest priority, a rule's length
+# unless set (pkg/server/router/router.go L245-247), and of equals none for
+# certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
 # its name in any case; any other matcher this does not read leaves the
 # answer unknown, and unknown fails.
@@ -4042,7 +4044,6 @@ def taken(req):
     return None, "no router takes it"
 
 
-home = "home.%s" % domain
 for method, path, header, refused in (
         ("POST", "/api/mcp/oauth/register", None, True), ("GET", "/api/mcp/oauth/authorize", None, True),
         ("POST", "/api/mcp/oauth/token", None, True), ("POST", "/api/mcp", None, True),
@@ -4052,8 +4053,8 @@ for method, path, header, refused in (
         ("GET", "/api/trpc/board.getAllBoards", ("Authorization", "Bearer 0.0"), True),
         ("GET", "/", None, False), ("GET", "/boards/media", None, False),
         ("GET", "/api/trpc/board.getAllBoards", None, False), ("GET", "/api/auth/callback/oidc", None, False)):
-    what = "%s %s on %s%s" % (method, path, home, " with an %s header" % header[0] if header else "")
-    winner, why = taken({"host": home, "path": path, "method": method,
+    what = "%s %s on %s%s" % (method, path, homarr_host, " with an %s header" % header[0] if header else "")
+    winner, why = taken({"host": homarr_host, "path": path, "method": method,
                          "headers": {header[0].lower(): [header[1]]} if header else {}})
     if winner is None:
         problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
@@ -4125,9 +4126,9 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
       "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
-      "returns to its own route and admits by group alone; and at home.%s Traefik refuses Homarr's MCP "
+      "returns to its own route and admits by group alone; and at %s Traefik refuses Homarr's MCP "
       "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route"
-      % (sum(len(r) for r in guarded.values()), admin_routes, domain))
+      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -5494,11 +5495,20 @@ if homarr:
         if service and (not slug or slug.group(1) != homarr["app"]):
             wrong.append("Homarr asks %r for its issuer, not https://auth.${DOMAIN}/application/o/%s/, the "
                          "application access.yaml declares for its client" % (issuer, homarr["app"]))
+        # Signing out of Homarr ends the outpost's session on the host Homarr's
+        # client returns to; sent to any other, it ends no session at all.
+        host = re.fullmatch(r"strict https://([a-z0-9-]+)\.[^/]+/api/auth/callback/oidc",
+                            (homarr.get("redirect_uris") or [""])[0])
+        logout = str(environment.get("AUTH_LOGOUT_REDIRECT_URL") or "")
+        if service and host and not re.fullmatch(r"https://%s\.\$\{DOMAIN(?::?[?-][^}]*)?\}/outpost\.goauthentik\.io/"
+                                                 r"sign_out" % host.group(1), logout):
+            wrong.append("Homarr signs out to %r, not https://%s.${DOMAIN}/outpost.goauthentik.io/sign_out, the "
+                         "outpost on the host its client returns to" % (logout, host.group(1)))
         if wrong:
             print("FAIL selfhost-media's " + "; ".join(wrong))
         else:
-            print("OK   selfhost-media's Homarr gives boards to exactly the groups its client admits (%s), and asks "
-                  "the issuer access.yaml declares" % ", ".join(sorted(admitted)))
+            print("OK   selfhost-media's Homarr gives boards to exactly the groups its client admits (%s), asks "
+                  "the issuer access.yaml declares, and signs out on its own host" % ", ".join(sorted(admitted)))
 
 env = repo / ".env"
 if env.is_file():

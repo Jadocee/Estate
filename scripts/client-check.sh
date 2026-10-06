@@ -623,18 +623,18 @@ else
   # reaches them, so homarr-refused answers them from Traefik itself, 418, on
   # chain-internal and ahead of Homarr's route. Without it forward auth on
   # that route answers 302, and Homarr itself 201 or 400.
-  url="https://home.${DOMAIN}/api/mcp/oauth/register"
-  out="$(http --resolve "home.${DOMAIN}:443:${PI_LAN_IP}" -X POST -H 'Content-Type: application/json' \
+  url="https://mediahub.${DOMAIN}/api/mcp/oauth/register"
+  out="$(http --resolve "mediahub.${DOMAIN}:443:${PI_LAN_IP}" -X POST -H 'Content-Type: application/json' \
               -d '{"redirect_uris":["https://example.invalid/cb"]}' "${url}")"; rc=$?
   read -r code _ <<<"${out}"
   case "${code}" in
     000) explain_curl "${url}" "${rc}" ;;
-    418) pass "Traefik refuses Homarr's MCP endpoints at home.${DOMAIN} (418), ahead of Homarr's route" ;;
-    404) bad "no router matched home.${DOMAIN} (404) — neither homarr-refused nor Homarr's route is loaded" ;;
-    403) bad "chain-internal refused this client at home.${DOMAIN} (403) — lan-only no longer covers ${MYIP:-this address}" ;;
-    302) bad "home.${DOMAIN} sent Homarr's MCP registration to forward auth (302) — homarr-refused is not loaded, so a"
+    418) pass "Traefik refuses Homarr's MCP endpoints at mediahub.${DOMAIN} (418), ahead of Homarr's route" ;;
+    404) bad "no router matched mediahub.${DOMAIN} (404) — neither homarr-refused nor Homarr's route is loaded" ;;
+    403) bad "chain-internal refused this client at mediahub.${DOMAIN} (403) — lan-only no longer covers ${MYIP:-this address}" ;;
+    302) bad "mediahub.${DOMAIN} sent Homarr's MCP registration to forward auth (302) — homarr-refused is not loaded, so a"
          printf "      signed-in session there reaches Homarr's MCP endpoints and can make an API key\n" ;;
-    *)   bad "home.${DOMAIN} answered Homarr's MCP registration ${code}, not Traefik's 418 — homarr-refused is not loaded" ;;
+    *)   bad "mediahub.${DOMAIN} answered Homarr's MCP registration ${code}, not Traefik's 418 — homarr-refused is not loaded" ;;
   esac
 fi
 

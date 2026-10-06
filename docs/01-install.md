@@ -1222,7 +1222,7 @@ ahead of the code.
      access and is why the worker has none. Each `chain-admin` application is
      bound to `gateway-admins`, so a household member who can sign in still
      cannot open Sonarr, Proxmox or Dozzle; `api.<domain>`, on
-     `chain-authenticated`, and `home.<domain>`, on `chain-household`, admit
+     `chain-authenticated`, and `mediahub.<domain>`, on `chain-household`, admit
      anyone who can sign in, and Homarr's own sign-in then decides who gets a
      board;
    - Jellyfin's OpenID client, `jellyfin`, whose secret is

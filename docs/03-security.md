@@ -381,16 +381,16 @@ flowchart LR
   S -->|"yes"| B{"the application's bindings"}
   B -->|"gateway-admins, and a member"| OK(["the route"])
   B -->|"gateway-admins, and not a member"| NO(["access denied"])
-  B -->|"none: api.${DOMAIN}<br/>and home.${DOMAIN}"| ANY(["anyone who signed in"])
+  B -->|"none: api.${DOMAIN}<br/>and mediahub.${DOMAIN}"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}<br/>and home.${DOMAIN}"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}<br/>and mediahub.${DOMAIN}"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
 `chain-admin` application to `gateway-admins`, and leaves unbound only
-`api.${DOMAIN}` and `home.${DOMAIN}`, whose chains, `chain-authenticated` and
-`chain-household`, mean anyone who can sign in; at `home.${DOMAIN}` Homarr's
-own sign-in then decides who gets a board. `make validate` fails a
+`api.${DOMAIN}` and `mediahub.${DOMAIN}`, whose chains, `chain-authenticated`
+and `chain-household`, mean anyone who can sign in; at `mediahub.${DOMAIN}`
+Homarr's own sign-in then decides who gets a board. `make validate` fails a
 `chain-admin` router whose application admits anyone else, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
@@ -455,9 +455,9 @@ expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy,
 enrols a second factor, and joins `jellyfin-users`, which Jellyfin and Homarr
 admit; like every account, it also passes forward auth on `api.${DOMAIN}` and
-`home.${DOMAIN}`, which are bound to no group. Its username is lower-case and
-unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`: the
-SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
+`mediahub.${DOMAIN}`, which are bound to no group. Its username is lower-case
+and unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`:
+the SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
 case, so a bare name could land on another member's account or on Jellyfin's
 local administrator. Tested: without an invitation, with an expired one, and
 with one already opened, the flow refused; a weak password was refused at the
