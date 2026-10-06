@@ -190,10 +190,12 @@ Authentik session first and then for the app's own login.
    names each one that is empty and where to get it. Put it in `.env`, then
    `make dashboard`.
 8. **Bazarr** (`subtitles`) - `https://bazarr.${DOMAIN}`: Settings, General,
-   turn on Forms authentication - Bazarr ships with none, and everything on
-   the Pi reaches the VM as the Pi does. Then Sonarr at `localhost:8989` and
-   Radarr at `localhost:7878` with their keys. Copy its own API key, under
-   Security on the same page, into `BAZARR_API_KEY` for Homarr's admin board.
+   Security, set Authentication to Form, with a username and password -
+   Bazarr ships with none, and with none hands its API key to anyone who
+   opens it, which `make smoke` fails; everything on the Pi reaches the VM as
+   the Pi does. Then Sonarr at `localhost:8989` and Radarr at `localhost:7878`
+   with their keys. Copy its own API key, under Security on the same page,
+   into `BAZARR_API_KEY` for Homarr's admin board.
 9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
    first start and register: the first account registered is Tdarr's
    administrator, and registration closes behind it. Until then, anyone who

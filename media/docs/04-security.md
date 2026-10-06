@@ -57,10 +57,11 @@ setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
 the same way, with its internal node given the API key it then needs.
 qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr and Dispatcharr
 have logins of their own, and Homarr signs its users in through Authentik
-itself. Bazarr ships without one - turn it on
-(docs/02-install.md). And the gateway closes the gap from its side as well, by
-refusing WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach
-the stack through Traefik like everyone else.
+itself. Bazarr ships without one, and with none hands its API key to anyone
+who opens it: turn it on (docs/02-install.md); `make smoke` fails until it
+is. And the gateway closes the gap from its side as well, by refusing
+WireGuard peers everything on `VM_MEDIA_HOST` but SSH, so they reach the stack
+through Traefik like everyone else.
 
 ## Jellyfin's single sign-on
 
