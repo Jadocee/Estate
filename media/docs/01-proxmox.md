@@ -26,13 +26,13 @@ gateway's docs/08-proxmox.md, section 10).
 | CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides |
 | Memory (Memory) | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, no VLAN tag, *Firewall* unticked | the VM filters for itself; two firewalls on one path is two places to look |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, no VLAN tag, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
 
 Then, in the VM:
 
 ```bash
-apt install qemu-guest-agent nftables python3 python3-yaml curl sudo
+apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping
 systemctl enable --now qemu-guest-agent
 ```
 
@@ -398,3 +398,63 @@ nft delete table inet media      # Docker's own tables are untouched
 ```
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
+
+If Proxmox's firewall shuts SSH out instead, the console still works, and on
+the host the VM's **Firewall > Options > Firewall: No** lifts that layer at
+once while table inet media stays in force. Then print and write the file
+again, as section 6 says.
+
+## 6. Proxmox's firewall around the VM
+
+table inet media is written by root on this VM, so whoever takes root here
+can rewrite it, and Docker's rules with it. Proxmox can hold a second
+firewall at the VM's network device, outside the VM, where nothing the VM
+runs reaches. `make proxmox-firewall` prints it from `.env`:
+
+- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
+  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
+  Squid, which refuses every destination at home, and the public IPv4
+  internet, listed range by range. Every other address in the house,
+  broadcast, multicast and all of IPv6 are dropped.
+- **As itself**: only from `VM_MEDIA_HOST` and the VM's own MAC, and no DHCP,
+  since the address is fixed (section 1).
+
+A compromised Jellyfin that escaped its container and took root here would
+then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
+HTTPS and Squid.
+`validate.sh` walks the file over some 900 flows. Both policies drop, and the
+internet is listed rather than granted as "everything but home", so a line
+Proxmox could not parse would take reach away, never grant it.
+
+1. **The datacenter firewall is on**: the gateway's docs/08-proxmox.md,
+   section 8. Without it the VM's rules do nothing, which step 5 catches.
+2. **Print it** on the VM: `make proxmox-firewall`, and read it.
+3. **Write it on the host** as `/etc/pve/firewall/<vmid>.fw`, `<vmid>` being
+   this VM's ID, in the host's **Shell**:
+
+   ```bash
+   cat > /etc/pve/firewall/<vmid>.fw    # paste the file, then Ctrl-D
+   ```
+
+   Or, from an admin machine that reaches both over SSH:
+
+   ```bash
+   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' | ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw'
+   ```
+
+   Proxmox skips a line it cannot parse, with a warning naming the file in
+   `journalctl -u pve-firewall`; look there once.
+4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
+   **Firewall** ticked; section 1 creates the VM with it ticked. If Hardware
+   shows the change pending, in orange, shut the VM down and start it from
+   Proxmox; a reboot from inside the VM does not apply it.
+5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
+   the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,
+   does not, and no IPv6 neighbour answers. From a LAN machine outside
+   `ADMIN_SUBNET`, the VM no longer answers ping (docs/04-security.md).
+
+Proxmox does not read `.env`. When `VM_MEDIA_HOST`, `PI_LAN_IP`,
+`ADMIN_SUBNET` or `DNS_SERVERS` changes, print and write the file again. What
+the VM sends and Proxmox drops is logged in the VM's **Firewall > Log**: a
+burst there names what something on the VM tried to reach.

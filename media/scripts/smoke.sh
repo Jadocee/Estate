@@ -305,6 +305,44 @@ if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then
   fi
 fi
 
+# --- Proxmox's firewall around the VM -------------------------------------------
+# Nothing on this VM filters what the host itself sends, and the Pi answers
+# every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:
+# it must time out, while the Pi's 443, which the same file grants, answers.
+# The file also passes no IPv6 and no DHCP (docs/01-proxmox.md, section 6).
+host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
+held="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -F " ${VM_MEDIA_HOST}/")"
+if [[ -z "${held}" ]]; then
+  bad "${LAN_IF} does not hold ${VM_MEDIA_HOST}, the address Proxmox's firewall lets this VM send from"
+elif grep -qw dynamic <<<"${held}"; then
+  bad "${VM_MEDIA_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew - fix the address (docs/01-proxmox.md, section 1)"
+else
+  pass "${VM_MEDIA_HOST} is fixed on ${LAN_IF}, as Proxmox's firewall for this VM requires"
+fi
+control="$(host_connect "${PI_LAN_IP}" 443)"
+canary="$(host_connect "${PI_LAN_IP}" 80)"
+if [[ "${control}" != 0 ]]; then
+  bad "this VM could not open ${PI_LAN_IP}:443, so whether Proxmox confines it is unverified"
+elif [[ "${canary}" == 124 ]]; then
+  pass "Proxmox confines this VM: ${PI_LAN_IP}:443 answers it, and ${PI_LAN_IP}:80, which the Pi answers every LAN host, does not"
+else
+  bad "${PI_LAN_IP}:80 answered this VM, and only Proxmox refuses it that: Proxmox's firewall for this VM is not in force (docs/01-proxmox.md, section 6)"
+fi
+own6="$(ip -6 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+if [[ -z "${own6}" ]]; then
+  pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
+elif ! command -v ping >/dev/null; then
+  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"
+else
+  heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
+    | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
+  if [[ -n "${heard}" ]]; then
+    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+  else
+    pass "no LAN host answers this VM over IPv6"
+  fi
+fi
+
 # --- the host -----------------------------------------------------------------
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"

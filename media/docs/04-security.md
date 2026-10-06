@@ -13,6 +13,7 @@ it. This repository does.
 
 | Layer | Stops | Proven by |
 |---|---|---|
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 900 flows; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
 | Ports bind to `VM_MEDIA_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | smoke test; the check below, from a LAN client |
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
@@ -197,10 +198,11 @@ nc -vz -w3 192.168.0.22 8096    # Jellyfin: must time out
 nc -vz -w3 192.168.0.22 8989    # Sonarr: must time out
 nc -vz -w3 192.168.0.22 7575    # Homarr: must time out
 nc -vz -w3 192.168.0.22 22      # SSH: times out unless this machine is in ADMIN_SUBNET
+ping -c2 -W2 192.168.0.22       # times out unless this machine is in ADMIN_SUBNET: Proxmox's firewall
 curl -sI https://media.${DOMAIN} # through the Pi: 200 or 302
 ```
 
-From a WireGuard peer all four must time out, SSH included, and
+From a WireGuard peer all five must time out, SSH and ping included, and
 `https://sonarr.${DOMAIN}` must answer 403, or, from a peer inside the
 gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
 
@@ -215,9 +217,18 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   `NET_ADMIN`; the VM's second kill switch is what keeps a compromised gluetun
   from leaking, and it cannot stop one from misrouting the tunnel itself.
 - **Direct egress is anything public.** A compromised Jellyfin cannot reach
-  the LAN, and can still reach the internet on any port. Restricting
+  the LAN, and can still reach the internet on any port; with root on the VM
+  it would meet Proxmox's firewall, which holds it to the same. Restricting
   `media_direct` to 443 would break metadata providers and live TV sources that
   use other ports.
+- **Through the Pi's 443 the VM is one more LAN client**, Proxmox's firewall
+  or not: Traefik admits it to every route a LAN device reaches, the
+  gateway's recovery tools among them - Traefik's dashboard, which has no
+  login, and AdGuard's and wg-easy's, which have their own.
+- **Proxmox's firewall is copied by hand.** Nothing on the VM may write to the
+  host, so the host's file can lag `.env`. `make smoke` fails a lag that moves
+  the Pi, the resolvers or the VM's address; a changed `ADMIN_SUBNET` shows as
+  SSH refused.
 - **Homarr answers its neighbours around nginx.** Its Next.js server on 3000
   and its websocket server on 3001 answer every container on `media_ingress`
   and `media_apps` directly, and its Redis on 6379 relies on protected mode

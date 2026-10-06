@@ -117,6 +117,11 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 10. **A check must be able to fail.** Every check in `validate.sh` and
     `smoke.sh` was made to fail on purpose (section 8). A check that cannot
     run says so and does not count as a pass.
+11. **Proxmox's firewall around the VM drops by default both ways and lists
+    the internet it grants**, rendered from `.env` by `proxmox_firewall` in
+    `scripts/lib.sh` alone. `validate.sh` walks it and holds its internet to
+    the complement of table inet media's private set; `smoke.sh` fails while
+    the host does not enforce it (section 5).
 
 ---
 
@@ -142,6 +147,12 @@ The contract, all of it:
 - `DOMAIN` is the gateway's private zone, published nowhere. The gateway
   publishes nothing to the internet but WireGuard, so every URL in these docs
   works on the LAN or through the tunnel only.
+- The Pi answers every LAN host on 80, and its Squid refuses every
+  destination at home (the gateway's `internal_dst`). `smoke.sh` proves
+  Proxmox's firewall around this VM by the first, the Pi's 80 timing out for
+  this VM alone, and that firewall grants the VM 3128 on the strength of the
+  second. The gateway's `validate.sh` requires the LAN to reach 80, 443 and
+  3128 on the Pi.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
   `VM_MEDIA_HOST` as a LAN address: Jellyfin's and Homarr's code exchanges
   arrive from there. The gateway requires a second factor on every Authentik login; this
@@ -177,6 +188,7 @@ The contract, all of it:
 | Decision | Rationale | What a naive change would break |
 |---|---|---|
 | A **VM**, not an LXC container or the Proxmox host | The VM's kernel owns its nftables table and its Docker daemon, so neither can touch the hypervisor or another guest, and "an ordinary LAN host that answers the Pi" is literally true | Docker in an LXC shares the host's kernel and nftables; on the host itself, a firewall mistake reaches every guest |
+| **Proxmox's firewall around the VM**, printed by `make proxmox-firewall` and written to `/etc/pve/firewall/<vmid>.fw` by hand: in, the Pi and `ADMIN_SUBNET`'s SSH and ping; out, `DNS_SERVERS`' 53, the Pi's 443 and 3128, and the public IPv4 internet as listed ranges; no IPv6, no DHCP, and no address or MAC but the VM's own; both policies drop | Root on the VM can rewrite table inet media and Docker's rules, and nothing else stood between it and the LAN. Proxmox enforces this one at the VM's network device, out of its reach, so a compromised Jellyfin or Seerr that escapes its container lands with about a DMZ host's reach. Chosen with the user on 2026-10-06 over moving the VM onto the DMZ's VLAN, which would route every download through the Pi's one port, need VLAN tagging on Proxmox and the switch, and re-address the VM in both repositories. The internet is listed, not granted as "everything but home", so a line Proxmox fails to parse takes reach away and never grants it. Nothing here writes it to the host: a VM that could write the host's configuration could unwrite it | A drop of the private ranges ahead of an accept-all hands the LAN back the moment Proxmox skips the drop; `policy_out: ACCEPT` passes IPv6 link-local to every device in the house; DHCP on lets a root VM starve the router's pool; another grant to the Pi opens that service to a root VM; a value typed on the host rather than printed from `.env` drifts unseen |
 | **One commercial tunnel**, gluetun, as a **namespace** | A member has no interface of its own, so no setting can route it around the tunnel. This is the gateway's decision, kept | A VPN client beside the containers, or per-container proxies, each is a misconfiguration away from the home address |
 | **A second kill switch in the VM firewall**: `media-vpn` may send the tunnel's UDP to a public address and nothing else | gluetun's firewall lives in the container that holds `NET_ADMIN`; a compromised or misconfigured gluetun could flush it. Tested with gluetun's rules flushed and its tunnel rule deleted: nothing left the bridge (section 8). It filters `media-vpn` alone, so `validate.sh` refuses gluetun on any network but `media_vpn` that is not internal | Removing it leaves one layer, inside the component with the most privilege. Widening it to "any UDP" lets DNS out |
 | `VPN_ENDPOINT_PORT` is a **separate variable** from `WIREGUARD_ENDPOINT_PORT` | gluetun v3.41.3 refuses `WIREGUARD_ENDPOINT_PORT` for ProtonVPN, NordVPN, Surfshark and FastestVPN (`wireguardselection.go`), yet the firewall needs the port for every provider. `validate.sh` requires them equal when both are set, and refuses 53 and 853, as `firewall.sh` does before it renders the ruleset; it reads the provider's name in lower case, as gluetun does (`settings/provider.go`), so `ProtonVPN` is refused the port as `protonvpn` is | One variable would either break those providers or leave the firewall guessing |
@@ -501,6 +513,15 @@ make smoke
     Judging them would mean reading each \*arr's indexers, and holding
     autobrr's actions for public trackers to a ratio of 0 as those for
     private trackers are held to theirs.
+27. **Proxmox itself was not run.** Its packages and source
+    (`download.proxmox.com`, `git.proxmox.com`) and its documentation
+    (`pve.proxmox.com`) are outside the test environment's network policy.
+    The firewall file uses the plainest forms Proxmox documents, `validate.sh`
+    walks a model of how Proxmox evaluates them, and `make smoke` on the VM
+    is the proof that the host enforces the file. Proxmox's nftables backend
+    reads the same file and was not run either. Nor was IPv6 run on a kernel:
+    the test kernel boots with `ipv6.disable=1`, so the smoke block's IPv6
+    check was run against iputils' output instead (section 8).
 
 ---
 
@@ -1913,3 +1934,25 @@ model `COMPOSE_FILE` starts.
     a page naming the key otherwise but holding `.env`'s each failed; that
     page passed with `.env`'s key empty, the one case the check cannot see.
   - `validate.sh` passed with the `homarr` profile off and on.
+- Proxmox's firewall around the VM (section 5), printed from the test `.env`:
+  - `validate.sh` walked it over 923 flows and passed, with the test `.env`'s
+    profiles, with none and with every profile but janitorr. Twenty-four
+    crafted files each failed it: each of the eight options turned, the
+    ipfilter set widened and emptied, 192.168.0.0/16 and multicast let into
+    the internet, a range of the internet left out, the Pi's 80 granted,
+    `ADMIN_SUBNET` admitted on every port, a whole /24 admitted to SSH, IPv6
+    granted out, a flag the walk does not model, DNS over TCP and Squid left
+    out, a drop ahead of DNS, the Pi admitted on 443 alone, a section the
+    walk does not model, and table inet media's private set without
+    100.64.0.0/10. That last passed until the walk took the address either
+    side of every range's edge.
+  - `smoke.sh`'s block, cut from the script as it stands, on a kernel: a
+    namespace for the VM (linuxserver's qBittorrent image, for bash with
+    BusyBox `ip` and `ping`), a bridge for Proxmox whose nft bridge table
+    stood for the file, and the Pi answering on 80 and 443. With the table
+    off it failed on the Pi's 80; on, it passed; with the Pi's 443 down it
+    failed as unverified.
+  - The same block against iproute2's and iputils' output as Debian 13
+    prints them, connections stubbed: it failed a DHCP lease and an address
+    not held, passed a VM that heard only itself on `ff02::1`, failed one the
+    router and the host answered, and failed with no `ping` installed.

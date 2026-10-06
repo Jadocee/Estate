@@ -434,6 +434,185 @@ else
   fi
 fi
 
+# --- Proxmox's firewall around the VM ---------------------------------------
+# What make proxmox-firewall prints, walked as Proxmox evaluates it: past the
+# source filter, each rule of the direction in order, the first match
+# deciding, else the policy; a rule's addresses decide the family it exists
+# in. Proxmox is not here to ask, so the walk holds the file to what
+# docs/01-proxmox.md section 6 promises, and smoke.sh proves the host enforces
+# it. The internet the file lists is held to the complement of the set table
+# inet media calls private, so the two firewalls agree on what is home.
+if ! pvefw="$(proxmox_firewall 2>&1)"; then
+  bad "Proxmox's firewall for this VM did not render: ${pvefw}"
+else
+  pvewalk="$(PVEFW="${pvefw}" python3 - config/templates/nftables/media.nft.tmpl <<'PVEWALK'
+import ipaddress, os, re, sys
+env, out = os.environ, []
+def fail(msg): out.append("FAIL " + msg)
+ip, net = ipaddress.ip_address, ipaddress.ip_network
+vm, pi = ip(env["VM_MEDIA_HOST"]), ip(env["PI_LAN_IP"])
+admin = net(env["ADMIN_SUBNET"])
+resolvers = [ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()]
+block = re.search(r"set private \{.*?elements = \{([^}]*)\}", open(sys.argv[1]).read(), re.S)
+private = [net(e.strip()) for e in block.group(1).split(",")] if block else []
+if not private:
+    fail("the walk found no private set in table inet media, so what the Proxmox file calls the internet was NOT checked")
+
+sections, current = {}, None
+for raw in env["PVEFW"].splitlines():
+    line = raw.strip()
+    head = re.fullmatch(r"\[(OPTIONS|RULES|IPSET ([A-Za-z0-9_-]+))\]", line)
+    if head:
+        current = head.group(1)
+        sections[current] = []
+    elif line:
+        sections.setdefault(current, []).append(line)
+extra = set(sections) - {"OPTIONS", "IPSET ipfilter-net0", "RULES"}
+if extra:
+    fail(f"the Proxmox file has sections the walk does not model: {sorted(map(str, extra))}")
+
+options = dict(l.split(": ", 1) for l in sections.get("OPTIONS", []) if ": " in l)
+want = {"enable": ("1", "the firewall is off"), "dhcp": ("0", "DHCP passes, for an address that is fixed"),
+        "ipfilter": ("1", "the VM may send as any address"), "macfilter": ("1", "the VM may send as any MAC"),
+        "ndp": ("0", "IPv6 neighbour discovery passes"), "radv": ("0", "the VM may advertise itself as an IPv6 router"),
+        "policy_in": ("DROP", "what no rule admits reaches the VM"),
+        "policy_out": ("DROP", "what no rule admits leaves the VM")}
+for key, (value, why) in want.items():
+    if options.get(key) != value:
+        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
+if sections.get("IPSET ipfilter-net0") != [str(vm)]:
+    fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_MEDIA_HOST alone - the VM may send as another address")
+
+def addresses(value):
+    nets = [net(a) for a in value.split(",")]
+    if len({n.version for n in nets}) != 1:
+        raise ValueError("mixes IPv4 and IPv6")
+    return nets
+def ports(value):
+    spans = [p.split(":") for p in value.split(",")]
+    return [(int(s[0]), int(s[-1])) for s in spans]
+rules = []
+for line in sections.get("RULES", []):
+    words = line.split(" #", 1)[0].split()
+    try:
+        if len(words) < 2 or words[0] not in ("IN", "OUT") or words[1] not in ("ACCEPT", "DROP", "REJECT"):
+            raise ValueError("is not DIRECTION ACTION")
+        rule = {"dir": words[0], "action": words[1]}
+        flags = words[2:]
+        if len(flags) % 2:
+            raise ValueError("has a flag without a value")
+        for flag, value in zip(flags[::2], flags[1::2]):
+            if flag in ("-source", "-dest"):
+                rule[flag] = addresses(value)
+            elif flag == "-p":
+                rule[flag] = value
+            elif flag == "-dport" and rule.get("-p") in ("tcp", "udp"):
+                rule[flag] = ports(value)
+            else:
+                raise ValueError(f"uses {flag}, which the walk does not model")
+        rules.append(rule)
+    except ValueError as e:
+        fail(f"the walk cannot read the Proxmox rule {line!r}: it {e}")
+
+def verdict(direction, src, dst, proto, dport=None):
+    if direction == "OUT" and src.version == 4 and src != vm:
+        return "DROP"
+    for r in rules:
+        family = {n.version for key in ("-source", "-dest") for n in r.get(key, [])}
+        if r["dir"] != direction or (family and src.version not in family):
+            continue
+        if any(not any(a in n for n in r[key]) for key, a in (("-source", src), ("-dest", dst)) if key in r):
+            continue
+        if "-p" in r and r["-p"] != proto:
+            continue
+        if "-dport" in r and not any(lo <= (dport or -1) <= hi for lo, hi in r["-dport"]):
+            continue
+        return r["action"]
+    return options.get("policy_in" if direction == "IN" else "policy_out", "ACCEPT")
+
+def allowed(dst, proto, port):
+    return (dst in resolvers and port == 53 and proto in ("tcp", "udp")) or \
+           (dst == pi and proto == "tcp" and port in (443, 3128))
+# Each block's first, middle and last address and its two neighbours: where
+# the file's internet and the complement of the private set differ at all,
+# one of them changes at a boundary, so an address either side is walked.
+def edges(n):
+    lo, hi = int(n.network_address), int(n.broadcast_address)
+    return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
+probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, 8096)] + \
+         [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
+groups = {"must": [], "wrong": []}
+def expect(want_accept, direction, src, dst, proto, port, label):
+    got = verdict(direction, src, dst, proto, port)
+    if (got == "ACCEPT") != want_accept:
+        groups["wrong"].append(f"{label}: {direction} {src} -> {dst} {proto}{'/' + str(port) if port else ''} is {got}")
+    groups["must"].append(label)
+
+for r in resolvers:
+    for proto in ("udp", "tcp"):
+        expect(True, "OUT", vm, r, proto, 53, "DNS to DNS_SERVERS")
+expect(True, "OUT", vm, pi, "tcp", 443, "Authentik through the Pi's 443")
+expect(True, "OUT", vm, pi, "tcp", 3128, "Squid on the Pi")
+internet = [net("0.0.0.0/0")]
+for r in private:
+    internet = [p for n in internet
+                for p in (n.address_exclude(r) if r.subnet_of(n) else () if n.subnet_of(r) else (n,))]
+named = [n for r in rules if r["dir"] == "OUT" for n in r.get("-dest", []) if n.version == 4]
+for a in sorted(set().union(*(edges(n) for n in (*internet, *private, *named)))):
+    if any(a in n for n in private):
+        for proto, port in probes:
+            if not allowed(a, proto, port):
+                expect(False, "OUT", vm, a, proto, port, "home, broadcast and multicast")
+    else:
+        expect(True, "OUT", vm, a, "tcp", 443, "the internet")
+        expect(True, "OUT", vm, a, "udp", 51820, "the internet")
+for a in (pi, *resolvers):
+    for proto, port in probes:
+        if not allowed(a, proto, port):
+            expect(False, "OUT", vm, a, proto, port, "the Pi and the resolvers, past their grants")
+for a in (ip("fe80::1"), ip("ff02::1"), ip("fd00::1"), ip("2606:4700:4700::1111")):
+    for proto, port in (("tcp", 443), ("udp", 53), ("icmpv6", None)):
+        expect(False, "OUT", ip("fe80::2"), a, proto, port, "IPv6")
+for src in (pi, vm + 1, ip("172.30.1.96")):
+    expect(False, "OUT", src, ip("1.1.1.1"), "tcp", 443, "a source other than VM_MEDIA_HOST")
+for proto, port in (("tcp", 22), ("tcp", 443), ("tcp", 8096), ("tcp", 7575), ("icmp", None)):
+    expect(True, "IN", pi, vm, proto, port, "the Pi, to anything")
+for a in (admin.network_address, admin.broadcast_address):
+    expect(True, "IN", a, vm, "tcp", 22, "SSH from ADMIN_SUBNET")
+    expect(True, "IN", a, vm, "icmp", None, "ping from ADMIN_SUBNET")
+    for port in (80, 443, 8096) if a != pi else ():
+        expect(False, "IN", a, vm, "tcp", port, "ADMIN_SUBNET, past SSH and ping")
+lan = net(f"{vm}/24", strict=False)
+strangers = {lan.network_address + 1, lan.broadcast_address - 1, vm - 1, admin.network_address - 1,
+             *resolvers, ip("8.8.8.8")} - {pi, vm, *admin}
+for a in strangers:
+    for proto, port in probes:
+        expect(False, "IN", a, vm, proto, port, "any other host")
+for proto, port in (("tcp", 22), ("udp", 53), ("icmpv6", None)):
+    expect(False, "IN", ip("fe80::1"), ip("fe80::2"), proto, port, "IPv6 in")
+
+if groups["wrong"]:
+    fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
+    out.extend("FAIL   " + w for w in groups["wrong"][:12])
+elif not out:
+    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows: in, the Pi and "
+               f"ADMIN_SUBNET's SSH and ping; out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
+               f"internet; nothing over IPv6, and nothing sent as another address")
+print("\n".join(out))
+PVEWALK
+)"
+  if [[ -z "${pvewalk}" ]]; then
+    bad "the walk of Proxmox's firewall for this VM printed nothing, so the file was NOT checked"
+  fi
+  while IFS= read -r line; do
+    case "${line}" in
+      "OK "*) pass "${line#OK }" ;;
+      "FAIL "*) bad "${line#FAIL }" ;;
+      ?*) bad "the walk of Proxmox's firewall: ${line}" ;;
+    esac
+  done <<<"${pvewalk}"
+fi
+
 # --- Compose ----------------------------------------------------------------
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
   bad "docker compose is not available - the stack was NOT checked"
@@ -805,7 +984,7 @@ else
 fi
 # A script nobody runs is worse than none: each is a setup.sh step, a unit
 # schedule.sh installs, or a tool listed here as run by hand.
-outside=(lib.sh render.sh validate.sh check-tags.sh restore.sh)
+outside=(lib.sh render.sh validate.sh check-tags.sh restore.sh proxmox-firewall.sh)
 for f in scripts/*.sh; do
   base="$(basename "${f}")"
   printf '%s\n' "${outside[@]}" | grep -qx "${base}" && continue

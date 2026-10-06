@@ -2,10 +2,10 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check check-tags seeding plugins sso dashboard transcode
+        backup drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode
 
 help:
-	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
@@ -65,6 +65,9 @@ firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 
 firewall-check: ## Compare the firewall loaded now and at the next boot with what .env renders
 	@sudo ./scripts/firewall.sh --check
+
+proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/pve/firewall/<vmid>.fw
+	@./scripts/proxmox-firewall.sh
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
