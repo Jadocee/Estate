@@ -222,9 +222,11 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   `media_direct` to 443 would break metadata providers and live TV sources that
   use other ports.
 - **Through the Pi's 443 the VM is one more LAN client**, Proxmox's firewall
-  or not: Traefik admits it to every route a LAN device reaches, the
-  gateway's recovery tools among them - Traefik's dashboard, which has no
-  login, and AdGuard's and wg-easy's, which have their own.
+  or not: Traefik admits it to every route a LAN device reaches, each behind
+  its own login or Authentik. The gateway's recovery tools are the exception:
+  Traefik's dashboard, which has no login, and AdGuard and wg-easy, which ask
+  for no second factor, refuse this VM by its address with a 418, which
+  `make smoke` checks.
 - **Proxmox's firewall is copied by hand.** Nothing on the VM may write to the
   host, so the host's file can lag `.env`. `make smoke` fails a lag that moves
   the Pi, the resolvers or the VM's address; a changed `ADMIN_SUBNET` shows as

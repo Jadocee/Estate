@@ -343,6 +343,22 @@ else
   fi
 fi
 
+# --- the gateway's recovery tools -----------------------------------------------
+# Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
+# is on the LAN their chain admits, so the gateway refuses it them by its
+# address, answering 418 itself (selfhost-gateway's AGENTS.md section 5).
+refused=()
+for tool in traefik dns vpn; do
+  code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
+    "https://${tool}.${DOMAIN}/")"
+  case "${code}" in
+    418) refused+=("${tool}.${DOMAIN}") ;;
+    000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
+    *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_MEDIA_HOST}, or the Pi has not run make reload since it was pulled (selfhost-gateway's AGENTS.md section 8)" ;;
+  esac
+done
+[[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"
+
 # --- the host -----------------------------------------------------------------
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"

@@ -154,6 +154,11 @@ The contract, all of it:
   this VM alone, and that firewall grants the VM 3128 on the strength of the
   second. The gateway's `validate.sh` requires the LAN to reach 80, 443 and
   3128 on the Pi.
+- The gateway's recovery tools, Traefik's dashboard, AdGuard and wg-easy,
+  answer the LAN with no second factor, and refuse `VM_MEDIA_HOST` by its
+  address: its `recovery-refused` answers 418 at `traefik.`, `dns.` and
+  `vpn.${DOMAIN}`, which `smoke.sh` checks from here. The gateway's
+  `validate.sh` holds the refusal to the VMs' two addresses.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
   `VM_MEDIA_HOST` as a LAN address: Jellyfin's and Homarr's code exchanges
   arrive from there. The gateway requires a second factor on every Authentik login; this
@@ -1993,3 +1998,8 @@ model `COMPOSE_FILE` starts.
     `ff02::1` and it failed naming both, its own reply left out; on, it
     passed; with IPv6 let through it failed; with no `ping` it failed as
     unverified; with IPv6 disabled on the interface it passed.
+  - The gateway's recovery tools (section 4), the block cut from
+    `smoke.sh`, through Traefik v3.7.13 with the gateway's rendered router:
+    from the VM's address it passed on three 418s, from its neighbour it
+    failed on a 302 and two 502s, and with Traefik stopped it failed as
+    unverified.
