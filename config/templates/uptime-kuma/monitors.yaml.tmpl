@@ -93,6 +93,11 @@ monitors:
     group: gateway
     url: http://dozzle:8080/
     routers: [dozzle]
+  security-txt:
+    name: security.txt
+    group: gateway
+    url: http://security-txt:8080/.well-known/security.txt
+    routers: [security-txt]
 
   pve:
     name: Proxmox VE

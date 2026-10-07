@@ -402,6 +402,72 @@ travellers. If used, it is a layer in front of this one and not a substitute.
 The list is IP geolocation by DB-IP (<https://db-ip.com>), used under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+## security.txt
+
+`https://${DOMAIN}/.well-known/security.txt` and the same path on
+`www.${DOMAIN}` answer with an [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)
+file: where to report a vulnerability, and until when that holds.
+
+```
+Contact: ${SECURITY_CONTACT}
+Expires: ${SECURITY_EXPIRES}
+Preferred-Languages: en
+```
+
+Both values live in `.env`, not in the repository, and `config-render`
+renders the file from `config/templates/security-txt/` into
+`config/rendered/security-txt/`. `security-txt` serves that directory:
+busybox's `httpd`, 1.38.0, as `nobody` on a read-only root with no
+capabilities and no port of its own, as `text/plain; charset=utf-8`, which the
+RFC requires. It reads the file at each request, so a changed value is served
+as soon as `make reload` has rendered it, with nothing restarted; a mount of
+the file alone would have kept the old one, since the render replaces it by
+renaming. Its router sits on `chain-internal`, as the site at `www.${DOMAIN}`
+does, and takes that one path on those two names and nothing else.
+
+**The apex and `www` alone**, because they are where a reader asks, and
+because a path on every host would also answer on the admin routes' hosts
+from a looser chain, an exemption `make validate` refuses (AGENTS.md §5): only
+Authentik's own outpost prefix answers every host.
+
+**No `Canonical`, and no signature.** RFC 9116 tells a reader to distrust a
+file fetched from anywhere its `Canonical` lines do not name, so naming this
+host would spoil the copy that matters most (below). A signature needs an
+OpenPGP key this repository does not hold. Either can be added to the
+template when there is a published location to name and a key to sign with.
+
+**Expires is the maintenance.** A reader takes the file as stale once it
+passes, which is the RFC's guard against a contact nobody reads any more, and
+it advises a date under a year ahead. `make validate` fails one already
+passed and notes one inside 30 days or beyond a year; `make smoke`, daily,
+fails one inside 14 days, so the renewal reaches `ALERT_URL` while there is
+time. Renewing is a new date in `SECURITY_EXPIRES` and `make reload`.
+
+**Who can read it.** Like every route here, the LAN and the peers: nothing on
+this gateway is public, so as deployed the file reaches no outside reader.
+The RFC's audience is outside, so publish the same text where the domain is
+public:
+
+- **A public site of the domain's own**, wherever it is hosted: the file at
+  `/.well-known/security.txt` there, copied from
+  `config/rendered/security-txt/security.txt`. `make smoke` checks the copy
+  here, not that one.
+- **Cloudflare, which already holds the public zone.** Its Security Center can
+  serve a `security.txt` for a zone itself, set in the dashboard or through
+  its API, with these fields. It can answer only a request that reaches
+  Cloudflare, so only on a proxied hostname, never `WG_HOST`, which must stay
+  DNS-only. That would be the zone's first proxied record, a choice of its
+  own. Not verified here: Cloudflare's documentation could not be reached from
+  where this was written.
+
+`make validate` checks the file as rendered, the contact's form and the date;
+that the router takes `/.well-known/security.txt` on both names, from a LAN
+address, and no other path on `www`; and that `config-render` renders the
+tree into the directory the server mounts, read-only. `make smoke` asks the
+server itself and fails a file that differs from the render, one that no
+longer carries `.env`'s values, the wrong media type and an expiry inside 14
+days. Uptime Kuma's "security.txt" monitor asks it every minute.
+
 ## A second factor for every login
 
 Authentik's default authentication flow runs an MFA stage that, as shipped,

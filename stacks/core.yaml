@@ -15,7 +15,7 @@ services:
       # Only what the container-side trees consume. The nftables, network and
       # bouncer templates are rendered on the host, by the scripts that own
       # those concerns.
-      RENDER_TREES: traefik squid vector crowdsec
+      RENDER_TREES: traefik squid vector crowdsec security-txt
       DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
       LAN_SUBNET: ${LAN_SUBNET:?LAN_SUBNET must be set in .env}
@@ -38,6 +38,8 @@ services:
       CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       LOG_REMOTE_URL: ${LOG_REMOTE_URL:-}
       LOG_REMOTE_TOKEN: ${LOG_REMOTE_TOKEN:-}
+      SECURITY_CONTACT: ${SECURITY_CONTACT:?SECURITY_CONTACT must be set in .env}
+      SECURITY_EXPIRES: ${SECURITY_EXPIRES:?SECURITY_EXPIRES must be set in .env}
     volumes:
       - ../config/templates:/templates:ro
       - ../scripts/render.sh:/render.sh:ro
@@ -48,6 +50,9 @@ services:
       # volume mounted over that tree without hiding the hub's own parsers. It
       # is rendered to the repository instead and bind-mounted as one file.
       - ../config/rendered/crowdsec:/out/crowdsec
+      # security.txt is rendered to the repository too, and its server mounts
+      # the directory rather than the file, so each render is served at once.
+      - ../config/rendered/security-txt:/out/security-txt
 
   docker-socket-proxy:
     # Upstream tags carry a v from v0.4.0 on; the unprefixed 0.3 line stopped
@@ -139,6 +144,51 @@ services:
       traefik.http.routers.dashboard.tls.certresolver: letsencrypt
       traefik.http.routers.dashboard.tls.domains[0].main: ${DOMAIN}
       traefik.http.routers.dashboard.tls.domains[0].sans: "*.${DOMAIN}"
+
+  # RFC 9116's security.txt, at /.well-known/security.txt on ${DOMAIN} and
+  # www.${DOMAIN}, where a reader asks, and on no other host: validate.sh
+  # refuses the path on an admin route's host from a looser chain. Rendered
+  # from SECURITY_CONTACT and SECURITY_EXPIRES (docs/03-security.md), and
+  # served by busybox's httpd as nobody, on a read-only root with no
+  # capabilities, from the mounted directory alone. The one file it writes, to
+  # its tmpfs at each start, maps .txt to text/plain in UTF-8, as RFC 9116
+  # requires.
+  security-txt:
+    image: busybox:1.38.0-musl
+    container_name: gw-security-txt
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+    user: "65534:65534"
+    command: ["sh", "-c", "echo '.txt:text/plain; charset=utf-8' > /tmp/httpd.conf && exec httpd -f -v -p 8080 -h /www -c /tmp/httpd.conf"]
+    volumes:
+      - ../config/rendered/security-txt:/www/.well-known:ro
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/.well-known/security.txt"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.security-txt.rule: (Host(`${DOMAIN}`) || Host(`www.${DOMAIN}`)) && Path(`/.well-known/security.txt`)
+      traefik.http.routers.security-txt.entrypoints: websecure
+      traefik.http.routers.security-txt.middlewares: chain-internal@file
+      traefik.http.routers.security-txt.tls.certresolver: letsencrypt
+      traefik.http.routers.security-txt.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.security-txt.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.security-txt.loadbalancer.server.port: "8080"
 
 networks:
   edge:

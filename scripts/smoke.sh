@@ -757,6 +757,64 @@ fi
 # from a real LAN client; docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
+# security.txt, as its server serves it: the file config-render last wrote,
+# which must carry .env's contact and expiry as they are now, in UTF-8 text.
+# One inside 14 days of its Expires is about to be taken as stale by whoever
+# reads it, so it fails while there is still time to renew. Asked inside the
+# container, since from the Pi Traefik meets lan-only with a bridge address.
+# ---------------------------------------------------------------------------
+st_hdr="$(mktemp)"
+if ! need python3; then
+  skip "security.txt — python3 is not installed"
+elif ! st_body="$(docker compose exec -T security-txt wget -q -S -O - \
+                    http://127.0.0.1:8080/.well-known/security.txt 2>"${st_hdr}")"; then
+  bad "security-txt did not serve /.well-known/security.txt: $(tail -n1 "${st_hdr}")"
+else
+  st="$(python3 -c '
+import re, sys
+from datetime import datetime, timezone
+
+contact, expires, rendered, headers = sys.argv[1:5]
+body = sys.stdin.read().rstrip("\n")
+head = open(headers, encoding="utf-8", errors="replace").read()
+ctype = "".join(re.findall(r"(?im)^\s*content-type:\s*(.*?)\s*$", head)[-1:]).lower().replace(" ", "")
+if not re.search(r"\bHTTP/1\.[01] 200\b", head):
+    sys.exit(print("FAIL security-txt did not answer 200 for /.well-known/security.txt"))
+if not (ctype.startswith("text/plain;") and "charset=utf-8" in ctype.split(";")):
+    sys.exit(print("FAIL security.txt is served as %r, not text/plain with charset=utf-8, as RFC 9116 requires"
+                   % (ctype or "no type")))
+try:
+    disk = open(rendered, encoding="utf-8").read().rstrip("\n")
+except OSError as e:
+    sys.exit(print("FAIL %s cannot be read: %s" % (rendered, e)))
+lines = body.split("\n")
+if body != disk:
+    sys.exit(print("FAIL security-txt serves something other than %s" % rendered))
+if "Contact: " + contact not in lines or "Expires: " + expires not in lines:
+    sys.exit(print("FAIL security.txt does not carry the SECURITY_CONTACT and SECURITY_EXPIRES in .env: "
+                   "make reload renders it again"))
+try:
+    left = (datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
+except ValueError:
+    sys.exit(print("FAIL SECURITY_EXPIRES %r is not a date-time: make validate says how to write it" % expires))
+if left < 0:
+    sys.exit(print("FAIL security.txt expired on %s, so its readers take it as stale: set the next date in "
+                   "SECURITY_EXPIRES and make reload" % expires))
+if left < 14:
+    sys.exit(print("FAIL security.txt expires in %d days: set the next date in SECURITY_EXPIRES and make reload"
+                   % left))
+print("OK security.txt names %s and expires in %d days, served as UTF-8 text" % (contact, left))
+' "${SECURITY_CONTACT:-}" "${SECURITY_EXPIRES:-}" "${ROOT}/config/rendered/security-txt/security.txt" \
+     "${st_hdr}" <<<"${st_body}" 2>&1)"
+  case "${st}" in
+    OK*) pass "${st#OK }" ;;
+    FAIL*) bad "${st#FAIL }" ;;
+    *) bad "the security.txt check did not run to completion: ${st}" ;;
+  esac
+fi
+rm -f "${st_hdr}"
+
+# ---------------------------------------------------------------------------
 # Squid. A startup failure shows here as nothing on :3128 - Pebble restarts it
 # out of Docker's sight. What this adds beyond that is
 # that the internal_dst deny actually denies — the control standing between any

@@ -41,8 +41,8 @@ later command as you could not read it.
 | `smoke` | no | proves the running deployment works — advisory on a first run |
 
 The first run stops after `env`, because the values only you know — domain,
-addresses, Cloudflare token, WireGuard host — cannot be generated. Fill
-them in and resume.
+addresses, Cloudflare token, WireGuard host, the security contact — cannot be
+generated. Fill them in and resume.
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
 from, and `chain-admin` accepts nothing else on the LAN: leave it at the
@@ -220,7 +220,7 @@ flowchart TB
 
   subgraph CALLERS["six callers, five owners"]
     direction TB
-    C1["config-render container<br/>traefik squid vector crowdsec"]
+    C1["config-render container<br/>traefik squid vector crowdsec security-txt"]
     C2["host-prep.sh — crowdsec"]
     C3["dmz-setup.sh — nftables network"]
     C4["bouncer-setup.sh — bouncer"]
@@ -229,6 +229,7 @@ flowchart TB
   end
 
   OUT --> C1 --> V1["named volumes:<br/>traefik-conf, squid-conf, vector-conf"]
+  C1 --> V7["config/rendered/security-txt<br/>bind-mounted as a directory, so its<br/>server reads each render at once"]
   OUT --> C2 --> V2["config/rendered/crowdsec<br/>bind-mounted as ONE file, because<br/>CrowdSec owns /etc/crowdsec"]
   OUT --> C3 --> V3["/etc/systemd/network/ and<br/>/etc/nftables.conf, installed as root"]
   OUT --> C4 --> V4["/etc/crowdsec/bouncers/... at 0600"]

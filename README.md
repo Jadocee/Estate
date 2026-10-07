@@ -227,7 +227,7 @@ matches the resolved address.
 ├── .env.example              single source of truth for all substitution
 ├── Makefile                  common operations
 ├── stacks/                   one Compose file per concern
-│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
+│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik, security.txt's server
 │   ├── security.yaml         CrowdSec agent, AppSec, LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
@@ -243,6 +243,7 @@ matches the resolved address.
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
 │   │   ├── uptime-kuma/      every monitor Uptime Kuma runs; host-side only
+│   │   ├── security-txt/     security.txt (RFC 9116), from SECURITY_CONTACT and SECURITY_EXPIRES
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
@@ -313,7 +314,7 @@ Either comparison says "not checked" when its checkout is absent.
 | [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps — read before changing anything |
 | [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
-| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, forward auth, logging |
+| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, security.txt, forward auth, logging |
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media VM |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
