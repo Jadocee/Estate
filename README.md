@@ -318,6 +318,7 @@ Either comparison says "not checked" when its checkout is absent.
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
 | [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values, and the web UI setup, firewall included |
+| [docs/09-iot.md](docs/09-iot.md) | the IoT network: a second router as an access point for appliances, the router's rules, the vacuum, and the proof that it isolates |
 
 ## Common operations
 

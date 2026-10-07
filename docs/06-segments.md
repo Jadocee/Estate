@@ -17,7 +17,8 @@ The short answers:
   LAN device has ever egressed through a tunnel in this design.
 - **The Wi-Fi router.** Put it in access-point mode with its DHCP server, DNS
   relay, UPnP and VPN features off, and manage it as a radio rather than as a
-  network. Leave the phones and the vacuum together.
+  network. The phones stay on it; the vacuum and its like go on a network of
+  their own, which [09-iot.md](09-iot.md) builds.
 
 This page is written with DNS failover on. With it off, `DNS_VIP` and
 `STANDBY_LAN_IP` empty in `.env`, the one advertised resolver is
@@ -464,7 +465,8 @@ and the TV exhaust them before the managed switch that VLAN 20 requires.
 
 **Put it in access-point / bridge mode and manage it as a radio, not as a
 network.** One SSID. Every wireless device becomes an ordinary LAN client with
-a DHCP reservation. Leave the phones and the vacuum together.
+a DHCP reservation. The phones stay on it; the appliances go on the IoT
+network of [09-iot.md](09-iot.md), as decided on 2026-10-07.
 
 ```mermaid
 flowchart TB
@@ -582,8 +584,11 @@ control, and forces the vacuum's control entirely through the vendor cloud —
 increasing dependence on the risk segmentation was meant to reduce. Isolate
 untrusted appliances, if anything is isolated at all.
 
-**Buying a VLAN-capable AP now — premature.** It is the right capability and
-the wrong time; see §3.7.
+**Buying a VLAN-capable AP now — premature, and since overtaken.** It was the
+right capability at the wrong time; see §3.7. The household has since decided
+to give its appliances a network of their own, with a second router bridging
+one radio on an untagged access port, which reaches the same place
+(09-iot.md).
 
 ### 3.5 The vacuum
 
@@ -592,7 +597,8 @@ conscription for outbound abuse. None of them is touched by any SSID
 arrangement. What does touch the first is AdGuard, which is why a guest bridge
 that blocks it makes things worse.
 
-Two things to know before writing policy for it:
+It belongs on the IoT network now, and 09-iot.md §8 has its settings and
+onboarding. Two things to know before writing policy for it:
 
 - **Its control path is the cloud.** Blocking its telemetry often breaks the
   app, and the realistic outcome of that is somebody disabling filtering for
@@ -629,6 +635,11 @@ answer in this repository today:
   belongs beside it.
 
 ### 3.7 If a real IoT boundary is later wanted
+
+It is now wanted, and [09-iot.md](09-iot.md) is the plan: the router-routed
+option of §2.5, one bridged radio on an untagged access port, and no
+reflector, since every device that is discovered stays on the LAN. What
+follows is the requirement it was built against.
 
 Write the capability requirement down now and buy against it only once
 segmentation is actually decided. An access point that:

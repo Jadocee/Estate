@@ -256,7 +256,8 @@ IoT devices would require. Same screen, same fields, opposite requirement: for
 those it is mandatory, for VLAN `${DMZ_VLAN_ID}` it silently voids every DMZ
 rule in `gateway.nft`. Check which VLAN ID is in the field before saving. The
 segmentation questions themselves are worked through in
-[06-segments.md](06-segments.md).
+[06-segments.md](06-segments.md), and the IoT network is built in
+[09-iot.md](09-iot.md).
 
 ### Step by step
 
@@ -542,7 +543,8 @@ keeps working and stops enforcing.
 | IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan — from a client, as §1 says: the Pi cannot see it |
 | No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
-| An access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | recabling, and any switch configuration change |
+| The household access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` or of the IoT VLAN | port VLAN membership | recabling, and any switch configuration change |
+| The IoT network: its VLAN on the IoT access point's port alone, untagged with that PVID, its DHCP handing out `${DNS_VIP}` alone, and its three rules enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
 | The standby's port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
 | VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry — §4 |
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
@@ -567,7 +569,8 @@ ever".
 
 Consumer devices — the television, a downstream Wi-Fi router, IoT — are worked
 through in [06-segments.md](06-segments.md), including what LAN membership
-grants and why a segment is not the first control to reach for.
+grants and why a segment is not the first control to reach for. The
+appliances' own network is built in [09-iot.md](09-iot.md).
 
 ---
 

@@ -1186,7 +1186,8 @@ ahead of the code.
    [07-standby.md](07-standby.md) §8. If a television, a
    downstream Wi-Fi router or other consumer devices are attached, read
    [06-segments.md](06-segments.md) as well — it covers what LAN membership
-   grants them and which controls are actually available.
+   grants them and which controls are actually available. Appliances on a
+   network of their own are built in [09-iot.md](09-iot.md).
 3. **wg-easy** — `scripts/setup.sh` has already run `scripts/wg-easy-config.sh`,
    which sets the two things wg-easy 15 cannot take from the environment: the
    masquerade device (`${LAN_IF}`, where wg-easy's own default is `eth0`) and a

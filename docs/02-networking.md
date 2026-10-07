@@ -270,7 +270,8 @@ here can see. For the Proxmox host, its own firewall can refuse it
 
 [06-segments.md](06-segments.md) works through the consumer devices this
 applies to — a wired TV and a downstream Wi-Fi router carrying IoT and phones —
-and the controls that are actually available.
+and the controls that are actually available. [09-iot.md](09-iot.md) takes the
+appliances out of the set: a network of their own, which the router routes.
 
 
 ### What every device actually gets
@@ -299,7 +300,7 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Wired LAN client | offered, not enforced | yes | none | the device | `${DNS_VIP}` from DHCP — follows it to the standby |
 | Wireless client behind a bridged AP | offered; lost if the AP relays DNS or NATs | only in bridge mode | none | the access point | `${DNS_VIP}` — follows it, unless the AP relays |
 | Television | offered, not enforced | yes, if it asks | none outbound | the device | `${DNS_VIP}` — follows it |
-| IoT (vacuum and similar) | offered — the only control that touches its dominant risk | yes, with a reservation | none | the device | `${DNS_VIP}` — follows it |
+| IoT appliances, on their own network (09-iot.md) | offered by that network's DHCP — the only control that touches their dominant risk; enforced only with 09-iot.md §4.3 | yes: the router routes the segment and translates nothing | none | the router's rules and the device | `${DNS_VIP}` — **does not** follow it to the standby, whose firewall answers `${LAN_SUBNET}` alone |
 | **Phone/laptop that roams** | at home offered; **away, carried by the tunnel** | yes | **yes — the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it; away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
 | Guest device | **none** — there is no guest access, by decision (AGENTS.md §5) | — | none | who holds the Wi-Fi passphrase, which is the household's alone and rotated if shared (06-segments.md §3.2) | none. One given the passphrase is a wireless client above, holding everything LAN membership grants until it is rotated |
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |

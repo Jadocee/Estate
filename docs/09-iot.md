@@ -1,0 +1,519 @@
+# The IoT network — a second access point, for appliances
+
+On 2026-10-07 the household decided to give its appliances a network of their
+own: a second Wi-Fi router, run as an access point, carrying the Roborock Qrevo
+and anything like it. This page is how to build that so it isolates
+something, and how to prove it does. It is the plan
+[06-segments.md](06-segments.md) §3.7 asked for before any hardware was put to
+the job, and it keeps the decisions recorded there: the ER7206 routes the
+segment, never VLAN `${DMZ_VLAN_ID}`, and the access point bridges.
+
+The short answers:
+
+- **Shape.** A new VLAN with its own subnet, routed by the ER7206, which also
+  serves its DHCP. The new router runs as an access point on one port that
+  carries that VLAN untagged and nothing else, its DHCP server and DNS relay
+  off.
+- **The boundary is three router rules**, in order: permit DNS to AdGuard,
+  deny the LAN, deny the DMZ. They are stateful, so the LAN can still open a
+  connection into the segment and get its replies.
+- **AdGuard works with no change on the Pi.** The router hands the segment
+  `${DNS_VIP}`, the Pi's firewall already admits the query, and AdGuard sees
+  each appliance's own address, because the router routes between the
+  segments rather than translating.
+- **The vacuum** joins a visible 2.4 GHz WPA2 SSID with band steering off. Its
+  control path is the vendor's cloud, so nothing it needs crosses the
+  boundary.
+- **The TV stays on the LAN, on its wall port.** If the access point has to
+  share that port, a small managed switch behind the TV keeps the two apart;
+  an unmanaged one cannot.
+- **Then rotate the household passphrase.** The vacuum knew it, and until it
+  changes a hostile appliance can simply rejoin the LAN.
+
+This page writes VLAN 30 and `192.168.30.0/24`. Any ID but 1 and
+`${DMZ_VLAN_ID}`, and any subnet that overlaps none of `${LAN_SUBNET}`,
+`${DMZ_SUBNET}`, `${WG_SUBNET}` and `${DOCKER_SUBNET}`, works the same:
+substitute yours throughout. `make validate` knows nothing of the segment, so
+nothing here will notice a collision for you. With failover off, `DNS_VIP`
+and `STANDBY_LAN_IP` empty in `.env`, read `${PI_LAN_IP}` wherever it says
+`${DNS_VIP}`.
+
+---
+
+## 1. The design
+
+```mermaid
+flowchart TB
+  NET(["Internet: the vendor's cloud, NTP, firmware"])
+
+  subgraph RTR["TP-Link ER7206: routes VLAN 1 and VLAN 30, only switches VLAN ${DMZ_VLAN_ID}"]
+    direction TB
+    GW1["VLAN 1 gateway, ${ROUTER_IP}"]
+    GW30["VLAN 30 gateway, 192.168.30.1<br/>the segment's DHCP, handing out ${DNS_VIP}"]
+    ACL["three rules, stateful, in order:<br/>1 permit 53 to ${DNS_VIP} and ${PI_LAN_IP}<br/>2 deny ${LAN_SUBNET}<br/>3 deny ${DMZ_SUBNET}"]
+  end
+
+  subgraph LAN["${LAN_SUBNET}, untagged VLAN 1"]
+    direction LR
+    PI["the Pi: AdGuard"]
+    REST["the TV on its wall port, Proxmox and its VMs,<br/>the household access point and its phones"]
+  end
+
+  subgraph SEG["192.168.30.0/24, VLAN 30, untagged on one port alone"]
+    direction LR
+    AP["the new router as an access point,<br/>192.168.30.2: no DHCP, no DNS relay"]
+    VAC(["the vacuum: 2.4 GHz, WPA2"])
+  end
+
+  VAC --- AP --- GW30
+  GW30 --> ACL
+  ACL -->|"rule 1: DNS"| PI
+  ACL -.->|"rule 2: denied"| REST
+  ACL -->|"everything else: out to the internet"| NET
+  GW1 -->|"the LAN may open connections into the segment,<br/>and their replies come back"| GW30
+```
+
+| What | Value | Why |
+|---|---|---|
+| VLAN ID | 30 | not 1, the LAN, and not `${DMZ_VLAN_ID}`, which the router must only switch (05-router.md §4) |
+| Subnet | `192.168.30.0/24` | outside every range in `.env` |
+| The router's address in it | `192.168.30.1` | the segment's gateway and DHCP server. A router-routed segment requires one; the no-address rule is VLAN `${DMZ_VLAN_ID}`'s alone |
+| DHCP pool | `192.168.30.100`–`192.168.30.199` | room below it for fixed addresses |
+| The access point | `192.168.30.2`, reserved or static, outside the pool | its UI has one address to administer and to test |
+| The vacuum | `192.168.30.20`, reserved | a stable identity in AdGuard's log, for a per-client rule |
+| DNS handed out | `${DNS_VIP}` alone, secondary empty | as on the LAN, for the same reasons (05-router.md §2) |
+
+What the segment can reach, and how many layers stand in the way:
+
+| From the segment to | The router | The Pi or the host | Layers |
+|---|---|---|---|
+| the internet | permitted | — | none, by design: it is what the appliances need |
+| AdGuard, 53 on `${DNS_VIP}` or `${PI_LAN_IP}` | permitted, rule 1 | accepted: a published port, DNAT'd and admitted in `forward` | — |
+| the Pi's 22 and 51821 | denied, rule 2 | dropped: `trusted_admin` holds `${LAN_SUBNET}` at most | two |
+| the Pi's 80 and 443 | denied | dropped: callers from outside `lan_nets` never reach Traefik | two |
+| the Pi's 3128 | denied | the handshake completes; Squid's `allow lan` refuses at layer 7 | two, one of them at layer 7 |
+| `${PROXMOX_HOST}`, its UI and SSH | denied | its firewall admits `${ADMIN_SUBNET}` and `${PI_LAN_IP}` alone (08-proxmox.md §8) | two |
+| the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` | two, and no DNS failover (§7) |
+| the DMZ | denied, rule 3 | dropped: only `lan_nets` is let into `${DMZ_IF}` | two |
+| every other LAN device: the TV, phones, laptops, the household access point | denied | — | **one, the router's** |
+| the router's own UI, on either of its addresses | answers `${ADMIN_SUBNET}` alone (05-router.md §11) | — | **one** |
+| another appliance in the segment | never sees it: switched inside the segment | — | the access point's client isolation, if it has one |
+
+Into the segment, the LAN is permitted and that is all. The DMZ's egress is
+internet-only and wg0's peers reach no private address, both dropped on the
+Pi; the media VM's Proxmox firewall lists the internet by public range; and
+nothing on the router forwards into the segment from outside.
+
+## 2. Why this shape, and not another
+
+| Option | Verdict | Why |
+|---|---|---|
+| **The ER7206 routes a new VLAN; the new router bridges it as an access point** | **chosen** | each appliance keeps its own address, so AdGuard, the router's client list and `make inventory` can name it; the boundary sits on the one device every packet crosses; nothing changes on the Pi |
+| The new router keeps routing, its WAN on the new VLAN rather than on the LAN | the fallback, for a router with no usable access-point mode | the boundary is the same three rules, since the router's WAN address is inside the segment. The cost is attribution: AdGuard and the router see one client, the router's WAN address, and nothing names an appliance |
+| The new router routing, its WAN on the LAN, its own firewall dropping private destinations | last resort | its WAN address is inside `${LAN_SUBNET}` and inherits every grant 06-segments.md §1 lists. One lost rule on hardware nothing here renders fails open, silently |
+| The new router routing, its WAN on the LAN, nothing more | rejected | the downstream NAT of 06-segments.md §3.4: it filters the direction nobody needed, and the ER7206 cannot filter it, since its WAN address and the Pi share one subnet |
+| A guest SSID on the household access point | rejected | where it isolates it also blocks `${PI_LAN_IP}:53`, taking AdGuard from the device trusted least; where it does not, it isolates nothing (06-segments.md §3.4) |
+| VLAN `${DMZ_VLAN_ID}` | rejected | one flat segment: an appliance would reach every DMZ host directly, past everything the Pi applies (06-segments.md §2.5) |
+| A fourth leg on the Pi | rejected | nothing on the Pi serves DHCP, and an appliance cannot be addressed by hand from its app (06-segments.md §2.4) |
+
+## 3. Before you start
+
+Record what nobody has written down yet: the access point's make, model,
+hardware version and firmware, whether its mode change factory-resets it,
+which router or switch port it will hang off, and which wall port that is.
+Label both ends of that cable.
+
+The ER7206 has four LAN-capable ports. With the Pi, the Proxmox host, the
+household access point and the TV's wall port on the router they are full, so
+the new access point, a fifth device, hangs off the managed switch
+(05-router.md §4, step 1), or shares a wall port through one (§6).
+
+The order of work, each step proved before the next:
+
+1. Export the router's configuration, encrypted (05-router.md §11), so there
+   is a way back.
+2. Build the segment on the router (§4) and the access point (§5).
+3. Prove it from a laptop (§10). Nothing has moved yet, so a mistake costs
+   nothing.
+4. Move the vacuum (§8), then any other appliance (§9).
+5. Rotate the household passphrase (§11).
+6. Export the router's configuration again.
+
+## 4. The router
+
+Creating a *network* — a VLAN ID with its own subnet, gateway address and
+DHCP scope — is the operation 05-router.md §4 forbids for VLAN
+`${DMZ_VLAN_ID}` on the same screen. Here it is required. Check which VLAN ID
+is in the field before saving.
+
+The labels below are those of TP-Link's FAQs 3309, 4025 and 4040 for its
+business routers, and FAQ 3745 for Omada Controller, read rather than seen on
+this unit. What each step must achieve is stated beside it, and §10 proves it.
+
+### 4.1 Standalone
+
+1. **Network > LAN**, *Add*: name `IoT`, VLAN 30, IP address `192.168.30.1`,
+   mask `255.255.255.0`, DHCP server on, the pool from §1, Primary DNS
+   `${DNS_VIP}`, Secondary DNS empty. IPv6 for it stays off, as for the LAN
+   (05-router.md §1).
+2. **Network > VLAN > VLAN**, edit VLAN 30. TP-Link tags a new LAN entry's
+   VLAN on every LAN port, so prune it to one member: the access point's port,
+   egress **UNTAG** — or, where the access point hangs off the managed switch,
+   the switch's uplink, egress **TAG**. Take it off the Pi's, the Proxmox
+   host's, the standby's, the household access point's and the TV's ports.
+   Then edit VLAN 1 and take the access point's port out of it.
+3. **Network > VLAN > Port**: the access point's port gets PVID 30. Its
+   untagged frames are the segment's, and with VLAN 1 gone from it no LAN
+   broadcast leaves through it.
+4. **Preferences > IP Group**: an entry and a group for each of `IOT`
+   (`192.168.30.0/24`), `LAN` (`${LAN_SUBNET}`), `DMZ` (`${DMZ_SUBNET}`) and
+   `RESOLVERS` (`${DNS_VIP}` and `${PI_LAN_IP}`).
+5. **Preferences > Service Type**: `DNS`, TCP and UDP, destination port 53,
+   unless the firmware already has one.
+6. **Firewall > Access Control**, three rules. A smaller ID has the higher
+   priority, so the permit takes the smallest:
+
+   | ID | Policy | Service | Direction | Source | Destination |
+   |---|---|---|---|---|---|
+   | 1 | Allow | `DNS` | ALL | `IOT` | `RESOLVERS` |
+   | 2 | Block | ALL | ALL | `IOT` | `LAN` |
+   | 3 | Block | ALL | ALL | `IOT` | `DMZ` |
+
+   TP-Link documents this one-way block for the ER7206 in standalone mode
+   from firmware 1.2 on its V1 hardware: the blocked network cannot open a
+   connection to the other, and the other can still reach it. Rule 3 is not
+   redundant. `${DMZ_SUBNET}` is a static-route destination rather than one of
+   the router's networks, so a rule naming the LAN never covers it, and the
+   Pi's drop should not be the DMZ's only one.
+
+### 4.2 Under an Omada controller
+
+Stateful gateway rules need Omada Controller 5.9 or later.
+
+1. **Settings > Wired Networks > LAN**, *Create New LAN*: name `IoT`, purpose
+   *Interface*, VLAN 30, gateway `192.168.30.1/24`, DHCP on with the pool from
+   §1, DNS Server *Manual* with `${DNS_VIP}` (*Auto* hands out the gateway
+   itself), IPv6 off.
+2. **The port.** TP-Link describes a network as tagged on every LAN port of
+   the gateway, and this repository has seen no way to make a gateway port an
+   access port for one. So the access point hangs off the managed switch, on a
+   port whose profile has the IoT network as its native network and nothing
+   tagged, and the gateway's LAN ports carry nothing but the switch's uplink,
+   as 05-router.md §4, step 5, already asks for VLAN `${DMZ_VLAN_ID}`.
+3. **Settings > Profiles > Groups**: an IP group `DMZ` holding
+   `${DMZ_SUBNET}`, and an IP-port group `RESOLVERS-53` holding
+   `${DNS_VIP}/32` and `${PI_LAN_IP}/32` on port 53.
+4. **Settings > Network Security > ACL > Gateway ACL**, three rules, this
+   order:
+
+   | Order | Policy | Direction | Protocols | Source | Destination | States Type |
+   |---|---|---|---|---|---|---|
+   | 1 | Permit | LAN→LAN | TCP, UDP | network `IoT` | IP-port group `RESOLVERS-53` | Auto |
+   | 2 | Deny | LAN→LAN | All | network `IoT` | network LAN | Auto |
+   | 3 | Deny | LAN→LAN | All | network `IoT` | IP group `DMZ` | Auto |
+
+   *Auto* matches the new, established and related states, and TP-Link's own
+   example of this boundary is rule 2, exactly.
+5. Leave the controller's mDNS service off, as AGENTS.md §5 decides for every
+   routed boundary.
+
+Where the firmware cannot express a port, permit the two addresses outright
+in rule 1. To a source outside the LAN the Pi offers nothing more: AdGuard,
+Squid's refusal, the WireGuard port the internet already reaches, and ping.
+
+### 4.3 Optional: make AdGuard the segment's only resolver
+
+On the LAN this cannot be enforced, because ordinary traffic never crosses
+the Pi and the router's ability to filter it is unconfirmed (06-segments.md
+§2.2). This segment's traffic crosses the router at every packet, so a fourth
+rule below the permit can refuse every other resolver: source `IOT`,
+destination anything, TCP and UDP 53 and 853, Block (standalone) or Deny,
+LAN→WAN (controller). Its source is the segment, so it cannot catch the Pi's
+or the standby's own recursion — the trap 05-router.md §2 warns of. Whether
+this firmware expresses a port-scoped rule to the WAN is still unconfirmed
+(AGENTS.md §7.12); §10's `dig @1.1.1.1` is what says. DNS over HTTPS, on 443,
+stays out of reach here as everywhere.
+
+## 5. The access point
+
+| Setting | Value | Why |
+|---|---|---|
+| Operation mode | access point, sometimes called bridge mode | the router routes the segment. A second router inside it would translate every appliance to one address (06-segments.md §3.2) |
+| DHCP server | off | one per segment, the ER7206's |
+| DNS relay or forwarder | off | AdGuard must see each appliance, and a relay hides them behind the access point |
+| Its own address | `192.168.30.2/24`, gateway `192.168.30.1`, DNS `${DNS_VIP}` | static, or reserved on the router; its firmware checks resolve like everything else |
+| SSID | letters, digits and hyphens, such as `home-iot`; broadcast, not hidden; not the household's name | Roborock's pairing fails on unusual characters and hidden networks, and two SSIDs under one name would hand devices between segments |
+| Radios | 2.4 GHz on; 5 GHz off, or under another name | the vacuum joins 2.4 GHz alone, and band steering under one name is the commonest pairing failure |
+| Channel | 1, 6 or 11, fixed, 20 MHz wide, and not the household access point's | 2.4 GHz-only devices cope best with these, and neighbouring access points should not share a channel |
+| Security | WPA2-Personal, AES | the Qrevo supports WPA2. WPA3-only and some transition modes refuse IoT clients; WEP and open networks are unsupported |
+| Passphrase | long, random, the segment's alone | a device that learns it gains the segment and nothing else |
+| WPS | off | it joins a device with no passphrase |
+| Client isolation | on, if offered | appliances have no reason to reach one another. Turn it off only for a pair that needs it |
+| Guest network | off | a second network on the same bridge, which no rule here names |
+| UPnP, VPN client and server | off | as 06-segments.md §3.2 |
+| Remote, cloud or app management | off | a second way in, secured by someone else |
+| Admin account | renamed where the firmware allows; a long random password, in the password manager | its UI answers inside the segment, where no router rule sees the traffic |
+| Management restricted to named devices | to your admin machine, if offered | the only control over who reaches that UI from inside the segment |
+| Firmware | current before it goes in | its web UI is the one interface the appliances can always reach |
+| Its LAN ports | unused, or used only for appliances meant for the segment; labelled | in access-point mode they are bridged into VLAN 30 |
+| Its WAN port | empty, labelled | some models use it as the uplink in access-point mode; follow the manual, and leave nothing in the other |
+
+On most consumer hardware the mode change factory-resets the unit, so set the
+SSID and passphrase after it rather than before.
+
+## 6. Where it plugs in — and the television
+
+**The wall ports are home runs.** The TV's cable runs from its wall port to a
+port on the router, so a wall port's VLAN is decided at the cupboard end, not
+in the room. Any free wall port becomes the access point's by making its
+cupboard-end port an access port for VLAN 30 (§4.1, steps 2 and 3, or the
+switch profile of §4.2). Label both ends.
+
+**If the access point has to share the TV's wall port**, put a small managed
+switch behind the TV — any 802.1Q switch will do — set like this:
+
+| Port | VLAN 1 | VLAN 30 | PVID |
+|---|---|---|---|
+| to the wall | untagged | tagged | 1 |
+| the TV | untagged | not a member | 1 |
+| the access point | not a member | untagged | 30 |
+| any spare | untagged, or disabled | not a member | 1 |
+
+At the cupboard end, the port feeding that wall port becomes a trunk to
+match: VLAN 1 untagged with PVID 1, VLAN 30 tagged. The switch's own address
+belongs in VLAN 1, reserved on the router, behind a password of its own; it is
+one more device holding configuration nothing here backs up (§12).
+
+Three arrangements look equivalent and are not:
+
+- **An unmanaged switch behind the TV** puts both devices on one VLAN. If that
+  is VLAN 1, the access point's appliances are LAN members and the segment
+  isolates nothing; if it is VLAN 30, the TV is in the segment.
+- **The TV in one of the access point's LAN ports** is the TV in the segment.
+- **The TV on the IoT SSID** is the same, by radio.
+
+**The TV stays on the LAN**, as decided (06-segments.md §2.1; AGENTS.md §5).
+In this segment `media.${DOMAIN}` would answer it 403, because `lan-only` is
+`${LAN_SUBNET}` and `${WG_SUBNET}` exactly — and the fix is never to widen
+`lan-only`. Casting and AirPlay from the household's phones would stop at the
+boundary, which nothing here reflects across by decision, and the TV would
+become bannable. A TV segment, if one is ever wanted, is its own plan
+(06-segments.md §2.4 and §2.5), not this one.
+
+And never give the TV the IoT passphrase. A device in both segments at once
+joins them.
+
+**One more reason the VLAN stays off the Proxmox host's port.** A guest with
+no VLAN tag on the VLAN-aware `vmbr0` is a member of every VLAN from 2 to 4094
+that reaches the host, and can open a sub-interface on any of them.
+08-proxmox.md §5 now gives every LAN guest VLAN Tag 1, which closes that for
+VLAN `${DMZ_VLAN_ID}` as well; keeping VLAN 30 off the host's port is the
+second layer.
+
+## 7. AdGuard, the Pi and the standby
+
+**DNS works with no change.** A query from `192.168.30.x` arrives on
+`${LAN_IF}`, Docker DNATs it to AdGuard in prerouting, and the
+container-bridge accept for published ports admits it in `forward`
+(invariant 11). Nothing in the segment needs the Pi for anything else, and
+the Pi offers it nothing else (§1's table).
+
+**Attribution survives**, because the router routes between the segments and
+translates nothing. AdGuard's query log and Top clients show each appliance's
+own address. One address answering for the whole segment means the access
+point is still relaying DNS, or still routing.
+
+**Give each appliance a persistent client** in AdGuard, named for the device
+and identified by its reserved address, with filtering on. When a blocklist
+breaks an appliance's app, write a per-client exception in **Custom filtering
+rules** with `$client` rather than turning filtering off for anyone
+(06-segments.md §3.5). A blocklist that covers a vendor's connectivity-check
+hostname makes an appliance declare the network dead, which is
+indistinguishable from a real fault (06-segments.md §5).
+
+**No failover.** The standby's own firewall, `table inet standby`, admits
+DNS from `${LAN_SUBNET}` alone, so while the standby holds `${DNS_VIP}` the
+segment resolves nothing, and its appliances lose their cloud until the Pi
+takes the address back. Admitting the segment there is a change in
+selfhost-gateway-failover, recorded in AGENTS.md §7.29.
+
+**What the tools say about it:**
+
+- `make inventory` lists the segment's appliances that AdGuard has seen as
+  *outside every declared subnet*. That is expected: nothing in `.env`
+  declares the segment.
+- `./scripts/client-check.sh` is the LAN's check. Run from the IoT SSID it
+  fails its membership checks by design; §10 is the segment's own.
+- CrowdSec does not spare the segment: it is outside the whitelist and
+  `clientTrustedIPs`, and a decision against an appliance would cut its DNS
+  as well. Nothing CrowdSec reads sees the segment today — Traefik never
+  answers it and no host log is acquired — so only a decision added by hand
+  could.
+
+## 8. The vacuum
+
+### 8.1 What it needs
+
+- A visible 2.4 GHz network secured with WPA2 (or WPA). WEP, open and
+  enterprise networks are unsupported, and WPA3-only networks, hidden SSIDs
+  and unusual characters in the name or passphrase are the usual pairing
+  failures.
+- The internet: Roborock's cloud, its control path, over HTTPS and over MQTT
+  with TLS on 8883; NTP; firmware. The segment permits all of it.
+- DNS, through AdGuard.
+- Nothing on the LAN. Its local API, TCP 58867, is something a controller
+  connects to, not something the robot calls, and the segment admits
+  connections from the LAN — so a future controller on the LAN, Home
+  Assistant say, could still reach it. Integrations report that the robot
+  closes that API while it cannot reach its cloud.
+
+### 8.2 Moving it onto the segment
+
+The robot keeps one network. Moving it means resetting its Wi-Fi and pairing
+it again from the Roborock app; a Wi-Fi reset is not the factory reset the
+manual describes separately.
+
+1. Prove the segment first (§10's first block). Nothing below works on a
+   broken one, and the failure would look like the robot's.
+2. On the phone, join the IoT SSID for the duration, and keep the Roborock
+   app's location permission granted: Android and iOS both demand it before
+   an app may read the network's name.
+3. In the app, add the device: choose the model, or scan the QR code under the
+   robot's top cover, and reset its Wi-Fi as the app shows — holding the two
+   buttons it names until the robot announces the reset.
+4. Give it the IoT SSID's passphrase, join the robot's own hotspot, named
+   `roborock-vacuum-…` or similar, when the app asks, and return to the app.
+   A phone may offer to leave that hotspot, which has no internet, for mobile
+   data: stay on it.
+5. Wait for the app to report the robot online. It has joined the segment and
+   registered with the cloud.
+6. On the router, reserve `192.168.30.20` to the robot's MAC address, from the
+   IoT network's client list, and restart the robot so it takes that address.
+   Then the AdGuard client of §7.
+7. Return the phone to the household SSID and **forget the IoT network on
+   it**, or it may prefer it later and lose the household's services. The app
+   keeps working through the cloud.
+8. Remove any reservation the robot held on the LAN, and check the household
+   access point's client list no longer shows it.
+9. Watch the robot's queries in AdGuard for a day. Queries appearing is the
+   proof it uses the resolver; their absence is ambiguous (06-segments.md
+   §2.2).
+
+## 9. Which devices belong here
+
+| Device | Network | Why |
+|---|---|---|
+| Cloud-controlled appliances: robot vacuums, smart plugs and bulbs with their own Wi-Fi, purifiers, mowers | the segment | their control path is the vendor's cloud, and they need nothing at home but DNS |
+| Cameras and doorbells | the segment | the most attacked devices in any house, with the same control path |
+| The TV, a streaming stick, a speaker the household casts to | the LAN | discovery is multicast and stops at the boundary by decision, and Jellyfin answers the LAN alone |
+| A printer | the LAN | AirPrint and IPP Everywhere are found over mDNS |
+| A local controller, Home Assistant or a Zigbee bridge | the controller on the LAN, the appliances here | the controller opens the connections, which the segment admits |
+| Phones and laptops | the LAN | the onboarding tool, joining the IoT SSID only to pair (06-segments.md §3.4) |
+
+## 10. Prove it
+
+### 10.1 From a laptop on the IoT SSID
+
+Wi-Fi only — unplug its Ethernet, or a dual-homed laptop tests the LAN
+instead.
+
+```bash
+ip -4 addr                                    # 192.168.30.x, from the pool
+ip route                                      # default via 192.168.30.1
+sudo nmap --script broadcast-dhcp-discover -e <iface>   # one offer, from 192.168.30.1: the access point serves none
+nslookup example.com                          # Server: ${DNS_VIP}, and an answer
+dig +short example.com @${PI_LAN_IP}          # an answer: rule 1 covers both addresses
+curl -so /dev/null -w '%{http_code}\n' https://example.com   # 200: the internet
+ip -6 addr show scope global                  # nothing
+ip -6 route show default                      # nothing
+```
+
+In AdGuard's query log, those lookups carry the laptop's own `192.168.30.x`,
+never `192.168.30.2`.
+
+Every one of these must fail. Use TCP: an ICMP probe proves nothing about a
+rule written for TCP (06-segments.md §4).
+
+```bash
+for p in 22 80 443 3128 51821; do nc -vz -w3 ${PI_LAN_IP} $p; done
+nc -vz -w3 ${PROXMOX_HOST} 8006
+nc -vz -w3 ${DMZ_WEB_HOST} 80
+nc -vz -w3 ${STANDBY_LAN_IP} 22               # with failover on
+curl -skI -m5 https://${ROUTER_IP}/           # no login page, on either of
+curl -skI -m5 https://192.168.30.1/           #   the router's addresses
+nc -vz -w3 <a LAN laptop> 8080                # while `python3 -m http.server 8080` runs on it
+dig +time=3 +tries=1 example.com @1.1.1.1     # times out, with §4.3 applied
+```
+
+The listener stands in for every LAN device without a firewall of its own,
+the TV first among them. Unlike a ping, whether it answers does not depend on
+the target's ICMP policy (06-segments.md §4).
+
+### 10.2 From the LAN
+
+```bash
+curl -skI -m5 http://192.168.30.2/ | head -1  # from a machine in ${ADMIN_SUBNET}: the access point's UI answers (https:// if that is all it serves)
+./scripts/client-check.sh                     # still passes: nothing changed for the LAN
+```
+
+The first line is the proof that the rules are stateful: rule 2 refuses the
+segment's connections, not the replies to the LAN's. If it fails, the
+firmware's rule blocks both directions; the boundary still holds, but every
+connection into the segment, the access point's UI included, is lost with it.
+
+### 10.3 Which layer is holding
+
+Disable rules 2 and 3 for a minute and re-run §10.1's failures:
+
+- still failing: the Pi's 22, 51821, 80 and 443, Proxmox's 8006, the DMZ host
+  and the standby — each has a second layer of its own;
+- Squid's 3128 now connects and refuses:
+  `curl -s -o /dev/null -w '%{http_code}\n' -x http://${PI_LAN_IP}:3128 http://example.com`
+  prints 403;
+- the LAN laptop's listener now answers. The router is the only layer there.
+
+Enable the rules and run §10.1 again. If this step is skipped, record the
+second layers as untested.
+
+## 11. Rotate the household passphrase
+
+Every appliance moved here knew the household passphrase, and a device that
+knows it can rejoin the LAN, with everything 06-segments.md §1 lists, whenever
+it — or whoever controls it — chooses. The segment isolates nothing from a
+hostile appliance until the passphrase changes, and changing it is the only
+way to take it back (AGENTS.md §5, the guest-access row). Rotate it once,
+after the last appliance has moved, and enter the new one on every household
+device. The IoT passphrase is the appliances'; a household phone joins that
+network only to pair one, and forgets it afterwards.
+
+## 12. Keeping it true
+
+| What must hold | Where | Re-check after |
+|---|---|---|
+| VLAN 30's one member is the access point's port, untagged, with PVID 30 and out of VLAN 1 — or the switch's uplink, tagged | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry, which tags its VLAN on every port again |
+| VLAN 30 is on none of the Pi's, Proxmox's, the standby's, the household access point's or the TV's ports | the same | the same |
+| The three rules exist, are enabled, and are in order | the router's access control | a firmware update or a re-adoption, either of which can re-push a configuration without them |
+| The segment's DHCP still hands out `${DNS_VIP}` alone | the IoT network's DHCP | an adoption: controllers default to the gateway |
+| IPv6 still off on the segment | the IoT network | as for the LAN, 05-router.md §10 |
+| The access point still bridges, with DHCP, relay, WPS and remote management off | the access point | every firmware update or reset of it: re-run §10.1's first block |
+| The household passphrase has changed since the last appliance left the LAN | the household access point | once, and again if an appliance ever goes back |
+
+Export the router's configuration after the change, encrypted, as
+05-router.md §11 describes. The access point's configuration is in no backup
+(AGENTS.md §7.14): keep its settings beside its password in the password
+manager.
+
+## 13. What this does not do
+
+- **Touch telemetry.** The vacuum's traffic to its vendor leaves the house as
+  it did before (06-segments.md §1).
+- **Validate itself.** `make validate` passes identically with the rules
+  present, misordered or gone. §10 is the only proof, and only when re-run.
+- **Give every LAN device two layers.** The router's rule is the only thing
+  between an appliance and the TV, a phone or a laptop.
+- **Guard the access point from its own clients.** Traffic inside the segment
+  never reaches the router.
+- **Fail over.** The segment has no resolver while the standby holds
+  `${DNS_VIP}` (§7).
+- **Reach DNS over HTTPS.** As on the LAN, an appliance that brings its own
+  resolver on 443 is out of reach.
