@@ -581,6 +581,20 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
     if dmz is not None and addr in dmz:
         out.append("FAIL %s %s is inside DMZ_SUBNET %s" % (name, addr, dmz))
 
+# gateway.nft drops the VMs from sshd and wg-easy's API by address, and nft
+# reads a leading zero as octal and resolves a name (nftables 1.0.9, observed:
+# 192.168.0.022 loads as 192.168.0.18), so the drop would fall on another host.
+for name in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    raw = env.get(name, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address - gateway.nft drops that VM from sshd and wg-easy's API by it, "
+                   "and nft would read it as another host" % (name, raw))
+        continue
+    if addr.version != 4:
+        out.append("FAIL %s is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
+
 # Narrowed, trusted_admin is ADMIN_SUBNET alone: an ADMIN_SUBNET apart from the
 # LAN shuts every LAN address out of sshd, and one holding the whole LAN
 # narrows nothing.
@@ -2589,7 +2603,9 @@ print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host
 # @docker_nets, and a check that read only the rules spelling 51821 passed one
 # naming a range, or no port at all. Nothing on wg0 may wear another source:
 # a peer given a site-to-site range in wg-easy could otherwise send as
-# ADMIN_SUBNET, and nothing checks a source on its way in.
+# ADMIN_SUBNET, and nothing checks a source on its way in. Nor do the VMs,
+# which administer nothing and sit inside trusted_admin while that is the whole
+# LAN, so they are judged with the switch cleared, as the standby is.
 services = []
 wg = ipaddress.ip_network(env["WG_SUBNET"], strict=False)
 edge = [b for b in bridges if b[0] == "gw-edge"]
@@ -2609,6 +2625,11 @@ for label, senders, ports, daddr in (
     for port in ports:
         must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
+with cleared():
+    for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+        for port in (22, 51821):
+            must_drop(services, "input", inp, packets([(env["LAN_IF"], host(env[vm]))], [anyone], "tcp", [port]),
+                      lambda p: "%s (%s) to the host's tcp %d%s" % (vm, env[vm], port, later))
 # Nor any other service the host listens on, now or later: a peer reaches the
 # host for ICMP and WireGuard's own port alone.
 try:
@@ -2719,7 +2740,8 @@ for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
               % (label, loopback, p["oif"], to(p)))
 # The standby's drops to Traefik are its own (standby_forward), so it is not
 # one of the LAN hosts asked here. A published port is reached at one of the
-# host's addresses, loopback apart.
+# host's addresses, loopback apart. The LAN's 80 is also selfhost-media's
+# proof of Proxmox's firewall around its VM, which alone must find it shut.
 lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
 published_on = list(anyone.address_exclude(loopback))
 for label, sender, edge in (("the LAN", (env["LAN_IF"], lan_hosts), [80, 443, 3128]),
@@ -2931,15 +2953,15 @@ ORDERPY
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is
-  # the host: whatever reaches either from a container, the DMZ, a WireGuard
-  # peer or outside the LAN fails here, read as the chain walks, not as a rule
-  # is spelt.
+  # the host: whatever reaches either from a container, a VM, the DMZ, a
+  # WireGuard peer or outside the LAN fails here, read as the chain walks, not
+  # as a rule is spelt.
   if [[ -n "${services}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${services}"
   else
-    pass "no container, DMZ host, WireGuard peer or caller from outside the LAN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside, and a peer reaches no other service of the host's"
+    pass "no container, VM, DMZ host, WireGuard peer or caller from outside the LAN reaches sshd or wg-easy's API, gw_edge's route to wg-easy at PI_LAN_IP aside, and a peer reaches no other service of the host's"
   fi
 
   # Who of the LAN reaches them: the whole of it, or with TRUSTED_ADMIN_NARROW=1
@@ -3698,9 +3720,11 @@ if python3 -c 'import yaml' 2>/dev/null; then
     sed 's/^/      /' "${RENDERED}/.authentik.err"
   else
     access_rc=0
-    access="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
+    access="$(DOMAIN="${DOMAIN}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" VM_APPS_HOST="${VM_APPS_HOST:-}" \
+                LAN_SUBNET="${LAN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+                python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
-import glob, json, os, re, sys, yaml
+import glob, ipaddress, json, os, re, sys, yaml
 
 declared = json.load(open(sys.argv[1]))
 domain = os.environ["DOMAIN"]
@@ -4082,8 +4106,19 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # unless set (pkg/server/router/router.go L245-247), and of equals none for
 # certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
-# its name in any case; any other matcher this does not read leaves the
-# answer unknown, and unknown fails.
+# its name in any case, and ClientIP by the connection's own address
+# (L40-59), one IPv4 address or network here; any other matcher this does not
+# read leaves the answer unknown, and unknown fails. A request given by host
+# and client alone leaves its path, method and headers unknown, so True means
+# every such request.
+def client_in(arg, client):
+    try:
+        net = ipaddress.ip_network(arg, strict=False)
+    except ValueError:
+        return None
+    return ipaddress.ip_address(client) in net if net.version == 4 and client else None
+
+
 def matches(node, req):
     kind = node[0]
     if kind == "not":
@@ -4099,6 +4134,10 @@ def matches(node, req):
     try:
         if spelt(name, "Host") and len(args) == 1:
             return host_matches(args[0], req["host"])
+        if spelt(name, "ClientIP") and len(args) == 1:
+            return client_in(args[0], req.get("client"))
+        if "path" not in req:
+            return None
         if spelt(name, "Path") and len(args) == 1:
             return req["path"] == args[0]
         if spelt(name, "PathPrefix") and len(args) == 1:
@@ -4171,6 +4210,74 @@ for method, path, header, refused in (
         problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# The VMs sit inside home-only like any LAN host, and run what answers the
+# internet, the media VM's download clients above all. The recovery tools ask
+# for no second factor, Traefik's dashboard for nothing, so on each tool's
+# hosts a router on noop@internal must take every request either VM sends,
+# whatever its path, method and headers, and nothing at or above it may take
+# one but another refusal or Authentik's own routes. Every other LAN address
+# must still reach the tool's own router: a refusal wider than the VMs takes
+# the recovery tools from the house.
+RECOVERY = (("dashboard", "Traefik's dashboard", "nothing"), ("adguard", "AdGuard", "no second factor"),
+            ("wireguard", "wg-easy", "no second factor"))
+vms = []
+for var in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    try:
+        vms.append((var, ipaddress.IPv4Address(os.environ.get(var, ""))))
+    except ValueError:
+        problems.append("%s %r is not an IPv4 address, so whether the recovery tools are refused it is unverified"
+                        % (var, os.environ.get(var, "")))
+probes = set()
+try:
+    lan = ipaddress.ip_network(os.environ.get("LAN_SUBNET", ""), strict=False)
+except ValueError:
+    problems.append("LAN_SUBNET is not a network, so whether the rest of the LAN reaches the recovery tools is "
+                    "unverified")
+else:
+    near = {int(lan.network_address) + 1, int(lan.broadcast_address) - 1}
+    near |= {int(a) + step for _, a in vms for step in (-1, 1)}
+    try:
+        admins = ipaddress.ip_network(os.environ.get("ADMIN_SUBNET", ""), strict=False)
+        near |= {int(admins.network_address), int(admins.broadcast_address)}
+    except ValueError:
+        pass
+    probes = {ipaddress.ip_address(n) for n in near if int(lan.network_address) < n < int(lan.broadcast_address)}
+    probes -= {a for _, a in vms}
+identity = {name for name, (_, mws) in routers.items() if [m.split("@")[0] for m in mws] == ["chain-identity"]}
+recovery_hosts = []
+for key, label, asks in RECOVERY:
+    if key not in routers:
+        continue
+    if not named[key]:
+        problems.append("router %s names no host, so whether the VMs are refused %s is unverified" % (key, label))
+    for host in named[key]:
+        recovery_hosts.append(host)
+        for var, addr in vms:
+            req = {"host": host, "client": str(addr)}
+            refusals = [(rank, name) for rank, name, node, service in served
+                        if service == "noop@internal" and node and matches(node, req) is True]
+            if not refusals:
+                problems.append("no router on noop@internal takes every request %s (%s) sends to %s, so it reaches %s, "
+                                "which asks for %s" % (var, addr, host, label, asks))
+                continue
+            top, refusal = max(refusals)
+            for rank, name, node, service in served:
+                if rank >= top and service != "noop@internal" and name not in identity and \
+                        (matches(node, req) if node else None) is not False:
+                    problems.append("router %s, at priority %d, may take a request %s (%s) sends to %s %s %s at %d, "
+                                    "which refuses it: above that, only another refusal or Authentik's own routes may "
+                                    "answer a recovery tool's host" % (name, rank, var, addr, host,
+                                                                       "ahead of" if rank > top else "level with",
+                                                                       refusal, top))
+        for addr in sorted(probes):
+            winner, why = taken({"host": host, "path": "/", "method": "GET", "headers": {}, "client": str(addr)})
+            if winner is None:
+                problems.append("whether %s reaches %s from %s cannot be read from Traefik's routers: %s"
+                                % (host, label, addr, why))
+            elif winner[0] != key:
+                problems.append("GET / on %s from %s reaches router %s, not %s: the recovery tools must answer every "
+                                "LAN address but the VMs'" % (host, addr, winner[0], key))
+
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
@@ -4230,9 +4337,10 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
       "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
-      "returns to its own route and admits by group alone; and at %s Traefik refuses Homarr's MCP "
-      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route"
-      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host))
+      "returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
+      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; and "
+      "at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches"
+      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host, ", ".join(recovery_hosts)))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when

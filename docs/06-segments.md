@@ -47,7 +47,7 @@ rendered enumerations key on LAN membership:
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them |
-| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches |
+| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}` or `${VM_APPS_HOST}`, which `recovery-refused` answers 418 |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
@@ -64,7 +64,11 @@ One member is this deployment's own: the standby resolver at
 `${STANDBY_LAN_IP}` (docs/07-standby.md). It is the exception with written
 limits. `gateway.nft` drops it to 22 and 51821 above the `trusted_admin`
 accepts, and to everything Traefik publishes, so the `lan-only` and
-`clientTrustedIPs` rows reach nothing for it.
+`clientTrustedIPs` rows reach nothing for it. The VMs at `${VM_MEDIA_HOST}`
+and `${VM_APPS_HOST}` are two more: `gateway.nft` drops them to 22 and 51821
+above the same accepts, and Traefik's `recovery-refused` answers them 418 at
+the recovery tools, so the `trusted_admin` row reaches nothing for them and
+`home-only` no tool.
 Its own firewall keeps its containers' egress off every private address, so
 what it runs cannot use the rest of this table. The host keeps the CrowdSec
 whitelist and Squid rows, and the `lan_nets` row's reach into every DMZ host,

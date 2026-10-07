@@ -163,9 +163,9 @@ matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 4. **Six middleware chains, one per router, none open to the internet.**
-   `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, for the
-   tools that must work while Authentik is down and so ask for no second
-   factor), `chain-authenticated` (the LAN and VPN, plus forward auth and a
+   `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, the
+   VMs refused, for the tools that must work while Authentik is down and so ask
+   for no second factor), `chain-authenticated` (the LAN and VPN, plus forward auth and a
    rate limit), `chain-household` (the same without the rate limit, which a
    dashboard's first load exceeds: Homarr's), `chain-identity` (Authentik's own
    routes) and `chain-admin` (a narrower admin range, plus forward auth — a

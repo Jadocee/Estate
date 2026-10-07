@@ -107,6 +107,10 @@ table inet gateway {
     # LAN, so its drops come first; narrowed, they still do.
     jump standby_input
 
+    # So do the VMs, which run what answers the internet, the media VM's
+    # download clients above all, and administer nothing.
+    ip saddr { ${VM_MEDIA_HOST}, ${VM_APPS_HOST} } tcp dport { 22, 51821 } drop comment "the VMs are not administrators"
+
     ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"
     ip saddr @trusted_admin tcp dport 51821 accept comment "wg-easy UI, host namespace"
 

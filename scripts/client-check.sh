@@ -599,6 +599,8 @@ else
     bad "chain-recovery ADMITTED this WireGuard peer (traefik.${DOMAIN} → ${code}) from ${MYIP} — home-only has been widened to the tunnel"
   elif [[ "${code}" == "403" ]]; then
     bad "chain-recovery refused this client (403) — home-only no longer covers ${MYIP:-this address}"
+  elif [[ "${code}" == "418" ]]; then
+    bad "recovery-refused took this client for a VM (traefik.${DOMAIN} → 418) — ${MYIP:-this address} is VM_MEDIA_HOST or VM_APPS_HOST, or the router names more than the VMs"
   elif [[ "${code}" =~ ^(200|30[1278])$ ]]; then
     pass "chain-recovery admits this client (traefik.${DOMAIN} → ${code})"
   else
