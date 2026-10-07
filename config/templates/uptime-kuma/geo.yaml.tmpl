@@ -1,0 +1,13 @@
+# requires: GEO_ALLOW
+# The conditions schedule.sh installs gateway-geo.timer under.
+monitors:
+  geo:
+    name: WireGuard geoblock list
+    group: jobs
+    type: push
+    job: gateway-geo
+    # A week and a day, as for the drill: weekly, up to 30 minutes late, and
+    # bounded at 20 (schedule.sh). A week whose list is already loaded reports
+    # too, so silence is a timer that stopped, not a month DB-IP has not
+    # published.
+    interval: 691200

@@ -90,14 +90,14 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
 
-# standby.nft renders only while failover is configured, and iot.nft only
-# while IOT_SUBNET is set; each fills chains gateway.nft declares empty. Loaded
-# as one file, none is ever live without the others, and /etc/nftables.conf
-# holds exactly what was loaded. Checked before anything is touched, so a
-# candidate nft rejects never needs a revert.
+# standby.nft renders only while failover is configured, iot.nft only while
+# IOT_SUBNET is set and geo.nft only while GEO_ALLOW is; each fills chains
+# gateway.nft declares empty. Loaded as one file, none is ever live without
+# the others, and /etc/nftables.conf holds exactly what was loaded. Checked
+# before anything is touched, so a candidate nft rejects never needs a revert.
 CANDIDATE="${STAGE}/candidate.nft"
 cat "${STAGE}/nftables/gateway.nft" >"${CANDIDATE}"
-for part in standby iot; do
+for part in standby iot geo; do
   if [[ -f "${STAGE}/nftables/${part}.nft" ]]; then
     cat "${STAGE}/nftables/${part}.nft" >>"${CANDIDATE}"
   fi
@@ -385,6 +385,12 @@ if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make 
   rm -rf "${BACKUP}"
   echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone;"
   echo "network units kept."
+  # The load declared geo_allow as every address again. A list that cannot be
+  # put back leaves WireGuard as it was, which is no reason to undo the rest.
+  if [[ -n "${GEO_ALLOW:-}" ]]; then
+    "${ROOT}/scripts/geo-allow.sh" --cached ||
+      echo "WARNING: geo_allow admits every country until sudo ./scripts/geo-allow.sh succeeds." >&2
+  fi
 else
   trap - ERR INT TERM HUP
   revert

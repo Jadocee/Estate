@@ -5,7 +5,7 @@ COMPOSE := docker compose
         backup-push check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
-        failover handover reclaim failover-status standby-sync
+        failover handover reclaim failover-status standby-sync geo
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -105,6 +105,9 @@ restore: ## Restore a backup: make restore FROM=/srv/backup/gateway/20260101-030
 dmz: ## Apply VLAN and firewall policy (auto-reverts after 120s)
 	@sudo ./scripts/dmz-setup.sh
 
+geo: ## Load GEO_ALLOW's countries into the WireGuard geoblock now [FILE=dbip-country-lite-YYYY-MM.csv.gz] [FORCE=1]
+	@sudo ./scripts/geo-allow.sh $(if $(FILE),--file $(FILE)) $(if $(filter 1,$(FORCE)),--force)
+
 bouncer: ## Install the host CrowdSec firewall bouncer (nftables)
 	@sudo ./scripts/bouncer-setup.sh
 
@@ -128,7 +131,7 @@ standby-sync: ## Push AdGuard settings to the standby now and verify (FORCE=1 ov
 	    { echo "Failed, or not installed. See: journalctl -u gateway-standby-sync.service -n 60" >&2; exit 1; }; \
 	fi
 
-schedule: ## Install log rotation, pruning, the nightly backup, weekly drill, standby sync and heartbeat
+schedule: ## Install log rotation, pruning, the nightly backup, weekly drill, standby sync, heartbeat and geoblock list
 	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans

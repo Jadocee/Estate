@@ -306,7 +306,7 @@ def nft_grants():
     # DMZ_IF's on the DMZ's own addresses: it says which addresses arrive
     # there, and what they reach is granted by the interface.
     texts = {}
-    for f in ("gateway.nft", "standby.nft", "iot.nft"):
+    for f in ("gateway.nft", "standby.nft", "iot.nft", "geo.nft"):
         if f == "gateway.nft" or (pathlib.Path(rendered) / "nftables" / f).exists():
             # As nftables 1.1.3 reads it (src/scanner.l:132-135): a quoted
             # string is one token, so a # in a log prefix comments nothing out,
@@ -322,6 +322,10 @@ def nft_grants():
                 if re.match(r"chain\s", line):
                     chain = line.split()[1]
                 if not re.search(r"\bsaddr\b", line) or re.match(r"typeof\s", line):
+                    continue
+                # The geoblock only narrows the WireGuard port, which input
+                # grants to any source: a country admitted there gains nothing.
+                if chain == "geo_input":
                     continue
                 verdict = (re.findall(r"\b(accept|drop|reject|masquerade)(?:\s+with\s.*)?$", line) or [None])[0]
                 negated = re.search(r"\bsaddr\s+(?:!=|ne\b)", line) is not None

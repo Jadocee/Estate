@@ -787,6 +787,24 @@ else
   pass "the IoT network's firewall rules render $([[ -n "${IOT_SUBNET:-}" ]] && echo "for ${IOT_SUBNET}" || echo "only when IOT_SUBNET is set, so none exist now")"
 fi
 
+# geo.nft opens with `# requires: GEO_ALLOW` likewise, and GEO_ALLOW is what
+# geo-allow.sh takes: two-letter ISO 3166 codes, which it refuses otherwise.
+read -ra geo_codes <<<"$(tr ',' ' ' <<<"${GEO_ALLOW:-}")"
+geo_bad=""
+for code in "${geo_codes[@]}"; do
+  [[ "${code^^}" =~ ^[A-Z]{2}$ ]] || geo_bad+=" '${code}'"
+done
+if [[ -n "${geo_bad}" ]]; then
+  bad "GEO_ALLOW holds${geo_bad}, not a two-letter ISO 3166 country code such as AU, which geo-allow.sh refuses"
+fi
+if [[ -n "${GEO_ALLOW:-}" && ! -f "${RENDERED}/nftables/geo.nft" ]]; then
+  bad "nftables/geo.nft did not render although GEO_ALLOW is set"
+elif [[ -z "${GEO_ALLOW:-}" && -f "${RENDERED}/nftables/geo.nft" ]]; then
+  bad "nftables/geo.nft rendered although GEO_ALLOW is empty — its template has lost its '# requires:' line"
+else
+  pass "the WireGuard geoblock renders $([[ -n "${GEO_ALLOW:-}" ]] && echo "for ${GEO_ALLOW}" || echo "only when GEO_ALLOW is set, so none exists now")"
+fi
+
 # api@internal serves every plugin option to the LAN and WireGuard peers, so the
 # bouncer key reaches Traefik as a file outside the directory its file provider
 # reads (AGENTS.md §5). The key is handed to grep on a descriptor, not argv. A
@@ -1744,12 +1762,12 @@ else
 fi
 
 # What dmz-setup.sh loads: gateway.nft, then standby.nft when failover is
-# configured and iot.nft when IOT_SUBNET is set, into the chains it declares
-# empty. Checked as that one file.
+# configured, iot.nft when IOT_SUBNET is set and geo.nft when GEO_ALLOW is,
+# into the chains it declares empty. Checked as that one file.
 NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
 if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   cat "${RENDERED}/nftables/gateway.nft" >"${NFT_LOADED}"
-  for part in standby iot; do
+  for part in standby iot geo; do
     if [[ -f "${RENDERED}/nftables/${part}.nft" ]]; then
       cat "${RENDERED}/nftables/${part}.nft" >>"${NFT_LOADED}"
     fi
@@ -1839,7 +1857,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
-                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" GEO_ALLOW="${GEO_ALLOW:-}" \
                 python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
@@ -2063,8 +2081,8 @@ def body(name):
 
 
 def chain(name):
-    # A standby or IoT chain holds only accepts, drops and jumps to other such
-    # chains: the first two are final for the chain that jumped, and what falls
+    # A standby, IoT or geo chain holds only accepts, drops and jumps to other
+    # such chains: the first two are final for the chain that jumped, and what falls
     # through a nested jump comes back to the rule after it, so reading each
     # chain's rules in place of its jump, all the way down, is exact. A jump
     # back into a chain already being read, or one more than 16 chains deep,
@@ -2072,7 +2090,7 @@ def chain(name):
     def inline(rules, seen):
         found = []
         for r in rules:
-            m = re.fullmatch(r"jump ((?:standby|iot)_\w+)", r)
+            m = re.fullmatch(r"jump ((?:standby|iot|geo)_\w+)", r)
             if m and (m.group(1) in seen or len(seen) > 16):
                 out.append("FAIL %s jumps to %s, which this check does not read in place: %s"
                            % (seen[-1], m.group(1), "a chain it is already inside, " + " -> ".join(
@@ -2209,7 +2227,8 @@ class Besides(tuple):
 
 
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
-             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status")}
+             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status"),
+             ("meta", "nfproto")}
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
 UNMODELLED = {("icmp", "type"), ("icmp", "code")}
@@ -2267,6 +2286,10 @@ def field(sel, values, pkt):
         # Whether Docker DNAT'd the flow, the one status read here; None where
         # the packet may or may not have been.
         return pkt["dnat"] if values == ["dnat"] else None
+    if sel == ("meta", "nfproto"):
+        # Every packet asked about here is IPv4; a family given by number is
+        # not read.
+        return "ipv4" in values if set(values) <= {"ipv4", "ipv6"} else None
     return None
 
 
@@ -2368,13 +2391,13 @@ def walk(rules, pkt, grant=False, raw=False, whole=False):
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
-    where its standby and IoT jumps sit, those jumps are passed over; in a chain()
+    where its standby, IoT and geo jumps sit, those jumps are passed over; in a chain()
     every one has been read in place, and one left is judged like any rule.
     Asking whether all of it is admitted (whole), an accept that may match
     admits no more than part of it and passes the rest on."""
     pkt = at_hook(rules, pkt)
     for i, r in enumerate(rules):
-        if raw and re.fullmatch(r"jump (?:standby|iot)_\w+", r):
+        if raw and re.fullmatch(r"jump (?:standby|iot|geo)_\w+", r):
             continue
         verdict, match = judge(r, pkt)
         if verdict is None or match is False:
@@ -2448,12 +2471,12 @@ def must_drop(sink, base, rules, pkts, what):
 
 
 # --- VRRP and the standby's chains ------------------------------------------
-for name in sorted({"standby_vrrp", "standby_input", "standby_forward", "iot_forward"} |
-                   {n for n in CHAINS if n.startswith(("standby_", "iot_"))}):
+for name in sorted({"standby_vrrp", "standby_input", "standby_forward", "iot_forward", "geo_input"} |
+                   {n for n in CHAINS if n.startswith(("standby_", "iot_", "geo_"))}):
     for r in body(name):
-        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump (?:standby|iot)_\w+", r)):
-            out.append("FAIL %s holds '%s' - a standby or IoT chain holds only accepts, drops and jumps to other "
-                       "such chains, which is what lets a jump to it be read as its rules in place" % (name, r))
+        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump (?:standby|iot|geo)_\w+", r)):
+            out.append("FAIL %s holds '%s' - a standby, IoT or geo chain holds only accepts, drops and jumps to "
+                       "other such chains, which is what lets a jump to it be read as its rules in place" % (name, r))
 
 for own in ("input", "forward"):
     if own in CHAINS and (CHAINS[own]["hook"] != own or CHAINS[own]["type"] != "filter"):
@@ -2533,11 +2556,19 @@ not_dns = ["1-52", "54-65535"]
 stops_iot = [p for oif in [b[0] for b in bridges] + ["docker0"] for p in
              packets(segment, docker, "tcp", not_dns, oif, dnat=True, orig=published_on) +
              packets(segment, docker, "udp", not_dns, oif, dnat=True, orig=published_on)]
+# What geo_input stops: a new handshake on WireGuard's port from outside the
+# countries, which any caller from outside the LAN stands in for here, so a
+# jump below the port's accept fails whether or not GEO_ALLOW is set.
+wg_dport = [env["WG_PORT"]] if env["WG_PORT"].isdigit() else ["0"]
+wg_from = lambda srcs: packets([(env["LAN_IF"], srcs)], host(env["PI_LAN_IP"]), "udp", wg_dport)
+stops_geo = wg_from(outside)
 for target, rules, stops, what in (
         ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
         ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first" + later),
         ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first"),
-        ("iot_forward", raw_fwd, stops_iot, "which admits the IoT network to what its drop exists to stop first")):
+        ("iot_forward", raw_fwd, stops_iot, "which admits the IoT network to what its drop exists to stop first"),
+        ("geo_input", raw_in, stops_geo, "which admits a WireGuard handshake from outside GEO_ALLOW's countries "
+                                         "first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
     if stops is None:
@@ -2967,6 +2998,58 @@ if iot_net is not None:
         print("IOTOK the IoT network %s reaches AdGuard alone of what this Pi forwards - no other published port, "
               "DMZ host, peer or anything beyond - and neither sshd nor wg-easy's API" % iot_net)
 print("\n".join("IOT " + m for m in seg))
+
+# The geoblock. As loaded, geo_allow holds every address, so until
+# geo-allow.sh has put a list in, every country reaches WireGuard's port. With
+# a list in, a stand-in country here, a new handshake from anywhere else
+# stops, and the country's and the private ranges' pass. Asked only when
+# GEO_ALLOW is set; the jump's place is checked either way, above.
+geo = []
+if env["GEO_ALLOW"]:
+    private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    country = [ipaddress.ip_network("203.0.113.0/24")]
+
+    def minus(have, cuts):
+        for c in cuts:
+            have = [piece for h in have for piece in addr_cut(h, c)]
+        return have
+
+    def admitted(srcs, what):
+        for pkt in wg_from(srcs):
+            verdict, at = walk(inp, pkt, grant=True)
+            if verdict != "accept":
+                geo.append("input %s a new WireGuard handshake from %s%s" % (
+                    {"drop": "drops", "maybe": "may not admit", "policy": "never admits"}[verdict], what,
+                    " at '%s'" % inp[at] if at is not None else ""))
+
+    # The packets above are IPv4's, so IPv6's drop is read as written: its two
+    # matches, in either order, and the verdict.
+    def v6_drop(r):
+        toks = [t for t in r.items if t != "counter"]
+        return (len(toks) == 7 and toks[-1] == "drop" and all(isinstance(t, str) for t in toks) and
+                {tuple(toks[0:3]), tuple(toks[3:6])} == {("udp", "dport", env["WG_PORT"]), ("meta", "nfproto", "ipv6")})
+
+    if not any(v6_drop(r) for r in body("geo_input")):
+        geo.append("geo_input does not hold 'udp dport %s meta nfproto ipv6 drop', so a handshake over IPv6, which "
+                   "geo_allow cannot place, reaches WireGuard from any country" % env["WG_PORT"])
+    if SETS.get("geo_allow") is None:
+        geo.append("geo_allow holds nothing this check can read, so what the geoblock admits is unverified")
+    else:
+        admitted(outside, "outside the LAN before geo-allow.sh has loaded a list, which leaves the tunnel shut "
+                          "whenever the list cannot be fetched")
+        kept = SETS["geo_allow"]
+        SETS["geo_allow"] = [str(n) for n in country]
+        try:
+            must_drop(geo, "input", inp, wg_from(minus([anyone], country + private + [lan])),
+                      lambda p: "a new WireGuard handshake from outside GEO_ALLOW's countries")
+            admitted(country, "the countries geo-allow.sh has loaded")
+            admitted(private, "a private range, the LAN's own through the router's NAT loopback")
+        finally:
+            SETS["geo_allow"] = kept
+    if not geo:
+        print("GEOOK with GEO_ALLOW=%s, a new WireGuard handshake comes from the countries geo-allow.sh loads and the "
+              "private ranges alone, never over IPv6, and from every country until it has loaded them" % env["GEO_ALLOW"])
+print("\n".join("GEO " + m for m in geo))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
@@ -2980,6 +3063,7 @@ ORDERPY
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
     order+=$'\nDDNS the DDNS updater\'s egress is unverified'
     [[ -n "${IOT_SUBNET:-}" ]] && order+=$'\nIOT what the IoT network reaches on this Pi is unverified'
+    [[ -n "${GEO_ALLOW:-}" ]] && order+=$'\nGEO which countries reach WireGuard\'s port is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
@@ -2991,6 +3075,8 @@ ORDERPY
   adminok="$(sed -n 's/^ADMINOK //p' <<<"${order}")"
   iots="$(sed -n 's/^IOT //p' <<<"${order}")"
   iotok="$(sed -n 's/^IOTOK //p' <<<"${order}")"
+  geos="$(sed -n 's/^GEO //p' <<<"${order}")"
+  geook="$(sed -n 's/^GEOOK //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -3094,6 +3180,21 @@ ORDERPY
     bad "what the IoT network reaches on this Pi is unverified: the walk reported nothing"
   else
     note "no IoT network is declared (IOT_SUBNET is empty): iot_forward stays empty, jumped to where it will need to be"
+  fi
+
+  # WireGuard's port, the one thing the router forwards, answers a handshake
+  # from GEO_ALLOW's countries alone once geo-allow.sh has loaded them, and
+  # from every country until then (docs/03-security.md).
+  if [[ -n "${geos}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${geos}"
+  elif [[ -n "${geook}" ]]; then
+    pass "${geook}"
+  elif [[ -n "${GEO_ALLOW:-}" ]]; then
+    bad "which countries reach WireGuard's port is unverified: the walk reported nothing"
+  else
+    note "no geoblock (GEO_ALLOW is empty): WireGuard's port takes a handshake from any country, and answers only a peer's"
   fi
 
   # The DDNS updater holds a token that edits WG_HOST's zone and needs only
@@ -6080,7 +6181,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

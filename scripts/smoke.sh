@@ -1330,6 +1330,99 @@ else
   fi
 fi
 
+# The WireGuard geoblock, while GEO_ALLOW names countries. Every load of the
+# ruleset declares geo_allow as every address, and only geo-allow.sh puts the
+# list back, so the set as loaded is compared with the list it last built: one
+# that admits every country, or anything but that list, is a geoblock in name
+# only, and passes every check that reads the files. A list whose month began
+# more than 45 days ago is the age at which geo-allow.sh itself fails.
+if [[ -n "${GEO_ALLOW:-}" ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
+  if ! need nft || ! need python3; then
+    skip "the WireGuard geoblock — nft or python3 is not installed"
+  elif ! geo_set="$("${nftq[@]}" -j list set inet gateway geo_allow 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "the WireGuard geoblock — nft needs root; re-run with sudo to check it"
+    else
+      bad "GEO_ALLOW is set and geo_allow is not loaded, so every country reaches WireGuard's port: make dmz"
+    fi
+  else
+    geo="$(python3 -c '
+import ipaddress, json, os, re, sys
+from datetime import datetime, timezone
+
+wanted = " ".join(sorted({c.upper() for c in re.split(r"[\s,]+", sys.argv[1]) if c}))
+collapse = lambda nets: list(ipaddress.collapse_addresses(nets))
+try:
+    elems = next(o["set"] for o in json.load(sys.stdin)["nftables"] if "set" in o).get("elem") or []
+except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+    sys.exit(print("FAIL geo_allow could not be read as nft -j lists it"))
+live = []
+for e in elems:
+    if isinstance(e, dict) and "elem" in e:
+        e = e["elem"].get("val")
+    if isinstance(e, str):
+        live.append(ipaddress.ip_network(e))
+    elif isinstance(e, dict) and "prefix" in e:
+        live.append(ipaddress.ip_network("%s/%s" % (e["prefix"]["addr"], e["prefix"]["len"])))
+    elif isinstance(e, dict) and "range" in e:
+        live.extend(ipaddress.summarize_address_range(*map(ipaddress.ip_address, e["range"])))
+    else:
+        sys.exit(print("FAIL geo_allow holds %r, which this check does not read" % (e,)))
+live = collapse(live)
+if live == [ipaddress.ip_network("0.0.0.0/0")]:
+    sys.exit(print("FAIL geo_allow admits every country: nothing has put the list back since the ruleset last "
+                   "loaded (sudo ./scripts/geo-allow.sh)"))
+state, built = {}, []
+try:
+    for line in open(os.path.join(sys.argv[2], "state")):
+        k, _, v = line.rstrip("\n").partition("=")
+        state[k] = v
+    for line in open(os.path.join(sys.argv[2], "geo_allow.nft")):
+        m = re.fullmatch(r"add element inet gateway geo_allow \{ (.*) \}\n?", line)
+        if m:
+            built.extend(ipaddress.ip_network(n) for n in m.group(1).split(", "))
+except (OSError, ValueError) as e:
+    sys.exit(print("FAIL geo_allow holds %d prefixes, and the list geo-allow.sh last built cannot be read: %s"
+                   % (len(live), e)))
+if state.get("countries") != wanted:
+    sys.exit(print("FAIL the list loaded was built for %s, and GEO_ALLOW names %s: sudo ./scripts/geo-allow.sh"
+                   % (state.get("countries") or "no country", wanted)))
+if collapse(built) != live:
+    sys.exit(print("FAIL geo_allow holds %d prefixes, not the %d of the list geo-allow.sh last built for %s"
+                   % (len(live), len(collapse(built)), wanted)))
+try:
+    month = datetime.strptime(state.get("month", ""), "%Y-%m").date()
+except ValueError:
+    sys.exit(print("FAIL the list loaded names no month of the DB-IP list it was built from: sudo ./scripts/geo-allow.sh"))
+age = (datetime.now(timezone.utc).date() - month).days
+if age > 45:
+    sys.exit(print("FAIL the list loaded is the DB-IP list for %s, %d days old, so the weekly fetch is failing: "
+                   "journalctl -u gateway-geo" % (month.strftime("%Y-%m"), age)))
+print("OK geo_allow holds the %d prefixes geo-allow.sh built for %s from the DB-IP list for %s, %d days old"
+      % (len(live), wanted, month.strftime("%Y-%m"), age))
+' "${GEO_ALLOW}" /var/lib/gateway-geo <<<"${geo_set}" 2>&1)"
+    geo_drops="$("${nftq[@]}" -j list chain inet gateway geo_input 2>/dev/null | python3 -c '
+import json, sys
+try:
+    rules = [o["rule"] for o in json.load(sys.stdin)["nftables"] if "rule" in o]
+    print(sum(e["counter"].get("packets", 0) for r in rules for e in r.get("expr", [])
+              if isinstance(e, dict) and isinstance(e.get("counter"), dict)))
+except (ValueError, KeyError, TypeError, AttributeError):
+    pass
+')"
+    case "${geo}" in
+      OK*) pass "${geo#OK }; ${geo_drops:-an unknown number of} handshakes from elsewhere dropped since the ruleset loaded" ;;
+      FAIL*) bad "${geo#FAIL }" ;;
+      *) bad "the WireGuard geoblock could not be compared with its list: ${geo}" ;;
+    esac
+  fi
+  if need systemctl && ! { systemctl is-enabled --quiet gateway-geo-restore.service 2>/dev/null &&
+                           systemctl is-active --quiet gateway-geo.timer 2>/dev/null; }; then
+    bad "gateway-geo.timer or gateway-geo-restore.service is not installed — run 'make schedule'; until then every ruleset load admits every country"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # wg-easy. From 15 it keeps its configuration in its own database, seeded once
 # from INIT_*, so .env reaches it only through wg-easy-config.sh, which make

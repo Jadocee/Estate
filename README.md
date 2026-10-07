@@ -263,11 +263,12 @@ matches the resolved address.
 │   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
 │   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
+│   ├── geo-allow.sh          GEO_ALLOW's countries into the WireGuard geoblock, from DB-IP's monthly list
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync, heartbeat
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync, heartbeat, geoblock list
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
@@ -312,7 +313,7 @@ Either comparison says "not checked" when its checkout is absent.
 | [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps — read before changing anything |
 | [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
-| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
+| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, forward auth, logging |
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media VM |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
