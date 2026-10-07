@@ -472,10 +472,12 @@ proxying path is unaffected.
   would otherwise delete addresses it did not add, keepalived's `${DNS_VIP}`
   among them.
 - On Proxmox: make `vmbr0` VLAN-aware, then set VLAN tag 20 on the network
-  device of each DMZ VM. The DMZ VM's gateway is `${DMZ_PI_IP}`, its DNS is
-  `${PI_LAN_IP}` — not `${DNS_VIP}`, which the standby can hold, on the LAN
-  the DMZ may not reach. Use static addressing — no DHCP is provided on the DMZ
-  by design, so an attacker gains nothing from a rogue DHCP request.
+  device of each DMZ VM, and VLAN tag 1 on every other guest's, which with no
+  tag joins every VLAN the bridge carries. The DMZ VM's gateway is
+  `${DMZ_PI_IP}`, its DNS is `${PI_LAN_IP}` — not `${DNS_VIP}`, which the
+  standby can hold, on the LAN the DMZ may not reach. Use static addressing —
+  no DHCP is provided on the DMZ by design, so an attacker gains nothing from
+  a rogue DHCP request.
 
 ### Applying it safely
 

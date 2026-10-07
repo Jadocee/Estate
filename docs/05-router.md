@@ -341,7 +341,10 @@ serves DHCP on the DMZ:
 | DNS | `${PI_LAN_IP}`, the only resolver the DMZ may use |
 
 The Proxmox host itself takes no address in VLAN `${DMZ_VLAN_ID}` — no
-`vmbr0.${DMZ_VLAN_ID}` interface — for the reason the router takes none.
+`vmbr0.${DMZ_VLAN_ID}` interface — for the reason the router takes none. And
+every other guest on `vmbr0` takes VLAN Tag 1, never none: with no tag,
+Proxmox makes its port a member of VLAN `${DMZ_VLAN_ID}` as well, and root in
+it can join the DMZ past the Pi (docs/08-proxmox.md §5).
 
 **7. The Pi.** `make dmz` creates `${DMZ_IF}`, VLAN `${DMZ_VLAN_ID}` on
 `${LAN_IF}`, with `${DMZ_PI_IP}/24`, and loads the ruleset; type `keep` within

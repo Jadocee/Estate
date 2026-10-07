@@ -195,7 +195,15 @@ Then click **Apply Configuration**.
 
 The VLAN-aware bridge carries VLAN `${DMZ_VLAN_ID}` to the DMZ's VMs. Each of
 them takes VLAN Tag `${DMZ_VLAN_ID}` on its network device (docs/05-router.md
-§4, step 6); a LAN VM's device takes no tag.
+§4, step 6), and every other guest, VM or container, takes **VLAN Tag 1**.
+No tag is not VLAN 1 alone on this bridge: Proxmox then makes the guest's port
+a member of every VLAN from 2 to 4094 as well, so root in the guest can open a
+sub-interface on VLAN `${DMZ_VLAN_ID}` and stand among the DMZ's hosts, where
+the Pi never sees what it sends them. Proxmox's firewall does not stop it
+either: of a tagged frame it checks the source MAC alone. Tag 1 leaves the
+port in VLAN 1 alone, untagged, which changes nothing the guest sends or
+receives. It belongs on this VLAN-aware bridge only; on one that is not,
+Proxmox would send the guest's traffic tagged.
 
 The host takes no address in VLAN `${DMZ_VLAN_ID}`, so there is no
 `vmbr0.${DMZ_VLAN_ID}`. An address there would let the DMZ reach the host
@@ -325,7 +333,7 @@ topic is the credential.
   - the GTX 1070 Ti of its section 3;
   - once it runs, Proxmox's firewall around it, its section 6, which needs
     section 8 here.
-- **The apps VM.** Bridged to `vmbr0`, with no VLAN tag, at
+- **The apps VM.** Bridged to `vmbr0`, with VLAN Tag 1 (section 5), at
   `${VM_APPS_HOST}`. Its UI is on 8080, where the `apps` route forwards
   (docs/04-services.md).
 - **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
@@ -343,6 +351,7 @@ ip -br addr show vmbr0               # UP, 192.168.0.10/24
 ip route show default                # default via 192.168.0.1: the router, not the Pi
 grep nameserver /etc/resolv.conf     # 192.168.0.2, then 1.1.1.1
 bridge -c vlan show dev nic0         # 1 PVID Egress Untagged, and 2-4094: the bridge is VLAN-aware
+bridge -c vlan show | grep -A1 -E '^(tap|fwpr)'   # each guest: VLAN 1, or ${DMZ_VLAN_ID}; 2-4094 beneath one is a guest with no tag
 pve-firewall status                  # Status: enabled/running, once section 8 is done
 ```
 
@@ -355,7 +364,8 @@ On the gateway, Uptime Kuma's *Proxmox VE* monitor is up.
 
 Re-check sections 5 and 8 after a reinstall, or after a major upgrade:
 
-- the bridge's VLAN awareness;
+- the bridge's VLAN awareness, and every guest's VLAN tag, a new one's
+  included;
 - the resolvers;
 - the `local_network` alias, which is the part that silently readmits the
   whole LAN if it goes missing.
