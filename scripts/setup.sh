@@ -48,7 +48,7 @@ STEPS=(
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
-  "schedule|yes|Log rotation, pruning, backup, drill, standby sync, heartbeat (scripts/schedule.sh)"
+  "schedule|yes|Log rotation, pruning, backup, drill, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
@@ -595,7 +595,7 @@ firewall_current() {
     trap 'rm -rf "${stage}"' EXIT
     render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1
     cat "${stage}/nftables/gateway.nft" > "${stage}/candidate"
-    for part in standby iot; do
+    for part in standby iot geo; do
       if [[ -f "${stage}/nftables/${part}.nft" ]]; then
         cat "${stage}/nftables/${part}.nft" >> "${stage}/candidate"
       fi

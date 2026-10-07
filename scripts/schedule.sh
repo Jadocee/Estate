@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the gateway's scheduled host maintenance: log rotation, archive
-# pruning, the nightly backup and the weekly restore drill, and the off-box
-# heartbeat when HEARTBEAT_URL is set.
+# pruning, the nightly backup and the weekly restore drill, the off-box
+# heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's weekly
+# list when GEO_ALLOW is.
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design
@@ -406,6 +407,94 @@ else
   HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL: a Pi that is off, or offline, tells nobody (AGENTS.md §7.19)"
 fi
 
+# The WireGuard geoblock's list, guarded on GEO_ALLOW (docs/03-security.md).
+# Every load of the ruleset declares geo_allow as every address again: a boot,
+# an nftables restart, the try-restart Debian's package runs on each upgrade,
+# a reload. So gateway-geo-restore.service puts the last list back after each:
+# nftables.service wants it, so each start of that unit starts it too, and
+# RemainAfterExit= keeps it active, without which ReloadPropagatedFrom= would
+# pass it by; being active, it is restarted only through PartOf=. No
+# OnFailure= there: a list it cannot put back leaves every country admitted,
+# which make smoke fails.
+# The fetch is weekly although DB-IP publishes monthly: a week that finds the
+# month's list loaded downloads nothing and still reports to Uptime Kuma, so a
+# timer that stopped is missed within eight days. Mondays at 04:40, clear of
+# the backup, its push and the drill. Persistent=true fetches a week missed
+# while the Pi was off at the next boot. It runs once now, because until a
+# list loads the geoblock admits every country.
+if [[ -n "${GEO_ALLOW:-}" ]]; then
+  cat >/etc/systemd/system/gateway-geo-restore.service <<GEORESTORE
+[Unit]
+Description=Put GEO_ALLOW's countries back in the WireGuard geoblock after each ruleset load
+After=nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/geo-allow.sh --cached
+ExecReload=${ROOT}/scripts/geo-allow.sh --cached
+# A load takes seconds; a GEO_ALLOW changed since reads the kept download
+# whole, and another run may hold the lock for five minutes.
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=nftables.service
+GEORESTORE
+
+  cat >/etc/systemd/system/gateway-geo.service <<GEO
+[Unit]
+Description=Fetch DB-IP's country list and load GEO_ALLOW's countries into the WireGuard geoblock
+Wants=network-online.target
+After=network-online.target nftables.service gateway-geo-restore.service
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/geo-allow.sh
+${CLEARCOUNT}
+${KUMAPUSH}
+# Two downloads of five minutes at most, the build, and five more for the lock.
+TimeoutStartSec=20min
+GEO
+
+  cat >/etc/systemd/system/gateway-geo.timer <<'GEOTIMER'
+[Unit]
+Description=Weekly refresh of the WireGuard geoblock's country list
+
+[Timer]
+OnCalendar=Mon *-*-* 04:40:00
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target
+GEOTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now gateway-geo-restore.service
+  systemctl enable --now gateway-geo.timer
+  # Without geo.nft loaded there is no set to fill, and a first run would
+  # alert on the make dmz still to come rather than on anything broken.
+  if ! nft -t list set inet gateway geo_allow >/dev/null 2>&1; then
+    GEO="gateway-geo.timer                     weekly, for ${GEO_ALLOW}, from the first make dmz, which loads geo.nft"
+  elif systemctl start gateway-geo.service; then
+    GEO="gateway-geo.timer                     weekly, Mondays at 04:40, for ${GEO_ALLOW}; restored after every ruleset load"
+  else
+    GEO="gateway-geo.timer                     its first run FAILED, so every country may reach WireGuard: journalctl -u gateway-geo"
+  fi
+else
+  # A list left loading at every boot would keep refusing countries .env no
+  # longer names, until make dmz removed the set it loads into.
+  systemctl disable --now gateway-geo.timer gateway-geo-restore.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-geo.{service,timer} /etc/systemd/system/gateway-geo-restore.service
+  systemctl daemon-reload
+  GEO="geoblock not configured               GEO_ALLOW is empty: WireGuard's port takes a handshake from any country"
+fi
+
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
 # variable - it cannot say which unit it is reporting on - which systemd's own
@@ -451,6 +540,7 @@ Installed:
   ${OFFBOX}
   ${STANDBY_SYNC}
   ${HEARTBEAT}
+  ${GEO}
 
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}

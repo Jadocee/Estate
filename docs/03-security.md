@@ -310,6 +310,164 @@ upgrade, `crowdsec-firewall-bouncer -version` and `-T` show what is running.
 The Debian packages the host relies on — Docker, nftables, keepalived,
 logrotate — are likewise whatever the distribution ships.
 
+## Geoblocking WireGuard
+
+The router forwards one port to the Pi, `WG_PORT`/udp, and nothing else from
+the internet reaches the house. `GEO_ALLOW` names the countries a new
+WireGuard handshake may come from: `AU` by default, or a list such as
+`AU,NZ`. Empty, the port takes a handshake from anywhere, as it always has.
+
+**What it buys.** Less than a geoblock in front of a web server would.
+WireGuard answers nothing but a valid handshake from a key it holds, so a
+scanner meets silence from every country either way, and there is nothing the
+geoblock hides that was visible. What it narrows is where a stolen peer key,
+copied from a lost phone or an exported configuration, can be used from, and
+where a flaw in WireGuard's handshake handling could be reached from: an
+Australian address, rather than any. That stops the opportunist and not the
+determined, for whom a virtual server in Sydney costs little. It never
+replaces disabling a lost peer in wg-easy.
+
+**What it costs.**
+
+- **Travel.** A phone on hotel Wi-Fi abroad, or on a travel eSIM that leaves
+  the network there, has a foreign address and is refused. An Australian SIM
+  roaming abroad usually returns through its home network and keeps an
+  Australian address, but that is the carrier's choice, not a promise. Before
+  travelling, add the country (`GEO_ALLOW=AU,JP`) and run `make geo`. From
+  abroad without it there is no way in: refusing that handshake is the
+  geoblock working, and nothing here can tell the operator's from a thief's.
+- **Accuracy.** The list places each address where it is used, at country
+  level, and is sometimes wrong, about a new allocation above all. An
+  Australian address placed elsewhere is refused until a later list corrects
+  it, and `GEO_ALLOW` naming that country as well is the only remedy until
+  then.
+- **Nothing else.** A tunnel already up passes `ct state established` before
+  the geoblock is reached, so a list that changes, or a refused country, never
+  cuts one. The LAN's own handshakes, through the router's NAT loopback to
+  `WG_HOST` or straight to the Pi, come from private ranges, which are always
+  admitted.
+
+**How it works.** With `GEO_ALLOW` set, `make dmz` loads `geo.nft` with the
+rest of the ruleset: a set, `geo_allow`, and one chain, `geo_input`, jumped to
+just above WireGuard's accept. It drops a new handshake from an IPv4 address
+outside the set and the private ranges, and every handshake over IPv6, which
+the list places nowhere and which is off end to end (AGENTS.md §5).
+`scripts/geo-allow.sh` fills the set from DB-IP's IP to Country Lite list:
+the named countries' IPv4 ranges, merged into prefixes and loaded in one
+transaction, so the set is never part-loaded.
+
+The set is declared holding every address, so it **fails open**. Each load of
+the ruleset, at boot, on an nftables restart or reload and in `make dmz`,
+admits every country until the list is put back, by
+`gateway-geo-restore.service` after `nftables.service` and by `dmz-setup.sh`
+after `keep`. A list that cannot be fetched leaves the last good one loaded,
+and before any has loaded, every country is admitted. The trade is
+deliberate: a DB-IP outage or a broken download costs the geoblock for a
+while, never the household's VPN, and WireGuard still authenticates every
+handshake meanwhile. A list is refused, and the last one kept, when it names
+no address for one of the countries, when its format has changed, when it
+would admit the whole internet, and when it holds under half the addresses
+of the last one for the same countries, which is likelier a broken file than
+a shrunken country; `make geo FORCE=1` loads that one regardless.
+
+`gateway-geo.timer`, which `make schedule` installs, runs it on Mondays at
+04:40. DB-IP publishes monthly, so most weeks find the month's list loaded
+and download nothing. Each run reports success to Uptime Kuma's "WireGuard
+geoblock list" push monitor, so a timer that stopped is missed within eight
+days. A run fails, and alerts through `ALERT_URL`, when there is no list to
+fall back on, or the newest it can load is DB-IP's for a month that began
+more than 45 days ago, so a month's list still missing in its second half.
+`make geo FILE=dbip-country-lite-YYYY-MM.csv.gz` builds from a list fetched
+elsewhere, for a Pi that cannot reach `download.db-ip.com`.
+
+`make validate` walks the input chain as rendered: before a list loads,
+every country reaches the port; with one, a stand-in for it, a new handshake
+from anywhere else stops while the country's and the private ranges' pass. It
+fails the jump moved below WireGuard's accept, the IPv6 drop missing, and
+`geo.nft` rendering without `GEO_ALLOW`. `make smoke` compares the set as
+loaded with the list `geo-allow.sh` last built, and fails a set that still
+admits every country, a list built for other countries, one more than 45 days
+old and a missing timer or restore unit; it reports how many handshakes the
+geoblock has dropped since the ruleset loaded.
+
+**Turning it off.** Empty `GEO_ALLOW` and run `make geo`, which admits every
+country at once, then `make reload`, which removes `geo.nft`, the timer and
+the restore unit.
+
+**The router's own filter.** Omada's controller offers a country filter for
+the gateway on some firmware. It was not verified here, it is not under
+version control, nothing here can check it, and it would refuse the same
+travellers. If used, it is a layer in front of this one and not a substitute.
+
+The list is IP geolocation by DB-IP (<https://db-ip.com>), used under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## security.txt
+
+`https://${DOMAIN}/.well-known/security.txt` and the same path on
+`www.${DOMAIN}` answer with an [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)
+file: where to report a vulnerability, and until when that holds.
+
+```
+Contact: ${SECURITY_CONTACT}
+Expires: ${SECURITY_EXPIRES}
+Preferred-Languages: en
+```
+
+Both values live in `.env`, not in the repository, and `config-render`
+renders the file from `config/templates/security-txt/` into
+`config/rendered/security-txt/`. `security-txt` serves that directory:
+busybox's `httpd`, 1.38.0, as `nobody` on a read-only root with no
+capabilities and no port of its own, as `text/plain; charset=utf-8`, which the
+RFC requires. It reads the file at each request, so a changed value is served
+as soon as `make reload` has rendered it, with nothing restarted; a mount of
+the file alone would have kept the old one, since the render replaces it by
+renaming. Its router sits on `chain-internal`, as the site at `www.${DOMAIN}`
+does, and takes that one path on those two names and nothing else.
+
+**The apex and `www` alone**, because they are where a reader asks, and
+because a path on every host would also answer on the admin routes' hosts
+from a looser chain, an exemption `make validate` refuses (AGENTS.md §5): only
+Authentik's own outpost prefix answers every host.
+
+**No `Canonical`, and no signature.** RFC 9116 tells a reader to distrust a
+file fetched from anywhere its `Canonical` lines do not name, so naming this
+host would spoil the copy that matters most (below). A signature needs an
+OpenPGP key this repository does not hold. Either can be added to the
+template when there is a published location to name and a key to sign with.
+
+**Expires is the maintenance.** A reader takes the file as stale once it
+passes, which is the RFC's guard against a contact nobody reads any more, and
+it advises a date under a year ahead. `make validate` fails one already
+passed and notes one inside 30 days or beyond a year; `make smoke`, daily,
+fails one inside 14 days, so the renewal reaches `ALERT_URL` while there is
+time. Renewing is a new date in `SECURITY_EXPIRES` and `make reload`.
+
+**Who can read it.** Like every route here, the LAN and the peers: nothing on
+this gateway is public, so as deployed the file reaches no outside reader.
+The RFC's audience is outside, so publish the same text where the domain is
+public:
+
+- **A public site of the domain's own**, wherever it is hosted: the file at
+  `/.well-known/security.txt` there, copied from
+  `config/rendered/security-txt/security.txt`. `make smoke` checks the copy
+  here, not that one.
+- **Cloudflare, which already holds the public zone.** Its Security Center can
+  serve a `security.txt` for a zone itself, set in the dashboard or through
+  its API, with these fields. It can answer only a request that reaches
+  Cloudflare, so only on a proxied hostname, never `WG_HOST`, which must stay
+  DNS-only. That would be the zone's first proxied record, a choice of its
+  own. Not verified here: Cloudflare's documentation could not be reached from
+  where this was written.
+
+`make validate` checks the file as rendered, the contact's form and the date;
+that the router takes `/.well-known/security.txt` on both names, from a LAN
+address, and no other path on `www`; and that `config-render` renders the
+tree into the directory the server mounts, read-only. `make smoke` asks the
+server itself and fails a file that differs from the render, one that no
+longer carries `.env`'s values, the wrong media type and an expiry inside 14
+days. Uptime Kuma's "security.txt" monitor asks it every minute.
+
 ## A second factor for every login
 
 Authentik's default authentication flow runs an MFA stage that, as shipped,

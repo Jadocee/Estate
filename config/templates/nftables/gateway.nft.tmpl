@@ -59,6 +59,12 @@ table inet gateway {
   chain iot_forward {
   }
 
+  # The WireGuard geoblock, which geo.nft fills when GEO_ALLOW names countries
+  # and which stays empty while it names none (docs/03-security.md). Like the
+  # chains above, it holds only drops, and is jumped to where they are judged.
+  chain geo_input {
+  }
+
   chain input {
     type filter hook input priority filter; policy drop;
 
@@ -91,6 +97,9 @@ table inet gateway {
     # host-namespace services: wg-easy's UI on 51821, and sshd.
     iifname "${DMZ_IF}" drop comment "no host service is offered to the DMZ"
 
+    # A new handshake from outside GEO_ALLOW's countries stops here; one
+    # already established passed above, so a list that changes cuts no tunnel.
+    jump geo_input
     udp dport ${WG_PORT} accept comment "WireGuard, from anywhere: the one thing the router forwards"
 
     # Only services in the HOST namespace can be restricted here. wg-easy runs

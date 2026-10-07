@@ -757,6 +757,64 @@ fi
 # from a real LAN client; docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
+# security.txt, as its server serves it: the file config-render last wrote,
+# which must carry .env's contact and expiry as they are now, in UTF-8 text.
+# One inside 14 days of its Expires is about to be taken as stale by whoever
+# reads it, so it fails while there is still time to renew. Asked inside the
+# container, since from the Pi Traefik meets lan-only with a bridge address.
+# ---------------------------------------------------------------------------
+st_hdr="$(mktemp)"
+if ! need python3; then
+  skip "security.txt — python3 is not installed"
+elif ! st_body="$(docker compose exec -T security-txt wget -q -S -O - \
+                    http://127.0.0.1:8080/.well-known/security.txt 2>"${st_hdr}")"; then
+  bad "security-txt did not serve /.well-known/security.txt: $(tail -n1 "${st_hdr}")"
+else
+  st="$(python3 -c '
+import re, sys
+from datetime import datetime, timezone
+
+contact, expires, rendered, headers = sys.argv[1:5]
+body = sys.stdin.read().rstrip("\n")
+head = open(headers, encoding="utf-8", errors="replace").read()
+ctype = "".join(re.findall(r"(?im)^\s*content-type:\s*(.*?)\s*$", head)[-1:]).lower().replace(" ", "")
+if not re.search(r"\bHTTP/1\.[01] 200\b", head):
+    sys.exit(print("FAIL security-txt did not answer 200 for /.well-known/security.txt"))
+if not (ctype.startswith("text/plain;") and "charset=utf-8" in ctype.split(";")):
+    sys.exit(print("FAIL security.txt is served as %r, not text/plain with charset=utf-8, as RFC 9116 requires"
+                   % (ctype or "no type")))
+try:
+    disk = open(rendered, encoding="utf-8").read().rstrip("\n")
+except OSError as e:
+    sys.exit(print("FAIL %s cannot be read: %s" % (rendered, e)))
+lines = body.split("\n")
+if body != disk:
+    sys.exit(print("FAIL security-txt serves something other than %s" % rendered))
+if "Contact: " + contact not in lines or "Expires: " + expires not in lines:
+    sys.exit(print("FAIL security.txt does not carry the SECURITY_CONTACT and SECURITY_EXPIRES in .env: "
+                   "make reload renders it again"))
+try:
+    left = (datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
+except ValueError:
+    sys.exit(print("FAIL SECURITY_EXPIRES %r is not a date-time: make validate says how to write it" % expires))
+if left < 0:
+    sys.exit(print("FAIL security.txt expired on %s, so its readers take it as stale: set the next date in "
+                   "SECURITY_EXPIRES and make reload" % expires))
+if left < 14:
+    sys.exit(print("FAIL security.txt expires in %d days: set the next date in SECURITY_EXPIRES and make reload"
+                   % left))
+print("OK security.txt names %s and expires in %d days, served as UTF-8 text" % (contact, left))
+' "${SECURITY_CONTACT:-}" "${SECURITY_EXPIRES:-}" "${ROOT}/config/rendered/security-txt/security.txt" \
+     "${st_hdr}" <<<"${st_body}" 2>&1)"
+  case "${st}" in
+    OK*) pass "${st#OK }" ;;
+    FAIL*) bad "${st#FAIL }" ;;
+    *) bad "the security.txt check did not run to completion: ${st}" ;;
+  esac
+fi
+rm -f "${st_hdr}"
+
+# ---------------------------------------------------------------------------
 # Squid. A startup failure shows here as nothing on :3128 - Pebble restarts it
 # out of Docker's sight. What this adds beyond that is
 # that the internal_dst deny actually denies — the control standing between any
@@ -1327,6 +1385,99 @@ else
     pass "nftables.service stops on the gateway's own tables, not the whole ruleset"
   else
     bad "nftables.service's stop is not the gateway's, or /etc/nftables-gateway-stop.nft differs from config/static/nftables/gateway-stop.nft: sudo ./scripts/dmz-setup.sh"
+  fi
+fi
+
+# The WireGuard geoblock, while GEO_ALLOW names countries. Every load of the
+# ruleset declares geo_allow as every address, and only geo-allow.sh puts the
+# list back, so the set as loaded is compared with the list it last built: one
+# that admits every country, or anything but that list, is a geoblock in name
+# only, and passes every check that reads the files. A list whose month began
+# more than 45 days ago is the age at which geo-allow.sh itself fails.
+if [[ -n "${GEO_ALLOW:-}" ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
+  if ! need nft || ! need python3; then
+    skip "the WireGuard geoblock — nft or python3 is not installed"
+  elif ! geo_set="$("${nftq[@]}" -j list set inet gateway geo_allow 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "the WireGuard geoblock — nft needs root; re-run with sudo to check it"
+    else
+      bad "GEO_ALLOW is set and geo_allow is not loaded, so every country reaches WireGuard's port: make dmz"
+    fi
+  else
+    geo="$(python3 -c '
+import ipaddress, json, os, re, sys
+from datetime import datetime, timezone
+
+wanted = " ".join(sorted({c.upper() for c in re.split(r"[\s,]+", sys.argv[1]) if c}))
+collapse = lambda nets: list(ipaddress.collapse_addresses(nets))
+try:
+    elems = next(o["set"] for o in json.load(sys.stdin)["nftables"] if "set" in o).get("elem") or []
+except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+    sys.exit(print("FAIL geo_allow could not be read as nft -j lists it"))
+live = []
+for e in elems:
+    if isinstance(e, dict) and "elem" in e:
+        e = e["elem"].get("val")
+    if isinstance(e, str):
+        live.append(ipaddress.ip_network(e))
+    elif isinstance(e, dict) and "prefix" in e:
+        live.append(ipaddress.ip_network("%s/%s" % (e["prefix"]["addr"], e["prefix"]["len"])))
+    elif isinstance(e, dict) and "range" in e:
+        live.extend(ipaddress.summarize_address_range(*map(ipaddress.ip_address, e["range"])))
+    else:
+        sys.exit(print("FAIL geo_allow holds %r, which this check does not read" % (e,)))
+live = collapse(live)
+if live == [ipaddress.ip_network("0.0.0.0/0")]:
+    sys.exit(print("FAIL geo_allow admits every country: nothing has put the list back since the ruleset last "
+                   "loaded (sudo ./scripts/geo-allow.sh)"))
+state, built = {}, []
+try:
+    for line in open(os.path.join(sys.argv[2], "state")):
+        k, _, v = line.rstrip("\n").partition("=")
+        state[k] = v
+    for line in open(os.path.join(sys.argv[2], "geo_allow.nft")):
+        m = re.fullmatch(r"add element inet gateway geo_allow \{ (.*) \}\n?", line)
+        if m:
+            built.extend(ipaddress.ip_network(n) for n in m.group(1).split(", "))
+except (OSError, ValueError) as e:
+    sys.exit(print("FAIL geo_allow holds %d prefixes, and the list geo-allow.sh last built cannot be read: %s"
+                   % (len(live), e)))
+if state.get("countries") != wanted:
+    sys.exit(print("FAIL the list loaded was built for %s, and GEO_ALLOW names %s: sudo ./scripts/geo-allow.sh"
+                   % (state.get("countries") or "no country", wanted)))
+if collapse(built) != live:
+    sys.exit(print("FAIL geo_allow holds %d prefixes, not the %d of the list geo-allow.sh last built for %s"
+                   % (len(live), len(collapse(built)), wanted)))
+try:
+    month = datetime.strptime(state.get("month", ""), "%Y-%m").date()
+except ValueError:
+    sys.exit(print("FAIL the list loaded names no month of the DB-IP list it was built from: sudo ./scripts/geo-allow.sh"))
+age = (datetime.now(timezone.utc).date() - month).days
+if age > 45:
+    sys.exit(print("FAIL the list loaded is the DB-IP list for %s, %d days old, so the weekly fetch is failing: "
+                   "journalctl -u gateway-geo" % (month.strftime("%Y-%m"), age)))
+print("OK geo_allow holds the %d prefixes geo-allow.sh built for %s from the DB-IP list for %s, %d days old"
+      % (len(live), wanted, month.strftime("%Y-%m"), age))
+' "${GEO_ALLOW}" /var/lib/gateway-geo <<<"${geo_set}" 2>&1)"
+    geo_drops="$("${nftq[@]}" -j list chain inet gateway geo_input 2>/dev/null | python3 -c '
+import json, sys
+try:
+    rules = [o["rule"] for o in json.load(sys.stdin)["nftables"] if "rule" in o]
+    print(sum(e["counter"].get("packets", 0) for r in rules for e in r.get("expr", [])
+              if isinstance(e, dict) and isinstance(e.get("counter"), dict)))
+except (ValueError, KeyError, TypeError, AttributeError):
+    pass
+')"
+    case "${geo}" in
+      OK*) pass "${geo#OK }; ${geo_drops:-an unknown number of} handshakes from elsewhere dropped since the ruleset loaded" ;;
+      FAIL*) bad "${geo#FAIL }" ;;
+      *) bad "the WireGuard geoblock could not be compared with its list: ${geo}" ;;
+    esac
+  fi
+  if need systemctl && ! { systemctl is-enabled --quiet gateway-geo-restore.service 2>/dev/null &&
+                           systemctl is-active --quiet gateway-geo.timer 2>/dev/null; }; then
+    bad "gateway-geo.timer or gateway-geo-restore.service is not installed — run 'make schedule'; until then every ruleset load admits every country"
   fi
 fi
 

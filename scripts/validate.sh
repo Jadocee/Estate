@@ -53,6 +53,7 @@ required=(
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
+  SECURITY_CONTACT SECURITY_EXPIRES
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -70,7 +71,7 @@ done
 placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
-              UPTIME_KUMA_PASSWORD)
+              UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -752,7 +753,7 @@ RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2;
 trap 'rm -rf "${RENDERED}"' EXIT
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
-   RENDER_TREES="traefik squid vector crowdsec nftables network bouncer keepalived uptime-kuma" \
+   RENDER_TREES="traefik squid vector crowdsec security-txt nftables network bouncer keepalived uptime-kuma" \
    sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.err"; then
   pass "every template renders with no unsubstituted variables"
 else
@@ -785,6 +786,157 @@ elif [[ -z "${IOT_SUBNET:-}" && -f "${RENDERED}/nftables/iot.nft" ]]; then
   bad "nftables/iot.nft rendered although IOT_SUBNET is empty — its template has lost its '# requires:' line"
 else
   pass "the IoT network's firewall rules render $([[ -n "${IOT_SUBNET:-}" ]] && echo "for ${IOT_SUBNET}" || echo "only when IOT_SUBNET is set, so none exist now")"
+fi
+
+# geo.nft opens with `# requires: GEO_ALLOW` likewise, and GEO_ALLOW is what
+# geo-allow.sh takes: two-letter ISO 3166 codes, which it refuses otherwise.
+read -ra geo_codes <<<"$(tr ',' ' ' <<<"${GEO_ALLOW:-}")"
+geo_bad=""
+for code in "${geo_codes[@]}"; do
+  [[ "${code^^}" =~ ^[A-Z]{2}$ ]] || geo_bad+=" '${code}'"
+done
+if [[ -n "${geo_bad}" ]]; then
+  bad "GEO_ALLOW holds${geo_bad}, not a two-letter ISO 3166 country code such as AU, which geo-allow.sh refuses"
+fi
+if [[ -n "${GEO_ALLOW:-}" && ! -f "${RENDERED}/nftables/geo.nft" ]]; then
+  bad "nftables/geo.nft did not render although GEO_ALLOW is set"
+elif [[ -z "${GEO_ALLOW:-}" && -f "${RENDERED}/nftables/geo.nft" ]]; then
+  bad "nftables/geo.nft rendered although GEO_ALLOW is empty — its template has lost its '# requires:' line"
+else
+  pass "the WireGuard geoblock renders $([[ -n "${GEO_ALLOW:-}" ]] && echo "for ${GEO_ALLOW}" || echo "only when GEO_ALLOW is set, so none exists now")"
+fi
+
+# security.txt as it is served (RFC 9116 §2.5): one Contact, a URI that is
+# mailto:, tel: or https:, one Expires, an RFC 3339 date-time after which a
+# reader takes the file as stale, and no field the RFC does not name. Expires
+# under a year ahead is RFC 9116's advice, so beyond that is a note; one passed
+# fails, and one within 30 days is the renewal coming due.
+if [[ ! -f "${RENDERED}/security-txt/security.txt" ]]; then
+  bad "security-txt/security.txt did not render"
+elif sectxt="$(python3 - "${RENDERED}/security-txt/security.txt" <<'SECTXTPY' 2>&1
+import re, sys
+from datetime import datetime, timedelta, timezone
+
+FIELDS = {"acknowledgments", "canonical", "contact", "csaf", "encryption", "expires", "hiring", "policy",
+          "preferred-languages"}
+try:
+    text = open(sys.argv[1], "rb").read().decode("utf-8")
+except UnicodeDecodeError as e:
+    sys.exit(print("FAIL security.txt is not UTF-8: %s" % e))
+problems, notes, seen = [], [], {}
+for n, line in enumerate(text.split("\n"), 1):
+    line = line.rstrip("\r")
+    if not line or line.startswith("#"):
+        continue
+    m = re.fullmatch(r"([A-Za-z0-9-]+):[ \t]+(\S.*?)[ \t]*", line)
+    if not m:
+        problems.append("security.txt line %d, %r, is not 'Field: value'" % (n, line))
+        continue
+    name = m.group(1).lower()
+    if name not in FIELDS:
+        problems.append("security.txt names %s, a field RFC 9116 does not define" % m.group(1))
+    seen.setdefault(name, []).append(m.group(2))
+contacts, expires = seen.get("contact", []), seen.get("expires", [])
+if not contacts:
+    problems.append("security.txt has no Contact, which RFC 9116 requires: set SECURITY_CONTACT")
+for c in contacts:
+    if not re.fullmatch(r"mailto:[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|tel:\+?[0-9][0-9 .()-]*[0-9]|"
+                        r"https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]+)?(/\S*)?", c):
+        problems.append("security.txt's Contact %r is not a mailto:, tel: or https:// URI" % c)
+if len(expires) != 1:
+    problems.append("security.txt has %d Expires fields, not the one RFC 9116 requires: set SECURITY_EXPIRES"
+                    % len(expires))
+else:
+    raw = expires[0]
+    when = None
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})", raw):
+        try:
+            when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+    now = datetime.now(timezone.utc)
+    if when is None:
+        problems.append("SECURITY_EXPIRES %r is not an RFC 3339 date-time with its offset, such as "
+                        "2027-06-30T00:00:00Z" % raw)
+    elif when <= now:
+        problems.append("SECURITY_EXPIRES %s has passed: readers take the file as stale, so set a date under a "
+                        "year ahead and make reload" % raw)
+    else:
+        left = (when - now).days
+        if when - now > timedelta(days=366):
+            notes.append("SECURITY_EXPIRES is %d days ahead; RFC 9116 advises under a year, so a reader is not "
+                         "relying on a contact long since changed" % left)
+        elif left < 30:
+            notes.append("SECURITY_EXPIRES passes in %d days: set the next date and make reload" % left)
+for p in problems:
+    print("FAIL " + p)
+for n in notes:
+    print("NOTE " + n)
+if not problems:
+    print("OK security.txt names %s and expires %s, as RFC 9116 asks" % (", ".join(contacts), expires[0]))
+SECTXTPY
+)"; then
+  while IFS= read -r line; do
+    case "${line}" in
+      OK*) pass "${line#OK }" ;;
+      NOTE*) note "${line#NOTE }" ;;
+      FAIL*) bad "${line#FAIL }" ;;
+    esac
+  done <<<"${sectxt}"
+else
+  bad "the security.txt check did not run to completion - unverified, not passed:"
+  printf '%s\n' "${sectxt}" | sed 's/^/      /'
+fi
+# Served, the file is config-render's: its tree must be one config-render
+# renders, into the directory security-txt mounts, read-only, and reads at
+# each request. The server mounts nothing else, runs as nobody with no
+# capabilities, and publishes no port: Traefik is its only way in.
+if command -v python3 >/dev/null; then
+  sectxt_model="$(compose config --format json 2>/dev/null | ROOT="${ROOT}" python3 -c '
+import json, os, sys
+try:
+    services = json.load(sys.stdin)["services"]
+except (ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+want = os.path.realpath(os.path.join(os.environ["ROOT"], "config/rendered/security-txt"))
+render, srv = services.get("config-render") or {}, services.get("security-txt")
+if srv is None:
+    sys.exit(print("FAIL no security-txt service serves security.txt"))
+problems = []
+bound = lambda svc, target: [v for v in svc.get("volumes") or [] if v.get("target") == target]
+if "security-txt" not in str((render.get("environment") or {}).get("RENDER_TREES") or "").split():
+    problems.append("config-render does not render the security-txt tree, so what is served is whatever it last "
+                    "rendered there, or nothing")
+out = bound(render, "/out/security-txt")
+if len(out) != 1 or out[0].get("type") != "bind" or os.path.realpath(out[0].get("source") or "") != want:
+    problems.append("config-render does not write the security-txt tree to config/rendered/security-txt")
+www = bound(srv, "/www/.well-known")
+if len(www) != 1 or www[0].get("type") != "bind" or os.path.realpath(www[0].get("source") or "") != want \
+        or not www[0].get("read_only"):
+    problems.append("security-txt does not mount config/rendered/security-txt read-only at /www/.well-known, "
+                    "the directory it serves")
+if len(srv.get("volumes") or []) != 1:
+    problems.append("security-txt mounts %d paths, where the rendered directory is all it needs"
+                    % len(srv.get("volumes") or []))
+if str(srv.get("user") or "0").split(":")[0] in ("0", "root"):
+    problems.append("security-txt runs as root")
+if srv.get("read_only") is not True:
+    problems.append("security-txt has a writable root")
+if "ALL" not in [str(c).upper() for c in srv.get("cap_drop") or []] or srv.get("cap_add") or srv.get("privileged"):
+    problems.append("security-txt keeps capabilities")
+if "no-new-privileges:true" not in (srv.get("security_opt") or []):
+    problems.append("security-txt lacks no-new-privileges:true")
+if srv.get("ports"):
+    problems.append("security-txt publishes a port, beside Traefik")
+print("\n".join("FAIL " + p for p in problems) or "OK")
+')"
+  case "${sectxt_model}" in
+    OK) pass "config-render renders security.txt into the directory security-txt serves read-only, as nobody, with no capabilities and no port of its own" ;;
+    UNREADABLE|"") bad "could not read security-txt from 'docker compose config' - unverified, not passed" ;;
+    *) while IFS= read -r line; do [[ "${line}" == FAIL* ]] && bad "${line#FAIL }"; done <<<"${sectxt_model}" ;;
+  esac
+else
+  note "python3 absent - how security.txt reaches its server was not checked"
 fi
 
 # api@internal serves every plugin option to the LAN and WireGuard peers, so the
@@ -1744,12 +1896,12 @@ else
 fi
 
 # What dmz-setup.sh loads: gateway.nft, then standby.nft when failover is
-# configured and iot.nft when IOT_SUBNET is set, into the chains it declares
-# empty. Checked as that one file.
+# configured, iot.nft when IOT_SUBNET is set and geo.nft when GEO_ALLOW is,
+# into the chains it declares empty. Checked as that one file.
 NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
 if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   cat "${RENDERED}/nftables/gateway.nft" >"${NFT_LOADED}"
-  for part in standby iot; do
+  for part in standby iot geo; do
     if [[ -f "${RENDERED}/nftables/${part}.nft" ]]; then
       cat "${RENDERED}/nftables/${part}.nft" >>"${NFT_LOADED}"
     fi
@@ -1839,7 +1991,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
-                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" GEO_ALLOW="${GEO_ALLOW:-}" \
                 python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
@@ -2063,8 +2215,8 @@ def body(name):
 
 
 def chain(name):
-    # A standby or IoT chain holds only accepts, drops and jumps to other such
-    # chains: the first two are final for the chain that jumped, and what falls
+    # A standby, IoT or geo chain holds only accepts, drops and jumps to other
+    # such chains: the first two are final for the chain that jumped, and what falls
     # through a nested jump comes back to the rule after it, so reading each
     # chain's rules in place of its jump, all the way down, is exact. A jump
     # back into a chain already being read, or one more than 16 chains deep,
@@ -2072,7 +2224,7 @@ def chain(name):
     def inline(rules, seen):
         found = []
         for r in rules:
-            m = re.fullmatch(r"jump ((?:standby|iot)_\w+)", r)
+            m = re.fullmatch(r"jump ((?:standby|iot|geo)_\w+)", r)
             if m and (m.group(1) in seen or len(seen) > 16):
                 out.append("FAIL %s jumps to %s, which this check does not read in place: %s"
                            % (seen[-1], m.group(1), "a chain it is already inside, " + " -> ".join(
@@ -2209,7 +2361,8 @@ class Besides(tuple):
 
 
 SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4proto"), ("tcp", "dport"),
-             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status")}
+             ("udp", "dport"), ("th", "dport"), ("ip", "ttl"), ("ct", "state"), ("ct", "status"),
+             ("meta", "nfproto")}
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
 UNMODELLED = {("icmp", "type"), ("icmp", "code")}
@@ -2267,6 +2420,10 @@ def field(sel, values, pkt):
         # Whether Docker DNAT'd the flow, the one status read here; None where
         # the packet may or may not have been.
         return pkt["dnat"] if values == ["dnat"] else None
+    if sel == ("meta", "nfproto"):
+        # Every packet asked about here is IPv4; a family given by number is
+        # not read.
+        return "ipv4" in values if set(values) <= {"ipv4", "ipv6"} else None
     return None
 
 
@@ -2368,13 +2525,13 @@ def walk(rules, pkt, grant=False, raw=False, whole=False):
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
-    where its standby and IoT jumps sit, those jumps are passed over; in a chain()
+    where its standby, IoT and geo jumps sit, those jumps are passed over; in a chain()
     every one has been read in place, and one left is judged like any rule.
     Asking whether all of it is admitted (whole), an accept that may match
     admits no more than part of it and passes the rest on."""
     pkt = at_hook(rules, pkt)
     for i, r in enumerate(rules):
-        if raw and re.fullmatch(r"jump (?:standby|iot)_\w+", r):
+        if raw and re.fullmatch(r"jump (?:standby|iot|geo)_\w+", r):
             continue
         verdict, match = judge(r, pkt)
         if verdict is None or match is False:
@@ -2448,12 +2605,12 @@ def must_drop(sink, base, rules, pkts, what):
 
 
 # --- VRRP and the standby's chains ------------------------------------------
-for name in sorted({"standby_vrrp", "standby_input", "standby_forward", "iot_forward"} |
-                   {n for n in CHAINS if n.startswith(("standby_", "iot_"))}):
+for name in sorted({"standby_vrrp", "standby_input", "standby_forward", "iot_forward", "geo_input"} |
+                   {n for n in CHAINS if n.startswith(("standby_", "iot_", "geo_"))}):
     for r in body(name):
-        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump (?:standby|iot)_\w+", r)):
-            out.append("FAIL %s holds '%s' - a standby or IoT chain holds only accepts, drops and jumps to other "
-                       "such chains, which is what lets a jump to it be read as its rules in place" % (name, r))
+        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump (?:standby|iot|geo)_\w+", r)):
+            out.append("FAIL %s holds '%s' - a standby, IoT or geo chain holds only accepts, drops and jumps to "
+                       "other such chains, which is what lets a jump to it be read as its rules in place" % (name, r))
 
 for own in ("input", "forward"):
     if own in CHAINS and (CHAINS[own]["hook"] != own or CHAINS[own]["type"] != "filter"):
@@ -2533,11 +2690,19 @@ not_dns = ["1-52", "54-65535"]
 stops_iot = [p for oif in [b[0] for b in bridges] + ["docker0"] for p in
              packets(segment, docker, "tcp", not_dns, oif, dnat=True, orig=published_on) +
              packets(segment, docker, "udp", not_dns, oif, dnat=True, orig=published_on)]
+# What geo_input stops: a new handshake on WireGuard's port from outside the
+# countries, which any caller from outside the LAN stands in for here, so a
+# jump below the port's accept fails whether or not GEO_ALLOW is set.
+wg_dport = [env["WG_PORT"]] if env["WG_PORT"].isdigit() else ["0"]
+wg_from = lambda srcs: packets([(env["LAN_IF"], srcs)], host(env["PI_LAN_IP"]), "udp", wg_dport)
+stops_geo = wg_from(outside)
 for target, rules, stops, what in (
         ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
         ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first" + later),
         ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first"),
-        ("iot_forward", raw_fwd, stops_iot, "which admits the IoT network to what its drop exists to stop first")):
+        ("iot_forward", raw_fwd, stops_iot, "which admits the IoT network to what its drop exists to stop first"),
+        ("geo_input", raw_in, stops_geo, "which admits a WireGuard handshake from outside GEO_ALLOW's countries "
+                                         "first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
     if stops is None:
@@ -2967,6 +3132,58 @@ if iot_net is not None:
         print("IOTOK the IoT network %s reaches AdGuard alone of what this Pi forwards - no other published port, "
               "DMZ host, peer or anything beyond - and neither sshd nor wg-easy's API" % iot_net)
 print("\n".join("IOT " + m for m in seg))
+
+# The geoblock. As loaded, geo_allow holds every address, so until
+# geo-allow.sh has put a list in, every country reaches WireGuard's port. With
+# a list in, a stand-in country here, a new handshake from anywhere else
+# stops, and the country's and the private ranges' pass. Asked only when
+# GEO_ALLOW is set; the jump's place is checked either way, above.
+geo = []
+if env["GEO_ALLOW"]:
+    private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    country = [ipaddress.ip_network("203.0.113.0/24")]
+
+    def minus(have, cuts):
+        for c in cuts:
+            have = [piece for h in have for piece in addr_cut(h, c)]
+        return have
+
+    def admitted(srcs, what):
+        for pkt in wg_from(srcs):
+            verdict, at = walk(inp, pkt, grant=True)
+            if verdict != "accept":
+                geo.append("input %s a new WireGuard handshake from %s%s" % (
+                    {"drop": "drops", "maybe": "may not admit", "policy": "never admits"}[verdict], what,
+                    " at '%s'" % inp[at] if at is not None else ""))
+
+    # The packets above are IPv4's, so IPv6's drop is read as written: its two
+    # matches, in either order, and the verdict.
+    def v6_drop(r):
+        toks = [t for t in r.items if t != "counter"]
+        return (len(toks) == 7 and toks[-1] == "drop" and all(isinstance(t, str) for t in toks) and
+                {tuple(toks[0:3]), tuple(toks[3:6])} == {("udp", "dport", env["WG_PORT"]), ("meta", "nfproto", "ipv6")})
+
+    if not any(v6_drop(r) for r in body("geo_input")):
+        geo.append("geo_input does not hold 'udp dport %s meta nfproto ipv6 drop', so a handshake over IPv6, which "
+                   "geo_allow cannot place, reaches WireGuard from any country" % env["WG_PORT"])
+    if SETS.get("geo_allow") is None:
+        geo.append("geo_allow holds nothing this check can read, so what the geoblock admits is unverified")
+    else:
+        admitted(outside, "outside the LAN before geo-allow.sh has loaded a list, which leaves the tunnel shut "
+                          "whenever the list cannot be fetched")
+        kept = SETS["geo_allow"]
+        SETS["geo_allow"] = [str(n) for n in country]
+        try:
+            must_drop(geo, "input", inp, wg_from(minus([anyone], country + private + [lan])),
+                      lambda p: "a new WireGuard handshake from outside GEO_ALLOW's countries")
+            admitted(country, "the countries geo-allow.sh has loaded")
+            admitted(private, "a private range, the LAN's own through the router's NAT loopback")
+        finally:
+            SETS["geo_allow"] = kept
+    if not geo:
+        print("GEOOK with GEO_ALLOW=%s, a new WireGuard handshake comes from the countries geo-allow.sh loads and the "
+              "private ranges alone, never over IPv6, and from every country until it has loaded them" % env["GEO_ALLOW"])
+print("\n".join("GEO " + m for m in geo))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
@@ -2980,6 +3197,7 @@ ORDERPY
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
     order+=$'\nDDNS the DDNS updater\'s egress is unverified'
     [[ -n "${IOT_SUBNET:-}" ]] && order+=$'\nIOT what the IoT network reaches on this Pi is unverified'
+    [[ -n "${GEO_ALLOW:-}" ]] && order+=$'\nGEO which countries reach WireGuard\'s port is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
@@ -2991,6 +3209,8 @@ ORDERPY
   adminok="$(sed -n 's/^ADMINOK //p' <<<"${order}")"
   iots="$(sed -n 's/^IOT //p' <<<"${order}")"
   iotok="$(sed -n 's/^IOTOK //p' <<<"${order}")"
+  geos="$(sed -n 's/^GEO //p' <<<"${order}")"
+  geook="$(sed -n 's/^GEOOK //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -3094,6 +3314,21 @@ ORDERPY
     bad "what the IoT network reaches on this Pi is unverified: the walk reported nothing"
   else
     note "no IoT network is declared (IOT_SUBNET is empty): iot_forward stays empty, jumped to where it will need to be"
+  fi
+
+  # WireGuard's port, the one thing the router forwards, answers a handshake
+  # from GEO_ALLOW's countries alone once geo-allow.sh has loaded them, and
+  # from every country until then (docs/03-security.md).
+  if [[ -n "${geos}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${geos}"
+  elif [[ -n "${geook}" ]]; then
+    pass "${geook}"
+  elif [[ -n "${GEO_ALLOW:-}" ]]; then
+    bad "which countries reach WireGuard's port is unverified: the walk reported nothing"
+  else
+    note "no geoblock (GEO_ALLOW is empty): WireGuard's port takes a handshake from any country, and answers only a peer's"
   fi
 
   # The DDNS updater holds a token that edits WG_HOST's zone and needs only
@@ -4380,6 +4615,34 @@ for key, label, asks in RECOVERY:
                 problems.append("GET / on %s from %s reaches router %s, not %s: the recovery tools must answer every "
                                 "LAN address but the VMs'" % (host, addr, winner[0], key))
 
+# security.txt, on the two names a reader asks: there, its own router must
+# take /.well-known/security.txt from a LAN address, and nothing else on www,
+# which is the DMZ's site. It sits on chain-internal, as www does, and names
+# no other host: a path on an admin route's host is refused above.
+SECURITY_HOSTS = (domain, "www." + domain)
+reader = str(min(probes)) if probes else None
+if "security-txt" not in routers:
+    problems.append("no router named security-txt serves /.well-known/security.txt")
+else:
+    if [m.split("@")[0] for m in routers["security-txt"][1]] != ["chain-internal"]:
+        problems.append("router security-txt is on %s, not chain-internal alone, as the site at www.%s is"
+                        % (", ".join(routers["security-txt"][1]) or "no chain", domain))
+    stray = sorted(set(named["security-txt"]) - set(SECURITY_HOSTS))
+    if stray:
+        problems.append("router security-txt names %s besides %s" % (", ".join(stray), " and ".join(SECURITY_HOSTS)))
+    for host in SECURITY_HOSTS:
+        winner, why = taken({"host": host, "path": "/.well-known/security.txt", "method": "GET", "headers": {},
+                             "client": reader})
+        if winner is None:
+            problems.append("whether /.well-known/security.txt on %s reaches its router cannot be read from "
+                            "Traefik's routers: %s" % (host, why))
+        elif winner[0] != "security-txt":
+            problems.append("/.well-known/security.txt on %s reaches router %s, not security-txt" % (host, winner[0]))
+    for path in ("/", "/.well-known/security.txt.bak", "/.well-known/"):
+        winner, _ = taken({"host": "www." + domain, "path": path, "method": "GET", "headers": {}, "client": reader})
+        if winner and winner[0] == "security-txt":
+            problems.append("router security-txt takes GET %s on www.%s, which is the DMZ site's" % (path, domain))
+
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
@@ -4441,8 +4704,10 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
       "returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
       "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; and "
-      "at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches"
-      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host, ", ".join(recovery_hosts)))
+      "at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
+      "security.txt answers on %s alone"
+      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host, ", ".join(recovery_hosts),
+         " and ".join(SECURITY_HOSTS)))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -6080,7 +6345,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"
