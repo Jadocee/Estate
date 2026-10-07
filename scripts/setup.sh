@@ -595,9 +595,11 @@ firewall_current() {
     trap 'rm -rf "${stage}"' EXIT
     render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1
     cat "${stage}/nftables/gateway.nft" > "${stage}/candidate"
-    if [[ -f "${stage}/nftables/standby.nft" ]]; then
-      cat "${stage}/nftables/standby.nft" >> "${stage}/candidate"
-    fi
+    for part in standby iot; do
+      if [[ -f "${stage}/nftables/${part}.nft" ]]; then
+        cat "${stage}/nftables/${part}.nft" >> "${stage}/candidate"
+      fi
+    done
     same=0
     if cmp -s "${stage}/candidate" /etc/nftables.conf; then
       same=1

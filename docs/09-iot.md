@@ -17,10 +17,13 @@ The short answers:
 - **The boundary is three router rules**, in order: permit DNS to AdGuard,
   deny the LAN, deny the DMZ. They are stateful, so the LAN can still open a
   connection into the segment and get its replies.
-- **AdGuard works with no change on the Pi.** The router hands the segment
-  `${DNS_VIP}`, the Pi's firewall already admits the query, and AdGuard sees
-  each appliance's own address, because the router routes between the
-  segments rather than translating.
+- **AdGuard works with no change on the Pi; `IOT_SUBNET` confines the rest.**
+  The router hands the segment `${DNS_VIP}`, the Pi's firewall already admits
+  the query, and AdGuard sees each appliance's own address, because the
+  router routes between the segments rather than translating. Name the
+  segment as `IOT_SUBNET` in the Pi's `.env` and the standby's, and the Pi
+  drops everything else it would forward from it, the standby answers its DNS
+  while it holds `${DNS_VIP}`, and `make validate` checks the range (§7).
 - **The vacuum** joins a visible 2.4 GHz WPA2 SSID with band steering off. Its
   control path is the vendor's cloud, so nothing it needs crosses the
   boundary.
@@ -33,10 +36,10 @@ The short answers:
 This page writes VLAN 30 and `192.168.30.0/24`. Any ID but 1 and
 `${DMZ_VLAN_ID}`, and any subnet that overlaps none of `${LAN_SUBNET}`,
 `${DMZ_SUBNET}`, `${WG_SUBNET}` and `${DOCKER_SUBNET}`, works the same:
-substitute yours throughout. `make validate` knows nothing of the segment, so
-nothing here will notice a collision for you. With failover off, `DNS_VIP`
-and `STANDBY_LAN_IP` empty in `.env`, read `${PI_LAN_IP}` wherever it says
-`${DNS_VIP}`.
+substitute yours throughout. `make validate` refuses a collision once the
+subnet is `IOT_SUBNET` in `.env` (§7), and knows nothing of the segment
+before. With failover off, `DNS_VIP` and `STANDBY_LAN_IP` empty in `.env`,
+read `${PI_LAN_IP}` wherever it says `${DNS_VIP}`.
 
 ---
 
@@ -83,18 +86,19 @@ flowchart TB
 | The vacuum | `192.168.30.20`, reserved | a stable identity in AdGuard's log, for a per-client rule |
 | DNS handed out | `${DNS_VIP}` alone, secondary empty | as on the LAN, for the same reasons (05-router.md §2) |
 
-What the segment can reach, and how many layers stand in the way:
+What the segment can reach, and how many layers stand in the way, with
+`IOT_SUBNET` set (§7):
 
 | From the segment to | The router | The Pi or the host | Layers |
 |---|---|---|---|
 | the internet | permitted | — | none, by design: it is what the appliances need |
-| AdGuard, 53 on `${DNS_VIP}` or `${PI_LAN_IP}` | permitted, rule 1 | accepted: a published port, DNAT'd and admitted in `forward` | — |
+| AdGuard, 53 on `${DNS_VIP}` or `${PI_LAN_IP}` | permitted, rule 1 | accepted: a published port, DNAT'd and admitted by `iot_forward` | — |
 | the Pi's 22 and 51821 | denied, rule 2 | dropped: `trusted_admin` holds `${LAN_SUBNET}` at most | two |
-| the Pi's 80 and 443 | denied | dropped: callers from outside `lan_nets` never reach Traefik | two |
-| the Pi's 3128 | denied | the handshake completes; Squid's `allow lan` refuses at layer 7 | two, one of them at layer 7 |
+| the Pi's 80 and 443 | denied | dropped by `iot_forward`, and callers from outside `lan_nets` never reach Traefik | two |
+| the Pi's 3128 | denied | dropped by `iot_forward`. Without `IOT_SUBNET` the handshake completes, and Squid's `allow lan` refuses at layer 7 | two |
 | `${PROXMOX_HOST}`, its UI and SSH | denied | its firewall admits `${ADMIN_SUBNET}` and `${PI_LAN_IP}` alone (08-proxmox.md §8) | two |
-| the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` | two, and no DNS failover (§7) |
-| the DMZ | denied, rule 3 | dropped: only `lan_nets` is let into `${DMZ_IF}` | two |
+| the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` but the segment's DNS, and that only once its own `.env` names `IOT_SUBNET` (§7) | two, and one for DNS at `${STANDBY_LAN_IP}` |
+| the DMZ | denied, rule 3 | dropped by `iot_forward`, and only `lan_nets` is let into `${DMZ_IF}` | two |
 | every other LAN device: the TV, phones, laptops, the household access point | denied | — | **one, the router's** |
 | the router's own UI, on either of its addresses | answers `${ADMIN_SUBNET}` alone (05-router.md §11) | — | **one** |
 | another appliance in the segment | never sees it: switched inside the segment | — | the access point's client isolation, if it has one |
@@ -315,8 +319,28 @@ second layer.
 **DNS works with no change.** A query from `192.168.30.x` arrives on
 `${LAN_IF}`, Docker DNATs it to AdGuard in prerouting, and the
 container-bridge accept for published ports admits it in `forward`
-(invariant 11). Nothing in the segment needs the Pi for anything else, and
-the Pi offers it nothing else (§1's table).
+(invariant 11). Nothing in the segment needs the Pi for anything else.
+
+**`IOT_SUBNET` names the segment, and confines it.** That accept admits
+every port published on the Pi, now or later, so while nothing names the
+segment Squid's 3128 completes a handshake with an appliance and refuses it
+only at layer 7. Name it in the Pi's `.env`:
+
+```bash
+IOT_SUBNET=192.168.30.0/24
+```
+
+then run `make validate` and `make dmz`. `iot.nft` renders only while the
+variable is set, and fills `iot_forward`, which `forward` jumps to ahead of
+that accept: the segment's DNS to AdGuard is admitted, and everything else
+the Pi would forward from it is dropped. `input` needs nothing, since
+`trusted_admin` holds `${LAN_SUBNET}` at most. `make validate` refuses a
+range that is not private, that overlaps another segment, or that nft would
+read as another range, and walks the chain: DNS to AdGuard must pass, and
+every other published port, the DMZ, the peers, sshd and wg-easy's API must
+stop. Never add the range to `lan-only`, `lan_nets` or any other allowlist
+to make something work: that hands the segment the DMZ and every
+`chain-internal` route.
 
 **Attribution survives**, because the router routes between the segments and
 translates nothing. AdGuard's query log and Top clients show each appliance's
@@ -331,19 +355,27 @@ rules** with `$client` rather than turning filtering off for anyone
 hostname makes an appliance declare the network dead, which is
 indistinguishable from a real fault (06-segments.md §5).
 
-**No failover.** The standby's own firewall, `table inet standby`, admits
-DNS from `${LAN_SUBNET}` alone, so while the standby holds `${DNS_VIP}` the
-segment resolves nothing, and its appliances lose their cloud until the Pi
-takes the address back. Admitting the segment there is a change in
-selfhost-gateway-failover, recorded in AGENTS.md §7.29.
+**Failover needs the same line on the standby.** Its firewall,
+`table inet standby`, answers DNS from its `dns_clients` set, which is
+`${LAN_SUBNET}` and, once the standby's own `.env` names the same
+`IOT_SUBNET`, the segment as well; its `make validate` holds the grant to
+exactly those, and its `make firewall` loads it. The Pi's `make validate`
+checks that the standby's checkout can take the range, but it cannot see
+the standby's `.env`, so it reminds you rather than proving it. Left empty
+there, the segment resolves nothing while the standby holds `${DNS_VIP}`,
+and its appliances lose their cloud until the Pi takes the address back.
 
 **What the tools say about it:**
 
 - `make inventory` lists the segment's appliances that AdGuard has seen as
-  *outside every declared subnet*. That is expected: nothing in `.env`
-  declares the segment.
-- `./scripts/client-check.sh` is the LAN's check. Run from the IoT SSID it
-  fails its membership checks by design; §10 is the segment's own.
+  *in `${IOT_SUBNET}`*, granted `iot_forward` alone, or as *outside every
+  declared subnet* while `IOT_SUBNET` is empty.
+- `./scripts/client-check.sh`, run from the IoT SSID with what
+  `make client-env` prints on the Pi pasted into the shell, checks the
+  segment instead of the LAN: its address, gateway and lease, its resolver
+  and AdGuard, and that nothing on the Pi, the router, Proxmox or the standby
+  answers it over TCP (§10.1). Without `IOT_SUBNET` it fails the LAN's
+  membership checks, by design.
 - CrowdSec does not spare the segment: it is outside the whitelist and
   `clientTrustedIPs`, and a decision against an appliance would cut its DNS
   as well. Nothing CrowdSec reads sees the segment today — Traefik never
@@ -415,7 +447,9 @@ manual describes separately.
 ### 10.1 From a laptop on the IoT SSID
 
 Wi-Fi only — unplug its Ethernet, or a dual-homed laptop tests the LAN
-instead.
+instead. `./scripts/client-check.sh`, given `make client-env`'s output (§7),
+runs most of what follows in one pass; the commands below are the same
+proof by hand, and only they test the LAN laptop's listener.
 
 ```bash
 ip -4 addr                                    # 192.168.30.x, from the pool
@@ -465,9 +499,9 @@ connection into the segment, the access point's UI included, is lost with it.
 
 Disable rules 2 and 3 for a minute and re-run §10.1's failures:
 
-- still failing: the Pi's 22, 51821, 80 and 443, Proxmox's 8006, the DMZ host
-  and the standby — each has a second layer of its own;
-- Squid's 3128 now connects and refuses:
+- still failing: the Pi's 22, 51821, 80, 443 and 3128, Proxmox's 8006, the
+  DMZ host and the standby — each has a second layer of its own;
+- with `IOT_SUBNET` empty, Squid's 3128 instead connects and refuses:
   `curl -s -o /dev/null -w '%{http_code}\n' -x http://${PI_LAN_IP}:3128 http://example.com`
   prints 403;
 - the LAN laptop's listener now answers. The router is the only layer there.
@@ -497,6 +531,7 @@ network only to pair one, and forgets it afterwards.
 | IPv6 still off on the segment | the IoT network | as for the LAN, 05-router.md §10 |
 | The access point still bridges, with DHCP, relay, WPS and remote management off | the access point | every firmware update or reset of it: re-run §10.1's first block |
 | The household passphrase has changed since the last appliance left the LAN | the household access point | once, and again if an appliance ever goes back |
+| `IOT_SUBNET` is the segment's subnet, the same on the Pi and the standby | both `.env` files; `make validate` on each, then `make dmz` and the standby's `make firewall` | a renumbering of the segment, and a rebuild of either host from `.env.example` |
 
 Export the router's configuration after the change, encrypted, as
 05-router.md §11 describes. The access point's configuration is in no backup
@@ -507,13 +542,15 @@ manager.
 
 - **Touch telemetry.** The vacuum's traffic to its vendor leaves the house as
   it did before (06-segments.md §1).
-- **Validate itself.** `make validate` passes identically with the rules
-  present, misordered or gone. §10 is the only proof, and only when re-run.
+- **Validate the router.** `make validate` checks `IOT_SUBNET` and what the
+  Pi does with it, and passes identically with the router's rules present,
+  misordered or gone. §10 is the only proof of those, and only when re-run.
 - **Give every LAN device two layers.** The router's rule is the only thing
   between an appliance and the TV, a phone or a laptop.
 - **Guard the access point from its own clients.** Traffic inside the segment
   never reaches the router.
-- **Fail over.** The segment has no resolver while the standby holds
-  `${DNS_VIP}` (§7).
+- **Fail over by itself.** Until the standby's `.env` names `IOT_SUBNET`
+  too, the segment has no resolver while the standby holds `${DNS_VIP}`
+  (§7).
 - **Reach DNS over HTTPS.** As on the LAN, an appliance that brings its own
   resolver on 443 is out of reach.

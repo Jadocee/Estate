@@ -389,6 +389,13 @@ iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets ct status dnat ud
 iifname "${LAN_IF}" ip saddr <TV_SUBNET> ip daddr @docker_nets counter drop
 ```
 
+The IoT network of [09-iot.md](09-iot.md) has its own version of these,
+rendered from `IOT_SUBNET` as `iot.nft`: DNS alone, since nothing in it is a
+Traefik client, and a drop of everything else it would have the Pi forward
+(09-iot.md §7). `make validate` walks it. A TV segment would deserve the
+same, a variable and a chain of its own, rather than the lines above pasted
+into `gateway.nft.tmpl`.
+
 The router-side deny list has one rule readers omit: the router holds the
 static route `${DMZ_SUBNET}` via `${PI_LAN_IP}`. `gateway.nft`'s
 `iifname "${LAN_IF}" oifname "${DMZ_IF}" ip saddr @lan_nets accept` refuses a

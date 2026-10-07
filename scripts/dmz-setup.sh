@@ -66,19 +66,42 @@ for vm in VM_MEDIA_HOST VM_APPS_HOST; do
   fi
 done
 
+# iot.nft drops IOT_SUBNET from everything this Pi forwards but AdGuard, by
+# that range, which nft reads with a leading zero as octal. A range that
+# overlaps the LAN would drop the LAN's own traffic to Traefik, Squid and the
+# DMZ along with it.
+if [[ -n "${IOT_SUBNET:-}" ]]; then
+  iot_len="${IOT_SUBNET#*/}" lan_len="${LAN_SUBNET#*/}"
+  if [[ "${IOT_SUBNET}" != */* || ! "${iot_len}" =~ ^(0|[1-9][0-9]?)$ || ! "${lan_len}" =~ ^(0|[1-9][0-9]?)$ ]] ||
+     ! iot_net="$(quad "${IOT_SUBNET%/*}")" || ! lan_net="$(quad "${LAN_SUBNET%/*}")" || ((iot_len > 32)); then
+    echo "IOT_SUBNET '${IOT_SUBNET}' is not a dotted-quad network, so the drop that confines the IoT network would fall on another range." >&2
+    echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2
+    exit 1
+  fi
+  shorter=$((iot_len < lan_len ? iot_len : lan_len))
+  if ((shorter == 0 || ((iot_net ^ lan_net) >> (32 - shorter)) == 0)); then
+    echo "IOT_SUBNET ${IOT_SUBNET} overlaps LAN_SUBNET ${LAN_SUBNET}, so its drop would take the LAN's own traffic to Traefik, Squid and the DMZ." >&2
+    echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2
+    exit 1
+  fi
+fi
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
 
-# standby.nft renders only while failover is configured, and fills the chains
-# gateway.nft declares empty. Loaded as one file, neither is ever live without
-# the other, and /etc/nftables.conf holds exactly what was loaded. Checked
-# before anything is touched, so a candidate nft rejects never needs a revert.
+# standby.nft renders only while failover is configured, and iot.nft only
+# while IOT_SUBNET is set; each fills chains gateway.nft declares empty. Loaded
+# as one file, none is ever live without the others, and /etc/nftables.conf
+# holds exactly what was loaded. Checked before anything is touched, so a
+# candidate nft rejects never needs a revert.
 CANDIDATE="${STAGE}/candidate.nft"
 cat "${STAGE}/nftables/gateway.nft" >"${CANDIDATE}"
-if [[ -f "${STAGE}/nftables/standby.nft" ]]; then
-  cat "${STAGE}/nftables/standby.nft" >>"${CANDIDATE}"
-fi
+for part in standby iot; do
+  if [[ -f "${STAGE}/nftables/${part}.nft" ]]; then
+    cat "${STAGE}/nftables/${part}.nft" >>"${CANDIDATE}"
+  fi
+done
 nft -c -f "${CANDIDATE}"
 
 # An established session survives the reload, so the auto-revert cannot catch
