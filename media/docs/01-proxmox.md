@@ -26,7 +26,7 @@ gateway's docs/08-proxmox.md, section 10).
 | CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides |
 | Memory (Memory) | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, no VLAN tag, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
 
 Then, in the VM:
@@ -448,9 +448,12 @@ option, would take reach away, never grant it.
    nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
    it there alone; its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
-   **Firewall** ticked; section 1 creates the VM with it ticked. If Hardware
+   **Firewall** ticked and VLAN Tag `1`; section 1 creates the VM with both. A
+   VM created before section 1 said so has no tag: set it here. If Hardware
    shows the change pending, in orange, shut the VM down and start it from
-   Proxmox; a reboot from inside the VM does not apply it.
+   Proxmox; a reboot from inside the VM does not apply it. In the host's
+   Shell, `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then list VLAN 1
+   alone; `2-4094` beneath it is the VM still without its tag.
 5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
    the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,
    does not, and no IPv6 neighbour answers. From a LAN machine outside
