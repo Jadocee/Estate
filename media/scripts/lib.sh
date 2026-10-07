@@ -72,6 +72,57 @@ print("\n".join(out))
 FWPY
 }
 
+# The firewall Proxmox keeps around this VM, /etc/pve/firewall/<vmid>.fw on
+# the host (docs/01-proxmox.md, section 6). The host enforces it at the VM's
+# network device, where nothing the VM runs, root included, can rewrite it.
+# The LAN this VM may open is the resolvers' 53 and the Pi's 443 and 3128,
+# and the internet is the public IPv4 space, listed: Proxmox skips a rule it
+# cannot parse, which then takes reach away and never grants it. An option it
+# cannot parse falls back to its default, and policy_out's is ACCEPT, so the
+# rules end in a drop each way as well as both policies saying so. IPv6 has
+# no accept at all. Reads the environment load_env exported, once
+# firewall_values passed; prints the reason and fails on a value it cannot use.
+proxmox_firewall() {
+  python3 - <<'PVEFW'
+import ipaddress, os, sys
+env = os.environ
+try:
+    vm = ipaddress.IPv4Address(env.get("VM_MEDIA_HOST", ""))
+    pi = ipaddress.IPv4Address(env.get("PI_LAN_IP", ""))
+    admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
+    resolvers = [ipaddress.IPv4Address(s.strip()) for s in env.get("DNS_SERVERS", "").split(",") if s.strip()]
+except ValueError as e:
+    sys.exit(f"cannot render Proxmox's firewall for this VM: {e}")
+if not resolvers:
+    sys.exit("cannot render Proxmox's firewall for this VM: DNS_SERVERS is empty")
+reserved = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+            "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")]
+public = [ipaddress.ip_network("0.0.0.0/0")]
+for r in reserved:
+    public = [p for n in public
+              for p in (n.address_exclude(r) if r.subnet_of(n) else () if n.subnet_of(r) else (n,))]
+public = sorted(ipaddress.collapse_addresses(public))
+dns = ",".join(map(str, resolvers))
+lines = ["[OPTIONS]", "enable: 1", "dhcp: 0", "ipfilter: 1", "macfilter: 1", "ndp: 0", "radv: 0",
+         "policy_in: DROP", "policy_out: DROP", "log_level_in: nolog", "log_level_out: info",
+         "", "[IPSET ipfilter-net0]", str(vm),
+         "", "[RULES]",
+         f"IN ACCEPT -source {pi} # the Pi: Traefik, Uptime Kuma and SSH",
+         f"IN ACCEPT -source {admin} -p tcp -dport 22 # SSH from the admin range",
+         f"IN ACCEPT -source {admin} -p icmp # ping from the admin range",
+         f"OUT ACCEPT -dest {dns} -p udp -dport 53 # DNS",
+         f"OUT ACCEPT -dest {dns} -p tcp -dport 53 # DNS",
+         f"OUT ACCEPT -dest {pi} -p tcp -dport 443 # Authentik through Traefik",
+         f"OUT ACCEPT -dest {pi} -p tcp -dport 3128 # Squid, which refuses every destination at home"]
+chunks = [public[i:i + 10] for i in range(0, len(public), 10)]
+for n, chunk in enumerate(chunks, 1):
+    lines.append(f"OUT ACCEPT -dest {','.join(map(str, chunk))} # the internet, {n} of {len(chunks)}")
+lines += ["IN DROP # everything else, whatever policy_in says",
+          "OUT DROP -log info # everything else, whatever policy_out says"]
+print("\n".join(lines))
+PVEFW
+}
+
 require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }

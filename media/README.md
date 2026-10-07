@@ -91,7 +91,10 @@ Three properties carry the design, each enforced twice:
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways.
+  for an undeclared network is dropped both ways. Proxmox holds the VM itself
+  to the same from outside it: `make proxmox-firewall` prints a firewall for
+  the host to keep at the VM's network device, which root on the VM cannot
+  rewrite, and `make smoke` proves the host enforces it.
 
 Three more carry what the household meets:
 
