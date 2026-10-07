@@ -14,7 +14,7 @@ TREES="${RENDER_TREES:-traefik squid vector crowdsec}"
 # Adding a ${VAR} to a template requires adding it here. validate.sh fails the
 # build if the two drift apart.
 VARS='DOMAIN
-LAN_IF LAN_SUBNET PI_LAN_IP STANDBY_LAN_IP DNS_VIP ROUTER_IP ADMIN_SUBNET'
+LAN_IF LAN_SUBNET PI_LAN_IP STANDBY_LAN_IP DNS_VIP ROUTER_IP ADMIN_SUBNET DNS_CLIENTS'
 
 # Rendered output that carries a credential. Everything else stays readable
 # because Squid drops privileges and could not read a root-owned 0600 file.

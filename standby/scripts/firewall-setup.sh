@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Gives ${LAN_IF} its static address under systemd-networkd and loads
 # standby.nft: default-drop input and forward, admitting VRRP from the gateway,
-# DNS from the LAN, the gateway's sync on :3443 and SSH from the admin range.
+# DNS from the LAN and any IoT network, the gateway's sync on :3443 and SSH
+# from the admin range.
 # setup.sh runs it before the stack, so AdGuard's unauthenticated setup wizard
 # is never reachable from the LAN.
 #
@@ -15,6 +16,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/dns-clients.sh
+source "${ROOT}/scripts/dns-clients.sh"
 
 require_root
 load_env "${ROOT}/.env"
@@ -27,6 +30,7 @@ command -v networkctl >/dev/null ||
   { echo "networkctl is missing; systemd-networkd is needed for the static address." >&2; exit 1; }
 ip link show dev "${LAN_IF}" >/dev/null 2>&1 ||
   { echo "There is no interface ${LAN_IF}: set LAN_IF in .env (ip -br link)." >&2; exit 1; }
+dns_clients || { echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2; exit 1; }
 
 # Docker writes its tables when it starts, not when a container does, so their
 # absence here means Docker is not running or is not using iptables-nft. Not a
@@ -260,5 +264,6 @@ Verify:
   networkctl status ${LAN_IF}            Network File: /etc/systemd/network/12-lan.network
   nmcli device status                    ${LAN_IF} unmanaged
   nft list chain inet standby input      the VRRP accept from ${PI_LAN_IP} first
+  nft list set inet standby dns_clients  ${DNS_CLIENTS}
   nft list tables                        Docker's ip tables still beside inet standby
 VERIFY
