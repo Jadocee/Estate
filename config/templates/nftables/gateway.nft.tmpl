@@ -53,6 +53,12 @@ table inet gateway {
   chain standby_forward {
   }
 
+  # The IoT network's rules, which iot.nft fills when IOT_SUBNET is set and
+  # which stay empty while it is not (docs/09-iot.md). Like the standby's, it
+  # holds only accepts and drops, and is jumped to where they must be judged.
+  chain iot_forward {
+  }
+
   chain input {
     type filter hook input priority filter; policy drop;
 
@@ -195,6 +201,7 @@ table inet gateway {
     meta l4proto 112 drop comment "nothing forwarded speaks VRRP"
     # Ahead of the wg0 and bridge accepts, which would admit what they drop.
     jump standby_forward
+    jump iot_forward
 
     # Nothing is published: the router forwards the WireGuard port alone. A
     # forward to 80 or 443 put back by mistake brings callers in on LAN_IF from

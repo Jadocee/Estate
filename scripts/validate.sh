@@ -505,7 +505,7 @@ if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP
                VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
                WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" NARROW="${NARROW}" \
-               python3 - <<'ADDRPY'
+               IOT_SUBNET="${IOT_SUBNET:-}" python3 - <<'ADDRPY'
 import ipaddress, os, re
 
 env = os.environ
@@ -624,6 +624,28 @@ for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
         out.append("FAIL %s %r is not an IPv4 network" % (name, env.get(name, "")))
     else:
         segments[name] = net
+# The IoT network, when there is one, is a segment like the others: iot.nft
+# drops it by this range from everything the Pi forwards but AdGuard, so a
+# range that is not the router's segment confines the wrong hosts. Python and
+# nft read it alike only as plain dotted quads, which ip_network insists on.
+iot = env.get("IOT_SUBNET", "")
+if iot:
+    try:
+        net = ipaddress.ip_network(iot)
+    except ValueError:
+        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24 - "
+                   "iot.nft drops the IoT network by it" % iot)
+    else:
+        rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+        if net.version != 4:
+            out.append("FAIL IOT_SUBNET is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % net)
+        elif not any(net.subnet_of(r) for r in rfc1918):
+            out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 - the "
+                       "router's segment is private, and a public range is somebody's internet" % net)
+        elif net.prefixlen > 30:
+            out.append("FAIL IOT_SUBNET %s holds no room for the router, an access point and an appliance" % net)
+        else:
+            segments["IOT_SUBNET"] = net
 names = sorted(segments)
 for i, a in enumerate(names):
     for b in names[i + 1:]:
@@ -753,6 +775,16 @@ for f in nftables/standby.nft keepalived/keepalived.conf; do
 done
 if [[ "${failover_renders}" == "nftables/standby.nft keepalived/keepalived.conf " ]]; then
   pass "the standby's firewall rules and keepalived.conf render $( ((FAILOVER)) && echo "with failover on" || echo "only when failover is on, so neither exists now")"
+fi
+
+# iot.nft opens with `# requires: IOT_SUBNET` in the same way. One rendered
+# while it is empty has lost that line and would load with its range blank.
+if [[ -n "${IOT_SUBNET:-}" && ! -f "${RENDERED}/nftables/iot.nft" ]]; then
+  bad "nftables/iot.nft did not render although IOT_SUBNET is set"
+elif [[ -z "${IOT_SUBNET:-}" && -f "${RENDERED}/nftables/iot.nft" ]]; then
+  bad "nftables/iot.nft rendered although IOT_SUBNET is empty — its template has lost its '# requires:' line"
+else
+  pass "the IoT network's firewall rules render $([[ -n "${IOT_SUBNET:-}" ]] && echo "for ${IOT_SUBNET}" || echo "only when IOT_SUBNET is set, so none exist now")"
 fi
 
 # api@internal serves every plugin option to the LAN and WireGuard peers, so the
@@ -1711,14 +1743,17 @@ else
   note "PyYAML absent — Traefik's forwardedHeaders was not checked"
 fi
 
-# What dmz-setup.sh loads: gateway.nft, then standby.nft into the chains it
-# declares empty, when failover is configured. Checked as that one file.
+# What dmz-setup.sh loads: gateway.nft, then standby.nft when failover is
+# configured and iot.nft when IOT_SUBNET is set, into the chains it declares
+# empty. Checked as that one file.
 NFT_LOADED="${RENDERED}/nftables/.loaded.nft"
 if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   cat "${RENDERED}/nftables/gateway.nft" >"${NFT_LOADED}"
-  if [[ -f "${RENDERED}/nftables/standby.nft" ]]; then
-    cat "${RENDERED}/nftables/standby.nft" >>"${NFT_LOADED}"
-  fi
+  for part in standby iot; do
+    if [[ -f "${RENDERED}/nftables/${part}.nft" ]]; then
+      cat "${RENDERED}/nftables/${part}.nft" >>"${NFT_LOADED}"
+    fi
+  done
 fi
 
 # `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
@@ -1804,7 +1839,8 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
                 DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
-                VM_APPS_HOST="${VM_APPS_HOST:-}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
+                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+                python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
@@ -2027,7 +2063,7 @@ def body(name):
 
 
 def chain(name):
-    # A standby chain holds only accepts, drops and jumps to other standby
+    # A standby or IoT chain holds only accepts, drops and jumps to other such
     # chains: the first two are final for the chain that jumped, and what falls
     # through a nested jump comes back to the rule after it, so reading each
     # chain's rules in place of its jump, all the way down, is exact. A jump
@@ -2036,7 +2072,7 @@ def chain(name):
     def inline(rules, seen):
         found = []
         for r in rules:
-            m = re.fullmatch(r"jump (standby_\w+)", r)
+            m = re.fullmatch(r"jump ((?:standby|iot)_\w+)", r)
             if m and (m.group(1) in seen or len(seen) > 16):
                 out.append("FAIL %s jumps to %s, which this check does not read in place: %s"
                            % (seen[-1], m.group(1), "a chain it is already inside, " + " -> ".join(
@@ -2332,13 +2368,13 @@ def walk(rules, pkt, grant=False, raw=False, whole=False):
     drops it. Asking whether a drop stops the traffic, only a drop that
     surely matches counts; asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
-    where its standby jumps sit, those jumps are passed over; in a chain()
+    where its standby and IoT jumps sit, those jumps are passed over; in a chain()
     every one has been read in place, and one left is judged like any rule.
     Asking whether all of it is admitted (whole), an accept that may match
     admits no more than part of it and passes the rest on."""
     pkt = at_hook(rules, pkt)
     for i, r in enumerate(rules):
-        if raw and re.fullmatch(r"jump standby_\w+", r):
+        if raw and re.fullmatch(r"jump (?:standby|iot)_\w+", r):
             continue
         verdict, match = judge(r, pkt)
         if verdict is None or match is False:
@@ -2412,11 +2448,12 @@ def must_drop(sink, base, rules, pkts, what):
 
 
 # --- VRRP and the standby's chains ------------------------------------------
-for name in sorted({"standby_vrrp", "standby_input", "standby_forward"} | {n for n in CHAINS if n.startswith("standby_")}):
+for name in sorted({"standby_vrrp", "standby_input", "standby_forward", "iot_forward"} |
+                   {n for n in CHAINS if n.startswith(("standby_", "iot_"))}):
     for r in body(name):
-        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump standby_\w+", r)):
-            out.append("FAIL %s holds '%s' - a standby chain holds only accepts, drops and jumps to other "
-                       "standby chains, which is what lets a jump to it be read as its rules in place" % (name, r))
+        if not (r.endswith(("accept", "drop", "reject")) or re.fullmatch(r"jump (?:standby|iot)_\w+", r)):
+            out.append("FAIL %s holds '%s' - a standby or IoT chain holds only accepts, drops and jumps to other "
+                       "such chains, which is what lets a jump to it be read as its rules in place" % (name, r))
 
 for own in ("input", "forward"):
     if own in CHAINS and (CHAINS[own]["hook"] != own or CHAINS[own]["type"] != "filter"):
@@ -2480,10 +2517,27 @@ stops_in = packets([(env["LAN_IF"], sb)], host(env["PI_LAN_IP"]), "tcp", [22]) +
 stops_fwd = packets(peers + bridges, sb, "tcp", [22]) + packets(peers + bridges, sb, "tcp", [3000, 3443]) + \
     packets([(env["LAN_IF"], sb)], docker, "tcp", [80, 443], "gw-edge") + \
     packets([(env["LAN_IF"], sb)], docker, "udp", [443], "gw-edge")
+# What iot_forward stops: the IoT network to every published port but
+# AdGuard's. With none declared, any caller from outside the LAN on LAN_IF
+# stands in for it, so a jump that would sit below the accept it must precede
+# fails now, not on the day IOT_SUBNET is set.
+try:
+    iot_net = ipaddress.ip_network(env["IOT_SUBNET"]) if env["IOT_SUBNET"] else None
+except ValueError:
+    iot_net = None
+    out.append("FAIL IOT_SUBNET %r is not a network, so what the IoT network reaches is unverified"
+               % env["IOT_SUBNET"])
+published_on = list(anyone.address_exclude(ipaddress.ip_network("127.0.0.0/8")))
+segment = [(env["LAN_IF"], [iot_net] if iot_net is not None else outside)]
+not_dns = ["1-52", "54-65535"]
+stops_iot = [p for oif in [b[0] for b in bridges] + ["docker0"] for p in
+             packets(segment, docker, "tcp", not_dns, oif, dnat=True, orig=published_on) +
+             packets(segment, docker, "udp", not_dns, oif, dnat=True, orig=published_on)]
 for target, rules, stops, what in (
         ("standby_vrrp", raw_in, None, "which decides the standby's adverts first"),
         ("standby_input", raw_in, stops_in, "which admits the standby's SSH or wg-easy first" + later),
-        ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first")):
+        ("standby_forward", raw_fwd, stops_fwd, "which admits what its drops exist to stop first"),
+        ("iot_forward", raw_fwd, stops_iot, "which admits the IoT network to what its drop exists to stop first")):
     base = "input" if rules is raw_in else "forward"
     jumps = [i for i, r in enumerate(rules) if r == "jump " + target]
     if stops is None:
@@ -2883,6 +2937,36 @@ for name, net in bridges:
     if closed:
         break
 print("\n".join("DMZ " + m for m in closed))
+
+# The IoT network, routed by the router and arriving on LAN_IF with its own
+# addresses: AdGuard, DNAT'd as for the LAN, and nothing else this Pi forwards
+# - no other published port, now or later, no DMZ host, no peer, nothing
+# beyond - nor sshd and wg-easy's API, judged with the switch cleared as the
+# VMs are. Asked only when IOT_SUBNET is set; the jump's place is checked
+# either way, above.
+seg = []
+if iot_net is not None:
+    for pkt in packets(segment, docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
+            packets(segment, docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            seg.append("forward %s the IoT network's %s to AdGuard%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+    must_drop(seg, "forward", fwd, stops_iot,
+              lambda p: "the IoT network to a published port that is not AdGuard's, on %s, %s" % (p["oif"], to(p)))
+    for where, oif, daddr in (("the DMZ", env["DMZ_IF"], dmz_net), ("a WireGuard peer", "wg0", [wg]),
+                              ("anything beyond this Pi", env["LAN_IF"], [anyone])):
+        must_drop(seg, "forward", fwd, by_any(segment, daddr, oif),
+                  lambda p, w=where: "the IoT network to %s on %s, %s" % (w, p["oif"], to(p)))
+    with cleared():
+        for port in (22, 51821):
+            must_drop(seg, "input", inp, packets(segment, [anyone], "tcp", [port]),
+                      lambda p: "the IoT network to the host's tcp %d" % port)
+    if not seg:
+        print("IOTOK the IoT network %s reaches AdGuard alone of what this Pi forwards - no other published port, "
+              "DMZ host, peer or anything beyond - and neither sshd nor wg-easy's API" % iot_net)
+print("\n".join("IOT " + m for m in seg))
 print("DONE")
 ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
@@ -2895,6 +2979,7 @@ ORDERPY
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
     order+=$'\nDDNS the DDNS updater\'s egress is unverified'
+    [[ -n "${IOT_SUBNET:-}" ]] && order+=$'\nIOT what the IoT network reaches on this Pi is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
@@ -2904,6 +2989,8 @@ ORDERPY
   direct="$(sed -n 's/^DIRECT //p' <<<"${order}")"
   admins="$(sed -n 's/^ADMIN //p' <<<"${order}")"
   adminok="$(sed -n 's/^ADMINOK //p' <<<"${order}")"
+  iots="$(sed -n 's/^IOT //p' <<<"${order}")"
+  iotok="$(sed -n 's/^IOTOK //p' <<<"${order}")"
   order="$(sed -n 's/^ORDER //p' <<<"${order}")"
 
   # Published container ports are DNAT'd before the routing decision, so they
@@ -2992,6 +3079,21 @@ ORDERPY
   else
     pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback; peers reach AdGuard, Traefik and the internet, and no other published port, Squid's among them, no LAN or DMZ host, other peer or private address"
     pass "nothing at home opens a connection to a WireGuard peer, and nothing on wg0 sends as an address outside WG_SUBNET"
+  fi
+
+  # The IoT network reaches AdGuard and nothing else here (docs/09-iot.md).
+  # Below the bridge accept, iot_forward's drop never matches, and every port
+  # published here, now or later, answers the appliances.
+  if [[ -n "${iots}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${iots}"
+  elif [[ -n "${iotok}" ]]; then
+    pass "${iotok}"
+  elif [[ -n "${IOT_SUBNET:-}" ]]; then
+    bad "what the IoT network reaches on this Pi is unverified: the walk reported nothing"
+  else
+    note "no IoT network is declared (IOT_SUBNET is empty): iot_forward stays empty, jumped to where it will need to be"
   fi
 
   # The DDNS updater holds a token that edits WG_HOST's zone and needs only
@@ -5454,8 +5556,8 @@ fi
 if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
   note "standby parity NOT checked — no selfhost-gateway-failover checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
-  parity="$(python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
-import pathlib, re, sys
+  parity="$(IOT_SUBNET="${IOT_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
+import os, pathlib, re, sys
 
 gw, sb = pathlib.Path("."), pathlib.Path(sys.argv[1])
 
@@ -5609,6 +5711,35 @@ else:
     else:
         print("OK   the standby publishes, admits from the Pi and serves HTTPS on %s, where REPLICA1_URL "
               "pushes" % port)
+
+# The IoT network's DNS while the standby holds DNS_VIP: the router routes it
+# there as it does here, and the standby answers it only if its firewall takes
+# IOT_SUBNET into the set its DNS grant names. Its own .env must give the same
+# value, which this checkout cannot see; its validate.sh holds the rendered
+# grant to it.
+iot = os.environ.get("IOT_SUBNET", "")
+if iot and os.environ.get("DNS_VIP"):
+    def text(path):
+        return "\n".join(re.sub(r"#.*", "", l) for l in (read(sb / path) or b"").decode(errors="replace").splitlines())
+    tmpl = text("config/templates/nftables/standby.nft.tmpl")
+    sets = {}
+    for name, body in re.findall(r"(?ms)^\s*set (\w+) \{\n(.*?)^\s*\}", tmpl):
+        m = re.search(r"\belements\s*=\s*\{\s*\$\{(\w+)\}\s*\}", body)
+        sets[name] = m.group(1) if m else None
+    grant = re.search(r"\bth dport 53 ip saddr @(\w+) accept\b", tmpl)
+    missing = []
+    if not grant or sets.get(grant.group(1)) != "DNS_CLIENTS":
+        missing.append("standby.nft.tmpl's DNS grant does not take its sources from ${DNS_CLIENTS}")
+    if not re.search(r"(?m)^\s*export DNS_CLIENTS=.*\$\{IOT_SUBNET\b", text("scripts/dns-clients.sh")):
+        missing.append("scripts/dns-clients.sh does not derive DNS_CLIENTS from IOT_SUBNET")
+    if not re.search(r"(?m)^IOT_SUBNET=", text(".env.example")):
+        missing.append(".env.example declares no IOT_SUBNET")
+    if missing:
+        print("FAIL the standby cannot answer the IoT network %s while it holds DNS_VIP - update its checkout: %s"
+              % (iot, "; ".join(missing)))
+    else:
+        print("OK   the standby answers the IoT network's DNS while it holds DNS_VIP, once its own .env "
+              "names IOT_SUBNET=%s" % iot)
 print("DONE")
 PARITYPY
 )"

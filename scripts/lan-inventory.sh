@@ -235,17 +235,18 @@ if [[ ${render_rc} -ne 0 ]]; then
   report_rc=1
 else
   LAN_SUBNET="${LAN_SUBNET}" ADMIN_SUBNET="${ADMIN_SUBNET}" WG_SUBNET="${WG_SUBNET}" \
-  DMZ_SUBNET="${DMZ_SUBNET}" DOCKER_SUBNET="${DOCKER_SUBNET}" MODE="${MODE}" \
+  DMZ_SUBNET="${DMZ_SUBNET}" DOCKER_SUBNET="${DOCKER_SUBNET}" IOT_SUBNET="${IOT_SUBNET:-}" MODE="${MODE}" \
   python3 - "${RENDERED}" "${SIGHTINGS}" "${BASELINE}" <<'REPORTPY'
 import ipaddress, os, pathlib, re, sys
 import yaml
 
 rendered, sightings_path, baseline_path = sys.argv[1], sys.argv[2], sys.argv[3]
 mode = os.environ["MODE"]
-# These five only name the zone an address sits in. What it is GRANTED comes
-# from the rendered files below, whatever variables or literals they hold.
+# These only name the zone an address sits in, IOT_SUBNET's when the IoT
+# network is declared. What it is GRANTED comes from the rendered files below,
+# whatever variables or literals they hold.
 subnets = {k: os.environ[k] for k in
-           ("LAN_SUBNET", "ADMIN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET")}
+           ("LAN_SUBNET", "ADMIN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET")}
 
 def net(var):
     try:
@@ -305,7 +306,7 @@ def nft_grants():
     # DMZ_IF's on the DMZ's own addresses: it says which addresses arrive
     # there, and what they reach is granted by the interface.
     texts = {}
-    for f in ("gateway.nft", "standby.nft"):
+    for f in ("gateway.nft", "standby.nft", "iot.nft"):
         if f == "gateway.nft" or (pathlib.Path(rendered) / "nftables" / f).exists():
             # As nftables 1.1.3 reads it (src/scanner.l:132-135): a quoted
             # string is one token, so a # in a log prefix comments nothing out,
@@ -448,7 +449,7 @@ for line in pathlib.Path(sightings_path).read_text().splitlines():
 
 def where(addr):
     ip = ipaddress.ip_address(addr)
-    for var in ("ADMIN_SUBNET", "LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
+    for var in ("ADMIN_SUBNET", "LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET"):
         n = net(var)
         if n and ip.version == n.version and ip in n:
             return var
