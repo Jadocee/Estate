@@ -74,7 +74,7 @@ flowchart TB
   KAPI -.->|"holds it while the Pi 4 is healthy"| VIP
   KASB -.->|"holds it only when the Pi 4 cannot"| VIP
   VIP -->|"on the Pi 4"| PIDNS
-  VIP -->|"on this node: Docker's DNAT, then<br/>ct status dnat, port 53 from ${LAN_SUBNET}"| FWD
+  VIP -->|"on this node: Docker's DNAT, then<br/>ct status dnat, port 53 from ${LAN_SUBNET}<br/>and the gateway's IoT network, if any"| FWD
   KAPI -->|"VRRP adverts, unicast, TTL 255"| INP
   INP -->|"from ${PI_LAN_IP} only"| KASB
   SYNC -->|"HTTPS to port 3443, pinning this host's certificate;<br/>admitted from ${PI_LAN_IP} alone"| FWD
@@ -136,15 +136,16 @@ Leave the advertised DNS server alone until the end.
    `.env.example`, generated `ADGUARD_PASSWORD` and set `ADGUARD_USER` to
    `admin`. Set `LAN_IF` to the adapter's name (`ip -br link`; it may be
    `enx<mac>`), and make `DOMAIN`, `LAN_SUBNET`, `ROUTER_IP`, `PI_LAN_IP`,
-   `STANDBY_LAN_IP`, `DNS_VIP` and `ADMIN_SUBNET` exactly what the gateway's
-   `.env` says. `ALERT_URL` is optional: give it its own ntfy topic, never the
-   gateway's, on a service outside the gateway such as ntfy.sh. The gateway
-   drops this host's traffic to everything behind its Traefik, and an alert
-   that the Pi is down cannot depend on the Pi. `HEARTBEAT_URL` is optional
-   too: a healthchecks.io check of this host's own, never the gateway's, with
-   a 5-minute period and a 10-minute grace, which pages when this host goes
-   quiet (the gateway's docs/07-standby.md §8). `make validate` refuses one
-   under `DOMAIN` or on `LAN_SUBNET`.
+   `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET` and `IOT_SUBNET` exactly what
+   the gateway's `.env` says; `IOT_SUBNET` is empty unless the gateway has an
+   IoT network (its docs/09-iot.md). `ALERT_URL` is optional: give it its own
+   ntfy topic, never the gateway's, on a service outside the gateway such as
+   ntfy.sh. The gateway drops this host's traffic to everything behind its
+   Traefik, and an alert that the Pi is down cannot depend on the Pi.
+   `HEARTBEAT_URL` is optional too: a healthchecks.io check of this host's
+   own, never the gateway's, with a 5-minute period and a 10-minute grace,
+   which pages when this host goes quiet (the gateway's docs/07-standby.md
+   §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`.
 5. **Install Docker Engine and the Compose plugin** from Docker's Debian
    repository (Debian's own `docker.io` is accepted too), never from
    get.docker.com. Nothing here installs them: `setup.sh` stops at `preflight`
@@ -298,6 +299,7 @@ which fails nothing.
 ├── scripts/
 │   ├── setup.sh              the install order — start here
 │   ├── lib.sh                .env parsing and rendering helpers, the gateway's byte for byte
+│   ├── dns-clients.sh        whom AdGuard answers: LAN_SUBNET, and IOT_SUBNET when set
 │   ├── render.sh             the gateway's renderer, with this host's variables
 │   ├── host-prep.sh          Docker's settings, sysctls, boot partition, resolver, clock, sb_dns
 │   ├── firewall-setup.sh     static address and table inet standby, with 120 s auto-revert
