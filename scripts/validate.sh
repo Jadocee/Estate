@@ -6139,8 +6139,7 @@ fi
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.
 # ---------------------------------------------------------------------------
-if ! bridges="$(python3 - config/templates/nftables/gateway.nft.tmpl config/templates/nftables/standby.nft.tmpl \
-                 2>&1 <<'BRIDGEPY'
+if ! bridges="$(python3 - config/templates/nftables/*.nft.tmpl 2>&1 <<'BRIDGEPY'
 import pathlib, re, sys
 
 prep = pathlib.Path("scripts/host-prep.sh").read_text()
@@ -6205,9 +6204,9 @@ else
   bridge_count="${BASH_REMATCH[1]}"
   bridge_problems="$(printf '%s' "${bridges%COUNT=*}" | sed '/^[[:space:]]*$/d')"
   if [[ -z "${bridge_problems}" ]]; then
-    pass "${bridge_count} container bridges are named identically in host-prep.sh and every rule of gateway.nft, and every accept names its interfaces outright"
+    pass "${bridge_count} container bridges are named identically in host-prep.sh and every rule under config/templates/nftables, and every accept names its interfaces outright"
   else
-    bad "the container bridge names have drifted between host-prep.sh and gateway.nft:"
+    bad "the container bridge names have drifted between host-prep.sh and config/templates/nftables:"
     printf '%s\n' "${bridge_problems}"
   fi
 fi
