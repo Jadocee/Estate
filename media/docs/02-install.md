@@ -6,7 +6,7 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_MEDIA_HOST`
 on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted. Then, as root:
 
 ```bash
-apt install nftables python3 python3-yaml curl sudo qemu-guest-agent age
+apt install nftables python3 python3-yaml curl sudo qemu-guest-agent age git make
 ```
 
 Docker Engine comes from Docker's own Debian repository, not Debian's
@@ -54,6 +54,7 @@ Authentik.
 ## 3. Configure and install
 
 ```bash
+sudo mkdir -p /opt/media && sudo chown "$USER": /opt/media
 git clone https://github.com/Jadocee/selfhost-media.git /opt/media
 cd /opt/media
 cp .env.example .env && chmod 600 .env

@@ -130,6 +130,7 @@ On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
 installed and the operator in the `docker` group:
 
 ```bash
+sudo mkdir -p /opt/media && sudo chown "$USER": /opt/media
 git clone https://github.com/Jadocee/selfhost-media.git /opt/media
 cd /opt/media
 cp .env.example .env && chmod 600 .env && $EDITOR .env
