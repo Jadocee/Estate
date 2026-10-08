@@ -205,23 +205,29 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 When the administrator from the first-run wizard was linked to Authentik and
 has signed in through it, Jellyfin refuses its password, and it may no longer
 be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY` acts as
-an administrator. From the repository on the VM, list the accounts:
+an administrator. From the repository on the VM, list the accounts. The key
+reaches curl in a file only you can read, written by `printf`, a shell
+builtin: as an argument it would show in `/proc/<pid>/cmdline` to every
+account on the VM while curl ran.
 
 ```bash
 key="$(sudo sed -n 's/^JELLYFIN_API_KEY=//p' .env)"
 api="http://$(sudo sed -n 's/^VM_MEDIA_HOST=//p' .env):8096"
-curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users" \
+hdr="$(mktemp)"    # mode 0600
+printf 'Authorization: MediaBrowser Token="%s"\n' "${key}" > "${hdr}"
+curl -fsS -H @"${hdr}" "${api}/Users" \
   | python3 -c 'import json, sys; [print(u["Id"], u["Name"]) for u in json.load(sys.stdin)]'
 ```
 
 Then give the administrator's account, by its ID, Jellyfin's own provider
-and the administrator right:
+and the administrator right, and remove the file:
 
 ```bash
 id=...
-curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users/${id}" \
+curl -fsS -H @"${hdr}" "${api}/Users/${id}" \
   | python3 -c 'import json, sys; p = json.load(sys.stdin)["Policy"]; p.update(IsAdministrator=True, AuthenticationProviderId="Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"); print(json.dumps(p))' \
-  | curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" -H 'Content-Type: application/json' -d @- "${api}/Users/${id}/Policy"
+  | curl -fsS -H @"${hdr}" -H 'Content-Type: application/json' -d @- "${api}/Users/${id}/Policy"
+rm -f "${hdr}"
 ```
 
 Its password works again. Sign in with it, not through Authentik, and remove
