@@ -201,7 +201,11 @@ tcp_open() {
 # Where am I, and how did I get here.
 # ---------------------------------------------------------------------------
 OS="$(uname -s)"
-IFACE=""; MYIP=""; GATEWAY=""
+IFACE=""; MYIP=""; GATEWAY=""; PI_SRC=""
+# PI_SRC is the address this host sends to the Pi from, which Traefik judges.
+# For a WireGuard peer it is the tunnel's, while the main table's default route
+# stays on the network the device sits on: wg-quick and the WireGuard apps route
+# the tunnel through a table of their own, or through split routes.
 case "${OS}" in
   Linux)
     # Scan for the keywords rather than counting fields: a gateway-less default
@@ -209,13 +213,18 @@ case "${OS}" in
     IFS='|' read -r GATEWAY IFACE < <(ip -4 route show default 2>/dev/null |
       awk '/^default/ {g="";d="";for(i=1;i<=NF;i++){if($i=="via")g=$(i+1);if($i=="dev")d=$(i+1)};print g "|" d;exit}')
     [[ -n "${IFACE}" ]] && MYIP="$(ip -4 -o addr show dev "${IFACE}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+    PI_SRC="$(ip -4 route get "${PI_LAN_IP}" 2>/dev/null |
+      awk '{for(i=1;i<NF;i++)if($i=="src"){print $(i+1);exit}}')"
     ;;
   Darwin)
     GATEWAY="$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')"
     IFACE="$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')"
     [[ -n "${IFACE}" ]] && MYIP="$(ipconfig getifaddr "${IFACE}" 2>/dev/null)"
+    pi_if="$(route -n get "${PI_LAN_IP}" 2>/dev/null | awk '/interface:/ {print $2}')"
+    [[ -n "${pi_if}" ]] && PI_SRC="$(ifconfig "${pi_if}" 2>/dev/null | awk '$1 == "inet" {print $2; exit}')"
     ;;
 esac
+PI_SRC="${PI_SRC:-${MYIP}}"
 
 echo "Client:   ${MYIP:-?} on ${IFACE:-?} via ${GATEWAY:-?} (${OS})"
 echo "Gateway:  Pi ${PI_LAN_IP}, router ${ROUTER_IP}, LAN ${LAN_SUBNET}, admin ${ADMIN_SUBNET}"
@@ -649,12 +658,12 @@ elif ! need curl; then
 else
   pin=(--resolve "traefik.${DOMAIN}:443:${PI_LAN_IP}" --resolve "pve.${DOMAIN}:443:${PI_LAN_IP}")
   # A peer away from home reaches the household's routes, and chain-admin only
-  # from WG_ADMIN_SUBNET; MYIP is its tunnel address when the route to the Pi
-  # is the tunnel.
+  # from WG_ADMIN_SUBNET. Each verdict here is on PI_SRC, the address Traefik
+  # sees, which is the tunnel's when the route to the Pi is the tunnel.
   peer=0; admin_peer=0
-  if [[ -n "${MYIP}" ]] && in_cidr "${MYIP}" "${WG_SUBNET}"; then
+  if [[ -n "${PI_SRC}" ]] && in_cidr "${PI_SRC}" "${WG_SUBNET}"; then
     peer=1
-    [[ -n "${WG_ADMIN_SUBNET:-}" ]] && in_cidr "${MYIP}" "${WG_ADMIN_SUBNET}" && admin_peer=1
+    [[ -n "${WG_ADMIN_SUBNET:-}" ]] && in_cidr "${PI_SRC}" "${WG_ADMIN_SUBNET}" && admin_peer=1
   fi
 
   out="$(http "${pin[@]}" "https://traefik.${DOMAIN}/")"; rc=$?
@@ -666,11 +675,11 @@ else
   elif [[ ${peer} -eq 1 && "${code}" == "403" ]]; then
     pass "chain-recovery refuses this WireGuard peer (traefik.${DOMAIN} → 403): the recovery tools answer the LAN alone"
   elif [[ ${peer} -eq 1 ]]; then
-    bad "chain-recovery ADMITTED this WireGuard peer (traefik.${DOMAIN} → ${code}) from ${MYIP} — home-only has been widened to the tunnel"
+    bad "chain-recovery ADMITTED this WireGuard peer (traefik.${DOMAIN} → ${code}) from ${PI_SRC} — home-only has been widened to the tunnel"
   elif [[ "${code}" == "403" ]]; then
-    bad "chain-recovery refused this client (403) — home-only no longer covers ${MYIP:-this address}"
+    bad "chain-recovery refused this client (403) — home-only no longer covers ${PI_SRC:-this address}"
   elif [[ "${code}" == "418" ]]; then
-    bad "recovery-refused took this client for a VM (traefik.${DOMAIN} → 418) — ${MYIP:-this address} is VM_MEDIA_HOST or VM_APPS_HOST, or the router names more than the VMs"
+    bad "recovery-refused took this client for a VM (traefik.${DOMAIN} → 418) — ${PI_SRC:-this address} is VM_MEDIA_HOST or VM_APPS_HOST, or the router names more than the VMs"
   elif [[ "${code}" =~ ^(200|30[1278])$ ]]; then
     pass "chain-recovery admits this client (traefik.${DOMAIN} → ${code})"
   else
@@ -683,9 +692,9 @@ else
     explain_curl "https://pve.${DOMAIN}" "${rc}"
   elif [[ "${code}" == "404" ]]; then
     bad "no router matched pve.${DOMAIN} (404) — admin-only was never consulted"
-  elif [[ -z "${MYIP}" ]]; then
+  elif [[ -z "${PI_SRC}" ]]; then
     skip "chain-admin — cannot tell which side of ${ADMIN_SUBNET} this client is on (pve.${DOMAIN} → ${code})"
-  elif [[ ${admin_peer} -eq 1 ]] || { [[ ${peer} -eq 0 ]] && in_cidr "${MYIP}" "${ADMIN_SUBNET}"; }; then
+  elif [[ ${admin_peer} -eq 1 ]] || { [[ ${peer} -eq 0 ]] && in_cidr "${PI_SRC}" "${ADMIN_SUBNET}"; }; then
     inside="${ADMIN_SUBNET}"
     [[ ${admin_peer} -eq 1 ]] && inside="WG_ADMIN_SUBNET ${WG_ADMIN_SUBNET}"
     case "${code}" in
@@ -699,13 +708,13 @@ else
       5*)  bad "admin-only admitted this client but forward auth failed (${code}) — Traefik cannot reach Authentik" ;;
       *)   bad "pve.${DOMAIN} → ${code}: expected the forward-auth redirect (302)" ;;
     esac
-    skip "chain-admin refusing the LAN — not testable from ${MYIP}, which is inside ${inside}; run once from an ordinary LAN address, given make client-env's output by hand if it cannot ssh to the Pi"
+    skip "chain-admin refusing the LAN — not testable from ${PI_SRC}, which is inside ${inside}; run once from an ordinary LAN address, given make client-env's output by hand if it cannot ssh to the Pi"
   else
     outside="outside ${ADMIN_SUBNET}"
     [[ ${peer} -eq 1 ]] && outside="a WireGuard peer outside WG_ADMIN_SUBNET${WG_ADMIN_SUBNET:+ ${WG_ADMIN_SUBNET}}"
     case "${code}" in
       403) pass "chain-admin refuses this client, ${outside} (pve.${DOMAIN} → 403)" ;;
-      *)   bad "chain-admin ADMITTED this client (pve.${DOMAIN} → ${code}) from ${MYIP}, ${outside} —"
+      *)   bad "chain-admin ADMITTED this client (pve.${DOMAIN} → ${code}) from ${PI_SRC}, ${outside} —"
            printf '      admin-only has been widened, or this address is inside a range it should not be\n' ;;
     esac
   fi
@@ -722,7 +731,7 @@ else
     000) explain_curl "${url}" "${rc}" ;;
     418) pass "Traefik refuses Homarr's MCP endpoints at mediahub.${DOMAIN} (418), ahead of Homarr's route" ;;
     404) bad "no router matched mediahub.${DOMAIN} (404) — neither homarr-refused nor Homarr's route is loaded" ;;
-    403) bad "chain-internal refused this client at mediahub.${DOMAIN} (403) — lan-only no longer covers ${MYIP:-this address}" ;;
+    403) bad "chain-internal refused this client at mediahub.${DOMAIN} (403) — lan-only no longer covers ${PI_SRC:-this address}" ;;
     302) bad "mediahub.${DOMAIN} sent Homarr's MCP registration to forward auth (302) — homarr-refused is not loaded, so a"
          printf "      signed-in session there reaches Homarr's MCP endpoints and can make an API key\n" ;;
     *)   bad "mediahub.${DOMAIN} answered Homarr's MCP registration ${code}, not Traefik's 418 — homarr-refused is not loaded" ;;
