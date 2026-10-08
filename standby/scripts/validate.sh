@@ -524,6 +524,8 @@ def read_chain(c, group):
         if st[0] in BASE:
             if st[0] == "policy":
                 c["policy"] = st[1] if len(st) == 2 else None
+            elif st[0] == "type" and "hook" in st[:-1]:
+                c["hook"] = st[st.index("hook") + 1]
             continue
         # A rule's comment is the last thing in it, and changes nothing.
         if len(st) > 2 and st[-2] == "comment" and isinstance(st[-1], str):
@@ -696,6 +698,23 @@ inp, fwd = chain("input"), chain("forward")
 for label in ("input", "forward"):
     if label in CHAINS and CHAINS[label]["policy"] != "drop":
         out.append("FAIL chain %s has no 'policy drop' - every exception below it is advisory" % label)
+# The checks below read the chains named input and forward, so each must be
+# the one base chain on its namesake's hook: nft runs every base chain on a
+# hook, and a drop in one this check does not read, such as of VRRP, is final.
+for name, c in sorted(CHAINS.items()):
+    hook = c.get("hook")
+    if name in ("input", "forward") and hook != name:
+        out.append("FAIL chain %s hooks %s, not %s, so the checks below read rules nft does not run there"
+                   % (name, hook or "nothing", name))
+    elif name not in ("input", "forward") and hook in ("input", "forward"):
+        out.append("FAIL chain %s hooks %s beside chain %s, and this check does not read it, so what it drops "
+                   "there, the Pi's VRRP adverts among them, is unverified" % (name, hook, hook))
+# Nor does it follow input's verdict into another chain or a verdict map: an
+# accept or a drop there decides VRRP and the Pi's SSH unseen.
+for r in inp:
+    if re.search(r"\b(jump|goto|vmap)\b", r):
+        out.append("FAIL input hands its verdict to another chain or a verdict map, which this check does not "
+                   "read for VRRP and the Pi's SSH: %s" % r)
 
 accept = first(inp, lambda r: vrrp(r) and "ip saddr %s " % pi in r + " "
                and "ip ttl 255" in r and r.endswith("accept"))

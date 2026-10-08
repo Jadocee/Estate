@@ -163,6 +163,10 @@ and the parity check in its `validate.sh`.
    `!=`), an accept with no port test as admitting both, and a verdict map as
    one rule per `accept` entry (a named map as admitting both). A `jump` or
    `goto` in `forward` fails: the check does not follow it into another chain.
+   Nor does it follow one, or a verdict map, in `input`, where VRRP and the
+   Pi's SSH are judged, so those fail too; and the chains named `input` and
+   `forward` must be the one base chain on their namesakes' hooks, since nft
+   runs every base chain on a hook and a drop of VRRP in another is final.
 7. **Pins equal the Pi's.** A different AdGuard answers differently and a
    different Unbound validates differently, and neither is visible until the
    day this host takes over. *Enforced from the gateway*: its `validate.sh`
