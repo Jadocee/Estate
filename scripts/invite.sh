@@ -36,7 +36,8 @@ if [[ ! "${label}" =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
   echo "--for takes up to 40 letters, digits, '-' or '_'" >&2
   exit 1
 fi
-if [[ ! "${days}" =~ ^[0-9]+$ ]] || (( days < 1 || days > 30 )); then
+# No leading zero: bash reads 010 as octal, and the Python below as ten.
+if [[ ! "${days}" =~ ^[1-9][0-9]?$ ]] || (( days < 1 || days > 30 )); then
   echo "--days takes a whole number from 1 to 30" >&2
   exit 1
 fi
