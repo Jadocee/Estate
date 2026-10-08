@@ -44,7 +44,7 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 # integrations (packages/redis at v2.1.2). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed in
-# v0.31.0 (apps/channels/tasks.py): media, like the library, and growing while
+# v0.32.0 (apps/channels/tasks.py): media, like the library, and growing while
 # a recording runs.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
           dispatcharr/recordings homarr/redis)

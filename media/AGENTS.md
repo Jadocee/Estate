@@ -205,6 +205,7 @@ The contract, all of it:
 | gluetun's **control server on loopback, with a role file** | With no role file, v3.41.3 applies a built-in role with `auth = "none"` to sixteen routes, `PUT /v1/vpn/status` among them, on `:8000` - every container on `media_apps` could stop the tunnel or read its exit address (`middlewares/auth/settings.go`). Defining any role removes that default. `HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE`, `{}` unless set, would give a role of its own every route the file leaves out (`SetDefaultRole`). `validate.sh` requires the address, `HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH` naming `/gluetun-auth/config.toml`, that path mounted read-only from `config/static/gluetun/auth.toml`, the file to define one role, `auth = "none"` for `GET /v1/version` alone, and no default role but `{}` | Deleting `auth.toml` "because nothing uses the control server" restores the anonymous role; binding `:8000` again exposes it. So does unsetting the file's path: gluetun then reads `/gluetun/auth/config.toml`, in its own writable tree, and finding no file there applies the anonymous role (`server.go`, `setupAuthMiddleware`); and a default role opens every route the file does not name |
 | **gluetun post-rules** refuse 5432, 5656, 6379, 8001 and 8191 except on loopback | gluetun admits its Docker networks on every port. Dispatcharr's all-in-one Postgres listens on every interface with `md5` (`docker/init/02-postgres.sh`) and a default password of `secret` (`docker/entrypoint.sh`), its Redis and backends likewise, and FlareSolverr is an unauthenticated browser. Their only clients are on loopback | Without them, any container on `media_apps` could try Dispatcharr's database or borrow FlareSolverr to fetch through the tunnel |
 | `DISPATCHARR_DB_PASSWORD` **generated** | The same Postgres takes its password once, at initdb, and the image's default is public: `POSTGRES_PASSWORD:-secret` in `docker/entrypoint.sh`. Observed with it set: `secret` refused over TCP from `media_apps`, the generated one accepted | Leaving it unset keeps `secret` for a database every member of the namespace can reach on loopback |
+| **Dispatcharr 0.32.0**, pinned by tag; its digest when chosen was `sha256:b7d695c5cc98b9abd64c74a94539c1ebffc23d965021613c820c67e25dea41a3`, GHCR's and Docker Hub's `0.32.0` alike, not the dated builds Docker Hub carries beside it | Its newest release, a day old when chosen, read at its tag, commit c52bf87a. It is 0.31.0's base layers with the application above them, so the same Postgres 17, Redis and Python, and the bundled database needs no upgrade; its five migrations each have a reverse. What this stack relies on holds at that tag: the password default and the migration under `set -e` (`docker/entrypoint.sh`), md5 on every interface (`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and `/data/recordings` (`apps/channels/tasks.py`). Run under the stack's definition without `NET_RAW`, fresh and over 0.31.0's database, with `backup.sh`'s dump and `restore.sh`'s load (section 8) | Turning on its Reverse Proxy Auth, new in 0.32.0 and off by default: with `DISPATCHARR_TRUSTED_PROXIES` naming the Pi, it signs in whoever the configured header names on any request from the Pi (`dispatcharr/utils.py`, `proxy_auth_identity`), so anything on the Pi, or anyone whose copy of the header the gateway passes on, is any user. Going back to 0.31.0 needs 0.32.0 to reverse its migrations first, or `make backup` from before the move; read, not run |
 | Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports | A port list drifts, and the drift is a port open to the LAN |
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, whoever it proxies for, and every container's on the Pi after Docker's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`**, SSH included | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off. `ssh_from` admits `PI_LAN_IP`, so a peer masqueraded to it would reach sshd with a key on a phone and no second factor; since 2026-10-06 the gateway drops peers to every private address and SSH with them (the gateway's AGENTS.md §5) | Without it, a peer reaches anything whose login is off, around Authentik, and this VM's sshd as the Pi |
@@ -324,13 +325,14 @@ make smoke
    so the default profiles never got past the stack step;
    `CONFIG_ROOT/decluttarr/logs` is bound there now. Those two calls were
    run on the image's base, as the stack runs it (section 8); the image
-   itself was not. Nor have Jellystat, Dispatcharr, Profilarr and Tdarr run
+   itself was not. Nor have Jellystat, Profilarr and Tdarr run
    without `NET_RAW`, or Jellystat's Postgres with every capability dropped
    (section 5): GHCR's blob host was out of reach, and Docker Hub refused
    the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
    alone, which none of them is known to open, and a process run as `PUID`
    holds no capability to lose; `make smoke` after enabling each is the
-   proof.
+   proof. Dispatcharr 0.31.0 and 0.32.0 have since run without it, from
+   Docker Hub's copies under GHCR's digests (section 8).
 5. **No GPU in the test environment.** The Intel file was resolved by
    Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
    10.11.11 with a stand-in for the card: an `nvidia-smi`, and a wrapper
@@ -395,7 +397,7 @@ make smoke
     them at its start. Whether Debian 13's `yq` package parses as the check
     expects was not verified here: its package pages were out of reach.
 12. **Dispatcharr's recordings are on the SSD, and in no backup.**
-    Dispatcharr v0.31.0 records to `/data/recordings`, fixed
+    Dispatcharr v0.32.0 records to `/data/recordings`, fixed
     (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
     on the 64 GiB OS disk. `backup.sh` leaves them out as media, too large to
     copy nightly and growing while a recording runs, so a lost SSD loses
@@ -763,6 +765,22 @@ model `COMPOSE_FILE` starts.
     a Quick Connect sign-in, and for the administrator's, it records
     `BOT_seerr_<name>` while the session was made as `BOT_seerr`
     (`server/routes/auth.ts`).
+- Dispatcharr under `stacks/vpn.yaml` as it stands, `cap_drop: NET_RAW` and
+  all, but for the names of its image, container and networks, and with
+  gluetun replaced by a container that only holds the namespace, as no tunnel
+  can come up here: Docker Hub's copies, pulled through mirror.gcr.io under
+  GHCR's index digests. 0.31.0 started, made its database with the generated
+  password and took a superuser, a group and a channel; 0.32.0 over it applied
+  its five migrations and served them back, the channel with `is_radio` false,
+  Reverse Proxy Auth off and the default profiles renamed `FFmpeg` and
+  `Streamlink`; a fresh 0.32.0 from an empty `/data` served in 16 s. None
+  restarted on its own. Its root processes held Docker's defaults less
+  `NET_RAW` (`CapEff` `a80405fb`), and a packet socket and a raw ICMP socket
+  were refused; Postgres 17.11, Redis 8.10.1, uWSGI, Daphne and nginx listened
+  on 5432, 6379, 5656, 8001 and 9191 on every interface, as before. `secret`
+  was refused over TCP and the generated password accepted. `backup.sh`'s
+  `pg_dump` ran on both, and `restore.sh`'s sequence loaded 0.31.0's dump into
+  0.32.0, whose restart migrated it again with the account and channel intact.
 - Single sign-on, against Authentik 2026.8.3 with the gateway's MFA blueprint
   applied and Jellyfin 10.11.11: `jellyfin-sso.sh` downloaded plugin 4.0.0.4,
   matched its SHA-256, installed it and restarted Jellyfin once; a second run
