@@ -647,7 +647,15 @@ model `COMPOSE_FILE` starts.
     a tab or a carriage return, which tar trims from the line, was archived
     live and a plain `sonarr/t.db` beside it left out, while the run exited
     0. Such a path now fails the run by name, as does a newline in a
-    directory above a database; a plain file so named is archived.
+    directory above a database; a plain file so named is archived;
+  - the prune, its lines cut from the script and run on scratch archives:
+    with `BACKUP_KEEP` at 0 or empty it removed every archive, the one just
+    written included, and with an archive stamped later than tonight's, as
+    a clock set back leaves one, `BACKUP_KEEP=1` kept that one and removed
+    tonight's. The run now refuses such a value as it starts, before it
+    writes anything, `BACKUP_DEST` included, and never counts tonight's
+    archive among those to prune; with 2 and three older archives it kept
+    tonight's and the newest of them, as before.
 - The failure alert, `alert.sh` with real curl 8.5.0 against a local
   listener answering after six seconds:
   - the `nobody` account read the whole `ALERT_URL`, topic and all, in

@@ -20,6 +20,10 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+# The timer runs this without validate.sh, and to the prune at the end 0 or
+# an empty value would mean keeping no archive, tonight's included.
+[[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||
+  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep; nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # A recipient asks for .env in every archive. Without age, each would leave it
 # out and the run would still succeed, so nothing would report it.
@@ -168,7 +172,10 @@ mv "${archive}.partial" "${archive}"
 chmod 0600 "${archive}"
 echo "wrote ${archive} ($(du -h "${archive}" | cut -f1))"
 
-mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' -printf '%f\n' | sort -r | tail -n +$(( BACKUP_KEEP + 1 )))
+# The archive just written is one of the BACKUP_KEEP, and never pruned,
+# whatever the stamps of the others say.
+mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' ! -name "${archive##*/}" -printf '%f\n' |
+                   sort -r | tail -n +"${BACKUP_KEEP}")
 for f in "${old[@]}"; do
   rm -f "${BACKUP_DEST}/${f}"
   echo "pruned ${f}"

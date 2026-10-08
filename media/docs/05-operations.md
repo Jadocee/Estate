@@ -98,7 +98,9 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
   fails rather than leave `.env` out;
 - a `MANIFEST` of checksums over all of it.
 
-It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library and
+It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
+just written always among them, and refuses to start unless `BACKUP_KEEP` is a
+positive number: its timer never runs `make validate`. The library and
 Dispatcharr's recordings are not backed up here; docs/01-proxmox.md section 4
 covers rebuilding the VM from the archive.
 
