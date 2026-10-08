@@ -544,6 +544,12 @@ def edges(n):
     return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
 probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, 8096)] + \
          [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
+# And every port span a rule names, at both ends and either side of them, over
+# TCP and UDP, and every protocol a rule names: a grant on a port or protocol
+# of its own is walked where it begins and ends, not only where one is feared.
+edge_ports = {p for r in rules for lo, hi in r.get("-dport", []) for p in (lo - 1, lo, hi, hi + 1) if 1 <= p <= 65535}
+probes += [(proto, p) for p in sorted(edge_ports) for proto in ("tcp", "udp")]
+probes = list(dict.fromkeys(probes + [(r["-p"], None) for r in rules if "-p" in r]))
 # Proxmox reads an option it cannot parse as its default, and policy_out's is
 # ACCEPT, so every flow is walked a second time with both policies read so.
 groups = {"must": [], "wrong": []}
@@ -589,8 +595,9 @@ for proto, port in (("tcp", 22), ("tcp", 443), ("tcp", 8096), ("tcp", 7575), ("i
 for a in (admin.network_address, admin.broadcast_address):
     expect(True, "IN", a, vm, "tcp", 22, "SSH from ADMIN_SUBNET")
     expect(True, "IN", a, vm, "icmp", None, "ping from ADMIN_SUBNET")
-    for port in (80, 443, 8096) if a != pi else ():
-        expect(False, "IN", a, vm, "tcp", port, "ADMIN_SUBNET, past SSH and ping")
+    for proto, port in probes if a != pi else ():
+        if (proto, port) not in (("tcp", 22), ("icmp", None)):
+            expect(False, "IN", a, vm, proto, port, "ADMIN_SUBNET, past SSH and ping")
 lan = net(f"{vm}/24", strict=False)
 strangers = {lan.network_address + 1, lan.broadcast_address - 1, vm - 1, admin.network_address - 1,
              *resolvers, ip("8.8.8.8")} - {pi, vm, *admin}

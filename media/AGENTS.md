@@ -120,7 +120,8 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 11. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone. `validate.sh`
-    walks it, a second time with both policies read as ACCEPT, and holds its
+    walks it, at the ports and protocols its rules name as well as a fixed
+    set, a second time with both policies read as ACCEPT, and holds its
     internet to the complement of table inet media's private set; `smoke.sh`
     fails while the host does not enforce it (section 5).
 
@@ -2050,6 +2051,17 @@ model `COMPOSE_FILE` starts.
     `src/PVE/Firewall.pm` L1527-1533 and L4547 at 9480dd17, read, not run).
     Printed to a file and checked first, it wrote nothing in either case,
     and with the VM up it wrote the printed file byte for byte.
+  - Grants on a port or protocol the walk did not probe, each added to
+    `proxmox_firewall` on a copy of the tree: `OUT ACCEPT -dest
+    192.168.0.0/16 -p tcp -dport 2049`, `IN ACCEPT -source 192.168.0.0/24
+    -p tcp -dport 8080`, `OUT ACCEPT -dest 192.168.0.0/16 -p gre`, and
+    `ADMIN_SUBNET` admitted on TCP 8080 or on all of UDP, each passed
+    `validate.sh`, which walked fixed ports alone, and `ADMIN_SUBNET` on 80,
+    443 and 8096. The walk now takes as well each end of every port span a
+    rule names and the port either side, over TCP and UDP, and every
+    protocol a rule names, wherever it walks what must be dropped at home,
+    `ADMIN_SUBNET` past SSH and ping included: 1,764 flows for the test
+    `.env`. It fails each grant, naming the flows it decides wrongly.
 - Decluttarr's log (section 7, item 4), on `python:3.10.13-slim`, the base of
   its v2.1.0 image: its two calls at start, from `src/utils/log_setup.py`,
   run from `/app` as the stack runs the image, read-only, as `2000:2000` and

@@ -423,7 +423,7 @@ runs reaches. `make proxmox-firewall` prints it from `.env`:
 A compromised Jellyfin that escaped its container and took root here would
 then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
 HTTPS and Squid.
-`validate.sh` walks the file over some 900 flows. The rules end in a drop
+`validate.sh` walks the file over some 1,800 flows. The rules end in a drop
 each way, both policies drop as well, and the internet is listed rather than
 granted as "everything but home", so a line Proxmox could not parse, rule or
 option, would take reach away, never grant it.
