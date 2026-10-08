@@ -811,6 +811,103 @@ else
   pass "the WireGuard geoblock renders $([[ -n "${GEO_ALLOW:-}" ]] && echo "for ${GEO_ALLOW}" || echo "only when GEO_ALLOW is set, so none exists now")"
 fi
 
+# Squid shares gw_edge with every admin UI and answers the LAN, the containers
+# and the media VM, so internal_dst holds every segment .env declares, the IoT
+# network's included, and every private range, where any other segment at
+# home sits, and is denied ahead of every allow: a range it misses is proxied
+# to past every chain and firewall rule (observed with Squid 7.2).
+# Read as Squid reads conf.d (src/cache_cf.cc parseOneConfigFile at
+# SQUID_7_2): files in glob order, a line ended at a \r, a leading # a
+# comment, a trailing backslash joining the next line.
+if ! squid="$(LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
+              DOCKER_SUBNET="${DOCKER_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+              python3 - "${RENDERED}/squid" 2>&1 <<'SQUIDPY'
+import glob, ipaddress, os, sys
+
+out, lines, held = [], [], ""
+paths = sorted(glob.glob(os.path.join(sys.argv[1], "*.conf")))
+if not paths:
+    out.append("FAIL no Squid configuration rendered, so what Squid refuses is unverified")
+for path in paths:
+    for raw in open(path, "rb").read().decode("utf-8", "replace").split("\n"):
+        line = raw.split("\r", 1)[0].lstrip()
+        if not line or line.startswith("#"):
+            continue
+        held += line
+        if held.endswith("\\"):
+            held = held[:-1]
+            continue
+        lines.append(held.split())
+        held = ""
+odd = sorted({w[0] for w in lines if w[0] in ("if", "else", "endif", "include")})
+if odd:
+    out.append("FAIL the rendered Squid configuration holds %s, which this check does not follow, so what Squid "
+               "refuses is unverified" % ", ".join(odd))
+
+nets = []
+for w in lines:
+    if w[:3] != ["acl", "internal_dst", "dst"]:
+        continue
+    # A form read here as no range at all can only fail the check below.
+    for value in w[3:]:
+        try:
+            nets.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            pass
+
+rules = [w[1:] for w in lines if w[0] == "http_access"]
+deny = next((i for i, r in enumerate(rules) if r == ["deny", "internal_dst"]), None)
+allow = next((i for i, r in enumerate(rules) if r[:1] == ["allow"]), None)
+if deny is None or (allow is not None and allow < deny):
+    out.append("FAIL Squid does not deny internal_dst ahead of every http_access allow, so each source it allows is "
+               "proxied to every private destination")
+
+def uncovered(target, nets):
+    remaining = [target]
+    for net in nets:
+        keep = []
+        for part in remaining:
+            if net.version != part.version:
+                keep.append(part)
+            elif part.subnet_of(net):
+                pass
+            elif net.subnet_of(part):
+                keep.extend(part.address_exclude(net))
+            else:
+                keep.append(part)
+        remaining = keep
+    return remaining
+
+for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET"):
+    try:
+        target = ipaddress.ip_network(os.environ[name], strict=False)
+    except ValueError:
+        continue
+    left = uncovered(target, nets)
+    if left:
+        out.append("FAIL Squid's internal_dst leaves %s of %s %s out, so a LAN client, a container or the media VM "
+                   "reaches it through 3128" % (", ".join(map(str, left)), name, target))
+for target in map(ipaddress.ip_network, ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16")):
+    left = uncovered(target, nets)
+    if left:
+        out.append("FAIL Squid's internal_dst leaves the private range %s out%s, so Squid proxies there for a LAN "
+                   "client, a container or the media VM" % (target, "" if left == [target] else
+                                                           ", but for what the declared ranges hold of it"))
+print("\n".join(out + ["DONE"]))
+SQUIDPY
+  )" || [[ "${squid}" != *DONE ]]; then
+  squid="FAIL the Squid internal_dst check did not run to completion - unverified, not passed"
+else
+  squid="${squid%DONE}"
+fi
+if [[ -z "${squid//[[:space:]]/}" ]]; then
+  pass "Squid denies every private range ahead of every allow, and with them the LAN, WireGuard, DMZ$([[ -n "${IOT_SUBNET:-}" ]] && echo ", container and IoT" || echo " and container") subnets"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${squid}"
+fi
+
 # security.txt as it is served (RFC 9116 §2.5): one Contact, a URI that is
 # mailto:, tel: or https:, one Expires, an RFC 3339 date-time after which a
 # reader takes the file as stale, and no field the RFC does not name. Expires

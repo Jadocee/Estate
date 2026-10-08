@@ -867,6 +867,19 @@ if need curl; then
       bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
       printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
     fi
+    # And the IoT network, whose appliances take whatever reaches them. Any
+    # address in it will do: the deny answers before Squid connects.
+    if [[ -n "${IOT_SUBNET:-}" && "${int}" == "403" ]]; then
+      iot_ip="${IOT_SUBNET%/*}"
+      iot_ip="${iot_ip%.*}.$(( ${iot_ip##*.} + 1 ))"
+      iot="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${iot_ip}/")"
+      if [[ "${iot}" == "403" ]]; then
+        pass "Squid denies the IoT network, ${IOT_SUBNET}, as it does every private destination"
+      else
+        bad "Squid returned ${iot} for ${iot_ip}, in IOT_SUBNET, not 403 — the internal_dst deny misses the IoT"
+        printf '      network, so any LAN client, container or the media VM reaches its appliances through 3128\n'
+      fi
+    fi
   else
     bad "Squid returned ${ext} for an external request — the proxy is not working"
   fi

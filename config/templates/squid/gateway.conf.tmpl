@@ -18,6 +18,10 @@ acl internal_dst dst ${WG_SUBNET}
 acl internal_dst dst ${DMZ_SUBNET}
 acl internal_dst dst 127.0.0.0/8
 acl internal_dst dst 169.254.0.0/16
+# And every private range, the carrier's shared one included, whatever .env
+# declares: the IoT network, and any segment added at home later, are no more
+# Squid's to reach than the LAN is.
+acl internal_dst dst 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16
 http_access deny internal_dst
 
 http_access allow lan
