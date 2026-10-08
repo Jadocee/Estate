@@ -2260,8 +2260,8 @@ fi
 # Traefik leaves alone: with no forwardedHeadersTrustedIPs its pool is empty,
 # and getIP takes the rightmost value whoever sent it (ip.go:23-43, 96-129).
 if python3 -c 'import yaml' 2>/dev/null; then
-  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${RENDERED}/traefik/dynamic" 2>&1 <<'FWDPY'
-import os, sys, yaml
+  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" 2>&1 <<'FWDPY'
+import sys, yaml
 try:
     eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
 except (OSError, yaml.YAMLError) as exc:
@@ -2272,41 +2272,17 @@ trusting = [name for name, ep in eps.items()
             if isinstance(ep, dict) and any(str(k).lower() == "forwardedheaders" for k in ep)]
 if trusting:
     print("EP " + " ".join(trusting))
-# Traefik hands a plugin its options through mapstructure, which matches them
-# without regard to case.
-if not os.path.isdir(sys.argv[2]):
-    sys.exit("the rendered traefik/dynamic is missing")
-for root, _, names in sorted(os.walk(sys.argv[2])):
-    for f in sorted(n for n in names if n.endswith((".yaml", ".yml"))):
-        try:
-            doc = yaml.safe_load(open(os.path.join(root, f))) or {}
-        except (OSError, yaml.YAMLError) as exc:
-            sys.exit(f"could not read the rendered {f}: {exc}")
-        http = {str(k).lower(): v for k, v in doc.items()}.get("http") if isinstance(doc, dict) else None
-        mws = {str(k).lower(): v for k, v in http.items()}.get("middlewares") if isinstance(http, dict) else None
-        for name, mw in (mws or {}).items():
-            plugin = {str(k).lower(): v for k, v in mw.items()}.get("plugin") if isinstance(mw, dict) else None
-            for conf in (plugin or {}).values():
-                for key in (conf or {}) if isinstance(conf, dict) else ():
-                    if str(key).lower() in ("forwardedheaderscustomname", "forwardedheaderstrustedips"):
-                        print("MW %s %s" % (name, key))
 print("CLEAN")
 FWDPY
 )"
   if [[ "${forwarding}" == CLEAN ]]; then
-    pass "no Traefik entry point trusts a caller's X-Forwarded-For, and no plugin middleware names a forwarded header"
-  elif [[ "${forwarding}" =~ ^((EP|MW) [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
-    while read -r kind what; do
-      case "${kind}" in
-        EP)
-          bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
-          printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
-          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
-        MW)
-          bad "middleware ${what% *} sets ${what##* } - the CrowdSec plugin must judge the TCP peer, as lan-only"
-          printf '      does; a header it took the client from would let a caller name a trusted address\n'
-          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
-      esac
+    pass "no Traefik entry point trusts a caller's X-Forwarded-For"
+  elif [[ "${forwarding}" =~ ^(EP [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
+    while read -r _ what; do
+      [[ -n "${what}" ]] || continue
+      bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
+      printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
+      printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n'
     done <<<"${forwarding%CLEAN}"
   else
     bad "the Traefik forwardedHeaders check itself failed:"
@@ -4271,6 +4247,44 @@ TRAEFIKPY
   fi
 else
   note "PyYAML absent — Traefik's routers NOT read, so invariants 2, 3, 12 and 13 are NOT verified"
+fi
+
+# Nor may a plugin middleware name a forwarded header:
+# forwardedHeadersTrustedIPs and forwardedHeadersCustomName hand the CrowdSec
+# plugin a client address of the caller's choosing (the forwardedHeaders check
+# above). Judged from the model, as Traefik loads its middlewares: reading the
+# .yaml and .yml files alone passed the same middleware written in a .toml.
+if [[ -s "${TRAEFIK_MODEL}" ]]; then
+  plugin_fwd="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'PLUGINFWDPY'
+import json, sys
+
+# Traefik hands a plugin its options through mapstructure, which matches them
+# without regard to case, and the model holds every name folded.
+NAMES = {"forwardedheaderstrustedips": "forwardedHeadersTrustedIPs",
+         "forwardedheaderscustomname": "forwardedHeadersCustomName"}
+for key, mw in sorted(json.load(open(sys.argv[1]))["http"]["middlewares"].items()):
+    plugins = mw.get("plugin") if isinstance(mw.get("plugin"), dict) else {}
+    for conf in (c for c in plugins.values() if isinstance(c, dict)):
+        for option in sorted(NAMES[k] for k in conf if k in NAMES):
+            print("MW %s %s %s" % (key, option, mw.get("source")))
+print("CLEAN")
+PLUGINFWDPY
+)"
+  if [[ "${plugin_fwd}" == CLEAN ]]; then
+    pass "no plugin middleware names a forwarded header, in any file or label Traefik reads"
+  elif [[ "${plugin_fwd}" =~ ^(MW [^$'\n']+$'\n')+CLEAN$ ]]; then
+    while read -r _ name option source; do
+      [[ -n "${name}" ]] || continue
+      bad "middleware ${name} sets ${option} (${source}) - the CrowdSec plugin must judge the TCP peer, as lan-only"
+      printf '      does; a header it took the client from would let a caller name a trusted address\n'
+      printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n'
+    done <<<"${plugin_fwd%CLEAN}"
+  else
+    bad "the plugin middlewares' forwarded-header check itself failed:"
+    printf '%s\n' "${plugin_fwd}" | sed 's/^/      /'
+  fi
+else
+  note "Traefik's middlewares were not read (see above) — no plugin middleware's forwarded-header options were checked"
 fi
 
 # ---------------------------------------------------------------------------
