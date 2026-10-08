@@ -560,8 +560,9 @@ through it. What surrounds it:
    standby's `host-prep.sh` prints the commands and never installs Docker
    itself. Clone `selfhost-gateway-failover` and run `make setup`. It stops
    after creating `.env`. `DOMAIN`, `LAN_SUBNET`, `ROUTER_IP`, `PI_LAN_IP`,
-   `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET` and `TZ` can be copied from
-   this Pi's `.env`, and the first seven must match it exactly. The others are
+   `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET`, `IOT_SUBNET` and `TZ` can be
+   copied from this Pi's `.env`, and the first eight must match it exactly,
+   `IOT_SUBNET` empty while this Pi has no IoT network. The others are
    the standby's own. `LAN_IF` is the Zero's USB adapter (`ip -br link`).
    `ADGUARD_USER` and `ADGUARD_PASSWORD` are the account `setup.sh`
    generated, never this Pi's. `ALERT_URL` is its own ntfy topic, and not a
