@@ -174,7 +174,7 @@ services:
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
-      UMASK_SET: ${UMASK}
+      UMASK: ${UMASK:?UMASK must be set in .env}
       TZ: ${TZ}
       serverIP: 0.0.0.0
       serverPort: "8266"
