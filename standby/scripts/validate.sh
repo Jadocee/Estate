@@ -436,29 +436,184 @@ if [[ -s "${NFT}" ]]; then
 import ipaddress, os, re, socket, sys
 
 pi, standby, vip, lan_if = (os.environ[k] for k in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP", "LAN_IF"))
-raw = open(sys.argv[1]).read()
-text = "\n".join(re.sub(r"#.*", "", line) for line in raw.splitlines())
 out = []
-sets = {}
-for name, body in re.findall(r"(?ms)^\s*set (\w+) \{\n(.*?)^\s*\}", text):
-    m = re.search(r"elements\s*=\s*\{([^}]*)\}", body)
-    sets[name] = re.findall(r"[\d.]+(?:/\d+)?", m.group(1)) if m else []
 
-if re.search(r"\bflush\s+ruleset\b", text):
-    out.append("FAIL standby.nft flushes the ruleset - Docker's own tables would go with it, and every "
-               "published port and container route with them")
-tables = set(re.findall(r"(?m)^\s*(?:add\s+|create\s+|delete\s+|destroy\s+|flush\s+)?table\s+(\w+)\s+([\w-]+)", text))
-if not tables:
+# The file as nftables 1.0.9 reads it, through the gateway's scanner: a quoted
+# string runs to the next double quote, newlines included; `#` outside one
+# comments to the end of the line; a backslash before a newline joins two
+# lines; a newline or `;` ends a statement, except inside braces, where a set
+# may run over several lines. Each rule is judged as the one statement nft
+# loads, however it is laid out. A statement this does not model - a command
+# outside a table block, an include, a variable - leaves every result below
+# unverified, which fails.
+class Unread(Exception):
+    pass
+
+class Group(list):
+    """A braced block: its statements, each a list of words and Groups."""
+
+def scan(text):
+    pattern = r'"[^"]*"|#[^\n]*|\\\n|\n|;|\{|\}|(?:[^\s{};"#\\]|\\(?!\n))+|\s'
+    return [t for t in re.findall(pattern, text)
+            if not (t.startswith("#") or t == "\\\n" or (t.isspace() and t != "\n"))]
+
+def parse(toks, i=0, depth=0):
+    stmts, cur = Group(), []
+    while i < len(toks):
+        t, i = toks[i], i + 1
+        if t == "{":
+            grp, i = parse(toks, i, depth + 1)
+            cur.append(grp)
+        elif t == "}":
+            if not depth:
+                raise Unread("closes a brace it never opened")
+            break
+        elif t in ("\n", ";"):
+            if cur:
+                stmts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    else:
+        if depth:
+            raise Unread("leaves a brace open")
+    if cur:
+        stmts.append(cur)
+    return stmts, i
+
+def words(group):
+    return [w for st in group for x in st for w in (words(x) if isinstance(x, Group) else [x])]
+
+def render(items):
+    def group(g):
+        # A set's members run on after a comma; an anonymous chain's rules do not.
+        sep = " " if all(str(st[-1]).endswith(",") for st in g[:-1]) else "; "
+        return "{ %s }" % sep.join(render(st) for st in g)
+    return " ".join(group(x) if isinstance(x, Group) else x for x in items).replace(" ,", ",")
+
+def elements(group):
+    # A set's members, comma-separated; one with more than a value (a
+    # concatenation, a per-element timeout) stays whole and fails to parse.
+    return [e.strip().strip('"') for e in " ".join(words(group)).replace(" ,", ",").split(",")
+            if e.strip()]
+
+def name_of(word):
+    return word.strip('"')
+
+TABLES, touched = {}, set()
+FAMILIES = ("ip", "ip6", "inet", "arp", "bridge", "netdev")
+BASE = ("type", "policy", "flags", "comment", "devices", "define", "redefine", "undefine")
+OBJECTS = ("map", "flowtable", "counter", "quota", "limit", "secmark", "synproxy", "ct")
+
+def read_chain(c, group):
+    for st in group:
+        if st[0] == "include":
+            raise Unread("includes %s inside chain %s" % (render(st[1:]), c["name"]))
+        if st[0] in BASE:
+            if st[0] == "policy":
+                c["policy"] = st[1] if len(st) == 2 else None
+            continue
+        # A rule's comment is the last thing in it, and changes nothing.
+        if len(st) > 2 and st[-2] == "comment" and isinstance(st[-1], str):
+            st = st[:-2]
+        c["rules"].append(render(st))
+
+def read_set(s, group):
+    for st in group:
+        if st[0] == "elements" and len(st) == 3 and st[1] == "=" and isinstance(st[2], Group):
+            s["elements"].extend(elements(st[2]))
+        elif st[0] == "flags" and re.search(r"\b(dynamic|timeout)\b", " ".join(map(str, st))):
+            s["filled"] = True
+        elif st[0] == "timeout":
+            s["filled"] = True
+
+def read_table(t, group):
+    for st in group:
+        head = st[0]
+        if head == "include":
+            raise Unread("includes %s inside a table" % render(st[1:]))
+        if head in ("chain", "set") and len(st) == 3 and isinstance(st[2], Group):
+            name = name_of(st[1])
+            if head == "chain":
+                read_chain(t["chains"].setdefault(name, dict(name=name, policy="accept", rules=[])), st[2])
+            else:
+                read_set(t["sets"].setdefault(name, dict(elements=[], filled=False)), st[2])
+        elif head in ("flags", "comment", "define", "redefine", "undefine") or \
+                head in OBJECTS and isinstance(st[-1], Group):
+            continue
+        else:
+            raise Unread("holds '%s' in a table, which this check does not model" % render(st))
+
+def spec(parts):
+    names = [name_of(p) for p in parts if isinstance(p, str)]
+    if len(names) == 1:
+        return ("ip", names[0])
+    if len(names) == 2 and names[0] in FAMILIES:
+        return tuple(names)
+    raise Unread("names a table as '%s'" % " ".join(names))
+
+def read(path):
+    toks = scan(open(path).read())
+    var = next((t for t in toks if t.startswith("$")), None)
+    if var:
+        raise Unread("uses the variable %s, which this check does not substitute" % var)
+    stmts, _ = parse(toks)
+    for st in stmts:
+        head = st[0]
+        if head in ("define", "redefine", "undefine"):
+            continue
+        if st[:2] == ["flush", "ruleset"]:
+            out.append("FAIL standby.nft flushes the ruleset - Docker's own tables would go with it, and every "
+                       "published port and container route with them")
+            TABLES.clear()
+            continue
+        cmd = st[1:] if head in ("add", "create") and len(st) > 1 and st[1] == "table" else st
+        if cmd[0] == "table":
+            block = cmd[-1] if isinstance(cmd[-1], Group) else None
+            key = spec(cmd[1:-1] if block is not None else cmd[1:])
+            touched.add(key)
+            table = TABLES.setdefault(key, dict(chains={}, sets={}))
+            if block is not None:
+                read_table(table, block)
+        elif head in ("delete", "destroy") and len(st) > 2 and st[1] == "table":
+            touched.add(spec(st[2:]))
+            TABLES.pop(spec(st[2:]), None)
+        elif head == "flush" and len(st) > 2 and st[1] == "table":
+            # A flushed table keeps its chains and sets, and the sets' elements.
+            touched.add(spec(st[2:]))
+            for c in TABLES.get(spec(st[2:]), dict(chains={}))["chains"].values():
+                c["rules"] = []
+        else:
+            raise Unread("runs '%s' outside a table block, which this check does not model" % render(st))
+
+try:
+    read(sys.argv[1])
+except Unread as e:
+    out.append("FAIL the rendered standby.nft %s, so what its chains admit is unverified, not passed" % e)
+    print("\n".join(out))
+    sys.exit(0)
+except (IndexError, OSError) as e:
+    out.append("FAIL the rendered standby.nft could not be read (%s), so what its chains admit is unverified, "
+               "not passed" % e)
+    print("\n".join(out))
+    sys.exit(0)
+
+if not touched:
     out.append("FAIL standby.nft declares no table")
-for family, name in sorted(tables - {("inet", "standby")}):
+for family, name in sorted(touched - {("inet", "standby")}):
     out.append("FAIL standby.nft touches table %s %s - it may own only table inet standby" % (family, name))
 
+own = TABLES.get(("inet", "standby"), dict(chains={}, sets={}))
+CHAINS = own["chains"]
+# A set filled at run time, dynamic or with timeouts, holds what the file
+# cannot say: a rule naming it is read as naming anything.
+sets = {n: s["elements"] for n, s in own["sets"].items() if not s["filled"]}
+
 def chain(name):
-    m = re.search(r"^[ \t]*chain %s \{\n(.*?)^[ \t]*\}" % name, text, re.M | re.S)
-    if not m:
+    if name not in CHAINS:
         out.append("FAIL chain %s not found in the rendered standby.nft" % name)
         return []
-    return [l.split(' comment "')[0].strip() for l in m.group(1).splitlines() if l.strip()]
+    return CHAINS[name]["rules"]
 
 def first(rules, pred):
     return next((i for i, r in enumerate(rules) if pred(r)), None)
@@ -493,16 +648,16 @@ def only_to(r, addr):
     return bool(m) and not m.group(1) and re.findall(r"[\d.]+(?:/\d+)?", m.group(2)) == [addr]
 
 inp, fwd = chain("input"), chain("forward")
-for label, rules in (("input", inp), ("forward", fwd)):
-    if rules and not any(re.search(r"\bpolicy\s+drop\b", r) for r in rules):
+for label in ("input", "forward"):
+    if label in CHAINS and CHAINS[label]["policy"] != "drop":
         out.append("FAIL chain %s has no 'policy drop' - every exception below it is advisory" % label)
 
 accept = first(inp, lambda r: vrrp(r) and "ip saddr %s " % pi in r + " "
                and "ip ttl 255" in r and r.endswith("accept"))
 established = first(inp, lambda r: r.startswith("ct state") and "established" in r and r.endswith("accept"))
-if inp and accept is None:
+if "input" in CHAINS and accept is None:
     out.append("FAIL input has no VRRP accept for ip saddr %s with ip ttl 255" % pi)
-elif inp and (established is None or accept > established):
+elif "input" in CHAINS and (established is None or accept > established):
     out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the Pi's adverts "
                "are admitted as replies before the source and TTL are tested")
 for r in inp:
@@ -521,7 +676,7 @@ for r in fwd:
     if r.endswith("accept") and (names(r, vip) or names(r, standby)):
         out.append("FAIL forward grants by host destination, which after Docker's DNAT matches nothing: %s" % r)
 dnat = [r for r in fwd if "ct status dnat" in r and r.endswith("accept")]
-if fwd and not any(dport(r, 53) for r in dnat):
+if "forward" in CHAINS and not any(dport(r, 53) for r in dnat):
     out.append("FAIL forward has no 'ct status dnat' accept for DNS (dport 53) - the LAN cannot reach AdGuard")
 for r in dnat:
     if 'iifname "%s"' % lan_if not in r:
@@ -630,7 +785,7 @@ for r in fwd:
     if any(opens(e, 3000) for e in entries(r)):
         out.append("FAIL forward admits AdGuard's plain-HTTP port 3000, where the sync's Basic "
                    "authentication would cross the LAN in clear: %s" % r)
-if fwd and not any(dport(r, 3443) and "ip saddr %s " % pi in r + " " for r in dnat):
+if "forward" in CHAINS and not any(dport(r, 3443) and "ip saddr %s " % pi in r + " " for r in dnat):
     out.append("FAIL forward has no 'ct status dnat' accept for tcp dport 3443 from %s - the gateway's "
                "sync cannot reach AdGuard's API" % pi)
 print("\n".join(out))

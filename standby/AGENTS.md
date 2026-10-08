@@ -152,11 +152,14 @@ and the parity check in its `validate.sh`.
    invariant 11, and the same trap. *Enforced by* `validate.sh`: a `ct status
    dnat` accept for port 53, every such grant scoped `iifname LAN_IF`, port 3443
    only from `PI_LAN_IP`, no accept for port 3000 at all, and no `forward`
-   accept naming either address. For 3000 and 3443 it reads ports as nft does
-   (hex, octal, ranges, sets, service names, `!=`), an accept with no port
-   test as admitting both, and a verdict map as one rule per `accept` entry
-   (a named map as admitting both). A `jump` or `goto` in `forward` fails: the
-   check does not follow it into another chain.
+   accept naming either address. It judges the rendered file a statement at a
+   time, as nft reads it: a rule joined to another by `;`, or laid over several
+   lines, is judged whole, and a file it cannot read so — a command outside the
+   table's block, an include, a variable — fails as unverified. For 3000 and
+   3443 it reads ports as nft does (hex, octal, ranges, sets, service names,
+   `!=`), an accept with no port test as admitting both, and a verdict map as
+   one rule per `accept` entry (a named map as admitting both). A `jump` or
+   `goto` in `forward` fails: the check does not follow it into another chain.
 7. **Pins equal the Pi's.** A different AdGuard answers differently and a
    different Unbound validates differently, and neither is visible until the
    day this host takes over. *Enforced from the gateway*: its `validate.sh`
