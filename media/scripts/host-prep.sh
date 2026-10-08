@@ -93,13 +93,16 @@ if [[ "${dev_torrents}" != "${dev_media}" ]]; then
   echo "full copy. Put both on the one filesystem (docs/01-proxmox.md, storage)." >&2
   exit 1
 fi
+# A name of its own: every container that mounts the library can make a fixed
+# one first, a file to refuse the link or a directory to take it in.
 probe="$(mktemp -p "${DATA_ROOT}/torrents")"
-if ! ln "${probe}" "${DATA_ROOT}/media/.hardlink-probe" 2>/dev/null; then
+probe_link="$(mktemp -u -p "${DATA_ROOT}/media" .hardlink-probe.XXXXXX)"
+if ! ln -T "${probe}" "${probe_link}" 2>/dev/null; then
   rm -f "${probe}"
   echo "${DATA_ROOT} does not support hardlinks between torrents/ and media/." >&2
   exit 1
 fi
-rm -f "${probe}" "${DATA_ROOT}/media/.hardlink-probe"
+rm -f "${probe}" "${probe_link}"
 if [[ "$(stat -c %d "${DATA_ROOT}")" == "$(stat -c %d /)" ]]; then
   echo "note: DATA_ROOT is on the VM's root filesystem. A full library then fills"
   echo "      the disk the OS and the databases need."

@@ -1194,6 +1194,12 @@ model `COMPOSE_FILE` starts.
   nothing until `backup.sh` had made `BACKUP_DEST`, and then named a Proxmox
   backup this host does not take; the note now comes at the install run,
   without it, and not at all with the archives on a filesystem of their own.
+  Its hardlink probe, cut from the script, linked to the fixed
+  `media/.hardlink-probe`, which any container that mounts the library can
+  make: a file there had it report no hardlink support, and a directory
+  took the link in and stopped the script at the `rm`, the link left inside.
+  With a name of its own from `mktemp -u` and `ln -T`, both passed and left
+  nothing of the probe's, and across two filesystems it still failed.
 - `daemon.json` and live-restore, against Docker 29.8.1 in a privileged
   container with containerd run apart from it: a container started with
   `dns` 192.0.2.1 still had `ExtServers: [192.0.2.1]` after `daemon.json`
