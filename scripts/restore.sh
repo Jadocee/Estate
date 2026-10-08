@@ -21,6 +21,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
+# load_env exports each value as the file spells it, and Compose takes an
+# exported value over its own reading of .env, where '$$' is '$'. So docker
+# compose runs here in a clean environment, as in validate.sh: otherwise
+# Authentik's database is restored under a password the next `make up` does
+# not send.
+compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
 
 DEST="${BACKUP_DEST:-/srv/backup/gateway}"
 FROM=""
@@ -657,7 +663,7 @@ else
 fi
 
 step "Stopping the stack"
-(cd "${ROOT}" && docker compose down)
+(cd "${ROOT}" && compose down)
 
 # First, because it is the step most likely to fail for want of space: until
 # the copy is whole nothing has been changed, and `make up` brings back the
@@ -728,7 +734,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
 done
 
 step "Restoring the Authentik database"
-(cd "${ROOT}" && docker compose up -d authentik-postgres)
+(cd "${ROOT}" && compose up -d authentik-postgres)
 if ! pg_ready gw-authentik-postgres; then
   err "Postgres never became ready — the volumes are restored but the database is not."
   echo "      Investigate with: docker compose logs authentik-postgres" >&2
@@ -746,7 +752,7 @@ if [[ ${fail} -ne 0 ]]; then
 fi
 
 step "Bringing the gateway back up"
-(cd "${ROOT}" && docker compose up -d)
+(cd "${ROOT}" && compose up -d)
 rm -f "${RESTORE_STATE}"
 
 if [[ ${NO_STANDBY} -eq 0 ]]; then
