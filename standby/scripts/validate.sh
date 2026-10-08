@@ -666,24 +666,31 @@ def names(r, addr):
     return re.search(r"\bip daddr\s+(\{[^}]*(?<![\d.])%s(?![\d.])[^}]*\}|%s(?![\d./]))"
                      % (re.escape(addr), re.escape(addr)), r) is not None
 
+def within(addr, e):
+    """Whether addr is in one element of an address test: an address, a prefix or a range."""
+    if "-" in e:
+        lo, hi = e.split("-", 1)
+        return ipaddress.ip_address(lo) <= ipaddress.ip_address(addr) <= ipaddress.ip_address(hi)
+    return ipaddress.ip_address(addr) in ipaddress.ip_network(e, strict=False)
+
 def admits(r, addr):
-    """Whether the rule's source test lets addr through: no test, a literal or a set holding it."""
-    m = re.search(r"\bip saddr\s+(!=\s*)?(@\w+|\{[^}]*\}|[\d./]+)", r)
+    """Whether the rule's source test lets addr through: no test, a literal, a range or a set holding it."""
+    m = re.search(r"\bip saddr\s+(!=\s*)?(@\w+|\{[^}]*\}|[\d./-]+)", r)
     if not m:
         return True
     what = m.group(2)
     if what.startswith("@") and what[1:] not in sets:
         return True
-    elems = sets[what[1:]] if what.startswith("@") else re.findall(r"[\d.]+(?:/\d+)?", what)
+    elems = sets[what[1:]] if what.startswith("@") else re.findall(r"[\d.]+(?:/\d+|-[\d.]+)?", what)
     try:
-        inside = any(ipaddress.ip_address(addr) in ipaddress.ip_network(e, strict=False) for e in elems)
+        inside = any(within(addr, e) for e in elems)
     except ValueError:
         return True
     return inside != bool(m.group(1))
 
 def only_to(r, addr):
-    m = re.search(r"\bip daddr\s+(!=\s*)?(\{[^}]*\}|[\d./]+)", r)
-    return bool(m) and not m.group(1) and re.findall(r"[\d.]+(?:/\d+)?", m.group(2)) == [addr]
+    m = re.search(r"\bip daddr\s+(!=\s*)?(\{[^}]*\}|[\d./-]+)", r)
+    return bool(m) and not m.group(1) and re.findall(r"[\d.]+(?:/\d+|-[\d.]+)?", m.group(2)) == [addr]
 
 inp, fwd = chain("input"), chain("forward")
 for label in ("input", "forward"):
