@@ -1084,6 +1084,9 @@ others = [v for v in srv.get("volumes") or [] if v.get("target") != "/app/config
 if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
     problems.append("homepage mounts %s beside its configuration, where dashboard-socket-proxy's socket volume, "
                     "read-only, is all it needs" % (", ".join(str(v.get("target")) for v in others) or "nothing"))
+if srv.get("volumes_from"):
+    problems.append("homepage takes the mounts of %s by volumes_from, beside its configuration and "
+                    "dashboard-socket-proxy's socket volume, which are all it needs" % ", ".join(srv["volumes_from"]))
 if str(srv.get("user") or "0").split(":")[0] in ("0", "root"):
     problems.append("homepage runs as root")
 if srv.get("read_only") is not True:
@@ -5446,6 +5449,18 @@ if mounting != ["dashboard-socket-proxy", "docker-socket-proxy"]:
     problems.append("%s mount Docker's own socket or a directory above it, which the two socket proxies alone may "
                     "(AGENTS.md invariant 1): whoever reaches it can start a container as root"
                     % (", ".join(mounting) or "nothing"))
+# volumes_from hands a service every mount of the one it names, by service or
+# container name, and the proxies' and Homepage's mounts are Docker's socket
+# or the dashboard's.
+holders = {"docker-socket-proxy", "dashboard-socket-proxy", "homepage"}
+held = holders | {services[n].get("container_name") for n in holders if n in services} - {None}
+for name, s in sorted(services.items()):
+    taken = [ref for ref in s.get("volumes_from") or []
+             if (ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in held]
+    if taken:
+        problems.append("%s takes the mounts of %s by volumes_from, and with them Docker's socket or the dashboard's, "
+                        "which the two socket proxies and homepage alone may hold (AGENTS.md invariant 1)"
+                        % (name, ", ".join(taken)))
 if proxy is None:
     problems.append("no dashboard-socket-proxy serves the admin dashboard's container list")
 else:

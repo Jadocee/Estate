@@ -158,9 +158,11 @@ repositories.
    `dashboard-socket-proxy`, which mounts the socket to serve Homepage alone the
    container list and one-shot stats over a Unix socket, and nothing else (§5).
    `validate.sh` fails any other service that mounts the socket or a
-   directory above it, and a proxy environment that turns on `POST` or any
-   endpoint Traefik, Dozzle and Vector do not call; `make smoke` sends the
-   proxy a `POST`, which must be refused.
+   directory above it, or that takes a proxy's mounts or Homepage's by
+   `volumes_from`, which hands it the socket all the same, and any
+   `volumes_from` on Homepage. It fails a proxy environment that turns on
+   `POST` or any endpoint Traefik, Dozzle and Vector do not call; `make smoke`
+   sends the proxy a `POST`, which must be refused.
 2. **Every Traefik HTTP router has exactly one chain.** No HTTP router may be
    defined without a `middlewares:` entry, and that entry is one `chain-*` from
    the file provider. See §4 for which. A TCP router takes TCP middlewares,
