@@ -1567,17 +1567,37 @@ else:
             problems.append("the marked rule lets through: %s" % " ".join(let_through))
         if broken:
             problems.append("the marked rule refuses what Traefik, Dozzle or Vector call: %s" % " ".join(broken))
+# Each env() the template reads opens part of Docker's API to every member of
+# gw_socket, and POST opens every method on it: with POST=1 one created a
+# network and joined a container to it (observed on v0.5.0). Only what Traefik,
+# Dozzle and Vector call may be on, and the image sets the rest to 0. HAProxy
+# reads a value as true when it starts with a nonzero integer, so "true" is
+# off and "1 " is on (3.4.0 src/sample.c c_str2int; observed on 3.4.2).
+CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS", "NETWORKS", "INFO"}
+env = svc.get("environment") or {}
+for name in sorted(set(re.findall(r"\benv\(([A-Za-z0-9_]+)\)", raw.decode("ascii", "replace"))) - CALLED):
+    value = env.get(name)
+    if value is None or not int(re.match(r"[-+]?([0-9]*)", str(value)).group(1) or 0):
+        continue
+    if name == "POST":
+        problems.append("docker-socket-proxy sets POST to %r, which HAProxy reads as true, so every member of "
+                        "gw_socket may write to Docker through it as well as read: create a network and join "
+                        "a container to it, among the rest" % value)
+    else:
+        problems.append("docker-socket-proxy sets %s to %r, which HAProxy reads as true, so every member of "
+                        "gw_socket is served what it opens, which Traefik, Dozzle and Vector never call"
+                        % (name, value))
 print("\n".join(problems) if problems else "CLEAN")
 PROXYPY
   )"
   proxy_image="$(sed -n 's/^image //p' <<<"${proxycheck}")"
   proxycheck="$(sed '/^image /d' <<<"${proxycheck}")"
   if [[ "${proxycheck}" == CLEAN ]]; then
-    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers"
+    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers, and opens only what its readers call, for GET alone"
   elif [[ "${proxycheck}" == UNREADABLE ]]; then
     bad "could not read docker-socket-proxy from 'docker compose config' — what CONTAINERS=1 serves is unverified"
   else
-    bad "the socket proxy's template does not confine CONTAINERS=1, or the check itself failed:"
+    bad "the socket proxy's template or environment serves more than its readers call, or the check itself failed:"
     printf '%s\n' "${proxycheck}" | sed 's/^/      /'
   fi
   # The recorded hash is only as good as the copy it was taken from; where the

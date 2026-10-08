@@ -880,7 +880,9 @@ fi
 # block, still answers. So a throwaway container on gw_socket asks for each,
 # and for the four reads its readers need, which a deny that went too far
 # would break. Unconfined, Docker answered the first five 200 and attach/ws
-# 400 (observed), so a 403 is the template's.
+# 400 (observed), so a 403 is the template's. It also POSTs to /_ping, which
+# only POST=0 refuses: with POST=1 Docker answered it 404, and a member of
+# gw_socket created a network and joined a container to it (observed).
 # ---------------------------------------------------------------------------
 proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
 if [[ -z "${proxy_image}" ]]; then
@@ -918,7 +920,10 @@ else
       code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
-    done' </dev/null 2>&1)"
+    done
+    code="$(wget -q -S -T 10 -O /dev/null --post-data "" "http://docker-socket-proxy:2375/_ping" 2>&1 |
+            sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
+    echo "POST ${code:-000}"' </dev/null 2>&1)"
   missing="$(sed -n 's/^MISSING //p' <<<"${sockprobe}")"
   if [[ -n "${missing}" ]]; then
     bad "the socket proxy's image has no ${missing// / or }, which the probe runs in it, so what it serves under /containers was not asked: ${proxy_image}"
@@ -935,15 +940,20 @@ else
         *) served+="${path}(${code}) " ;;
       esac
     done < <(grep -E '^[0-9]{3} /' <<<"${sockprobe}")
+    post="$(sed -n 's/^POST //p' <<<"${sockprobe}")"
+    [[ "${post:-000}" == 000 ]] && unreached+="POST /_ping "
     if [[ -n "${unreached}" ]]; then
       bad "a container on gw_socket could not reach docker-socket-proxy:2375 for: ${unreached% }"
     elif [[ -n "${served}" ]]; then
       bad "the socket proxy hands every gw_socket member what it should refuse: ${served% }"
       printf '      any file in any container, WireGuard keys included: make validate names what is wrong; docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
+    elif [[ "${post}" != 403 ]]; then
+      bad "the socket proxy answered a POST to /_ping ${post}, not 403, so it passes writes to Docker: every gw_socket member may create a network and join a container to it"
+      printf '      make validate names a variable that turns it on; docker compose up -d --force-recreate docker-socket-proxy applies stacks/core.yaml\n'
     elif [[ -n "${refused}" ]]; then
       bad "the socket proxy refuses what Traefik, Dozzle or Vector need: ${refused% }"
     else
-      pass "the socket proxy refuses container archive, export, changes, top and attach, and serves the list, json, logs and stats"
+      pass "the socket proxy refuses a POST, container archive, export, changes, top and attach, and serves the list, json, logs and stats"
     fi
   fi
 fi
