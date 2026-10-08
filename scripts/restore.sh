@@ -158,7 +158,7 @@ known_volume() {
   return 1
 }
 
-step "Checking each volume archive is readable and non-empty"
+step "Checking each volume archive is readable"
 RESTORE_VOLUMES=()
 for vol in "${VOLUMES[@]}"; do
   if ! known_volume "${vol}"; then
@@ -175,10 +175,18 @@ for vol in "${VOLUMES[@]}"; do
   # exits 141, and the pipeline reports failure - so an archive that DOES carry
   # the thing being looked for reads as clean. That is the wrong way round for
   # every assertion below.
-  mapfile -t members < <(tar tzf "${archive}")
+  #
+  # Whether tar lists it is the test, not how much it holds: an empty volume
+  # archives as './' alone, and gw_authentik_templates is one on a default
+  # install, since nothing writes Authentik's /templates.
+  if ! listing="$(tar tzf "${archive}")" || [[ -z "${listing}" ]]; then
+    err "${vol}: tar cannot list the archive, or finds nothing in it — the backup is damaged"
+    continue
+  fi
+  mapfile -t members <<<"${listing}"
   entries=${#members[@]}
-  if [[ "${entries}" -lt 2 ]]; then
-    err "${vol}: archive contains ${entries} entries"
+  if [[ "${listing}" == ./ ]]; then
+    note "${vol}: the volume was empty when this backup was taken"
   else
     ok "${vol}: ${entries}+ entries"
   fi
