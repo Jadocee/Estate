@@ -115,6 +115,11 @@ services:
     image: docker.io/santiagosayshey/profilarr:v1.1.5
     container_name: media-profilarr
     profiles: [profilarr]
+    # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct and
+    # media_apps.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
@@ -162,6 +167,10 @@ services:
     image: ghcr.io/haveagitgat/tdarr:2.91.01
     container_name: media-tdarr
     profiles: [tdarr]
+    # Its init, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}

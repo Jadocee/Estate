@@ -298,6 +298,11 @@ services:
     image: ghcr.io/dispatcharr/dispatcharr:0.31.0
     container_name: media-dispatcharr
     profiles: [iptv]
+    # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
+    # v0.31.0), keeps Docker's other default capabilities; NET_RAW would let
+    # it craft packets in the namespace.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}

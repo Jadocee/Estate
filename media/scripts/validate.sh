@@ -721,6 +721,17 @@ for name, s in sorted(services.items()):
         fail(f"{where} lacks no-new-privileges")
     if s.get("privileged"):
         fail(f"{where} is privileged")
+    # Docker's defaults include NET_RAW, which crafts packets on any network a
+    # container shares, gluetun's namespace among them. Docker reads a name in
+    # any case, with or without CAP_.
+    caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
+    if name != "gluetun" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
+        fail(f"{where} keeps NET_RAW, one of Docker's default capabilities - it could craft packets on every network"
+             " it shares; drop ALL, or NET_RAW")
+    for c in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
+        if (name, c) != ("gluetun", "NET_ADMIN"):
+            fail(f"{where} adds {c} - a compromised container could reach past itself, into the network or the host;"
+                 " gluetun's NET_ADMIN, for its firewall, is the one such grant")
     for v in s.get("volumes") or []:
         if "docker.sock" in (v.get("source") or ""):
             fail(f"{where} mounts the Docker socket")

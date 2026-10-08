@@ -220,7 +220,7 @@ The contract, all of it:
 | **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only, and `validate.sh` holds them to it: it fails any other mount of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` | Mounting downloads and library separately doubles every import's disk use without an error. A second mount for the download side, or a writable one for Jellyfin, hands it the library |
 | **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
 | `host-prep.sh` **walks the data tree by file descriptor**, never through a link | That account owns every directory under `DATA_ROOT`, so any container that mounts one can replace an entry in it with a link to a host directory. Root's `install -d`, `chown` and `chmod` by path followed the link, and handed its target to `PUID` at 2775 on the next `make reload`. Each component is now opened beneath the one before with `O_NOFOLLOW`, and a link or a file stops the script with nothing changed through it. A test with `-L` in front would lose the race to a container exchanging the entry between the test and the change: observed, with `renameat2(RENAME_EXCHANGE)` in a loop, a root-owned directory re-owned in 18 of 40 runs before and in none after | Going back to changing the tree by path, or guarding it with a test, turns a compromised container into ownership of any directory on the VM |
-| `cap_drop: ALL` plus **CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL** for linuxserver images | Enough for their init to chown `/config` and drop to `PUID`, verified by every one passing its healthcheck. `NET_RAW` is the notable absence: nothing may craft packets on a shared bridge | Default capabilities include `NET_RAW`, which is ARP spoofing on `media_apps` |
+| `cap_drop: ALL` plus **CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL** for linuxserver images; **`NET_RAW` dropped from every service but gluetun** | Enough for their init to chown `/config` and drop to `PUID`, verified by every one passing its healthcheck. `NET_RAW` is the notable absence: nothing may craft packets on a shared bridge or in the namespace. A service run as `PUID` drops `ALL`, Jellystat's Postgres included: as that account it holds no capability anyway. Jellystat, Dispatcharr, Profilarr and Tdarr start as root under an init of their own and keep Docker's other defaults for it, but not `NET_RAW` (section 7, item 4). `validate.sh` fails a service but gluetun whose `cap_drop` holds neither `ALL` nor `NET_RAW`, and any `cap_add` of `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, in any spelling Docker reads | Default capabilities include `NET_RAW`, which is ARP spoofing on `media_apps`: from a root container with the defaults `arping` went out, and without `NET_RAW` it was refused its socket, while `chown` and a change of user still worked (section 8) |
 | qBittorrent's **account seeded before its first start**, PBKDF2 as 5.2.3 stores it | Its password otherwise exists only in a log line, and every consumer needs it. The hash is `PBKDF2-HMAC-SHA512`, 100000 iterations, 16-byte salt, 64-byte key (`src/base/utils/password.cpp`); a login with the seeded password was accepted and a wrong one refused. The name is written as plain INI, which Qt reads back otherwise when it holds a comma, a semicolon, a quote or a backslash, starts with `@` or a space or ends with one, and rewrites at its next save when it holds an equals sign or a control character (`qsettings.cpp`), so `seed.sh` refuses such a name in every mode, and `validate.sh` refuses it too, by the same pattern, `QBT_USER_REFUSED` in `scripts/lib.sh` | Letting qBittorrent generate one means copying it out of the log into four places |
 | qBittorrent **bound to `wg0`**, localhost authentication **on** | Belt and braces inside the namespace. The namespace's loopback is shared by every member, FlareSolverr's browser included, so an auth bypass for localhost would hand qBittorrent to anything that browser runs. The smoke test reads both bypasses from qBittorrent's live preferences, since its own anonymous request reaches qBittorrent from `media-vpn`'s gateway, where Docker masquerades the VM's connections, and neither bypass would admit that address (`isAuthNeeded` in `webapplication.cpp` at 5.2.3) | Enabling "bypass authentication for localhost" to save a password entry, or the subnet whitelist for the LAN to skip a second login behind Authentik, which admits the Pi and everything on it |
 | The port-forward hook **returns at once** | gluetun runs the up command synchronously before it starts the port's keep-alive (`portforward/service/start.go`); a ProtonVPN mapping lapses within a minute without one. The retries run detached, writing to gluetun's own stdout, because gluetun also waits for the command's pipes to close. Measured: 82 ms | A hook that waits for qBittorrent can lose the forwarded port it is waiting to set |
@@ -321,7 +321,13 @@ make smoke
    so the default profiles never got past the stack step;
    `CONFIG_ROOT/decluttarr/logs` is bound there now. Those two calls were
    run on the image's base, as the stack runs it (section 8); the image
-   itself was not.
+   itself was not. Nor have Jellystat, Dispatcharr, Profilarr and Tdarr run
+   without `NET_RAW`, or Jellystat's Postgres with every capability dropped
+   (section 5): GHCR's blob host was out of reach, and Docker Hub refused
+   the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
+   alone, which none of them is known to open, and a process run as `PUID`
+   holds no capability to lose; `make smoke` after enabling each is the
+   proof.
 5. **No GPU in the test environment.** The Intel file was resolved by
    Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
    10.11.11 with a stand-in for the card: an `nvidia-smi`, and a wrapper
@@ -2047,3 +2053,16 @@ model `COMPOSE_FILE` starts.
   Compose leaves unresolved, failed before only as a missing mount, and now
   names `DATA_ROOT/media` as well. Jellyfin given `media/tv` read-only at a
   second path passes, as it did.
+- Capabilities (section 5), on copies of the tree with the test `.env`: the
+  stack files as they were, with Jellystat, its Postgres, Dispatcharr,
+  Profilarr and Tdarr on Docker's defaults, passed `validate.sh`, which
+  checked no capability, and now fail each of the five by name. So do
+  Jellystat's Postgres with its drop removed, Jellyfin given `NET_RAW`,
+  Homarr given `cap_sys_admin`, gluetun given `NET_RAW` beside its
+  `NET_ADMIN`, and Tdarr given `all` with its drop written `cap_net_raw`,
+  which the check reads as `NET_RAW`. On Docker 29.6.2 with Alpine 3.24.2,
+  `NET_RAW`, `net_raw`, `CAP_NET_RAW` and `cap_net_raw` each dropped the
+  same bit; a process as `2000:2000` held no capability with the defaults
+  or with every one dropped; and a root one without `NET_RAW` still
+  chowned a file and changed to another user, while `arping`, which with
+  the defaults went out, was refused `socket(AF_PACKET)`.
