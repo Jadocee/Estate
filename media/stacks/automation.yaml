@@ -12,10 +12,14 @@ services:
   # Renders the configuration files whose content depends on which profiles
   # are on. Decluttarr exits at start when an instance it was given does not
   # answer, so its list has to follow COMPOSE_PROFILES rather than name
-  # everything. It runs on every `up`, before anything that reads its output.
+  # everything. It runs on every `up` that starts one of the three services
+  # that read its output, before them, and carries their profiles: `up --wait`
+  # fails on a one-shot that has exited unless an enabled service waits for it
+  # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
   config-render:
     image: docker.io/library/alpine:3.24.2
     container_name: media-config-render
+    profiles: [unpack, declutter, janitorr]
     restart: "no"
     network_mode: none
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}

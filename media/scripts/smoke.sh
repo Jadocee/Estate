@@ -73,8 +73,10 @@ for svc in "${services[@]}"; do
     *) bad "media-${svc} is ${state}" ;;
   esac
 done
-render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-config-render 2>/dev/null)"
-[[ "${render_state}" == "exited 0" ]] && pass "config-render completed" || bad "config-render is '${render_state:-absent}': docker compose logs config-render"
+if profile_on unpack || profile_on declutter || profile_on janitorr; then
+  render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-config-render 2>/dev/null)"
+  [[ "${render_state}" == "exited 0" ]] && pass "config-render completed" || bad "config-render is '${render_state:-absent}': docker compose logs config-render"
+fi
 
 # --- the namespace ------------------------------------------------------------
 gluetun_pid="$(docker inspect -f '{{.State.Pid}}' media-gluetun 2>/dev/null)"
