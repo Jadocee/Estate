@@ -176,6 +176,7 @@ circular dependency:
 | Traefik dashboard, AdGuard, wg-easy | `chain-recovery` | recovery tools — must work when Authentik is down, so they ask for no second factor and answer the LAN alone, the VMs refused |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
 | Uptime Kuma | `chain-admin` | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless |
+| Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load; it holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
 
@@ -347,7 +348,7 @@ curl -sI https://pve.${DOMAIN}                                   # 403       —
 ```
 
 The first is a GET because `api@internal` registers its routes for GET alone
-(Traefik v3.7.13 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+(Traefik v3.7.14 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
 405 even for an admitted client. The 403 comes from `admin-only`, before any
 service, whatever the method.
 

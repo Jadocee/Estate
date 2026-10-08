@@ -44,6 +44,7 @@ VOLUMES=(
   gw_vector_data
   gw_logs_archive
   gw_uptime_kuma
+  gw_dashboard_socket
 )
 
 # Restarting Docker takes the whole gateway down, so it happens only when the

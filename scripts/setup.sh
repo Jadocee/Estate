@@ -43,7 +43,7 @@ STEPS=(
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
   "stack|no|Start the containers, and recreate any still running on an older render"
   "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
-  "monitors|no|Converge Uptime Kuma on its declared monitors and alert channel (scripts/uptime-kuma.sh)"
+  "monitors|no|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
   "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"

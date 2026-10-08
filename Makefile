@@ -63,7 +63,7 @@ smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (n
 invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7]
 	@./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS))
 
-monitors: ## Make Uptime Kuma hold exactly the monitors in config/templates/uptime-kuma (CHECK=1 compares only)
+monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
 	@./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)
 
 client-env: ## Print the addressing a LAN client needs to run scripts/client-check.sh (nothing secret)

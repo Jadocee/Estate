@@ -81,7 +81,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.13 `cmd/traefik/traefik.go:248-255`): the routes break rather
+answers 404 (v3.7.14 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -631,7 +631,7 @@ service runs. Both routes to the Proxmox host and its apps VM, `pve` and
 `apps`, carry `chain-admin` (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`),
 so Traefik on the Pi first admits the source only from `${ADMIN_SUBNET}` or
 `${WG_SUBNET}`, then asks Authentik locally, and proxies onward on any 2xx
-answer (`pkg/middlewares/auth/forward.go:285` at v3.7.13). The outpost sends
+answer (`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends
 one, a bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for these
 applications; anything else gets a redirect to sign in, a 401 or an error. The
@@ -759,25 +759,42 @@ then archived. From v11 that directory can also hold a session secret and a
 user reference, and from v11.1 `dozzle.yml`, `users.yml` and an auto-update
 marker. None is written here: the first two belong to the `simple` auth
 provider, which this deployment does not use, and the rest are written only by
-the setup wizard or by auto-update.
+the setup wizard or by auto-update, as is the agent certificate pair v11.3 can
+add. One file is there before Dozzle starts: `dozzle.yml`, mounted read-only
+from `config/static/dozzle/`, holding comments alone, for the reason below.
 
 The wizard is the part that needs deciding. From v11.1, a start whose `/data`
 is empty opens a 15-minute window in which anyone who reaches Dozzle may write
 `dozzle.yml` and `users.yml` through `/api/setup` — create an account, switch
-the auth provider, turn on the shell — and ask Dozzle to restart itself.
-Upstream's guarantee that "a reboot or an image update can't open it" assumes
-`/data` is a volume. Here it is a tmpfs, so every start is a fresh install, and
-Dozzle's persistence probe counts any mount at `/data`, tmpfs included, as
-persisted. Run against v11.1.1 with this stack's environment, an anonymous
-request created an account (201), wrote the shell setting (204) and had its
-restart accepted (202); only the proxy's `POST=0` stopped the restart. So
-`DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_SHELL` and `DOZZLE_AUTO_UPDATE` are set
-beside `DOZZLE_ENABLE_ACTIONS`: a key set by environment is locked, and with
-all four locked every write and the restart answer 409 — also run, not read.
-The values restate the defaults; the lock is the point, and `validate.sh`
-asserts all four. The wizard still opens once in each new browser after a
-restart, offering only what is left: Dozzle Cloud linking, which the `none`
-provider leaves to anyone past `chain-admin` exactly as v11.0 did.
+the auth provider, turn on the shell — and ask Dozzle to restart itself. v11.3
+adds two steps that no variable locks: attaching a remote agent, which has
+Dozzle dial whatever address it is given and keep it, and minting an agent
+certificate with its private key. Anyone who reaches Dozzle is every container
+on `gw_edge` and `gw_socket`, which connect to it directly, as well as the
+administrators past `chain-admin`. Upstream's guarantee that "a reboot or an
+image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
+so every start would be a fresh install.
+
+So `/data` is never empty. `config/static/dozzle/dozzle.yml`, comments alone, is
+mounted read-only at `/data/dozzle.yml`, and Dozzle takes a `/data` holding any
+file but a dotfile for an earlier install's, for which no window opens. Every
+write to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Run
+against v11.3.0 without the file, an anonymous request attached an agent (201),
+minted a certificate (200) and wrote the auto-update policy (204); on this
+stack's own definition, with the file, `/api/setup` reports the window shut and
+every setup route answers 403. The five settings the wizard writes —
+`DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`, `DOZZLE_ENABLE_SHELL`,
+`DOZZLE_AUTO_UPDATE` and, from v11.3, `DOZZLE_UPDATE_CONTAINERS` — stay set by
+environment as well, which locks each and has the wizard answer 409 for it.
+Those were the whole defence at v11.1.1, where an anonymous request had created
+an account (201), written the shell setting (204) and had its restart accepted
+(202) before them. Their values restate the defaults, but for
+`UPDATE_CONTAINERS`'s `off`, which changes nothing while actions are off.
+`validate.sh` asserts the mount, the file and all five, and `make smoke` asks
+the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
+not set: it hides the wizard's page and locks nothing. What the `none` provider
+still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
+v11.0 did.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
@@ -792,13 +809,19 @@ never fires here and never reaches the archive. `SERVICES=1` would be the same
 mistake as `IMAGES=1`, for a feature this host cannot use at all. v11.1 adds a
 third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
 inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
-denial without logging it. Nothing needs doing.
+denial without logging it. Nothing needs doing. v11.3 adds a fourth,
+`GET /system/df` for volume sizes, at most every 20 minutes while a page is
+open; Dozzle logs the denial at Debug and shows no reclaimable space, and
+`SYSTEM=1` would be the same mistake again.
 
 v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
 a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
 any process able to write a container log forge Dozzle's URL markers around a
 `javascript:` URL, which the viewer rendered as a live link. Its release notes
-call the fix "URL marking improved in logs".
+call the fix "URL marking improved in logs". v11.3.0 closes a smaller gap
+without saying so either: v11.1.1 resolved Dozzle Cloud's host for a
+`/api/cloud/callback` carrying any token, a GET any page could have a browser
+send, where v11.3.0 first checks for a state it issued.
 
 And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
 the container fetches Dozzle's own GitHub releases from the Pi every hour —
@@ -897,15 +920,15 @@ at `status.${DOMAIN}` on `chain-admin`, checks every minute and alerts through
 
 **Declared, not clicked.** Kuma keeps its monitors in its own SQLite database,
 with no configuration file and deliberately no API for writing them: its UI
-speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from
-inside the container with the client Kuma ships, and makes Kuma hold exactly
-what `config/templates/uptime-kuma` declares: the admin account on an empty
-database, the settings, the `ALERT_URL` channel and every monitor. Setup and
-`make reload` run it, `make smoke` compares, and `make monitors CHECK=1` does
-so by hand. A monitor it manages carries the tag `declared`, valued with its
-key, so one renamed in the UI is renamed back rather than duplicated; one
-without the tag was made by hand and is left alone. A monitor paused in the UI
-stays paused.
+speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from inside
+the container with the client Kuma ships, and makes Kuma hold exactly what
+`config/templates/uptime-kuma` declares: the admin account on an empty database,
+the settings, the `ALERT_URL` channel, every monitor and the status page below.
+Setup and `make reload` run it, `make smoke` compares, and
+`make monitors CHECK=1` does so by hand. A monitor it manages carries the tag
+`declared`, valued with its key, so one renamed in the UI is renamed back rather
+than duplicated; one without the tag was made by hand and is left alone. A
+monitor paused in the UI stays paused.
 
 **What each monitor asks.**
 
@@ -944,6 +967,17 @@ stays paused.
   else, and Kuma publishes no port, so only the Pi or a container on `gw_edge`
   could present one.
 
+**The status page.** The monitors step keeps one status page too, at the slug
+`config/templates/uptime-kuma` declares (`gateway`): every declared monitor, by
+group, with no URL, tag or certificate shown. It is how the admin dashboard's
+Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
+anything that reaches Kuma, naming each monitor, its type and whether it is up,
+never a URL or a heartbeat's message (Kuma 2.5.5 hides both): through Traefik,
+`status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
+container there, which reaches Kuma already. Its title and which monitors it
+lists are the file's, and `make smoke` compares them daily; its look is the
+UI's. A page at any other slug is left alone.
+
 **Access and hardening.** Two logins: Authentik with its second factor, then
 Kuma's own `admin`. Kuma's own two-factor stays off, because the monitors step
 signs in as that account and cannot answer one. The image is the rootless slim
@@ -965,3 +999,85 @@ outage. `make smoke` fails when it cannot reach Kuma, and with `HEARTBEAT_URL`
 set the heartbeat reports, off the Pi, both those silences and a Kuma that has
 stopped recording its checks
 ([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)).
+
+## Homepage — the admin dashboard
+
+`admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
+tool, with its link and a live status, Uptime Kuma's tally of monitors up and
+down, a tile for every container the gateway runs with its state, and above them
+the Pi's own CPU, memory, disk, temperature and uptime. It is Homepage,
+configured from `config/templates/homepage`, which config-render renders into
+`config/rendered/homepage`; Homepage reads that directory read-only, tiles at
+each request and settings when the page is rebuilt.
+
+**A map, not a key.** Every widget that would show a tool's own figures needs
+that tool's administrator: AdGuard's signs in with its admin password,
+CrowdSec's machine credentials can add and delete decisions, wg-easy's password
+administers every peer, Authentik's wants an API token, and Traefik's API
+answers only through its dashboard's route, which refuses a container's address.
+The dashboard would then hold the keys to everything it shows, and Homepage
+hands its configuration to every browser that passes `chain-admin`: its settings
+in the page, its tiles from its API. So there is no provider key, cluster or
+Proxmox token, no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in,
+and one widget: Uptime Kuma's tally of monitors up and down, read from the
+status page the monitors step declares, which Kuma serves without a login
+(below). `make validate` fails any other widget, and any key in the tree named
+for a credential. The Pi's figures come from the resources widget, which needs
+none: inside the container, `/proc`, the root filesystem and
+`/sys/class/thermal` are the host's, so it shows the Pi's CPU, memory and
+uptime, the disk Docker keeps its data on, and the SoC's temperature.
+
+**Containers, read narrowly.** The Containers group has a tile for every
+container the stacks keep running, with its state, and its CPU, memory and
+traffic when the state is selected. Homepage asks Docker for them through
+`dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
+`GET /containers/{id}/json` to Traefik, Dozzle and Vector, and its `Config.Env`
+is every container's environment, secrets included. Homepage v2.4.0 needs only
+the container list, whose health filters give each state, and one-shot stats. So
+the dashboard's proxy answers `GET /containers/json` and
+`GET /containers/{id}/stats?stream=false` and 403 to everything else
+(`config/static/socket-proxy/dashboard.cfg`), matched on the raw path, so an
+escaped one is refused too. It has no network at all: it answers on a Unix
+socket in `gw_dashboard_socket`, a volume Homepage alone mounts beside it,
+read-only. It runs as root, which Docker's socket requires, with every
+capability dropped, a read-only root and `no-new-privileges`. `make validate`
+holds its policy line for line and fails another service mounting the volume, or
+Docker's socket or a directory above it; `make smoke` asks it, from inside
+Homepage, for the list and stats, and for inspect, logs, streamed stats,
+archive, create, images and info, each of which must answer 403. The DDNS
+updater's tile comes from its own Docker labels, since its container exists only
+with its profile; every other tile is declared, and `make validate` fails a
+container left out, one listed twice, and one the stacks do not run.
+
+**Links and statuses that cannot drift.** A tile's status is Homepage's own
+request from `gw_edge`, to the address Uptime Kuma's monitor of that route asks;
+Kuma's own tile, which Kuma cannot watch, asks Kuma's backend. It does not check
+a certificate, so Proxmox's own needs nothing. `make validate` takes each link
+through Traefik's routers from the first address in `ADMIN_SUBNET`, and fails
+one no router takes, one a refusal takes, and a status asking anything but that
+route's monitor. A link opens the tool's own route, chain and all, so a recovery
+tool still answers the LAN alone, as its tile says.
+
+**Hardening.** It runs as nobody (the image runs as root unless given a `PUID`,
+and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
+at `/tmp` and for Next's image cache, every capability dropped,
+`no-new-privileges`, and `gw_edge` alone with no published port. It answers
+`admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
+gives any other `Host` 400 on every path (observed at v2.4.0), which is what
+keeps a name some site rebinds to the Pi from reaching it from a browser at
+home. Its update check is off, since on, page loads ask `api.github.com` for its
+releases, at most every five minutes; `make check-tags` does that on demand. Its
+MCP endpoint stays off, as it is by default. `make smoke` asks for the tiles as
+Traefik does, a foreign `Host` and the MCP endpoint.
+
+**One warning per start.** The page the image ships was built with no settings,
+and a browser's first visit only records the configuration's hash: it rebuilds
+the page on a later visit that finds the hash changed. Without help a start's
+first visitors drew Homepage's defaults (observed: its title, "Homepage", in
+place of "Gateway"), so Compose's `post_start` rebuilds the page as soon as
+Homepage answers. The rebuild cannot be written back to the read-only root, so
+it is served from memory and logs one
+`EROFS ... /app/.next/server/pages/en.html` warning; that warning is expected.
+After `make reload` changes a setting, a browser that has visited before
+rebuilds the page and reloads once by itself; a changed tile shows at the next
+request.
