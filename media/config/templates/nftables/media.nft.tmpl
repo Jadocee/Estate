@@ -13,9 +13,12 @@ table inet media {
     elements = { ${PI_LAN_IP} }
   }
 
+  # The Pi may lie inside the admin range, which nft refuses in an interval
+  # set as conflicting unless it merges the two.
   set ssh_from {
     type ipv4_addr
     flags interval
+    auto-merge
     elements = { ${PI_LAN_IP}, ${ADMIN_SUBNET} }
   }
 

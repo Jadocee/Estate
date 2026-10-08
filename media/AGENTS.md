@@ -2113,3 +2113,13 @@ model `COMPOSE_FILE` starts.
   `PUT /v1/vpn/status` beside the version, `auth = "apikey"`, a second
   role, no role, or a line that is not TOML. The default role written as
   `{}` passes.
+- table inet media with the Pi inside `ADMIN_SUBNET`, which both
+  repositories accept: nftables 1.0.9 refused the rendered file,
+  `conflicting intervals specified` in `ssh_from`, so `validate.sh` failed
+  and `firewall.sh` could not apply it. With `auto-merge` on that set, the
+  file loaded in a scratch namespace as one `192.168.0.0/28`, admitting the
+  Pi and the range and nothing beside them; a Pi apart from the range, as
+  the test `.env` has it, lists as before, and one next to it merges into
+  a range of the same addresses. The table's listing, as `firewall.sh`
+  keeps it to revert to, loaded back and listed as the rendered file does,
+  and `validate.sh` passes with either value.
