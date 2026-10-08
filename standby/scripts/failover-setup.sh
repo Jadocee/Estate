@@ -40,21 +40,24 @@ command -v nft >/dev/null ||
 
 # Without standby.nft's VRRP accept the gateway's adverts get in only as replies
 # to this host's own, so each node would take the other for dead and both would
-# claim DNS_VIP. That rule comes from the firewall step, never from here.
+# claim DNS_VIP. That rule comes from the firewall step, never from here. Only
+# the first VRRP rule counts: a drop above the accept takes every advert.
 rules="$(nft list chain inet standby input 2>/dev/null)" || rules=""
 vrrp_ok=0
 while IFS= read -r rule; do
+  [[ "${rule}" == *"ip protocol vrrp"* || "${rule}" == *"ip protocol 112"* ||
+     "${rule}" == *"meta l4proto vrrp"* || "${rule}" == *"meta l4proto 112"* ]] || continue
   if [[ "${rule}" == *"ip saddr ${PI_LAN_IP} "* && "${rule}" == *"ip daddr ${STANDBY_LAN_IP} "* &&
-        ( "${rule}" == *"ip protocol vrrp"* || "${rule}" == *"ip protocol 112"* ) &&
         "${rule}" == *" accept"* ]]; then
     vrrp_ok=1
-    break
   fi
+  break
 done <<<"${rules}"
 if [[ "${vrrp_ok}" -ne 1 ]]; then
   cat >&2 <<ERR
 The loaded firewall does not admit VRRP from the gateway (${PI_LAN_IP}):
-'nft list chain inet standby input' has no accept for it.
+'nft list chain inet standby input' has no accept for it, or another VRRP
+rule comes before that accept.
 
 Apply the current standby.nft first, then re-run this script:
 

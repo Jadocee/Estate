@@ -630,8 +630,22 @@ def chain(name):
 def first(rules, pred):
     return next((i for i, r in enumerate(rules) if pred(r)), None)
 
+def number(v):
+    # As nft's scanner reads one: hex after 0x, octal after any other leading
+    # 0, decimal else; None for a name.
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
+        return int(v, 16)
+    if re.fullmatch(r"0[0-7]*|[1-9]\d*", v):
+        return int(v, 8 if v.startswith("0") else 10)
+    return None
+
 def vrrp(r):
-    return re.search(r"\b(ip protocol|meta l4proto) (112|vrrp)\b", r) is not None
+    # A protocol match that takes VRRP, however nft is given it - 112, 0x70,
+    # 0160 or vrrp, alone or in a set - and does not negate it.
+    for m in re.finditer(r"\b(?:ip protocol|meta l4proto)\s+(?:(!=\s*|ne\s+)|(?:==\s*|eq\s+))?(\{[^}]*\}|\S+)", r):
+        if not m.group(1) and any(v == "vrrp" or number(v) == 112 for v in re.split(r"[\s,{}]+", m.group(2)) if v):
+            return True
+    return False
 
 def dport(r, port):
     return re.search(r"\bdport\s+(\{[^}]*\b%d\b[^}]*\}|%d\b)" % (port, port), r) is not None
@@ -672,17 +686,14 @@ if "input" in CHAINS and accept is None:
 elif "input" in CHAINS and (established is None or accept > established):
     out.append("FAIL the VRRP accept comes after 'ct state established' in input, where the Pi's adverts "
                "are admitted as replies before the source and TTL are tested")
+# Only the first rule that matches VRRP decides, as in failover-setup.sh: a
+# drop above the accept takes every advert.
+if accept is not None and first(inp, vrrp) != accept:
+    out.append("FAIL the VRRP accept comes after another rule matching VRRP in input, which takes the Pi's "
+               "adverts first, so both nodes claim DNS_VIP: %s" % inp[first(inp, vrrp)])
 for r in inp:
     if vrrp(r) and r.endswith("accept") and ("ip saddr %s " % pi not in r + " " or "ip ttl 255" not in r):
         out.append("FAIL input accepts VRRP without both the Pi's source and TTL 255: %s" % r)
-# SSH from PI_LAN_IP means a jump through the Pi, which names STANDBY_LAN_IP.
-# Without that destination the grant also admits PI_LAN_IP at DNS_VIP while this
-# host holds it, and there PI_LAN_IP is every VPN peer and container the Pi
-# masquerades, should its forward drop ever go.
-for r in inp:
-    if r.endswith("accept") and dport(r, 22) and admits(r, pi) and not only_to(r, standby):
-        out.append("FAIL input admits SSH from %s at more than 'ip daddr %s' - at DNS_VIP that source is "
-                   "every VPN peer and container the Pi masquerades: %s" % (pi, standby, r))
 
 for r in fwd:
     if r.endswith("accept") and (names(r, vip) or names(r, standby)):
@@ -731,13 +742,8 @@ if want:
 # 1.0.9: 0xbb8 lists as 3000, 03000 as 1536). Anything unreadable counts as
 # admitting the port.
 def port(v):
-    if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
-        return int(v, 16)
-    if re.fullmatch(r"0[0-7]*", v):
-        return int(v, 8)
-    if re.fullmatch(r"[1-9]\d*", v):
-        return int(v)
-    return socket.getservbyname(v, "tcp")
+    n = number(v)
+    return socket.getservbyname(v, "tcp") if n is None else n
 
 def covers(r, n):
     m = re.search(r"\bdport\s+(!=\s*)?(\{[^}]*\}|\S+)", r)
@@ -800,6 +806,18 @@ for r in fwd:
 if "forward" in CHAINS and not any(dport(r, 3443) and "ip saddr %s " % pi in r + " " for r in dnat):
     out.append("FAIL forward has no 'ct status dnat' accept for tcp dport 3443 from %s - the gateway's "
                "sync cannot reach AdGuard's API" % pi)
+
+# SSH from PI_LAN_IP means a jump through the Pi, which names STANDBY_LAN_IP.
+# Without that destination the grant also admits PI_LAN_IP at DNS_VIP while this
+# host holds it, and there PI_LAN_IP is every VPN peer and container the Pi
+# masquerades, should its forward drop ever go. Port 22 is read as AdGuard's
+# ports are, so ssh, a range, a set or no port test at all admits it too.
+for r in inp:
+    if any(e.endswith("accept") and covers(e, 22) and tcp(e) and matches(e, r"ct state", ["new"]) and
+           matches(e, r"iif(?:name)?", [lan_if]) and admits(e, pi) and not only_to(e, standby)
+           for e in entries(r)):
+        out.append("FAIL input admits SSH from %s at more than 'ip daddr %s' - at DNS_VIP that source is "
+                   "every VPN peer and container the Pi masquerades: %s" % (pi, standby, r))
 print("\n".join(out))
 NFTPY
   )"; then
