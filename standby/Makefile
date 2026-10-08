@@ -83,7 +83,7 @@ adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and c
 	@./scripts/adguard-setup.sh
 
 status: ## keepalived's state, whether this standby holds DNS_VIP, and the containers
-	@vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1)"; \
+	@vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1 | sed 's/[[:space:]]*$$//')"; \
 	if systemctl is-active --quiet keepalived 2>/dev/null; then \
 	  last="$$(journalctl -q -u keepalived -b --no-pager -o cat 2>/dev/null | grep -E 'Entering [A-Z]+ STATE' | tail -n1)"; \
 	  echo "keepalived:  running; last transition this boot: $${last:-none readable (try sudo make status)}"; \
