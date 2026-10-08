@@ -1174,36 +1174,78 @@ else
   note "PyYAML absent — the host bouncer's keys were not checked"
 fi
 
-# Dozzle's setup wizard may write any setting not fixed by environment, without
-# a login, for 15 minutes after every start - and /data is a tmpfs, so every
-# start is a fresh install. Each of these four restates a default, which is
-# exactly why one gets deleted in a tidy-up; the lock is the point.
+# Dozzle's setup wizard opens, with no login, for 15 minutes after a start that
+# finds /data empty, and /data is a tmpfs. In that window it writes any setting
+# not fixed by environment and, from v11.3, attaches remote agents, dialling
+# whatever address it is given, and mints an agent certificate, which no
+# variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
+# mounted read-only at /data/dozzle.yml: /data is then never empty, and the
+# window never opens (FreshDataDir in internal/config/file.go at v11.3.0). The
+# five locks stay, for a start without the file. Each restates a default but
+# UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up; the
+# lock is the point.
 if command -v python3 >/dev/null; then
-  dozzle_unlocked="$(
-    compose config --format json 2>/dev/null |
-    python3 -c '
-import json, sys
+  compose config --format json >"${RENDERED}/dozzle.json" 2>/dev/null
+  dozzle_setup="$(python3 - "${RENDERED}/dozzle.json" "${ROOT}" 2>&1 <<'DOZZLEPY'
+import json, os, sys
+
+compose, root = sys.argv[1:3]
 try:
-    env = json.load(sys.stdin)["services"]["dozzle"].get("environment") or {}
-except (ValueError, KeyError):
-    print("UNREADABLE")
-    sys.exit(0)
-want = ("DOZZLE_AUTH_PROVIDER", "DOZZLE_ENABLE_ACTIONS", "DOZZLE_ENABLE_SHELL", "DOZZLE_AUTO_UPDATE")
-print(" ".join(k for k in want if k not in env) or "CLEAN")
-' 2>&1
+    svc = json.load(open(compose))["services"]["dozzle"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+env = svc.get("environment") or {}
+problems = []
+want = ("DOZZLE_AUTH_PROVIDER", "DOZZLE_ENABLE_ACTIONS", "DOZZLE_ENABLE_SHELL", "DOZZLE_AUTO_UPDATE",
+        "DOZZLE_UPDATE_CONTAINERS")
+missing = [k for k in want if k not in env]
+if missing:
+    problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
+                    "dozzle.yml to go: %s" % " ".join(missing))
+# Anything else stops it at start (internal/cli/config_file.go at v11.3.0).
+mode = env.get("DOZZLE_UPDATE_CONTAINERS")
+if mode is not None and mode not in ("off", "labelled", "all"):
+    problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
+                    % mode)
+# Compose runs without PWD, so it resolves a symlinked checkout to its real
+# path: compare where the two lead, not how they are spelt.
+marker = os.path.realpath(os.path.join(root, "config/static/dozzle/dozzle.yml"))
+mounts = [v for v in svc.get("volumes") or [] if v.get("target") == "/data/dozzle.yml"]
+if len(mounts) != 1 or mounts[0].get("type") != "bind" or \
+        os.path.realpath(mounts[0].get("source") or "") != marker:
+    problems.append("it does not mount config/static/dozzle/dozzle.yml at /data/dozzle.yml, so every start finds "
+                    "/data empty and opens the setup wizard for 15 minutes to anyone who reaches it")
+elif not mounts[0].get("read_only"):
+    problems.append("it mounts /data/dozzle.yml writable: whatever is written there, into the checkout, it "
+                    "applies at its next start")
+if not os.path.isfile(marker):
+    problems.append("config/static/dozzle/dozzle.yml is not a file")
+else:
+    try:
+        lines = open(marker, encoding="utf-8").read().splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        lines = []
+        problems.append("config/static/dozzle/dozzle.yml cannot be read: %s" % exc)
+    settings = [str(n) for n, line in enumerate(lines, 1) if line.strip() and not line.lstrip().startswith("#")]
+    if settings:
+        problems.append("config/static/dozzle/dozzle.yml holds more than comments, at line%s %s: Dozzle applies "
+                        "every setting there the environment does not lock, and dials every agent it lists"
+                        % ("s" if len(settings) > 1 else "", ", ".join(settings)))
+print("\n".join("FAIL " + p for p in problems) or "CLEAN")
+DOZZLEPY
   )"
-  if [[ "${dozzle_unlocked}" == CLEAN ]]; then
-    pass "Dozzle's setup wizard has every setting locked by environment"
-  elif [[ "${dozzle_unlocked}" == UNREADABLE ]]; then
-    bad "could not read the dozzle service from 'docker compose config' — its setup locks are unverified"
-  elif [[ "${dozzle_unlocked}" =~ ^DOZZLE_[A-Z_]+( DOZZLE_[A-Z_]+)*$ ]]; then
-    bad "Dozzle's setup wizard can write, unauthenticated, what these would lock: ${dozzle_unlocked}"
-  else
-    bad "the Dozzle setup-lock check itself failed:"
-    printf '%s\n' "${dozzle_unlocked}" | sed 's/^/      /'
-  fi
+  case "${dozzle_setup}" in
+    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too" ;;
+    UNREADABLE|"") bad "could not read the dozzle service from 'docker compose config' — its setup window is unverified" ;;
+    *) while IFS= read -r line; do
+         case "${line}" in
+           "FAIL "*) bad "Dozzle: ${line#FAIL }" ;;
+           *) bad "the Dozzle setup check itself failed: ${line}" ;;
+         esac
+       done <<<"${dozzle_setup}" ;;
+  esac
 else
-  note "python3 absent — Dozzle's setup locks were not checked"
+  note "python3 absent — Dozzle's setup window was not checked"
 fi
 
 # CONTAINERS=1 on the socket proxy also serves archive, export and attach/ws:
@@ -5101,7 +5143,7 @@ out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
 # go-arg reads the variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.1.1 takes the URL before the first '|' of each (container/host.go).
+# v11.3.0 takes the URL before the first '|' of each (container/host.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
         called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))

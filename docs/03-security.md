@@ -759,25 +759,42 @@ then archived. From v11 that directory can also hold a session secret and a
 user reference, and from v11.1 `dozzle.yml`, `users.yml` and an auto-update
 marker. None is written here: the first two belong to the `simple` auth
 provider, which this deployment does not use, and the rest are written only by
-the setup wizard or by auto-update.
+the setup wizard or by auto-update, as is the agent certificate pair v11.3 can
+add. One file is there before Dozzle starts: `dozzle.yml`, mounted read-only
+from `config/static/dozzle/`, holding comments alone, for the reason below.
 
 The wizard is the part that needs deciding. From v11.1, a start whose `/data`
 is empty opens a 15-minute window in which anyone who reaches Dozzle may write
 `dozzle.yml` and `users.yml` through `/api/setup` — create an account, switch
-the auth provider, turn on the shell — and ask Dozzle to restart itself.
-Upstream's guarantee that "a reboot or an image update can't open it" assumes
-`/data` is a volume. Here it is a tmpfs, so every start is a fresh install, and
-Dozzle's persistence probe counts any mount at `/data`, tmpfs included, as
-persisted. Run against v11.1.1 with this stack's environment, an anonymous
-request created an account (201), wrote the shell setting (204) and had its
-restart accepted (202); only the proxy's `POST=0` stopped the restart. So
-`DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_SHELL` and `DOZZLE_AUTO_UPDATE` are set
-beside `DOZZLE_ENABLE_ACTIONS`: a key set by environment is locked, and with
-all four locked every write and the restart answer 409 — also run, not read.
-The values restate the defaults; the lock is the point, and `validate.sh`
-asserts all four. The wizard still opens once in each new browser after a
-restart, offering only what is left: Dozzle Cloud linking, which the `none`
-provider leaves to anyone past `chain-admin` exactly as v11.0 did.
+the auth provider, turn on the shell — and ask Dozzle to restart itself. v11.3
+adds two steps that no variable locks: attaching a remote agent, which has
+Dozzle dial whatever address it is given and keep it, and minting an agent
+certificate with its private key. Anyone who reaches Dozzle is every container
+on `gw_edge` and `gw_socket`, which connect to it directly, as well as the
+administrators past `chain-admin`. Upstream's guarantee that "a reboot or an
+image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
+so every start would be a fresh install.
+
+So `/data` is never empty. `config/static/dozzle/dozzle.yml`, comments alone, is
+mounted read-only at `/data/dozzle.yml`, and Dozzle takes a `/data` holding any
+file but a dotfile for an earlier install's, for which no window opens. Every
+write to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Run
+against v11.3.0 without the file, an anonymous request attached an agent (201),
+minted a certificate (200) and wrote the auto-update policy (204); on this
+stack's own definition, with the file, `/api/setup` reports the window shut and
+every setup route answers 403. The five settings the wizard writes —
+`DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`, `DOZZLE_ENABLE_SHELL`,
+`DOZZLE_AUTO_UPDATE` and, from v11.3, `DOZZLE_UPDATE_CONTAINERS` — stay set by
+environment as well, which locks each and has the wizard answer 409 for it.
+Those were the whole defence at v11.1.1, where an anonymous request had created
+an account (201), written the shell setting (204) and had its restart accepted
+(202) before them. Their values restate the defaults, but for
+`UPDATE_CONTAINERS`'s `off`, which changes nothing while actions are off.
+`validate.sh` asserts the mount, the file and all five, and `make smoke` asks
+the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
+not set: it hides the wizard's page and locks nothing. What the `none` provider
+still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
+v11.0 did.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
@@ -792,13 +809,19 @@ never fires here and never reaches the archive. `SERVICES=1` would be the same
 mistake as `IMAGES=1`, for a feature this host cannot use at all. v11.1 adds a
 third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
 inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
-denial without logging it. Nothing needs doing.
+denial without logging it. Nothing needs doing. v11.3 adds a fourth,
+`GET /system/df` for volume sizes, at most every 20 minutes while a page is
+open; Dozzle logs the denial at Debug and shows no reclaimable space, and
+`SYSTEM=1` would be the same mistake again.
 
 v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
 a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
 any process able to write a container log forge Dozzle's URL markers around a
 `javascript:` URL, which the viewer rendered as a live link. Its release notes
-call the fix "URL marking improved in logs".
+call the fix "URL marking improved in logs". v11.3.0 closes a smaller gap
+without saying so either: v11.1.1 resolved Dozzle Cloud's host for a
+`/api/cloud/callback` carrying any token, a GET any page could have a browser
+send, where v11.3.0 first checks for a state it issued.
 
 And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
 the container fetches Dozzle's own GitHub releases from the Pi every hour —

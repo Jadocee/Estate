@@ -931,6 +931,32 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Dozzle's setup wizard opens, with no login, for 15 minutes after a start that
+# finds /data empty, and from v11.3 it attaches remote agents, dialling any
+# address it is given, and mints an agent certificate there, which no variable
+# locks. The read-only dozzle.yml in /data is what keeps it shut, and a
+# container recreated without the mount opens it at once, with every probe
+# above still passing. GET /api/setup reports the window without a login; a
+# throwaway container on gw_socket, from the proxy's image, asks.
+# ---------------------------------------------------------------------------
+if [[ -z "${proxy_image}" ]]; then
+  skip "whether Dozzle's setup window is shut — the socket proxy's image, which the probe runs in, is not here"
+elif ! docker inspect gw-dozzle >/dev/null 2>&1; then
+  skip "whether Dozzle's setup window is shut — gw-dozzle does not exist"
+else
+  dz_setup="$(timeout 60 docker run --rm --pull never --network gw_socket --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
+      -q -T 10 -O - http://dozzle:8080/api/setup </dev/null 2>&1)"
+  if [[ "${dz_setup}" == *'"windowOpen":false'* && "${dz_setup}" == *'"canWrite":false'* ]]; then
+    pass "Dozzle's setup wizard is shut: /api/setup reports no window and nothing writable"
+  elif [[ "${dz_setup}" == *'"windowOpen":true'* || "${dz_setup}" == *'"canWrite":true'* ]]; then
+    bad "Dozzle's setup wizard is open to anyone who reaches it — gw-dozzle runs without /data/dozzle.yml: docker compose up -d --force-recreate dozzle"
+  else
+    skip "whether Dozzle's setup window is shut — /api/setup answered nothing readable: $(tail -n 1 <<<"${dz_setup}")"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # CrowdSec, and the host bouncer that enforces its decisions in the kernel.
 # The bouncer's table is `ip crowdsec`, not `inet`, and with set-only false it
 # holds one set per decision origin — the detail that made this repository's

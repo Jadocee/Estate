@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.1.1
+    image: amir20/dozzle:v11.3.0
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -15,15 +15,23 @@ services:
       DOZZLE_NO_ANALYTICS: "true"
       DOZZLE_ENABLE_ACTIONS: "false"
       # From v11.1 a start with an empty /data opens a 15-minute window in which
-      # anyone who reaches Dozzle may write dozzle.yml and users.yml through
-      # /api/setup, and ask it to restart. /data is a tmpfs, so every start
-      # qualifies. A key set here is locked and the wizard answers 409 for it;
-      # with these three and ENABLE_ACTIONS all set it has nothing to write. The
-      # values are the defaults - the lock is the point, and validate.sh
-      # asserts all four.
+      # anyone who reaches Dozzle, from gw_edge or gw_socket as well as through
+      # Traefik, may write dozzle.yml and users.yml through /api/setup and ask
+      # it to restart; from v11.3 also attach a remote agent, which has Dozzle
+      # dial whatever address it is given, and mint an agent certificate. No
+      # variable locks those two. /data is a tmpfs, so every start would
+      # qualify: the dozzle.yml mounted below keeps it from ever being empty,
+      # and so keeps the window shut. Each key set here is locked as well, and
+      # the wizard answers 409 for it, should the file go. The values are the
+      # defaults, UPDATE_CONTAINERS's aside - the lock is the point, and
+      # validate.sh asserts all five and the mount.
       DOZZLE_AUTH_PROVIDER: "none"
       DOZZLE_ENABLE_SHELL: "false"
       DOZZLE_AUTO_UPDATE: "off"
+      # Which containers auto-update replaces, which it does only with actions
+      # and a schedule, and neither is on. Anything but off, labelled or all
+      # stops Dozzle at start.
+      DOZZLE_UPDATE_CONTAINERS: "off"
       # The image-update check added in v10.9 begins with GET /images/{id}/json,
       # which the
       # socket proxy denies (IMAGES=0): at its default it fails on every
@@ -40,9 +48,11 @@ services:
       DOZZLE_RELEASE_CHECK_MODE: "manual"
       # Deliberately NOT set, at v11: DOZZLE_HOST_ID (the derived id is already
       # correct for a non-swarm Docker host, so pinning it would freeze a value
-      # that needs no freezing) and SERVICES=1 on the socket proxy (v11 calls
+      # that needs no freezing), SERVICES=1 on the socket proxy (v11 calls
       # ServiceList, which the proxy denies - but it returns early unless the
-      # host is a swarm manager, and logs at Debug, so it never fires here).
+      # host is a swarm manager, and logs at Debug, so it never fires here),
+      # and SYSTEM=1 (v11.3 asks GET /system/df for volume sizes, which the
+      # proxy denies; Dozzle logs that at Debug and shows no reclaimable space).
       DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
     networks:
       - edge
@@ -62,9 +72,14 @@ services:
       # no /data, every settings change failed with EROFS at ERROR level; a
       # tmpfs here means preferences last until a restart and the archive is
       # quiet, which is all a log viewer's preferences need. Dozzle counts any
-      # mount here as persisted and every empty start as a fresh install, which
-      # is why the setup keys above are locked.
+      # mount here as persisted, and a start that finds it empty as a fresh
+      # install, which the dozzle.yml mounted into it rules out.
       - /data
+    volumes:
+      # Comments only, and read-only. Every write to dozzle.yml is a setup
+      # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
+      # setup_agents.go at v11.3.0).
+      - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
     labels:
       traefik.enable: "true"
       traefik.docker.network: gw_edge
