@@ -552,6 +552,12 @@ def spec(parts):
         return tuple(names)
     raise Unread("names a table as '%s'" % " ".join(names))
 
+def target(parts):
+    # The table a command on a rule, chain, set, map or element names: an
+    # optional family, then the table.
+    names = [name_of(p) for p in parts if isinstance(p, str)]
+    return (names[0], names[1]) if names[0] in FAMILIES and len(names) > 1 else ("ip", names[0])
+
 def read(path):
     toks = scan(open(path).read())
     var = next((t for t in toks if t.startswith("$")), None)
@@ -583,6 +589,12 @@ def read(path):
             touched.add(spec(st[2:]))
             for c in TABLES.get(spec(st[2:]), dict(chains={}))["chains"].values():
                 c["rules"] = []
+        elif head in ("add", "insert", "replace", "delete", "flush", "create", "destroy", "reset") and \
+                len(st) > 2 and st[1] in ("rule", "chain", "set", "map", "element") and \
+                target(st[2:]) != ("inet", "standby"):
+            out.append("FAIL standby.nft runs '%s' on table %s %s - it may own only table inet standby; at boot, "
+                       "before Docker has made its tables, nft refuses the whole file for that command and leaves "
+                       "no table inet standby at all" % ((render(st),) + target(st[2:])))
         else:
             raise Unread("runs '%s' outside a table block, which this check does not model" % render(st))
 

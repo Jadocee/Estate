@@ -145,7 +145,10 @@ and the parity check in its `validate.sh`.
    `firewall-setup.sh`, which snapshots and reverts only that table, persists
    only that table to `/etc/nftables.conf`, and gives `nftables.service` an
    `ExecStop=` that deletes only that table; and `validate.sh`, which fails a
-   `flush ruleset` or any other table in `standby.nft`.
+   `flush ruleset` or any other table in `standby.nft`, and any command on
+   another table's rules, chains, sets, maps or elements: at boot, before
+   Docker has made its tables, nft refuses the whole file for it and leaves no
+   `table inet standby` at all.
 6. **A published port is filtered in `forward`, on `ct status dnat`.** Docker
    DNATs it in prerouting, so it never reaches `input`, and a `forward` rule on
    `ip daddr DNS_VIP` or `STANDBY_LAN_IP` never matches. This is the gateway's
