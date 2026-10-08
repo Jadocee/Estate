@@ -7056,6 +7056,7 @@ if env.is_file():
 
     # Jellyfin's client is declared here and configured there, and a mismatch
     # shows only as a failed sign-in. The secret is compared, never printed.
+    # Its ID ships filled there, so an empty secret is a sign-in not set up yet.
     sso = {}
     for line in env.read_text().splitlines():
         m = re.match(r"\s*(JELLYFIN_SSO_[A-Z_]+)=(.*)$", line)
@@ -7064,7 +7065,7 @@ if env.is_file():
     oidc = clients.get("Jellyfin")
     if not oidc:
         print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
-    elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
+    elif not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
         print("NOTE selfhost-media's Jellyfin sign-in is not configured yet: its JELLYFIN_SSO_CLIENT_ID is %s,"
               " and its JELLYFIN_SSO_CLIENT_SECRET this .env's JELLYFIN_OIDC_CLIENT_SECRET" % oidc["client_id"])
     else:
