@@ -147,11 +147,15 @@ mount /srv/media/data
 Hardlinks work within one virtiofs share. Keep `torrents/` and `media/` in the
 same mapping - two mappings are two filesystems again.
 
-**c. NFS from a NAS.** Mount it on the VM, never inside a container, and
-export the whole tree as one share, NFS v4.1 or later with `hard` mounts. The
-kernel does the mounting, so no container needs a path to the NAS, and the
-firewall's rule that containers never reach the LAN costs nothing. The
-account's IDs, `PUID` and `PGID`, must mean the same on the NAS.
+**c. NFS from a NAS.** Not with section 6's firewall, which this VM is meant
+to have: Proxmox then refuses the VM every address at home but
+`DNS_SERVERS` and the Pi, the NAS's included, and the mount stops working
+the moment that file is written. With it, use a or b. Without it, mount the
+share on the VM, never inside a container, and export the whole tree as one
+share, NFS v4.1 or later with `hard` mounts. The kernel does the mounting, so
+no container needs a path to the NAS, and the firewall's rule that
+containers never reach the LAN costs nothing. The account's IDs, `PUID` and
+`PGID`, must mean the same on the NAS.
 
 ## 3. GPU passthrough
 
