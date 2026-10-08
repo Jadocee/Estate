@@ -2470,9 +2470,11 @@ model `COMPOSE_FILE` starts.
   Radarr 6.4.4:
   - it read its configuration, logged in to qBittorrent with the rendered
     account, passed its checks of Sonarr and Radarr, ran its first cycle on
-    each and wrote `logs.txt` into the bind, and Docker held it healthy.
-    Without the bind it stopped on `Read-only file system: 'logs'`, as v2.1.0
-    did;
+    each and wrote `logs.txt` into the bind, and Docker held it healthy,
+    which says only that it ran: the image's healthcheck,
+    `pgrep -f main.py`, also matches the `sh -c` that runs it, and
+    BusyBox's `pgrep` passed it with no `main.py` running. Without the bind
+    it stopped on `Read-only file system: 'logs'`, as v2.1.0 did;
   - rendered with the test `.env`'s `music` and `books` on, and no Lidarr or
     Bookshelf running, it reported both unreachable, skipped them and ran its
     cycle on the other two, and after 65 seconds was running and healthy,
