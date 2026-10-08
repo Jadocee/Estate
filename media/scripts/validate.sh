@@ -850,14 +850,34 @@ for s in filter(None, genv.get("FIREWALL_OUTBOUND_SUBNETS", "").split(",")):
 def binds(name):
     return {(v.get("source", "").rstrip("/"), v.get("target"), v.get("read_only", False))
             for v in services.get(name, {}).get("volumes") or [] if v.get("type") == "bind"}
+def within(path, root):
+    path, root = os.path.normpath(path), os.path.normpath(root)
+    return path == root or path.startswith(root + "/")
+def named(path):
+    if not within(path, data_root):
+        return os.path.normpath(path)
+    return "DATA_ROOT" + os.path.normpath(path)[len(os.path.normpath(data_root)):]
 for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
     if arr in services and (data_root, "/data", False) not in binds(arr):
         fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
 for dl in ("qbittorrent", "unpackerr"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
+    for source, target, _ in sorted(binds(dl)):
+        if (within(source, data_root) or within(data_root, source)) and \
+                (source, target) != (data_root + "/torrents", "/data/torrents"):
+            fail(f"{dl} mounts {named(source)} at {target} - the download side mounts nothing of DATA_ROOT but"
+                 " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
+for source, target, ro in sorted(binds("jellyfin")):
+    if not (within(source, data_root) or within(data_root, source)) or \
+            (source, target) == (data_root + "/media", "/data/media"):
+        continue
+    if not ro:
+        fail(f"jellyfin mounts {named(source)} at {target} writable - the most exposed service could delete or rewrite what is there")
+    if not within(source, data_root + "/media"):
+        fail(f"jellyfin mounts {named(source)} at {target} - beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
 
 # Homarr signs in through Authentik alone, and reaches out for nothing itself.
 henv = services.get("homarr", {}).get("environment") or {}
