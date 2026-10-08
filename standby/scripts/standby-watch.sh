@@ -35,6 +35,12 @@ load_env "${ROOT}/.env"
 for var in DNS_VIP LAN_IF PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env — nothing can be watched." >&2; exit 1; }
 done
+# load_env keeps a trailing space or CR, and ip matches nothing with one, nor
+# on an interface that is not there: either would read as DNS_VIP not held.
+[[ "${DNS_VIP}" =~ ^((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})$ ]] ||
+  { echo "DNS_VIP '${DNS_VIP}' in .env is not a dotted quad — it cannot be watched." >&2; exit 1; }
+ip link show "${LAN_IF}" >/dev/null 2>&1 ||
+  { echo "LAN_IF '${LAN_IF}' is not an interface here — DNS_VIP on it cannot be watched." >&2; exit 1; }
 
 STATE_DIR=/var/lib/standby-alert
 SINCE="${STATE_DIR}/vip-since"
