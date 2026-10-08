@@ -438,13 +438,19 @@ option, would take reach away, never grant it.
    cat > /etc/pve/firewall/<vmid>.fw    # paste the file, then Ctrl-D
    ```
 
-   Or, from an admin machine that reaches both over SSH:
+   Or, from an admin machine that reaches both over SSH, printed to a file
+   there and checked before it is copied. A pipe straight to the host would
+   write it an empty file whenever the printing failed, and Proxmox reads a
+   VM's file without `enable: 1` as its firewall off:
 
    ```bash
-   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' | ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw'
+   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' > <vmid>.fw &&
+     grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
+     ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then `pve-firewall compile >/dev/null`, in the same Shell, must print
+   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
+   must print that line, and `pve-firewall compile >/dev/null` must print
    nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
    it there alone; its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
