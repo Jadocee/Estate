@@ -236,6 +236,7 @@ The contract, all of it:
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
 | **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
 | **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
+| **Seerr v3.5.0**, pinned by tag; its digest when chosen was `sha256:27602401178d54f1964442287b9f23f67a3fa2252645ee8065839ea1c3f69e45`, GHCR's and Docker Hub's alike | Its newest release, ten days old when chosen, read at its tag, commit e2f24cb4. It closes GHSA-8j73-j6rc-q8xh, by which a request carried its requester's notification settings, Pushover and Pushbullet tokens, PGP key and Telegram chat among them, to whoever could read it (`server/entity/User.ts`, `toJSON`), and GHSA-xc6j-6p6h-p799, by which `GET /movie/:id` and `/tv/:id` carried other users' e-mail addresses, and issue comments to users refused the issues (`server/entity/Media.ts`, `filter`). Run on its image against Jellyfin 10.11.11 and 12.2: every call Homarr and Janitorr make that needs no TMDB, Quick Connect sign-in, and an upgrade from v3.4.1 (section 8). It answers 409 to approving or declining a request no longer pending, where v3.4.1 answered 200 (`server/routes/request.ts`) | Moving the pin unread: Seerr migrates its database as it starts, and v3.5.0's `RemapOverseerrDeletedStatus` turns status 6 to 7 with an empty `down`, so only `make backup` undoes it, though v3.4.1 runs on the result (section 8). Going back to v3.4.1 reopens both advisories |
 | **No Dragonfly** | Dispatcharr's all-in-one image runs its own Redis; the old stack's external one served nothing | Re-adding it is a container whose every client is elsewhere |
 | Tdarr's **`ffmpegVersion` unset** | With `6`, as the old stack had it, the image's init apt-installs a jellyfin-ffmpeg6 package downloaded from GitHub at every start, as root (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, it uses the FFmpeg 7 the image carries | Setting it back adds an unpinned download to every start |
 | Images from **GHCR**, not `lscr.io` or Docker Hub | `lscr.io` is a redirect in front of GHCR, one more service to be up; Docker Hub limits anonymous pulls. Postgres and Profilarr V1 are published only on Docker Hub | A second registry path fails independently of the first |
@@ -343,10 +344,10 @@ make smoke
    network, with the plugin's `DisableHttps`; in the house it reaches
    `https://auth.${DOMAIN}` through Traefik under the gateway's certificate,
    which `jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick
-   Connect sign-in was read in its source at v3.4.1, not run: its image
-   could not be pulled where this was tested, though Seerr ran in the first
-   stand-in, where `seerr` resolved inside the namespace (section 8), and so
-   is not among the images item 4 lists.
+   Connect sign-in ran at v3.5.0, on Docker Hub's copy of its image under
+   GHCR's digest, against Jellyfin 10.11.11 and 12.2 directly, approved
+   from a session signed in by password rather than through Authentik
+   (section 8).
 7. **Intro Skipper's detection was not run on real episodes**: the test
    library held none. Its install, its load, its scheduled tasks and every
    converge path were.
@@ -734,6 +735,34 @@ model `COMPOSE_FILE` starts.
 - Tdarr with `auth` on: its internal node was refused 401 until given the
   seeded key, then registered; anonymous calls to its data API got 401; the
   first registration succeeded and a second was refused 403.
+- Seerr v3.5.0 under `stacks/requests.yaml` as it stands but for the names
+  of its image, container and networks: Docker Hub's copy, pulled through
+  mirror.gcr.io under GHCR's index digest. It was healthy by its own
+  healthcheck, as `2000:2000` with every capability dropped. Against
+  Jellyfin 10.11.11 and 12.2 it was set up as the local administrator,
+  synced both libraries and signed alice in by Quick Connect, approved
+  from her Jellyfin session; against 12.2 its scan, given the test
+  network's CA for its Anime-List download, recorded a film available by
+  the IDs in its NFO. Every call Homarr v2.1.2 and Janitorr v1.8.0 make
+  that needs no TMDB, which the test network refused, answered with every
+  field their code requires: `auth/me`, the request lists, counts and
+  users, approve, decline and delete, and the Radarr and Sonarr settings.
+  Approving a request already approved got 409, where v3.4.1 answered 200.
+  - Upgraded from v3.4.1's tree, it applied `DropPushSubscriptionAuthUnique`
+    and `RemapOverseerrDeletedStatus`: status 6 became 7 for a season and
+    for a film outside the blocklist, a blocklisted film stayed 6, and a
+    request on the remapped film reappeared in the lists. The API key held,
+    and `settings.json` gained `hideRequested`. v3.4.1 then started healthy
+    on the migrated database and answered the same calls.
+  - v3.4.1 returned the requester's planted Pushover and Pushbullet tokens,
+    PGP key and Telegram chat from `GET /request/:id`; v3.5.0 did not.
+  - Signing out, v3.5.0 asks Jellyfin to remove the user's recorded device
+    with its key in `Authorization`, which both servers authenticated;
+    v3.4.1 sends `X-Emby-Authorization`, which 12.2 refused 401. The
+    session's own device survives either way, as Seerr records another: for
+    a Quick Connect sign-in, and for the administrator's, it records
+    `BOT_seerr_<name>` while the session was made as `BOT_seerr`
+    (`server/routes/auth.ts`).
 - Single sign-on, against Authentik 2026.8.3 with the gateway's MFA blueprint
   applied and Jellyfin 10.11.11: `jellyfin-sso.sh` downloaded plugin 4.0.0.4,
   matched its SHA-256, installed it and restarted Jellyfin once; a second run
