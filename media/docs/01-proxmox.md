@@ -322,7 +322,7 @@ JELLYFIN_HW_ENCODE=h264,hevc
 The two lists are what the GTX 1070 Ti does, and `.env.example` ships them.
 Setup's `transcode` step, or `make transcode` later, proves each one on the
 card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
-container, as its account, the way Jellyfin 10.11 does. A codec passes only if
+container, as its account, the way Jellyfin 12.2 does. A codec passes only if
 its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
 make a sample of it, and the step and `make smoke` say so; any other codec it

@@ -135,8 +135,14 @@ def literal(tag):
 PRE = re.compile(r"(?i)(^|[^a-z])(a|b|alpha|beta|rc|pre|dev|nightly|edge|unstable|pr|custom)([^a-z]|$)")
 
 
+def release(t):
+    """The release a tag names: a linuxserver version- tag, the newest build of
+    one release, names it after the prefix."""
+    return t[len("version-"):] if t.startswith("version-") else t
+
+
 def lead_str(t):
-    m = re.match(r"v?\d+(?:\.\d+)+", t)
+    m = re.match(r"v?\d+(?:\.\d+)+", release(t))
     return m.group(0) if m else ""
 
 
@@ -197,7 +203,7 @@ for image in (l.strip() for l in sys.stdin):
     if repo.startswith("linuxserver/"):
         built = [t for t in tags if re.search(r"-ls\d+$", t)]
         candidates = {c for c in candidates
-                      if any(re.match(r"^v?%s[^0-9]" % re.escape(c), b) for b in built)}
+                      if any(re.match(r"^v?%s[^0-9]" % re.escape(release(c)), b) for b in built)}
     newer = sorted((c for c in candidates if version(c) > version(tag)), key=version, reverse=True)
     # A tag-shape change upstream (jellyfin 10.11.11 -> 12.1ubu2604-ls51, a v
     # prefix gained or dropped) leaves nothing newer in the shape of the pin,
@@ -207,10 +213,12 @@ for image in (l.strip() for l in sys.stdin):
     # (qbittorrent 14.3.8.99202110081405-...-ls157, sonarr 5.14-2.0.0.5344-ls15)
     # fail the dating below, which is why these are not capped at ten. As in
     # the gateway, the leading version orders them, so the digits of a suffix
-    # (ubu2604) never outrank a third component; the build breaks a tie.
+    # (ubu2604) never outrank a third component; the build breaks a tie. A pin
+    # of two components (jellyfin version-12.2ubu2604) still sees a third,
+    # 12.2.1, as newer.
     pin = lead(tag)
-    cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:len(pin)] > pin
-                    and not PRE.search(t[len(lead_str(t)):]) and t not in candidates
+    cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
+                    and not PRE.search(release(t)[len(lead_str(t)):]) and t not in candidates
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
     newest, how = tag, "newer"
@@ -229,7 +237,10 @@ for image in (l.strip() for l in sys.stdin):
         newest = newer[0]
     elif cross:
         newest, how = cross[0], "newer in another tag shape"
-    if version(newest) <= version(tag):
+    # Each candidate above was judged newer already, one in another shape by
+    # its leading version, which every run of digits would misjudge against a
+    # pin whose suffix has them: 12.2.1ubu2604-ls61 against version-12.2ubu2604.
+    if newest == tag:
         print("  ok %-52s current" % image)
     elif name in HELD:
         print("  -- %-52s held: %s (newest %s)" % (image, HELD[name], newest))
@@ -239,18 +250,36 @@ for image in (l.strip() for l in sys.stdin):
         behind += 1
 
 # The one pin that is not an image: the SSO plugin for Jellyfin, whose version
-# and hash sit in scripts/jellyfin-sso.sh. Only a release the pinned Jellyfin
-# can load is a candidate: same line, and a target no newer than the image.
-# Jellyfin 10.11.11 skips a plugin whose targetAbi is above its own version,
-# 10.11.11.0, compared in all four components (PluginManager.cs, LoadManifest).
+# and hash sit in scripts/jellyfin-sso.sh. Jellyfin loads a plugin whose
+# targetAbi is no newer than its own version, compared in all four components,
+# 12.2.0.0 for 12.2 (PluginManager.cs L755 at v12.2, LoadManifest). Only a
+# release it can load is a candidate: one built for its release line, or,
+# while none is, for the line the pinned build targets, as 4.0.0.4 for 10.11
+# runs on 12.2 (AGENTS.md section 8).
+def jellyfin():
+    """The pinned Jellyfin release in four components, and its release line:
+    major.minor for 10.x, the major alone from 12, whose plugins target x.0."""
+    m = re.search(r"linuxserver/jellyfin:(?:version-)?(\d+)\.(\d+)(?:\.(\d+))?(?![\d.])",
+                  open("stacks/library.yaml").read())
+    server = (tuple(int(x or 0) for x in m.groups()) + (0,))[:4]
+    return server, line(server)
+
+
+def line(v):
+    return v[:1] if v[0] >= 12 else v[:2]
+
+
 label = "jellyfin-plugin-sso (scripts/jellyfin-sso.sh)"
 try:
     pinned = re.search(r"(?m)^SSO_VERSION=(\S+)$", open("scripts/jellyfin-sso.sh").read()).group(1)
-    jf = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
-    server = tuple(int(x) for x in jf.groups())
+    server, own = jellyfin()
     manifest = fetch("https://raw.githubusercontent.com/9p4/jellyfin-plugin-sso/manifest-release/manifest.json")
-    found = [v["version"] for plugin in manifest for v in plugin["versions"]
-             if server[:2] <= target(v) <= server + (0,)]
+    loads = [v for plugin in manifest for v in plugin["versions"] if target(v) <= server]
+    pinned_line = next((line(target(v)) for v in loads if v["version"] == pinned), None)
+    if pinned_line is None:
+        raise LookupError("the manifest lists no %s that the pinned Jellyfin loads" % pinned)
+    found = [v["version"] for v in loads if line(target(v)) == own] or \
+            [v["version"] for v in loads if line(target(v)) == pinned_line]
     newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))
@@ -261,19 +290,19 @@ except Exception as exc:                                  # noqa: BLE001 - repor
     print("  ?  %-52s could not query: %s" % (label, exc))
     behind += 1
 
-# Intro Skipper publishes a manifest per Jellyfin release line. Only a build
-# the pinned Jellyfin can load is a candidate: same line, and a target no newer
-# than the image.
+# Intro Skipper publishes a manifest per Jellyfin release line: 10.11/ for
+# 10.11, and 12.0/ for every 12.x. Only a build the pinned Jellyfin can load is
+# a candidate: its line, and a target no newer than the image.
 label = "intro-skipper (scripts/jellyfin-plugins.sh)"
 try:
     script = open("scripts/jellyfin-plugins.sh").read()
     pinned = re.search(r"(?m)^INTRO_SKIPPER_VERSION=(\S+)$", script).group(1)
     guid = re.search(r"(?m)^INTRO_SKIPPER_GUID=(\S+)$", script).group(1)
-    jf = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
-    server = tuple(int(x) for x in jf.groups())
-    manifest = fetch("https://raw.githubusercontent.com/intro-skipper/manifest/main/%d.%d/manifest.json" % server[:2])
+    server, own = jellyfin()
+    manifest = fetch("https://raw.githubusercontent.com/intro-skipper/manifest/main/%s/manifest.json"
+                     % ".".join(str(x) for x in (own + (0,))[:2]))
     found = [v["version"] for plugin in manifest if plugin.get("guid") == guid for v in plugin["versions"]
-             if target(v) <= server + (0,)]
+             if line(target(v)) == own and target(v) <= server]
     newest = max(found, key=lambda v: tuple(int(x) for x in v.split(".")))
     if newest == pinned:
         print("  ok %-52s current" % ("%s %s" % (label, pinned)))

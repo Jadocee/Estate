@@ -86,7 +86,7 @@ requires a second factor on every login.
 - **Accounts made this way refuse every password**, an empty one included,
   so they sign in through Authentik or not at all. Each names the plugin as
   its authentication provider, which Jellyfin does not have. The plugin means
-  to set that, and a random password, itself, but on Jellyfin 10.11.11 both
+  to set that, and a random password, itself, but on 10.11.11 and 12.2 both
   are lost as the account is made, and Jellyfin's own login then accepted it
   with an empty password. `jellyfin-sso.sh` therefore sets the plugin's
   default provider to the same name, which the plugin saves at every

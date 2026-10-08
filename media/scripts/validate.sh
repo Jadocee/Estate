@@ -743,11 +743,14 @@ for name, s in sorted(services.items()):
         if "docker.sock" in (v.get("source") or ""):
             fail(f"{where} mounts the Docker socket")
     # An exact release names its version whole: major.minor.patch, or
-    # major.minor for Postgres, whose releases have two parts. A shorter tag
-    # (alpine:3.24, gluetun:v3) is an alias that moves with each release.
+    # major.minor for Postgres, and for Jellyfin from 12, whose releases have
+    # two parts. A shorter tag (alpine:3.24, gluetun:v3) is an alias that moves
+    # with each release. linuxserver's version- tag names one release and
+    # follows only its rebuilds, as its plain release tags do.
     image = s.get("image", "")
     repo, _, tag = image.rpartition(":")
-    parts = 2 if repo == "docker.io/library/postgres" else 3
+    twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
+    parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
     if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
@@ -998,23 +1001,27 @@ else
 fi
 
 # --- Jellyfin's plugins ---------------------------------------------------------
-# Each Intro Skipper build targets one Jellyfin release. Jellyfin refuses a
-# build for a newer release, and one for an older release line may load and
-# then fail, so moving the Jellyfin tag alone would leave the plugin unloaded.
+# Each Intro Skipper build targets one Jellyfin release line. Jellyfin refuses
+# a build for a newer release, and one for an older line may load and then
+# fail, so moving the Jellyfin tag alone would leave the plugin unloaded.
 # Jellyfin compares the target with its own version in all four components,
-# 10.11.11.0 for the 10.11.11 image (PluginManager.cs, LoadManifest).
+# 12.2.0.0 for the 12.2 image (PluginManager.cs L755 at v12.2). A line is
+# major.minor for 10.x and the major alone from 12, whose builds target x.0.
 abi="$(python3 - <<'ABI'
 import re
 script = open("scripts/jellyfin-plugins.sh").read()
 pin = re.search(r"(?m)^INTRO_SKIPPER_ABI=(\d+)\.(\d+)\.(\d+)\.(\d+)$", script)
-tag = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
+tag = re.search(r"linuxserver/jellyfin:(?:version-)?(\d+)\.(\d+)(?:\.(\d+))?(?![\d.])", open("stacks/library.yaml").read())
 if not pin or not tag:
     print("INTRO_SKIPPER_ABI in scripts/jellyfin-plugins.sh, or Jellyfin's tag in stacks/library.yaml, could not be read")
 else:
-    want, have = tuple(map(int, pin.groups())), tuple(map(int, tag.groups()))
-    if want[:2] != have[:2] or want > have + (0,):
+    line = lambda v: v[:1] if v[0] >= 12 else v[:2]
+    want = tuple(map(int, pin.groups()))
+    have = (tuple(int(x or 0) for x in tag.groups()) + (0,))[:4]
+    if line(want) != line(have) or want > have:
         print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s - move INTRO_SKIPPER_VERSION,"
-              " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin" % (".".join(map(str, want)), ".".join(map(str, have))))
+              " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin"
+              % (".".join(map(str, want)), ".".join(x for x in tag.groups() if x)))
 ABI
 )" || abi="${abi:-the Intro Skipper check stopped on the error above, so its pin was NOT compared with the Jellyfin image}"
 if [[ -z "${abi}" ]]; then

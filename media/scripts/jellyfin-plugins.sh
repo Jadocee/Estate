@@ -34,12 +34,12 @@ load_env "${ROOT}/.env"
 # Jellyfin refuses a build for a newer release than its own: validate.sh
 # compares it with the Jellyfin image, and check-tags.sh reports only builds
 # the pinned Jellyfin can load.
-INTRO_SKIPPER_VERSION=1.10.11.24
-INTRO_SKIPPER_SHA256=719c7131455bb12461ed88cdbdec8bca02fd2ae406e7c4cbf0e18e458d8d5755
-INTRO_SKIPPER_ASSEMBLIES=8b3da6970b590e1e7b3def3611fba011bb2cda7414a45f9cbcdc245302b8cf23
-INTRO_SKIPPER_ABI=10.11.11.0
+INTRO_SKIPPER_VERSION=12.0.4.0
+INTRO_SKIPPER_SHA256=11d7bb171b66a4faa4abb0d9af92d2e9e6ae3ebd6a821bb5aca1d94bff651439
+INTRO_SKIPPER_ASSEMBLIES=4ef93d5eaf7648d10c4e70acbcdd6b5f2a0c340ce48c56e51a950f5a4775a414
+INTRO_SKIPPER_ABI=12.0.0.0
 INTRO_SKIPPER_GUID=c83d86bb-a1e0-4c35-a113-e2101cf4ee6b
-INTRO_SKIPPER_URL="https://github.com/intro-skipper/intro-skipper/releases/download/10.11/v${INTRO_SKIPPER_VERSION}/intro-skipper-v${INTRO_SKIPPER_VERSION}.zip"
+INTRO_SKIPPER_URL="https://github.com/intro-skipper/intro-skipper/releases/download/12.0/v${INTRO_SKIPPER_VERSION}/intro-skipper-v${INTRO_SKIPPER_VERSION}.zip"
 
 wanted="${JELLYFIN_INTRO_SKIPPER:-true}"
 if [[ "${wanted}" != true && "${wanted}" != false ]]; then

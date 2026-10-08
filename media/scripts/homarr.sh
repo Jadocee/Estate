@@ -911,7 +911,7 @@ def integrations_part(api, want, app_ids):
     # A test that fails for any reason but a refused or unreadable key says
     # the service is not answering, which no converge changes. Homarr tests
     # Jellyfin with /System/Ping, which Jellyfin answers to anyone
-    # (Jellyfin.Api/Controllers/SystemController.cs at 10.11.11), so its
+    # (Jellyfin.Api/Controllers/SystemController.cs L102-106 at v12.2), so its
     # stored key is put to /System/Info, which needs one, through Homarr's own
     # request on the integration (integration-request.ts), which only an
     # administrator may make.
