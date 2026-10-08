@@ -939,7 +939,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.1.2), around the three values above.
+# v2.3.0), around the three values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE"):
     if k in henv:
         fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")

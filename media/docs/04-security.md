@@ -139,7 +139,7 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.1.2). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.3.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
@@ -166,7 +166,7 @@ groups allow and so has to know who they are.
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **No grant on an integration.** Homarr v2.1.2 counts a permission granted to
+- **No grant on an integration.** Homarr v2.3.0 counts a permission granted to
   any group on an integration as granted to whoever asks: the integration
   middleware loads every group's grants
   (`packages/api/src/middlewares/integration.ts`), and

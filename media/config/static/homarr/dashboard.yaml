@@ -26,7 +26,7 @@ css: custom.css
 
 # One search engine, the library's. Homarr seeds Google's, YouTube's and its
 # documentation's again at every start that finds none (packages/db/
-# migrations/seed.ts at v2.1.2), so none would not last past a restart; this
+# migrations/seed.ts at v2.3.0), so none would not last past a restart; this
 # one sends a search to Jellyfin and nowhere else.
 search_engines:
   jellyfin: {name: Jellyfin, short: jf, url: "https://media.${DOMAIN}/web/#/search?query=%s", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@master/svg/jellyfin.svg"}
@@ -36,7 +36,7 @@ search_engines:
 # is a board's, below. interact: true is the one permission a group may hold,
 # Homarr's integration-interact-all: acting through every integration, as
 # pausing torrents or testing indexers. It is not granted integration by
-# integration, because Homarr v2.1.2 lets anyone who names an integration act
+# integration, because Homarr v2.3.0 lets anyone who names an integration act
 # through a grant any group holds on it (packages/auth/permissions/
 # integration-permissions.ts). Only gateway-admins may hold it, and only a
 # board they alone view may show qBittorrent, Prowlarr, Jellyfin or Seerr:
@@ -70,7 +70,7 @@ apps:
 # above. Bookshelf answers as Readarr, whose API it kept. A key made in its
 # own app - Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's - may be
 # empty: the integration then waits for it, with any widget it leaves with
-# none, and make validate says so. Homarr v2.1.2 has no integration for
+# none, and make validate says so. Homarr v2.3.0 has no integration for
 # Profilarr or Dispatcharr, and none here reads Tdarr, on the direct network
 # alone, or gluetun, whose control server answers on its own loopback
 # (AGENTS.md section 5).
