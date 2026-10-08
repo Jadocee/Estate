@@ -301,7 +301,7 @@ def nft_grants():
     # comparison by order, a rule split over lines or added from outside its
     # chain - could hide a grant, so it fails the parse. An accept by interface
     # names no range and is not listed, so a peer's line omits what wg0's own
-    # accepts give it: every host service, the LAN and the DMZ. Nor is a drop
+    # accepts give it: AdGuard, Traefik and the internet. Nor is a drop
     # of every source outside a range that matches nothing but the interface,
     # DMZ_IF's on the DMZ's own addresses: it says which addresses arrive
     # there, and what they reach is granted by the interface.
