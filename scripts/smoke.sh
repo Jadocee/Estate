@@ -977,26 +977,26 @@ else
     code() { wget -q -S -T 10 -O /dev/null "$@" 2>&1 | sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" |
              tail -n 1; }
     echo "SERVICES $(code --header "Host: $0" http://homepage:3000/api/services)"
-    echo "TILES $(wget -q -T 10 -O - --header "Host: $0" http://homepage:3000/api/services 2>/dev/null |
+    echo "LINKS $(wget -q -T 10 -O - --header "Host: $0" http://homepage:3000/api/services 2>/dev/null |
                   grep -o "\"href\":\"https://" | wc -l)"
     echo "FOREIGN $(code --header "Host: smoke.invalid" http://homepage:3000/)"
     echo "MCP $(code --header "Host: $0" --post-data "{}" http://homepage:3000/api/mcp)"' \
       "admin.${DOMAIN}" </dev/null 2>&1)"
   services="$(sed -n 's/^SERVICES //p' <<<"${hp}")"
-  tiles="$(sed -n 's/^TILES *//p' <<<"${hp}")"
+  links="$(sed -n 's/^LINKS *//p' <<<"${hp}")"
   foreign="$(sed -n 's/^FOREIGN //p' <<<"${hp}")"
   mcp="$(sed -n 's/^MCP //p' <<<"${hp}")"
-  if [[ ! "${tiles}" =~ ^[0-9]+$ ]]; then
+  if [[ ! "${links}" =~ ^[0-9]+$ ]]; then
     skip "the admin dashboard — no probe container ran on gw_edge: $(tail -n 1 <<<"${hp}")"
   elif [[ -z "${services}" ]]; then
     bad "gw-homepage does not answer at homepage:3000 on gw_edge, where Traefik and Uptime Kuma ask, as when it cannot read config/rendered/homepage as nobody — docker logs gw-homepage"
   else
     if [[ "${services}" != 200 ]]; then
       bad "the admin dashboard's tiles answer ${services}, not 200 — docker logs gw-homepage"
-    elif (( tiles == 0 )); then
-      bad "the admin dashboard serves no tiles: config/rendered/homepage/services.yaml holds none"
+    elif (( links == 0 )); then
+      bad "the admin dashboard serves no links: config/rendered/homepage/services.yaml holds none"
     else
-      pass "the admin dashboard reads its configuration: ${tiles} tiles, asked as Traefik asks"
+      pass "the admin dashboard reads its configuration: ${links} links, asked as Traefik asks"
     fi
     if [[ "${foreign}" == 400 ]]; then
       pass "the admin dashboard refuses a Host it does not name"
@@ -1008,6 +1008,101 @@ else
     else
       bad "the admin dashboard's MCP endpoint answers ${mcp:-nothing}, not 404: HOMEPAGE_MCP_ENABLED is set on gw-homepage"
     fi
+  fi
+
+  # Then from inside Homepage, as Homepage asks: dashboard-socket-proxy for
+  # what it serves and for each thing it must refuse, inspect, whose Config.Env
+  # is every container's environment, above all; Homepage itself for each
+  # container tile's state; and Uptime Kuma's tally through its widget. A proxy
+  # started without its mounted policy runs upstream's template, which refuses
+  # every container path, so the list fails too.
+  hp_sock="$(docker inspect -f '{{range .Mounts}}{{if eq .Name "gw_dashboard_socket"}}{{.Destination}}{{end}}{{end}}' gw-homepage 2>/dev/null)"
+  # shellcheck disable=SC2016
+  hp_inside="$(timeout 90 docker exec gw-homepage node -e '
+    const http = require("http");
+    // A probe reads the status alone: what a refusal would have served may be
+    // a stream, and is not waited for.
+    const ask = (opts, head) => new Promise((resolve) => {
+      const req = http.request({ timeout: 15000, ...opts }, (res) => {
+        if (head) { resolve([res.statusCode, ""]); res.destroy(); return; }
+        let body = "";
+        res.on("data", (c) => { body += c; });
+        res.on("end", () => resolve([res.statusCode, body]));
+      });
+      req.on("timeout", () => req.destroy(new Error("timed out")));
+      req.on("error", (e) => resolve([0, e.message]));
+      req.end();
+    });
+    const sock = (method, path, head) => ask({ socketPath: process.argv[1] + "/docker.sock", method, path }, head);
+    const api = (path) => ask({ host: "127.0.0.1", port: 3000, path });
+    (async () => {
+      const [code, body] = await sock("GET", "/containers/json?all=1");
+      console.log("SOCKET 200 " + code + " GET /containers/json");
+      let id = "none";
+      try { id = (JSON.parse(body).find((c) => c.Names.includes("/gw-homepage")) || {}).Id || id; } catch (e) {}
+      for (const [want, method, path] of [[200, "GET", "/containers/" + id + "/stats?stream=false"],
+          [403, "GET", "/containers/" + id + "/json"], [403, "GET", "/containers/" + id + "/logs?stdout=1"],
+          [403, "GET", "/containers/" + id + "/stats"], [403, "GET", "/containers/" + id + "/archive?path=/etc/hostname"],
+          [403, "POST", "/containers/create"], [403, "GET", "/images/json"], [403, "GET", "/info"]]) {
+        const [got] = await sock(method, path, true);
+        console.log("SOCKET " + want + " " + got + " " + method + " " + path.replace(id, "{id}").split("?")[0]);
+      }
+      const [scode, sbody] = await api("/api/services");
+      let groups = [];
+      try { groups = JSON.parse(sbody); } catch (e) {}
+      const tiles = groups.flatMap((g) => g.services.map((s) => ({ ...s, group: g.name })));
+      const shown = tiles.filter((s) => s.container && s.server);
+      for (const server of [...new Set(shown.map((s) => s.server))]) {
+        const [dcode, dbody] = await api("/api/docker/statuses?server=" + encodeURIComponent(server));
+        let statuses = null;
+        try { statuses = JSON.parse(dbody).statuses; } catch (e) {}
+        const missing = statuses ? shown.filter((s) => s.server === server && !statuses[s.container]).map((s) => s.container) : [];
+        console.log("STATES " + (statuses ? Object.keys(statuses).length : "ERR" + dcode) + " " + missing.join(","));
+      }
+      for (const s of tiles) {
+        for (const w of (s.widgets || []).filter((w) => w.type === "uptimekuma")) {
+          const q = new URLSearchParams({ group: s.group, service: s.name, index: w.index, endpoint: "status_page" });
+          const [kcode, kbody] = await api("/api/services/proxy?" + q);
+          let n = "ERR" + kcode;
+          try { n = JSON.parse(kbody).publicGroupList.reduce((a, g) => a + g.monitorList.length, 0); } catch (e) {}
+          console.log("KUMA " + n + " " + s.name);
+        }
+      }
+      if (scode !== 200) console.log("SERVICES " + scode);
+    })();' "${hp_sock:-/run/dashboard}" </dev/null 2>&1)"
+  if ! grep -q '^SOCKET ' <<<"${hp_inside}"; then
+    skip "what Homepage reads from Docker and Uptime Kuma — node did not run in gw-homepage: $(tail -n 1 <<<"${hp_inside}")"
+  else
+    wrong=""
+    while read -r _ want got method path; do
+      [[ "${got}" == "${want}" ]] || wrong+="${method} ${path} ${got}, "
+    done < <(grep '^SOCKET ' <<<"${hp_inside}")
+    if [[ -z "${wrong}" ]]; then
+      pass "dashboard-socket-proxy serves Homepage the container list and one-shot stats, and refuses inspect, logs, streamed stats, archive, create, images and info"
+    elif grep -q '^SOCKET 403 200 GET /containers/{id}/json' <<<"${hp_inside}"; then
+      bad "dashboard-socket-proxy hands Homepage container inspect, and with it every container's environment: ${wrong%, }"
+      printf '      it runs another configuration than config/static/socket-proxy/dashboard.cfg: docker compose up -d --force-recreate dashboard-socket-proxy\n'
+    else
+      bad "dashboard-socket-proxy answers Homepage otherwise than its policy: ${wrong%, }"
+    fi
+    while read -r _ count missing; do
+      if [[ "${count}" == ERR* ]]; then
+        bad "Homepage cannot read the containers' states (${count#ERR}): docker logs gw-homepage"
+      elif [[ -n "${missing}" ]]; then
+        bad "the admin dashboard shows no state for ${missing//,/, }: Docker has no such container"
+      else
+        pass "the admin dashboard has a state for each of its container tiles, ${count} in all"
+      fi
+    done < <(grep '^STATES ' <<<"${hp_inside}")
+    while read -r _ count name; do
+      if [[ "${count}" =~ ^[1-9][0-9]*$ ]]; then
+        pass "the ${name} tile reads Uptime Kuma's status page, ${count} monitors"
+      else
+        bad "the ${name} tile cannot read Uptime Kuma's status page (${count#ERR}): make monitors, or docker logs gw-homepage"
+      fi
+    done < <(grep '^KUMA ' <<<"${hp_inside}")
+    grep -q '^STATES ' <<<"${hp_inside}" || bad "the admin dashboard shows no container: config/templates/homepage has no tile with a container"
+    grep -q '^KUMA ' <<<"${hp_inside}" || bad "no tile on the admin dashboard reads Uptime Kuma's status page"
   fi
 fi
 

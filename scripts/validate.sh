@@ -941,17 +941,20 @@ fi
 
 # The admin dashboard's configuration is config-render's too, and Homepage
 # hands whoever passes chain-admin each tile and setting it reads, so the tree
-# holds no credential: no widget, provider, Docker host, cluster or Proxmox
-# token, no HOMEPAGE_VAR_ or HOMEPAGE_FILE_ to fill one in, and no key named
-# for one. It copies its skeleton to any file missing at start, which the
-# read-only mount refuses, and then never answers, so all nine must render. It
-# answers the Host values Traefik and Uptime Kuma send and no other, which is
-# what stops a name rebound to the Pi reaching it from a browser elsewhere.
-# Where each tile leads is checked with the routes, below.
+# holds no credential: no provider, cluster or Proxmox token, no widget but
+# Uptime Kuma's tally, which reads Kuma's public status page, no HOMEPAGE_VAR_
+# or HOMEPAGE_FILE_ to fill one in, and no key named for one. It copies its
+# skeleton to any file missing at start, which the read-only mount refuses, and
+# then never answers, so all nine must render. It answers the Host values
+# Traefik and Uptime Kuma send and no other, which is what stops a name
+# rebound to the Pi reaching it from a browser elsewhere. Where each tile
+# leads is checked with the routes, and its Docker host and container list
+# with the stacks, below.
 if python3 -c 'import yaml' 2>/dev/null; then
   compose config --format json >"${RENDERED}/homepage.json" 2>/dev/null
   homepage="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/homepage.json" "${ROOT}" "${RENDERED}" 2>&1 <<'HOMEPAGEPY'
-import json, os, re, sys, yaml
+import glob, json, os, re, sys, yaml
+from urllib.parse import urlsplit
 
 compose, root, rendered = sys.argv[1:4]
 domain = os.environ["DOMAIN"]
@@ -975,9 +978,10 @@ conf = bound(srv, "/app/config")
 if len(conf) != 1 or conf[0].get("type") != "bind" or os.path.realpath(conf[0].get("source") or "") != want \
         or not conf[0].get("read_only"):
     problems.append("homepage does not mount config/rendered/homepage read-only at /app/config")
-if len(srv.get("volumes") or []) != 1:
-    problems.append("homepage mounts %d paths, where the rendered directory is all it needs"
-                    % len(srv.get("volumes") or []))
+others = [v for v in srv.get("volumes") or [] if v.get("target") != "/app/config"]
+if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
+    problems.append("homepage mounts %s beside its configuration, where dashboard-socket-proxy's socket volume, "
+                    "read-only, is all it needs" % (", ".join(str(v.get("target")) for v in others) or "nothing"))
 if str(srv.get("user") or "0").split(":")[0] in ("0", "root"):
     problems.append("homepage runs as root")
 if srv.get("read_only") is not True:
@@ -1019,10 +1023,9 @@ for f in FILES:
             docs[f] = yaml.safe_load(open(os.path.join(tree, f)))
         except yaml.YAMLError as exc:
             problems.append("homepage/%s is not YAML: %s" % (f, str(exc).splitlines()[0]))
-for f in ("docker.yaml", "kubernetes.yaml", "proxmox.yaml"):
+for f in ("kubernetes.yaml", "proxmox.yaml"):
     if docs.get(f):
-        problems.append("homepage/%s is not empty: a Docker host, a cluster or a Proxmox token would be the "
-                        "dashboard's" % f)
+        problems.append("homepage/%s is not empty: a cluster's or a Proxmox token would be the dashboard's" % f)
 settings = docs.get("settings.yaml") or {}
 if not isinstance(settings, dict) or settings.get("providers"):
     problems.append("homepage/settings.yaml holds providers, whose keys are a widget's credentials")
@@ -1047,6 +1050,22 @@ for f, doc in sorted(docs.items()):
     if named:
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
 
+# The one widget: Uptime Kuma's tally, which reads the status page the
+# monitors step declares, from no other address than its tile's own status
+# asks, and holds nothing but where to look.
+page = None
+for path in sorted(glob.glob(os.path.join(rendered, "uptime-kuma", "*.yaml"))):
+    page = ((yaml.safe_load(open(path)) or {}).get("status_page") or {}).get("slug") or page
+
+
+def origin(url):
+    u = urlsplit(str(url or ""))
+    try:
+        return "%s://%s:%s" % (u.scheme, (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme))
+    except ValueError:
+        return None
+
+
 tiles = 0
 groups = docs.get("services.yaml") or []
 for group in groups if isinstance(groups, list) else [groups]:
@@ -1055,16 +1074,28 @@ for group in groups if isinstance(groups, list) else [groups]:
             for name, tile in (entry or {}).items() if isinstance(entry, dict) else []:
                 tile = tile if isinstance(tile, dict) else {}
                 tiles += 1
-                if "widget" in tile or "widgets" in tile:
-                    problems.append("homepage tile %s carries a widget, and every widget for a tool here wants "
-                                    "that tool's admin password or a token" % name)
+                widgets = ([tile["widget"]] if "widget" in tile else []) + list(tile.get("widgets") or [])
+                for w in widgets:
+                    w = w if isinstance(w, dict) else {}
+                    if w.get("type") != "uptimekuma" or sorted(w) != ["slug", "type", "url"]:
+                        problems.append("homepage tile %s carries the widget %s, with %s: the one widget here "
+                                        "is Uptime Kuma's tally, with type, url and slug alone, and every other "
+                                        "one for a tool here wants that tool's admin password or a token"
+                                        % (name, w.get("type") or "typeless", ", ".join(sorted(w)) or "nothing"))
+                    elif w["slug"] != page:
+                        problems.append("homepage tile %s's widget reads the status page %r, and "
+                                        "config/templates/uptime-kuma declares %s" % (name, w["slug"],
+                                                                                     repr(page) if page else "none"))
+                    elif origin(w["url"]) != origin(tile.get("siteMonitor")):
+                        problems.append("homepage tile %s's widget asks %s, not %s, where the tile's own "
+                                        "status asks" % (name, w["url"], tile.get("siteMonitor") or "nothing"))
 if not tiles:
     problems.append("homepage/services.yaml holds no tile")
 print("\n".join("FAIL " + p for p in problems) or "OK %d" % tiles)
 HOMEPAGEPY
   )"
   case "${homepage}" in
-    OK*) pass "config-render renders the admin dashboard's ${homepage#OK } tiles, with no credential among them, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone" ;;
+    OK*) pass "config-render renders the admin dashboard's ${homepage#OK } tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone" ;;
     UNREADABLE|"") bad "could not read homepage from 'docker compose config' - unverified, not passed" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -4851,10 +4882,13 @@ try:
     tiles = yaml.safe_load(open(os.environ["HOMEPAGE_SERVICES"])) or []
 except (OSError, yaml.YAMLError):
     tiles = []
+# A container's tile links nowhere: its state comes from Docker, and it is
+# checked with the stacks.
 tiles = [(name, tile if isinstance(tile, dict) else {})
          for group in (tiles if isinstance(tiles, list) else []) if isinstance(group, dict)
          for entries in group.values() for entry in entries or [] if isinstance(entry, dict)
          for name, tile in entry.items()]
+tiles = [(name, tile) for name, tile in tiles if tile.get("href") or not tile.get("container")]
 watching = {}
 for path in sorted(glob.glob(os.path.join(os.environ["KUMA_MONITORS"], "*.yaml"))):
     for m in ((yaml.safe_load(open(path)) or {}).get("monitors") or {}).values():
@@ -5149,6 +5183,192 @@ KUMAPY
   fi
 else
   note "PyYAML absent — Uptime Kuma's monitors NOT compared with the routes"
+fi
+
+# ---------------------------------------------------------------------------
+# Docker's own socket, and the admin dashboard's view of it. Only the two
+# socket proxies mount the socket, or a directory above it (AGENTS.md
+# invariant 1). Homepage asks dashboard-socket-proxy and nothing else, over a
+# Unix socket on a volume the two of them alone mount. The
+# proxy has no network, and its configuration is the policy below, line for
+# line, comments aside: GET /containers/json and one-shot stats, and 403 for
+# everything else, inspect and its Config.Env above all. A change to the policy
+# is a change here as well. And every container the stacks keep running is on
+# the dashboard exactly once: an unprofiled one as a tile in Containers, a
+# profiled one by its own labels, since it exists only with its profile.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  dashboard_rc=0
+  dashboard="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" "${RENDERED}/homepage" 2>&1 <<'DASHBOARDPY'
+import json, os, sys, yaml
+
+compose, root, tree = sys.argv[1:4]
+try:
+    services = json.load(open(compose))["services"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+problems = []
+proxy, home = services.get("dashboard-socket-proxy"), services.get("homepage") or {}
+main = services.get("docker-socket-proxy") or {}
+cfg_path = os.path.realpath(os.path.join(root, "config/static/socket-proxy/dashboard.cfg"))
+POLICY = [
+    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 64",
+    "defaults", "mode http", "log global", "option httplog", "option dontlognull", "timeout connect 5s",
+    "timeout client 30s", "timeout server 30s", "timeout http-request 10s",
+    "frontend dashboard", "bind {socket} mode 666", "acl get method GET",
+    r"acl list path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/json$",
+    r"acl stats path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/[A-Za-z0-9][A-Za-z0-9_.-]*/stats$",
+    "acl once url_param(stream) -m str false 0",
+    "http-request allow if get list", "http-request allow if get stats once", "http-request deny",
+    "default_backend docker",
+    "backend docker", "server docker /var/run/docker.sock",
+]
+home_dir = None
+mounting = sorted(name for name, s in services.items() for v in s.get("volumes") or []
+                  if v.get("type") == "bind" and str(v.get("source") or "").rstrip("/") in
+                  ("", "/var", "/var/run", "/run", "/var/run/docker.sock", "/run/docker.sock"))
+if mounting != ["dashboard-socket-proxy", "docker-socket-proxy"]:
+    problems.append("%s mount Docker's own socket or a directory above it, which the two socket proxies alone may "
+                    "(AGENTS.md invariant 1): whoever reaches it can start a container as root"
+                    % (", ".join(mounting) or "nothing"))
+if proxy is None:
+    problems.append("no dashboard-socket-proxy serves the admin dashboard's container list")
+else:
+    if proxy.get("image") != main.get("image"):
+        problems.append("dashboard-socket-proxy runs %s, not docker-socket-proxy's %s, whose HAProxy the policy was "
+                        "read against" % (proxy.get("image"), main.get("image")))
+    if proxy.get("network_mode") != "none" or proxy.get("networks") or proxy.get("ports"):
+        problems.append("dashboard-socket-proxy has a network or a port; network_mode none leaves it its socket alone")
+    if proxy.get("read_only") is not True or "ALL" not in [str(c).upper() for c in proxy.get("cap_drop") or []] \
+            or proxy.get("cap_add") or proxy.get("privileged") \
+            or "no-new-privileges:true" not in (proxy.get("security_opt") or []):
+        problems.append("dashboard-socket-proxy is not read-only with every capability dropped and no-new-privileges")
+    mounts = proxy.get("volumes") or []
+    by_target = {v.get("target"): v for v in mounts}
+    sock = by_target.get("/var/run/docker.sock") or {}
+    cfg = by_target.get("/usr/local/etc/haproxy/haproxy.cfg.template") or {}
+    vols = [v for v in mounts if v.get("type") == "volume"]
+    if sock.get("type") != "bind" or sock.get("source") != "/var/run/docker.sock" or not sock.get("read_only"):
+        problems.append("dashboard-socket-proxy does not mount /var/run/docker.sock read-only")
+    if cfg.get("type") != "bind" or os.path.realpath(cfg.get("source") or "") != cfg_path or not cfg.get("read_only"):
+        problems.append("dashboard-socket-proxy does not mount config/static/socket-proxy/dashboard.cfg read-only as "
+                        "its template, so it runs upstream's, which serves every container's environment")
+    if len(vols) != 1 or vols[0].get("read_only") or len(mounts) != 3:
+        problems.append("dashboard-socket-proxy mounts %s: Docker's socket, its configuration and its own socket's "
+                        "volume are all it needs" % ", ".join(str(v.get("target")) for v in mounts))
+    else:
+        key, socket_dir = vols[0]["source"], vols[0]["target"]
+        sharers = sorted(name for name, s in services.items() for v in s.get("volumes") or []
+                         if v.get("type") == "volume" and v.get("source") == key)
+        if sharers != ["dashboard-socket-proxy", "homepage"]:
+            problems.append("%s mount the dashboard's socket volume, which homepage and dashboard-socket-proxy alone "
+                            "may: whoever mounts it reads Docker" % ", ".join(sharers))
+        hm = [v for v in home.get("volumes") or [] if v.get("type") == "volume" and v.get("source") == key]
+        if len(hm) == 1 and hm[0].get("read_only"):
+            home_dir = hm[0]["target"]
+        else:
+            problems.append("homepage does not mount the dashboard's socket volume read-only")
+        try:
+            lines = [l.strip() for l in open(cfg_path) if l.strip() and not l.strip().startswith("#")]
+        except OSError as exc:
+            lines = []
+            problems.append("config/static/socket-proxy/dashboard.cfg cannot be read: %s" % exc)
+        want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
+        if lines and lines != want:
+            n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
+            problems.append("config/static/socket-proxy/dashboard.cfg is not the policy validate.sh holds: line %d "
+                            "of its directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing",
+                                                                 want[n] if n < len(want) else "nothing"))
+
+
+def load(name):
+    try:
+        return yaml.safe_load(open(os.path.join(tree, name)))
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+servers = load("docker.yaml")
+server = None
+if not isinstance(servers, dict) or len(servers) != 1:
+    problems.append("homepage/docker.yaml names %s Docker hosts, not dashboard-socket-proxy's socket alone"
+                    % (len(servers) if isinstance(servers, dict) else "no"))
+else:
+    (server, spec), = servers.items()
+    if home_dir and spec != {"socket": home_dir.rstrip("/") + "/docker.sock"}:
+        problems.append("homepage/docker.yaml's %s is %s, not {socket: %s/docker.sock}, dashboard-socket-proxy's "
+                        "socket as homepage mounts it" % (server, json.dumps(spec), home_dir.rstrip("/")))
+
+shown = {}
+groups = load("services.yaml") or []
+for group in groups if isinstance(groups, list) else []:
+    for gname, entries in group.items() if isinstance(group, dict) else []:
+        for entry in entries or []:
+            for name, tile in entry.items() if isinstance(entry, dict) else []:
+                tile = tile if isinstance(tile, dict) else {}
+                if gname != "Containers":
+                    if "container" in tile or "server" in tile:
+                        problems.append("homepage tile %s in %s shows a container: Containers alone does"
+                                        % (name, gname))
+                    continue
+                extra = sorted(set(tile) - {"description", "server", "container"})
+                if extra or not tile.get("container") or tile.get("server") != server:
+                    problems.append("homepage tile %s in Containers is not a description, server %s and a container "
+                                    "alone%s" % (name, server, ": it has " + ", ".join(extra) if extra else ""))
+                if tile.get("container") in shown:
+                    problems.append("container %s has two tiles, %s and %s" % (tile.get("container"),
+                                                                              shown[tile["container"]], name))
+                shown.setdefault(tile.get("container"), name)
+
+# Kept running: restart always, unless-stopped or on-failure. config-render and
+# the standby sync run and exit, and have no state to show.
+running, labelled = {}, 0
+for name, s in sorted(services.items()):
+    if not str(s.get("restart") or "no").startswith(("always", "unless-stopped", "on-failure")):
+        continue
+    cname = s.get("container_name") or name
+    marks = {k: str(v) for k, v in (s.get("labels") or {}).items() if k.startswith("homepage.")}
+    if s.get("profiles"):
+        labelled += 1
+        if marks.get("homepage.group") != "Containers" or marks.get("homepage.name") != name \
+                or not marks.get("homepage.description") \
+                or set(marks) - {"homepage.group", "homepage.name", "homepage.description", "homepage.weight"}:
+            problems.append("%s runs only with its profile, so its tile comes from its own labels, and they are not "
+                            "homepage.group Containers, homepage.name %s and a homepage.description, with "
+                            "homepage.weight at most" % (name, name))
+        if cname in shown:
+            problems.append("homepage tile %s shows %s, which exists only with its profile: it would read not found "
+                            "the rest of the time" % (shown[cname], cname))
+        continue
+    running[cname] = name
+    if marks:
+        problems.append("%s carries %s: an unprofiled container's tile is declared in config/templates/homepage"
+                        % (name, ", ".join(sorted(marks))))
+    if cname not in shown:
+        problems.append("no tile in Containers shows %s (%s), which the stacks keep running" % (name, cname))
+    elif shown[cname] != name:
+        problems.append("the tile showing %s is named %s, not its service, %s" % (cname, shown[cname], name))
+for cname, tile in sorted(shown.items()):
+    if cname not in running and not any((s.get("container_name") or n) == cname and s.get("profiles")
+                                        for n, s in services.items()):
+        problems.append("homepage tile %s shows %s, which the stacks do not keep running" % (tile, cname))
+print("\n".join("FAIL " + p for p in problems) if problems else "OK %d %d" % (len(running), labelled))
+DASHBOARDPY
+)" || dashboard_rc=$?
+  case "${dashboard_rc}:${dashboard}" in
+    0:OK*)
+      read -r _ shown_count labelled_count <<<"${dashboard}"
+      pass "only the two socket proxies mount Docker's socket; the admin dashboard reads Docker through dashboard-socket-proxy alone, with no network, on the policy held here: the container list and one-shot stats; and each of the ${shown_count} containers the stacks keep running has its tile, ${labelled_count} more by its own labels while its profile is on" ;;
+    0:UNREADABLE*) bad "could not read every service from Compose's model - the dashboard's Docker view is unverified, not passed" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "dashboard: ${line#FAIL }"
+      done <<<"${dashboard}" ;;
+    *) bad "the dashboard check did not run to completion - unverified, not passed:"
+       printf '%s\n' "${dashboard}" | sed 's/^/      /' ;;
+  esac
+else
+  note "PyYAML absent — the admin dashboard's Docker view and container list NOT checked"
 fi
 
 # ---------------------------------------------------------------------------

@@ -1,10 +1,17 @@
 ---
 # One tile per admin tool: its route, and a status Homepage measures itself,
 # asking what Uptime Kuma's monitor of that route asks (uptime-kuma/), or, for
-# Kuma, which cannot watch itself, Kuma's own address. No widget: each one that
-# shows a tool's own figures needs that tool's admin password or a token, and
-# Homepage would hold it (AGENTS.md §5). make validate fails a link no router
-# takes from the admin range, and a status asking anything else.
+# Kuma, which cannot watch itself, Kuma's own address. One widget, Kuma's tally
+# from its public status page: every other widget for a tool here needs that
+# tool's admin password or a token, and Homepage would hold it (AGENTS.md §5).
+# make validate fails a link no router takes from the admin range, and a
+# status asking anything else.
+#
+# Then every container the gateway runs, by its Compose service, with its
+# state from Docker through dashboard-socket-proxy; select a state for its
+# figures. The DDNS updater's tile comes from its own labels instead, since it
+# exists only while its profile is on. make validate fails a container left
+# out, one listed twice, and one the stacks do not run.
 - Gateway:
     - Traefik:
         href: https://traefik.${DOMAIN}/
@@ -26,6 +33,10 @@
         href: https://status.${DOMAIN}/
         description: Monitors and alerts
         siteMonitor: http://uptime-kuma:3001/
+        widget:
+          type: uptimekuma
+          url: http://uptime-kuma:3001
+          slug: gateway
     - Dozzle:
         href: https://logs.${DOMAIN}/
         description: Live container logs
@@ -43,3 +54,69 @@
         href: https://media.${DOMAIN}/
         description: The media VM's server
         siteMonitor: http://${VM_MEDIA_HOST}:8096/health
+
+- Containers:
+    - traefik:
+        description: Routes every name in DOMAIN
+        server: gateway
+        container: gw-traefik
+    - docker-socket-proxy:
+        description: Docker's API for Traefik, Dozzle and Vector
+        server: gateway
+        container: gw-docker-socket-proxy
+    - security-txt:
+        description: Serves security.txt
+        server: gateway
+        container: gw-security-txt
+    - crowdsec:
+        description: Decides who is banned
+        server: gateway
+        container: gw-crowdsec
+    - adguardhome:
+        description: The LAN's resolver
+        server: gateway
+        container: gw-adguardhome
+    - unbound:
+        description: Recursion for AdGuard
+        server: gateway
+        container: gw-unbound
+    - authentik-server:
+        description: Sign-in and forward auth
+        server: gateway
+        container: gw-authentik-server
+    - authentik-worker:
+        description: Authentik's background tasks
+        server: gateway
+        container: gw-authentik-worker
+    - authentik-postgres:
+        description: Authentik's database
+        server: gateway
+        container: gw-authentik-postgres
+    - wg-easy:
+        description: WireGuard and its peers
+        server: gateway
+        container: gw-wg-easy
+    - squid:
+        description: The egress proxy
+        server: gateway
+        container: gw-squid
+    - dozzle:
+        description: Live logs
+        server: gateway
+        container: gw-dozzle
+    - vector:
+        description: The log archive
+        server: gateway
+        container: gw-vector
+    - uptime-kuma:
+        description: Monitors and alerts
+        server: gateway
+        container: gw-uptime-kuma
+    - homepage:
+        description: This dashboard
+        server: gateway
+        container: gw-homepage
+    - dashboard-socket-proxy:
+        description: Docker's list and stats for this dashboard
+        server: gateway
+        container: gw-dashboard-socket-proxy

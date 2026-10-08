@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Converges Uptime Kuma on config/templates/uptime-kuma: its admin account, the
-# settings below, the alert channel, and exactly the monitors declared there.
+# settings below, the alert channel, exactly the monitors declared there, and
+# the status page that lists them for the admin dashboard.
 #
 # Kuma has no configuration file and deliberately no REST API: its own UI
 # drives it over a socket.io connection. So does this, from inside the
@@ -11,7 +12,9 @@
 # the file, so a rename in the UI is renamed back rather than duplicated. A
 # monitor without the tag was made by hand and is left alone. A declared one
 # paused in the UI stays paused: the file decides what exists, the UI what is
-# watched today.
+# watched today. The status page is the one at the declared slug: its title and
+# which monitors it lists, by group, are the file's, and its look is the UI's.
+# A page at any other slug is left alone.
 #
 #   (none)      converge
 #   --check     compare only, and change nothing; what make smoke runs.
@@ -69,25 +72,41 @@ require_pyyaml "$(basename "$0")" || exit 2
 # defaults applied, and media monitors whose profile is off set aside as
 # skipped, where validate.sh still compares them.
 DECLARED_PY="$(cat <<'PY'
-import glob, hashlib, json, os, sys
+import glob, hashlib, json, os, re, sys
 import yaml
 
 mode, tree = sys.argv[1], sys.argv[2]
 env = os.environ
-groups, monitors, unmonitored, defaults = {}, {}, {}, {}
+groups, monitors, unmonitored, defaults, pages = {}, {}, {}, {}, []
 for path in sorted(glob.glob(os.path.join(tree, "*.yaml"))):
     doc = yaml.safe_load(open(path)) or {}
     defaults.update(doc.get("defaults") or {})
     groups.update(doc.get("groups") or {})
     unmonitored.update(doc.get("unmonitored") or {})
+    if doc.get("status_page") is not None:
+        pages.append(doc["status_page"])
     for key, m in (doc.get("monitors") or {}).items():
         if key in monitors:
             sys.exit("monitor %s is declared twice" % key)
         monitors[key] = m
 
+# Kuma takes a slug of letters and digits joined by single hyphens, and lowers
+# its case on the way in, so one declared otherwise would never be found again.
+page = None
+if len(pages) > 1:
+    sys.exit("status_page is declared %d times" % len(pages))
+if pages:
+    slug, title = str(pages[0].get("slug") or ""), str(pages[0].get("title") or "").strip()
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        sys.exit("status_page's slug %r is not lower-case letters and digits joined by single hyphens" % slug)
+    if not title:
+        sys.exit("status_page has no title")
+    page = {"slug": slug, "title": title}
+
 profiles = {p.strip() for p in env.get("MEDIA_PROFILES", "").split(",") if p.strip()}
 password = env.get("UPTIME_KUMA_PASSWORD", "")
-out = {"groups": groups, "unmonitored": unmonitored, "monitors": {}, "skipped": {}}
+out = {"groups": groups, "unmonitored": unmonitored, "monitors": {}, "skipped": {}, "status_page": page,
+       "order": {"groups": list(groups), "monitors": list(monitors)}}
 for key, m in monitors.items():
     kind = m.get("type", "http")
     d = {"name": m["name"], "type": kind, "group": m.get("group"), "routers": m.get("routers") or [],
@@ -293,13 +312,15 @@ async function main() {
         }
     }
 
+    const ids = {};
     for (const [key, d] of Object.entries(input.monitors)) {
         const m = managed[key];
         const p = payload(d, parents[d.group] ?? null, notificationID);
         if (!m) {
-            await change(d.name + " is missing", "added " + d.name, () => add(key, p));
+            ids[key] = await change(d.name + " is missing", "added " + d.name, () => add(key, p));
             continue;
         }
+        ids[key] = m.id;
         const full = (await must("getMonitor", m.id)).monitor;
         const diff = differences(full, p);
         if (diff.length) {
@@ -318,6 +339,53 @@ async function main() {
     for (const [, m] of leftovers) {
         await change(m.name + " is no longer declared", "removed " + m.name + ": no longer declared",
             () => must("deleteMonitor", m.id, false));
+    }
+
+    // The status page lists every declared monitor under its group, and shows
+    // no URL, tag or certificate. Which groups and monitors it shows is read
+    // from Kuma's own public answer, as the dashboard reads it.
+    const page = input.status_page;
+    if (page) {
+        // In the order declared: the keys above arrive sorted.
+        const want = input.order.groups.map((key) => ({
+            name: input.groups[key],
+            ids: input.order.monitors.filter((k) => input.monitors[k] && input.monitors[k].group === key && ids[k])
+                .map((k) => ids[k]),
+        })).filter((g) => g.ids.length);
+        let config = null;
+        const found = await call("getStatusPage", page.slug);
+        if (found && found.ok) {
+            config = found.config;
+        } else {
+            await change("the status page " + page.slug + " is missing", "added the status page " + page.slug, async () => {
+                await must("addStatusPage", page.title, page.slug);
+                config = (await must("getStatusPage", page.slug)).config;
+            });
+        }
+        if (config) {
+            const res = await fetch("http://127.0.0.1:3001/api/status-page/" + page.slug, { signal: AbortSignal.timeout(10000) });
+            if (!res.ok) throw new Error("the status page " + page.slug + " answered " + res.status);
+            const have = ((await res.json()).publicGroupList || []).map((g) => ({
+                id: g.id, name: g.name, ids: (g.monitorList || []).map((m) => m.id),
+                urls: (g.monitorList || []).some((m) => m.sendUrl),
+            }));
+            const stale = [];
+            if (config.title !== page.title) stale.push("title");
+            if (!same(have.map((g) => [g.name, g.ids]), want.map((g) => [g.name, g.ids]))) stale.push("monitors");
+            if (have.some((g) => g.urls) || config.showTags || config.showCertificateExpiry) stale.push("what it shows");
+            if (stale.length) {
+                await change("the status page " + page.slug + " differs: " + stale.join(", "),
+                    "updated the status page " + page.slug + ": " + stale.join(", "),
+                    () => must("saveStatusPage", page.slug, {
+                        ...config, slug: page.slug, title: page.title, showTags: false, showCertificateExpiry: false,
+                        analyticsType: config.analyticsType ?? null,
+                        domainNameList: Array.isArray(config.domainNameList) ? config.domainNameList : [],
+                    }, config.icon || "", want.map((g) => ({
+                        id: (have.find((h) => h.name === g.name) || {}).id, name: g.name,
+                        monitorList: g.ids.map((id) => ({ id, sendUrl: false })),
+                    }))));
+            }
+        }
     }
     say("DONE", drift);
     return input.check && drift ? 1 : 0;

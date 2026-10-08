@@ -920,15 +920,15 @@ at `status.${DOMAIN}` on `chain-admin`, checks every minute and alerts through
 
 **Declared, not clicked.** Kuma keeps its monitors in its own SQLite database,
 with no configuration file and deliberately no API for writing them: its UI
-speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from
-inside the container with the client Kuma ships, and makes Kuma hold exactly
-what `config/templates/uptime-kuma` declares: the admin account on an empty
-database, the settings, the `ALERT_URL` channel and every monitor. Setup and
-`make reload` run it, `make smoke` compares, and `make monitors CHECK=1` does
-so by hand. A monitor it manages carries the tag `declared`, valued with its
-key, so one renamed in the UI is renamed back rather than duplicated; one
-without the tag was made by hand and is left alone. A monitor paused in the UI
-stays paused.
+speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from inside
+the container with the client Kuma ships, and makes Kuma hold exactly what
+`config/templates/uptime-kuma` declares: the admin account on an empty database,
+the settings, the `ALERT_URL` channel, every monitor and the status page below.
+Setup and `make reload` run it, `make smoke` compares, and
+`make monitors CHECK=1` does so by hand. A monitor it manages carries the tag
+`declared`, valued with its key, so one renamed in the UI is renamed back rather
+than duplicated; one without the tag was made by hand and is left alone. A
+monitor paused in the UI stays paused.
 
 **What each monitor asks.**
 
@@ -967,6 +967,17 @@ stays paused.
   else, and Kuma publishes no port, so only the Pi or a container on `gw_edge`
   could present one.
 
+**The status page.** The monitors step keeps one status page too, at the slug
+`config/templates/uptime-kuma` declares (`gateway`): every declared monitor, by
+group, with no URL, tag or certificate shown. It is how the admin dashboard's
+Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
+anything that reaches Kuma, naming each monitor, its type and whether it is up,
+never a URL or a heartbeat's message (Kuma 2.5.5 hides both): through Traefik,
+`status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
+container there, which reaches Kuma already. Its title and which monitors it
+lists are the file's, and `make smoke` compares them daily; its look is the
+UI's. A page at any other slug is left alone.
+
 **Access and hardening.** Two logins: Authentik with its second factor, then
 Kuma's own `admin`. Kuma's own two-factor stays off, because the monitors step
 signs in as that account and cannot answer one. The image is the rootless slim
@@ -992,9 +1003,10 @@ stopped recording its checks
 ## Homepage — the admin dashboard
 
 `admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
-tool, with its link and a live status, and above them the Pi's own CPU, memory,
-disk, temperature and uptime. It is Homepage, configured from
-`config/templates/homepage`, which config-render renders into
+tool, with its link and a live status, Uptime Kuma's tally of monitors up and
+down, a tile for every container the gateway runs with its state, and above them
+the Pi's own CPU, memory, disk, temperature and uptime. It is Homepage,
+configured from `config/templates/homepage`, which config-render renders into
 `config/rendered/homepage`; Homepage reads that directory read-only, tiles at
 each request and settings when the page is rebuilt.
 
@@ -1005,15 +1017,37 @@ administers every peer, Authentik's wants an API token, and Traefik's API
 answers only through its dashboard's route, which refuses a container's address.
 The dashboard would then hold the keys to everything it shows, and Homepage
 hands its configuration to every browser that passes `chain-admin`: its settings
-in the page, its tiles from its API. So there is no widget, no provider key, no
-Docker host (on `gw_socket` it would be a fourth reader of every container's
-environment, as Traefik, Dozzle and Vector are), no cluster, no Proxmox token,
-and no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in.
-`make validate` fails any of them, and any key in the tree named for a
-credential. The Pi's figures come from the resources widget, which needs none:
-inside the container, `/proc`, the root filesystem and `/sys/class/thermal` are
-the host's, so it shows the Pi's CPU, memory and uptime, the disk Docker keeps
-its data on, and the SoC's temperature.
+in the page, its tiles from its API. So there is no provider key, cluster or
+Proxmox token, no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in,
+and one widget: Uptime Kuma's tally of monitors up and down, read from the
+status page the monitors step declares, which Kuma serves without a login
+(below). `make validate` fails any other widget, and any key in the tree named
+for a credential. The Pi's figures come from the resources widget, which needs
+none: inside the container, `/proc`, the root filesystem and
+`/sys/class/thermal` are the host's, so it shows the Pi's CPU, memory and
+uptime, the disk Docker keeps its data on, and the SoC's temperature.
+
+**Containers, read narrowly.** The Containers group has a tile for every
+container the stacks keep running, with its state, and its CPU, memory and
+traffic when the state is selected. Homepage asks Docker for them through
+`dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
+`GET /containers/{id}/json` to Traefik, Dozzle and Vector, and its `Config.Env`
+is every container's environment, secrets included. Homepage v2.4.0 needs only
+the container list, whose health filters give each state, and one-shot stats. So
+the dashboard's proxy answers `GET /containers/json` and
+`GET /containers/{id}/stats?stream=false` and 403 to everything else
+(`config/static/socket-proxy/dashboard.cfg`), matched on the raw path, so an
+escaped one is refused too. It has no network at all: it answers on a Unix
+socket in `gw_dashboard_socket`, a volume Homepage alone mounts beside it,
+read-only. It runs as root, which Docker's socket requires, with every
+capability dropped, a read-only root and `no-new-privileges`. `make validate`
+holds its policy line for line and fails another service mounting the volume, or
+Docker's socket or a directory above it; `make smoke` asks it, from inside
+Homepage, for the list and stats, and for inspect, logs, streamed stats,
+archive, create, images and info, each of which must answer 403. The DDNS
+updater's tile comes from its own Docker labels, since its container exists only
+with its profile; every other tile is declared, and `make validate` fails a
+container left out, one listed twice, and one the stacks do not run.
 
 **Links and statuses that cannot drift.** A tile's status is Homepage's own
 request from `gw_edge`, to the address Uptime Kuma's monitor of that route asks;

@@ -11,8 +11,10 @@ access — it does nothing for a device that stays at home; see
 Dozzle and Vector (live logs and a durable archive), Uptime Kuma (every route,
 service and scheduled job watched, with its monitors declared in the
 repository), Homepage (the admin dashboard: every admin tool's link and live
-status, and the Pi's own figures, holding no credential), and
-docker-socket-proxy (no raw socket exposure).
+status, Uptime Kuma's tally, every container's state, and the Pi's own
+figures, holding no credential), and docker-socket-proxy (no raw socket
+exposure), with a narrower one for the dashboard: the container list and its
+stats, and nothing else.
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN under `${DOMAIN}`, a private
@@ -116,9 +118,12 @@ and drawing the full membership graph on top of them only produces crossings:
 
 ```mermaid
 flowchart LR
-  SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>the only container that mounts it, POST=0"]
+  SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>POST=0"]
   DSP --- NS{{"gw_socket — internal"}}
   NS --- USERS["traefik, dozzle, vector<br/>read Docker's API and cannot create a container"]
+  SOCK --> DASH["dashboard-socket-proxy<br/>no network; the container list and stats alone"]
+  DASH --- VOL[("gw_dashboard_socket<br/>a Unix socket")]
+  VOL --- HP["homepage<br/>never sees an environment"]
 
   CS["crowdsec"] --- NSEC{{"gw_security — NOT internal"}}
   NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
@@ -139,7 +144,10 @@ matches the resolved address.
 ## Design decisions
 
 1. **No raw Docker socket.** Traefik reaches `tcp://docker-socket-proxy:2375`
-   with `POST=0`, so a Traefik compromise cannot create containers.
+   with `POST=0`, so a Traefik compromise cannot create containers. The admin
+   dashboard has a proxy of its own, with no network, that serves the
+   container list and one-shot stats and refuses inspect, so the dashboard
+   never sees a container's environment.
 2. **Templated configuration.** Traefik static/dynamic config and Squid config
    cannot interpolate environment variables natively, so a throwaway
    `config-render` init container renders `config/templates/**/*.tmpl` into
@@ -234,7 +242,7 @@ matches the resolved address.
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
-│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard)
+│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard) and its Docker proxy
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
@@ -253,7 +261,7 @@ matches the resolved address.
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's and Homarr's clients, invitations, the second factor
-│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1
+│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard proxy's policy
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/

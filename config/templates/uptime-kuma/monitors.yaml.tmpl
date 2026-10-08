@@ -36,6 +36,15 @@ unmonitored:
   homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
 
+# The status page the admin dashboard's Uptime Kuma tile reads its tally from:
+# every monitor below, by group, in this order. Kuma serves it without a login,
+# naming each monitor, its type and whether it is up, never a URL or a
+# heartbeat's message (Kuma 2.5.5), to anything that reaches Kuma: through
+# Traefik only chain-admin's administrators, on gw_edge every container there.
+status_page:
+  slug: gateway
+  title: Gateway
+
 monitors:
   traefik:
     name: Traefik

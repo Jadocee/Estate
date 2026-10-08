@@ -128,6 +128,15 @@ services:
     cap_drop:
       - ALL
     read_only: true
+    labels:
+      # Its tile in the admin dashboard's container list, read from Docker,
+      # since the container exists only while ddns is in COMPOSE_PROFILES; a
+      # tile declared in config/templates/homepage would read "not found" the
+      # rest of the time. Weighted to follow every declared tile.
+      homepage.group: Containers
+      homepage.name: cloudflare-ddns
+      homepage.description: Keeps WG_HOST's A record
+      homepage.weight: "10000"
 
 networks:
   edge:

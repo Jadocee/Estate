@@ -163,13 +163,15 @@ services:
       traefik.http.services.status.loadbalancer.server.port: "3001"
 
   # The admin dashboard at admin.${DOMAIN}: a tile, a live status and a link
-  # for each admin tool, and the Pi's own CPU, memory, disk, temperature and
+  # for each admin tool, Uptime Kuma's tally from its status page, every
+  # container's state, and the Pi's own CPU, memory, disk, temperature and
   # uptime. It reads config/rendered/homepage, which config-render writes from
   # config/templates/homepage, read-only, as nobody, with no capabilities and
   # no port of its own. It holds no credential and is on no socket network:
-  # every widget that shows a tool's own figures wants that tool's admin
-  # password or a token, and the container list would make it a fourth reader
-  # of every container's environment (AGENTS.md §5).
+  # every other widget for a tool here wants that tool's admin password or a
+  # token, and docker-socket-proxy would make it a fourth reader of every
+  # container's environment. Docker reaches it through dashboard-socket-proxy
+  # below instead (AGENTS.md §5).
   homepage:
     image: gethomepage/homepage:v2.4.0
     container_name: gw-homepage
@@ -177,6 +179,8 @@ services:
     depends_on:
       config-render:
         condition: service_completed_successfully
+      dashboard-socket-proxy:
+        condition: service_started
     # The image runs as root unless given PUID, and then starts as root only to
     # chown its directories and drop with su-exec. Started as nobody it chowns
     # nothing and needs no capability.
@@ -196,6 +200,8 @@ services:
     volumes:
       # The directory, not its files, so each render is read at once.
       - ../config/rendered/homepage:/app/config:ro
+      # dashboard-socket-proxy's socket, docker.yaml's one server.
+      - dashboard-socket:/run/dashboard:ro
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge
@@ -233,6 +239,32 @@ services:
       traefik.http.routers.homepage.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.homepage.loadbalancer.server.port: "3000"
 
+  # Docker as the admin dashboard sees it: GET /containers/json and one-shot
+  # stats, which are all Homepage's container states and figures ask for, and
+  # 403 for everything else, inspect above all, whose Config.Env is every
+  # container's environment. It answers on a Unix socket in
+  # gw_dashboard_socket, which Homepage alone mounts beside it, and has no
+  # network at all (config/static/socket-proxy/dashboard.cfg).
+  dashboard-socket-proxy:
+    # docker-socket-proxy's image, for its HAProxy; the configuration is this
+    # repository's own, whole, in place of upstream's template.
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0
+    container_name: gw-dashboard-socket-proxy
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ../config/static/socket-proxy/dashboard.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - dashboard-socket:/socket
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # Where the entrypoint renders the configuration at each start.
+      - /tmp
+
 networks:
   edge:
     external: true
@@ -257,3 +289,6 @@ volumes:
   uptime-kuma:
     external: true
     name: gw_uptime_kuma
+  dashboard-socket:
+    external: true
+    name: gw_dashboard_socket
