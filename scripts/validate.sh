@@ -4881,7 +4881,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
-# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
+# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.3.0), and a key outlives the
 # session and the groups it was made with. Each request below must be taken on
 # mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
 # none, as Traefik v3.7.14 chooses: the highest priority, a rule's length
