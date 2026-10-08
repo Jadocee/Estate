@@ -957,6 +957,61 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# The admin dashboard, asked as Traefik asks: at homepage:3000 on gw_edge, by
+# the name Traefik sends, it must serve the tiles config-render wrote. A Host
+# it does not name must get 400, which is what keeps a name rebound to the Pi
+# from reaching it from a browser elsewhere, and its MCP endpoint must be off:
+# a container recreated from another definition loses either with every check
+# above still passing. A throwaway container on gw_edge, from the proxy's
+# image, asks.
+# ---------------------------------------------------------------------------
+if [[ -z "${proxy_image}" ]]; then
+  skip "the admin dashboard — the socket proxy's image, which the probe runs in, is not here"
+elif ! docker inspect gw-homepage >/dev/null 2>&1; then
+  bad "gw-homepage does not exist — the admin dashboard at admin.${DOMAIN} is down: make up"
+else
+  # ${0} is the probe shell's own: the Host Traefik sends.
+  # shellcheck disable=SC2016
+  hp="$(timeout 60 docker run --rm --pull never --network gw_edge --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
+    code() { wget -q -S -T 10 -O /dev/null "$@" 2>&1 | sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" |
+             tail -n 1; }
+    echo "SERVICES $(code --header "Host: $0" http://homepage:3000/api/services)"
+    echo "TILES $(wget -q -T 10 -O - --header "Host: $0" http://homepage:3000/api/services 2>/dev/null |
+                  grep -o "\"href\":\"https://" | wc -l)"
+    echo "FOREIGN $(code --header "Host: smoke.invalid" http://homepage:3000/)"
+    echo "MCP $(code --header "Host: $0" --post-data "{}" http://homepage:3000/api/mcp)"' \
+      "admin.${DOMAIN}" </dev/null 2>&1)"
+  services="$(sed -n 's/^SERVICES //p' <<<"${hp}")"
+  tiles="$(sed -n 's/^TILES *//p' <<<"${hp}")"
+  foreign="$(sed -n 's/^FOREIGN //p' <<<"${hp}")"
+  mcp="$(sed -n 's/^MCP //p' <<<"${hp}")"
+  if [[ ! "${tiles}" =~ ^[0-9]+$ ]]; then
+    skip "the admin dashboard — no probe container ran on gw_edge: $(tail -n 1 <<<"${hp}")"
+  elif [[ -z "${services}" ]]; then
+    bad "gw-homepage does not answer at homepage:3000 on gw_edge, where Traefik and Uptime Kuma ask, as when it cannot read config/rendered/homepage as nobody — docker logs gw-homepage"
+  else
+    if [[ "${services}" != 200 ]]; then
+      bad "the admin dashboard's tiles answer ${services}, not 200 — docker logs gw-homepage"
+    elif (( tiles == 0 )); then
+      bad "the admin dashboard serves no tiles: config/rendered/homepage/services.yaml holds none"
+    else
+      pass "the admin dashboard reads its configuration: ${tiles} tiles, asked as Traefik asks"
+    fi
+    if [[ "${foreign}" == 400 ]]; then
+      pass "the admin dashboard refuses a Host it does not name"
+    else
+      bad "the admin dashboard answers a Host it does not name with ${foreign:-nothing}, not 400: a name rebound to the Pi reaches it from any browser — HOMEPAGE_ALLOWED_HOSTS in stacks/observability.yaml, then docker compose up -d homepage"
+    fi
+    if [[ "${mcp}" == 404 ]]; then
+      pass "the admin dashboard's MCP endpoint is off"
+    else
+      bad "the admin dashboard's MCP endpoint answers ${mcp:-nothing}, not 404: HOMEPAGE_MCP_ENABLED is set on gw-homepage"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # CrowdSec, and the host bouncer that enforces its decisions in the kernel.
 # The bouncer's table is `ip crowdsec`, not `inet`, and with set-only false it
 # holds one set per decision origin — the detail that made this repository's

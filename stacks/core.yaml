@@ -15,7 +15,7 @@ services:
       # Only what the container-side trees consume. The nftables, network and
       # bouncer templates are rendered on the host, by the scripts that own
       # those concerns.
-      RENDER_TREES: traefik squid vector crowdsec security-txt
+      RENDER_TREES: traefik squid vector crowdsec security-txt homepage
       DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
       LAN_SUBNET: ${LAN_SUBNET:?LAN_SUBNET must be set in .env}
@@ -53,6 +53,9 @@ services:
       # security.txt is rendered to the repository too, and its server mounts
       # the directory rather than the file, so each render is served at once.
       - ../config/rendered/security-txt:/out/security-txt
+      # So is the admin dashboard's configuration, which Homepage reads in
+      # place: a tile at the next request, a setting at the next rebuild.
+      - ../config/rendered/homepage:/out/homepage
 
   docker-socket-proxy:
     # Upstream tags carry a v from v0.4.0 on; the unprefixed 0.3 line stopped

@@ -988,3 +988,62 @@ outage. `make smoke` fails when it cannot reach Kuma, and with `HEARTBEAT_URL`
 set the heartbeat reports, off the Pi, both those silences and a Kuma that has
 stopped recording its checks
 ([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)).
+
+## Homepage — the admin dashboard
+
+`admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
+tool, with its link and a live status, and above them the Pi's own CPU, memory,
+disk, temperature and uptime. It is Homepage, configured from
+`config/templates/homepage`, which config-render renders into
+`config/rendered/homepage`; Homepage reads that directory read-only, tiles at
+each request and settings when the page is rebuilt.
+
+**A map, not a key.** Every widget that would show a tool's own figures needs
+that tool's administrator: AdGuard's signs in with its admin password,
+CrowdSec's machine credentials can add and delete decisions, wg-easy's password
+administers every peer, Authentik's wants an API token, and Traefik's API
+answers only through its dashboard's route, which refuses a container's address.
+The dashboard would then hold the keys to everything it shows, and Homepage
+hands its configuration to every browser that passes `chain-admin`: its settings
+in the page, its tiles from its API. So there is no widget, no provider key, no
+Docker host (on `gw_socket` it would be a fourth reader of every container's
+environment, as Traefik, Dozzle and Vector are), no cluster, no Proxmox token,
+and no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in.
+`make validate` fails any of them, and any key in the tree named for a
+credential. The Pi's figures come from the resources widget, which needs none:
+inside the container, `/proc`, the root filesystem and `/sys/class/thermal` are
+the host's, so it shows the Pi's CPU, memory and uptime, the disk Docker keeps
+its data on, and the SoC's temperature.
+
+**Links and statuses that cannot drift.** A tile's status is Homepage's own
+request from `gw_edge`, to the address Uptime Kuma's monitor of that route asks;
+Kuma's own tile, which Kuma cannot watch, asks Kuma's backend. It does not check
+a certificate, so Proxmox's own needs nothing. `make validate` takes each link
+through Traefik's routers from the first address in `ADMIN_SUBNET`, and fails
+one no router takes, one a refusal takes, and a status asking anything but that
+route's monitor. A link opens the tool's own route, chain and all, so a recovery
+tool still answers the LAN alone, as its tile says.
+
+**Hardening.** It runs as nobody (the image runs as root unless given a `PUID`,
+and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
+at `/tmp` and for Next's image cache, every capability dropped,
+`no-new-privileges`, and `gw_edge` alone with no published port. It answers
+`admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
+gives any other `Host` 400 on every path (observed at v2.4.0), which is what
+keeps a name some site rebinds to the Pi from reaching it from a browser at
+home. Its update check is off, since on, page loads ask `api.github.com` for its
+releases, at most every five minutes; `make check-tags` does that on demand. Its
+MCP endpoint stays off, as it is by default. `make smoke` asks for the tiles as
+Traefik does, a foreign `Host` and the MCP endpoint.
+
+**One warning per start.** The page the image ships was built with no settings,
+and a browser's first visit only records the configuration's hash: it rebuilds
+the page on a later visit that finds the hash changed. Without help a start's
+first visitors drew Homepage's defaults (observed: its title, "Homepage", in
+place of "Gateway"), so Compose's `post_start` rebuilds the page as soon as
+Homepage answers. The rebuild cannot be written back to the read-only root, so
+it is served from memory and logs one
+`EROFS ... /app/.next/server/pages/en.html` warning; that warning is expected.
+After `make reload` changes a setting, a browser that has visited before
+rebuilds the page and reloads once by itself; a changed tile shows at the next
+request.

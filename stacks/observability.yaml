@@ -162,6 +162,77 @@ services:
       traefik.http.routers.status.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.status.loadbalancer.server.port: "3001"
 
+  # The admin dashboard at admin.${DOMAIN}: a tile, a live status and a link
+  # for each admin tool, and the Pi's own CPU, memory, disk, temperature and
+  # uptime. It reads config/rendered/homepage, which config-render writes from
+  # config/templates/homepage, read-only, as nobody, with no capabilities and
+  # no port of its own. It holds no credential and is on no socket network:
+  # every widget that shows a tool's own figures wants that tool's admin
+  # password or a token, and the container list would make it a fourth reader
+  # of every container's environment (AGENTS.md §5).
+  homepage:
+    image: gethomepage/homepage:v2.4.0
+    container_name: gw-homepage
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+    # The image runs as root unless given PUID, and then starts as root only to
+    # chown its directories and drop with su-exec. Started as nobody it chowns
+    # nothing and needs no capability.
+    user: "65534:65534"
+    environment:
+      TZ: ${TZ}
+      # The image's default, ::, takes both families after a trial bind;
+      # gw_edge carries IPv4 alone.
+      HOSTNAME: 0.0.0.0
+      # The Host values it answers, exactly; any other gets 400. Traefik sends
+      # admin.${DOMAIN}, Uptime Kuma homepage:3000, and the health check
+      # 127.0.0.1:3000, which Homepage always admits.
+      HOMEPAGE_ALLOWED_HOSTS: admin.${DOMAIN},homepage:3000
+      # stdout alone: the default also writes logs/ inside its configuration,
+      # which is mounted read-only.
+      LOG_TARGETS: stdout
+    volumes:
+      # The directory, not its files, so each render is read at once.
+      - ../config/rendered/homepage:/app/config:ro
+    networks:
+      # gw_edge alone, for Traefik and for the addresses its tiles ask.
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-Y", "off", "http://127.0.0.1:3000/api/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # The page the image ships was built with no settings, and a browser's
+    # first visit only records the configuration's hash, so a start's first
+    # view drew the defaults. Rebuilt here, it holds them. The rebuild cannot
+    # be written back on a read-only root, so each logs one EROFS warning and
+    # is served from memory.
+    post_start:
+      - command: ["sh", "-c", "for i in $$(seq 30); do wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/revalidate && exit 0; sleep 2; done; exit 0"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next's image cache: the first image request creates it, and if it
+      # cannot, the error ends the process.
+      - /app/.next/cache:uid=65534,gid=65534,mode=0700,size=16m
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.homepage.rule: Host(`admin.${DOMAIN}`)
+      traefik.http.routers.homepage.entrypoints: websecure
+      traefik.http.routers.homepage.middlewares: chain-admin@file
+      traefik.http.routers.homepage.tls.certresolver: letsencrypt
+      traefik.http.routers.homepage.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.homepage.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.homepage.loadbalancer.server.port: "3000"
+
 networks:
   edge:
     external: true

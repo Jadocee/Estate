@@ -1,0 +1,23 @@
+---
+# The admin dashboard at admin.${DOMAIN} (stacks/observability.yaml). Every key
+# here but providers is sent to the browser in the page itself, so nothing here
+# may be a secret, and there are no providers.
+title: Gateway
+description: The gateway Pi and the tools it runs
+theme: dark
+color: slate
+headerStyle: clean
+statusStyle: dot
+target: _blank
+# Off, a page load asks api.github.com for Homepage's releases, at most every
+# five minutes; make check-tags does that on demand.
+hideVersion: true
+disableUpdateCheck: true
+disableIndexing: true
+layout:
+  Gateway:
+    style: row
+    columns: 3
+  Servers:
+    style: row
+    columns: 3

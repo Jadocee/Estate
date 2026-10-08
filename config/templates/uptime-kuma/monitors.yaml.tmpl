@@ -98,6 +98,12 @@ monitors:
     group: gateway
     url: http://security-txt:8080/.well-known/security.txt
     routers: [security-txt]
+  homepage:
+    name: Homepage
+    group: gateway
+    # Its own address, as its host check admits it (HOMEPAGE_ALLOWED_HOSTS).
+    url: http://homepage:3000/api/healthcheck
+    routers: [homepage]
 
   pve:
     name: Proxmox VE

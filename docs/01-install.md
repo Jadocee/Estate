@@ -1401,3 +1401,11 @@ ahead of the code.
    in the UI is left alone, but is in no backup and in no check. Pausing one
    in the UI is kept. Leave Kuma's own two-factor off, because Authentik has
    already asked for a second factor and the monitors step cannot answer one.
+9. **The admin dashboard** — `https://admin.<domain>`, past Authentik, with no
+   login of its own: a tile for each admin tool, its live status beside it,
+   and the Pi's CPU, memory, disk, temperature and uptime. Nothing needs
+   setting. Add a tile in `config/templates/homepage/services.yaml.tmpl` and
+   `make reload`; `make validate` fails one whose link no route takes from the
+   admin range, or whose status asks something other than that route's
+   monitor. It holds no credential, so it shows no tool's own figures
+   (docs/03-security.md).

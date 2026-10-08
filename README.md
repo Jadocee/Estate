@@ -10,7 +10,9 @@ access — it does nothing for a device that stays at home; see
 [docs/02-networking.md](docs/02-networking.md)),
 Dozzle and Vector (live logs and a durable archive), Uptime Kuma (every route,
 service and scheduled job watched, with its monitors declared in the
-repository), and docker-socket-proxy (no raw socket exposure).
+repository), Homepage (the admin dashboard: every admin tool's link and live
+status, and the Pi's own figures, holding no credential), and
+docker-socket-proxy (no raw socket exposure).
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN under `${DOMAIN}`, a private
@@ -232,7 +234,7 @@ matches the resolved address.
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
-│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status)
+│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard)
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
@@ -244,6 +246,7 @@ matches the resolved address.
 │   │   ├── vector/           log archive and the optional remote sink
 │   │   ├── uptime-kuma/      every monitor Uptime Kuma runs; host-side only
 │   │   ├── security-txt/     security.txt (RFC 9116), from SECURITY_CONTACT and SECURITY_EXPIRES
+│   │   ├── homepage/         the admin dashboard's tiles, settings and the Pi's figures; no credential
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf

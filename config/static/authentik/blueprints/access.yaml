@@ -150,6 +150,20 @@ entries:
       identifiers: {target: !KeyOf app-status, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-admin
+      identifiers: {name: Homepage}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://admin.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-admin
+      identifiers: {slug: admin}
+      attrs: {name: Homepage, group: Gateway, provider: !KeyOf provider-admin}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-admin, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
   media:
     - model: authentik_providers_proxy.proxyprovider
       id: provider-qbit
@@ -467,6 +481,7 @@ entries:
           - !KeyOf provider-apps
           - !KeyOf provider-logs
           - !KeyOf provider-status
+          - !KeyOf provider-admin
           - !KeyOf provider-qbit
           - !KeyOf provider-prowlarr
           - !KeyOf provider-sonarr

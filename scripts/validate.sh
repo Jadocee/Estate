@@ -753,7 +753,7 @@ RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2;
 trap 'rm -rf "${RENDERED}"' EXIT
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
-   RENDER_TREES="traefik squid vector crowdsec security-txt nftables network bouncer keepalived uptime-kuma" \
+   RENDER_TREES="traefik squid vector crowdsec security-txt homepage nftables network bouncer keepalived uptime-kuma" \
    sh "${ROOT}/scripts/render.sh" >/dev/null 2>"${RENDERED}/.err"; then
   pass "every template renders with no unsubstituted variables"
 else
@@ -937,6 +937,144 @@ print("\n".join("FAIL " + p for p in problems) or "OK")
   esac
 else
   note "python3 absent - how security.txt reaches its server was not checked"
+fi
+
+# The admin dashboard's configuration is config-render's too, and Homepage
+# hands whoever passes chain-admin each tile and setting it reads, so the tree
+# holds no credential: no widget, provider, Docker host, cluster or Proxmox
+# token, no HOMEPAGE_VAR_ or HOMEPAGE_FILE_ to fill one in, and no key named
+# for one. It copies its skeleton to any file missing at start, which the
+# read-only mount refuses, and then never answers, so all nine must render. It
+# answers the Host values Traefik and Uptime Kuma send and no other, which is
+# what stops a name rebound to the Pi reaching it from a browser elsewhere.
+# Where each tile leads is checked with the routes, below.
+if python3 -c 'import yaml' 2>/dev/null; then
+  compose config --format json >"${RENDERED}/homepage.json" 2>/dev/null
+  homepage="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/homepage.json" "${ROOT}" "${RENDERED}" 2>&1 <<'HOMEPAGEPY'
+import json, os, re, sys, yaml
+
+compose, root, rendered = sys.argv[1:4]
+domain = os.environ["DOMAIN"]
+try:
+    services = json.load(open(compose))["services"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+srv, render = services.get("homepage"), services.get("config-render") or {}
+if srv is None:
+    sys.exit(print("FAIL no homepage service serves the admin dashboard"))
+problems = []
+want = os.path.realpath(os.path.join(root, "config/rendered/homepage"))
+bound = lambda svc, target: [v for v in svc.get("volumes") or [] if v.get("target") == target]
+if "homepage" not in str((render.get("environment") or {}).get("RENDER_TREES") or "").split():
+    problems.append("config-render does not render the homepage tree, so the dashboard reads whatever it last "
+                    "rendered there, or nothing")
+out = bound(render, "/out/homepage")
+if len(out) != 1 or out[0].get("type") != "bind" or os.path.realpath(out[0].get("source") or "") != want:
+    problems.append("config-render does not write the homepage tree to config/rendered/homepage")
+conf = bound(srv, "/app/config")
+if len(conf) != 1 or conf[0].get("type") != "bind" or os.path.realpath(conf[0].get("source") or "") != want \
+        or not conf[0].get("read_only"):
+    problems.append("homepage does not mount config/rendered/homepage read-only at /app/config")
+if len(srv.get("volumes") or []) != 1:
+    problems.append("homepage mounts %d paths, where the rendered directory is all it needs"
+                    % len(srv.get("volumes") or []))
+if str(srv.get("user") or "0").split(":")[0] in ("0", "root"):
+    problems.append("homepage runs as root")
+if srv.get("read_only") is not True:
+    problems.append("homepage has a writable root")
+if "ALL" not in [str(c).upper() for c in srv.get("cap_drop") or []] or srv.get("cap_add") or srv.get("privileged"):
+    problems.append("homepage keeps capabilities")
+if "no-new-privileges:true" not in (srv.get("security_opt") or []):
+    problems.append("homepage lacks no-new-privileges:true")
+if srv.get("ports"):
+    problems.append("homepage publishes a port, beside Traefik")
+if sorted(srv.get("networks") or {}) != ["edge"]:
+    problems.append("homepage is on %s, not gw_edge alone: on gw_socket it could read every container's environment"
+                    % ", ".join(sorted(srv.get("networks") or {})))
+if not any(str(t).split(":")[0] == "/app/.next/cache" for t in srv.get("tmpfs") or []):
+    problems.append("homepage has no tmpfs at /app/.next/cache: the first image it serves ends the process")
+env = srv.get("environment") or {}
+hosts = [h.strip() for h in str(env.get("HOMEPAGE_ALLOWED_HOSTS") or "").split(",")]
+if sorted(hosts) != sorted(["admin." + domain, "homepage:3000"]):
+    problems.append("HOMEPAGE_ALLOWED_HOSTS is %r, not admin.%s,homepage:3000: its API answers any Host it names, "
+                    "and refuses Traefik's or Uptime Kuma's without it" % (env.get("HOMEPAGE_ALLOWED_HOSTS"), domain))
+if env.get("LOG_TARGETS") != "stdout":
+    problems.append("homepage's LOG_TARGETS is not stdout: it would write logs/ into the read-only configuration")
+fills = sorted(k for k in env if k.startswith(("HOMEPAGE_VAR_", "HOMEPAGE_FILE_")))
+if fills:
+    problems.append("homepage is given %s: HOMEPAGE_VAR_ and HOMEPAGE_FILE_ exist to fill a credential into its "
+                    "configuration" % ", ".join(fills))
+
+tree = os.path.join(rendered, "homepage")
+FILES = ("bookmarks.yaml", "custom.css", "custom.js", "docker.yaml", "kubernetes.yaml", "proxmox.yaml",
+         "services.yaml", "settings.yaml", "widgets.yaml")
+missing = [f for f in FILES if not os.path.isfile(os.path.join(tree, f))]
+if missing:
+    problems.append("the homepage tree does not render %s: Homepage copies its skeleton there at start, the "
+                    "read-only mount refuses, and it never answers" % ", ".join(missing))
+docs = {}
+for f in FILES:
+    if f.endswith(".yaml") and f not in missing:
+        try:
+            docs[f] = yaml.safe_load(open(os.path.join(tree, f)))
+        except yaml.YAMLError as exc:
+            problems.append("homepage/%s is not YAML: %s" % (f, str(exc).splitlines()[0]))
+for f in ("docker.yaml", "kubernetes.yaml", "proxmox.yaml"):
+    if docs.get(f):
+        problems.append("homepage/%s is not empty: a Docker host, a cluster or a Proxmox token would be the "
+                        "dashboard's" % f)
+settings = docs.get("settings.yaml") or {}
+if not isinstance(settings, dict) or settings.get("providers"):
+    problems.append("homepage/settings.yaml holds providers, whose keys are a widget's credentials")
+elif settings.get("disableUpdateCheck") is not True:
+    problems.append("homepage/settings.yaml leaves disableUpdateCheck off, so page loads ask api.github.com for "
+                    "Homepage's releases, at most every five minutes")
+secretish = re.compile(r"(?i)(pass(word)?|secret|token|key|username)$")
+
+
+def keys(node, path=""):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield "%s.%s" % (path, k) if path else str(k), k
+            yield from keys(v, "%s.%s" % (path, k) if path else str(k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from keys(v, "%s[%d]" % (path, i))
+
+
+for f, doc in sorted(docs.items()):
+    named = sorted(p for p, k in keys(doc) if secretish.search(str(k)))
+    if named:
+        problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
+
+tiles = 0
+groups = docs.get("services.yaml") or []
+for group in groups if isinstance(groups, list) else [groups]:
+    for gname, entries in (group or {}).items() if isinstance(group, dict) else []:
+        for entry in entries or []:
+            for name, tile in (entry or {}).items() if isinstance(entry, dict) else []:
+                tile = tile if isinstance(tile, dict) else {}
+                tiles += 1
+                if "widget" in tile or "widgets" in tile:
+                    problems.append("homepage tile %s carries a widget, and every widget for a tool here wants "
+                                    "that tool's admin password or a token" % name)
+if not tiles:
+    problems.append("homepage/services.yaml holds no tile")
+print("\n".join("FAIL " + p for p in problems) or "OK %d" % tiles)
+HOMEPAGEPY
+  )"
+  case "${homepage}" in
+    OK*) pass "config-render renders the admin dashboard's ${homepage#OK } tiles, with no credential among them, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone" ;;
+    UNREADABLE|"") bad "could not read homepage from 'docker compose config' - unverified, not passed" ;;
+    *) while IFS= read -r line; do
+         case "${line}" in
+           "FAIL "*) bad "${line#FAIL }" ;;
+           *) bad "the Homepage check itself failed: ${line}" ;;
+         esac
+       done <<<"${homepage}" ;;
+  esac
+else
+  note "PyYAML absent - the admin dashboard's configuration was not checked"
 fi
 
 # api@internal serves every plugin option to the LAN and WireGuard peers, so the
@@ -4101,9 +4239,11 @@ if python3 -c 'import yaml' 2>/dev/null; then
     access_rc=0
     access="$(DOMAIN="${DOMAIN}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" VM_APPS_HOST="${VM_APPS_HOST:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+                HOMEPAGE_SERVICES="${RENDERED}/homepage/services.yaml" KUMA_MONITORS="${RENDERED}/uptime-kuma" \
                 python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
 import glob, ipaddress, json, os, re, sys, yaml
+from urllib.parse import urlsplit
 
 declared = json.load(open(sys.argv[1]))
 domain = os.environ["DOMAIN"]
@@ -4685,6 +4825,81 @@ else:
         if winner and winner[0] == "security-txt":
             problems.append("router security-txt takes GET %s on www.%s, which is the DMZ site's" % (path, domain))
 
+# The admin dashboard, on admin.${DOMAIN} alone, the one name its API admits
+# besides Uptime Kuma's, and on chain-admin alone. Each tile's link is asked
+# from the first address in ADMIN_SUBNET: one no router takes is a 404 on the
+# dashboard, and one a refusal takes closes that tool to its administrators.
+# Its status must ask what Uptime Kuma's monitor of that router asks, or, for
+# a router Kuma cannot watch, Kuma's own among them, where Traefik forwards it:
+# a status asking another tool is green while its own is down.
+try:
+    admin_net = ipaddress.ip_network(os.environ.get("ADMIN_SUBNET", ""), strict=False)
+    admin_addr = str(next(admin_net.hosts(), admin_net.network_address))
+except ValueError:
+    admin_addr = None
+    problems.append("ADMIN_SUBNET is not a network, so where the admin dashboard's links lead is unverified")
+if "homepage" not in routers:
+    problems.append("no router named homepage serves the admin dashboard")
+else:
+    if [m.split("@")[0] for m in routers["homepage"][1]] != ["chain-admin"]:
+        problems.append("router homepage is on %s, not chain-admin alone"
+                        % (", ".join(routers["homepage"][1]) or "no chain"))
+    if named["homepage"] != ["admin." + domain]:
+        problems.append("router homepage names %s, not admin.%s alone, the name HOMEPAGE_ALLOWED_HOSTS admits"
+                        % (", ".join(named["homepage"]) or "no host", domain))
+try:
+    tiles = yaml.safe_load(open(os.environ["HOMEPAGE_SERVICES"])) or []
+except (OSError, yaml.YAMLError):
+    tiles = []
+tiles = [(name, tile if isinstance(tile, dict) else {})
+         for group in (tiles if isinstance(tiles, list) else []) if isinstance(group, dict)
+         for entries in group.values() for entry in entries or [] if isinstance(entry, dict)
+         for name, tile in entry.items()]
+watching = {}
+for path in sorted(glob.glob(os.path.join(os.environ["KUMA_MONITORS"], "*.yaml"))):
+    for m in ((yaml.safe_load(open(path)) or {}).get("monitors") or {}).values():
+        for r in (m.get("routers") or []) if isinstance(m, dict) else []:
+            watching[r] = str(m.get("url") or "")
+
+
+def origin(url):
+    u = urlsplit(url)
+    try:
+        return "%s://%s:%s" % (u.scheme, (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme))
+    except ValueError:
+        return None
+
+
+for name, tile in tiles if admin_addr else []:
+    href, status = tile.get("href"), str(tile.get("siteMonitor") or "")
+    url = urlsplit(str(href or ""))
+    try:
+        port = url.port
+    except ValueError:
+        port = -1
+    if url.scheme != "https" or not url.hostname or port not in (None, 443):
+        problems.append("homepage tile %s links to %r, not an https:// address Traefik serves" % (name, href))
+        continue
+    winner, why = taken({"host": url.hostname, "path": url.path or "/", "method": "GET", "headers": {},
+                         "client": admin_addr})
+    if winner is None:
+        problems.append("homepage tile %s links to %s, and from %s %s" % (name, href, admin_addr, why))
+    elif winner[1] == "noop@internal":
+        problems.append("homepage tile %s links to %s, which router %s refuses %s"
+                        % (name, href, winner[0], admin_addr))
+    elif winner[0] in watching:
+        if status != watching[winner[0]]:
+            problems.append("homepage tile %s's status asks %s, and Uptime Kuma watches router %s at %s"
+                            % (name, status or "nothing", winner[0], watching[winner[0]]))
+    else:
+        key = next(k for k in http["routers"] if k.rsplit("@", 1)[0] == winner[0])
+        ref = winner[1] if "@" in winner[1] else "%s@%s" % (winner[1], key.rsplit("@", 1)[1])
+        svc = http["services"].get(ref) or {}
+        urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
+        if origin(status) not in {origin(str(u)) for u in urls}:
+            problems.append("homepage tile %s's status asks %s, and router %s, which no monitor watches, forwards "
+                            "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
+
 # A group binding admits the members of every group below the bound one
 # (User.all_groups at 2026.8.3), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
@@ -4745,11 +4960,12 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
       "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
       "returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
-      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; and "
-      "at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
-      "security.txt answers on %s alone"
+      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; at "
+      "%s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
+      "security.txt answers on %s alone; and the admin dashboard on admin.%s alone, its %d links each reaching a "
+      "route from %s, and each status asking what that route's monitor asks, or with none its backend"
       % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host, ", ".join(recovery_hosts),
-         " and ".join(SECURITY_HOSTS)))
+         " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
