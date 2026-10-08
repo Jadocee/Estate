@@ -263,8 +263,10 @@ services:
     volumes:
       - ${CONFIG_ROOT}/bazarr:/config
       - ${DATA_ROOT}/media:/data/media
+    # Under Basic authentication, which make smoke accepts, Bazarr answers /
+    # with 401; under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:6767/"]
+      test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://localhost:6767/ | grep -qxE '200|401'"]
       interval: 30s
       timeout: 10s
       retries: 3
