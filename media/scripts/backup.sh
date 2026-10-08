@@ -50,29 +50,55 @@ EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellyst
           dispatcharr/recordings homarr/redis)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
-import os, sqlite3, sys, urllib.parse
+import os, sqlite3, stat, sys, urllib.parse
 
 src_root, out_root, live_list, *excluded = sys.argv[1:]
+# tar reads CONFIG_ROOT through any link in its path, and the walk below
+# follows none, so it starts where that path leads.
+src_root = os.path.realpath(src_root)
 skip_names = {e for e in excluded if "/" not in e}
 skip_paths = {os.path.join(src_root, e) for e in excluded if "/" in e}
 taken = failed = 0
 live = []
 
-for dirpath, dirnames, filenames in os.walk(src_root):
+def open_files():
+    files = {}
+    for n in os.listdir("/proc/self/fd"):
+        try:
+            st = os.stat(int(n))
+        except OSError:
+            continue
+        files[int(n)] = (st.st_dev, st.st_ino)
+    return files
+
+# Each app's account owns its tree, so it can swap a database there for a link
+# to another app's between a check by name and SQLite's open, which follows
+# links: the other database would be archived under its name, and a restore
+# would hand it over. The tree is therefore walked by descriptor and never
+# through a link, each file is judged by a descriptor of its own, and SQLite,
+# which takes only a path, must then hold that same file.
+for dirpath, dirnames, filenames, dirfd in os.fwalk(src_root, follow_symlinks=False):
     dirnames[:] = [d for d in dirnames
                    if d not in skip_names and os.path.join(dirpath, d) not in skip_paths]
     for name in filenames:
         path = os.path.join(dirpath, name)
         # A regular file only: opening a named pipe waits for a writer, and
         # with it the whole backup.
-        if os.path.islink(path) or not os.path.isfile(path):
-            continue
         try:
-            with open(path, "rb") as fh:
-                if fh.read(16) != b"SQLite format 3\x00":
-                    continue
+            if not stat.S_ISREG(os.lstat(name, dir_fd=dirfd).st_mode):
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
         except OSError:
             continue
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or os.pread(fd, 16, 0) != b"SQLite format 3\x00":
+                continue
+        except OSError:
+            continue
+        finally:
+            os.close(fd)
+        checked = (st.st_dev, st.st_ino)
         rel = "./" + os.path.relpath(path, src_root)
         # live.list is one tar pattern a line: tar 1.35 reads it on newlines
         # even with --null (src/names.c), and gnulib's add_exclude_fp trims
@@ -96,12 +122,20 @@ for dirpath, dirnames, filenames in os.walk(src_root):
             # Quoted, or a ? or # in the path starts the URI's query or
             # fragment, dropping mode=ro with the rest, and %XX is decoded.
             uri = f"file:{urllib.parse.quote(path)}?mode=ro"
+            before = open_files()
             src = sqlite3.connect(uri, uri=True, timeout=100)
+            # SQLite opens the database file as it connects, and its journal
+            # or WAL only as it reads.
+            main = {f for n, f in open_files().items() if before.get(n) != f}
             dst = sqlite3.connect(dest)
             src.backup(dst, pages=-1)
             verdict = dst.execute("PRAGMA quick_check").fetchone()[0]
             dst.close()
             src.close()
+            if main != {checked}:
+                os.remove(dest)
+                raise sqlite3.DatabaseError("SQLite opened another file by its name, through a link or a rename"
+                                            " in its tree, so its copy was dropped")
             if verdict != "ok":
                 raise sqlite3.DatabaseError(verdict)
             taken += 1
