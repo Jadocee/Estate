@@ -98,7 +98,9 @@ requires a second factor on every login.
   meanwhile, under a new name too, because its link to Authentik stays. The
   plugin makes each account with no password at all, so `make sso` gives
   every linked account without one a random password, which signs out its
-  devices once, and a save then leaves a password nobody knows. An account
+  devices once, and a save then leaves a password nobody knows. Jellyfin's
+  API does not say which accounts have one, so `make sso` reads that from
+  Jellyfin's database, and `make smoke` fails when it cannot. An account
   made since the last `make sso` has none yet, and saved, it takes an empty
   password. Run `make sso` after someone first signs in, and after saving an
   account. A television or phone app signs in by Quick Connect: it shows a
