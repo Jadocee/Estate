@@ -195,7 +195,7 @@ if len(keys) != len(set(keys)):
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
-    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.3 refuses any other shape")
+    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.4 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):

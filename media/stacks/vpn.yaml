@@ -116,7 +116,7 @@ services:
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/qbittorrent:5.2.3
+    image: ghcr.io/linuxserver/qbittorrent:5.2.4
     container_name: media-qbittorrent
     environment:
       <<: *lsio-env
