@@ -6473,6 +6473,7 @@ def keepalived(path):
     conf["virtual_ipaddress"] = re.findall(r"(?ms)^virtual_ipaddress \{\n(.*?)\n?\}", text)
     for name, body in re.findall(r"(?ms)^vrrp_script (\w+) \{\n(.*?)\n?\}", text):
         conf["script " + name] = body.splitlines()
+    conf["lines"] = lines
     return conf
 
 def adguard(body):
@@ -6513,6 +6514,76 @@ else:
               "MASTERs, and differing scripts break the priority order: %s" % ", ".join(diff))
     else:
         print("OK   VRRP version, router id, advert interval, VIP and health scripts agree")
+
+# What the parameters above do not make: the priority order docs/07-standby.md
+# §3 sets out. Each node's base priority and weights, the Pi's preempt_delay and
+# handover, no nopreempt to keep either deferring to a node it should outbid,
+# the same probes tracked on both, and each taking adverts from the other alone,
+# at TTL 255.
+def blocks(lines):
+    root, stack = [], []
+    for line in lines:
+        if line.endswith("{"):
+            node = (line[:-1].strip(), [])
+            (stack[-1][1] if stack else root).append(node)
+            stack.append(node)
+        elif line == "}":
+            if not stack:
+                return None
+            stack.pop()
+        else:
+            (stack[-1][1] if stack else root).append((line, None))
+    return None if stack else root
+
+def order(conf, node, peer, priority, delay, weights, handover):
+    tree = blocks(conf["lines"])
+    if tree is None:
+        return ["%s's template does not close every block it opens" % node]
+    inst = [kids for head, kids in tree if kids is not None and head.startswith("vrrp_instance ")]
+    if len(inst) != 1:
+        return ["%s's template has %d vrrp_instance blocks, not one" % (node, len(inst))]
+    keys = [line.split() for line, kids in inst[0] if kids is None]
+    sub = {head: [line for line, _ in kids] for head, kids in inst[0] if kids is not None}
+    value = lambda key: [k[1] if len(k) > 1 else "" for k in keys if k[0] == key]
+    wrong = []
+    if value("priority") != [priority]:
+        wrong.append("%s's priority is %s, not %s" % (node, " ".join(value("priority")) or "unset", priority))
+    if value("preempt_delay") != ([delay] if delay else []):
+        wrong.append("%s's preempt_delay is %s, not %s" % (node, " ".join(value("preempt_delay")) or "unset",
+                                                           delay or "unset"))
+    if value("nopreempt"):
+        wrong.append("%s sets nopreempt" % node)
+    if sorted(sub.get("track_script") or []) != ["adguard", "clock", "unbound"]:
+        wrong.append("%s tracks %s, not adguard, unbound and clock" % (node, ", ".join(sub.get("track_script") or [])
+                                                                        or "no script"))
+    if sub.get("unicast_peer") != ["<%s> min_ttl 255 max_ttl 255" % peer]:
+        wrong.append("%s's unicast_peer is %s, not <%s> min_ttl 255 max_ttl 255"
+                     % (node, " / ".join(sub.get("unicast_peer") or []) or "absent", peer))
+    files = [kids for head, kids in tree if head == "track_file handover" and kids is not None]
+    weight = [l.split()[1] for kids in files for l, _ in kids if l.split()[0] == "weight" and len(l.split()) > 1]
+    if (sub.get("track_file") or []) != (["handover"] if handover else []):
+        wrong.append("%s's instance tracks the files %s, not %s" % (node, ", ".join(sub.get("track_file") or [])
+                                                                     or "none", handover and "handover" or "none"))
+    elif handover and weight != [handover]:
+        wrong.append("%s's track_file handover weighs %s, not %s" % (node, " ".join(weight) or "nothing", handover))
+    for name, want in weights:
+        got = [l.split()[1] for l in conf.get("script " + name) or [] if l.startswith("weight ")]
+        if got != [want]:
+            wrong.append("%s's %s probe weighs %s, not %s" % (node, name, " ".join(got) or "nothing", want))
+    return wrong
+
+if ka_gw is not None and ka_sb is not None:
+    wrong = (order(ka_gw, "this Pi", "STANDBY_LAN_IP", "150", "30",
+                   (("adguard", "-120"), ("unbound", "-60"), ("clock", "-60")), "-100")
+             + order(ka_sb, "the standby", "PI_LAN_IP", "100", None,
+                     (("adguard", "-90"), ("unbound", "-60"), ("clock", "-60")), None))
+    if wrong:
+        print("FAIL the keepalived instances do not keep the priority order docs/07-standby.md §3 sets "
+              "out: %s" % "; ".join(wrong))
+    else:
+        print("OK   the Pi at 150 with preempt_delay 30 and its handover at -100, the standby at 100, "
+              "neither nopreempt, each weighting the same three probes as docs/07-standby.md §3 has "
+              "them, and each taking adverts from the other alone at TTL 255")
 
 # Where the sync pushes: REPLICA1_URL here, and on the standby the port it
 # publishes on STANDBY_LAN_IP, its forward grant from the Pi, and the port

@@ -608,8 +608,9 @@ through it. What surrounds it:
    `../selfhost-gateway-failover`, where a plain `git clone` puts it, and
    `STANDBY_REPO` overrides the path. It compares the image pins,
    `gateway.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's shared
-   parameters, and the port the sync pushes to, which the standby must
-   publish, admit from `${PI_LAN_IP}` and serve HTTPS on. Without the sibling
+   parameters and the priority order §3 sets out, and the port the sync pushes
+   to, which the standby must publish, admit from `${PI_LAN_IP}` and serve
+   HTTPS on. Without the sibling
    checkout it reports "standby parity NOT checked", not a pass.
 6. **Switch the LAN over.** Lower the DHCP lease time at least one lease
    period ahead, then advertise `${DNS_VIP}` alone (docs/05-router.md §2).
