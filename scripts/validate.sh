@@ -5415,7 +5415,7 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   dashboard_rc=0
   dashboard="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" "${RENDERED}/homepage" 2>&1 <<'DASHBOARDPY'
-import json, os, sys, yaml
+import json, os, re, sys, yaml
 
 compose, root, tree = sys.argv[1:4]
 try:
@@ -5483,11 +5483,23 @@ else:
             home_dir = hm[0]["target"]
         else:
             problems.append("homepage does not mount the dashboard's socket volume read-only")
+        # Read as the socket proxy's template is above: HAProxy splits at \n
+        # alone and ends a line at a \r as at a #, so `#\r http-request deny`
+        # was a comment to HAProxy, which then served everything, and a rule
+        # to a check splitting lines as Python does (observed on 3.4.2).
         try:
-            lines = [l.strip() for l in open(cfg_path) if l.strip() and not l.strip().startswith("#")]
+            raw = open(cfg_path, "rb").read().split(b"\n")
         except OSError as exc:
-            lines = []
+            raw = []
             problems.append("config/static/socket-proxy/dashboard.cfg cannot be read: %s" % exc)
+        stray = [n for n, l in enumerate(raw, 1) if re.search(rb"[^\t -~]", l)]
+        if stray:
+            problems.append("config/static/socket-proxy/dashboard.cfg holds a byte other than printable ASCII, a tab "
+                            "or a newline on line %s%s, which HAProxy may read otherwise than this check, so what it "
+                            "serves is unverified" % (", ".join(map(str, stray[:5])),
+                                                      " and %d more" % (len(stray) - 5) if len(stray) > 5 else ""))
+        lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
+                 if l.strip() and not l.strip().startswith("#")]
         want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
         if lines and lines != want:
             n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
