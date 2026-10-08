@@ -4302,6 +4302,8 @@ fi
 # stage for anyone without a device, so the blueprint that changes that is the
 # whole of the requirement: it must say so, and be mounted where the worker
 # looks. A missing host directory would mount empty and enforce nothing.
+# Its threshold must be zero, or a browser that presented a factor within it
+# skips the stage on a cookie.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! mfa="$(python3 - config/static/authentik/blueprints/require-mfa.yaml stacks/identity.yaml 2>&1 <<'MFAPY'
@@ -4337,6 +4339,12 @@ else:
     if attrs.get("not_configured_action") != "configure":
         problems.append("not_configured_action is %r, not 'configure': a login with no second factor still passes"
                         % attrs.get("not_configured_action"))
+    if "last_auth_threshold" not in attrs:
+        problems.append("last_auth_threshold is not set, so one set in Authentik's UI stands, and a browser that "
+                        "presented a second factor within it signs in without one")
+    elif attrs["last_auth_threshold"] != "seconds=0":
+        problems.append("last_auth_threshold is %r, not 'seconds=0': a browser that presented a second factor "
+                        "within it signs in without one" % attrs["last_auth_threshold"])
     found = [s for s in attrs.get("configuration_stages") or [] if isinstance(s, tuple) and s[0] == "Find"]
     if not found:
         problems.append("no configuration stage is named, and Authentik refuses 'configure' without one")
