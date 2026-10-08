@@ -191,6 +191,24 @@ if [[ ${STRICT} -eq 1 && ${EUID} -eq 0 ]]; then
     note "could not record this listing in ${listed_file}, so the next run reports these restarts again"
 fi
 
+# A service whose container is gone - removed by hand or by a prune, or never
+# made by an 'up' that stopped part way - is in no listing of containers, so
+# the loop above cannot see it. Every service the project defines under the
+# current profiles must have one, config-render aside: a one-shot whose work
+# is done.
+missing=""
+if defined="$(docker compose config --services 2>/dev/null)" && [[ -n "${defined//[[:space:]]/}" ]]; then
+  have="$(docker compose ps -a --format '{{.Service}}' 2>/dev/null)"
+  while read -r svc; do
+    [[ -n "${svc}" && "${svc}" != config-render ]] || continue
+    grep -qxF -- "${svc}" <<<"${have}" || missing+="${svc} "
+  done <<<"${defined}"
+  [[ -z "${missing}" ]] || bad "services with no container at all: ${missing}— make up creates them"
+else
+  missing=unknown
+  bad "could not read the services the Compose project defines, so one with no container would go unseen"
+fi
+
 if [[ -n "${notrunning}" ]]; then
   bad "containers not running: ${notrunning}"
 elif [[ -n "${unhealthy}" ]]; then
@@ -199,8 +217,8 @@ elif [[ -n "${restarting}" ]]; then
   bad "containers have restarted, which reads as running: ${restarting}"
   printf '      a crash loop is the failure this catches — check their logs. One that has healed is\n'
   printf '      not reported again by the next daily run; docker restart <name> clears its count now\n'
-else
-  pass "${total} containers up, none restarted${since_text}, none unhealthy"
+elif [[ -z "${missing}" ]]; then
+  pass "every service has its container: ${total} up, none restarted${since_text}, none unhealthy"
 fi
 [[ -n "${reported}" ]] &&
   note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}— docker restart <name> clears the count"
