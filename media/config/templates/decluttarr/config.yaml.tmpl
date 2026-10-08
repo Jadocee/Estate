@@ -1,7 +1,7 @@
 # profile: declutter
 # Rendered by scripts/render.sh on every `up`; edit this template, not the
-# output. Every client named here must answer when Decluttarr starts, or it
-# exits - which is why each optional one is guarded by its profile.
+# output. A client named here that does not answer is skipped, with a warning
+# at every cycle - which is why each optional one is guarded by its profile.
 general:
   log_level: INFO
   test_run: ${DECLUTTARR_TEST_RUN}

@@ -58,7 +58,7 @@ stack, and is what every setting below uses unless noted.
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
 The rendered configurations list only what their profiles enable: Decluttarr
-exits at start if any client it was given does not answer, so its list follows
+warns about any client that does not answer, every cycle, so its list follows
 `COMPOSE_PROFILES` rather than naming everything. Each one's download client
 must be called `qBittorrent` in the \*arrs, which Decluttarr checks.
 

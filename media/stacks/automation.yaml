@@ -10,7 +10,7 @@ x-rendered: &rendered
 
 services:
   # Renders the configuration files whose content depends on which profiles
-  # are on. Decluttarr exits at start when an instance it was given does not
+  # are on. Decluttarr warns every cycle about an instance that does not
   # answer, so its list has to follow COMPOSE_PROFILES rather than name
   # everything. It runs on every `up` that starts one of the three services
   # that read its output, before them, and carries their profiles: `up --wait`
@@ -73,10 +73,10 @@ services:
 
   decluttarr:
     <<: *hardening
-    image: ghcr.io/manimatter/decluttarr:v2.1.0
+    image: ghcr.io/manimatter/decluttarr:v2.2.0
     container_name: media-decluttarr
     profiles: [declutter]
-    # It exits when a client it was given does not answer at start, so it
+    # A client that does not answer at start sits out the first cycle, so it
     # waits for each; required: false covers the ones whose profile is off.
     depends_on:
       config-render:
@@ -95,7 +95,7 @@ services:
         required: false
     # The image runs as root and reads PUID from nowhere. Its one file of its
     # own is its log, ./logs/logs.txt under its working directory, /app: it
-    # stops at start when it cannot open it (src/utils/log_setup.py at v2.1.0).
+    # stops at start when it cannot open it (src/utils/log_setup.py at v2.2.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
