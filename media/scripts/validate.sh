@@ -828,7 +828,8 @@ for shown, single, unfixed, held in sorted(stray):
 # gluetun: the tunnel's own guarantees.
 genv = gluetun.get("environment") or {}
 want = {"DNS_SERVER": "on", "DNS_UPSTREAM_RESOLVER_TYPE": "dot", "VPN_TYPE": "wireguard",
-        "HTTP_CONTROL_SERVER_ADDRESS": "127.0.0.1:8000"}
+        "HTTP_CONTROL_SERVER_ADDRESS": "127.0.0.1:8000",
+        "HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH": "/gluetun-auth/config.toml"}
 for k, v in want.items():
     if genv.get(k) != v:
         fail(f"gluetun's {k} is {genv.get(k)!r}, not {v!r}")
@@ -838,6 +839,37 @@ mounts = {v.get("target") for v in gluetun.get("volumes") or []}
 for target in ("/gluetun-auth/config.toml", "/iptables/post-rules.txt"):
     if target not in mounts:
         fail(f"gluetun does not mount {target}")
+# With no role in its file, or no file, gluetun v3.41.3 gives its controls,
+# PUT /v1/vpn/status among them, to anyone; a default role takes every route
+# the file leaves out (middlewares/auth/settings.go, SetDefaults and
+# SetDefaultRole; server.go, setupAuthMiddleware).
+role_file = "config/static/gluetun/auth.toml"
+if genv.get("HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE", "{}") != "{}":
+    fail(f"gluetun's HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE is {genv['HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE']!r}, not '{{}}'"
+         " - that role would take every route the role file leaves out, stopping the tunnel among them")
+for v in gluetun.get("volumes") or []:
+    if v.get("target") != "/gluetun-auth/config.toml":
+        continue
+    source = v.get("source") or ""
+    if os.path.realpath(source) != os.path.realpath(role_file):
+        shown = source if os.path.relpath(source).startswith("..") else os.path.relpath(source)
+        fail(f"gluetun's /gluetun-auth/config.toml is {shown}, not {role_file} - its roles decide who may stop the tunnel")
+    elif not v.get("read_only"):
+        fail(f"gluetun mounts {role_file} writable - it could rewrite the repository's roles for its control server")
+try:
+    import tomllib
+    with open(role_file, "rb") as fh:
+        roles = tomllib.load(fh).get("roles")
+    if not (isinstance(roles, list) and len(roles) == 1 and isinstance(roles[0], dict)
+            and roles[0].get("auth") == "none" and roles[0].get("routes") == ["GET /v1/version"]):
+        shown = "no role" if roles is None else json.dumps(roles, default=str)[:200]
+        fail(f"{role_file} must define one role, with auth \"none\" and the routes [\"GET /v1/version\"] alone, not {shown}"
+             " - any other route it names is open to every member of the namespace, and with no role gluetun opens its"
+             " controls, stopping the tunnel among them, to anyone")
+except ImportError:
+    fail(f"{role_file} was NOT read - it needs Python 3.11's tomllib")
+except (OSError, ValueError) as e:
+    fail(f"{role_file} could not be read as TOML ({e}), so the control server's roles were NOT checked")
 # Invariant 4 on the model as well as .env: an override file can set these.
 resolvers = set()
 for s in [os.environ["PI_LAN_IP"], *os.environ["DNS_SERVERS"].split(",")]:
