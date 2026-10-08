@@ -1582,6 +1582,45 @@ else
   fi
 fi
 
+# Everything above reads files, containers and the bouncer's table; this is
+# what says the gateway's own ruleset is in force. dmz-setup.sh loads it and
+# enables nftables.service without starting it, so the unit reads inactive
+# until the first boot after an install, and only enabled, or failed, says
+# anything about the next one.
+at_boot=""
+if ! need systemctl; then
+  skip "whether nftables.service loads the gateway's ruleset at boot — systemctl is not available"
+elif ! systemctl is-enabled --quiet nftables.service 2>/dev/null; then
+  bad "nftables.service is not enabled, so the gateway's ruleset is not loaded at the next boot: sudo ./scripts/dmz-setup.sh"
+elif [[ "$(systemctl is-active nftables.service 2>/dev/null)" == failed ]]; then
+  bad "nftables.service failed, so the gateway's ruleset did not load at boot: journalctl -u nftables.service says why"
+else
+  at_boot=", and nftables.service, enabled, loads it at boot"
+fi
+if ! need nft; then
+  skip "the gateway's ruleset — nft is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
+  if ! gw_table="$("${nftq[@]}" list table inet gateway 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "the gateway's ruleset — nft needs root; re-run with sudo to check it"
+    else
+      bad "table inet gateway is not loaded, so nothing but Docker's rules filters this host: sudo ./scripts/dmz-setup.sh"
+    fi
+  else
+    accepting=""
+    for chain in input forward; do
+      hook="$(awk -v c="${chain}" '$1 == "chain" && $2 == c { f = 1; next } f && / hook / { print; exit }' <<<"${gw_table}")"
+      [[ "${hook}" == *"hook ${chain} "*"policy drop;"* ]] || accepting+="${chain} "
+    done
+    if [[ -n "${accepting}" ]]; then
+      bad "in table inet gateway, not at policy drop: ${accepting% } — what no rule names passes there: sudo ./scripts/dmz-setup.sh"
+    else
+      pass "table inet gateway is loaded, its input and forward chains at policy drop${at_boot}"
+    fi
+  fi
+fi
+
 # dockerd sets iptables' FORWARD policy to DROP when it turns forwarding on
 # itself, as on a fresh install before host-prep.sh's sysctl, and nothing sets
 # it back until a reboot. Docker's chain comes after gateway.nft's forward
