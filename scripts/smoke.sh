@@ -1582,6 +1582,28 @@ else
   fi
 fi
 
+# dockerd sets iptables' FORWARD policy to DROP when it turns forwarding on
+# itself, as on a fresh install before host-prep.sh's sysctl, and nothing sets
+# it back until a reboot. Docker's chain comes after gateway.nft's forward
+# chain, so that DROP takes what gateway.nft accepts and no rule of Docker's
+# does: the DMZ's traffic to the internet, and the LAN's to the DMZ.
+if ! need iptables; then
+  skip "iptables' FORWARD policy — iptables is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then iptq=(iptables); else iptq=(sudo -n iptables); fi
+  if ! fwd_rules="$("${iptq[@]}" -S FORWARD 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "iptables' FORWARD policy — iptables needs root; re-run with sudo to check it"
+    else
+      bad "could not read iptables' FORWARD chain, so whether it drops what gateway.nft forwards is unknown"
+    fi
+  elif grep -qx -- '-P FORWARD DROP' <<<"${fwd_rules}"; then
+    bad "iptables' FORWARD policy is DROP, which Docker set when it turned forwarding on: DMZ hosts reach no internet, and the LAN no DMZ host — sudo ./scripts/dmz-setup.sh sets ACCEPT once its ruleset is kept"
+  else
+    pass "iptables' FORWARD policy is not DROP, so what gateway.nft's forward chain accepts is forwarded"
+  fi
+fi
+
 # The WireGuard geoblock, while GEO_ALLOW names countries. Every load of the
 # ruleset declares geo_allow as every address, and only geo-allow.sh puts the
 # list back, so the set as loaded is compared with the list it last built: one

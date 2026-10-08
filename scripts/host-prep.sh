@@ -61,7 +61,15 @@ VOLUMES=(
 # and Squid pins AdGuard itself. timeout:5 outlasts Docker's four seconds per
 # upstream, so a silent first resolver still fails over to the second.
 #
-# Only these six keys are this gateway's. They are merged into whatever the file
+# dockerd sets iptables' FORWARD policy to DROP when it turns forwarding on
+# itself, as on a fresh install, where it starts before the sysctl below
+# exists. That DROP takes what gateway.nft's forward chain accepts and no rule
+# of Docker's does: the DMZ's traffic to the internet, and the LAN's to the DMZ.
+# ip-forward-no-drop stops it, and dmz-setup.sh sets back one already set once
+# the ruleset it loads is kept. The key came with dockerd 28.0, and an older
+# one refuses to start on a key it does not know, so it is not given it.
+#
+# Only these seven keys are this gateway's. They are merged into whatever the file
 # already holds, never written over it: a data-root moved to an SSD, or any
 # other key of the operator's, used to vanish at the next reload, and Docker
 # came back on an empty /var/lib/docker with every network and volume missing.
@@ -70,7 +78,9 @@ command -v python3 >/dev/null || { echo "python3 is required to merge /etc/docke
 candidate="$(mktemp)"
 trap 'rm -f "${candidate}"' EXIT
 dockerd_args="$(systemctl show -p ExecStart --value docker.service 2>/dev/null || true)"
-report="$(DOCKERD_ARGS="${dockerd_args}" python3 - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
+dockerd_version="$(dockerd --version 2>/dev/null || true)"
+report="$(DOCKERD_ARGS="${dockerd_args}" DOCKERD_VERSION="${dockerd_version}" \
+          python3 - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
 import json, os, re, sys
 
 path, out = sys.argv[1], sys.argv[2]
@@ -82,6 +92,10 @@ owned = {
     "log-driver": "json-file",
     "log-opts": {"max-size": "10m", "max-file": "3"},
 }
+# moby v28.0.0 daemon/config/config_linux.go:47; absent at v27.5.1.
+version = re.search(r"version (\d+)\.(\d+)", os.environ.get("DOCKERD_VERSION", ""))
+if version and (int(version.group(1)), int(version.group(2))) >= (28, 0):
+    owned["ip-forward-no-drop"] = True
 try:
     text = open(path).read()
 except FileNotFoundError:
@@ -166,7 +180,7 @@ argv = re.search(r"argv\[\]=([^;]*)", os.environ.get("DOCKERD_ARGS", ""))
 flags = {re.sub(r"=.*", "", a)[2:] for a in (argv.group(1).split() if argv else [])
          if a.startswith("--")}
 clash = sorted(flags & {"userland-proxy", "live-restore", "dns", "dns-opt",
-                        "log-driver", "log-opt"})
+                        "log-driver", "log-opt", "ip-forward-no-drop"})
 if clash:
     sys.exit("docker.service passes --%s to dockerd, and this gateway sets the same in %s; "
              "dockerd would refuse to start with both. Remove the flag from the unit's "

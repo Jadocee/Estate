@@ -628,6 +628,11 @@ firewall_current() {
       echo "    the installed ruleset matches, but table inet gateway is not loaded"
       same=0
     fi
+    # A DROP dockerd left on iptables' FORWARD policy is dmz-setup.sh's to set back.
+    if [[ ${same} -eq 1 ]] && grep -qx -- '-P FORWARD DROP' <<<"$(as_root iptables -S FORWARD 2>/dev/null)"; then
+      echo "    the installed ruleset is loaded, but iptables' FORWARD policy is DROP, which drops the DMZ's forwarded traffic"
+      same=0
+    fi
     [[ ${same} -eq 1 ]]
   )
 }
