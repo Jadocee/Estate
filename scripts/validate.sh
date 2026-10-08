@@ -58,11 +58,16 @@ required=(
 
 # Tested against the FILE, not the environment: an exported value would
 # otherwise satisfy this check while .env - the thing Compose reads - lacks it.
+# The value is load_env's, from the key's last line, as Compose's is too.
 for var in "${required[@]}"; do
-  if ! grep -qE "^[[:space:]]*${var}=." .env; then
+  if ! grep -qE "^${var}=" .env || [[ -z "${!var:-}" ]]; then
     bad "${var} is missing or empty in .env"
   fi
 done
+dupes="$(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env | sort | uniq -d | tr '\n' ' ')"
+if [[ -n "${dupes}" ]]; then
+  bad ".env defines ${dupes% } more than once: Compose and the scripts read the last line alone, so an earlier one changes nothing — keep one"
+fi
 
 # A value still as .env.example ships it is a placeholder, whatever it looks
 # like: the example once carried a real-looking DOMAIN and WG_HOST that no

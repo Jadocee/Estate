@@ -91,7 +91,8 @@ Individual steps, when something needs redoing:
 
 `validate.sh` is the gate for every change, not just the first:
 
-- every required variable is present and no placeholder survives;
+- every required variable is present and no placeholder survives, and no key
+  is given twice: Compose and the scripts read only its last line;
 - `.env` is readable by its owner alone, mode 600, as the env step creates it.
   A restore decrypted with a redirect, or a copy, leaves it at the umask;
 - every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
