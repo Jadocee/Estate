@@ -81,7 +81,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.13 `cmd/traefik/traefik.go:248-255`): the routes break rather
+answers 404 (v3.7.14 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -631,7 +631,7 @@ service runs. Both routes to the Proxmox host and its apps VM, `pve` and
 `apps`, carry `chain-admin` (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`),
 so Traefik on the Pi first admits the source only from `${ADMIN_SUBNET}` or
 `${WG_SUBNET}`, then asks Authentik locally, and proxies onward on any 2xx
-answer (`pkg/middlewares/auth/forward.go:285` at v3.7.13). The outpost sends
+answer (`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends
 one, a bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for these
 applications; anything else gets a redirect to sign in, a 401 or an error. The

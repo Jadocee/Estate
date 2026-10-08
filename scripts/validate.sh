@@ -1741,7 +1741,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.7.13): a running Traefik logs it and keeps its old routes, and
+# directory (v3.7.14): a running Traefik logs it and keeps its old routes, and
 # at its next start - a power cut, an image bump - every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -3604,7 +3604,7 @@ fi
 # container with none; and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from Compose's own merged model, every profile on; files walked as
-# collectFileConfigs walks them at v3.7.13, the first definition of a name
+# collectFileConfigs walks them at v3.7.14, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it; field names folded as
 # paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -3680,7 +3680,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.7.13. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.7.14. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -4161,7 +4161,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.7.13: without regard to case, `*` as every host, a leading *
+# reads it at v3.7.14: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 def host_matches(expr, host):
     def domain(want):
@@ -4336,7 +4336,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.7.13) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.7.14) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -4439,7 +4439,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
 # session and the groups it was made with. Each request below must be taken on
 # mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
-# none, as Traefik v3.7.13 chooses: the highest priority, a rule's length
+# none, as Traefik v3.7.14 chooses: the highest priority, a rule's length
 # unless set (pkg/server/router/router.go L245-247), and of equals none for
 # certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
@@ -5443,7 +5443,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.7.13's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.7.14's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------
