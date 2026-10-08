@@ -104,7 +104,8 @@ Individual steps, when something needs redoing:
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
   seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
-  together, and an exact image tag;
+  together, and an exact image tag; `WG_PORT` is a port, and not a UDP port
+  another service publishes where wg-easy binds it, as Traefik does 443;
 - the Compose project parses, in a clean environment so the check matches what
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted

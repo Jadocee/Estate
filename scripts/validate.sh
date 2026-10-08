@@ -1774,6 +1774,53 @@ else
   note "python3 absent — Authentik's media volume was not checked"
 fi
 
+# WG_PORT is the port the router forwards here, and wg-easy, on the host's
+# network, binds it on every address. A UDP port another service publishes on
+# every address, PI_LAN_IP or DNS_VIP - Traefik's 443 for HTTP/3, AdGuard's 53 -
+# cannot be it as well: whichever of the two starts second cannot bind it.
+if command -v python3 >/dev/null; then
+  wgport="$(WG_PORT="${WG_PORT:-}" PI_LAN_IP="${PI_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
+            python3 - "${RENDERED}/.compose.json" 2>&1 <<'WGPORTPY'
+import json, os, re, sys
+
+port = os.environ["WG_PORT"]
+if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
+    print("FAIL WG_PORT %r is not a port from 1 to 65535, so WireGuard cannot listen where the router "
+          "forwards" % port)
+    sys.exit(0)
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+here = {"", "0.0.0.0", "::", os.environ["PI_LAN_IP"], os.environ["DNS_VIP"]}
+clash = set()
+for name, svc in services.items():
+    for p in svc.get("ports") or []:
+        span = str(p.get("published") or "").partition("-")
+        if name == "wg-easy" or (p.get("protocol") or "tcp") != "udp" or (p.get("host_ip") or "") not in here \
+                or not span[0]:
+            continue
+        if int(span[0]) <= int(port) <= int(span[2] or span[0]):
+            clash.add(name)
+print("FAIL WG_PORT %s is a UDP port %s publishes on this host too, so it and wg-easy cannot both bind it"
+      % (port, " and ".join(sorted(clash))) if clash else "CLEAN")
+WGPORTPY
+)"
+  if [[ "${wgport}" == CLEAN ]]; then
+    pass "WG_PORT ${WG_PORT} is a port, and no service publishes it over UDP where wg-easy binds it"
+  elif [[ "${wgport}" == UNREADABLE ]]; then
+    bad "could not read the published ports from 'docker compose config' — whether WG_PORT collides with one is unverified"
+  elif [[ "${wgport}" == FAIL* && "${wgport}" != *$'\n'* ]]; then
+    bad "${wgport#FAIL }"
+  else
+    bad "the WG_PORT check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${wgport}" | sed 's/^/      /' | head -n 20
+  fi
+else
+  note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
+fi
+
 # adguardhome-sync v0.9.3 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
