@@ -902,9 +902,9 @@ if [[ -z "${proxy_image}" ]]; then
   bad "gw-docker-socket-proxy does not exist — Traefik, Dozzle and Vector have no Docker API"
 else
   # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
-  # and nothing in 'make reload' restarts the proxy for a changed template, so
-  # a tightened block can sit unread while the probes below still pass. The
-  # running render, its bind line aside, must be this checkout's file.
+  # so a block tightened since, by a pull or an edit no 'make reload' has
+  # followed, sits unread while the probes below still pass. The running
+  # render, its bind line aside, must be this checkout's file.
   # shellcheck disable=SC2016
   running_cfg="$(timeout 20 docker exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
                  sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
@@ -1049,6 +1049,20 @@ else
     else
       bad "the admin dashboard's MCP endpoint answers ${mcp:-nothing}, not 404: HOMEPAGE_MCP_ENABLED is set on gw-homepage"
     fi
+  fi
+
+  # The dashboard proxy's entrypoint renders dashboard.cfg into
+  # /tmp/haproxy.cfg at each start, as docker-socket-proxy's does its
+  # template, so a policy changed since its last start sits unread while
+  # the probes below still pass. Its policy names no ${BIND_CONFIG}, so the
+  # render is the file as it is.
+  dash_cfg="$(timeout 20 docker exec gw-dashboard-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  if [[ -z "${dash_cfg}" ]]; then
+    skip "whether the dashboard's socket proxy runs this checkout's policy — /tmp/haproxy.cfg could not be read in gw-dashboard-socket-proxy"
+  elif [[ "${dash_cfg}" != "$(cat config/static/socket-proxy/dashboard.cfg)" ]]; then
+    bad "gw-dashboard-socket-proxy started from another policy than config/static/socket-proxy/dashboard.cfg: docker compose up -d --force-recreate dashboard-socket-proxy"
+  else
+    pass "gw-dashboard-socket-proxy runs this checkout's policy"
   fi
 
   # Then from inside Homepage, as Homepage asks: dashboard-socket-proxy for

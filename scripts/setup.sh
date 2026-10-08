@@ -41,7 +41,7 @@ STEPS=(
   "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
-  "stack|no|Start the containers, and recreate any still running on an older render"
+  "stack|no|Start the containers, and recreate any still running on an older render or config/static file"
   "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
   "monitors|no|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
   "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
@@ -474,13 +474,28 @@ step_vpn() {
 # and it is recreated. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
 READ_RECORD="${ROOT}/config/rendered/.readers"
-# What a reader mounts from config/static, by path under it. Read at its start
-# like its render, and no 'up' recreates it for a changed one, since a bind
-# mount's contents are not part of Compose's model: acquis.yaml changed by a
-# 'git pull' reached CrowdSec only at its next restart. Each counts as part of
-# its reader's tree, and only below the reader's own name, where tree_hash
-# looks; validate.sh fails a reader's static mount missing here or elsewhere.
-STATIC_READS=(crowdsec/acquis.yaml)
+# Each file a service mounts from config/static, as service|path under it.
+# Read at the service's start like a render, and no 'up' recreates it for a
+# changed one, since a bind mount's contents are not part of Compose's model:
+# acquis.yaml changed by a 'git pull' reached CrowdSec only at its next
+# restart, and so did the socket proxies' configurations and Unbound's. Each
+# counts as part of its service's tree, which makes that service a reader
+# too; validate.sh fails a file mounted from config/static missing here.
+STATIC_READS=(
+  "crowdsec|crowdsec/acquis.yaml"
+  "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
+  "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
+  "dozzle|dozzle/dozzle.yml"
+  "unbound|unbound/unbound.conf"
+)
+# Every reader the stack step follows, the rendered trees' first, and the
+# files STATIC_READS gives each, as rendered_state names them, between spaces.
+TRACKED=("${READERS[@]}")
+declare -A STATIC_OF=()
+for entry in "${STATIC_READS[@]}"; do
+  [[ " ${TRACKED[*]} " == *" ${entry%%|*} "* ]] || TRACKED+=("${entry%%|*}")
+  STATIC_OF[${entry%%|*}]+=" ./${entry#*|} "
+done
 
 # One line per rendered file, its hash and path, then one per file, '@', its
 # mtime in seconds and as a date to the nanosecond, and its path. Nothing when
@@ -492,19 +507,22 @@ rendered_state() {
       xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null)"
   [[ -n "${out}" ]] || return 0
   printf '%s\n' "${out}"
-  (cd "${ROOT}/config/static" && for f in "${STATIC_READS[@]}"; do
+  (cd "${ROOT}/config/static" && for f in "${STATIC_READS[@]#*|}"; do
      sha256sum "${f}" | sed 's|  |  ./|'; stat -c '@ %Y %y ./%n' "${f}"; done)
 }
 
 # A reader's tree in a rendered_state listing, without Traefik's dynamic
-# routes, which it watches: the hash of its files, and its newest mtime in
+# routes, which it watches: its files below its own name and those
+# STATIC_READS gives it, the hash of them, and its newest mtime in
 # nanoseconds, nineteen digits compared as strings so awk loses none of them.
 tree_hash() {
-  awk -v t="./$2/" '$1 != "@" && index($2, t) == 1 && $2 !~ /^\.\/traefik\/dynamic\// {print $1, $2}' <<<"$1" |
+  awk -v t="./$2/" -v s="${STATIC_OF[$2]:-}" '$1 != "@" &&
+      (index($2, t) == 1 && $2 !~ /^\.\/traefik\/dynamic\// || index(s, " " $2 " ")) {print $1, $2}' <<<"$1" |
     sha256sum | cut -d' ' -f1
 }
 tree_written() {
-  awk -v t="./$2/" '$1 == "@" && index($6, t) == 1 && $6 !~ /^\.\/traefik\/dynamic\// {
+  awk -v t="./$2/" -v s="${STATIC_OF[$2]:-}" '$1 == "@" &&
+      (index($6, t) == 1 && $6 !~ /^\.\/traefik\/dynamic\// || index(s, " " $6 " ")) {
       f = $4; sub(/^[^.]*\.?/, "", f); v = $2 substr(f "000000000", 1, 9) ""
       if (m == "" || v > m) m = v
     } END {print (m == "" ? 0 : m)}' <<<"$1"
@@ -521,7 +539,7 @@ record_readers() {
 
 reader_state() {
   local svc id
-  for svc in "${READERS[@]}"; do
+  for svc in "${TRACKED[@]}"; do
     id="$(docker compose ps -a -q "${svc}" 2>/dev/null)"
     [[ -n "${id}" ]] && printf '%s %s\n' "${svc}" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "${id}" 2>/dev/null)"
   done
@@ -530,7 +548,7 @@ reader_state() {
 step_stack() {
   local before after state_before state_after line svc seen start_ns active stale=() why=()
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: docker compose up -d, then recreate any of %s still running on an older render\n' "${READERS[*]}"
+    printf '    would run: docker compose up -d, then recreate any of %s still running on older files\n' "${TRACKED[*]}"
     return 0
   fi
   before="$(rendered_state)"
@@ -551,7 +569,7 @@ step_stack() {
     return 1
   fi
   state_after="$(reader_state)"
-  for svc in "${READERS[@]}"; do
+  for svc in "${TRACKED[@]}"; do
     line="$(grep "^${svc} " <<<"${state_after}")"
     # Absent, or started by this 'up', after config-render had finished.
     [[ -z "${line}" || "${line}" != "$(grep "^${svc} " <<<"${state_before}")" ]] && continue
@@ -565,11 +583,11 @@ step_stack() {
     if [[ -z "${seen}" ]]; then
       stale+=("${svc}"); why+=("${svc}: started before its files were last written, and what it read then is not recorded")
     elif [[ "${seen}" != "$(tree_hash "${after}" "${svc}")" ]]; then
-      stale+=("${svc}"); why+=("${svc}: its rendered configuration changed since it started")
+      stale+=("${svc}"); why+=("${svc}: its configuration changed since it started")
     fi
   done
   if [[ ${#stale[@]} -eq 0 ]]; then
-    echo "    every service that reads rendered configuration has read the current render"
+    echo "    every service that reads a render or a file from config/static has read the current one"
   else
     printf '    %s\n' "${why[@]}"
     echo "    recreating ${stale[*]}"

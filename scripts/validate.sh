@@ -7190,49 +7190,53 @@ else
   bad "not referenced by setup.sh, and not listed as outside it: ${uncovered}"
 fi
 
-# The stack step recreates a reader whose files changed, and its files are its
-# render and what STATIC_READS names under its own name: tree_hash counts a
-# file for a reader only below ./<reader>/. A file a reader mounts from
-# config/static and that list omits, or holds elsewhere, reaches the running
-# container only at its next restart, as acquis.yaml once did.
+# The stack step recreates a service whose files changed: its render, below
+# ./<service>/, and each file STATIC_READS gives it. A file a service mounts
+# from config/static that the list omits reaches the running container only
+# at its next restart, as acquis.yaml, unbound.conf and both socket proxies'
+# configurations once did. A directory shows each file as it now is: the one
+# mounted, Authentik's blueprints, the worker applies as they change, and the
+# authentik step converges.
 if command -v python3 >/dev/null; then
-  static_missing="$(
-    compose config --format json 2>/dev/null |
-    READERS="$(sed -n 's/^READERS=(\(.*\))$/\1/p' scripts/setup.sh)" \
-    STATIC_READS="$(sed -n 's/^STATIC_READS=(\(.*\))$/\1/p' scripts/setup.sh)" \
-    STATIC_DIR="${ROOT}/config/static" python3 -c '
-import json, os, sys
+  static_missing="$(STATIC_DIR="${ROOT}/config/static" \
+                    python3 - "${RENDERED}/.compose-all.json" scripts/setup.sh 2>&1 <<'STATICPY'
+import json, os, re, sys
 try:
-    services = json.load(sys.stdin)["services"]
-except (ValueError, KeyError):
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
-readers = os.environ["READERS"].split()
-if not readers:
+block = re.search(r"^STATIC_READS=\((.*?)^\)", open(sys.argv[2]).read(), re.S | re.M)
+listed = set(re.findall(r'"([^"|]+)\|([^"]+)"', block.group(1))) if block else set()
+if not listed:
     sys.exit(print("UNREADABLE"))
 static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
-listed = set(os.environ["STATIC_READS"].split())
-missing = []
-for name in readers:
-    for vol in (services.get(name) or {}).get("volumes") or []:
+followed = {("authentik-worker", "authentik/blueprints")}
+mounted, missing = set(), []
+for name, svc in sorted(services.items()):
+    for vol in svc.get("volumes") or []:
         src = os.path.realpath(vol.get("source") or "")
-        rel = src[len(static):]
         if vol.get("type") != "bind" or not src.startswith(static):
             continue
-        if rel not in listed:
-            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh omits" % (name, rel))
-        elif not rel.startswith(name + "/"):
-            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh lists outside "
-                           "config/static/%s/, the only place tree_hash counts it for %s" % (name, rel, name, name))
+        rel = src[len(static):]
+        mounted.add((name, rel))
+        if (name, rel) in listed | followed:
+            continue
+        missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh does not give it%s, so make "
+                       "reload would not apply a change to it" % (name, rel, ", nor could, as a directory"
+                                                                  if os.path.isdir(src) else ""))
+for name, rel in sorted(listed - mounted):
+    missing.append("STATIC_READS in setup.sh gives %s config/static/%s, which it does not mount, so a change to "
+                   "that file recreates it for nothing" % (name, rel))
 print("\n".join(missing) or "CLEAN")
-'
+STATICPY
   )"
   case "${static_missing}" in
-    CLEAN) pass "every file a reader mounts from config/static is in setup.sh's STATIC_READS, under its own name" ;;
-    UNREADABLE|"") bad "could not compare the readers' static mounts with STATIC_READS — unverified, not passed" ;;
-    *) while IFS= read -r line; do bad "${line}: make reload would not apply a change to it"; done <<<"${static_missing}" ;;
+    CLEAN) pass "every file a service mounts from config/static is in setup.sh's STATIC_READS, so make reload recreates it for a change" ;;
+    UNREADABLE|"") bad "could not compare the services' static mounts with STATIC_READS — unverified, not passed" ;;
+    *) while IFS= read -r line; do bad "${line}"; done <<<"${static_missing}" ;;
   esac
 else
-  note "python3 absent — the readers' static mounts were not compared with STATIC_READS"
+  note "python3 absent — the services' static mounts were not compared with STATIC_READS"
 fi
 
 # And every script it does name has to exist and be runnable.
