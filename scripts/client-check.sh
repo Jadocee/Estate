@@ -189,12 +189,14 @@ direct_lookup() {
 # redirect target rides along because a forward-auth redirect is the thing one
 # check has to see.
 http() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$@" 2>/dev/null; }
-# tcp_open HOST PORT: whether a TCP connection is made. curl's exit status says
-# so on its own: 7 is refused and 28 a timeout, and anything else, an HTTP
-# error from a service that is not HTTP included, followed a connection.
+# tcp_open HOST PORT: whether a TCP connection is made. curl's exit status
+# cannot say: 28 is a timeout before a connection and after one alike, and a
+# DNS server asked for HTTP takes the connection and answers nothing. The time
+# curl took to connect is zero unless it connected, whatever it exits with.
 tcp_open() {
-  curl -s -o /dev/null --connect-timeout 3 --max-time 5 "http://$1:$2/" 2>/dev/null
-  case $? in 7|28) return 1 ;; *) return 0 ;; esac
+  local connect
+  connect="$(curl -s -o /dev/null -w '%{time_connect}' --connect-timeout 3 --max-time 5 "http://$1:$2/" 2>/dev/null)"
+  [[ "${connect}" =~ [1-9] ]]
 }
 
 # ---------------------------------------------------------------------------
