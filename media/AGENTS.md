@@ -209,8 +209,8 @@ The contract, all of it:
 | Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports | A port list drifts, and the drift is a port open to the LAN |
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, whoever it proxies for, and every container's on the Pi after Docker's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`**, SSH included | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off. `ssh_from` admits `PI_LAN_IP`, so a peer masqueraded to it would reach sshd with a key on a phone and no second factor; since 2026-10-06 the gateway drops peers to every private address and SSH with them (the gateway's AGENTS.md §5) | Without it, a peer reaches anything whose login is off, around Authentik, and this VM's sshd as the Pi |
-| **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.94.03 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Given the seeded key and no account, it makes `admin` as it starts, with the key as its password (`server/createSeededApiKey.js`), which 2.91.01 did not, and so takes no registration from the first start. Observed: anonymous calls to the data API get 401, the key is accepted, `admin` signs in with it, and every registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
-| **Tdarr 2.94.03**, pinned by tag; its digest when chosen was `sha256:aaf8ef97c035c0456ef38f869ecad2cd26c685adacf24c58a0a5100644e13f69`, GHCR's and Docker Hub's alike | Its newest release, two days old when chosen. Tdarr is closed source: its server ships as JavaScript obfuscated anew at each build, and no changelog was within reach, so what changed was read from the two images. They are built by the same steps on the same base layers, FFmpeg 7.1.4 and HandBrake 1.10.2 among them, with the same environment and the same 617 server modules; of the init scripts only `01-setup-perms` changed, now chowning the directories under `/app/Tdarr_Server` and `/app/Tdarr_Node` and not their files; the seeded `admin` of the row above is new. Run under the stack's definition without `NET_RAW` (section 8) | Moving the pin unread: no changelog says what a release changes, and one can change how Tdarr signs people in, as this one did |
+| **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.95.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Given the seeded key and no account, it makes `admin` as it starts, with the key as its password (`server/createSeededApiKey.js`), which 2.91.01 did not, and so takes no registration from the first start. Observed: anonymous calls to the data API get 401, the key is accepted, `admin` signs in with it, and every registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
+| **Tdarr 2.95.01**, pinned by tag; its digest when chosen was `sha256:6b4dcd9a20dc80a26d06b50378bdfa6955f2d37e413bf4c52d93a4bb37e74afc`, GHCR's and Docker Hub's alike | Its newest release, under an hour old when chosen. Tdarr is closed source: its server ships as JavaScript obfuscated anew at each build, its strings split afresh, and no changelog was within reach, so what changed was read from the images, 2.91.01 against 2.94.03 and 2.94.03 against 2.95.01. Each pair is built by the same steps on the same base layers, FFmpeg 7.1.4 and HandBrake 1.10.2 among them, with the same environment and the same 559 server modules. Of the init scripts only `01-setup-perms` changed, at 2.94.03, to chown the directories under `/app/Tdarr_Server` and `/app/Tdarr_Node` and not their files; at 2.95.01 the node's service waits rather than exits when the internal node is off, which here it is not; and the seeded `admin` of the row above came after 2.91.01, its module's logic and messages the same at 2.95.01. Run under the stack's definition without `NET_RAW`, fresh and over 2.94.03's tree (section 8) | Moving the pin unread: no changelog says what a release changes, and one can change how Tdarr signs people in, as 2.94.03 did |
 | **Bazarr's login is the operator's to set, and `make smoke` fails until it is**: the check fails while Bazarr's page at `/` carries its API key to an anonymous request | Bazarr 1.6.2 ships with no login (`auth.type` null), and with none writes its key into the page it serves anyone; with Form or Basic, only into a signed-in session's (`bazarr/app/ui.py`, `catch_all`). Its API takes the key alone whatever the login (`api/utils.py`, `authenticate`), so an anonymous API call cannot tell the two apart. Observed on its image (section 8). The check also looks for the key from `.env`, should the name the page gives it change. Under Basic, `/` answers 401, so Bazarr's healthcheck takes 401 as well as 200, as the check does | Seeding a login into Bazarr's `config.yaml` before its first start, as qBittorrent's account is: Bazarr keeps the password as an unsalted MD5 (`utilities/helper.py`, `check_credentials`), and it would put one more password in `.env`. Probing Bazarr's API anonymously: it answers 401 with no login at all. A healthcheck that takes 200 alone, as `curl -f` does, holds Bazarr unhealthy under Basic, and with it the stack step's `up --wait` and `make smoke` |
 | **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more; Homarr publishes there too, and reaches nothing but the Pi's 443, by the one exception its own row records | Putting everything on one network gives every container the egress of the most demanding one |
 | **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
@@ -312,7 +312,7 @@ make smoke
    is refused 403). From the first start until someone registers, anyone who
    reaches the route could claim it; behind `chain-admin` and the gateway's
    peer rule that is the operator, the AdGuard-wizard shape the gateway
-   records for itself.~~ **Closed** - Tdarr 2.94.03, given `seededApiKey`
+   records for itself.~~ **Closed** - Tdarr 2.95.01, given `seededApiKey`
    and no account, makes `admin` as it starts, with that key as its
    password, so registration is refused from the first start (section 5).
    An install that already has an account keeps it, and gets no `admin`.
@@ -337,7 +337,7 @@ make smoke
    the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
    alone, which none of them is known to open, and a process run as `PUID`
    holds no capability to lose; `make smoke` after enabling each is the
-   proof. Dispatcharr 0.31.0 and 0.32.0, and Tdarr 2.94.03, have since run
+   proof. Dispatcharr 0.31.0 and 0.32.0, and Tdarr 2.95.01, have since run
    without it, from Docker Hub's copies under GHCR's digests (section 8).
 5. **No GPU in the test environment.** The Intel file was resolved by
    Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
@@ -811,6 +811,24 @@ model `COMPOSE_FILE` starts.
   its password, which the key then no longer opened while the API still
   took it; a restart changed neither. Started without the stack's
   environment, it wrote `"auth": false` and no seeded key.
+- Tdarr 2.95.01 the same way, with `UMASK` as the stack now passes it. Fresh,
+  its init made `abc` 2000:2000 and kept the FFmpeg 7.1.4 it carries; the
+  server and node ran as 2000 with no capability and umask 0002, PID 1 held
+  Docker's defaults less `NET_RAW` (`a80405fb`), a packet socket and a raw
+  ICMP socket were refused, and it listened on 8265 and 8266 alone.
+  `smoke.sh`'s check held, and a wrong key got 401; it logged `Created "admin"
+  user with seeded API key as password`, refused a first registration 403, and
+  `admin` signed in with the key. Started on the `/app/server`, `/app/configs`
+  and `/app/logs` that 2.94.03 had made, where `admin` had changed its
+  password and a global setting had been toggled, it logged `Seeded API key
+  already exists` and made no `admin`: the users table still held one row, the
+  changed password signed in and the key did not, the setting held,
+  registration was refused 403, and the internal node registered. With
+  `UMASK=022` in `.env` the server and node ran at 0022. Without the stack's
+  environment and with the internal node off, it wrote `"auth": false`, and
+  the node's service waited on `sleep infinity` rather than restarting. Its
+  call at start to `api.tdarr.io/api/v2/verify-key`, made by 2.94.03 too, sent
+  the empty `tdarrKey`, not the seeded key.
 - Single sign-on, against Authentik 2026.8.3 with the gateway's MFA blueprint
   applied and Jellyfin 10.11.11: `jellyfin-sso.sh` downloaded plugin 4.0.0.4,
   matched its SHA-256, installed it and restarted Jellyfin once; a second run

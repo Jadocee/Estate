@@ -164,7 +164,7 @@ services:
 
   tdarr:
     <<: *hardening
-    image: ghcr.io/haveagitgat/tdarr:2.94.03
+    image: ghcr.io/haveagitgat/tdarr:2.95.01
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default
@@ -184,7 +184,7 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (server/createSeededApiKey.js at 2.94.03); sign in with
+      # registration (server/createSeededApiKey.js at 2.95.01); sign in with
       # it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
