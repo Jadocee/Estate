@@ -25,6 +25,18 @@ source "${ROOT}/scripts/lib.sh"
 source "${ROOT}/scripts/dns-clients.sh"
 load_env "${ROOT}/.env"
 
+# Every secret here is in .env. The env step makes it 600, but a copy, or one
+# made by hand from .env.example, leaves it at the umask: readable by every
+# local account, keepalived_script included, for the life of the install.
+envmode="$(stat -L -c %a .env 2>/dev/null)"
+if [[ -z "${envmode}" ]]; then
+  bad "could not read the mode of .env"
+elif (( 8#${envmode} & 8#077 )); then
+  bad ".env is mode ${envmode}, so other local accounts can read every secret in it: chmod 600 .env"
+else
+  pass ".env is readable by its owner alone (mode ${envmode})"
+fi
+
 required=(
   TZ DOMAIN
   LAN_IF LAN_SUBNET ROUTER_IP PI_LAN_IP STANDBY_LAN_IP DNS_VIP ADMIN_SUBNET

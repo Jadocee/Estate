@@ -193,7 +193,9 @@ and the parity check in its `validate.sh`.
     `ALERT_URL` and `HEARTBEAT_URL`, whose ntfy topic and check UUID are
     themselves credentials. `tls/`, where `adguard-setup.sh` writes the
     certificate the Pi pins, is per host and kept out too; it holds no key.
-    *Enforced by* `.gitignore`.
+    *Enforced by* `.gitignore`. It is mode 600, as the env step creates it,
+    and `make validate` fails any wider mode, which lets every local account
+    read it, `keepalived_script` included.
 
 ---
 
