@@ -178,7 +178,10 @@ repositories.
    UDP router, which can carry no middleware at all. `gateway.nft` drops such
    callers before Traefik too. `chain-identity` stays confined to Authentik's
    own two routes, `authentik` and `authentik-outpost`, router by router.
-   `validate.sh` enforces all three.
+   `validate.sh` enforces all three. It also holds `lan-only`, `home-only` and
+   `admin-only` to the ranges `.env` gives them, and the CrowdSec plugin's
+   `clientTrustedIPs` to `lan-only`'s, since a range widened behind a name
+   passes every check of names.
 4. **`config/templates/` is rendered; `config/static/` is not.** `render.sh`
    holds the single list of substitutable variables, and every consumer — the
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
@@ -1818,7 +1821,10 @@ Do not act on these again.
 - **plugin-17, nothing holds `clientTrustedIPs` equal to `lan-only` — refuted.**
   True, and no invariant asks it: a caller in one list alone is either refused
   by `lan-only` uninspected or inspected and then admitted
-  (`bouncer.go:341-358`), and neither opens a route.
+  (`bouncer.go:341-358`), and neither opens a route. `validate.sh` holds the
+  two equal all the same: a range added to the list alone, such as the DMZ's,
+  is let through with no ban lookup and no AppSec, so the tripwire never
+  judges it.
 - **plugin-18, unreadable bodies on methods other than POST, PUT, PATCH and
   `DELETE` pass uninspected — refuted.** True (`bouncer.go:735-761`), but no
   inspected caller reaches a backend.

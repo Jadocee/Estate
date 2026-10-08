@@ -4266,7 +4266,7 @@ ROUTESPY
       bad "a router would answer the internet (AGENTS.md invariant 3):"
       printf '%s\n' "${inv3}"
     elif [[ "${http_routers}" -gt 0 ]]; then
-      pass "all $((http_routers + stream_routers)) routers refuse the internet by themselves: each carries lan-only, home-only or admin-only"
+      pass "all $((http_routers + stream_routers)) routers carry lan-only, home-only or admin-only, chains expanded"
     fi
     if [[ -n "${strayid}" ]]; then
       bad "chain-identity is reserved for Authentik's own routes:"
@@ -5772,7 +5772,7 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
                  VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
-                 WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" \
+                 WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
                  python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
 import ipaddress, json, os, re, sys
 
@@ -5832,8 +5832,7 @@ if not internal_ranges:
     out.append("FAIL lan-only is not defined, or declares no sourceRange")
 
 admin = [n for n in (parse("admin-only", r) for r in admin_ranges) if n is not None]
-for r in internal_ranges:
-    parse("lan-only", r)
+internal = [n for n in (parse("lan-only", r) for r in internal_ranges) if n is not None]
 
 chain_admin, chain_internal = chain("chain-admin"), chain("chain-internal")
 if not chain_admin or not chain_internal:
@@ -5943,6 +5942,48 @@ for n in admin:
                    % (n, "outside WG_ADMIN_SUBNET" if admin_peers else "while WG_ADMIN_SUBNET is empty",
                       " (%s)" % admin_peers if admin_peers else ""))
 
+# The router check knows lan-only and admin-only by name alone, so each admits
+# exactly the ranges middlewares.yaml.tmpl gives it from .env: one more is
+# answered on every router carrying it. The CrowdSec plugin lets a caller in
+# its clientTrustedIPs through with no ban lookup and no AppSec, so those are
+# lan-only's (AGENTS.md §4): one more is a source the tripwire never judges.
+def defined(*names):
+    nets = {}
+    for name in names:
+        try:
+            nets[name] = ipaddress.ip_network(os.environ[name], strict=False)
+        except ValueError:
+            pass
+    return nets
+
+lan_wg = defined("LAN_SUBNET", "WG_SUBNET")
+held = []
+if internal_ranges:
+    held.append(("lan-only", "admit", internal, lan_wg, "and every router carrying it answers there",
+                 "which every router carrying it must answer"))
+if admin_ranges:
+    held.append(("admin-only", "admit", admin,
+                 defined("ADMIN_SUBNET", *(["WG_ADMIN_SUBNET"] if os.environ["WG_ADMIN_SUBNET"] else [])),
+                 "and chain-admin answers there", "which chain-admin must answer"))
+plugin = ((mw.get("crowdsec") or {}).get("plugin") or {}).get("crowdsec")
+if isinstance(plugin, dict):
+    # Traefik hands a plugin a string split at its commas (mapstructure's
+    # StringToSliceHookFunc), and the plugin trims each entry.
+    raw = plugin.get("clienttrustedips") or []
+    trusted = [n for n in (parse("the CrowdSec plugin's clientTrustedIPs", str(r).strip())
+                           for r in (raw if isinstance(raw, list) else str(raw).split(","))) if n is not None]
+    held.append(("the CrowdSec plugin", "trust", trusted, lan_wg,
+                 "and lets a caller there through with no ban lookup and no AppSec",
+                 "so AppSec inspects, and may refuse, the household's requests from there"))
+else:
+    out.append("FAIL crowdsec is not defined as the CrowdSec plugin, so what its chains let past it is unverified")
+for who, verb, got, want, beyond, lacking in held:
+    for n in sorted(set(got) - set(want.values()), key=str):
+        out.append("FAIL %s %ss %s beyond %s, %s" % (who, verb, n, " and ".join(want), beyond))
+    for name, n in want.items():
+        if n not in got:
+            out.append("FAIL %s does not %s %s %s, %s" % (who, verb, name, n, lacking))
+
 # The recovery tools' own routers, by name, so a route moved back onto
 # chain-internal is seen whatever the chains say.
 routers = model["routers"]
@@ -5984,6 +6025,7 @@ CHAINPY
   if [[ -z "${chains//[[:space:]]/}" ]]; then
     pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
     pass "the recovery tools are on chain-recovery, the LAN alone; peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
+    pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue
