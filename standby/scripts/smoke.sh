@@ -623,12 +623,23 @@ else
      [[ -z "$(journalctl -q --no-pager --system -o short-unix -r --until "@${ka_start}" -n 1 2>/dev/null)" ]]; then
     rotated=1
   fi
-  rechecked=0
-  grep -qw Reloading <<<"${ka_log}" && rechecked=1
+  # Nor does a line from before the last reload, which keeps the invocation:
+  # make failover reloads, so a complaint it has since fixed would otherwise
+  # fail every run until a restart. The VRRP child logs a bare "Reloading" and
+  # then reads the whole configuration again (keepalived 2.3.3
+  # keepalived/vrrp/vrrp_daemon.c:824); the parent's own "Reloading ..." is no
+  # boundary, since a change it refuses reaches no child. The state is kept
+  # across a reload, so it is read from the whole run. The lines are kept by
+  # index: appending each to one string is quadratic under mawk, Debian's awk.
+  ka_loaded="${ka_log}"; rechecked=0
+  if grep -qx 'Reloading' <<<"${ka_log}"; then
+    rechecked=1
+    ka_loaded="$(awk '$0 == "Reloading" { n = 0 } { kept[++n] = $0 } END { for (i = 1; i <= n; i++) print kept[i] }' <<<"${ka_log}")"
+  fi
   if [[ -z "${ka_log}" && ${rotated} -eq 0 ]]; then
     skip "keepalived's journal — nothing readable for its current run (needs root or the systemd-journal group)"
   else
-    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_log}" | sort -u | head -n 5)"
+    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_loaded}" | sort -u | head -n 5)"
     if [[ -n "${dropped}" ]]; then
       bad "keepalived is active but dropped part of its configuration, and runs on without it:"
       printf '%s\n' "${dropped}" | sed 's/^/      /'
@@ -636,7 +647,7 @@ else
       note "keepalived's start-up lines have rotated out of the 32M journal, so its dropped-script check was"
       printf '      not re-read (make failover reloads it and checks them again)\n'
     else
-      pass "keepalived is active and its journal shows no dropped script or VIP"
+      pass "keepalived is active and its journal shows no dropped script or VIP$( ((rechecked)) && printf ' since its last reload')"
     fi
     # The last transition still in the journal is the current state; with none
     # left, the address says which side of VRRP this host is on.
