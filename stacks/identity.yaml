@@ -53,8 +53,17 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       AUTHENTIK_LOG_LEVEL: info
+    # The image links /data/media to /media, outside this volume, and keeps
+    # uploads below /data/media. Copied onto a fresh volume, that link would
+    # leave every upload in the container's own layer, lost at a recreate and
+    # never backed up, so nocopy. host-prep.sh gives the volume's root to the
+    # image's user and removes a link an earlier copy left.
     volumes:
-      - authentik-media:/data
+      - type: volume
+        source: authentik-media
+        target: /data
+        volume:
+          nocopy: true
       - authentik-templates:/templates
     networks:
       - edge
@@ -107,8 +116,13 @@ services:
       HOMARR_OIDC_CLIENT_SECRET: ${HOMARR_OIDC_CLIENT_SECRET:?HOMARR_OIDC_CLIENT_SECRET must be set in .env}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD must be set in .env}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    # nocopy, as for the server.
     volumes:
-      - authentik-media:/data
+      - type: volume
+        source: authentik-media
+        target: /data
+        volume:
+          nocopy: true
       - authentik-templates:/templates
       # A directory, not the file: a file bind mount pins the inode, and a
       # checkout that replaces the file would leave the worker the old one.

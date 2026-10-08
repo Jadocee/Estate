@@ -1731,6 +1731,44 @@ else
   note "python3 absent — AdGuard's published addresses and Unbound's address were not checked"
 fi
 
+# Authentik keeps uploads below /data/media, which its image links to /media,
+# outside the volume. Copied onto a fresh gw_authentik_media, the link puts
+# every upload in the container's own layer, lost at a recreate and never
+# backed up, so both services mount the volume nocopy.
+if command -v python3 >/dev/null; then
+  akmedia="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'AKMEDIAPY'
+import json, sys
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+    pair = [(name, services[name]) for name in ("authentik-server", "authentik-worker")]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+for name, svc in pair:
+    data = [v for v in svc.get("volumes") or [] if v.get("target") == "/data"]
+    if not data or data[0].get("type") != "volume" or data[0].get("source") != "authentik-media":
+        problems.append("%s does not mount gw_authentik_media at /data, where Authentik keeps its uploads" % name)
+    elif not (data[0].get("volume") or {}).get("nocopy"):
+        problems.append("%s mounts gw_authentik_media at /data without nocopy - on a fresh volume Docker copies "
+                        "the image's /data/media link to /media into it, and every upload lands in the "
+                        "container's own layer, lost at a recreate and never backed up" % name)
+print("\n".join(problems) if problems else "CLEAN")
+AKMEDIAPY
+)"
+  if [[ "${akmedia}" == CLEAN ]]; then
+    pass "Authentik's server and worker mount gw_authentik_media at /data nocopy, so uploads stay in the volume backup.sh archives"
+  elif [[ "${akmedia}" == UNREADABLE ]]; then
+    bad "could not read authentik-server and authentik-worker from 'docker compose config' — where Authentik's uploads land is unverified"
+  else
+    bad "Authentik's uploads would not stay in gw_authentik_media, or the check failed:"
+    printf '%s\n' "${akmedia}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — Authentik's media volume was not checked"
+fi
+
 # adguardhome-sync v0.9.3 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists

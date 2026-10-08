@@ -310,6 +310,16 @@ done
 # first start; on a volume made before that, this is the repair.
 chmod 0700 "$(volume_path gw_adguard_work)"
 
+# Authentik keeps uploads below /data/media, and its image links that to /media
+# (2026.8.3's Dockerfile), outside the volume. stacks/identity.yaml mounts
+# gw_authentik_media nocopy so the link is never copied in, which also leaves
+# the volume's root to root: it is given to the image's user, 1000, which
+# creates /data/media itself. A link an earlier copy left is removed, or
+# uploads would still land in the container's own layer.
+authentik_media="$(volume_path gw_authentik_media)"
+[[ -L "${authentik_media}/media" ]] && rm -f "${authentik_media}/media"
+chown 1000:1000 "${authentik_media}"
+
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
 # to exist before anything creates that container — 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render

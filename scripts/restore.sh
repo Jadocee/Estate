@@ -706,6 +706,14 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
     docker run --rm -v "${vol}:/data" alpine:3.24 chmod 0700 /data
   fi
 
+  # Likewise Authentik's. A backup taken before stacks/identity.yaml mounted it
+  # nocopy holds the media link copied in from the image, which would put
+  # uploads back in the container's own layer; the repair is host-prep.sh's.
+  if [[ "${vol}" == gw_authentik_media ]]; then
+    docker run --rm -v "${vol}:/data" alpine:3.24 \
+      sh -c 'if [ -L /data/media ]; then rm -f /data/media; fi && chown 1000:1000 /data'
+  fi
+
   # The archive above deliberately has no crowdsec.db in it, so putting the
   # snapshot back is part of restoring this volume rather than an extra. Without
   # it the agent starts on an empty database: every ban is gone and every
