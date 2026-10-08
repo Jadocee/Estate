@@ -25,7 +25,7 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
+| `env` | no | creates `.env` at mode 600 and generates the nine secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
@@ -202,7 +202,7 @@ fails, the fix is the configuration, not the check.
 
 Four of the failure modes in AGENTS.md §8 are the same failure — a variable
 that did not arrive — and they are hard to recognise because the substitution
-has one choke point and six callers, whose outputs are owned by five different
+has one choke point and nine callers, whose outputs are owned by six different
 things.
 
 ```mermaid
@@ -219,23 +219,31 @@ flowchart TB
 
   OUT["rendered output<br/>0600 for bouncer/, traefik/crowdsec-lapi-key<br/>and vector/remote.yaml; readable otherwise"]
 
-  subgraph CALLERS["six callers, five owners"]
+  subgraph CALLERS["nine callers, six owners"]
     direction TB
-    C1["config-render container<br/>traefik squid vector crowdsec security-txt"]
+    C1["config-render container<br/>traefik squid vector crowdsec security-txt homepage"]
     C2["host-prep.sh — crowdsec"]
     C3["dmz-setup.sh — nftables network"]
     C4["bouncer-setup.sh — bouncer"]
     C6["failover-setup.sh — keepalived"]
+    C9["uptime-kuma.sh — uptime-kuma"]
     C5["validate.sh — everything, twice"]
+    C7["setup.sh — nftables network"]
+    C8["lan-inventory.sh — nftables traefik crowdsec squid"]
   end
 
   OUT --> C1 --> V1["named volumes:<br/>traefik-conf, squid-conf, vector-conf"]
   C1 --> V7["config/rendered/security-txt<br/>bind-mounted as a directory, so its<br/>server reads each render at once"]
+  C1 --> V8["config/rendered/homepage<br/>bind-mounted as a directory,<br/>which Homepage reads in place"]
   OUT --> C2 --> V2["config/rendered/crowdsec<br/>bind-mounted as ONE file, because<br/>CrowdSec owns /etc/crowdsec"]
+  C1 --> V2
   OUT --> C3 --> V3["/etc/systemd/network/ and<br/>/etc/nftables.conf, installed as root"]
   OUT --> C4 --> V4["/etc/crowdsec/bouncers/... at 0600"]
   OUT --> C6 --> V6["/etc/keepalived/keepalived.conf, root-owned,<br/>replaced only after keepalived -t passes on a candidate"]
+  OUT --> C9 --> V9["Uptime Kuma's monitors and status page,<br/>made through its API from a throwaway tree"]
   OUT --> C5 --> V5["a throwaway tree — the check, not the deployment"]
+  OUT --> C7 --> V10["a throwaway tree, compared with what is installed<br/>to decide whether the firewall step runs"]
+  OUT --> C8 --> V11["a throwaway tree, read for the grants<br/>make inventory reports"]
 ```
 
 The two gates are the whole mechanism. A new variable has to be registered in
@@ -424,7 +432,7 @@ at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
 Both are questions a client has to answer for itself:
 
 ```bash
-make client-env                     # on the Pi: prints nine addressing values, nothing secret
+make client-env                     # on the Pi: prints eleven addressing values, nothing secret
 eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
@@ -595,6 +603,7 @@ openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
+openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by
