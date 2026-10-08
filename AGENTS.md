@@ -2087,7 +2087,7 @@ Do not act on these again.
 | The drill fails with "No backup found" | `schedule.sh` was never run, so the nightly backup timer is not installed |
 | The drill verifies a stale backup | The nightly timer has been failing. No unit names `BACKUP_DEST` — both scripts resolve it from `.env` at run time — so the drill simply picks the newest directory it can find. Check `systemctl list-units --failed 'gateway-*'` |
 | A container starts with an empty subnet or ACL | Only possible by bypassing both `make up` and the `:?` guards — check the variable is in `config-render`'s environment |
-| Archive fills the disk | `LOG_RETENTION_DAYS` raised without re-running `schedule.sh`, which bakes it into the timer |
+| Archive fills the disk | `LOG_RETENTION_DAYS` lowered without re-running `schedule.sh`, which `make reload` runs: it bakes the value into `gateway-log-prune.service`, so the prune keeps the old, longer age. Or `schedule.sh` has never run, and nothing prunes at all |
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured; VMs need `Acquire::http::Proxy` or `http_proxy` |
 | `make inventory-baseline` says no baseline was written: not every source answered | A source was skipped or failed, and the run names it: usually `ADGUARD_USER` and `ADGUARD_PASSWORD` missing from `.env`, or wg-easy down. Fix it and run again. `FORCE=1` records what was seen, and every later run then reports what the missing source sees as NEW |
