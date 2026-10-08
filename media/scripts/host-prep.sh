@@ -79,8 +79,8 @@ for rel in sys.argv[2:]:
         os.fchmod(fd, 0o2775)
     os.close(fd)
 TREES
-chown "${PUID}:${PGID}" "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
-chmod 0750 "${CONFIG_ROOT}" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
+chown "${PUID}:${PGID}" "${CONFIG_ROOT}" "${CONFIG_ROOT}/decluttarr" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
+chmod 0750 "${CONFIG_ROOT}" "${CONFIG_ROOT}/decluttarr" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
 chmod 0700 "${CONFIG_ROOT}/rendered"
 
 # One filesystem, or every import is a copy: link() refuses to cross devices,

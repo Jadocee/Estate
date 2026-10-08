@@ -89,8 +89,9 @@ services:
       bookshelf:
         condition: service_healthy
         required: false
-    # The image runs as root and reads PUID from nowhere; it needs no files of
-    # its own beyond the rendered configuration.
+    # The image runs as root and reads PUID from nowhere. Its one file of its
+    # own is its log, ./logs/logs.txt under its working directory, /app: it
+    # stops at start when it cannot open it (src/utils/log_setup.py at v2.1.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
@@ -99,6 +100,7 @@ services:
       TZ: ${TZ}
     volumes:
       - ${CONFIG_ROOT}/rendered/decluttarr:/app/config:ro
+      - ${CONFIG_ROOT}/decluttarr/logs:/app/logs
     networks:
       - apps
 

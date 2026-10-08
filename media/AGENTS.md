@@ -313,7 +313,15 @@ make smoke
    environment - autobrr, Decluttarr, Bookshelf and Janitorr. Their options
    were verified against their source at the pinned tags; run `make smoke`
    after enabling each. autobrr's API was run from its v1.87.0 source
-   instead, for the seeding check (section 8).
+   instead, for the seeding check (section 8). The reading missed that
+   Decluttarr v2.1.0 writes a file of its own: its log, `./logs/logs.txt`
+   under its working directory, `/app`, made and opened as it starts
+   (`src/settings/_constants.py`, `Paths`; `src/utils/log_setup.py`,
+   `configure_logging`). Read-only and as `PUID`, it stopped at every start,
+   so the default profiles never got past the stack step;
+   `CONFIG_ROOT/decluttarr/logs` is bound there now. Those two calls were
+   run on the image's base, as the stack runs it (section 8); the image
+   itself was not.
 5. **No GPU in the test environment.** The Intel file was resolved by
    Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
    10.11.11 with a stand-in for the card: an `nvidia-smi`, and a wrapper
@@ -2010,3 +2018,11 @@ model `COMPOSE_FILE` starts.
     commands for a device with no tag reached that host through a VLAN 20
     sub-interface, its untagged traffic flowing too; given tag 1's, the same
     sub-interface reached nothing and the untagged traffic was unchanged.
+- Decluttarr's log (section 7, item 4), on `python:3.10.13-slim`, the base of
+  its v2.1.0 image: its two calls at start, from `src/utils/log_setup.py`,
+  run from `/app` as the stack runs the image, read-only, as `2000:2000` and
+  with every capability dropped, stopped on `Read-only file system: 'logs'`.
+  With the directory `host-prep.sh`'s trees now make, owned by `PUID`, bound
+  at `/app/logs`, they wrote `logs.txt` there. `backup.sh`, run on a scratch
+  tree, left `decluttarr/logs` out of the archive and of its database walk
+  by the name `logs`, as it leaves out Janitorr's.
