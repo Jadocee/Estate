@@ -606,6 +606,21 @@ make smoke
     proof of, and Proxmox's nftables backend, `proxmox-firewall`, which a
     host may run instead and which reads the same file through its own
     parser.
+28. **A restore that fails after moving `CONFIG_ROOT` aside leaves the
+    half-restored tree in its place**, and the next backup, nightly or
+    `make backup`, archives it as the newest, which the drill then checks
+    and the prune counts. The gateway's `restore.sh` records an unfinished
+    restore in `/var/lib/gateway-restore/unfinished` and refuses a backup
+    while it stands; this repository's does not. Found closing item 13;
+    the lock keeps a backup from running beside a restore, not after one
+    that failed.
+29. **`plugin_assemblies` and `jellyfin_plugin` follow a link in the middle
+    of the path** to a plugin's directory: `data` or `plugins` replaced by a
+    link would have them read, as root, a tree Jellyfin may not load. The
+    whole-directory check of item 16 opens `jellyfin`, `data` and `plugins`
+    without following one and fails such a link by name, daily in
+    `make smoke`, and the install writes as Jellyfin's account; but
+    `jellyfin-sso.sh --check` run alone passes it.
 
 ---
 
