@@ -9,7 +9,9 @@
 #
 # JELLYFIN_INTRO_SKIPPER=false removes it instead. Jellyfin restarts once when
 # anything changed. With JELLYFIN_API_KEY set, Jellyfin's own account of the
-# plugin is read back: loaded, at the pinned version, and enabled.
+# plugin is read back: loaded, at the pinned version, and enabled. Anything
+# else in Jellyfin's plugins directory, any other plugin among it, fails a
+# converge and --check alike, and is left where it is.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -93,6 +95,93 @@ else
     restart=1
   fi
 fi
+
+# --- the rest of the plugins directory -------------------------------------------
+# Jellyfin takes every directory in it for a plugin and loads every assembly
+# in one, at any depth (PluginManager.cs, DiscoverPlugins and TryGetPluginDlls),
+# so it may hold only the pins in force, each held to its assemblies: Intro
+# Skipper's above, and the SSO plugin's in jellyfin-sso.sh, whose version is
+# read from there, while single sign-on is configured. Beside them Jellyfin
+# keeps its marker, .jellyfin-plugin, and the plugins' settings in
+# configurations, which it would take for a plugin too, given an assembly.
+# Anything else is named and left where it is: an administrator's plugin is
+# theirs to remove, and a planted one is evidence. Jellyfin's account owns the
+# tree, so it is opened from CONFIG_ROOT down by descriptor, and nothing in it
+# is followed or opened but a directory.
+sso=false
+[[ -z "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]] || sso=true
+python3 -I - "${CONFIG_ROOT}" "${wanted}" "${INTRO_SKIPPER_VERSION}" "${sso}" "${ROOT}/scripts/jellyfin-sso.sh" \
+  <<'PY' || fail=1
+import os, re, stat, sys
+root, wanted, version, sso, script = sys.argv[1:]
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_DIRECTORY
+pinned, found = {"Intro Skipper_" + version} if wanted == "true" else set(), []
+if sso == "true":
+    pin = re.search(r"(?m)^SSO_VERSION=(\S+)$", open(script).read())
+    if not pin:
+        print("FAIL  SSO_VERSION could not be read from %s, so Jellyfin's plugins directory was not judged" % script)
+        sys.exit(1)
+    pinned.add("SSO Authentication_" + pin.group(1))
+
+def shown(text):
+    return text if text.isprintable() else ascii(text)
+
+def kind(name, fd):
+    mode = os.lstat(name, dir_fd=fd).st_mode
+    if stat.S_ISLNK(mode):
+        return "a link to " + shown(os.readlink(name, dir_fd=fd))
+    return {stat.S_IFDIR: "a directory", stat.S_IFREG: "a file", stat.S_IFIFO: "a named pipe",
+            stat.S_IFSOCK: "a socket"}.get(stat.S_IFMT(mode), "a device")
+
+# Below the top, in configurations, only an assembly or a link counts. An
+# Intro Skipper directory while JELLYFIN_INTRO_SKIPPER=false is judged above.
+def allowed(top, name, what):
+    if top:
+        return not what.startswith("a link") and not name.lower().endswith(".dll")
+    if what == "a directory":
+        return name in pinned or name == "configurations" or wanted != "true" and name.startswith("Intro Skipper_")
+    return name == ".jellyfin-plugin" and what == "a file"
+
+here, fd = root.rstrip("/"), os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+for part in ("jellyfin", "data", "plugins"):
+    try:
+        what = kind(part, fd)
+        below = os.open(part, flags, dir_fd=fd) if what == "a directory" else None
+    except OSError as exc:
+        what, below = exc.strerror, None
+    if below is None:
+        print("FAIL  %s/%s is not a directory to read (%s): nothing in Jellyfin's plugins directory was judged"
+              % (here, part, what))
+        sys.exit(1)
+    os.close(fd)
+    fd, here = below, here + "/" + part
+todo = [(fd, "")]
+while todo:
+    fd, top = todo.pop()
+    try:
+        names = sorted(os.listdir(fd))
+    except OSError as exc:
+        names = []
+        found.append("%s, which could not be listed (%s)" % (top or ".", exc.strerror))
+    for name in names:
+        path = top + shown(name)
+        try:
+            what = kind(name, fd)
+            if not allowed(top, name, what):
+                found.append("%s, %s" % (path, what))
+            if what == "a directory" and (top or name == "configurations"):
+                todo.append((os.open(name, flags, dir_fd=fd), path + "/"))
+        except OSError as exc:
+            found.append("%s, which could not be read (%s)" % (path, exc.strerror))
+    os.close(fd)
+for entry in sorted(found):
+    print("FAIL  Jellyfin's plugins directory holds %s" % entry)
+if found:
+    print("      only %s and configurations, with no assembly or link in it, belong in %s; nothing was removed"
+          " (docs/05-operations.md)" % (", ".join(sorted(pinned) + [".jellyfin-plugin"]), here))
+    sys.exit(1)
+print("OK    beside the pinned plugins, Jellyfin's plugins directory holds only what Jellyfin keeps there itself")
+PY
 
 if (( restart )); then
   echo "      restarting Jellyfin to load the change"

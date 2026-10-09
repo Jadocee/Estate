@@ -78,7 +78,10 @@ requires a second factor on every login.
   release that changed under the same tag must not load. Every run,
   `make smoke`'s included, hashes the assemblies in place as well, so one
   replaced or added after the install fails the check, and `make sso`
-  installs the pinned build again.
+  installs the pinned build again. Jellyfin loads a plugin from every
+  directory in its plugins directory, so `make smoke` also fails anything
+  there but this plugin, Intro Skipper and what Jellyfin keeps itself, and
+  leaves it in place.
 - **Groups decide.** Members of `JELLYFIN_SSO_USER_GROUP` get an account, of
   `JELLYFIN_SSO_ADMIN_GROUP` an administrator's; anyone else Authentik
   authenticates is refused, and no account is made. The groups come from the

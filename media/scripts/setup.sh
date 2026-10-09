@@ -16,7 +16,10 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall seed stack seeding plugins sso dashboard transcode schedule smoke)
+# sso comes before plugins: the plugins step fails anything in Jellyfin's
+# plugins directory but the pins, and the sso step is what replaces the SSO
+# plugin's previous version once its pin moves.
+STEPS=(preflight env validate host firewall seed stack seeding sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
@@ -26,14 +29,14 @@ declare -A WHAT=(
   [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
-  [plugins]="Jellyfin's pinned plugins: Intro Skipper (root)"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
+  [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
   [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
   [schedule]="the heal, backup, drill and smoke timers (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall seed stack seeding plugins sso dashboard transcode schedule)
+RELOAD_STEPS=(env validate host firewall seed stack seeding sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do

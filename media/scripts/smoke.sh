@@ -252,7 +252,7 @@ jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 
 if plugins_out="$("${ROOT}/scripts/jellyfin-plugins.sh" --check 2>&1)"; then
-  pass "Jellyfin's pinned plugins match .env: Intro Skipper $([[ "${JELLYFIN_INTRO_SKIPPER:-true}" == true ]] && echo installed || echo absent)"
+  pass "Jellyfin's pinned plugins match .env, and no other is in its plugins directory: Intro Skipper $([[ "${JELLYFIN_INTRO_SKIPPER:-true}" == true ]] && echo installed || echo absent)"
   printf '%s\n' "${plugins_out}" | grep '^skip' | sed 's/^/      /'
 else
   bad "Jellyfin's pinned plugins fail their check:"
