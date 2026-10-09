@@ -29,6 +29,10 @@ python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is requi
 # out and the run would still succeed, so nothing would report it.
 [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || command -v age >/dev/null ||
   { echo "BACKUP_AGE_RECIPIENT is set, and age is required to encrypt .env to it: apt install age." >&2; exit 1; }
+# Waits for the run before it, a drill or a person's backup taking minutes:
+# refused, the night would have no archive. An hour is half the unit's
+# TimeoutStartSec (schedule.sh), and the stamp is taken once it has the lock.
+backup_lock 60
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 install -d -m 0700 "${BACKUP_DEST}"

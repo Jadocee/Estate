@@ -218,7 +218,8 @@ The contract, all of it:
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the `br-*` wildcard the gateway's old `vms/media` template carried; the gateway's AGENTS.md section 7.1 records it closed here. The networks are declared now, with their bridge names pinned | A `br-*` wildcard trusts whatever Docker creates next |
 | **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace, **and what the next boot loads**: `/etc/nftables.conf`, `nftables.service` enabled, and its drop-in | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8. The live table and the file alone passed a disabled unit and a missing drop-in, which only the end of a kept apply writes, so an apply cut short after installing the file, or `systemctl disable nftables`, read as nothing to do until a reboot loaded no table. A run that finds only the unit or its drop-in missing writes them without asking for `keep`: the table in force and `/etc/nftables.conf` are already what `.env` renders. A stale `/etc/nftables.conf` beside a correct table is applied and kept like any other change, prompt and all | Reverting to a file comparison makes the check unable to see live drift; leaving the unit and the drop-in out of it passes a VM whose next boot opens every published port to the LAN |
 | `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
-| **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there stays (section 7) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
+| **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there, the next run removes (next row) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
+| **One lock for `backup.sh`, the drill and `restore.sh`**, `/run/selfhost-media/backup.lock`, taken before any working file is made; holding it, each removes what a run killed outright left in `BACKUP_DEST`, by name and a link as a link. A backup waits up to an hour for it and a drill half an hour; a restore refuses | A run ended by SIGKILL or a power cut runs no trap, and its `.staging-*`, a copy of `CONFIG_ROOT`, its `media-*.tar.gz.partial`, or a drill's or a restore's `.unpack-*`, a whole archive unpacked with every app's keys, stayed for good, each taking room every later night needs (section 8). While the lock is held none of them is a live run's: every process that inherited it holds it, so a `tar` outliving its killed script keeps the next run waiting until it exits. The timers can overlap: a backup still running at 04:40 on a Sunday meets the drill, and `Persistent=true` starts both within twenty minutes of the boot after a Sunday morning the VM was off (systemd.timer(5) at v257, with `RandomizedDelaySec`). Refused, a drill would fail and alert for nothing, and a backup would leave the night without an archive, for a drill or a person's backup that takes minutes; so each waits up to half its unit's `TimeoutStartSec`, saying so, then fails naming the lock, and a drill that waited takes the archive just written. A restore is a person's, who can run it again, and refuses at once: one queued behind another is never wanted. At its prompt it holds the lock too, its `.unpack-*` in place. Neither script runs the other, and a restore's checks run in its own process, so nothing waits on a lock it holds. Under `/run`, at 0700, as the gateway's `backup.sh` keeps its own: in `/run/lock` any account can make the file first and hold it. Where it cannot be made the run refuses, having written nothing | Sweeping without the lock removes a drill's `.unpack-*` from under it, or a backup's staging. A lock in `/run/lock`, or in a file another account can open, lets that account hold every backup off. A drill that refuses fails whenever the timers overlap; a restore that waits begins again, prompt and all, once the one it queued behind has finished; a wait past the unit's `TimeoutStartSec` ends in systemd's stop instead, which names no lock |
 | The backup **copies plain files live**, and takes tar's exit 1 as a copy | Stopping the stack nightly would take Jellyfin and the downloads down for the length of the copy. A database read while it is written can restore to something that does not open, so SQLite goes through its backup API and Postgres through `pg_dump`; every other file is taken as tar finds it. GNU tar 1.35 exits 1 for a file that changed, shrank or went while it read the tree, and, as this backup runs it, for nothing else (`src/create.c`, `src/misc.c`; Debian 13's tar 1.35+dfsg-3.1 was observed doing the same). It archives the rest, and a file that shrank as what it had read, padded with zeros to the size it began with: a copy of no moment of that file, torn as a file rewritten in place at its own size is torn, and taken with the rest. `--warning=no-file-changed` hides the message and keeps the 1. 2 is a failure, and fails the run. Each app's account owns its tree and can swap a database there for a link, and SQLite, given a path, follows one; so the snapshot step finds databases by descriptor, never through a link, and keeps a copy only if SQLite opened the very file it checked, by device and inode | Treating 1 as a failure fails every night a writer overlaps the run - qBittorrent saving resume data, Jellyfin's trickplay task, daily at 03:00 (`TrickplayImagesTask.cs`) - and that night has no archive at all. Checking a database by name and then opening it by name archived another app's database under the first's name, for a restore to hand to the first (section 8) |
 | **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only, and `validate.sh` holds them to it: it fails any other mount of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` | Mounting downloads and library separately doubles every import's disk use without an error. A second mount for the download side, or a writable one for Jellyfin, hands it the library |
 | **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
@@ -438,7 +439,7 @@ make smoke
     Backups, gives. Moving them to the HDD would give Dispatcharr a mount of
     `DATA_ROOT`, a decision of its own beside the one-`/data`-tree row
     (section 5).
-13. **A backup, a drill or a restore killed outright leaves its working
+13. ~~**A backup, a drill or a restore killed outright leaves its working
     files.** A run ended by SIGKILL or a power cut runs no trap, so a backup's
     `.staging-*` directory, a copy of `CONFIG_ROOT`, and its
     `media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`, a
@@ -448,7 +449,15 @@ make smoke
     archive can outgrow `/tmp` (section 5, the one-HDD row). Sweeping them at
     the start would need a lock, as the gateway's `backup.sh` takes, so that
     one run cannot remove another's work, and would cover `.unpack-*` as well;
-    neither `backup.sh` nor `restore.sh` here takes one.
+    neither `backup.sh` nor `restore.sh` here takes one.~~ **Closed** -
+    `backup.sh`, the drill and `restore.sh` take one lock,
+    `/run/selfhost-media/backup.lock`, before any working file is made, and
+    with it held remove what a run killed outright left in `BACKUP_DEST`, by
+    name and a link as a link, naming each (`backup_lock` in
+    `scripts/lib.sh`). A backup and a drill wait for it, and a restore
+    refuses (section 5). Run on scratch trees with a stand-in for `docker`,
+    on this host and in Debian 13's userland; the timers were not run under
+    systemd (section 8).
 14. ~~**A Jellyfin 12 pin needs `validate.sh` and `check-tags.sh` moved
     first.** Jellyfin's releases from 12 have two version parts (`12.0`,
     `12.1`), and linuxserver publishes them only as build tags such as
@@ -745,6 +754,54 @@ model `COMPOSE_FILE` starts.
   anything. Held once unpacked and sent SIGKILL, a drill left its
   `.unpack-*`, which the next drill did not remove; sent SIGTERM, it removed
   its own.
+- The lock and the sweep, with copies of `backup.sh`, `restore.sh` and
+  `lib.sh` run as root on scratch trees of two SQLite databases and 150 MiB
+  of random data, a stand-in for `docker`, and stubs for `host-prep.sh` and
+  `homarr.sh` that recorded whether the lock was held; on this host, and
+  the first five again in Debian 13.7's userland (bash 5.2.37, util-linux
+  2.41.5, findutils 4.10.0, coreutils 9.7):
+  - a backup SIGKILLed with its process group while tar wrote the archive
+    left its `.staging-*`, 157 MB, and a 22 MB `.partial`, and a drill so
+    killed while it unpacked left its `.unpack-*`. Every backup and drill
+    after them exited 0 and left them, and one more of each killed left
+    six. Now the next run, a backup or a drill, removes each, naming it,
+    and exits 0, and the one after finds none;
+  - a backup and a drill started 0.3 s apart, either way round, and two
+    backups or two drills, ran side by side, the drill checking the archive
+    before the one being written. Now the second says it is waiting and for
+    how long, and starts as the first ends: a drill behind a backup checks
+    the archive just written, and a backup behind a drill is stamped when
+    it took the lock;
+  - a restore started beside a backup, a drill or a restore at its prompt
+    unpacked beside it and reached its prompt; answered `restore` beside a
+    backup, it replaced `CONFIG_ROOT` while the backup read it, and that
+    backup's archive, the newest, held the tree from before the restore.
+    Now a restore refuses at once, exit 1, having made nothing and called no
+    Compose. A whole restore, with a backup and a drill started while it
+    waited at its prompt, held the lock through `host-prep.sh` and
+    `homarr.sh` and finished; the backup then archived the restored tree,
+    and the drill checked that archive;
+  - links named `.staging-x`, `.unpack-x` and
+    `media-20261009-000000.tar.gz.partial`, to two directories and a file
+    outside `BACKUP_DEST`, and a `.staging-y` holding a link to a third, were
+    removed, the links as links, with every entry and checksum outside as
+    before; `media-x.tar.gz`, two prior archives and nine other near names,
+    `.staging`, `.unpackx` and `media-x.tar.gz.part` among them, were kept;
+  - on five sets of archives, with `BACKUP_KEEP` from 1 to 5 and a stamp
+    later than tonight's among them, the prune removed and the drill chose
+    the same archives as before;
+  - on this host alone: a backup's script SIGKILLed alone while its tar
+    wrote left the tar running, holding the lock, and the next backup
+    waited, swept 7 ms after the tar exited, and wrote its archive, where
+    before it ran beside the tar and the staging and a whole `.partial`
+    stayed. With `/run` read-only, a backup, a drill and a restore each
+    refused, `BACKUP_DEST` not made. With the lock held past the wait, a
+    minute read as a second in a copy, the drill failed after 30 seconds
+    and a backup after 60, naming the lock. `nobody` could not open the
+    lock file, and made and locked one in `/run/lock`. Run as `nobody`, with
+    no archive named, one missing, `BACKUP_KEEP=0` or `BACKUP_DEST` missing,
+    each script said and did what it did before. Not run: the timers under
+    systemd, and a power cut, for which the process group's SIGKILL stood.
 - The drill, against the pinned Postgres image: a dump truncated, replaced
   with text or with its header changed, and a good one with an image Docker
   could not pull (its exit 125), the daemon unreachable (exit 1) or an image

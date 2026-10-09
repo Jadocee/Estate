@@ -151,6 +151,18 @@ every database, and has `pg_restore` read every dump to its end. It touches
 nothing live, which is why it can run unattended. Both refuse a corrupted
 database and a tampered archive; that was tested.
 
+A backup, a drill and a restore take one lock,
+`/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
+waits up to an hour for the run that holds it and a drill up to half an hour,
+each saying so, and then fails naming the lock; a restore refuses at once, so
+run it again once the other has finished. A restore left at its prompt holds
+the lock too, and a backup that starts meanwhile fails once its hour is up.
+Holding the lock, each first removes what a run killed outright left in
+`BACKUP_DEST`, and names it: a backup's `.staging-*` directory and
+`media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`. SIGKILL,
+or a power cut, runs none of a run's own cleanup, and these are a copy of
+`CONFIG_ROOT` or a whole archive unpacked.
+
 To restore:
 
 ```bash
