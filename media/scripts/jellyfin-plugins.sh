@@ -89,10 +89,16 @@ else
   elif [[ "${mode}" == check ]]; then
     echo "FAIL  Intro Skipper is installed, and JELLYFIN_INTRO_SKIPPER=false - make plugins"
     fail=1
-  else
-    rm -rf "${present[@]}"
+  # As Jellyfin's account, from the plugins directory's parent, as
+  # jellyfin_plugin removes a version: that account owns the tree, so the
+  # removal can reach nothing it could not already remove.
+  elif (cd -- "${plugins%/*}" && setpriv --reuid="${PUID}" --regid="${PGID}" --clear-groups -- \
+          find "${plugins##*/}" -mindepth 1 -maxdepth 1 -type d -name 'Intro Skipper_*' -exec rm -rf {} +); then
     echo "SET   removed Intro Skipper, as JELLYFIN_INTRO_SKIPPER=false declares"
     restart=1
+  else
+    echo "FAIL  Intro Skipper could not be removed from ${plugins} as Jellyfin's account; nothing else was tried"
+    fail=1
   fi
 fi
 
