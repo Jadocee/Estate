@@ -110,25 +110,64 @@ echo "Trees ready under ${CONFIG_ROOT}, owned by ${account}:${group}, linkding's
 # from inside each container's own namespace, so a lookup crosses the forward
 # chain from the container's address. Monica's mail on pers-ingress depends on
 # that, its two fixed addresses being the only ones there admitted to them.
+#
+# These five keys are this script's, each set whole: log-opts belongs to the
+# log driver, and an option of another driver's would stop Docker starting.
+# Every other key in daemon.json is the owner's - a registry mirror, say, to
+# stay under Docker Hub's pull limit - and is kept as it is, where writing
+# the file whole would drop it. A file that does not read as one JSON object,
+# or names a key twice, is refused rather than replaced: what it holds would
+# be lost.
 mkdir -p /etc/docker
 candidate="$(mktemp)"
-DNS_SERVERS="${DNS_SERVERS}" python3 - "${candidate}" <<'DAEMON'
+merged="$(DNS_SERVERS="${DNS_SERVERS}" python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
 import json, os, sys
-config = {
+ours = {
     "userland-proxy": False,
     "live-restore": True,
     "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
     "log-driver": "json-file",
     "log-opts": {"max-size": "10m", "max-file": "3"},
 }
-with open(sys.argv[1], "w") as fh:
+# Written back, a key given twice keeps one of its two values, and which one
+# Docker read is not for this script to guess.
+def once(pairs):
+    keys = [k for k, _ in pairs]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise ValueError("it names " + ", ".join(twice) + " twice")
+    return dict(pairs)
+try:
+    # utf-8-sig: a byte order mark, which Docker itself reads past, is no reason
+    # to refuse the file.
+    with open(sys.argv[1], encoding="utf-8-sig") as fh:
+        text = fh.read()
+    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
+    if not isinstance(have, dict):
+        raise ValueError("it is not a JSON object")
+except FileNotFoundError:
+    have = {}
+except (OSError, ValueError) as e:
+    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys in it", file=sys.stderr)
+    print("that are not this script's cannot be kept. Nothing was changed. Correct it, or move", file=sys.stderr)
+    print("it aside if nothing in it is wanted, then run this again.", file=sys.stderr)
+    sys.exit(1)
+config = {**have, **ours}
+with open(sys.argv[2], "w") as fh:
     json.dump(config, fh, indent=2)
     fh.write("\n")
+# Compared as JSON, where false and 0 differ, and not as text: a file that
+# says the same in another layout is left alone, and Docker not restarted.
+same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
+print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
 DAEMON
-if cmp -s "${candidate}" /etc/docker/daemon.json; then
+)" || { rm -f "${candidate}"; exit 1; }
+kept="${merged#*|}"
+if [[ "${merged%%|*}" == same ]]; then
   echo "Docker daemon configuration already correct - not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
+  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter label=com.docker.compose.project=personal 2>/dev/null)" ]]; then

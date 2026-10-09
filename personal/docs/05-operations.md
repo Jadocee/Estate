@@ -161,8 +161,9 @@ either.
 `BACKUP_DEST` is on the disk it backs up, so the archives undo a mistake made
 in an app but not a lost disk. Set both of these, and the `schedule` step
 installs `personal-backup-push.timer`, which encrypts each night's newest
-archive whole and copies it off at about 03:30, an hour and a half after the
-backup:
+archive whole and copies it off at about 03:50, after the backup and once
+selfhost-apps' own push and selfhost-media's backup have started (Timers,
+below):
 
 ```bash
 # .env
@@ -230,7 +231,7 @@ the compromise.
 | Timer | When | Runs | Bound |
 |---|---|---|---|
 | `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours; it starts without Docker, which only the dumps need |
-| `personal-backup-push.timer` | nightly at 03:30, likewise; with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours; it needs the network, not Docker |
+| `personal-backup-push.timer` | nightly at 03:50, likewise; with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours; it needs the network, not Docker |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
 | `personal-household.timer` | five minutes after boot, then fifteen after each run ends; with `HOUSEHOLD_MIRROR=true` | `scripts/household.sh mirror` | 10 minutes |
@@ -241,7 +242,10 @@ the household mirror's when their settings are off, so none keeps firing on
 a setting that is gone; `make smoke` fails a timer `.env` asks for that is
 not waiting, and one it does not ask for that is. The backup's time keeps
 clear of selfhost-apps' backup at about 02:40 and selfhost-media's at about
-03:15, each with its own twenty minutes, on the same host's one disk. A
+03:15, each with its own twenty minutes, on the same host's one disk. The
+push's starts after selfhost-apps' own push, 03:30 to 03:50, which shares
+the house's uplink, and after selfhost-media's backup, 03:15 to 03:35, has
+begun reading that disk; it waits for this VM's backup in any case. A
 unit waiting for a Docker that never reports itself started gives up
 fifteen minutes after its own bound, and its alert says so.
 
@@ -289,6 +293,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | A partner cannot sign in to linkding | Their Authentik account has no e-mail address, or one another account here already holds |
 | `make smoke` says Monica's `/register` is open | It has no account, and whoever registers first owns it: register now (docs/02-install.md, section 4) |
 | `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
+| `make validate` notes `MONICA_MAIL_PORT=587` | On 587 Monica sends its password in clear to a server that offers no STARTTLS, or whose offer is stripped on the way: use 465 with `ssl` where the provider has it (docs/02-install.md, section 4, step 6) |
 | Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log; or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses, which a name resolving to an address at home never does, the firewall granting the internet alone |
 | `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `docker compose logs monica-scheduler` |
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
@@ -306,6 +311,9 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_PERSONAL_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6); the VM's **Firewall > Log** names what was dropped |
+| A container started by hand with `docker run` reaches the internet and nothing at home | By design: table inet personal holds Docker's default bridge, `docker0`, to `DNS_SERVERS` and the internet, as `personal_direct` (AGENTS.md section 5). Test a host at home from the VM itself, not from a container |
+| `make validate` fails the firewall's shape: a chain accepts more than it should or lacks a drop, or a set holds more than `.env` gives it | `config/templates/nftables/personal.nft.tmpl` was changed so that the LAN, SSH or a bridge would reach more than the house allows; the line quotes the rule as nft prints it, and AGENTS.md section 3, invariant 16, gives the shape it must keep. Where nft could not list the table, `make validate` notes instead that the shape was not checked |
+| `host-prep.sh`, or the `host` step, refuses: `/etc/docker/daemon.json` cannot be read as Docker's settings | It is not one JSON object, does not parse, or names a key twice, so the keys in it that are not this stack's cannot be kept, and nothing was changed. Correct it, or move it aside if nothing in it is wanted, then run the step again |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` does not name `VM_PERSONAL_HOST`, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_PERSONAL_HOST` is not this VM's address |
 | `make backup` fails: `personal-ghostfolio-db is not running` | The database was not dumped, and its files are never archived: `make up`, then `make backup` |

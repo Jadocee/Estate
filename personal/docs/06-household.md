@@ -137,10 +137,12 @@ sign in (docs/02-install.md).
    PY
    ```
 
-   and put it in `.env` as `HOUSEHOLD_TOKEN`. Each sign-in makes a session of
-   its own, and any of them works. It must be `actual-bot`'s, an ordinary
-   user's: the owner's, an administrator's, would let the job open every
-   budget on the server, and `make smoke` fails it. To take the job's
+   and put it in `.env` as `HOUSEHOLD_TOKEN`. In a stand-in house, with
+   `actual-bot` signed in through a stand-in for Authentik, it printed the
+   token the browser held (AGENTS.md section 8). Each sign-in makes a
+   session of its own, and any of them works. It must be `actual-bot`'s, an
+   ordinary user's: the owner's, an administrator's, would let the job open
+   every budget on the server, and `make smoke` fails it. To take the job's
    access away, disable `actual-bot` in Actual's **User Directory**:
    Actual deletes a disabled user's sessions (`account-db` in 26.9.0, read,
    not run). Disabling it in Authentik alone does not, as Actual checks a

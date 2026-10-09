@@ -263,14 +263,21 @@ if mailer == "smtp":
     # The firewall lets Monica's two addresses reach the internet on these
     # two ports and nowhere else, so any other would time out every mail.
     if port and port not in ("465", "587"):
-        fail(f"MONICA_MAIL_PORT={port!r}: the firewall lets Monica send on 465 and 587 alone - 587 with tls, 465 with ssl")
+        fail(f"MONICA_MAIL_PORT={port!r}: the firewall lets Monica send on 465 and 587 alone - 465 with ssl, or 587 with tls")
     # Monica 4.1.2's mailer encrypts by the port, whatever this says: TLS
-    # from the start on 465, and STARTTLS wherever the server offers it
-    # (MailManager::createSmtpTransport, Symfony's EsmtpTransport). It is
-    # held to the two names .env.example gives it all the same, for the
-    # release that reads it.
+    # from the start on 465, the server's certificate checked; on 587,
+    # STARTTLS only where the server offers it (MailManager::
+    # createSmtpTransport, Symfony Mailer 6.4.7's EsmtpTransport, which has
+    # no way to require it), and AUTH after it either way. A server that
+    # offered none received the password in clear, so 587 is noted. The
+    # encryption is held to the two names .env.example gives it all the same,
+    # for the release that reads it.
+    if port == "587":
+        note("MONICA_MAIL_PORT=587: Monica uses STARTTLS there only when the server offers it, and cannot insist,"
+             " so where the offer is missing or stripped on the way its password and every mail go in clear -"
+             " 465 with ssl is TLS from the first byte (.env.example)")
     if enc and enc not in ("tls", "ssl"):
-        fail(f"MONICA_MAIL_ENCRYPTION={enc!r} must be tls, with 587, or ssl, with 465")
+        fail(f"MONICA_MAIL_ENCRYPTION={enc!r} must be ssl, with 465, or tls, with 587")
     if parsed(ipaddress.ip_address, host) and not ipaddress.ip_address(host).is_global:
         fail(f"MONICA_MAIL_HOST={host} is not on the internet, where the firewall lets Monica's mail go, and nowhere else")
 elif mailer == "log" and "people" in profiles:
@@ -454,7 +461,8 @@ else
   esac
   # The rules as nft reads them, for the invariants below: 172.29.1.11/32,
   # 2887581963 and 0xac1d010b are each 172.29.1.11 to it. Loaded in a scratch
-  # namespace, as firewall.sh --check does.
+  # namespace, as firewall.sh --check does, and listed twice: as JSON to be
+  # read, and as nft prints each rule, by its handle, to name one in a failure.
   if [[ "${nft_rc}" -eq 0 ]]; then
     if [[ $EUID -eq 0 ]]; then
       scratch=(unshare --net)
@@ -463,9 +471,306 @@ else
     else
       scratch=(sudo -n unshare --net)
     fi
-    "${scratch[@]}" sh -c 'nft -f "$1" && nft -j list table inet personal' sh "${nft_file}" \
-      > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
+    "${scratch[@]}" sh -c 'nft -f "$1" && nft -s -a list table inet personal && echo "@@JSON@@" && nft -j list table inet personal' \
+      sh "${nft_file}" > "${work}/nft.both" 2>/dev/null || : > "${work}/nft.both"
+    awk '/^@@JSON@@$/ { exit } { print }' "${work}/nft.both" > "${work}/nft.txt"
+    awk 'json { print } /^@@JSON@@$/ { json = 1 }' "${work}/nft.both" > "${work}/nft.json"
   fi
+fi
+
+# --- the firewall's shape ---------------------------------------------------
+# That it parses says nothing of what it lets through, and the invariants
+# below read only the exceptions keyed to fixed addresses. Read as nft lists
+# it, each part the house relies on is held to its shape here, so a rule
+# deleted, widened, or added ahead of the drop it would defeat fails before
+# the VM, where Proxmox's firewall would be the one thing left in its way:
+#   input       policy drop, and nothing accepted but replies, loopback,
+#               the listed ICMP, DHCP's answer, and SSH on LAN_IF from
+#               @ssh_from, which holds the Pi and ADMIN_SUBNET alone
+#   the LAN     the Pi's DNAT'd connections accepted, then all else from
+#               LAN_IF dropped, and nothing else that takes a LAN packet
+#               accepted ahead of that drop
+#   way out     what each declared bridge sends out of LAN_IF ends in a
+#               drop: of every private address from personal_direct and
+#               docker0, of everything from the rest. Nothing is accepted
+#               ahead of it but DNS to DNS_SERVERS, Authentik on the Pi's
+#               443 (never from docker0) and the internet, from the rest on
+#               Monica's 465 and 587 alone; the sources each exception is
+#               keyed to are held to the fixed addresses below
+#   undeclared  what any other bridge sends, or is sent, dropped, and
+#               nothing that hands one the LAN accepted ahead of the drop
+# docker0 is Docker's default bridge, which an ad hoc docker run and the
+# household job's build use, and is held to personal_direct's rule.
+if [[ -s "${work}/nft.json" ]]; then
+  shape="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" \
+           python3 - "${work}/nft.json" "${work}/nft.txt" <<'SHAPE'
+import ipaddress, json, os, re, sys
+
+E, out = os.environ, []
+def fail(msg): out.append("FAIL " + msg)
+lan, pi = E["LAN_IF"], ipaddress.ip_address(E["PI_LAN_IP"])
+admin = ipaddress.ip_network(E["ADMIN_SUBNET"], strict=False)
+resolvers = {ipaddress.ip_address(s.strip()) for s in E["DNS_SERVERS"].split(",") if s.strip()}
+declared, internet = [], {"docker0"}
+for line in E["NETWORKS"].splitlines():
+    name, _, _, _, bridge, _ = line.split("|")
+    declared.append(bridge)
+    # The one network whose class is the internet (smoke.sh's INTERNET).
+    if name == "personal_direct":
+        internet.add(bridge)
+named = set(declared) | {lan}
+
+listing = json.load(open(sys.argv[1]))["nftables"]
+shown = {}
+for line in open(sys.argv[2]):
+    m = re.fullmatch(r"\s*(.*?)\s*# handle (\d+)\s*", line)
+    if m and not m.group(1).endswith("{"):
+        shown[int(m.group(2))] = m.group(1)
+def show(rule):
+    return shown.get(rule.get("handle")) or f"the rule at handle {rule.get('handle')}"
+chains = {c["name"]: c for c in (i.get("chain") for i in listing) if c}
+sets = {s["name"]: s for s in (i.get("set") for i in listing) if s}
+rules = {}
+for item in listing:
+    if item.get("rule"):
+        rules.setdefault(item["rule"].get("chain"), []).append(item["rule"])
+
+# A rule as its verdict, each thing it matches as (op, values), and whatever
+# else it does but count and log - a limit, a mangle - which narrows or
+# changes it in a way this does not read, so it never passes for a shape.
+# A verdict map chooses its verdict packet by packet, so it is one too, and
+# one this does not read.
+VERDICTS = ("accept", "drop", "reject", "return", "jump", "goto", "queue", "continue", "vmap")
+def parse(rule):
+    verdict, matches, extra = None, {}, []
+    for e in rule.get("expr") or []:
+        kind = next(iter(e), None) if isinstance(e, dict) else None
+        if kind in VERDICTS:
+            verdict = kind
+        elif kind == "match":
+            left, right = e["match"].get("left") or {}, e["match"].get("right")
+            if isinstance(left.get("meta"), dict):
+                key = f"meta {left['meta'].get('key')}"
+            elif isinstance(left.get("payload"), dict):
+                key = f"{left['payload'].get('protocol')} {left['payload'].get('field')}"
+            elif isinstance(left.get("ct"), dict):
+                key = f"ct {left['ct'].get('key')}"
+            else:
+                key = json.dumps(left, sort_keys=True)
+            items = right["set"] if isinstance(right, dict) and "set" in right else right if isinstance(right, list) else [right]
+            values = frozenset(v if isinstance(v, str) else json.dumps(v, sort_keys=True) for v in items)
+            # ct state in { established, related } is one of them, as == is.
+            op = "==" if e["match"].get("op") == "in" else e["match"].get("op")
+            if key in matches:
+                extra.append(key)
+            matches[key] = (op, values)
+        elif kind not in ("counter", "log"):
+            extra.append(str(kind))
+    return verdict, matches, extra
+def among(m, key, allowed):
+    op, values = m.get(key, ("", frozenset()))
+    return op == "==" and bool(values) and values <= allowed
+def can(m, key, name):
+    """Whether an iifname or oifname match can take NAME: absent, it takes every interface."""
+    for k in (f"meta {key}", f"meta {key[:3]}"):
+        if k in m:
+            op, names = m[k]
+            hit = any(n == name or (n.endswith("*") and name.startswith(n[:-1])) for n in names)
+            # A named set of interfaces is not read here, so it may hold NAME.
+            if hit != (op == "==") and not any(n.startswith("@") for n in names):
+                return False
+    return True
+def only(m, key, name):
+    """Whether NAME is one of the interfaces the rule names, by name and by == alone."""
+    op, names = m.get(f"meta {key}", ("", frozenset()))
+    return op == "==" and name in names and f"meta {key[:3]}" not in m
+def foreign(m):
+    """Whether an iifname match can take a bridge neither declared nor docker0."""
+    for k in ("meta iifname", "meta iif"):
+        if k in m and m[k][0] == "==" and m[k][1] <= named | {"docker0"}:
+            return False
+    return True
+def replies(m):
+    return among(m, "ct state", {"established", "related"})
+def admits(verdict):
+    # A return from a base chain is its policy, which is accept in forward.
+    return verdict in ("accept", "return")
+def spans(name):
+    s = sets.get(name)
+    if s is None:
+        return None
+    got = []
+    for v in s.get("elem") or []:
+        if isinstance(v, dict) and isinstance(v.get("elem"), dict):
+            v = v["elem"].get("val")
+        if isinstance(v, dict) and isinstance(v.get("prefix"), dict):
+            n = ipaddress.ip_network(f"{v['prefix']['addr']}/{v['prefix']['len']}", strict=False)
+            got.append((n[0], n[-1]))
+        elif isinstance(v, dict) and isinstance(v.get("range"), list):
+            got.append(tuple(map(ipaddress.ip_address, v["range"])))
+        else:
+            got.append((ipaddress.ip_address(v), ipaddress.ip_address(v)))
+    return got
+def listed(got):
+    return ", ".join(str(lo) if lo == hi else ", ".join(map(str, ipaddress.summarize_address_range(lo, hi)))
+                     for lo, hi in got) or "nothing"
+
+for name in sorted(set(chains) - {"input", "forward"}):
+    fail(f"table inet personal has a chain {name}, which nothing here reads, so what it lets through is unchecked")
+for chain in ("input", "forward"):
+    for r in rules.get(chain, []):
+        verdict = parse(r)[0]
+        if verdict in ("jump", "goto", "queue", "vmap"):
+            how = "a verdict map" if verdict == "vmap" else verdict
+            fail(f"the firewall's {chain} chain hands packets on with {how}, which this does not follow: {show(r)}")
+
+# The sets the exceptions name, as .env renders them.
+got = spans("pi")
+if got != [(pi, pi)]:
+    fail(f"the firewall's set pi holds {listed(got or [])}, not PI_LAN_IP alone - every address in it reaches the apps"
+         " as Traefik does, round the gateway's forward authentication")
+got = spans("ssh_from")
+# auto-merge joins the Pi to ADMIN_SUBNET where the two touch, a Pi at .240
+# beside .224/28 listing as one range, so a range is held to them address
+# by address, not by its two ends: what is left of it once both are taken
+# out must be nothing.
+alone = ipaddress.ip_network(f"{pi}/32")
+def beyond(lo, hi):
+    rest = list(ipaddress.summarize_address_range(lo, hi))
+    for keep in (alone, admin):
+        rest = [p for n in rest for p in (n.address_exclude(keep) if keep.subnet_of(n) else () if n.subnet_of(keep) else (n,))]
+    return rest
+if not got or any(beyond(lo, hi) for lo, hi in got):
+    fail(f"the firewall's set ssh_from holds {listed(got or [])}: SSH is for the Pi and ADMIN_SUBNET alone")
+got = spans("resolvers")
+if got is None or any(lo != hi for lo, hi in got) or {lo for lo, _ in got} != resolvers:
+    fail(f"the firewall's set resolvers holds {listed(got or [])}, not DNS_SERVERS - every address in it is reached"
+         " on 53 by personal_direct and docker0")
+
+# The input chain: what reaches the VM itself.
+ICMP = {"echo-request", "destination-unreachable", "time-exceeded"}
+ICMPV6 = {"destination-unreachable", "packet-too-big", "time-exceeded", "parameter-problem", "echo-request",
+          "nd-router-advert", "nd-neighbor-solicit", "nd-neighbor-advert"}
+def host_service(m):
+    keys = set(m)
+    if keys == {"ct state"}:
+        return replies(m)
+    if keys in ({"meta iif"}, {"meta iifname"}):
+        return among(m, keys.pop(), {"lo"})
+    for kind, types, protos in (("icmp", ICMP, {"icmp", "ipv4"}), ("icmpv6", ICMPV6, {"icmpv6", "ipv6-icmp", "ipv6"})):
+        deps = keys - {f"{kind} type"}
+        if f"{kind} type" in keys and among(m, f"{kind} type", types) and \
+                deps <= {"ip protocol", "ip6 nexthdr", "meta l4proto", "meta nfproto"} and all(among(m, k, protos) for k in deps):
+            return True
+    if keys == {"udp sport", "udp dport"}:
+        return among(m, "udp sport", {"67"}) and among(m, "udp dport", {"68"})
+    if keys == {"meta iifname", "ip saddr", "tcp dport"}:
+        return among(m, "meta iifname", {lan}) and among(m, "ip saddr", {"@ssh_from"}) and among(m, "tcp dport", {"22"})
+    return False
+head = chains.get("input") or {}
+if head.get("hook") != "input" or head.get("policy") != "drop":
+    fail("the firewall's input chain is not hooked to input with policy drop: whatever listens on the VM itself"
+         " would answer every device at home")
+more = [show(r) for r in rules.get("input", []) for verdict, m, extra in [parse(r)]
+        if verdict == "accept" and (extra or not host_service(m))]
+if more:
+    fail(f"the firewall's input chain accepts more than replies, loopback, the listed ICMP, DHCP's answer and SSH on {lan}"
+         " from @ssh_from: " + "; ".join(more))
+
+# The forward chain, in order: each drop the house relies on, and every
+# accept ahead of it that could take what it drops.
+head = chains.get("forward") or {}
+if head.get("hook") != "forward":
+    fail("table inet personal has no forward chain hooked to forward, so nothing it says about the stack's traffic applies")
+order = [(r, *parse(r)) for r in rules.get("forward", [])]
+def first(test):
+    return next((i for i, (_, v, m, x) in enumerate(order) if v in ("drop", "reject") and not x and test(m)), None)
+defeats = {}
+def ahead(stop, test, what):
+    # Without the drop there is nothing to be ahead of; its absence has failed.
+    if stop is None:
+        return
+    for i, (r, v, m, x) in enumerate(order[:stop]):
+        if admits(v) and not replies(m) and test(i, m, x):
+            defeats.setdefault(i, (r, []))[1].append(what)
+
+pi_at = next((i for i, (_, v, m, x) in enumerate(order) if v == "accept" and not x
+              and set(m) == {"meta iifname", "ct status", "ip saddr"} and among(m, "meta iifname", {lan})
+              and among(m, "ct status", {"dnat"}) and among(m, "ip saddr", {"@pi"})), None)
+lan_at = first(lambda m: set(m) == {"meta iifname"} and only(m, "iifname", lan))
+if lan_at is None:
+    fail(f"the firewall's forward chain has no unconditional drop of what comes in on {lan}: every device at home"
+         " reaches every app's published port, round the gateway's forward authentication")
+if pi_at is None or lan_at is not None and pi_at > lan_at:
+    fail(f"the firewall's forward chain has no accept of the Pi's DNAT'd connections ahead of the LAN's drop, as"
+         f" iifname {lan} ct status dnat ip saddr @pi accept and nothing more: Traefik on the Pi would reach none"
+         " of the apps")
+ahead(lan_at, lambda i, m, x: i != pi_at and can(m, "iifname", lan), f"what comes in on {lan} from all but the Pi")
+
+for bridge in declared + ["docker0"]:
+    wide = bridge in internet
+    def egress(m, bridge=bridge, wide=wide):
+        if not only(m, "iifname", bridge) or "meta oif" in m or "meta oifname" in m and not only(m, "oifname", lan):
+            return False
+        rest = set(m) - {"meta iifname", "meta oifname"}
+        return not rest or wide and rest == {"ip daddr"} and among(m, "ip daddr", {"@private"})
+    stop = first(egress)
+    if stop is None:
+        fail(f"the firewall's forward chain has no drop of what {bridge} sends out of {lan}"
+             + (" to a private address: a container there reaches every host at home" if wide else
+                ": a container there reaches the internet and every host at home"))
+    def exception(i, m, x, bridge=bridge, wide=wide):
+        if not can(m, "iifname", bridge) or not can(m, "oifname", lan):
+            return False
+        if x:
+            return True
+        keys = set(m) - {"meta iifname", "meta oifname", "ip saddr", "meta l4proto"}
+        # The internet is personal_direct's and docker0's. From any other
+        # bridge it is Monica's SMTP submission, 465 and 587, and no more.
+        internet_only = m.get("ip daddr") == ("!=", frozenset({"@private"})) and \
+            (wide or keys == {"ip daddr", "tcp dport"} and among(m, "tcp dport", {"465", "587"}))
+        dns = among(m, "ip daddr", {"@resolvers"}) and keys <= {"ip daddr", "th dport", "udp dport", "tcp dport"} \
+            and len(keys) > 1 and all(among(m, k, {"53"}) for k in keys - {"ip daddr"})
+        auth = bridge != "docker0" and keys == {"ip daddr", "tcp dport"} and among(m, "ip daddr", {"@pi"}) \
+            and among(m, "tcp dport", {"443"})
+        return not (internet_only or dns or auth)
+    ahead(stop, exception, f"what {bridge} sends out of {lan}"
+          + (", where only DNS_SERVERS' 53 and the internet are accepted" if bridge == "docker0" else ""))
+
+for key, way in (("iifname", "sends"), ("oifname", "is sent")):
+    drops = [i for i, (_, v, m, x) in enumerate(order) if v in ("drop", "reject") and not x
+             and set(m) == {f"meta {key}"} and m[f"meta {key}"][0] == "!="]
+    covering = [i for i in drops if order[i][2][f"meta {key}"][1] <= named]
+    if not drops:
+        fail(f"the firewall's forward chain has no drop of what an undeclared bridge {way} - a Compose default network,"
+             " or one made by hand, would carry traffic none of these rules has seen")
+        continue
+    if not covering:
+        spared = order[drops[0]][2][f"meta {key}"][1] - named
+        fail(f"the firewall's drop of what an undeclared bridge {way} spares {', '.join(sorted(spared))}, which"
+             " PERSONAL_NETWORKS does not declare and is not LAN_IF")
+        continue
+    lost = named - order[covering[0]][2][f"meta {key}"][1]
+    if lost:
+        fail(f"the firewall's drop of what an undeclared bridge {way} takes {', '.join(sorted(lost))} too, whose"
+             " traffic would then go nowhere")
+    if key == "iifname":
+        ahead(covering[0], lambda i, m, x: foreign(m) and can(m, "oifname", lan), f"what an undeclared bridge sends to {lan}")
+
+for i in sorted(defeats):
+    r, what = defeats[i]
+    fail(f"the firewall's forward chain accepts, ahead of the drop of {'; of '.join(what)}: {show(r)}")
+if not out:
+    out.append(f"OK the firewall holds its shape: the VM answers SSH from the Pi and ADMIN_SUBNET alone; {lan} reaches"
+               f" a container from the Pi alone; {' and '.join(sorted(internet - {'docker0'}) + ['docker0'])} reach"
+               " DNS_SERVERS and the internet and no other host at home, the other bridges their exceptions alone;"
+               " an undeclared bridge, nothing")
+print("\n".join(out))
+SHAPE
+)" || shape="FAIL the check stopped on the error above, so the firewall's shape was NOT checked"
+  report "the firewall's shape" "${shape}"
+else
+  note "the firewall's shape was NOT checked - nft did not list it from a scratch namespace: its input chain, the LAN's way in, each bridge's way out and the drop of undeclared bridges"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------
@@ -1034,7 +1339,7 @@ for item in listed:
         continue
     src, pi_dst, https, accept, drop = None, False, False, False, False
     inif = outif = None
-    conntrack = dnat = narrowed = False
+    conntrack = replies = dnat = narrowed = False
     for e in rule.get("expr") or []:
         m = e.get("match") if isinstance(e, dict) else None
         if isinstance(e, dict) and "accept" in e:
@@ -1046,6 +1351,12 @@ for item in listed:
         ct = ((m.get("left") or {}).get("ct") or {}).get("key")
         if ct == "state":
             conntrack = True
+            # An accept of replies alone admits nothing new; one of ct state
+            # new, or != invalid, admits as much as no match at all.
+            states = m.get("right")
+            states = states.get("set") if isinstance(states, dict) else states
+            states = set(states) if isinstance(states, list) else {states}
+            replies = replies or (m.get("op") in ("in", "==") and states <= {"established", "related"})
         elif ct == "status" and m.get("right") == "dnat" and m.get("op") in ("in", "=="):
             dnat = True
         else:
@@ -1074,12 +1385,12 @@ for item in listed:
     # nothing. Ahead of the Pi's accept, the drop would take the Pi's too.
     if drop and dnat and not narrowed and not conntrack and not dnat_drop:
         dnat_drop, pi_first = True, pi_ahead
-    elif accept and not dnat_drop and not conntrack and inif != [lan_if]:
+    elif accept and not dnat_drop and not replies and inif != [lan_if]:
         early.append(rule.get("comment") or f"handle {rule.get('handle')}")
     if accept and dnat and inif == [lan_if] and src == ["@pi"]:
         pi_ahead = True
     # No iifname is every bridge, and no oifname every way out.
-    if accept and src is None and not conntrack and (outif is None or lan_if in outif):
+    if accept and src is None and not replies and (outif is None or lan_if in outif):
         wide |= (set(inif) if inif is not None else bridges) & keyed_from
 if listed:
     if not dnat_drop:

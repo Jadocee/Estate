@@ -105,9 +105,12 @@ timer personal-backup "Nightly personal stack backup" \
 timers=(personal-backup personal-drill personal-smoke)
 # Its own unit, never a step at the end of backup.sh: a failed upload must not
 # read as a failed backup, nor take the night's archive or its prune with it
-# (scripts/backup-push.sh). It needs no Docker, only the network, and an hour
-# and a half after the backup, which it also waits for if that is still
-# running. The push takes the newest archive the backup has finished.
+# (scripts/backup-push.sh). It needs no Docker, only the network. At 03:50,
+# with its twenty minutes' delay, it starts after selfhost-apps' push (03:30
+# to 03:50), which shares the house's uplink, and selfhost-media's backup
+# (03:15 to 03:35), which reads the same Proxmox disk, have each started. It
+# waits for this VM's backup if that is still running, and takes the newest
+# archive the backup has finished.
 if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   install -T -m 0644 /dev/stdin "${units}/personal-backup-push.service" <<UNIT
 [Unit]
@@ -123,7 +126,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 UNIT
   timer personal-backup-push "Nightly off-VM copy of the personal backup" \
-    "OnCalendar=*-*-* 03:30" "RandomizedDelaySec=20min" "Persistent=true"
+    "OnCalendar=*-*-* 03:50" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(personal-backup-push)
 else
   retire personal-backup-push

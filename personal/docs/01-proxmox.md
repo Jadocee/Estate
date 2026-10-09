@@ -135,6 +135,16 @@ this repository are everything the VM needs:
    mv ~/personal.env /opt/personal/.env && chmod 600 /opt/personal/.env
    ```
 
+   With `BACKUP_OFFBOX_REMOTE` set in that `.env`, the rclone remote it
+   names went with the old disk: `rclone.conf` is root's, on the VM, and in
+   no archive. Configure it again as root, which the push's timer runs as,
+   under the name before the colon in `BACKUP_OFFBOX_REMOTE`, with a key
+   that cannot delete (docs/05-operations.md, The copy off the VM):
+
+   ```bash
+   sudo rclone config
+   ```
+
 5. Prepare the host and load the firewall, without starting the stack on an
    empty tree:
 
@@ -153,13 +163,19 @@ this repository are everything the VM needs:
    waits for every container, checks the ledger if `HOUSEHOLD_MIRROR` is
    true, installs the timers, which the restore does not, takes a fresh
    archive of the restored tree, and ends with the smoke test, whose
-   Proxmox block fails on a new host until step 8.
+   Proxmox block fails on a new host until step 8. With
+   `BACKUP_OFFBOX_REMOTE` set, it fails as well until an archive has gone
+   off the VM again - "no archive has been copied off the VM" - since the
+   `.pushed` marks went with the old disk.
 8. Write Proxmox's firewall around the VM again (section 6), since a new
-   host has none, then `sudo make smoke`.
+   host has none. With `BACKUP_OFFBOX_REMOTE` set, `make backup-push` sends
+   the fresh archive, the first through the remote configured in step 4.
+   Then `sudo make smoke`.
 
-This order was not run end to end; each of its steps was, on its own
-(AGENTS.md section 7). A mistake made in an app, with the disk whole, needs
-step 6 alone, with the archive from the night before it.
+This order was not run end to end; each of its steps was, on its own, but
+configuring rclone again in step 4 (AGENTS.md section 7, item 28). A
+mistake made in an app, with the disk whole, needs step 6 alone, with the
+archive from the night before it.
 
 ## 5. The way back in
 

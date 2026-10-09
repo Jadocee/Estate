@@ -51,9 +51,11 @@ load_env "${ROOT}/.env"
 say() { printf '%-5s %s\n' "$1" "$2"; }
 
 if [[ "${command}" == build ]]; then
-  # Fetches the base image and the lock file's packages: the build runs on
-  # docker0, which table inet personal leaves open, and reaches the internet
-  # through Proxmox's grant like any other egress.
+  # Docker pulls the base image itself. npm ci, a step of the build, fetches
+  # the lock file's packages and better-sqlite3's prebuilt binary from
+  # GitHub's release downloads over docker0, which table inet personal holds
+  # to personal_direct's rule - DNS_SERVERS and the internet, no other host
+  # at home - and Proxmox's firewall grants the internet like any egress.
   exec docker compose --profile jobs build household
 fi
 

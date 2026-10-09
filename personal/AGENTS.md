@@ -19,13 +19,15 @@ profile, and the household ledger's job, which keeps the two partners'
 private budgets agreeing on who owes whom.
 
 The gateway's design assumes two things about the VM that only the VM can
-enforce: that it answers the Pi and nothing else, and that what runs on it
-reaches nothing at home but the resolvers and, from the addresses it fixes,
+enforce: that it answers the Pi and nothing else, and that what runs on it,
+a container started by hand on Docker's default bridge included, reaches
+nothing at home but the resolvers and, from the addresses it fixes,
 Authentik. Both are enforced here, each twice: by table inet personal on the
-VM and by Proxmox's firewall around it. Everything here is the household's
-finances and their history, so a third concern runs through what follows:
-each app's own way round Authentik is shut, and the data leaves the VM only
-encrypted.
+VM, whose shape `validate.sh` holds before it is loaded (section 3,
+invariant 16), and by Proxmox's firewall around it. Everything here is the
+household's finances and their history, so a third concern runs through what
+follows: each app's own way round Authentik is shut, and the data leaves the
+VM only encrypted.
 
 ### Definition of done
 
@@ -50,8 +52,8 @@ encrypted.
       (section 8)
 - [x] The household ledger: its model converged on both budgets, the mirror,
       the zero-sum check and who owes whom, run against actual-server 26.9.0
-      (section 8); the bot's own sign-in through Authentik not run
-      (section 7)
+      (section 8); the bot's own sign-in run against a stand-in for
+      Authentik, not Authentik itself (section 7)
 - [x] Secrets generated once and never replaced over a database bound to
       them
 - [x] Nightly consistent backup, SQLite, Postgres and MariaDB each through
@@ -69,6 +71,13 @@ encrypted.
       forward chain drops every DNAT'd connection but the Pi's, which
       `firewall.sh` and `validate.sh` require and `smoke.sh` probes; run in
       stand-ins, not on the VM (section 7, item 1)
+- [x] Installed and run whole in a stand-in house, as `personal` itself:
+      every egress class, the LAN's way in, each sign-in, the ledger, a
+      backup, the drill and a restore (section 8); not on a VM, and with no
+      systemd, Proxmox or Authentik (section 7)
+- [x] `docker0` held to `personal_direct`'s rule, the resolvers and the
+      internet; `daemon.json` merged, never replaced; Monica's mail on 465
+      by default (section 5)
 
 ---
 
@@ -93,6 +102,9 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
  personal_folio (internal): ghostfolio, ghostfolio-db, ghostfolio-cache.
  personal_people (internal): monica, monica-scheduler, monica-db.
  personal_apps (internal): actual, and the household job while it runs.
+ docker0, Docker's default bridge: an ad hoc docker run, and the household
+   job's build; DNS_SERVERS and the internet, as personal_direct, and no
+   other address at home.
 ```
 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
@@ -128,8 +140,9 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
    Docker accepts it from any bridge, round the gateway's forward
    authentication. `firewall.sh` refuses to keep a ruleset without that
    drop below the Pi's accept, and `validate.sh` fails it missing,
-   narrowed, ahead of the Pi's accept, or behind any accept but conntrack's
-   and the `LAN_IF` rules.
+   narrowed, ahead of the Pi's accept, or behind any accept but one of
+   replies alone (`ct state established,related`) and the `LAN_IF` rules:
+   an accept of `ct state new` admits as much as one with no match.
 3. **Networks are external, declared once** in `PERSONAL_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
    Every service declares its networks; Compose's project default network
@@ -153,7 +166,9 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
    from a network other than `personal_direct`, that names no fixed source
    address; `smoke.sh` proves each from inside the container that holds it.
 6. **`userland-proxy: false` and `dns: DNS_SERVERS` in `daemon.json`**,
-   written by `host-prep.sh`. With the userland proxy, a connection arrives
+   merged into it by `host-prep.sh`, which sets its own five keys whole,
+   keeps every other key the owner set and refuses a file it cannot read
+   (section 5). With the userland proxy, a connection arrives
    from the bridge's address instead of the Pi's, and the one accept in the
    forward chain stops matching. With no `dns` there, Docker's resolver asks
    the host's servers from the host's own namespace and table inet
@@ -212,6 +227,26 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
     fixed set, a second time with both policies read as ACCEPT, and holds
     its internet to the complement of table inet personal's private set;
     `smoke.sh` fails while the host does not enforce it.
+16. **table inet personal keeps its shape, which `validate.sh` reads** from
+    the rendered template as nft lists it in a scratch namespace. The input
+    chain drops by policy and accepts nothing but replies, loopback, the
+    listed ICMP, DHCP's answer and SSH on `LAN_IF` from `@ssh_from`, which
+    holds the Pi and `ADMIN_SUBNET` alone; no chain jumps, and there is no
+    third. The forward chain accepts the Pi's DNAT'd connections, `@pi`
+    being `PI_LAN_IP` alone, and then drops everything else from `LAN_IF`,
+    with no accept ahead of that drop that could take a LAN packet. What
+    each declared bridge and `docker0` sends out of `LAN_IF` ends in a
+    drop, of every private address from `personal_direct` and `docker0` and
+    of everything from the rest, with nothing accepted ahead of it but DNS
+    to `@resolvers`, which is `DNS_SERVERS`, a public address, from the rest
+    on tcp 465 and 587 alone, and the Pi's 443, never from `docker0`; no
+    verdict map, which it does not read, decides anywhere; invariant 5
+    holds each exception's source.
+    Both undeclared-bridge drops name exactly `LAN_IF` and the five
+    bridges. `firewall.sh --check` compares the loaded table with whatever
+    the template says and `smoke.sh` cannot see the LAN's side from the VM,
+    so without this an edit that let the LAN or SSH in would pass every
+    check here and meet Proxmox's firewall alone (section 7, item 32).
 
 ---
 
@@ -301,11 +336,13 @@ The contract, all of it:
 | **A VM and a repository of its own**, not a profile of selfhost-media or selfhost-apps | The couple's finances are a trust domain of their own: their own firewall table, their own group at the gateway, their own backups with a required recipient and their own off-VM copy. On the media VM they would share a kernel and a Docker daemon with every \*arr and download client; on the apps VM, with tools the whole household reaches. Decided on 2026-10-09 | A compromise of the most exposed app on a shared VM is root next to the budgets; one backup policy for both would either encrypt the media VM's or leave the finances' optional |
 | **Proxmox's firewall around the VM**, printed by `make proxmox-firewall` and written to `/etc/pve/firewall/<vmid>.fw` by hand: in, the Pi and `ADMIN_SUBNET`'s SSH and ping; out, `DNS_SERVERS`' 53, the Pi's 443 and 3128, and the public IPv4 internet as listed ranges; no IPv6, no DHCP, and no address or MAC but the VM's own; both policies drop, and each way ends in a drop of its own | selfhost-media's decision of 2026-10-06, kept whole: `proxmox_firewall` in `scripts/lib.sh` prints byte for byte what media's prints for the same values (section 8). Root on the VM can rewrite table inet personal and Docker's rules; Proxmox enforces this one at the VM's network device, out of its reach, so a compromised Wallos or linkding that escapes its container lands with about a DMZ host's reach. pve-firewall 6.0.6 skips a rule it cannot parse and reads an unparsable `policy_out` as ACCEPT (media's AGENTS.md section 5), so the internet is listed and each way ends in a drop. Nothing here writes it to the host: a VM that could write the host's configuration could unwrite it | A drop of the private ranges ahead of an accept-all hands the LAN back the moment Proxmox skips the drop; `policy_out: ACCEPT` passes IPv6 link-local to every device in the house; DHCP on lets a root VM starve the router's pool; a value typed on the host rather than printed from `.env` drifts unseen |
 | The VM's network device carries **VLAN Tag 1** | On the gateway's VLAN-aware `vmbr0` a device with no tag is a trunk for VLANs 2-4094 as well, and Proxmox's firewall checks a tagged frame's source MAC alone: root on the VM could open a sub-interface on the DMZ's VLAN. selfhost-media's AGENTS.md section 5 has the derivation, and the gateway's docs/08-proxmox.md, section 5, requires the tag of every non-DMZ guest | Clearing the tag hands a compromised VM the DMZ's VLAN past both Proxmox's firewall and the Pi; the host's `bridge -c vlan show` is the only check (docs/01-proxmox.md, section 6) |
-| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list, **and every other DNAT'd connection dropped** after the LAN's | Every published port is covered, a port added later included; there is nothing to keep in step. A container that opens a port at `VM_PERSONAL_HOST` is DNAT'd too, and forwarded from its own bridge to the app's, where Docker accepts it from any bridge: measured on Docker 29.8.2, probes on `personal_direct` opened Actual's and Monica's ports and probes on `personal_ingress` the other three, round the gateway's forward authentication. So once the Pi's connections are accepted and the rest of the LAN's dropped, `ct status dnat counter drop` takes what is left, `docker0`'s included, ahead of its accepts. The VM's own connections and the healthchecks never cross the forward chain, and the household job reaches Actual by name on `personal_apps`, so nothing here needs a published port from inside. `firewall.sh` refuses to keep a ruleset without either line, the drop below the Pi's accept, unconditional, at the start of its own and with nothing but its counter before the drop; `validate.sh` fails the drop missing, narrowed, by an interface or by `ct state`, ahead of the Pi's accept, where it would take the Pi's connections too, or behind any accept but conntrack's and the LAN's. Run in stand-ins: every container probe closed, the Pi still opening all five ports, and with the template rendered, Monica's namespace opened Ghostfolio's port without the drop and not with it (section 8). Decided on 2026-10-09 | A port list drifts, and the drift is a port open to the LAN; without the drop, a compromised container reaches every other app without Authentik |
+| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list, **and every other DNAT'd connection dropped** after the LAN's | Every published port is covered, a port added later included; there is nothing to keep in step. A container that opens a port at `VM_PERSONAL_HOST` is DNAT'd too, and forwarded from its own bridge to the app's, where Docker accepts it from any bridge: measured on Docker 29.8.2, probes on `personal_direct` opened Actual's and Monica's ports and probes on `personal_ingress` the other three, round the gateway's forward authentication. So once the Pi's connections are accepted and the rest of the LAN's dropped, `ct status dnat counter drop` takes what is left, `docker0`'s included, ahead of its accepts. The VM's own connections and the healthchecks never cross the forward chain, and the household job reaches Actual by name on `personal_apps`, so nothing here needs a published port from inside. `firewall.sh` refuses to keep a ruleset without either line, the drop below the Pi's accept, unconditional, at the start of its own and with nothing but its counter before the drop; `validate.sh` fails the drop missing, narrowed, by an interface or by `ct state`, ahead of the Pi's accept, where it would take the Pi's connections too, or behind any accept but one of replies alone and the LAN's. Run in stand-ins: every container probe closed, the Pi still opening all five ports, and with the template rendered, Monica's namespace opened Ghostfolio's port without the drop and not with it; in the stand-in house, where the first build's table let each outward network open the other's ports, the same rule inserted by hand closed all of them, its counter at 40 packets, while the Pi still opened all five and Actual still reached Authentik (section 8). Decided on 2026-10-09 | A port list drifts, and the drift is a port open to the LAN; without the drop, a compromised container reaches every other app without Authentik |
 | **Five networks, three egress classes** | Each container gets the least that works. Ghostfolio, Wallos and linkding fetch from the internet - quotes and exchange rates, rates and logos, each bookmark's page - so they sit on `personal_direct`. Actual and Monica need nothing from it but sign-in and mail, so they sit on `personal_ingress`, which exists so a container can publish a port and reaches nothing. The databases, the cache and the household job sit on internal networks, one per app, so no app reaches another's database | One network gives every container the egress of the most demanding one, and every database every app |
 | **Inter-container traffic off on `personal_direct` and `personal_ingress`, twice**: Docker's `enable_icc=false`, and the firewall's drop of each bridge's traffic to itself | Nothing on the two outward networks needs its neighbour: each talks to the Pi, the internet or its own internal network. Wallos's php-fpm listens on 9000 on every interface inside its container, and FastCGI there runs whatever it is sent; with ICC on, a compromised linkding or Ghostfolio is one hop from it. Docker's option fixes ICC when the network is made and never after, so a network recreated by hand without it would quietly lose the rule: the firewall's drop holds it regardless. Tested: with the option, a neighbour's 9000 and app ports were unreachable while each app reached its own backend by name; with the option off and the drop deleted, a probe on `personal_direct` opened every neighbour's port, Wallos's 9000 among them (section 8). The internal networks keep ICC on: each joins an app to its own database, or Actual to the job | ICC on, or the drop gone, puts php-fpm in reach of every app beside it; the drop on an internal network cuts an app off from its own database |
+| **`docker0` held to `personal_direct`'s rule**: DNS to `DNS_SERVERS` and the public internet, never a private address, ahead of its accepts | Docker's default bridge carries what is not the stack's: an ad hoc `docker run`, for troubleshooting, and the household job's build, whose `npm ci` fetches the lock file's packages from npm's registry and `better-sqlite3`'s prebuilt binary from GitHub's release downloads. Both want the resolvers and the internet, nothing at home. The table accepted `docker0` whole, so it was the one way out of the VM that only Proxmox's firewall held: in the stand-in house, with the table loaded, an ad hoc `docker run` opened the television's 8080 and the Pi's 80 and 3128, where a probe on `personal_direct` opened none, contrary to section 1. Now `iifname docker0 oifname LAN_IF` accepts DNS to `@resolvers` and drops `@private`, as `personal_direct`'s rules do, with no exception to the Pi's 443, since nothing there signs in; its DNAT'd connections were already the published-port drop's. `validate.sh` holds it to that (section 3, invariant 16). In scratch namespaces with the rendered table, a container on a stand-in `docker0` then opened the internet and the Pi's 53 alone, as one on `pers-direct` did, where before it opened the Pi's 80, 443 and 3128 and a television's 8080 (section 8); not run on the VM, nor the household build through it (section 7, item 5). Decided on 2026-10-09 | Accepting `docker0` whole again hands a container started by hand every host in the house, Proxmox's firewall the one thing in its way; dropping it whole breaks `make household`'s build and every troubleshooting container |
 | Fixed addresses **outside each network's dynamic range**, each exception keyed to one | The firewall's address-keyed exceptions - Actual's `172.29.2.10`, linkding's, Wallos's and Ghostfolio's `172.29.1.11` to `.13`, each to the Pi's 443, and Monica's `172.29.2.14` and the scheduler's `.15` to SMTP submission and DNS - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the template, as a whole address, and each address in `172.29.0.0/16` that nft lists in the loaded rules, as an address, a prefix or a range, to a service that fixes it; the exception to the Pi's 443 must name every Authentik client's address and no other; and an accept towards the LAN from any network but `personal_direct`, or from no named one, must name its source, since an exception with none is every container's there - Monica's mail, unkeyed, would let all of `personal_ingress` send to any public address on 465 and 587, and nothing in `smoke.sh` could see it with mail logged and no server to answer | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address; a source key dropped in an edit hands the exception to the whole network |
 | **Monica's two addresses may ask `DNS_SERVERS`**, and `daemon.json` names them | The design of 2026-10-09 gave Monica SMTP alone. With `dns` set in `daemon.json`, Docker's embedded resolver forwards a container's lookups from inside its own network namespace, so they cross the forward chain from the container's address; without it, from the host's, where the chain never sees them. Measured with nft counters on Docker 29.8.2 and read in moby docker-v29.0.0 (`resolver.go`, `resolvconf.go`, `container_operations.go`). So Monica's mail could not find its server without the exception, and every other dynamic address on `personal_ingress` still resolves nothing, which `smoke.sh` checks | Dropping the exception breaks every mail Monica sends by name; dropping `dns` from `daemon.json` lets every container resolve from the host's namespace, past the firewall |
+| **`daemon.json` merged, never replaced**: `host-prep.sh` sets its five keys, `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, keeps every other, and refuses a file it cannot read | The five are this stack's (section 3, invariant 6); every other key is the owner's, a registry mirror under Docker Hub's pull limit say, as the stand-in house's host itself carried beside them. Written whole, as `host-prep.sh` first did, the file lost such a key at every run. Each of the five is set whole: `log-opts` belongs to its driver, and another driver's option would stop Docker starting. A file that is not one JSON object, does not parse or names a key twice is refused, exit 1, nothing changed, since what it holds would otherwise be lost unseen; an empty or missing one counts as `{}`. The comparison is of JSON, not bytes, so the same settings in another layout restart nothing. It names the keys it kept when it writes, as selfhost-apps' `host-prep.sh` does. Run on eight files in a scratch `/etc/docker`, with `systemctl` stubbed (section 8); never against a running daemon. Decided on 2026-10-09 | Writing the file whole drops a registry mirror, and the next pull meets Docker Hub's limit; replacing a file it cannot parse loses the owner's settings unseen; merging `log-opts` key by key keeps another driver's option and Docker does not start |
 | **`172.29.0.0/16`, and bridges named `pers-`** | One VM's kernel holds the range, so it may repeat another VM's; kept apart from selfhost-media's `172.30.0.0/16` so that an address in a log or a rule says which VM it is. A LAN address inside it would be routed to a bridge, so `firewall_values` and `validate.sh` refuse one. Bridge names are pinned because the firewall matches by interface name, and the kernel's limit is 15 characters: `personal-ingress` would be 16 | A Docker-generated `br-<hash>` changes whenever a network is recreated, and the firewall drops it as undeclared |
 | **Forward auth bound to `personal` in front of every app, and the app's own sign-in behind it; never header authentication** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, every WireGuard peer's and every container's on the Pi. A header naming the user is therefore anyone's to send, so linkding's `LD_ENABLE_AUTH_PROXY` and Actual's `header` method stay off, and `validate.sh` holds them so. Forward auth stays in front because what each app leaves open to a first visitor is then reached only through it - Actual's password bootstrap when its first start could not reach Authentik, Ghostfolio's anonymous sign-up and token sign-in, Wallos's first registration, Monica's first account. Behind it, Actual, Ghostfolio, Wallos and linkding sign in through their own OpenID clients, so each partner is a person of their own in the app, and Monica, which has no OpenID in 4.x, by its own password and second factor. The binding to `personal`, given by hand, is the gateway's (its AGENTS.md section 5), so an invitation's account reaches none of it. Decided on 2026-10-09 | Dropping forward auth opens each first-visitor hole to every LAN device; header authentication makes anything on the Pi any user; binding to `jellyfin-users` hands the finances to every invitee |
 | **Actual knows OpenID alone from its first start**: `ACTUAL_LOGIN_METHOD=openid`, `ACTUAL_ALLOWED_LOGIN_METHODS=openid`, `ACTUAL_OPENID_ENFORCE=true`, `ACTUAL_USER_CREATION_MODE=login`, `ACTUAL_TOKEN_EXPIRATION=never`, `ACTUAL_TRUSTED_PROXIES` the Pi | With these present at its first start, actual-server 26.9.0 bootstraps OpenID and no password exists. When discovery fails at that start, it serves anyway with `/account/bootstrap` open, and whoever posts a password first becomes its administrator; that password then signs in whatever the allowed methods say, since the login method falls back to the one in its database, and its sessions outlive a later switch to OpenID (run against 26.9.0 while this was designed). So `smoke.sh` fails `needs-bootstrap` unless it reports OpenID alone, and fails any row in the account database's `auth` table but `openid`, read through the server's own library as its own account. The first account to sign in owns the server; with `login`, everyone else Authentik admits is made an ordinary user at their first sign-in, the binding to `personal` being the gate. A session never expires, which the household job's token needs; that is the default, written down. `X-Forwarded-For` is believed from the Pi alone, narrower than the RFC 1918 default. The URL its healthcheck asks is written into it rather than left in the image's `health-check.js`, so the gateway's parity can read the path | A password method left allowed, or a first start without Authentik, hands the server to whoever comes first; `manual` creation makes the owner pre-create the partner and the bot by exact username; an expiry kills the household job's session on its schedule |
@@ -314,6 +351,7 @@ The contract, all of it:
 | **No linkding account has a usable password**: no superuser from `.env`, `LD_DISABLE_LOGIN_FORM=True`, `LD_ENABLE_AUTH_PROXY=False` | `LD_DISABLE_LOGIN_FORM` only hides the form (`bookmarks/views/auth.py` at 1.47.0): a direct `POST /login/` with a self-chosen CSRF cookie signed a password superuser in (run against 1.47.0's image while this was designed). Accounts linkding makes through OpenID have unusable passwords, so the control is that no account has one: `validate.sh` refuses `LD_SUPERUSER_NAME` and `LD_SUPERUSER_PASSWORD`, and `smoke.sh` counts accounts with a usable password, as uWSGI's own account, and fails any. linkding finds an existing account by e-mail address alone, which no setting changes, so the binding to `personal` is what keeps out a household account that typed a partner's address | A superuser from `.env`, or one made with `createsuperuser`, signs in by a posted form round Authentik and its second factor |
 | **Monica 4.1.2, unmaintained, with an exit plan** | The couple asked for a relationships app: birthdays and reminders, gifts, debts, "stay in touch", one account two people share. Monica 4.1.2 does all of it, and its couple model was run: an invitation joins the second partner to the first's account (run with MariaDB 12.3.2 while this was designed). It is also abandoned: 4.x's last commit is 2024-05-04; the 5.0 rewrite never left beta, and its beta lets a social login create users with sign-up off; on 2026-08-05 its maintainers announced a rebuild from scratch, due before the end of 2026, refusing changes meanwhile; awesome-selfhosted delisted it on 2026-08-30. It runs Laravel 9.52.16, out of security support, and PHP 8.2, out of it on 2026-12-31. Taken because it sits behind forward auth bound to the couple, under the `people` profile, with its known holes closed here: `APP_FORCE_URL=true` for CVE-2026-26747's poisoned reset links, `register_argc_argv = Off` for CVE-2024-52301, no PHP and no `.htaccess` under its uploads, `CHECK_VERSION=false` for its daily ping of the instance's contact count, and sign-up closed after the first account. The exit: its data leaves as vCard and as an SQL export of the account, and Bonds and Meerkat CRM each import from a Monica instance's API; re-evaluate when the rebuild ships, and no later than PHP 8.2's end. `check-tags.sh` holds it at 4: Hub's `5.0-apache` is the abandoned beta. Decided on 2026-10-09 | Moving to `5.0` installs the beta with the sign-up bypass; `APP_FORCE_URL` off lets a request's Host write the reset link; dropping `zz-hardening.ini` reopens CVE-2024-52301, the image loading no php.ini of its own |
 | **Monica runs as its image's www-data, 33:33**, read-only, and its scheduler is `php artisan schedule:work` | Its entrypoint chowns `storage` to www-data under `set -e`, which fails as any other account, so `PUID` cannot be used; as 33 it needs no capability, and Apache binds 80 because Docker opens every port to an unprivileged process in a container. Read-only with four tmpfs mounts, and `CONFIG_ROOT/monica/app/public` bound read-only where the image's `storage:link` symlink would point. Upstream's `cron.sh` runs busybox crond, which as 33 cannot set its groups and never runs a job, so no reminder would go (observed: Monica's `crons` table stayed empty). The scheduler skips the entrypoint, so it starts only once the web container is healthy, and its healthcheck reads that the hourly `send:reminders` ran within 65 minutes | Giving Monica `PUID` stops it at its first start; crond as 33 sends no reminder and reports nothing |
+| **Monica's mail on 465 with `ssl` by default**, `.env.example` shipping both, and 587 noted by `validate.sh` | Monica 4.1.2's mailer, Laravel 9.52's over Symfony Mailer 6.4.7, encrypts by the port whatever `MONICA_MAIL_ENCRYPTION` says: on 465, TLS from the first byte, the server's certificate verified (`verify_peer` at its default, true); on 587, STARTTLS only where the server offers it, and AUTH after it either way, with no setting to require it (`EsmtpTransport`, read in the image). In the stand-in house, a server offering AUTH and no STARTTLS on 587 received the mail account's user name and password, and the mail, in clear, so whoever can strip STARTTLS on the path holds the household's sending account. 587 stays allowed for a provider with no 465. The mailer itself still ships `log` (docs/02-install.md, section 4, step 6). In the image, the transport Monica builds is implicit TLS for 465 with `ssl` or `tls` and not for 587 with either (section 8); 465 against a real server was not run (section 7, item 10). Decided on 2026-10-09 | Shipping 587 first sends the mail account's password in clear wherever STARTTLS is missing or stripped, and with it the household's address to send as |
 | **The household ledger: two private budgets, an IOU account in each, three rules and a mirror**, over one pooled budget, the same budgets without code, Spliit beside Actual, SplitPro, or Actual feeding IHateMoney | Each partner keeps their spending private and their budget their own, and neither types the other's purchases: rule S splits a purchase in a `Shared` category by `HOUSEHOLD_SPLIT`, its far leg a transfer into `IOU <partner>`, rule G sends a `#theirs` purchase whole, rule T turns a bank transfer between the partners into a settlement, and the job copies each partner's shares into the other's IOU account, negated, then checks the two accounts sum to zero. A pooled budget gives up the privacy; no code means typing every share twice; Spliit and SplitPro mean entering each shared purchase a second time in another app, and SplitPro's bank import is Plaid, which has no Australian bank; IHateMoney is in maintenance mode, behind a shared password. No existing project mirrors Actual to Actual (GitHub searched on 2026-10-09). docs/06-household.md, section 10, keeps the table so the owner can choose differently, and each alternative can replace the mirror later without losing anything. Decided on 2026-10-09 | A pooled budget shows each partner the other's personal spending; dropping the mirror without a habit to replace it leaves each IOU account one-sided |
 | **The mirror's own guards**: it writes only rows whose import ID starts `mirror:`, in the IOU account, on or after `HOUSEHOLD_SINCE`, through the awaited `transactions-batch-update`; copies are found again by the share's leg ID alone, and filed in the receiving budget's `Shared` category of the share's category name before any other of that name; a settlement one side holds and the other has not matched is pending for 14 days, matched at the opposite amount within 7, judged until 21 days old and read from 28 days back; rule T also tests the account; converge recognises its rules by what they do, and names a rule that makes whole transactions transfers with the IOU account without being T as the model has it, making no second T beside it | The batch the UI uses is awaited, where the API's `updateTransaction` on a split's lines loses the transfer (actualbudget/actual#9104), and it runs no rules on a copy and never merges one into a hand-typed row, as `importTransactions` would. Encrypting a budget or resetting its sync changes its sync ID, which would otherwise duplicate every copy: run, a re-key reported 0 added and every copy changed. Actual 26.9.0 keeps a category's name unique only within its group, and a share comes from the payer's `Shared` group, so its copy belongs in the receiver's. The design asked for a strict zero; each partner imports their own statement at their own pace, so a strict check would fail every fifteen minutes between the two imports, and any difference no settlement explains still fails at once. The two banks may date one transfer up to a week apart, so settlements are read a week further back than any is judged: read from the first day judged alone, a transfer dated two days apart lost its older side first and failed as unmatched with both accounts at 0. One never matched and older than 21 days is left to the balances, where it still fails as a difference. T's account test keeps a row in the IOU account from becoming a transfer to itself. Actual's rules carry no name, so S, G and T are known by their conditions and actions, and converge refuses to create S or G beside another rule that splits into a transfer (docs/06-household.md, pitfall P1). A T changed past recognising, a condition deleted or its stage moved, is not taken for T, since a household's own second settlement rule looks the same and would be rewritten; it is named instead, as a note beside T and as a failure with none, where a T made beside it would leave the changed one, its text condition gone perhaps, making every transaction on those accounts a settlement. Ten mutations of these guards each made the harness fail, and the three cases added after review each failed on the code before them (section 8) | Writing through `updateTransaction` corrupts splits; keying copies by sync ID duplicates every one at the next encryption; a flat map of names files a copy in whichever group sorts last; a strict zero alerts between every two imports; a read window no wider than the judged one fails a settlement the two banks dated apart; matching rules by ID loses them at the next restore of either budget; a second T beside a changed one hides it |
 | The household job **runs with `--no-deps`, as `PUID`, on `personal_apps` alone, once Actual is healthy** | Without `--no-deps`, Compose starts Actual for a run, or recreates it whenever `.env` changed since the last `make up`: a timer would then restart the budget server every fifteen minutes. `household.sh` checks instead that `personal-actual` is running and healthy, reading its state before its health, since a stopped container keeps the last health it had, and fails naming the state. A session token is checked against Actual's own database alone, so the job needs neither Traefik nor Authentik, nor any way out of the VM | A run that starts or recreates Actual takes the budgets down under whoever is using them |
@@ -322,14 +360,14 @@ The contract, all of it:
 | **Each service's account, declared**: Actual, Ghostfolio, its Postgres, its Valkey, Monica's MariaDB and the household job as `PUID:PGID`, with no capability and a read-only root; Wallos as root at start, renumbering www-data to `PUID:PGID`, with six capabilities; linkding as root at start, its servers as 33, with five; Monica and its scheduler as 33:33 from the start | The design asked that every image that allows it run as the stack's account, and the rest be named. Actual's image never switches account and writes only `/data`; Ghostfolio's runs as `node` and writes only `/tmp`; Postgres and MariaDB take `user:`, with their socket directories on tmpfs. Wallos's `startup.sh` must run as root: it renumbers www-data to `PUID` and `PGID`, chowns the web root and starts nginx, php-fpm and cron, so its files are `PUID`'s; CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID are what that leaves it needing (`startup.sh` at 5.8.2). linkding's bootstrap chowns its data to www-data at every start and reads no `PUID` (`bootstrap.sh` at 1.47.0), so its tree is 33's, with CHOWN, DAC_OVERRIDE, KILL, SETGID and SETUID. Monica's row above says why 33. Observed in each running container's `/proc`: 2000 with no effective capability for the first five, 33 with none for Monica, Wallos's nginx master root and its php-fpm workers 2000, linkding's supervisord root and uWSGI and its worker 33 (section 8). `validate.sh` holds each `user:` and `cap_add` to these tables | A `PUID` given to Monica or linkding locks the container out of its own state; another capability is reach a compromised container has past itself |
 | **A restore puts every file's owner and mode back as recorded**, never `chown -R` | Three accounts write `CONFIG_ROOT`: `PUID`, and 33 for linkding and Monica. A blanket chown to `PUID`, as selfhost-media's restore does, locks both out of their own state. `config.tar` is made and unpacked with numeric owners, and `OWNERS` records each SQLite snapshot's owner and mode, which the restore places by descriptor, never through a link, and refusing anything already there. Tested: owners and modes of all 33 entries identical to the tree before the backup (section 8). `host-prep.sh` then puts each declared tree's top back | Monica cannot write its storage, and linkding's uWSGI cannot read its database, after any restore |
 | **Backups on the VM's own disk, an age recipient required, and the copy off the VM the owner's to switch on** | The VM has no second disk. Archives in `BACKUP_DEST`, beside `CONFIG_ROOT`, undo a mistake made in an app and give the drill something to prove; they die with that disk, which the copy off the VM survives. Each archive holds the household's finances, and `.env` holds the single sign-on secrets and the keys that open Monica's and Ghostfolio's data, so `BACKUP_AGE_RECIPIENT` is required: `validate.sh` fails it empty or with a bad checksum, and `backup.sh` fails a night it cannot encrypt `.env` - no recipient, no `age`, or a recipient `age` refuses - after writing the archive with the variable names alone. `BACKUP_OFFBOX_REMOTE` empty is the owner's decision, not a default: `validate.sh` notes it on every run, `host-prep.sh` notes that the archives share `CONFIG_ROOT`'s disk, and `smoke.sh` notes it daily without failing. Proxmox's own backups are left out: the only storage that could hold them, `local`, is on the SSD they would protect (docs/01-proxmox.md, section 3). Decided on 2026-10-09 | An optional recipient leaves the finances and the sign-in secrets in the clear in every archive; a silent empty remote reads as a backup policy that survives the disk |
-| **The copy off the VM is a unit of its own, encrypted whole, sent with `copyto` by a key the push proves cannot delete**, ported from the gateway's `backup-push.sh` | Its own unit, `personal-backup-push.service` an hour and a half after the backup, so a failed upload never reads as a failed backup, never runs inside `backup.sh`'s cleanup and never stops the prune. The archive is encrypted whole to `BACKUP_AGE_RECIPIENT`, whose private half is not on the VM, so a compromised VM cannot read back what it sent. `copyto`, never `sync`, so the push deletes nothing; and since root on a compromised VM reads the same `rclone.conf`, every run writes a probe of a new name beside the archives and tries to delete it for good, failing the unit if it can. A named remote only: an inline connection string carries the key into rclone's command line and the journal, and `validate.sh` and the push refuse one. It waits up to an hour for a running backup, holding the backup's lock only to see it free. The `.pushed` mark beside each archive says what went where, and the backup's prune removes it with its archive (section 8) | A push inside `backup.sh` turns a network blip into a discarded backup; `sync` lets a wrong VM erase the copies; a key that can delete leaves them to whoever takes root here |
+| **The copy off the VM is a unit of its own, encrypted whole, sent with `copyto` by a key the push proves cannot delete**, ported from the gateway's `backup-push.sh` | Its own unit, `personal-backup-push.service`, timed after the backup (the timers' row below), so a failed upload never reads as a failed backup, never runs inside `backup.sh`'s cleanup and never stops the prune. The archive is encrypted whole to `BACKUP_AGE_RECIPIENT`, whose private half is not on the VM, so a compromised VM cannot read back what it sent. `copyto`, never `sync`, so the push deletes nothing; and since root on a compromised VM reads the same `rclone.conf`, every run writes a probe of a new name beside the archives and tries to delete it for good, failing the unit if it can. A named remote only: an inline connection string carries the key into rclone's command line and the journal, and `validate.sh` and the push refuse one. It waits up to an hour for a running backup, holding the backup's lock only to see it free. The `.pushed` mark beside each archive says what went where, and the backup's prune removes it with its archive (section 8) | A push inside `backup.sh` turns a network blip into a discarded backup; `sync` lets a wrong VM erase the copies; a key that can delete leaves them to whoever takes root here |
 | **MariaDB's dump is read inside its container, its password from `MYSQL_PWD`; the drill loads it into a throwaway server of the stack's pin** | `mariadb-dump --single-transaction --routines --events --triggers` reads every table as InnoDB had them at its start and locks nothing against Monica. The password comes from the container's own environment into `MYSQL_PWD`, never onto a command line any local account can read; MariaDB 12.3.2's `mariadb` and `mariadb-dump` both honour it. A dump cut short at a statement's end loads cleanly, so its last line, `-- Dump completed`, is required. SQL is read to its end only by a server, so the drill loads each dump into one made for the purpose - no network, read-only, as 999, every capability dropped - and fails a table the dump makes that did not come back, or one it fills that came back empty. A dump keeps the mode its writer's umask gave it, root's alone from a `sudo make backup` under 027 or 077, so the drill makes it readable first, inside its scratch directory, which is root's alone: run with MariaDB 12.3.2, a dump at 0640 failed as not loading before, and one at 0640 or 0600 loaded after (section 8). The drill takes the Postgres and MariaDB images from the stacks' `image:` lines and fails unless each is pinned exactly once, so the drill cannot fall apart from the stack | A dump with `-p` on its command line shows the password in the host's process list; a drill pinned apart from the stack fails every week from the day the stack moves a major |
 | **An unfinished restore is recorded, and the backup refuses while it stands** | Ported from the gateway. A restore that fails after moving `CONFIG_ROOT` aside leaves half a restore in its place, and the next night's archive of it would become the newest and, night by night, prune the good ones. `restore.sh` writes `/var/lib/selfhost-personal/restore-unfinished` just before the move and removes it once the stack is back; a second attempt keeps the first's line, whose tree holds the stack as it was before either. It also refuses at once, changing nothing, while a one-off run of the household job holds a mount of the tree, and stops `personal-household.timer` for the length of the restore, keyed on its being enabled so a retry starts it again. Every way out before the tree is moved - that refusal, a `docker compose down` that failed, a container still running after it - and the restore's end start the timer again, since the tree it reads is then whole; only half a restore leaves it stopped. A container still running also says that the rest of the stack was stopped, and that `make up` starts it | Without the marker, a failed restore becomes the newest archive and pushes the good ones out; without the timer stopped, the mirror writes a budget the moment Actual returns, before the restore has finished |
 | **MariaDB's root password is generated**, `MONICA_DB_ROOT_PASSWORD`, read only at the database's first start, with root bound to `localhost` | `MARIADB_RANDOM_ROOT_PASSWORD` prints `GENERATED ROOT PASSWORD: ...` to the container's log, where anything that reads `docker logs` finds it (observed). Generated once by `setup.sh` and never over a database that exists; Monica never signs in as root | A random root password in the log is one more secret in a weaker place than `.env` |
 | **Secrets generated once, never over a database bound to them**: `setup.sh`'s `env` step | `GHOSTFOLIO_DB_PASSWORD` and `GHOSTFOLIO_ACCESS_TOKEN_SALT` are bound to `CONFIG_ROOT/ghostfolio-db`, and `MONICA_APP_KEY`, `MONICA_DB_PASSWORD` and `MONICA_DB_ROOT_PASSWORD` to `CONFIG_ROOT/monica-db`: each database took the value when it was made, or encrypted second factors with it, and a new one would not open it. The step asks as root whether each directory holds anything, and refuses to generate a bound secret over one that does, naming where the old value is: every archive's `env.age`. Ghostfolio's database password is hex, as it sits unescaped in `DATABASE_URL`. Monica's are required even with `people` off, as Compose reads every stack file | Generating over a database leaves it unopenable, and Monica's second factors unreadable |
 | **Valkey's password through the environment**, not its command line | Given as `--requirepass` on the command Compose writes, it sat in the container's PID 1's command line, tini's, which any account on the host reads in its process list, and Valkey hides only its own arguments once it starts (observed). A shell given the value in its environment passes it to `valkey-server`. `REDISCLI_AUTH` lets the healthcheck authenticate with nothing on its command line either. No persistence: it holds nothing that outlives a restart | Putting the password back in `command:` publishes it to every local account |
 | **The household mirror's alerts wait for a second failure**, then remind hourly | It runs every fifteen minutes, and one failure is most often Actual being recreated under it by `make update`. `alert.sh` holds the first failure of `personal-household.service`, reports the second in a row and then at most one reminder an hour; a success clears the count through the unit's `ExecStartPost=`. Every other unit runs daily or weekly and reports every failure | Every-failure alerts send nearly a hundred a day while the two IOU accounts disagree |
-| **Timers away from the other VMs'**: backup at 02:00, the copy off the VM at 03:30, the drill on Sundays at 04:10, smoke at 05:00, each with up to twenty minutes' random delay | The VMs share the Proxmox host's SSD. selfhost-apps' backup runs at about 02:40 and selfhost-media's at about 03:15, each with its own twenty minutes' delay, so this one, starting by 02:20, is clear of both; at 02:30 it overlapped the apps' window. The push waits for a running backup in any case, so its hour and a half is room, not a guard | Two nightly backups at once read the same disk twice over |
+| **Timers away from the other VMs'**: backup at 02:00, the copy off the VM at 03:50, the drill on Sundays at 04:10, smoke at 05:00, each with up to twenty minutes' random delay | The VMs share the Proxmox host's SSD and the house's uplink. selfhost-apps' backup runs at about 02:40 and selfhost-media's at about 03:15, each with its own twenty minutes' delay, so this one, starting by 02:20, is clear of both; at 02:30 it overlapped the apps' window. The push, at 03:50 to 04:10, starts once selfhost-apps' own push, 03:30 to 03:50, which shares the uplink, and selfhost-media's backup, 03:15 to 03:35, which reads the same disk, have each started; at 03:30 it started with the first and inside the second's window. It waits for this VM's backup if that is still running, and takes the newest archive finished, so its place in the night is for the neighbours, not a guard. Moved on 2026-10-09 | Two nightly backups at once read the same disk twice over; two pushes at once share one uplink |
 | **`check-tags.sh` holds within a release line**: Postgres at 18, MariaDB at 12.3, Node at 22, Monica at 4 | A hold keeps a pin within its line rather than at its tag, so a Postgres 18.x patch is still reported, where selfhost-media's hold masked it. Postgres's major is a `pg_upgrade` once there is data; MariaDB 12.3 is the long-term line and 13 a rolling one; the household job is tested on Node 22; Monica's 5.0 is the abandoned beta. The household lockstep is checked there as well | Holding whole images hides security patches within the line; no hold on Monica offers the abandoned beta as an update |
 | **Monica's health path is `/login`**, and Wallos's `/health.php` | Monica has no health endpoint, and its `/` redirects to registration at `APP_URL` until its first account exists; the gateway ran Traefik v3.7.14 with a health check that followed such a redirect, and it took the server out of its route, which would leave the couple no way to make that account. `/login` is a plain form before and after. `/health.php` is Wallos's own image's healthcheck. The container port is written in each healthcheck URL, 80 for both, so the gateway's parity reads the path | `/` as Monica's health path makes its first account unreachable through the gateway |
 | **Mealie, Vaultwarden, Paperless-ngx, Radicale and Spliit considered and left out** | Vaultwarden: every Bitwarden client, extension and app calls its API directly and cannot pass forward auth, so it would need a route without Authentik and its own login facing every LAN device, the most exposed app on the VM; somewhere of its own if wanted. Paperless-ngx: Redis, Postgres and OCR at some 0.6 to 1 GB of memory on a 4 GiB VM, and its mobile apps refused by forward auth. Mealie: its audience is the household, not the couple, so it belongs behind `chain-household`, and at v3.28.0 its seeded administrator keeps a password sign-in that `ALLOW_PASSWORD_LOGIN=false` does not close. Radicale: DAV clients cannot pass forward auth, so it needs a route without Authentik, and it has no OpenID; Monica already serves its contacts over CardDAV and CalDAV, behind forward auth (section 7). Spliit: no accounts at all, so forward auth would be its only gate, and every shared purchase entered twice, beside Actual; it remains the ledger's alternative for a partner who will not use Actual (docs/06-household.md, section 10). Considered on 2026-10-09, each at its release of that day | Adding one without its own route decision either breaks its clients behind forward auth or opens a login page to the whole LAN |
@@ -400,13 +438,20 @@ section 9).
    a ruleset without that drop below the Pi's accept, unconditional at the
    start of its line, and `validate.sh` fails it missing, narrowed to an
    interface or a connection state, ahead of the Pi's accept, or behind any
-   accept but conntrack's and the `LAN_IF` rules (section 5). Run with the
-   rendered template in network namespaces standing in for the LAN and the
-   containers, Docker's DNAT of Ghostfolio's port written by hand: the Pi
-   opened it, and a LAN stranger, Monica's address and linkding's did not;
-   without the drop, Monica's did. `firewall.sh` itself, in a scratch
+   accept but one of replies alone and the `LAN_IF` rules (section 5). Run
+   with the rendered template in network namespaces standing in for the LAN
+   and the containers, Docker's DNAT of Ghostfolio's port written by hand:
+   the Pi opened it, and a LAN stranger, Monica's address and linkding's did
+   not; without the drop, Monica's did. `firewall.sh` itself, in a scratch
    namespace, passed the template through its keep-check and refused the
-   drop removed or narrowed (section 8). Not run on the VM.
+   drop removed or narrowed (section 8). In the stand-in house, on the first
+   build, probes on `personal_direct` opened Actual's and Monica's ports and
+   probes on `personal_ingress` the other three, and `smoke.sh` failed both;
+   the same rule inserted by hand after the LAN's drop closed all five from
+   both networks, its counter at 40 packets, while the Pi still opened all
+   five, Actual's discovery still answered from its fixed address and
+   `personal_direct` still reached the internet (section 8). The template's
+   own copy of the drop was not loaded there, and not run on the VM.
    selfhost-media's template still has the hole, and is not this
    repository's to change.
 2. ~~**The first `make setup` ends in a failing smoke test.** The smoke step
@@ -422,64 +467,105 @@ section 9).
    the first push, which the step does not make. `--list`, and dry runs of
    the whole order, `--from stack`, `--reload` and `--only backup`, showed
    it so; the step was not run through `setup.sh` against a stack.
-3. **Nothing here was run against Authentik itself.** Actual bootstrapped
-   OpenID at its first start, and every client fetched its discovery
-   document, against a stand-in serving Authentik's paths over TLS under a
-   test CA; Wallos's whole sign-in ran against a stand-in token and user-info
-   server over plain HTTP; Ghostfolio and linkding were run as far as their
-   redirects to `/application/o/authorize/`. Not run: a code exchange with
-   Authentik 2026.8.3 through Traefik under the gateway's wildcard
-   certificate, Wallos's guard against server-side requests letting
-   `auth.${DOMAIN}` through (read in `ssrf_helper.php`), and the gateway's
-   blueprint applied to a live Authentik (the gateway's AGENTS.md section 7,
-   item 35).
-4. **The household job's own sign-in was not run.** The harness signed in by
+3. **Nothing here was run against Authentik itself.** In the stand-in house
+   (section 8), a stand-in serving Authentik's paths over TLS under a test
+   CA, its clients bound to `personal` as the gateway's blueprint binds
+   them, signed both partners in to Actual, Ghostfolio, Wallos and linkding,
+   each app making its code exchange from its own fixed address, and
+   refused an account outside `personal`. Wallos's guard against
+   server-side requests let `auth.${DOMAIN}`, a private address, through,
+   which had been read in `ssrf_helper.php` alone. Not run: Authentik
+   2026.8.3 itself; Traefik with the gateway's forward authentication and
+   wildcard certificate, the stand-in for it routing each name with no
+   chain, so only the client's binding refused the stranger; and the
+   gateway's blueprint applied to a live Authentik (the gateway's AGENTS.md
+   section 7, item 35). Every sign-in was driven over HTTP by a script,
+   never clicked in a browser.
+4. ~~**The household job's own sign-in was not run.** The harness signed in by
    password and used that session's token, the code path the job takes; the
    bot's sign-in through Authentik, its token read from `account.sqlite` for
    an OpenID account, and its access granted through User Access Management
-   were not. The token query in docs/06-household.md, section 3, was run
-   against a real `account.sqlite` for the password account. The menus that
+   were not.~~ **Closed** but for Authentik itself - in the stand-in house,
+   `actual-bot` signed in through the stand-in for Authentik and was made an
+   ordinary user; the token query in docs/06-household.md, section 3,
+   printed the token its browser held; each partner granted it access by
+   the request User Access Management sends, `POST /admin/access`, after
+   which it listed both budgets, and one partner was refused granting it
+   the other's (section 8). Against Authentik it is item 3's. The menus that
    doc names in Actual's interface were read in the 26.9.0 web bundle, not
    clicked.
 5. **The household job's own Dockerfile was not built here.** Build
    containers had no route to GitHub, where `better-sqlite3`'s prebuilt
    binary is; a copy differing only by a proxy CA and proxy arguments was
-   built and run. On the VM the build leaves through `docker0`, which table
-   inet personal accepts, and through Proxmox's grant of the internet;
-   reasoned from the template and moby's source, not run on a VM.
+   built and run. In the stand-in house the `stack` step stopped at the
+   build, `npm ci` reaching no registry, and the job ran on an image whose
+   `src/`, `package.json` and `package-lock.json` were the repository's. On
+   the VM the build leaves through `docker0`, which table inet personal
+   holds to `DNS_SERVERS` and the internet (section 5), and through
+   Proxmox's grant of the internet; reasoned from the template, moby's
+   source and `docker0` simulated in scratch namespaces, not run on a VM.
 6. **The test kernel had no IPv6.** Wallos's nginx binds `[::]:80` alone,
-   so every run of Wallos here used a test-only nginx.conf listening on
-   IPv4. On a kernel booted with `ipv6.disable=1` Wallos runs, serves
-   nothing and reads unhealthy; `setup.sh`'s preflight refuses such a
-   kernel.
+   so every run of Wallos here, the stand-in house's included, used a
+   test-only nginx.conf listening on IPv4. On a kernel booted with
+   `ipv6.disable=1` Wallos runs, serves nothing and reads unhealthy;
+   `setup.sh`'s preflight refuses such a kernel, as it refused the stand-in
+   house's.
 7. **No systemd, `ip` or `ping` in the test environment.** The timers never
    fired; the units were checked with `systemd-analyze verify`, and
    `alert.sh` ran with `systemctl` and `journalctl` answering nothing.
    `smoke.sh`'s fixed-address, IPv6, timer and household checks ran against
    stubs, and its `firewall.sh --check` and `pgrep` for their failures
-   alone. The checks added after review - an unfinished restore, the
-   household model, a backend that publishes a port - ran as their code cut
-   from the file, against stubs, not in a run of `smoke.sh`.
-8. **The host was changed only in copies.** `host-prep.sh`'s write of
-   `daemon.json` and Docker's restart, and `firewall.sh`'s writes to
-   `/etc`, went to a private copy of `/etc`; the real daemon was never
-   restarted, and `nftables.service` never involved. Proxmox's firewall
-   was emulated in the smoke harness by one drop.
-9. **The firewall's LAN side was loaded, not exercised.** The forward
+   alone, until the stand-in house, where its fixed-address and IPv6 checks
+   ran against the stack itself. That house had no systemd either:
+   `schedule.sh` wrote its units into a copy of `/etc/systemd/system` and
+   stopped at `systemctl enable --now`, and a stub answered nftables'
+   `enable` and `is-enabled` and Docker's restart, which is why `smoke.sh`'s
+   `firewall.sh --check` line passed there and its timer and household
+   lines failed; no `OnFailure=` or `alert.sh` ran. What review added or
+   changed in `smoke.sh` - an unfinished restore, the household model, a
+   backend that publishes a port - came after the stand-in house, and ran
+   as its code cut from the file, against stubs, not in a run of
+   `smoke.sh`.
+8. **The host was changed only in copies, but for the stand-in house.**
+   `host-prep.sh`'s write of `daemon.json` and Docker's restart went to a
+   private copy of `/etc` in every run, its merge into an existing file
+   (section 5) included, and the real daemon was never restarted by it. In
+   the stand-in house, `firewall.sh` wrote the host's own
+   `/etc/nftables.conf`, its `.pre-personal` copy and the drop-in, all put
+   back afterwards, and Docker ran on `host-prep.sh`'s `daemon.json` with a
+   registry mirror added, installed and restarted by hand; elsewhere
+   `firewall.sh` wrote a private copy of `/etc`. `nftables.service` never
+   loaded the file at a boot. Proxmox's firewall was absent from the
+   stand-in house, and emulated in the smoke harness by one drop.
+9. ~~**The firewall's LAN side was loaded, not exercised.** The forward
    chain's `LAN_IF` rules, the Pi's accept and the LAN's drop, and the
    undeclared-bridge drops were parsed by nft and loaded in a scratch
    namespace; the harnesses loaded the template scoped to their own bridges
-   so as not to touch other stacks on the shared host. The check from a LAN
-   client in docs/04-security.md is their proof on the VM. Since, the Pi's
-   accept and the LAN's drop ran in item 1's namespaces, with the rendered
-   template: the Pi opened a published port, and another LAN address did
-   not. The undeclared-bridge drops are still loaded alone.
-10. **Monica's mail ran against a stand-in.** Its two addresses resolved a
-    name and opened port 587 on a stand-in server through their exception;
-    no TLS handshake was made, and no real mail server reached, the test
-    network refusing outbound 587. Laravel 9.52's mailer encrypts by the
-    port whatever `MONICA_MAIL_ENCRYPTION` says (read in
-    `MailManager::createSmtpTransport`).
+   so as not to touch other stacks on the shared host.~~ **Closed** but for
+   the undeclared-bridge drops - in the stand-in house, with the first
+   build's table loaded, the Pi opened all five published ports and a
+   television and an admin machine opened none, the LAN's drop counting 50
+   packets; the Pi's 9000 and 5432 timed out, and its 22 was refused,
+   accepted by the input chain with no SSH server there, as the admin
+   machine's was and the television's was dropped (section 8). Nothing
+   there sent through an undeclared bridge, whose drops counted none; they
+   are held to their shape by `validate.sh` (section 3, invariant 16). The
+   check from a LAN client in docs/04-security.md is the proof on the VM.
+10. **Monica's mail on 587 is encrypted only where the server offers
+    STARTTLS.** Laravel 9.52's mailer, over Symfony Mailer 6.4.7, encrypts
+    by the port whatever `MONICA_MAIL_ENCRYPTION` says: TLS from the first
+    byte on 465, the certificate verified; on 587, STARTTLS when it is
+    offered, and AUTH after it either way, with no setting to require it
+    (`MailManager::createSmtpTransport`, `EsmtpTransport`). In the stand-in
+    house, Monica's two addresses resolved the server's name and opened 587
+    and 465 through their exception, and a server there offering no
+    STARTTLS on 587 received an invitation and a password reset with the
+    mail account's password, all in clear. So `.env.example` ships 465 with
+    `ssl`, and `make validate` notes 587 (section 5); an owner who sets 587
+    takes that risk. Not run: STARTTLS on 587 against a server that offers
+    it, and 465 against any server; in the image, the transport Monica
+    builds is implicit TLS for 465 and not for 587 (section 8). No real
+    mail server was reached.
 11. **The copy off the VM ran against rclone's local backend.** The delete
     probe was proven with wrappers that could and could not delete; B2's
     and S3's behaviour, `--b2-hard-delete` and `--s3-no-check-bucket`
@@ -489,14 +575,17 @@ section 9).
     prints byte for byte what selfhost-media's does, whose output
     pve-firewall 6.0.6 parsed and compiled (its AGENTS.md section 8). No
     Proxmox host was in reach.
-13. **`validate.sh` ran as root alone.** Its `nft -c` through an
+13. ~~**`validate.sh` ran as root alone.** Its `nft -c` through an
     unprivileged user namespace or `sudo -n`, as the operator on the VM runs
-    it, is selfhost-media's code, not run here; its comparison with Docker's
-    live networks was proven on scratch networks with renamed rows. Without
-    `nft`, it notes that the firewall was not read as nft reads it, and
-    then neither ties the exception to the Pi's 443 to its clients, nor
-    checks each exception for a source address, nor the forward chain for
-    its drop of a container's DNAT'd connection; `firewall.sh` still refuses
+    it, is selfhost-media's code, not run here.~~ **Closed** - in the
+    stand-in house it ran as the operator, its `nft -c` as that account,
+    exit 0, and against Docker's live `personal_*` networks; after the live
+    run the tree's ran as `nobody`, both of its nft steps through an
+    unprivileged user namespace, exit 0 (section 8). Without `nft`, it notes
+    that the firewall was not read as nft reads it, and then neither ties
+    the exception to the Pi's 443 to its clients, nor checks each exception
+    for a source address, the forward chain for its drop of a container's
+    DNAT'd connection, nor the firewall's shape; `firewall.sh` still refuses
     to keep a ruleset without that drop.
 14. **Some checks read other files' text.** `validate.sh` greps
     `host-prep.sh` for `com.docker.network.bridge.enable_icc=false`, reads
@@ -570,7 +659,9 @@ section 9).
 28. **The rebuild after a lost disk was not run end to end.**
     docs/01-proxmox.md, section 4, orders steps that were each run on their
     own: setup's steps one by one, a restore over a fresh tree, the push's
-    fetch and decryption.
+    fetch and decryption. With `BACKUP_OFFBOX_REMOTE` set, root's rclone
+    remote is gone with the disk, and the steps there configure it again;
+    the smoke test fails the copy off the VM until the first push.
 29. **Administrators outside `personal` are refused the couple's apps by
     design**, and the gateway's Homepage tile for Actual links to a route
     that refuses them; its status dot still works.
@@ -592,16 +683,252 @@ section 9).
     unexpected. A database or cache publishing a port was driven only as
     the backend loop cut from the file, against stubs, after review. Each
     reads as able to fail; none has been seen to.
+32. ~~**`validate.sh` read the firewall's exceptions, not its shape.** It
+    printed `invariants hold: networks, firewall, ...` while reading only
+    the drops and accepts keyed to fixed addresses. On a scratch copy in the
+    live run, each of these alone left it at no failure: the LAN's drop
+    removed; the Pi's accept removed, or widened to any LAN source; each
+    egress drop, `personal_direct`'s, `personal_ingress`'s and the internal
+    networks', removed; an undeclared-bridge drop removed; SSH accepted
+    from the whole LAN; `tcp dport 8080 accept`, or a bare accept, in the
+    input chain. The stand-in house's own `iifname "eth0" accept` validated
+    clean as well. `smoke.sh` catches the egress drops at run time alone and
+    says it cannot see the LAN's side, and `firewall.sh --check` compares
+    with whatever the template says, so the LAN's drop and SSH's limit were
+    Proxmox's alone.~~ **Closed** - `validate.sh` holds the firewall's
+    shape (section 3, invariant 16). 28 crafted templates, each a fresh copy
+    with one change, each failed it with its own line; on the tree before,
+    21 of the 24 that apply there had passed (section 8).
+33. ~~**A container on `docker0` reached every host at home.** table inet
+    personal accepted Docker's default bridge whole. In the stand-in house,
+    with the table loaded, an ad hoc `docker run` opened the television's
+    8080 and the Pi's 80 and 3128, where a probe on `personal_direct` opened
+    none; Proxmox's firewall alone stood in its way, where section 1 holds
+    every limit twice.~~ **Closed** - `docker0` is held to `personal_direct`'s
+    rule, DNS to `DNS_SERVERS` and the internet, never a private address,
+    and `validate.sh` holds it there (section 5). Run with `docker0`
+    simulated in scratch namespaces (section 8); not on the VM, nor the
+    household build through it (item 5). selfhost-media's template still
+    accepts `docker0` whole, and is not this repository's to change.
 
 ---
 
 ## 8. What was run, and what it showed
 
-Everything below ran on 2026-10-09 on a shared test host: Docker 29.8.2
-with Compose 5.6.0, on a Linux 6.18 kernel without IPv6, with no systemd,
-no iproute2 and no Proxmox, and with other agents' stacks running beside
-it. GHCR's blob host was out of reach, and Docker Hub's images came through
-`mirror.gcr.io` under Docker Hub's digests. So that nothing here touched
+A stand-in for the house was built around the test host playing the VM, on
+2026-10-09. `lan0`, a veth to a switch in its own network namespace,
+carried `VM_PERSONAL_HOST`, 192.168.0.23. On the switch were the Pi at
+192.168.0.2, answering DNS, serving Authentik's paths at
+`auth.standin.test` from a stand-in over TLS under a test CA, routing
+`budget`, `wealth`, `subs`, `links` and `people` to the published ports
+from a stand-in for Traefik, answering every host on 80, and answering 403
+on 3128 in Squid's place; a television at .50; an admin machine at
+.225, inside `ADMIN_SUBNET`; and a router at .1. Beyond the router was a
+stand-in internet: resolvers at 1.1.1.1, 8.8.8.8 and 8.8.4.4, an address
+echo at 1.1.1.4 and a mail server at 1.1.1.5. Only the containers'
+`172.29.0.0/16` was routed into it; the host's own traffic kept its uplink.
+The stack ran as `personal` itself, from a copy of the first build, before
+review's changes (section 7, item 1), installed by `setup.sh` step by step
+as an operator account in the `docker` group with `sudo`, its `.env` naming
+the stand-in's values, Monica's mail on the stand-in server's 587 with
+`tls`, and `BACKUP_OFFBOX_REMOTE` empty. Three things were changed for the
+test alone: a Compose override had Actual, Ghostfolio, linkding and Wallos
+trust the stand-in's CA; Wallos's nginx listened on IPv4, the host's kernel
+having no IPv6 (section 7, item 6); and the input chain gained, as its
+first rule, `iifname "eth0" accept`, which kept the host's own uplink while
+the table was loaded. The host was Ubuntu 24.04 with Docker 29.8.2 and
+Compose 5.6.0, not Debian 13, and had no systemd: `host-prep.sh` wrote
+`daemon.json` into a scratch `/etc/docker`, and `schedule.sh` its units
+into a copy of `/etc/systemd/system`, a stub answering `systemctl`
+(section 7, items 7 and 8). Afterwards the host's routes, rules, nft
+tables, `daemon.json` and `/etc/nftables.conf` were as they had been
+before.
+
+- Installing, step by step:
+  - `validate.sh` passed as the operator in 2.2 s, its `nft -c` as that
+    account, noting `BACKUP_OFFBOX_REMOTE` empty and `shellcheck` missing.
+    With the override in `COMPOSE_FILE` it passed once the override's files
+    were inside the repository, and with them outside failed each mount as
+    outside `CONFIG_ROOT` and the repository.
+  - `preflight` refused the kernel for want of IPv6 alone, having no check
+    of the distribution; before `lan0` existed, it refused because
+    `LAN_IF` did not hold the VM's address.
+  - `env` generated the eight secrets in their shapes; run again, it said
+    every secret was already set.
+  - `host` made the account `personal`, 2000:2000, the trees, www-data's
+    for linkding and Monica, and the five networks with their bridges,
+    ranges, `internal` and ICC off; its `daemon.json` went to the scratch
+    copy, and its restart to the stub. Run again, it said Docker's
+    configuration was already correct and changed nothing.
+  - `firewall`, answered `no`, reverted and left no table; answered `keep`,
+    it kept the table, saved `.pre-personal`, wrote the drop-in, and
+    `firewall.sh --check` found nothing to do.
+  - `stack` pulled the eight images and stopped at the household job's
+    build, `npm ci` reaching no registry (section 7, item 5); the step's
+    remaining `docker compose up -d --remove-orphans --wait` brought all
+    nine services to healthy in 75 s.
+  - Actual bootstrapped OpenID at its first start, through the Pi's 443
+    under the test CA: `/account/needs-bootstrap` read bootstrapped, OpenID
+    alone and multi-user.
+- The LAN's way in, through the first build's table:
+  - The Pi opened every published port: 5006 with 200, 3333 with 301, and
+    8282, 9090 and 8181 with 302. The television and the admin machine
+    timed out on all five, and the counter on `nothing else from the LAN
+    reaches a container` went from 0 to 50.
+  - The Pi's 9000 and 5432 timed out, and its 22 was refused, accepted by
+    the input chain with no SSH server there to answer. In the stand-in's
+    own proof, with the same table, the admin machine's 22 was refused the
+    same way and the television's dropped.
+- Egress, from throwaway probes on each network's dynamic addresses:
+  - `personal_direct` reached the echo's 80 and 8080 and resolved
+    `example.org` through the Pi. It reached none of the Pi's 443, 80 and
+    3128, the television's 8080, which was listening, and its neighbours'
+    9000, 80, 9090 and 3333.
+  - `personal_ingress` reached nothing: no internet, no DNS, no Pi, no LAN
+    and no neighbour. `personal_apps`, `personal_folio` and
+    `personal_people` reached nothing, the VM's own ports included.
+  - Counters moved: `personal_direct`'s egress drop from 0 to 20,
+    `personal_ingress`'s from 0 to 43, and the two bridges' drops of
+    themselves from 0 to 35 and from 0 to 20.
+  - The controls: the host reached each of those neighbours' ports; the
+    internal networks kept ICC, `personal_apps` reaching Actual,
+    `personal_folio` Ghostfolio's Postgres and its Valkey, which answered
+    `-NOAUTH`, and `personal_people` Monica's MariaDB; across networks,
+    each attempt failed.
+- A container at a published port, the hole section 7, item 1, records: a
+  probe on `personal_direct` opened Actual's 5006 and Monica's 8181 at the
+  VM's own address, one on `personal_ingress` Ghostfolio's 3333, Wallos's
+  8282 and linkding's 9090, and `smoke.sh` failed both. `ct status dnat
+  counter drop`, inserted by hand after the LAN's drop, closed all five from
+  both networks, its counter at 40 packets, while the Pi still opened all
+  five, Actual still fetched its discovery from 172.29.2.10 and
+  `personal_direct` still reached the internet; removed again,
+  `firewall.sh --check` was clean. It is the rule the template now has.
+- An ad hoc `docker run` on `docker0`, with the table loaded, opened the
+  television's 8080 and the Pi's 80 and 3128, and not the admin machine's
+  22; from `personal_direct` the same three were dropped (section 7,
+  item 33).
+- The fixed addresses' exceptions:
+  - Actual's 172.29.2.10 fetched its discovery on the Pi's 443, and was
+    refused the echo's 80, the Pi's 80 and the mail server's 587; a dynamic
+    address on `personal_ingress` was refused the Pi's 443.
+  - Wallos's, linkding's and Ghostfolio's fixed addresses each reached
+    their client's discovery on the Pi's 443 and the echo, and timed out on
+    the Pi's 80 and the television's 8080.
+  - Monica's and its scheduler's resolved `smtp.standin.example` to
+    1.1.1.5 and opened its 587 and 465, and timed out on its 25 and 80, the
+    echo's 80 and 443, and the Pi's 443 and 80.
+- Sign-in, from a script acting as a browser on the television, through the
+  Pi's stand-in for Traefik, the code exchanges each from its app's fixed
+  address:
+  - Actual: alice signed in, with PKCE, and was made its administrator, the
+    owner; bob was made an ordinary user; eve, outside `personal`, was
+    refused by the stand-in. A posted password, or a header, was refused,
+    every login being OpenID's, and `/account/bootstrap` answered
+    `already-bootstrapped`.
+  - Ghostfolio: alice signed in and was made `ADMIN`, keyed on `sub`, with
+    no security token; bob was made a user; eve was refused. Sign-up,
+    switched off as alice, left `enableAuthOidc` alone among its
+    permissions, and an anonymous `POST /api/v1/user` got 403.
+  - Wallos: the first visit was sent to register, and the household
+    account was registered with alice's address; alice, then bob, signed in
+    through the stand-in and landed in it, the database holding one user,
+    `household`, keyed on the claim `household`, with two sign-in tokens. A
+    posted password was refused, and eve. Its guard against server-side
+    requests let the code exchange to `auth.standin.test`, a private
+    address, through.
+  - linkding: alice and bob each got an account of their own at their
+    first sign-in, with no usable password; a bookmark posted through the
+    Pi with an `https` origin passed its CSRF check; eve was refused.
+  - Monica: the first account registered through the Pi, and `/register`
+    then answered 403. An invitation to bob and a password reset were each
+    delivered to the stand-in's mail server from 192.168.0.23 on 587, which
+    offered no STARTTLS: the mail account's password and both mails went in
+    clear (section 7, item 10). The reset, asked for with
+    `Host: evil.example` straight at 192.168.0.23:8181, still mailed a link
+    to `https://people.standin.test`, and the mailed invitation's link
+    answered 200.
+- The household ledger, against the stack's own actual-server 26.9.0:
+  - alice and bob each made a budget through `@actual-app/api` with their
+    own session. `actual-bot` signed in through the stand-in and was an
+    ordinary user, and docs/06-household.md, section 3's query printed the
+    token its browser held. bob was refused granting access to alice's
+    budget, `file-denied`; each partner granted `actual-bot` access by
+    `POST /admin/access`, as User Access Management does, and the bot then
+    listed both.
+  - `make household-check` failed first, naming the missing IOU accounts
+    and `Shared` groups. Converge, run as `./scripts/household.sh converge`
+    since `make household` stopped at its build, made the IOU accounts, the
+    `Shared` groups with their nine categories and rules S, G and T in both
+    budgets; the check then passed, and a second converge changed nothing.
+  - Imported: Coles 150.00 in Groceries, split 90.00 and 60.00; Telstra
+    45.00 tagged `#theirs`, 0.00 and 45.00; Sushi Train 85.00 in Dining
+    out, 34.00 and 51.00. `make mirror DRY_RUN=1` changed nothing;
+    `make mirror` added two copies one way and one the other and stamped the
+    split lines; `make settle` said `Bob owes Alice 54.00` from both
+    budgets, and that the two IOU accounts agree; a rerun found nothing to
+    copy.
+  - A split edited to 75.00 and 75.00: one copy changed, 69.00 on both
+    sides. Sushi Train deleted: one copy deleted, 120.00 on both. A
+    settlement imported on one side: a pending note and exit 0; on both,
+    neither owed the other.
+  - -5.00 typed by hand into `IOU Alice`: `make mirror` failed, saying the
+    two IOU accounts disagree, and `make settle` that they differ by 5.00,
+    the row left as it was; removed, the mirror passed. No line of the
+    mirror's or the check's carried an amount or a payee.
+- `schedule.sh`, with `HOUSEHOLD_MIRROR=true` and `ALERT_URL` set, wrote
+  `personal-alert@.service` and the backup, drill, smoke and household
+  units into its copy, retired the push's, and stopped at
+  `systemctl enable --now`. `systemd-analyze verify` passed the nine units,
+  and failed a control broken on purpose.
+- Backups, the drill and a restore:
+  - `sudo make backup` took 1.2 s: six SQLite snapshots, `pg_dump` and
+    `mariadb-dump`, `MANIFEST`, and `OWNERS` with 33:33 for linkding's and
+    2000 for the rest; `env.age` decrypted with the test key to `.env` byte
+    for byte.
+  - `sudo make drill` passed in 9.3 s: six databases, the Postgres dump
+    read, and `monica.sql` loading 95 tables and 920 rows. Four damaged
+    copies were each refused: bytes flipped, at gzip's `invalid compressed
+    data`; `wallos.db` changed under a stale `MANIFEST`, at its checksums;
+    the same with `MANIFEST` recomputed, as a malformed database; and
+    `monica.sql` truncated, as stopping short of its end.
+  - Markers were made in Actual, a transaction, in Monica, a contact, and
+    in Ghostfolio, an account; a backup was taken, and the markers deleted,
+    each then counting 0. `make restore`, answered `restore`, took 55 s,
+    all nine containers healthy within about 30 s of starting, and each
+    marker counted 1 again. The owners of all 200 archived entries matched
+    the tree before; four of Monica's modes had gained group write from its
+    own entrypoint, which the archive held as they were. Each process ran
+    as before: 2000 with no capability for Actual, Ghostfolio, Postgres,
+    Valkey and MariaDB, 33 for Monica and its scheduler, root with their
+    listed capabilities for Wallos and linkding. The unfinished-restore
+    marker was gone, and the next backup, `make settle` and `make mirror`
+    worked.
+- `smoke.sh`, given the stand-in's trace in `SMOKE_TRACE_URL`, ran in 53 s:
+  47 OK lines and 8 FAIL. Two were item 1's hole, from each outward
+  network. Six were the stand-in's: the Pi's 80 answering, with no Proxmox
+  firewall; `traefik.`, `dns.` and `vpn.` answering 404, not the gateway's
+  418, the stand-in Pi having no `recovery-refused`; the timers not
+  enabled, and the household service never run, with no systemd. With its
+  default trace, which the stand-in does not serve, it failed its egress
+  control once and passed over the egress probes, the rest alike.
+- Not run there: Authentik itself, and the gateway's Traefik with its
+  forward authentication and certificate (section 7, item 3); the household
+  job's build (item 5); systemd, so no timer, `OnFailure=` or load of the
+  firewall at boot (item 7); Proxmox's firewall, IPv6 and Debian 13;
+  `host-prep.sh` against the host's own `/etc/docker`; STARTTLS on 587
+  against a server that offers it, and 465 end to end (item 10);
+  `backup-push.sh` and rclone, `make reload`, `check-tags.sh`, and a
+  restore onto a fresh tree or after a `PUID` change; every app's own
+  interface, each flow being HTTP or the API; and Monica's partner
+  registering through the invitation, and its second factors.
+
+The rest of this section ran on 2026-10-09 on that shared test host,
+without the stand-in house: Docker 29.8.2 with Compose 5.6.0, on a Linux
+6.18 kernel without IPv6, with no systemd, no iproute2 and no Proxmox, and
+with other agents' stacks running beside it. GHCR's blob host was out of
+reach, and Docker Hub's images came through `mirror.gcr.io` under Docker
+Hub's digests. So that nothing here touched
 another stack, each harness ran a renamed copy of the repository - its
 project, its networks on `10.23x.0.0/16` and its ports on a loopback address
 of its own - except where `personal` is named. Each removed its containers,
@@ -962,12 +1289,89 @@ every run.
     archives and two delete probes, printed the newer archive and no probe.
     That an English locale's `sort` puts the probes after the archives was
     the review's finding, run there with `en_AU.UTF-8`.
-- Read, not run: the bot's sign-in and access grants in Actual; Actual's
-  interface menus named in docs/06-household.md, and its category learning,
-  pitfall P11 there, whose threshold is from the 26.9.0 source; Wallos's
-  SSRF allowlist; Ghostfolio's token endpoint ignoring its flag (at
-  3.72.0); MariaDB's automatic upgrade; Monica's tolerance of dropped
-  gravatar lookups; Laravel's mail encryption by port; the B2 and S3
-  behaviour of the push; `HOUSEHOLD_TOKEN`'s UUID shape, from `account-db`
-  at 26.9.0; and how BuildKit's `RUN` steps reach the network, from moby
-  docker-v29.0.0, with one test build printing its address.
+- After the stand-in house, the changes it asked for, on scratch copies of
+  the repository, none in the stand-in house and none on the VM:
+  - The published-port drop needed no change: review had put it in the
+    template, and the stand-in house's trial of the same rule, above, is
+    its proof at run time.
+  - `validate.sh`'s check of the firewall's shape (section 3, invariant
+    16), on the tree with a filled `.env`: exit 0 as root, and as `nobody`
+    on a readable copy, its nft steps through an unprivileged user
+    namespace as the operator's are, each printing that the firewall holds
+    its shape. 28 crafted templates, each a fresh copy with one change, each
+    failed it with its own line: the LAN's drop removed; the Pi's accept
+    removed, or widened to any LAN source; `@pi` widened; the drop of
+    `personal_direct`'s, `personal_ingress`'s or the internal networks'
+    egress removed, or the internal one narrowed to two of them; either
+    undeclared-bridge drop removed, or the first sparing an `eth1`; SSH
+    from the whole LAN; `@ssh_from` widened; `tcp dport 8080 accept`, a bare
+    accept, the policy `accept`, and the stand-in house's
+    `iifname "eth0" accept` in the input chain, and a jump to a third
+    chain; `@resolvers` widened; `docker0`'s drop removed, its rules as
+    they were before, its DNS to any host, and an exception to the Pi's
+    443 from it; `personal_direct` accepted to a LAN host; an accept of
+    `LAN_IF` ahead of the LAN's drop; a bare accept, `ct state new accept`
+    and a `return` from `pers-ingress` in the forward chain. On the tree
+    before, 21 of the 24 that apply there passed with no failure, all but a
+    bare forward accept and the Pi's accept removed or widened; the four
+    `docker0` cases do not apply there, and its `docker0`, open, passed.
+    The five firewall cases of the review above - the published-port drop
+    missing, narrowed and late, Monica's mail unkeyed, and an accept from
+    any bridge unkeyed - each still failed. A second review then found
+    two ways past it, each passing with no failure until corrected: a
+    verdict map, as `iifname vmap { LAN_IF : accept }` ahead of the LAN's
+    drop, the same for `docker0` ahead of its drop, and
+    `tcp dport vmap { 8080 : accept }` in the input chain; and Monica's mail
+    exception widened to every port, or to port 25 as well. It also found
+    the check failing a sound `.env`: a Pi beside `ADMIN_SUBNET`, at .240 or
+    .223 with .224/28, or an `ADMIN_SUBNET` of the one address beside the
+    Pi, which nft's auto-merge lists as one range. Since, each of the five
+    widenings fails with its own line, those three `.env`s pass, `@ssh_from`
+    widened by one address beside such a Pi still fails, and the 28 cases
+    and the review's five above still fail.
+  - `docker0`: the rendered template passed `nft -c`. In a scratch network
+    and mount namespace holding a stand-in `docker0` and `pers-direct`,
+    each with a container, a LAN with the Pi on 53, 80, 443 and 3128 and a
+    television on 8080, an internet host on 80, Docker's masquerade and
+    the rendered table: with the template before, `docker0`'s container
+    opened the Pi's 80, 443 and 3128 and the television's 8080; with the
+    new one it opened the internet host and the Pi's 53 alone, as
+    `pers-direct`'s did, the new drop counting 8 packets. No table was
+    left in the host's namespace.
+  - `host-prep.sh`'s merge of `daemon.json`, its block cut from the file and
+    run in a private mount namespace with `/etc/docker` a scratch directory
+    and `systemctl` and `docker` stubbed, over eight files: none wrote the
+    five keys and restarted Docker; the same settings in another layout
+    were already correct, with no restart; `registry-mirrors` beside a
+    syslog driver and other resolvers kept the mirror, named it, and
+    replaced `dns` and `log-opts` whole, and a rerun was already correct; a
+    blank file was taken as `{}`; `userland-proxy` written `0` was rewritten
+    `false`; a trailing comma, a JSON list and `dns` given twice were each
+    refused, exit 1, the file byte for byte as it was. The host's own
+    `daemon.json` was not touched.
+  - Monica's mail: `validate.sh` noted `smtp` on 587 with `tls`, passed 465
+    with `ssl`, failed 25, and with `log` on 465 noted only the logged
+    mail. Inside `monica:4.1.2-apache`, with no network, Monica's own mail
+    manager built implicit TLS for 465 with `ssl` and with `tls`, and not
+    for 587 with either, `verify_peer` at its default, true, in all four.
+    With `.env.example` copied as `.env`, `validate.sh` printed the same
+    failures and notes as with the one before.
+  - `schedule.sh`, in a private mount namespace with a scratch
+    `/etc/systemd/system`, a `systemctl` stub and `BACKUP_OFFBOX_REMOTE` and
+    `ALERT_URL` set: exit 0, the push's timer at `*-*-* 03:50`;
+    `systemd-analyze verify` passed the push's and the backup's units, and
+    `systemd-analyze calendar` the time.
+  - `bash -n` passed every script; shellcheck 0.11.0 found nothing at
+    warning level, and at every level nothing but `validate.sh`'s
+    deliberate SC2016, which the tree before has too.
+  - The household job, `tools/household`, was not changed, and its harness
+    not run again.
+- Read, not run: Actual's interface menus named in docs/06-household.md, and
+  its category learning, pitfall P11 there, whose threshold is from the
+  26.9.0 source; Ghostfolio's token endpoint ignoring its flag (at 3.72.0);
+  MariaDB's automatic upgrade; Monica's tolerance of dropped gravatar
+  lookups; Monica's mail over TLS against a server, on either port, read in
+  Symfony Mailer 6.4.7 and seen only as the transport it builds; the B2 and
+  S3 behaviour of the push; `HOUSEHOLD_TOKEN`'s UUID shape, from
+  `account-db` at 26.9.0; and how BuildKit's `RUN` steps reach the network,
+  from moby docker-v29.0.0, with one test build printing its address.

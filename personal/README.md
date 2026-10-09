@@ -71,9 +71,11 @@ Three properties carry the design, each enforced twice:
 
 - **Only the Pi reaches the stack.** Every port binds to `VM_PERSONAL_HOST`,
   and the forward chain accepts a DNAT'd connection from the LAN only from
-  `PI_LAN_IP`. There is no port list to maintain. Proxmox's firewall around
-  the VM admits the Pi alone as well, with `ADMIN_SUBNET`'s SSH and ping, at
-  the VM's network device, where root on the VM cannot rewrite it. A
+  `PI_LAN_IP`. There is no port list to maintain, and `make validate` reads
+  the rendered firewall's shape, so an edit that would let another LAN host,
+  or SSH from the whole LAN, in fails before it loads. Proxmox's firewall
+  around the VM admits the Pi alone as well, with `ADMIN_SUBNET`'s SSH and
+  ping, at the VM's network device, where root on the VM cannot rewrite it. A
   container on the VM that opens a port at the VM's own address would reach
   the app round the gateway's sign-in, and Proxmox never sees it, since it
   never leaves the VM: the forward chain drops every DNAT'd connection that
@@ -88,9 +90,11 @@ Three properties carry the design, each enforced twice:
   keyed to fixed addresses no other container can take: the four apps that
   sign in through Authentik may each open the Pi's 443, and Monica's two
   containers SMTP submission and DNS. A bridge Docker invents for an
-  undeclared network is dropped both ways. Proxmox holds the VM itself to
-  the internet, `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke`
-  proves it does.
+  undeclared network is dropped both ways, and Docker's default bridge,
+  which a container run by hand and the household job's build use, is held
+  to `personal_direct`'s rule: the resolvers and the internet, no other
+  address at home. Proxmox holds the VM itself to the internet,
+  `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.**
   `personal_direct` and `personal_ingress` are made with Docker's
   inter-container traffic off, and table inet personal drops each bridge's

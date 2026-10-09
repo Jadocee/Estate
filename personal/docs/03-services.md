@@ -23,7 +23,11 @@ the three fixed addresses, and no other address at home. "None" means
 `personal_ingress`, where nothing leaves but from the fixed addresses named,
 or an internal network, from which nothing leaves at all. `PUID:PGID` is the
 stack's account, `personal`, 2000:2000 by default; 33 is the images'
-www-data. AGENTS.md section 5 says why each runs as it does.
+www-data. AGENTS.md section 5 says why each runs as it does. No service here
+uses Docker's default bridge, `docker0`: it carries a container run by hand,
+for troubleshooting, and the household job's build, and reaches
+`DNS_SERVERS` on 53 and the internet, as `personal_direct` does, and
+nothing else at home, not even the Pi's 443.
 
 ## Reaching one service from another
 
@@ -138,9 +142,13 @@ person's second factor in the database: lose it, and nobody's second factor
 opens. Every link it writes names `https://people.${DOMAIN}`, whatever Host
 a request carried. With `MONICA_MAIL_MAILER=log`, mail goes to its log and
 reminders to its dashboard; with `smtp`, out through the firewall's
-exception. Monica 4.1.2 encrypts by the port, implicit TLS on 465 and
-STARTTLS where the server offers it on 587, whatever
-`MONICA_MAIL_ENCRYPTION` says. Its CardDAV, CalDAV and API are on, and
+exception. Monica 4.1.2 encrypts by the port, whatever
+`MONICA_MAIL_ENCRYPTION` says: on 465, TLS from the first byte, the server's
+certificate checked; on 587, STARTTLS only where the server offers it, and
+its password after that either way, so a server that offers none, or a path
+that strips the offer, gets the password and the mail in clear. Hence 465
+with `ssl`, which `.env.example` ships, and 587 only for a provider without
+it (AGENTS.md section 5). Its CardDAV, CalDAV and API are on, and
 refused by forward auth to every client but a browser. Its version check,
 which posts the instance's count of contacts, geolocation and weather are
 off. AGENTS.md section 5 records why Monica, unmaintained as it is, and how

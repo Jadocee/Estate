@@ -112,10 +112,20 @@ table inet personal {
     iifname "pers-direct" oifname "pers-direct" counter drop comment "no container on pers-direct reaches another"
     iifname "pers-ingress" oifname "pers-ingress" counter drop comment "no container on pers-ingress reaches another"
 
+    # docker0, Docker's default bridge, carries an ad hoc docker run, for
+    # troubleshooting, and the build of the household job's image, which
+    # fetches from npm's registry and GitHub's release downloads. It is held
+    # to pers-direct's rule: DNS_SERVERS, which a container there asks
+    # itself, and the internet, never another host at home. Without the
+    # drop, a container started by hand reaches every host in the house,
+    # with Proxmox's firewall the one thing in its way.
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi, for docker0"
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 reaches the internet, never the LAN"
+    iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting, or the household job's build"
+    oifname "docker0" accept
+
     # Named, not br-*. A bridge Docker made for an undeclared network - a
     # Compose default network, a hand-made one - sends and receives nothing.
-    iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting"
-    oifname "docker0" accept
     iifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people" } counter drop comment "an undeclared bridge"
     oifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people" } counter drop comment "an undeclared bridge"
   }

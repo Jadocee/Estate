@@ -109,7 +109,7 @@ make setup
 | `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; that `LAN_IF` really holds `VM_PERSONAL_HOST`; and a kernel with IPv6, without which Wallos serves nothing |
 | `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal`, the trees with their owners, `daemon.json`, the five networks |
+| `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md); otherwise says there is nothing to prepare |
@@ -240,9 +240,17 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
 6. **Monica's mail.** With `log`, reminders and invitations go to the log
    and the dashboard alone. To send them, in `.env`:
    `MONICA_MAIL_MAILER=smtp`, `MONICA_MAIL_HOST` your provider's submission
-   server by name, `MONICA_MAIL_PORT` 587 with `MONICA_MAIL_ENCRYPTION=tls`
-   or 465 with `ssl`, `MONICA_MAIL_USERNAME`, `MONICA_MAIL_PASSWORD`, and a
-   `MONICA_MAIL_FROM_ADDRESS` the server will send as. Then `make reload`.
+   server by name, `MONICA_MAIL_PORT=465` with `MONICA_MAIL_ENCRYPTION=ssl`,
+   as `.env.example` ships them, `MONICA_MAIL_USERNAME`,
+   `MONICA_MAIL_PASSWORD`, and a `MONICA_MAIL_FROM_ADDRESS` the server will
+   send as. Then `make reload`. On 465 Monica speaks TLS from the first byte
+   and checks the server's certificate before it sends its password. Use
+   587 with `tls` only for a provider that has no 465: there Monica's
+   mailer uses STARTTLS when the server offers it and cannot insist on it,
+   so where the offer is missing, or stripped by anyone on the way, the
+   password and every mail go in clear. A test server that offered none
+   received both (AGENTS.md section 7, item 10), and `make validate` notes
+   587 on every run.
    The firewall lets Monica's two containers reach 465 and 587 on the
    internet and nowhere else, so `make validate` refuses another port, or a
    private address written as the host. It does not resolve a name, since
@@ -281,7 +289,15 @@ what it would load differs from what is loaded or from what the next boot
 would load, builds the household job's image, and lets Compose recreate
 whatever the change touched. A change to Docker's `daemon.json`, which a new
 `DNS_SERVERS` makes, recreates every container: one that kept running
-through Docker's restart keeps the DNS servers it started with. A profile
+through Docker's restart keeps the DNS servers it started with.
+`host-prep.sh` owns five keys of `/etc/docker/daemon.json`,
+`userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, and
+sets each whole; it merges them into what is there, keeping every other key,
+a registry mirror say, and names the keys it kept when it writes. The same
+settings in another layout are left alone and Docker is not restarted. A
+file it cannot read as one JSON object, or one naming a key twice, it
+refuses, changing nothing: correct it, or move it aside if nothing in it is
+wanted, and run the step again. A profile
 switched off has its containers removed by the stack step of `make reload`
 or `make setup`: Compose itself leaves them running, `make up` included.
 The `schedule` step installs or removes the copy off the VM's timer and the

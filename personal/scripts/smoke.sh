@@ -700,9 +700,9 @@ else
 fi
 # The nightly archive must be from last night: 26 hours allows for the
 # timer's randomised delay and a long run, and still catches one night
-# missed. Its copy off the VM goes an hour and a half behind it, each with up
-# to twenty minutes' random delay, so the newest pushed archive may be two
-# hours older before a night is missing.
+# missed. Its copy off the VM starts an hour and fifty minutes behind it,
+# each with up to twenty minutes' random delay, so the newest pushed archive
+# may be some two hours older before a night is missing.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name 'personal-*.tar.gz' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1)"
 if [[ -z "${newest}" ]]; then
   bad "${BACKUP_DEST} holds no archive: nothing here has ever been backed up - sudo make backup"
