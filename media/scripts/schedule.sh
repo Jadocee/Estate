@@ -20,11 +20,13 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Each unit is installed 0644, as root runs what it names: written by a
+# redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=media-alert@%n.service"
-  cat >"${units}/media-alert@.service" <<UNIT
+  install -T -m 0644 /dev/stdin "${units}/media-alert@.service" <<UNIT
 [Unit]
 Description=Report the failure of %i
 
@@ -49,7 +51,7 @@ fi
 # triggers OnFailure= (systemd 257, job.c).
 service() {
   local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
-  cat >"${units}/${name}.service" <<UNIT
+  install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
 After=docker.service
@@ -72,7 +74,7 @@ timer() {
     printf '[Unit]\nDescription=%s\n\n[Timer]\n' "${description}"
     printf '%s\n' "$@"
     printf '\n[Install]\nWantedBy=timers.target\n'
-  } >"${units}/${name}.timer"
+  } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
 }
 
 service media-heal 5min "${ROOT}/scripts/heal.sh" "Rejoin gluetun's namespace members to its current namespace"

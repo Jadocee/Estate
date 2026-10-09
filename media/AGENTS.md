@@ -1751,6 +1751,17 @@ model `COMPOSE_FILE` starts.
     for 5 s, a cancelled heal alerted the previous run's `success` before
     journald had written the record, where the script waited for it and
     named Docker.
+- `schedule.sh`, as it wrote the units with a redirection and as it now
+  installs them, as root in Debian 13's image with `systemctl` stubbed,
+  coreutils 9.7: under umask 0000 the redirection left all nine units
+  0666, writable by any account for root to run what they name, and under
+  0077, 0600; run again under 0022 over units left 0666, it kept 0666, as a
+  redirection keeps a file's mode. `install -T -m 0644` gave 0644 in all
+  four runs, each unit's text byte for byte the redirection's. Without
+  `-T`, a directory in a unit's place took a file named `stdin` and the run
+  went on; with it the run stops there, as the redirection's did, before
+  `systemctl`. A link in a unit's place, which the redirection wrote
+  through to its target, is replaced, its target untouched.
 - `setup.sh --only env` as the operator, on an `.env` with every secret
   empty, while a second account polled `/proc/*/cmdline`: it read all
   eleven generated secrets from the command lines of the python3 runs that
