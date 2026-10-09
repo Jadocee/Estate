@@ -94,7 +94,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.1.2: the
+# What this script can converge, from Homarr's own definitions at v2.3.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -322,7 +322,7 @@ def load():
         where = "integrations.%s" % key
         i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
         if "interact" in i:
-            bad("%s sets interact: Homarr v2.1.2 lets anyone who names an integration act through a grant any group"
+            bad("%s sets interact: Homarr v2.3.0 lets anyone who names an integration act through a grant any group"
                 " holds on it (packages/auth/permissions/integration-permissions.ts); give the group interact: true" % where)
         p = profile(where, i)
         names.setdefault(i.get("name"), []).append(key)
@@ -911,7 +911,7 @@ def integrations_part(api, want, app_ids):
     # A test that fails for any reason but a refused or unreadable key says
     # the service is not answering, which no converge changes. Homarr tests
     # Jellyfin with /System/Ping, which Jellyfin answers to anyone
-    # (Jellyfin.Api/Controllers/SystemController.cs at 10.11.11), so its
+    # (Jellyfin.Api/Controllers/SystemController.cs L102-106 at v12.2), so its
     # stored key is put to /System/Info, which needs one, through Homarr's own
     # request on the integration (integration-request.ts), which only an
     # administrator may make.

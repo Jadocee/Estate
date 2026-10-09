@@ -73,8 +73,10 @@ for svc in "${services[@]}"; do
     *) bad "media-${svc} is ${state}" ;;
   esac
 done
-render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-config-render 2>/dev/null)"
-[[ "${render_state}" == "exited 0" ]] && pass "config-render completed" || bad "config-render is '${render_state:-absent}': docker compose logs config-render"
+if profile_on unpack || profile_on declutter || profile_on janitorr; then
+  render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-config-render 2>/dev/null)"
+  [[ "${render_state}" == "exited 0" ]] && pass "config-render completed" || bad "config-render is '${render_state:-absent}': docker compose logs config-render"
+fi
 
 # --- the namespace ------------------------------------------------------------
 gluetun_pid="$(docker inspect -f '{{.State.Pid}}' media-gluetun 2>/dev/null)"
@@ -151,7 +153,7 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
   fi
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
-    # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.31.0).
+    # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.32.0).
     for server in Postgres:5432 uWSGI:5656 Redis:6379 Daphne:8001; do
       probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
         && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}) - post-rules.txt does not refuse it, or gluetun did not apply the file" \

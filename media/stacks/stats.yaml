@@ -9,6 +9,10 @@ services:
     image: ghcr.io/cyfershepard/jellystat:1.1.12
     container_name: media-jellystat
     profiles: [stats]
+    # Root in its image, with Docker's other default capabilities; NET_RAW
+    # would let it craft packets on each of its three networks.
+    cap_drop:
+      - NET_RAW
     environment:
       TZ: ${TZ:?TZ must be set in .env}
       POSTGRES_IP: jellystat-db
@@ -35,8 +39,11 @@ services:
     container_name: media-jellystat-db
     profiles: [stats]
     # The data directory belongs to the stack's account like every other
-    # tree, so the backup and a restore need no second owner.
+    # tree, so the backup and a restore need no second owner. As that
+    # account, Postgres holds no capability and needs none.
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    cap_drop:
+      - ALL
     environment:
       POSTGRES_USER: jfstat
       POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASSWORD}

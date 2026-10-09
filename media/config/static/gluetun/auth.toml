@@ -1,5 +1,5 @@
 # gluetun's control server applies a built-in role with no authentication to
-# fifteen routes - stopping the VPN among them - whenever no role is defined
+# sixteen routes - stopping the VPN among them - whenever no role is defined
 # (v3.41.3, internal/server/middlewares/auth/settings.go). Defining any role
 # removes that default, so this one grants the version and nothing else.
 # Nothing in this stack calls the control server: the smoke test reads the

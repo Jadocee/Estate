@@ -58,7 +58,7 @@ stack, and is what every setting below uses unless noted.
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
 The rendered configurations list only what their profiles enable: Decluttarr
-exits at start if any client it was given does not answer, so its list follows
+warns about any client that does not answer, every cycle, so its list follows
 `COMPOSE_PROFILES` rather than naming everything. Each one's download client
 must be called `qBittorrent` in the \*arrs, which Decluttarr checks.
 
@@ -159,8 +159,9 @@ closed beta not ready for production.
 
 **Tdarr** runs with its own authentication on (`auth`), which it ships
 without; its internal node presents `TDARR_API_KEY`, which the server is seeded
-with, or the server refuses it. The first account registered in the UI is its
-administrator. It uses the FFmpeg 7 its image carries. The old stack's
+with, or the server refuses it. Its administrator is `admin`, which it makes at
+its first start with that key as the password, and it takes no registration.
+It uses the FFmpeg 7 its image carries. The old stack's
 `ffmpegVersion=6` made the container download and apt-install another FFmpeg
 from GitHub on every start.
 
@@ -207,8 +208,8 @@ first signs in, and after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
-`make setup` and `make reload`). It pins release 1.10.11.24, the build for
-Jellyfin 10.11.11, by SHA-256. It finds each episode's intro, recap, preview
+`make setup` and `make reload`). It pins release 12.0.4.0, the build for
+Jellyfin 12, by SHA-256. It finds each episode's intro, recap, preview
 and credits by their audio, which it fingerprints with the Chromaprint in
 Jellyfin's FFmpeg, and by chapter names and black frames.
 

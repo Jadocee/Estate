@@ -6,7 +6,7 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_MEDIA_HOST`
 on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted. Then, as root:
 
 ```bash
-apt install nftables python3 python3-yaml curl sudo qemu-guest-agent age
+apt install nftables python3 python3-yaml curl sudo qemu-guest-agent age git make
 ```
 
 Docker Engine comes from Docker's own Debian repository, not Debian's
@@ -54,6 +54,7 @@ Authentik.
 ## 3. Configure and install
 
 ```bash
+sudo mkdir -p /opt/media && sudo chown "$USER": /opt/media
 git clone https://github.com/Jadocee/selfhost-media.git /opt/media
 cd /opt/media
 cp .env.example .env && chmod 600 .env
@@ -196,11 +197,11 @@ Authentik session first and then for the app's own login.
    the Pi does. Then Sonarr at `localhost:8989` and Radarr at `localhost:7878`
    with their keys. Copy its own API key, under Security on the same page,
    into `BAZARR_API_KEY` for Homarr's admin board.
-9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` straight after the
-   first start and register: the first account registered is Tdarr's
-   administrator, and registration closes behind it. Until then, anyone who
-   reaches the route could claim it - which, behind `chain-admin` and the
-   gateway's peer rule, is you. Libraries under `/data/media`, the transcode
+9. **Tdarr** (`tdarr`) - open `https://tdarr.${DOMAIN}` and sign in as
+   `admin`, with `TDARR_API_KEY` from `.env` as the password: Tdarr makes that
+   account at its first start, and registers no one. Change the password in
+   Tdarr if you like; the key keeps its access to the API, which the internal
+   node and `make smoke` use. Libraries under `/data/media`, the transcode
    cache at `/temp`.
 10. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
@@ -233,8 +234,9 @@ recreate whatever the change touched.
 A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
 recreates every container: one that kept running through Docker's restart
 keeps the DNS servers it started with.
-Every `up` also re-renders the profile-aware configurations, so switching a
-profile on or off updates Decluttarr's and Unpackerr's lists with it. A
+Every `up` that starts Unpackerr, Decluttarr or Janitorr also re-renders the
+profile-aware configurations, so switching a profile on or off updates
+Decluttarr's and Unpackerr's lists with it. A
 profile switched off has its containers removed by the stack step of
 `make reload` or `make setup`: Compose itself leaves them running, `make up`
 included.

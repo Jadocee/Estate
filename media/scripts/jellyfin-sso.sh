@@ -97,9 +97,9 @@ api_out="$(API="http://${VM_MEDIA_HOST}:8096" KEY="${JELLYFIN_API_KEY}" MODE="${
   GUID="${SSO_GUID}" VERSION="${SSO_VERSION}" PROVIDER="${SSO_PROVIDER}" JELLYFIN="${JELLYFIN_PROVIDER}" ENDPOINT="${endpoint}" \
   CLIENT_ID="${JELLYFIN_SSO_CLIENT_ID}" CLIENT_SECRET="${JELLYFIN_SSO_CLIENT_SECRET}" \
   USERS="${JELLYFIN_SSO_USER_GROUP}" ADMINS="${JELLYFIN_SSO_ADMIN_GROUP}" JANITORR="${JANITORR_JELLYFIN_USER:-}" \
-  START="https://media.${DOMAIN}/sso/OID/start/authentik" \
-  python3 - <<'PY'
-import json, os, re, secrets, sys, time, urllib.error, urllib.request
+  START="https://media.${DOMAIN}/sso/OID/start/authentik" DB="${CONFIG_ROOT}/jellyfin/data/data/jellyfin.db" \
+  python3 -I - <<'PY'
+import json, os, re, secrets, sqlite3, stat, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 env = os.environ
 check = env["MODE"] == "check"
@@ -146,18 +146,88 @@ def drift(text):
 def lower(d):
     return {str(k).lower(): v for k, v in (d or {}).items()}
 
-def seal(user, policy):
-    # Called while the account names Jellyfin's own provider: through the
-    # plugin's, Jellyfin reports a password and sets none. A password nobody
-    # knows outlasts a later save on the user page; setting it signs out the
-    # account's devices, any an empty password let in among them.
+def uid(value):
+    return str(value or "").replace("-", "").lower()
+
+def open_files():
+    files = {}
+    for n in os.listdir("/proc/self/fd"):
+        try:
+            st = os.stat(int(n))
+        except OSError:
+            continue
+        files[int(n)] = (st.st_dev, st.st_ino)
+    return files
+
+def passwords():
+    # Whether each account, by ID, has a password of its own: Users.Password in
+    # Jellyfin's database, NULL or empty meaning none. The API cannot say:
+    # Jellyfin 12 reports a password for every account (UserDto.HasPassword),
+    # and 10.11 for every one the plugin marked (InvalidAuthProvider). The file
+    # is read, never written, and only if it, and its -wal and -shm where they
+    # exist, are plain files, and it is the very one SQLite opened: Jellyfin's
+    # account owns the tree, and SQLite itself opens neither of the two through
+    # a link. A read that does not finish is given up on. Returns the map, or
+    # None and why.
+    path, got = env["DB"], {}
+    def read():
+        try:
+            if os.geteuid() != 0:
+                raise OSError("only root may read it")
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError("it is not a plain file")
+            for side in (path + "-wal", path + "-shm"):
+                try:
+                    if not stat.S_ISREG(os.lstat(side).st_mode):
+                        raise OSError("%s is not a plain file" % os.path.basename(side))
+                except FileNotFoundError:
+                    pass
+            before = open_files()
+            db = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=10)
+            try:
+                rows = db.execute("SELECT Id, Password FROM Users").fetchall()
+                if (st.st_dev, st.st_ino) not in [f for n, f in open_files().items() if n not in before]:
+                    raise OSError("it was replaced while it was read")
+            finally:
+                db.close()
+            got["map"] = {uid(i): bool(p) for i, p in rows}
+        except FileNotFoundError:
+            got["why"] = "it does not exist"
+        except (OSError, sqlite3.Error) as exc:
+            got["why"] = str(exc)
+    worker = threading.Thread(target=read, daemon=True)
+    worker.start()
+    worker.join(30)
+    if "map" in got:
+        return got["map"], None
+    return None, got.get("why") or "reading it did not finish within 30 seconds"
+
+def seal(user, policy, has):
+    # Gives a linked account without a password of its own a random one, then
+    # marks it as the plugin's. Jellyfin sets a password only through the
+    # account's current provider, so for that moment it names Jellyfin's. A
+    # password nobody knows outlasts a later save on the user page; setting it
+    # signs out the account's devices, any an empty password let in among them.
+    # Sealed means the database then holds a password; whatever happens, the
+    # account ends marked.
     try:
-        if not (call("GET", "/Users/%s" % user["Id"]) or {}).get("HasPassword"):
+        if has is False:
+            if policy.get("AuthenticationProviderId") != env["JELLYFIN"]:
+                policy["AuthenticationProviderId"] = env["JELLYFIN"]
+                call("POST", "/Users/%s/Policy" % user["Id"], policy)
             call("POST", "/Users/Password?userId=%s" % user["Id"], {"NewPw": secrets.token_urlsafe(48)})
+            now, why = passwords()
+            if now is None:
+                return "%s could not be read after setting it (%s)" % (env["DB"], why)
+            if not now.get(uid(user["Id"])):
+                return "Jellyfin did not keep the password set for it"
             say("SET", "a random password for %s, which signs out its devices" % user.get("Name"))
+        return None
     finally:
-        policy["AuthenticationProviderId"] = env["PROVIDER"]
-        call("POST", "/Users/%s/Policy" % user["Id"], policy)
+        if policy.get("AuthenticationProviderId") != env["PROVIDER"]:
+            policy["AuthenticationProviderId"] = env["PROVIDER"]
+            call("POST", "/Users/%s/Policy" % user["Id"], policy)
 
 def converge():
     global failed
@@ -176,10 +246,11 @@ def converge():
         say("OK", "Jellyfin runs the SSO plugin %s" % env["VERSION"])
 
     if mine and not failed:
-        # On Jellyfin 10.11.11 the plugin's own mark is lost as it makes an
-        # account, which is then left with no password at all (AGENTS.md
-        # section 5). defaultProvider is saved at every sign-in, so naming the
-        # plugin there marks the account before its first sign-in returns.
+        # On Jellyfin 10.11.11 and 12.2 the plugin's own mark is lost as it
+        # makes an account, which is then left with no password at all
+        # (AGENTS.md section 5). defaultProvider is saved at every sign-in, so
+        # naming the plugin there marks the account before its first sign-in
+        # returns.
         want = {
             "oidEndpoint": env["ENDPOINT"], "oidClientId": env["CLIENT_ID"], "oidSecret": env["CLIENT_SECRET"],
             "enabled": True, "enableAuthorization": True,
@@ -227,35 +298,48 @@ def converge():
         # the dashboard's user page, which writes Jellyfin's default provider
         # back; renamed there, it keeps its link. Without a password of its own
         # it then takes an empty one, and the plugin makes each without one.
-        # A converge therefore gives Jellyfin's provider back to every linked,
-        # marked account for a moment, to set one where it is missing. A
-        # linked account with a password and another name may be the
-        # administrator, linked on the plugin's page.
-        linked = {str(v).replace("-", "").lower() for v in (have.get("canonicallinks") or {}).values()}
+        # A converge therefore gives each linked account without one a random
+        # password, read from Jellyfin's database; one it cannot read is never
+        # called sealed, and fails --check. A linked account with a password
+        # and another name may be the administrator, linked on the plugin's page.
+        linked = {uid(v) for v in (have.get("canonicallinks") or {}).values()}
+        users = call("GET", "/Users") or []
+        stored, why = passwords()
+        unsure = []
         strays = False
         local = []
-        for user in call("GET", "/Users") or []:
+        for user in users:
             name, policy = user.get("Name") or "", user.get("Policy") or {}
-            uid = str(user.get("Id", "")).replace("-", "").lower()
+            this = uid(user.get("Id"))
+            has = None if stored is None else stored.get(this)
+            if this in linked and has is None:
+                unsure.append(name)
             if policy.get("AuthenticationProviderId") == env["PROVIDER"]:
-                if uid in linked and not check:
-                    policy["AuthenticationProviderId"] = env["JELLYFIN"]
-                    call("POST", "/Users/%s/Policy" % user["Id"], policy)
-                    seal(user, policy)
+                if this in linked and has is False and not check:
+                    lost = seal(user, policy, has)
+                    if lost:
+                        failed = True
+                        say("FAIL", "%s has no password of its own, and none was kept: %s" % (name, lost))
                 continue
-            if not (name.upper().startswith("SSO-") or (uid in linked and not user.get("HasPassword"))):
-                if uid not in linked and not policy.get("IsDisabled"):
+            if not name.upper().startswith("SSO-"):
+                if this not in linked and not policy.get("IsDisabled"):
                     local.append(user)
-                continue
+                if this not in linked or has is not False:
+                    strays = strays or (this in linked and has is None)
+                    continue
             strays = True
-            if uid not in linked:
+            if this not in linked:
                 failed = True
                 say("FAIL", "the local Jellyfin account %s would let Authentik's %s sign in as it: "
                     "no local account may be named sso-, so rename or delete it" % (name, name[4:].lower()))
             elif drift("%s, linked to Authentik, also signs in with %s" % (
-                    name, "a password" if user.get("HasPassword") else "an empty password")):
-                seal(user, policy)
-                say("SET", "%s signs in through Authentik only" % name)
+                    name, {True: "a password", False: "an empty password"}.get(has, "a password, or an empty one"))):
+                lost = seal(user, policy, has)
+                if lost:
+                    failed = True
+                    say("FAIL", "%s signs in through Authentik only, and has no password of its own: %s" % (name, lost))
+                else:
+                    say("SET", "%s signs in through Authentik only" % name)
         if not strays:
             say("OK", "every account named sso- is the plugin's, and none linked to Authentik takes an empty password")
 
@@ -264,7 +348,8 @@ def converge():
         # Janitorr's account is a program's (AGENTS.md section 5).
         janitorr = env["JANITORR"].lower()
         people = [u for u in local if not janitorr or u["Name"].lower() != janitorr]
-        bare = [u["Name"] for u in local if not u.get("HasPassword")]
+        bare = [u["Name"] for u in local if stored is not None and stored.get(uid(u["Id"])) is False]
+        unsure += [u["Name"] for u in local if stored is None or uid(u["Id"]) not in stored]
         if len(people) > 1:
             failed = True
             say("FAIL", "%s are local accounts, which sign in around Authentik: keep one administrator, delete the "
@@ -278,11 +363,20 @@ def converge():
             say("FAIL", "the local account%s %s take%s an empty password: set one, or delete %s"
                 % ("s" if len(bare) > 1 else "", ", ".join(bare), "" if len(bare) > 1 else "s",
                    "them" if len(bare) > 1 else "it"))
-        if len(people) <= 1 and all((u.get("Policy") or {}).get("IsAdministrator") for u in people) and not bare:
+        if (len(people) <= 1 and all((u.get("Policy") or {}).get("IsAdministrator") for u in people) and not bare
+                and not any(u["Name"] in unsure for u in local)):
             held = (["the administrator " + u["Name"] for u in people] +
                     ["Janitorr's " + u["Name"] for u in local if u not in people])
             say("OK", "no account is local but %s, with a password" % " and ".join(held) if held
                 else "no account is local: each signs in through Authentik")
+        if unsure:
+            failed = True
+            say("FAIL", "cannot tell whether %s %s a password of %s own: %s" % (
+                ", ".join(sorted(set(unsure))), "has" if len(set(unsure)) == 1 else "have",
+                "its" if len(set(unsure)) == 1 else "their",
+                "%s could not be read (%s)" % (env["DB"], why) if stored is None
+                else "Jellyfin's database did not list %s when it was read; run this again"
+                % ("it" if len(set(unsure)) == 1 else "them")))
 
         brand = call("GET", "/System/Configuration/branding") or {}
         button = ('<form action="%s"><button class="raised block emby-button button-submit">'

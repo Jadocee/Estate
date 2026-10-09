@@ -5,10 +5,11 @@
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. A release published only in
 another tag shape is reported as newer in another tag shape, as Jellyfin 12
-is: linuxserver has published it as build tags such as `12.1ubu2604-ls51`,
-with no plain `12.1`. `validate.sh` refuses such a pin for now: its exact-tag
-rule and its Intro Skipper check read Jellyfin's version as three parts
-(AGENTS.md section 7). A pin moves by editing its stack file, reading the
+was: linuxserver publishes it with no plain `12.2`, as build tags such as
+`12.2ubu2604-ls53` and as `version-12.2ubu2604`, which follows that
+release's newest build as the other linuxserver pins' plain tags do. That
+is Jellyfin's pin, and the next release in its shape reads as newer
+(AGENTS.md section 5). A pin moves by editing its stack file, reading the
 release notes first when the leading version changes (marked `!`), and
 recording anything surprising in AGENTS.md. Then:
 
@@ -35,7 +36,9 @@ naming their hash. Set `SSO_ASSEMBLIES` to that and run `make sso` again: it
 installs the new version, removes the old one and restarts Jellyfin once. A
 Jellyfin major needs a plugin built for it first, which is why `check-tags`
 compares only releases the pinned Jellyfin loads: built for its release line,
-and for no later release than it. Intro Skipper moves the same way, with
+and for no later release than it. Jellyfin 12.2 loads the SSO plugin's
+4.0.0.4, built for 10.11, and none is built for 12 yet, so `check-tags`
+compares builds for 10.11 until one is. Intro Skipper moves the same way, with
 `INTRO_SKIPPER_ABI` set to the new build's target and `make plugins` in place
 of `make sso`.
 
@@ -52,6 +55,43 @@ every service whatever the profiles. Homarr's arrival is one, with
 `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. After
 such a pull run `make reload` first, whose `env` step generates the key, or
 `./scripts/setup.sh --only env` for that step alone.
+
+### A VM on Jellyfin 10.11
+
+Jellyfin 12 migrates its database as it first starts, and never back:
+10.11.11, started on a database 12.2 had migrated, failed its queries
+(`no such column: b.ExtraIds`). The archive taken before the move is the way
+back. On a VM that runs 10.11:
+
+1. `make backup`.
+2. `git pull`. Seerr's pin in `stacks/requests.yaml` must be v3.5.0 or later:
+   v3.4.1 signs a person's Jellyfin device out with a header Jellyfin 12
+   refuses, so every sign-out from Seerr would leave that device, and its
+   token, in Jellyfin.
+3. `make reload`. Its `stack` step pulls 12.2 and recreates Jellyfin, which
+   migrates as it starts; its `plugins` step replaces Intro Skipper
+   1.10.11.24, which 12.2 does not load, with 12.0.4.0 and restarts
+   Jellyfin; its `sso` and `transcode` steps then converge the plugin and
+   prove the card on 12.2. Then `make smoke`.
+
+Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
+takes a key or token only as `Authorization: MediaBrowser ...` or
+`?ApiKey=`, and answers 401 to one sent as `X-Emby-Authorization`,
+`X-Emby-Token`, `X-MediaBrowser-Token` or `?api_key=`. Every service here
+sends the first; an app or script of your own that is refused needs
+updating. The SSO plugin's `/SSOViews/linking` page sends
+`X-Emby-Authorization` too, so on 12 it neither links nor unlinks an
+account; "Restoring the local administrator", below, removes a link
+through the API.
+
+To go back, check out the commit before the one that moved Jellyfin to 12.2,
+which `git log --oneline -- stacks/library.yaml` lists, and restore the
+archive from step 1. That takes every app back to the archive, not Jellyfin
+alone.
+
+```bash
+make restore ARCHIVE=/srv/backup/media/media-20261009-031500.tar.gz
+```
 
 ### A VM that ran the LDAP outpost
 
@@ -98,7 +138,9 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
   fails rather than leave `.env` out;
 - a `MANIFEST` of checksums over all of it.
 
-It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`. The library and
+It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
+just written always among them, and refuses to start unless `BACKUP_KEEP` is a
+positive number: its timer never runs `make validate`. The library and
 Dispatcharr's recordings are not backed up here; docs/01-proxmox.md section 4
 covers rebuilding the VM from the archive.
 
@@ -155,7 +197,7 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | gluetun never becomes healthy; its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
-| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or says `enable: 0`, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
+| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_MEDIA_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6); the VM's **Firewall > Log** names what was dropped |
@@ -168,7 +210,9 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | Authentik signs someone in but Jellyfin refuses them | They are in neither `JELLYFIN_SSO_USER_GROUP` nor `JELLYFIN_SSO_ADMIN_GROUP` in Authentik |
 | `make sso` or `make smoke` fails a local Jellyfin account `sso-…` | It was made in the dashboard with the prefix single sign-on gives Authentik's users, and whoever holds that Authentik username would sign in as it. Rename or delete it; a household member signs in through Authentik instead |
 | `make smoke` says an account linked to Authentik also signs in with a password, or an empty one | Someone saved it on its user page in Jellyfin's dashboard, a rename included, which writes Jellyfin's default provider back; or single sign-on made or took it before `make sso` set the plugin's default provider. `make sso` marks it again, and Jellyfin then refuses every password for it. One without a password first gets a random one, which signs out its devices: each signs in again, a television by Quick Connect |
+| `make sso` or `make smoke` cannot tell whether accounts have a password | Jellyfin's API does not say, so `jellyfin-sso.sh` reads `CONFIG_ROOT/jellyfin/data/data/jellyfin.db`, and could not; the reason follows the path. `database is locked` is Jellyfin writing for longer than the ten seconds the read waits: run it again. A missing table or column is a Jellyfin release that changed its database, which the script must follow before the pin moves. A link, a FIFO or anything but a plain file there is not Jellyfin's doing. Until it reads, no account is called sealed and no password is set |
 | The local administrator's password is refused, or it is no longer an administrator | It was linked to Authentik on the plugin's `/SSOViews/linking` page and has since signed in through Authentik. That marks it as the plugin's, and sets its administrator right from the Authentik identity's groups, which takes the right away unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. "Restoring the local administrator", below |
+| The plugin's `/SSOViews/linking` page links or unlinks nothing | Jellyfin 12 refuses the header its client sends, `X-Emby-Authorization`. Remove a link through the API, as "Restoring the local administrator" does |
 | Jellyfin's log warns that an `sso-` user has an invalid or missing authentication provider | Intended: the account names the SSO plugin as its provider, which Jellyfin does not have, so its own login refuses every password for it. Authentik and Quick Connect still sign it in |
 | `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which: `auth.${DOMAIN}` does not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi); nothing accepts a connection (the gateway is down); no answer within 10 seconds (this VM's firewall drops the request because its exception for `172.30.1.96` is not loaded as `.env` renders it: `make firewall-check`; or the gateway is slow); the certificate is not trusted yet; the gateway answers 502 to 504 while Authentik starts; 404, no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares; 403, the gateway refusing this VM's address; or an issuer naming another `DOMAIN` |
 | Every Compose command, `make heal` and its timer included, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` predates Homarr. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
@@ -186,11 +230,13 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds by share limits of its own or its category's: its indexer's Seed Ratio, its autobrr action's Ratio limit, or a limit or an action of Enable super seeding set in qBittorrent. With the ratio at 0, `make smoke` fails a public torrent that seeds so: stop it and clear the limit, an indexer's in Prowlarr. A private tracker's torrent is noted |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed; `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first; `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one; Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them, and Activity, Queue says why; or its download client has Remove Completed off |
-| `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | A client it was given does not answer, or an \*arr names its download client something other than `qBittorrent` |
+| `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `docker compose logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
 | `config-render` exited 1 | A template needs a token that is empty - usually Janitorr's. `docker compose logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`; check that AdGuard answers there |
+| An app or script that worked with Jellyfin 10.11 is refused 401 by 12 | Jellyfin 12 turned its legacy authorisation off as it upgraded, and takes a key or token only as `Authorization: MediaBrowser ...` or `?ApiKey=`. Update the client; Seerr before v3.5.0 is one, at sign-out ("A VM on Jellyfin 10.11", above) |
+| Back on Jellyfin 10.11, its log says `no such column` | It started on a database Jellyfin 12 migrated, which it cannot read. Restore the archive taken before the move ("A VM on Jellyfin 10.11", above) |
 | Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
 | No skip button on an episode | Intro Skipper has not analysed it yet: episodes are analysed as they arrive, and the rest nightly by Dashboard > Scheduled Tasks > *Detect and Analyze Media Segments*. Otherwise this device's Settings > Playback > Media Segment Actions say *None*, or the library's Media segment providers leave Intro Skipper unticked |
 | Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
@@ -203,12 +249,17 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 When the administrator from the first-run wizard was linked to Authentik and
 has signed in through it, Jellyfin refuses its password, and it may no longer
 be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY` acts as
-an administrator. From the repository on the VM, list the accounts:
+an administrator. From the repository on the VM, list the accounts. The key
+reaches curl in a file only you can read, written by `printf`, a shell
+builtin: as an argument it would show in `/proc/<pid>/cmdline` to every
+account on the VM while curl ran.
 
 ```bash
 key="$(sudo sed -n 's/^JELLYFIN_API_KEY=//p' .env)"
 api="http://$(sudo sed -n 's/^VM_MEDIA_HOST=//p' .env):8096"
-curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users" \
+hdr="$(mktemp)"    # mode 0600
+printf 'Authorization: MediaBrowser Token="%s"\n' "${key}" > "${hdr}"
+curl -fsS -H @"${hdr}" "${api}/Users" \
   | python3 -c 'import json, sys; [print(u["Id"], u["Name"]) for u in json.load(sys.stdin)]'
 ```
 
@@ -217,14 +268,23 @@ and the administrator right:
 
 ```bash
 id=...
-curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" "${api}/Users/${id}" \
+curl -fsS -H @"${hdr}" "${api}/Users/${id}" \
   | python3 -c 'import json, sys; p = json.load(sys.stdin)["Policy"]; p.update(IsAdministrator=True, AuthenticationProviderId="Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"); print(json.dumps(p))' \
-  | curl -fsS -H "Authorization: MediaBrowser Token=\"${key}\"" -H 'Content-Type: application/json' -d @- "${api}/Users/${id}/Policy"
+  | curl -fsS -H @"${hdr}" -H 'Content-Type: application/json' -d @- "${api}/Users/${id}/Policy"
 ```
 
-Its password works again. Sign in with it, not through Authentik, and remove
-the link on `/SSOViews/linking` before anything signs in through Authentik as
-it again; the page refuses the API key.
+Its password works again: sign in with it, not through Authentik. Before
+anything signs in through Authentik as it again, remove its link, and then
+the file. Jellyfin 12 refuses the client of the plugin's `/SSOViews/linking`
+page, so this does it through the plugin's own Add, which `make sso` writes
+the provider with, keeping every other setting and link:
+
+```bash
+curl -fsS -H @"${hdr}" "${api}/sso/OID/Get" \
+  | python3 -c 'import json, sys; c = json.load(sys.stdin)["authentik"]; c["CanonicalLinks"] = {k: v for k, v in c["CanonicalLinks"].items() if v.replace("-", "") != sys.argv[1].replace("-", "")}; print(json.dumps(c))' "${id}" \
+  | curl -fsS -H @"${hdr}" -H 'Content-Type: application/json' -d @- "${api}/sso/OID/Add/authentik"
+rm -f "${hdr}"
+```
 
 ## Migrating from the old stack
 

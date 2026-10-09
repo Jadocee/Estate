@@ -20,6 +20,10 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+# The timer runs this without validate.sh, and to the prune at the end 0 or
+# an empty value would mean keeping no archive, tonight's included.
+[[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||
+  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep; nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # A recipient asks for .env in every archive. Without age, each would leave it
 # out and the run would still succeed, so nothing would report it.
@@ -37,38 +41,64 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
 # Directories whose contents are caches, logs or regenerated on demand, as
 # Homarr's Redis dump is: widget caches, log history and sessions with the
-# integrations (packages/redis at v2.1.2). The Postgres data directories are
+# integrations (packages/redis at v2.3.0). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed in
-# v0.31.0 (apps/channels/tasks.py): media, like the library, and growing while
+# v0.32.0 (apps/channels/tasks.py): media, like the library, and growing while
 # a recording runs.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
           dispatcharr/recordings homarr/redis)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
-import os, sqlite3, sys, urllib.parse
+import os, sqlite3, stat, sys, urllib.parse
 
 src_root, out_root, live_list, *excluded = sys.argv[1:]
+# tar reads CONFIG_ROOT through any link in its path, and the walk below
+# follows none, so it starts where that path leads.
+src_root = os.path.realpath(src_root)
 skip_names = {e for e in excluded if "/" not in e}
 skip_paths = {os.path.join(src_root, e) for e in excluded if "/" in e}
 taken = failed = 0
 live = []
 
-for dirpath, dirnames, filenames in os.walk(src_root):
+def open_files():
+    files = {}
+    for n in os.listdir("/proc/self/fd"):
+        try:
+            st = os.stat(int(n))
+        except OSError:
+            continue
+        files[int(n)] = (st.st_dev, st.st_ino)
+    return files
+
+# Each app's account owns its tree, so it can swap a database there for a link
+# to another app's between a check by name and SQLite's open, which follows
+# links: the other database would be archived under its name, and a restore
+# would hand it over. The tree is therefore walked by descriptor and never
+# through a link, each file is judged by a descriptor of its own, and SQLite,
+# which takes only a path, must then hold that same file.
+for dirpath, dirnames, filenames, dirfd in os.fwalk(src_root, follow_symlinks=False):
     dirnames[:] = [d for d in dirnames
                    if d not in skip_names and os.path.join(dirpath, d) not in skip_paths]
     for name in filenames:
         path = os.path.join(dirpath, name)
         # A regular file only: opening a named pipe waits for a writer, and
         # with it the whole backup.
-        if os.path.islink(path) or not os.path.isfile(path):
-            continue
         try:
-            with open(path, "rb") as fh:
-                if fh.read(16) != b"SQLite format 3\x00":
-                    continue
+            if not stat.S_ISREG(os.lstat(name, dir_fd=dirfd).st_mode):
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
         except OSError:
             continue
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or os.pread(fd, 16, 0) != b"SQLite format 3\x00":
+                continue
+        except OSError:
+            continue
+        finally:
+            os.close(fd)
+        checked = (st.st_dev, st.st_ino)
         rel = "./" + os.path.relpath(path, src_root)
         # live.list is one tar pattern a line: tar 1.35 reads it on newlines
         # even with --null (src/names.c), and gnulib's add_exclude_fp trims
@@ -92,12 +122,20 @@ for dirpath, dirnames, filenames in os.walk(src_root):
             # Quoted, or a ? or # in the path starts the URI's query or
             # fragment, dropping mode=ro with the rest, and %XX is decoded.
             uri = f"file:{urllib.parse.quote(path)}?mode=ro"
+            before = open_files()
             src = sqlite3.connect(uri, uri=True, timeout=100)
+            # SQLite opens the database file as it connects, and its journal
+            # or WAL only as it reads.
+            main = {f for n, f in open_files().items() if before.get(n) != f}
             dst = sqlite3.connect(dest)
             src.backup(dst, pages=-1)
             verdict = dst.execute("PRAGMA quick_check").fetchone()[0]
             dst.close()
             src.close()
+            if main != {checked}:
+                os.remove(dest)
+                raise sqlite3.DatabaseError("SQLite opened another file by its name, through a link or a rename"
+                                            " in its tree, so its copy was dropped")
             if verdict != "ok":
                 raise sqlite3.DatabaseError(verdict)
             taken += 1
@@ -168,7 +206,10 @@ mv "${archive}.partial" "${archive}"
 chmod 0600 "${archive}"
 echo "wrote ${archive} ($(du -h "${archive}" | cut -f1))"
 
-mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' -printf '%f\n' | sort -r | tail -n +$(( BACKUP_KEEP + 1 )))
+# The archive just written is one of the BACKUP_KEEP, and never pruned,
+# whatever the stamps of the others say.
+mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' ! -name "${archive##*/}" -printf '%f\n' |
+                   sort -r | tail -n +"${BACKUP_KEEP}")
 for f in "${old[@]}"; do
   rm -f "${BACKUP_DEST}/${f}"
   echo "pruned ${f}"

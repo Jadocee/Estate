@@ -13,7 +13,7 @@ it. This repository does.
 
 | Layer | Stops | Proven by |
 |---|---|---|
-| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 900 flows; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 1,800 flows, at every port and protocol a rule names as well as a fixed set; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
 | Ports bind to `VM_MEDIA_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | smoke test; the check below, from a LAN client |
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
@@ -31,10 +31,10 @@ it. This repository does.
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
 | Tdarr's `auth` on, node key from `.env` | an open Tdarr, which ships with authentication off | smoke test: its data API refuses anonymous calls |
-| Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | smoke test: `gluetun:8000` refused on `media_apps` |
+| Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
-| `cap_drop: ALL` plus six, `no-new-privileges` | raw sockets, and privilege gained after start | `validate.sh`; every container passed its healthcheck under them |
-| qBittorrent sees `torrents/`; Jellyfin reads `media/` | the most exposed services damaging the library | `validate.sh` checks the mounts |
+| `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
+| qBittorrent and Unpackerr see `torrents/`; Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
@@ -86,7 +86,7 @@ requires a second factor on every login.
 - **Accounts made this way refuse every password**, an empty one included,
   so they sign in through Authentik or not at all. Each names the plugin as
   its authentication provider, which Jellyfin does not have. The plugin means
-  to set that, and a random password, itself, but on Jellyfin 10.11.11 both
+  to set that, and a random password, itself, but on 10.11.11 and 12.2 both
   are lost as the account is made, and Jellyfin's own login then accepted it
   with an empty password. `jellyfin-sso.sh` therefore sets the plugin's
   default provider to the same name, which the plugin saves at every
@@ -98,7 +98,9 @@ requires a second factor on every login.
   meanwhile, under a new name too, because its link to Authentik stays. The
   plugin makes each account with no password at all, so `make sso` gives
   every linked account without one a random password, which signs out its
-  devices once, and a save then leaves a password nobody knows. An account
+  devices once, and a save then leaves a password nobody knows. Jellyfin's
+  API does not say which accounts have one, so `make sso` reads that from
+  Jellyfin's database, and `make smoke` fails when it cannot. An account
   made since the last `make sso` has none yet, and saved, it takes an empty
   password. Run `make sso` after someone first signs in, and after saving an
   account. A television or phone app signs in by Quick Connect: it shows a
@@ -139,7 +141,7 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.1.2). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.3.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
@@ -166,7 +168,7 @@ groups allow and so has to know who they are.
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **No grant on an integration.** Homarr v2.1.2 counts a permission granted to
+- **No grant on an integration.** Homarr v2.3.0 counts a permission granted to
   any group on an integration as granted to whoever asks: the integration
   middleware loads every group's grants
   (`packages/api/src/middlewares/integration.ts`), and

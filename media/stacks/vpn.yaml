@@ -116,7 +116,7 @@ services:
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/qbittorrent:5.2.3
+    image: ghcr.io/linuxserver/qbittorrent:5.2.4
     container_name: media-qbittorrent
     environment:
       <<: *lsio-env
@@ -263,8 +263,10 @@ services:
     volumes:
       - ${CONFIG_ROOT}/bazarr:/config
       - ${DATA_ROOT}/media:/data/media
+    # Under Basic authentication, which make smoke accepts, Bazarr answers /
+    # with 401; under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:6767/"]
+      test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://localhost:6767/ | grep -qxE '200|401'"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -272,7 +274,7 @@ services:
 
   autobrr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/autobrr/autobrr:v1.87.0
+    image: ghcr.io/autobrr/autobrr:v1.88.0
     container_name: media-autobrr
     profiles: [autobrr]
     user: ${PUID}:${PGID}
@@ -295,9 +297,14 @@ services:
 
   dispatcharr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/dispatcharr/dispatcharr:0.31.0
+    image: ghcr.io/dispatcharr/dispatcharr:0.32.0
     container_name: media-dispatcharr
     profiles: [iptv]
+    # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
+    # v0.32.0), keeps Docker's other default capabilities; NET_RAW would let
+    # it craft packets in the namespace.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}

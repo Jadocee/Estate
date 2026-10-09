@@ -32,7 +32,7 @@ gateway's docs/08-proxmox.md, section 10).
 Then, in the VM:
 
 ```bash
-apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping
+apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping git make
 systemctl enable --now qemu-guest-agent
 ```
 
@@ -147,11 +147,15 @@ mount /srv/media/data
 Hardlinks work within one virtiofs share. Keep `torrents/` and `media/` in the
 same mapping - two mappings are two filesystems again.
 
-**c. NFS from a NAS.** Mount it on the VM, never inside a container, and
-export the whole tree as one share, NFS v4.1 or later with `hard` mounts. The
-kernel does the mounting, so no container needs a path to the NAS, and the
-firewall's rule that containers never reach the LAN costs nothing. The
-account's IDs, `PUID` and `PGID`, must mean the same on the NAS.
+**c. NFS from a NAS.** Not with section 6's firewall, which this VM is meant
+to have: Proxmox then refuses the VM every address at home but
+`DNS_SERVERS` and the Pi, the NAS's included, and the mount stops working
+the moment that file is written. With it, use a or b. Without it, mount the
+share on the VM, never inside a container, and export the whole tree as one
+share, NFS v4.1 or later with `hard` mounts. The kernel does the mounting, so
+no container needs a path to the NAS, and the firewall's rule that
+containers never reach the LAN costs nothing. The account's IDs, `PUID` and
+`PGID`, must mean the same on the NAS.
 
 ## 3. GPU passthrough
 
@@ -318,7 +322,7 @@ JELLYFIN_HW_ENCODE=h264,hevc
 The two lists are what the GTX 1070 Ti does, and `.env.example` ships them.
 Setup's `transcode` step, or `make transcode` later, proves each one on the
 card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
-container, as its account, the way Jellyfin 10.11 does. A codec passes only if
+container, as its account, the way Jellyfin 12.2 does. A codec passes only if
 its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
 make a sample of it, and the step and `make smoke` say so; any other codec it
@@ -381,11 +385,19 @@ encrypted (docs/05-operations.md).
    steps 1 and 2. **Skip step 3**, which would erase the archives and the
    library. Then mount both (step 4).
 3. Install the stack with your `.env` (docs/02-install.md, section 3).
+   Expect it to stop at `seeding`, `plugins` or `sso`: your `.env` holds
+   keys, Jellyfin's and autobrr's among them, that only the apps you are
+   about to restore know. Go on to step 4 from there.
 4. Restore the newest archive:
    `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`. With
    Homarr on, step 3 made a new key for the empty database it found: put
    back the `HOMARR_API_KEY` your saved `.env` holds, or empty it and
    `make dashboard`.
+5. Finish the install against the restored apps:
+   `./scripts/setup.sh --from seeding`. It runs the steps step 3 did not
+   reach, among them `schedule`, which installs the heal, backup, drill and
+   smoke timers that the restore does not, and ends with the smoke test.
+   Then `sudo make smoke` again after anything it fails on is fixed.
 
 ## 5. The way back in
 
@@ -423,7 +435,7 @@ runs reaches. `make proxmox-firewall` prints it from `.env`:
 A compromised Jellyfin that escaped its container and took root here would
 then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
 HTTPS and Squid.
-`validate.sh` walks the file over some 900 flows. The rules end in a drop
+`validate.sh` walks the file over some 1,800 flows. The rules end in a drop
 each way, both policies drop as well, and the internet is listed rather than
 granted as "everything but home", so a line Proxmox could not parse, rule or
 option, would take reach away, never grant it.
@@ -438,13 +450,19 @@ option, would take reach away, never grant it.
    cat > /etc/pve/firewall/<vmid>.fw    # paste the file, then Ctrl-D
    ```
 
-   Or, from an admin machine that reaches both over SSH:
+   Or, from an admin machine that reaches both over SSH, printed to a file
+   there and checked before it is copied. A pipe straight to the host would
+   write it an empty file whenever the printing failed, and Proxmox reads a
+   VM's file without `enable: 1` as its firewall off:
 
    ```bash
-   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' | ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw'
+   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' > <vmid>.fw &&
+     grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
+     ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then `pve-firewall compile >/dev/null`, in the same Shell, must print
+   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
+   must print that line, and `pve-firewall compile >/dev/null` must print
    nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
    it there alone; its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:

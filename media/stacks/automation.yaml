@@ -10,12 +10,16 @@ x-rendered: &rendered
 
 services:
   # Renders the configuration files whose content depends on which profiles
-  # are on. Decluttarr exits at start when an instance it was given does not
+  # are on. Decluttarr warns every cycle about an instance that does not
   # answer, so its list has to follow COMPOSE_PROFILES rather than name
-  # everything. It runs on every `up`, before anything that reads its output.
+  # everything. It runs on every `up` that starts one of the three services
+  # that read its output, before them, and carries their profiles: `up --wait`
+  # fails on a one-shot that has exited unless an enabled service waits for it
+  # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
   config-render:
     image: docker.io/library/alpine:3.24.2
     container_name: media-config-render
+    profiles: [unpack, declutter, janitorr]
     restart: "no"
     network_mode: none
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
@@ -69,10 +73,10 @@ services:
 
   decluttarr:
     <<: *hardening
-    image: ghcr.io/manimatter/decluttarr:v2.1.0
+    image: ghcr.io/manimatter/decluttarr:v2.2.0
     container_name: media-decluttarr
     profiles: [declutter]
-    # It exits when a client it was given does not answer at start, so it
+    # A client that does not answer at start sits out the first cycle, so it
     # waits for each; required: false covers the ones whose profile is off.
     depends_on:
       config-render:
@@ -89,8 +93,9 @@ services:
       bookshelf:
         condition: service_healthy
         required: false
-    # The image runs as root and reads PUID from nowhere; it needs no files of
-    # its own beyond the rendered configuration.
+    # The image runs as root and reads PUID from nowhere. Its one file of its
+    # own is its log, ./logs/logs.txt under its working directory, /app: it
+    # stops at start when it cannot open it (src/utils/log_setup.py at v2.2.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
@@ -99,6 +104,7 @@ services:
       TZ: ${TZ}
     volumes:
       - ${CONFIG_ROOT}/rendered/decluttarr:/app/config:ro
+      - ${CONFIG_ROOT}/decluttarr/logs:/app/logs
     networks:
       - apps
 
@@ -109,6 +115,11 @@ services:
     image: docker.io/santiagosayshey/profilarr:v1.1.5
     container_name: media-profilarr
     profiles: [profilarr]
+    # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct and
+    # media_apps.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
@@ -153,13 +164,17 @@ services:
 
   tdarr:
     <<: *hardening
-    image: ghcr.io/haveagitgat/tdarr:2.91.01
+    image: ghcr.io/haveagitgat/tdarr:2.95.01
     container_name: media-tdarr
     profiles: [tdarr]
+    # Its init, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct.
+    cap_drop:
+      - NET_RAW
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
-      UMASK_SET: ${UMASK}
+      UMASK: ${UMASK:?UMASK must be set in .env}
       TZ: ${TZ}
       serverIP: 0.0.0.0
       serverPort: "8266"
@@ -167,9 +182,10 @@ services:
       internalNode: "true"
       inContainer: "true"
       nodeName: media-internal
-      # Local accounts, bcrypt-hashed. The first account registered becomes
-      # the administrator and closes registration, so register straight after
-      # the first start (docs/02-install.md).
+      # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
+      # starts, with the seeded key as its password, and so takes no
+      # registration (server/createSeededApiKey.js at 2.95.01); sign in with
+      # it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
       apiKey: ${TDARR_API_KEY}

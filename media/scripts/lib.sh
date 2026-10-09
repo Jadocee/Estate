@@ -179,8 +179,8 @@ media_dirs() {
     "${DATA_ROOT}/transcode"
   local app
   for app in gluetun qbittorrent prowlarr sonarr radarr lidarr bookshelf bazarr \
-             autobrr dispatcharr jellyfin seerr homarr profilarr janitorr/logs \
-             tdarr/server tdarr/configs tdarr/logs jellystat-db rendered; do
+             autobrr dispatcharr jellyfin seerr homarr profilarr decluttarr/logs \
+             janitorr/logs tdarr/server tdarr/configs tdarr/logs jellystat-db rendered; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }

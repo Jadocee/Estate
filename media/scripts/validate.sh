@@ -195,7 +195,7 @@ if len(keys) != len(set(keys)):
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
-    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.3 refuses any other shape")
+    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.4 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
@@ -544,6 +544,12 @@ def edges(n):
     return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
 probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, 8096)] + \
          [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
+# And every port span a rule names, at both ends and either side of them, over
+# TCP and UDP, and every protocol a rule names: a grant on a port or protocol
+# of its own is walked where it begins and ends, not only where one is feared.
+edge_ports = {p for r in rules for lo, hi in r.get("-dport", []) for p in (lo - 1, lo, hi, hi + 1) if 1 <= p <= 65535}
+probes += [(proto, p) for p in sorted(edge_ports) for proto in ("tcp", "udp")]
+probes = list(dict.fromkeys(probes + [(r["-p"], None) for r in rules if "-p" in r]))
 # Proxmox reads an option it cannot parse as its default, and policy_out's is
 # ACCEPT, so every flow is walked a second time with both policies read so.
 groups = {"must": [], "wrong": []}
@@ -589,8 +595,9 @@ for proto, port in (("tcp", 22), ("tcp", 443), ("tcp", 8096), ("tcp", 7575), ("i
 for a in (admin.network_address, admin.broadcast_address):
     expect(True, "IN", a, vm, "tcp", 22, "SSH from ADMIN_SUBNET")
     expect(True, "IN", a, vm, "icmp", None, "ping from ADMIN_SUBNET")
-    for port in (80, 443, 8096) if a != pi else ():
-        expect(False, "IN", a, vm, "tcp", port, "ADMIN_SUBNET, past SSH and ping")
+    for proto, port in probes if a != pi else ():
+        if (proto, port) not in (("tcp", 22), ("icmp", None)):
+            expect(False, "IN", a, vm, proto, port, "ADMIN_SUBNET, past SSH and ping")
 lan = net(f"{vm}/24", strict=False)
 strangers = {lan.network_address + 1, lan.broadcast_address - 1, vm - 1, admin.network_address - 1,
              *resolvers, ip("8.8.8.8")} - {pi, vm, *admin}
@@ -721,15 +728,29 @@ for name, s in sorted(services.items()):
         fail(f"{where} lacks no-new-privileges")
     if s.get("privileged"):
         fail(f"{where} is privileged")
+    # Docker's defaults include NET_RAW, which crafts packets on any network a
+    # container shares, gluetun's namespace among them. Docker reads a name in
+    # any case, with or without CAP_.
+    caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
+    if name != "gluetun" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
+        fail(f"{where} keeps NET_RAW, one of Docker's default capabilities - it could craft packets on every network"
+             " it shares; drop ALL, or NET_RAW")
+    for c in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
+        if (name, c) != ("gluetun", "NET_ADMIN"):
+            fail(f"{where} adds {c} - a compromised container could reach past itself, into the network or the host;"
+                 " gluetun's NET_ADMIN, for its firewall, is the one such grant")
     for v in s.get("volumes") or []:
         if "docker.sock" in (v.get("source") or ""):
             fail(f"{where} mounts the Docker socket")
     # An exact release names its version whole: major.minor.patch, or
-    # major.minor for Postgres, whose releases have two parts. A shorter tag
-    # (alpine:3.24, gluetun:v3) is an alias that moves with each release.
+    # major.minor for Postgres, and for Jellyfin from 12, whose releases have
+    # two parts. A shorter tag (alpine:3.24, gluetun:v3) is an alias that moves
+    # with each release. linuxserver's version- tag names one release and
+    # follows only its rebuilds, as its plain release tags do.
     image = s.get("image", "")
     repo, _, tag = image.rpartition(":")
-    parts = 2 if repo == "docker.io/library/postgres" else 3
+    twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
+    parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
     if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
@@ -817,7 +838,8 @@ for shown, single, unfixed, held in sorted(stray):
 # gluetun: the tunnel's own guarantees.
 genv = gluetun.get("environment") or {}
 want = {"DNS_SERVER": "on", "DNS_UPSTREAM_RESOLVER_TYPE": "dot", "VPN_TYPE": "wireguard",
-        "HTTP_CONTROL_SERVER_ADDRESS": "127.0.0.1:8000"}
+        "HTTP_CONTROL_SERVER_ADDRESS": "127.0.0.1:8000",
+        "HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH": "/gluetun-auth/config.toml"}
 for k, v in want.items():
     if genv.get(k) != v:
         fail(f"gluetun's {k} is {genv.get(k)!r}, not {v!r}")
@@ -827,6 +849,37 @@ mounts = {v.get("target") for v in gluetun.get("volumes") or []}
 for target in ("/gluetun-auth/config.toml", "/iptables/post-rules.txt"):
     if target not in mounts:
         fail(f"gluetun does not mount {target}")
+# With no role in its file, or no file, gluetun v3.41.3 gives its controls,
+# PUT /v1/vpn/status among them, to anyone; a default role takes every route
+# the file leaves out (middlewares/auth/settings.go, SetDefaults and
+# SetDefaultRole; server.go, setupAuthMiddleware).
+role_file = "config/static/gluetun/auth.toml"
+if genv.get("HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE", "{}") != "{}":
+    fail(f"gluetun's HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE is {genv['HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE']!r}, not '{{}}'"
+         " - that role would take every route the role file leaves out, stopping the tunnel among them")
+for v in gluetun.get("volumes") or []:
+    if v.get("target") != "/gluetun-auth/config.toml":
+        continue
+    source = v.get("source") or ""
+    if os.path.realpath(source) != os.path.realpath(role_file):
+        shown = source if os.path.relpath(source).startswith("..") else os.path.relpath(source)
+        fail(f"gluetun's /gluetun-auth/config.toml is {shown}, not {role_file} - its roles decide who may stop the tunnel")
+    elif not v.get("read_only"):
+        fail(f"gluetun mounts {role_file} writable - it could rewrite the repository's roles for its control server")
+try:
+    import tomllib
+    with open(role_file, "rb") as fh:
+        roles = tomllib.load(fh).get("roles")
+    if not (isinstance(roles, list) and len(roles) == 1 and isinstance(roles[0], dict)
+            and roles[0].get("auth") == "none" and roles[0].get("routes") == ["GET /v1/version"]):
+        shown = "no role" if roles is None else json.dumps(roles, default=str)[:200]
+        fail(f"{role_file} must define one role, with auth \"none\" and the routes [\"GET /v1/version\"] alone, not {shown}"
+             " - any other route it names is open to every member of the namespace, and with no role gluetun opens its"
+             " controls, stopping the tunnel among them, to anyone")
+except ImportError:
+    fail(f"{role_file} was NOT read - it needs Python 3.11's tomllib")
+except (OSError, ValueError) as e:
+    fail(f"{role_file} could not be read as TOML ({e}), so the control server's roles were NOT checked")
 # Invariant 4 on the model as well as .env: an override file can set these.
 resolvers = set()
 for s in [os.environ["PI_LAN_IP"], *os.environ["DNS_SERVERS"].split(",")]:
@@ -850,14 +903,34 @@ for s in filter(None, genv.get("FIREWALL_OUTBOUND_SUBNETS", "").split(",")):
 def binds(name):
     return {(v.get("source", "").rstrip("/"), v.get("target"), v.get("read_only", False))
             for v in services.get(name, {}).get("volumes") or [] if v.get("type") == "bind"}
+def within(path, root):
+    path, root = os.path.normpath(path), os.path.normpath(root)
+    return path == root or path.startswith(root + "/")
+def named(path):
+    if not within(path, data_root):
+        return os.path.normpath(path)
+    return "DATA_ROOT" + os.path.normpath(path)[len(os.path.normpath(data_root)):]
 for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
     if arr in services and (data_root, "/data", False) not in binds(arr):
         fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
 for dl in ("qbittorrent", "unpackerr"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
+    for source, target, _ in sorted(binds(dl)):
+        if (within(source, data_root) or within(data_root, source)) and \
+                (source, target) != (data_root + "/torrents", "/data/torrents"):
+            fail(f"{dl} mounts {named(source)} at {target} - the download side mounts nothing of DATA_ROOT but"
+                 " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
+for source, target, ro in sorted(binds("jellyfin")):
+    if not (within(source, data_root) or within(data_root, source)) or \
+            (source, target) == (data_root + "/media", "/data/media"):
+        continue
+    if not ro:
+        fail(f"jellyfin mounts {named(source)} at {target} writable - the most exposed service could delete or rewrite what is there")
+    if not within(source, data_root + "/media"):
+        fail(f"jellyfin mounts {named(source)} at {target} - beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
 
 # Homarr signs in through Authentik alone, and reaches out for nothing itself.
 henv = services.get("homarr", {}).get("environment") or {}
@@ -869,7 +942,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.1.2), around the three values above.
+# v2.3.0), around the three values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE"):
     if k in henv:
         fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")
@@ -928,23 +1001,27 @@ else
 fi
 
 # --- Jellyfin's plugins ---------------------------------------------------------
-# Each Intro Skipper build targets one Jellyfin release. Jellyfin refuses a
-# build for a newer release, and one for an older release line may load and
-# then fail, so moving the Jellyfin tag alone would leave the plugin unloaded.
+# Each Intro Skipper build targets one Jellyfin release line. Jellyfin refuses
+# a build for a newer release, and one for an older line may load and then
+# fail, so moving the Jellyfin tag alone would leave the plugin unloaded.
 # Jellyfin compares the target with its own version in all four components,
-# 10.11.11.0 for the 10.11.11 image (PluginManager.cs, LoadManifest).
+# 12.2.0.0 for the 12.2 image (PluginManager.cs L755 at v12.2). A line is
+# major.minor for 10.x and the major alone from 12, whose builds target x.0.
 abi="$(python3 - <<'ABI'
 import re
 script = open("scripts/jellyfin-plugins.sh").read()
 pin = re.search(r"(?m)^INTRO_SKIPPER_ABI=(\d+)\.(\d+)\.(\d+)\.(\d+)$", script)
-tag = re.search(r"linuxserver/jellyfin:(\d+)\.(\d+)\.(\d+)", open("stacks/library.yaml").read())
+tag = re.search(r"linuxserver/jellyfin:(?:version-)?(\d+)\.(\d+)(?:\.(\d+))?(?![\d.])", open("stacks/library.yaml").read())
 if not pin or not tag:
     print("INTRO_SKIPPER_ABI in scripts/jellyfin-plugins.sh, or Jellyfin's tag in stacks/library.yaml, could not be read")
 else:
-    want, have = tuple(map(int, pin.groups())), tuple(map(int, tag.groups()))
-    if want[:2] != have[:2] or want > have + (0,):
+    line = lambda v: v[:1] if v[0] >= 12 else v[:2]
+    want = tuple(map(int, pin.groups()))
+    have = (tuple(int(x or 0) for x in tag.groups()) + (0,))[:4]
+    if line(want) != line(have) or want > have:
         print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s - move INTRO_SKIPPER_VERSION,"
-              " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin" % (".".join(map(str, want)), ".".join(map(str, have))))
+              " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin"
+              % (".".join(map(str, want)), ".".join(x for x in tag.groups() if x)))
 ABI
 )" || abi="${abi:-the Intro Skipper check stopped on the error above, so its pin was NOT compared with the Jellyfin image}"
 if [[ -z "${abi}" ]]; then
