@@ -147,6 +147,7 @@ PY
       LAN_SUBNET, ROUTER_IP, PI_LAN_IP, ADMIN_SUBNET, DOMAIN
       STANDBY_LAN_IP      this Zero's own address
       DNS_VIP             the floating address the router's DHCP advertises
+      IOT_SUBNET          the gateway's, when it has an IoT network; else empty
       ALERT_URL           optional: its own ntfy topic, not the gateway's
       HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's
 

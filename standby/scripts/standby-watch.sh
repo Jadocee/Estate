@@ -35,6 +35,12 @@ load_env "${ROOT}/.env"
 for var in DNS_VIP LAN_IF PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env — nothing can be watched." >&2; exit 1; }
 done
+# load_env keeps a trailing space or CR, and ip matches nothing with one, nor
+# on an interface that is not there: either would read as DNS_VIP not held.
+[[ "${DNS_VIP}" =~ ^((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})$ ]] ||
+  { echo "DNS_VIP '${DNS_VIP}' in .env is not a dotted quad — it cannot be watched." >&2; exit 1; }
+ip link show "${LAN_IF}" >/dev/null 2>&1 ||
+  { echo "LAN_IF '${LAN_IF}' is not an interface here — DNS_VIP on it cannot be watched." >&2; exit 1; }
 
 STATE_DIR=/var/lib/standby-alert
 SINCE="${STATE_DIR}/vip-since"
@@ -64,13 +70,26 @@ else
   ka_log=""
   [[ -n "${inv}" ]] &&
     ka_log="$(journalctl -q -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${inv}" 2>/dev/null)"
+  # Nor does a line from before the last reload, which keeps the invocation:
+  # make failover reloads, so a complaint it has since fixed would otherwise
+  # page every hour until a restart. The VRRP child logs a bare "Reloading" and
+  # then reads the whole configuration again (keepalived 2.3.3
+  # keepalived/vrrp/vrrp_daemon.c:824); the parent's own "Reloading ..." is no
+  # boundary, since a change it refuses reaches no child. The state is kept
+  # across a reload, so it is read from the whole run. The lines are kept by
+  # index: appending each to one string is quadratic under mawk, Debian's awk.
+  ka_loaded="${ka_log}"
+  if grep -qx 'Reloading' <<<"${ka_log}"; then
+    journal+=" since its last reload"
+    ka_loaded="$(awk '$0 == "Reloading" { n = 0 } { kept[++n] = $0 } END { for (i = 1; i <= n; i++) print kept[i] }' <<<"${ka_log}")"
+  fi
   if [[ -z "${ka_log}" ]]; then
     # journald's size cap can rotate the start-up lines away on a long run; that
     # leaves nothing to judge, which is said rather than counted as clean.
     echo "note: keepalived's journal for its current run is empty or rotated — its start-up checks were not re-read"
     journal="its journal not re-read"
   else
-    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_log}" | sort -u | head -n 1)"
+    dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_loaded}" | sort -u | head -n 1)"
     [[ -n "${dropped}" ]] &&
       reasons+=("keepalived is active but dropped part of its configuration and runs on without it: ${dropped}")
     state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"

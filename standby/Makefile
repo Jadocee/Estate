@@ -34,16 +34,18 @@ up: validate ## Start the containers (refuses without the firewall loaded; FORCE
 # While this standby holds DNS_VIP it is the LAN's only resolver: the Pi 4 is
 # down, unhealthy or handed over, so there is nothing to fail over to. Stopping
 # or recreating AdGuard then is an outage for every DHCP client, which is why
-# these refuse unless FORCE=1. .env is read literally, never sourced, and a
-# DNS_VIP that cannot be read refuses too: a guard that cannot look must not
-# wave the restart through.
+# these refuse unless FORCE=1. .env is read literally, never sourced, after
+# dropping a trailing CR or space, which ip would refuse. A DNS_VIP that is
+# still not a dotted quad, or that ip cannot look up, refuses too: a guard that
+# cannot look must not wave the restart through.
 VIP_GUARD = if [ "$(FORCE)" != 1 ]; then \
-	  vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1)"; \
-	  if [ -z "$$vip" ] || ! command -v ip >/dev/null; then \
-	    echo "Refusing: cannot tell whether this standby holds DNS_VIP (no DNS_VIP in .env, or no ip command). FORCE=1 overrides." >&2; \
+	  vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1 | sed 's/[[:space:]]*$$//')"; \
+	  if ! printf '%s\n' "$$vip" | grep -Eqx '((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})' || \
+	     ! command -v ip >/dev/null || ! held="$$(ip -4 -o addr show to "$$vip" 2>/dev/null)"; then \
+	    echo "Refusing: cannot tell whether this standby holds DNS_VIP (no dotted-quad DNS_VIP in .env, or ip could not look it up). FORCE=1 overrides." >&2; \
 	    exit 1; \
 	  fi; \
-	  if ip -4 -o addr show to "$$vip" 2>/dev/null | grep -q .; then \
+	  if [ -n "$$held" ]; then \
 	    echo "Refusing: this standby holds DNS_VIP ($$vip) and is the LAN's only resolver right now." >&2; \
 	    echo "Stopping or recreating AdGuard is an outage. Bring the Pi 4 back first (make status), or FORCE=1." >&2; \
 	    exit 1; \
@@ -81,7 +83,7 @@ adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and c
 	@./scripts/adguard-setup.sh
 
 status: ## keepalived's state, whether this standby holds DNS_VIP, and the containers
-	@vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1)"; \
+	@vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1 | sed 's/[[:space:]]*$$//')"; \
 	if systemctl is-active --quiet keepalived 2>/dev/null; then \
 	  last="$$(journalctl -q -u keepalived -b --no-pager -o cat 2>/dev/null | grep -E 'Entering [A-Z]+ STATE' | tail -n1)"; \
 	  echo "keepalived:  running; last transition this boot: $${last:-none readable (try sudo make status)}"; \
