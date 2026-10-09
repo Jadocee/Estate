@@ -40,6 +40,13 @@ fi
 # Type=oneshot has no start timeout by default, so a wedged docker or a hung
 # dump would sit in 'activating' forever and never reach 'failed' - and so
 # never alert. Each gets a bound.
+#
+# That bound starts with the unit, which never starts behind a Docker that
+# never reports itself started, and docker-ce's unit gives dockerd no bound
+# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
+# wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
+# Docker, which systemd adds up. A job that runs out ends 'timeout' and
+# triggers OnFailure= (systemd 257, job.c).
 service() {
   local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
   cat >"${units}/${name}.service" <<UNIT
@@ -47,6 +54,7 @@ service() {
 Description=${description}
 After=docker.service
 ${docker}=docker.service
+JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
 [Service]

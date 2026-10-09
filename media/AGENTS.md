@@ -235,7 +235,8 @@ The contract, all of it:
 | **`make reload` removes the containers of a profile switched off** | Compose counts a service whose profile is off as declared, not orphaned, so `--remove-orphans` leaves its container running (`isOrphaned`, `pkg/compose/containers.go` at v5.3.1; observed). Janitorr or Decluttarr switched off went on deleting on the configuration it last loaded, and `heal.sh` recreated a namespace member left stranded by gluetun. The stack step removes, with `docker compose rm`, the container of every service the stack files declare and `COMPOSE_PROFILES` leaves off: one `docker compose --profile '*' config --services` lists and `docker compose config --services` does not (a `--profile` replaces `COMPOSE_PROFILES`, and `*` enables every profile: compose-go v2.13.0, `cli/options.go`, `WithDefaultProfiles`, and `types/project.go`, `HasProfile`). It fails, removing nothing, when either listing fails. A service no stack file declares any more, such as the retired LDAP outpost, is an orphan: `rm` refuses it by name, and `--remove-orphans` removes it. `make up`, `update` and `restart` call Compose directly and leave the containers of a profile switched off | Dropping it makes switching a profile off a change to the next render only, while the service runs on. Removing every container the enabled listing omits names the orphans too, which `rm` answers `no such service`: every reload after a service's retirement then failed at the stack step (observed) |
 | Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
 | **`make reload` recreates every container once `daemon.json` has changed** since it started | `host-prep.sh` restarts Docker when `daemon.json` changes, and with `live-restore` the containers run on through it. One restored that way keeps the DNS servers it started with: Docker skips rebuilding its resolver configuration on a restore (moby docker-v29.6.2, `sandbox_dns_unix.go`, `startResolver`). No stack file names `DNS_SERVERS`, so Compose sees nothing to recreate, and the firewall's DNS exception follows the new value. The stack step therefore recreates the stack whenever a running `media-*` container started before `daemon.json` was last written | Without it, a new `DNS_SERVERS` leaves Jellyfin and Seerr forwarding DNS to a server the firewall then drops, with every step passing; recreating on every reload restarts the namespace for nothing |
-| **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, where a cancelled start reported the previous result (section 7) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts with the previous result rather than the failure; dropping `After=` starts the backup beside a Docker still coming up |
+| **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, as it reports a cancelled start as one (next row) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts that the backup did not start rather than naming the server it could not dump; dropping `After=` starts the backup beside a Docker still coming up |
+| **Each scheduled unit's start job ends fifteen minutes after the unit's own bound**, and **`alert.sh` reports a start that never ran as one** | A unit's `TimeoutStartSec=` runs once it starts, and one ordered `After=` a Docker that never reports itself started never does: docker-ce 29.9.0's `docker.service`, byte for byte moby's `contrib/init/systemd/docker.service` at docker-v29.9.0, gives dockerd `TimeoutStartSec=0`, which systemd reads as no bound (`parse_sec_fix_0`), and dockerd answers the API only once its start is complete, as it reports itself ready (`daemon/command/daemon.go`). `JobTimeoutSec=` runs from the job's queueing, through the wait and the run (`systemd.unit(5)`; `job_start_timer` in `src/core/job.c` at v257.13), so it is the unit's own bound and fifteen minutes, written `5min 15min`, which systemd adds up. A job that ends `timeout` or `dependency` triggers `OnFailure=` without the unit changing state (`job_finish_and_invalidate`), and only a start resets `Result` (`service.c`, `service_start`), so the alert gave the previous run's result. `alert.sh` reads instead how the newest start job ended, from the manager's own records (`JOB_RESULT=` under `_PID=1`), once `journalctl --sync` has had journald write what it held: one that is `dependency` or `timeout`, written after the unit last changed state, is reported as a start that never ran - or, with the unit running, as one still starting - with each unit it pulls in that is not active and its state as `systemctl status` gives it; any other record, or none, gives the unit's `Result`, as before, and no alert carries a log line. journald stamps a record as it writes it (`journald-server.c`), so the comparison holds while journald keeps up with the manager. A hung Docker still costs the backup that night: its job ends at 2 h 15 min, and `backup.sh` could not have dumped anything meanwhile, its first `docker` command waiting on the socket with no daemon behind it (section 8) | Dropping `JobTimeoutSec=` as covered by `TimeoutStartSec=` leaves a Docker that never starts holding the four units for good, reported by nothing; a job bound under the unit's own ends runs that would pass, and alerts for them. Reporting `Result` alone gives a cancelled start the previous run's result; reading the newest record without the comparison reports a unit that failed on its own after its job ran out as never started; without `_PID=1` any local account can make a unit's own failure read as a start that never ran, as `nobody` did; and without `--sync`, a record journald had not yet written gave the previous run's result (section 8) |
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
 | **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
 | **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
@@ -480,7 +481,7 @@ make smoke
     Skipper's `12.0/` manifest for any 12.x, and takes the SSO plugin's
     build for 10.11 while none is built for 12. Each was run with crafted
     tags and releases (section 8).
-15. **A scheduled unit cancelled because Docker would not start is reported
+15. ~~**A scheduled unit cancelled because Docker would not start is reported
     with its previous result.** Heal, drill and smoke require Docker, and
     systemd runs their `OnFailure=` handler for a start that failed as a
     dependency, but only a start resets `Result`, which `alert.sh` reports:
@@ -488,7 +489,16 @@ make smoke
     never reports itself started, which moby's own unit allows indefinitely
     (`TimeoutStartSec=0` in `contrib/init/systemd/docker.service`; the
     docker-ce package's unit was not read), holds the backup behind `After=`
-    for as long.
+    for as long.~~ **Closed** - `alert.sh` reads how the unit's newest start
+    job ended from the manager's own journal records, and reports a start
+    that never ran as one, naming each unit it pulls in that is not active,
+    Docker among them, with its state. Each scheduled unit's job now ends
+    fifteen minutes after the unit's own bound: docker-ce 29.9.0's unit, read
+    since, is moby's, and gives dockerd no bound. A Docker that never reports
+    itself started is reported by heal twenty minutes after its timer queues
+    it, and by the backup at 2 h 15 min, which then has no archive that night
+    (section 5). Run on systemd 257.13 around docker-ce's own units, with a
+    stand-in in place of dockerd (section 8).
 16. ~~**A plugin beside the pinned two is not judged.** Jellyfin loads one
     from every directory in its plugins directory (`PluginManager.cs`,
     `DiscoverPlugins`). `jellyfin_plugin` holds the SSO plugin's and
@@ -1691,6 +1701,56 @@ model `COMPOSE_FILE` starts.
   result `success`; with `Wants=` the backup ran and nothing alerted. A
   stopped Docker that took two seconds to start was started first, and the
   backup ran after it.
+- The scheduled units and their alert as this tree's `schedule.sh` installs
+  them, against the previous ones, on Debian 13's systemd 257.13 as PID 1 in
+  a container on a cgroup2 tree of its own, from `jrei/systemd-debian:13`,
+  as Debian's own image carries no systemd and Debian's archive was out of
+  reach; `dpkg --verify` passed that image's systemd. Around them,
+  docker-ce 29.9.0's own `docker.service` and `docker.socket` with a
+  stand-in in place of `dockerd`, docker-ce-cli 29.9.0, the real `alert.sh`,
+  `backup.sh` and `restore.sh`, Debian's curl 8.14.1, and a local listener
+  as `ALERT_URL`:
+  - with the stand-in failing at once, heal, the drill and the smoke test,
+    started together, each ended "Dependency failed", and the previous
+    units alerted each with its previous result: heal `success`, the drill
+    `exit-code`, from its own failure the run before, and the smoke test,
+    never run, `success`; heal queued by its timer two minutes later,
+    `success` again. Each now reads "did not start: its start job ended
+    'dependency'; docker.service is activating (auto-restart) (Result:
+    exit-code)";
+  - with the stand-in never reporting itself started, the previous units'
+    four jobs, heal's queued by its timer, waited behind it for the two and
+    a half hours watched, and nothing alerted. Now heal's job ended
+    `timeout` at 20 minutes, "did not start: its start job ended 'timeout'
+    after 20min; docker.service is activating (start)", and again every
+    twenty minutes, its timer queuing the next at once; the smoke test's at
+    45 minutes, the drill's at 1 h 15 min and the backup's at 2 h 15 min,
+    the same. Meanwhile `docker inspect`, as `backup.sh` first runs it,
+    waited on the socket until `timeout` ended it at 20 s;
+  - before and after alike: the drill failing on its own, with no archive,
+    alerted `exit-code`, the run after a cancellation too, and a unit that
+    outlasted its own `TimeoutStartSec=` alerted `timeout`; heal, and a
+    backup with no Postgres profile on, passed and alerted nothing; and a
+    stand-in that took 30 s to start was waited for, and heal ran after
+    it. Under `Wants=`, the backup with the stand-in failing ran at once,
+    and its first `docker inspect` waited on the socket while systemd
+    restarted Docker, until Docker's start limit failed the socket 6.6 s
+    in: with `stats` on, the run then failed naming `media-jellystat-db`
+    and alerted `exit-code`; with no Postgres profile on, it wrote an
+    archive and alerted nothing;
+  - crafted: a unit whose 10 s job ran out while it ran, and which then
+    exited 3, had alerted `success` and then `exit-code`; it now reads "is
+    still starting: its start job ended 'timeout' after 10s", then
+    `exit-code`. A unit requiring one that failed at once had alerted
+    `success`, and now names it, "gap-broken.service is failed (Result:
+    exit-code)". Each guard taken out in turn failed its case: without
+    `_PID=1`, a `JOB_RESULT=dependency` that `nobody` journalled for the
+    drill made its own failure read as a start that never ran; without the
+    comparison with the unit's last change of state, the crafted unit's
+    exit read as never started; and without `--sync`, with journald held
+    for 5 s, a cancelled heal alerted the previous run's `success` before
+    journald had written the record, where the script waited for it and
+    named Docker.
 - `setup.sh --only env` as the operator, on an `.env` with every secret
   empty, while a second account polled `/proc/*/cmdline`: it read all
   eleven generated secrets from the command lines of the python3 runs that

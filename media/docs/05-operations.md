@@ -200,6 +200,30 @@ gluetun's by inode, and recreates only the stranded ones. Compose's own
 `depends_on: restart: true` covers the case where Compose recreates gluetun.
 A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 
+## Alerts
+
+With `ALERT_URL` set, `scripts/alert.sh` reports each timer's unit that
+fails: the unit, how it ended and the age of the newest backup, never a log
+line. A unit that never started is reported as one, with how its start job
+ended and each unit it needs that is not active:
+
+- `did not start: its start job ended 'dependency'; docker.service is
+  activating (auto-restart) (Result: exit-code)`: Docker would not start, so
+  neither did heal, the drill or the smoke test; `systemctl status docker`
+  and `journalctl -b -u docker` say why. The backup starts without Docker,
+  and fails only for a Postgres server it cannot dump.
+- `did not start: its start job ended 'timeout' after 20min; docker.service
+  is activating (start)`: Docker has not reported itself started, which its
+  own unit allows indefinitely. Each unit waits fifteen minutes beyond its
+  own time limit: heal 20 minutes, the smoke test 45, the drill 1 h 15 min
+  and the backup 2 h 15 min, which then has no archive that night.
+- `is still starting: its start job ended 'timeout'`: Docker came up so late
+  that the unit was still running when its job's bound ran out. Its own end
+  is reported as well, should it fail.
+
+Each runs again at its next timer, so heal reports again every two minutes
+while Docker fails to start, and every twenty while it hangs.
+
 ## When something is wrong
 
 | Symptom | Likely cause |
