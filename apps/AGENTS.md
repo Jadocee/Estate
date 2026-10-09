@@ -37,7 +37,11 @@ it keeps the LAN out, by Proxmox's too.
 - [x] Egress for the two services that fetch from the web, and then TCP 80
       and 443 and UDP 443 to public addresses, with DNS through
       `DNS_SERVERS` alone; none for the rest
-- [x] Declared networks with pinned bridge names; undeclared bridges dropped
+- [x] Declared networks with pinned bridge names; undeclared bridges dropped,
+      and Docker's `docker0` held to DNS and the internet, never home
+- [x] table inet apps walked by `validate.sh` against the model section 3
+      records, and loaded beside the running stack in a stand-in house
+      (section 8)
 - [x] Every service read-only, as a numeric account other than root's, with
       every capability dropped and none added
 - [x] SearXNG's settings in git and its key in `.env`: limiter off, image
@@ -86,6 +90,11 @@ Both lie in `APPS_CONTAINER_RANGE`, `172.27.0.0/16`, which `scripts/lib.sh`
 keeps the LAN out of. There is no internal network: no service here calls
 another, so none needs a name to reach one by.
 
+Docker's default bridge, `docker0`, is no network of the stack's: an ad hoc
+`docker run` lands there, and a `docker build` runs its steps there. The
+firewall holds it to DNS to `DNS_SERVERS` and the internet on any port,
+never an address at home, and to no container (section 5).
+
 ---
 
 ## 3. Invariants - do not break these
@@ -99,6 +108,9 @@ another, so none needs a name to reach one by.
 2. **A published port is filtered in `forward`, never in `input`.** Docker
    DNATs it before routing, so it never reaches `input`: a rule there reads
    as protection and enforces nothing. This is the gateway's invariant 11.
+   `validate.sh` walks the rendered table (section 5) and fails any TCP or
+   UDP flow from `LAN_IF` that reaches a container other than the Pi's,
+   DNAT'd, and any the VM would route from one LAN host to another.
 3. **No container reaches another.** Both networks are declared with icc
    `false` in `APPS_NETWORKS`; `host-prep.sh` creates them with
    `com.docker.network.bridge.enable_icc=false` and refuses an existing one
@@ -111,28 +123,40 @@ another, so none needs a name to reach one by.
    false that the template does not drop within, one with icc true that it
    does, any ordered pair of bridges without its drop, and any rule earlier
    in the forward chain, as nft lists it, that could accept or jump that
-   traffic first. `smoke.sh` fails a network made with icc on or on another
-   bridge, the sysctl at anything but 1, and any container address or
-   published port that a probe on any network opens.
+   traffic first; and its walk of the table fails any flow from a container
+   to another, on its own bridge or across, by address or DNAT'd to a
+   published port, a network with icc true exempt within itself alone.
+   `smoke.sh` fails a network made with icc on or on another bridge, the
+   sysctl at anything but 1, and any container address or published port
+   that a probe on any network opens.
 4. **Only SearXNG and changedetection.io reach beyond the VM, and then the
    web alone.** `apps_direct` may send DNS to `DNS_SERVERS`, and TCP 80 and
    443 and UDP 443 to addresses outside the private set; `apps_ingress` may
    send nothing. `validate.sh` fails any other service on `apps_direct`
-   (`EGRESS` in its invariants); `smoke.sh` fails `apps_direct` reaching
-   1.1.1.1's 53, an answer from 1.1.1.1 directly, or the Pi's 443 or 80, and
-   `apps_ingress` reaching the internet, the Pi, the resolvers or a name.
+   (`EGRESS` in its invariants), and walks the rendered table, holding each
+   declared network to its class in `smoke.sh`'s `EGRESS` and failing any
+   flow to the home ranges, whatever `@private` holds; `smoke.sh` fails
+   `apps_direct` reaching 1.1.1.1's 53, an answer from 1.1.1.1 directly, or
+   the Pi's 443 or 80, and `apps_ingress` reaching the internet, the Pi, the
+   resolvers or a name.
 5. **Networks are external, declared once** in `APPS_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
    Every service declares its networks; Compose's project default network
-   is an undeclared bridge, and is dropped. `validate.sh` fails a network
-   that is not external or not declared, a declared bridge the template
-   never names, one it names that nothing declares, and a row whose subnet
-   leaves `APPS_CONTAINER_RANGE`, whose range leaves its subnet, or that
-   overlaps another.
-6. **`userland-proxy: false`**, written by `host-prep.sh`. With the userland
-   proxy, a connection can arrive from the bridge's address instead of the
-   Pi's, and the one accept in the forward chain stops matching. `smoke.sh`
-   fails while `docker-proxy` runs.
+   is an undeclared bridge, and is dropped both ways. Docker's own
+   `docker0`, where an ad hoc `docker run` or a `docker build` lands, may
+   send DNS to `DNS_SERVERS` and anything to the internet, and nothing to an
+   address at home or to a container (section 5). `validate.sh` fails a
+   network that is not external or not declared, a declared bridge the
+   template never names, one it names that nothing declares, and a row
+   whose subnet leaves `APPS_CONTAINER_RANGE`, whose range leaves its
+   subnet, or that overlaps another; its walk fails a stand-in undeclared
+   bridge that sends anything, or receives anything but the Pi's, and
+   `docker0` reaching beyond what it may.
+6. **`userland-proxy: false`**, one of the five keys `host-prep.sh` sets in
+   `/etc/docker/daemon.json`, keeping every key of the owner's beside them
+   (section 5). With the userland proxy, a connection can arrive from the
+   bridge's address instead of the Pi's, and the one accept in the forward
+   chain stops matching. `smoke.sh` fails while `docker-proxy` runs.
 7. **Every service is read-only, runs as a numeric account and group other
    than root's, drops every capability and adds none**, with
    `no-new-privileges`, a restart policy, `container_name: apps-<service>`,
@@ -188,6 +212,17 @@ another, so none needs a name to reach one by.
     `ping` hears only because the input chain accepts ICMPv6 echo replies on
     `LAN_IF` ahead of its drop of what conntrack calls invalid (section 5).
     That check has not yet been run (section 8).
+15. **The input chain drops by default, and admits SSH from `@ssh_from`
+    alone, on `LAN_IF`**: the Pi and `ADMIN_SUBNET`. Beyond SSH it accepts
+    established connections, loopback, the ICMP types it lists and DHCP's
+    answer; nothing else from the LAN, and nothing from a container,
+    reaches a service on the VM itself. `smoke.sh` cannot see this chain
+    from the VM, and `firewall.sh` checks only the Pi's accept, so
+    `validate.sh` walks it: it fails the chain's policy anything but drop,
+    and any TCP or UDP flow from `LAN_IF`, over IPv4 or IPv6, or from a
+    bridge, that reaches the VM but SSH from those two. Until 2026-10-09
+    nothing checked it: an accept of all of `LAN_IF`, and SSH from the whole
+    LAN, each passed `make validate` (section 8).
 
 ---
 
@@ -272,8 +307,9 @@ owner's design of that day.
 | **Two networks, two egress classes, no internal network** | Each container gets the least that works: SearXNG and changedetection.io fetch from the web, and nothing else here starts a connection: the static tools run in the browser, and PrivateBin and ConvertX are handed what they work on. No service calls another, so no network gives one a name to call. `validate.sh` keeps `apps_direct` to its two (`EGRESS`), a decision of its own for any third | One network gives every container the egress of the most demanding; an internal network hands every service a neighbour to reach by name |
 | **No container reaches another, enforced twice, between the networks and through a published port as well**: icc off on both networks, and four drops in the forward chain, within `apps-direct`, within `apps-ingress`, and each way between them | Decided on 2026-10-09, beyond the design's drops within each bridge. A compromised SearXNG has no business with changedetection.io's port, nor BentoPDF with PrivateBin's. Docker's icc option is set at creation and lost on a network recreated by hand; the template's drop holds regardless. Between two networks Docker's isolation refuses a container's address but not a published port: a container asking for `VM_APPS_HOST:8084` is DNAT'd as the Pi is, then forwarded from one bridge to the other, never through `LAN_IF`, so only the cross drops see it, and SearXNG's image proxy would fetch it for any result naming it. Run on scratch networks against Docker 29.8.2 (section 8): with icc off and the four drops gone, only the hairpins across networks opened; with icc on and the drops in place, nothing did; with both gone, every address and hairpin within a network opened. In a scratch namespace with the rendered table, removing the four lines made exactly the four matching probes fail | Removing the cross drops "because Docker isolates networks" reopens every published port to every container; relying on icc alone leaves a recreated network open; an accept above the drops leaves them nothing to see, which `validate.sh` fails |
 | **`br_netfilter` loaded and `net.bridge.bridge-nf-call-iptables = 1` persisted** by `host-prep.sh` (`/etc/modules-load.d/apps.conf`, `/etc/sysctl.d/90-apps.conf`) | A packet between two containers on one bridge is switched, not routed, and meets the forward hook, the template's drops and Docker's icc rule alike, only through `br_netfilter` with that sysctl at 1. Docker normally sets it; the table does not rely on that. `systemd-sysctl` runs after `systemd-modules-load`, so a boot has the module before the setting | At 0 both locks within a bridge see nothing, and every check above still reads the configuration as right; `smoke.sh` fails it |
-| **Direct egress is the web alone**: TCP 80 and 443 and UDP 443 to addresses outside the private set, DNS to `DNS_SERVERS` and no other resolver | Decided on 2026-10-09, narrower than the media VM's "anything public". SearXNG's image proxy fetches whatever image URL a result names, following redirects, with no private-address check (`webapp.py` L991-1059 at 2026.9.23-3cd69d30e), and changedetection.io fetches whatever a member asks it to watch, checking only the address the watch names, so the firewall's private set is what holds after a redirect or a DNS answer, the router's own public address aside (section 7, item 24). Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised container cannot send mail, open SSH or tunnel out on another port. SearXNG's engines that use HTTP/3 fall back to TCP | Widening it to every port lets a compromised container out on anything; dropping the private set turns the image proxy into a way to the router, the NAS and Proxmox. A watch on another port, or on an address at home, fails: by design, and docs/03-services.md says so |
-| Bridges accepted **by name**; any other bridge dropped both ways, `docker0` aside for an ad hoc `docker run` | The networks are declared, with their bridge names pinned; a Compose default network or a hand-made one sends and receives nothing. selfhost-media's rule | A `br-*` wildcard trusts whatever Docker creates next |
+| **Direct egress is the web alone**: TCP 80 and 443 and UDP 443 to addresses outside the private set, DNS to `DNS_SERVERS` and no other resolver | Decided on 2026-10-09, narrower than the media VM's "anything public". SearXNG's image proxy fetches whatever image URL a result names, following redirects, with no private-address check (`webapp.py` L991-1059 at 2026.9.23-3cd69d30e). changedetection.io fetches whatever a member asks it to watch; 0.60.7 refuses a private or reserved address before it connects, at the address the watch names and at each redirect (`is_fetch_url_allowed` in `validate_url.py`, which resolves the name afresh, and the redirect loop in `content_fetchers/requests.py`; seen in the stand-in house, section 8), unless `ALLOW_IANA_RESTRICTED_ADDRESSES` is true, but it looks the name up again to connect, and a later release may check less. So the firewall's private set is what holds after SearXNG's redirects, and against a DNS answer that changes between check and connection, a parser difference or a release, the router's own public address aside (section 7, item 24). Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised container cannot send mail, open SSH or tunnel out on another port. SearXNG's engines that use HTTP/3 fall back to TCP | Widening it to every port lets a compromised container out on anything; dropping the private set turns the image proxy into a way to the router, the NAS and Proxmox. A watch on another port, or on an address at home, fails: by design, and docs/03-services.md says so |
+| Bridges accepted **by name**; any other bridge dropped both ways; and **`docker0`, for an ad hoc `docker run` or a `docker build`, held to DNS to `DNS_SERVERS` and the internet on any port**, never an address at home and no container | The networks are declared, with their bridge names pinned; a Compose default network or a hand-made one sends and receives nothing. selfhost-media's rule, but for `docker0`, decided on 2026-10-09 after the stand-in run: media's template accepts it both ways, as this one did, and in a scratch namespace a container on it then reached the Pi's 443, a LAN host and a container on `apps-ingress` (section 8). A troubleshooting container is run there by hand, and a build step runs whatever a package's install script says; neither has business with the router, the NAS, Proxmox or a published port here past the gateway's sign-in. So `docker0` is held to direct's rule, DNS to the resolvers and nothing in the private set, but not narrowed to the web as direct is: a build fetches from wherever its steps name, and a troubleshooting container may be there to test another port. Its last rule drops whatever else it sends, and the undeclared-bridge drops that follow refuse anything new into it but the Pi's DNAT'd connections. `validate.sh` walks it (section 3, item 5) | A `br-*` wildcard trusts whatever Docker creates next; `docker0` accepted both ways again hands any ad hoc container or build step the house and every published port here, around forward authentication; narrowed to the web, a build that fetches from another port fails |
+| **`validate.sh` walks table inet apps as the kernel evaluates it**, over some 61,000 TCP and UDP flows with the test `.env`, and holds each to the model section 3 records; a rule it cannot read fails | Decided on 2026-10-09, after the stand-in run showed an accept of all of `LAN_IF` in the input chain, and SSH accepted from the whole LAN, each passing `make validate` (section 8): that `nft` parses a file says nothing of what it does, `smoke.sh` cannot see the input chain from the VM, and `firewall.sh` checks only the Pi's accept. The walk takes the listing `nft` gives of the table loaded in a scratch namespace: every chain on a hook sees each new connection, the first verdict in each decides, else its policy, a drop in any is final, and `jump` and `goto` are followed. Each flow is held to its place in the model: SSH from the Pi and `ADMIN_SUBNET` on `LAN_IF`, and nothing else to the VM itself; the Pi, DNAT'd, the one way from the LAN to a container, and nothing routed LAN to LAN; out of `LAN_IF`, each declared network as `smoke.sh`'s `EGRESS` classes it, read from its `declare -A` line, and `docker0` to `DNS_SERVERS`' 53 and the internet; no container to another; a stand-in undeclared bridge to and from nothing, the Pi's DNAT'd connection into it or `docker0` neither required nor refused. Every address and port the table names is tried at its edges and either side, and an address inside a bridge's subnet as a container there as well, since a service given that address is the one a rule keyed on it lets through; a named set is read as what it holds, for interfaces and protocols as for addresses and ports. The flows are TCP and UDP: an accept keyed on ICMP or another protocol alone is not seen, nor is another table in the same file (section 7, item 27). The home ranges are fixed in the walk, not read from `@private`, so a range taken out of the set fails. A match, statement or hook it does not model, such as a mark, a raw payload, a rate-limited verdict or a chain on `output`, fails by name, as does a network with no `EGRESS` class. Forwarded IPv6 is not walked: no network here has it, and Proxmox drops it. Where `nft` cannot list the table it is a note, as the forward chain's order check is | A grep for the rules expected passes a rule added above them, or one widened beside them; a walk that passed over what it cannot read would let a `meta mark` accept through unseen; reading the home ranges from `@private` passes a set with one taken out |
 | **All seven services read-only, with no capability, as a numeric account**: SearXNG as `977:977`, the three static tools as `101:101`, and PrivateBin, ConvertX and changedetection.io as `PUID:PGID` | Decided on 2026-10-09, departing from the design's PrivateBin as `65534:82` and ConvertX started as root to drop to `PUID`. SearXNG's image runs as root with Docker's default capabilities and its entrypoint drops neither; the static tools are already 101 in their images, pinned so a later image that starts as root does not. Run as `PUID`, every tree in `CONFIG_ROOT` has one owner, which `host-prep.sh` creates and `restore.sh` gives back with one `chown`. Tested at the pins (section 8): PrivateBin 2.0.6's s6, nginx and php-fpm ran as 2000 and wrote a paste 2000:2000 0640; ConvertX v0.19.0, with `PUID` unset so its entrypoint skips `usermod` and `gosu`, converted with LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg as 2000:2000 with `UMASK` honoured; changedetection.io 0.60.7 wrote its datastore as 2000:2000. Every container showed `CapEff` and `CapBnd` zero and `touch /` refused | Giving ConvertX `PUID` back: its entrypoint runs `usermod` as no root, on a read-only root, and stops (`validate.sh` fails it, `ABSENT`). Running PrivateBin as `65534:82` splits `CONFIG_ROOT` between two owners, and the restore's `chown` locks PrivateBin out of its pastes |
 | **The VM's kernel keeps IPv6**, and the three nginx images keep their own `listen [::]:8080` | BentoPDF's, IT-Tools' and PrivateBin's nginx stop at start when a listen cannot open, and their switches for dropping that line rewrite files at start, which a read-only root refuses; a copy of upstream's nginx configuration in git would drift at every image bump. So the kernel keeps IPv6, `host-prep.sh` refuses one without it, and Proxmox's firewall accepts no IPv6 either way. SearXNG and changedetection.io bind `0.0.0.0` (`GRANIAN_HOST`, `LISTEN_HOST`), since granian's default `::` stops at start without IPv6 | Booting with `ipv6.disable=1` stops three of the seven at start; a copied nginx configuration falls behind its image |
 | **The input chain accepts ICMPv6 echo replies on `LAN_IF` ahead of `ct state invalid drop`** | Decided on 2026-10-09, after review. `smoke.sh` proves that Proxmox passes no IPv6 by pinging `ff02::1`. Each host answers from its own address, which matches no connection conntrack keeps for a ping sent to a group, and conntrack starts none for an echo reply (`nf_conntrack_proto_icmpv6.c`), so every answer reads as invalid: dropped there, before any accept, the check could never fail. The kernel discards an echo reply no ping asked for, so the line opens nothing. Its IPv4 analogue was run in a scratch namespace (section 8): before the invalid drop, broadcast echo replies reached the socket; after it, none did. selfhost-media's input chain, from which this one was ported, lacks the line | Folding it into the chain's ICMPv6 set, which comes after the invalid drop, or deleting it as an unsolicited accept, leaves the IPv6 check passing whatever Proxmox does |
@@ -287,10 +323,11 @@ owner's design of that day.
 | **The maintained IT-Tools fork**, `docker.io/sharevb/it-tools:2026.9.27`; its index digest when chosen was `sha256:a49111cc027bbd04110beb2a3baf5ebc84e07f1f97589919efba619798215e6c` | `corentinth/it-tools` last released 2024.10.22, runs as root on port 80, and only its `nightly` moves. The fork merges nearly all of the original's tools and many more, runs as 101 on 8080, and ships its Plausible tracking off. `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE` is emptied, as its entrypoint would otherwise try to rewrite `nginx.conf` on a read-only root at every start | The original runs as root on an nginx of 2024, unmaintained |
 | **CyberChef from GHCR**, `ghcr.io/gchq/cyberchef:11.5.0`; its index digest when chosen was `sha256:f04a39926344faf8e4cbbc8c92fb125d2b466f9be62db09aff23c7c406101a51` | GCHQ publishes the image on GHCR alone; Docker Hub carries third parties' rebuilds. 11.5.0 has a security fix (no autobake of a loaded recipe with a manual-bake operation), as 11.4.0 had for an XSS. It is nginx-unprivileged's `stable-alpine` with the site added: its first nine layers are that base's, byte for byte, which is what stood in for it here (section 7) | A third party's rebuild trusts one more publisher |
 | Images from **Docker Hub where the publisher pushes the same digests there**, GHCR where it publishes nowhere else | Decided on 2026-10-09, by the design's rule for these two repositories. SearXNG, BentoPDF, IT-Tools, PrivateBin and ConvertX publish identical digests on both, and Docker Hub's was the copy the test environment could pull and run, GHCR's blob host being out of its reach, so the image pinned is the image tested. The cost is media's reason for the other choice: Docker Hub limits anonymous pulls per address, and every VM in the house shares one, so an update that meets the limit fails its pull until it lifts. With the same digest, moving a pin to its GHCR name changes which registry must be up and nothing else; `make check-tags` reads either | Moving to a third party's copy, or to a tag whose digest differs between the two, is a different image from the one run here |
+| **`host-prep.sh` sets five keys in `/etc/docker/daemon.json` and keeps the owner's others**: `userland-proxy` false, `live-restore` true, `dns` from `DNS_SERVERS`, `log-driver` `json-file` and `log-opts` of three 10 MB files, each set whole; **a file it cannot read is refused** | Decided on 2026-10-09, after the stand-in run. Written whole, as selfhost-media's writes it, the file lost every key the owner had set: the test host's `registry-mirrors` was gone after one run (section 8), and a mirror is how an owner keeps this house's pulls under Docker Hub's per-address limit (the row above). The next `make setup` or `make reload` would have removed it and restarted Docker without a word. Merged, the keys the stack relies on are this script's, and the owner's others are kept, and named whenever it writes. A file that is not one JSON object, or that names a key twice, which Docker and the script could each read differently, is refused with nothing written and nothing restarted, since replacing it would lose whatever it holds; an absent or empty file reads as `{}`. The file is compared as JSON, where `false` and `0` differ, so one that says the same in another layout is left alone, and Docker restarts only on a real change | Writing the file whole drops a registry mirror and restarts Docker at each change; merging into a file it cannot parse loses the owner's keys or misreads them; comparing as text restarts Docker over a layout |
 | **PrivateBin 2.0.6** (`paste`), with `conf.php` from `config/static`: the limit between pastes kept per `X-Forwarded-For`, no identicons, pastes as files in `CONFIG_ROOT/privatebin` | Every request arrives from the Pi, so by the connection's address the whole household would share one ten-second limit. Traefik on the Pi deletes any `X-Forwarded-For` a client sends, since no entry point of the gateway's trusts forwarded headers, and writes the address it saw, so the header cannot be forged from a browser, and nothing but the Pi reaches this port. Identicons are derived from that address and a salt kept in the data directory, which every backup holds. PrivateBin passes over a configuration it cannot read without a word and runs on its defaults (`lib/Configuration.php` at 2.0.6), so `validate.sh` fails the file unreadable by others and `smoke.sh` fails it unread. Pastes are encrypted in the browser, the key in the link's fragment, which no browser sends | Without the header, one member's paste holds every other member off for ten seconds; with identicons, a backup and its salt give the members' addresses back; a file mode of 0600 silently undoes both |
 | **ConvertX v0.19.0** (`convert`), as `PUID` with `HOME=/tmp` and `UserInstallation` pointing LibreOffice's profile into `/tmp`; `JWT_SECRET` from `.env`; `ACCOUNT_REGISTRATION`, `ALLOW_UNAUTHENTICATED`, `UNAUTHENTICATED_USER_SHARING` and `HTTP_ALLOWED` all false; uploads and results deleted after a day; one file of a job at a time, and **every LibreOffice conversion through `config/static/convertx/soffice`, one at a time** | No account of `PUID`'s number exists in the image, and LibreOffice exits 77, "User installation could not be completed", for an account it cannot look up unless told where its profile goes (reproduced as 2000, passed as 1000). Unset, `JWT_SECRET` is made anew at every start, signing everyone out. ConvertX reads each flag as false unless it is the string `true` (`dist/src/helpers/env.js` at v0.19.0), and pinned false here: registration stays open for the first account whatever it says (below), and plain HTTP would strip the cookie's Secure flag. Every LibreOffice run shares the one profile `UserInstallation` names, and a second `soffice` started while one runs exits 1 without a word, failing its file: at `MAX_CONVERT_PROCESS` 2, six documents in one job gave three PDFs (section 8). At 1, a job converts its files in turn, peaking at 113 MiB against 182 at 2, where the default, 0, starts them all at once; but each job keeps its own count, so two members' jobs, or one member's quick ones, still overlap. So `config/static/convertx/soffice`, mounted read-only at `/usr/local/bin/soffice`, ahead of the image's own on its `PATH`, runs `exec flock /tmp/libreoffice.lock /usr/bin/soffice "$@"`: each conversion waits for the one before it, across jobs as well. ConvertX runs `soffice` by name, from `converters/libreoffice.js` alone, at v0.19.0. `validate.sh` fails the file unreadable or unexecutable by other accounts, without its lock, or not mounted read-only at `/usr/local/bin/soffice` (`CONFIG_FILES`); `smoke.sh` fails a container whose `soffice` is not the wrapper, or that has no `flock` or no `/usr/bin/soffice` for it to run. One conversion that never ends now holds the rest (section 7) | `PUID` given back stops the entrypoint (`ABSENT`); no `UserInstallation` stops every LibreOffice conversion; registration on lets anyone past the gateway's sign-in make an account; the wrapper unmounted, not executable or not first on `PATH`, as a pin moved unread may leave it, and documents converted together fail one of each pair; an image with no `/usr/bin/soffice`, and every one fails |
-| **ConvertX's first account is whoever opens it first**, and nothing here claims it | ConvertX makes the first account at `/setup` whatever `ACCOUNT_REGISTRATION` says (`!ACCOUNT_REGISTRATION && !FIRST_RUN`, `pages/user.js` at v0.19.0), and refuses every one after (tested: the second got 302 to `/login`). Claiming it from `setup.sh` would put its password in `.env`. Behind forward auth only the household reaches the page, so `setup.sh`'s stack step says out loud while it is open, `smoke.sh` fails until the account exists, and docs/02-install.md says who should make it | Claiming it from a script keeps a password in `.env` that ConvertX never needs again; saying nothing leaves the page to whichever member happens on it first |
-| **changedetection.io 0.60.7** (`watch`), on `apps_direct`, as `PUID`, with `DISABLE_VERSION_CHECK`, `HIDE_REFERER`, `ALLOW_FILE_URI=false`, `ALLOW_IANA_RESTRICTED_ADDRESSES=false` and `LOGGER_LEVEL=INFO`, and **no browser beside it** | It fetches the pages it watches, so it needs the web. Without the version check it posts its version, its install's identifier and how many pages it watches to changedetection.io once a day (`flask_app.py` at 0.60.7). `file://` would read the container's own files, and a watch on a private address is refused by the app as well as the firewall. Its default log level is DEBUG. A Playwright browser for JavaScript pages would be a Chromium with the web's reach beside it; pages are fetched plainly instead. Its `/` redirects to `/login?redirect=/`, relative, once a password is set (`unauthorized_handler`, `flask_app.py`; seen on a scratch copy), so a health check that follows it stays on the VM | A browser sidecar adds Chromium on the egress network; the version check reports the household's watch count out |
+| **ConvertX's first account is whoever opens it first**, and nothing here claims it | ConvertX makes the first account at `/setup` whatever `ACCOUNT_REGISTRATION` says (`!ACCOUNT_REGISTRATION && !FIRST_RUN`, `pages/user.js` at v0.19.0), and refuses every one after (tested: the second got 302 to `/login`). Claiming it from `setup.sh` would put its password in `.env`. Behind forward auth only the household reaches the page, so `setup.sh`'s stack step says out loud while it is open, `smoke.sh` fails until the account exists, and docs/02-install.md says who should make it. The stack step asks ConvertX directly, past any proxy, as `smoke.sh` does: in the stand-in house a proxy in the operator's environment, the Pi's Squid as one set for apt would be, answered in ConvertX's place, and the reminder went unsaid (section 8) | Claiming it from a script keeps a password in `.env` that ConvertX never needs again; saying nothing leaves the page to whichever member happens on it first; a probe that honours the operator's proxy says nothing whenever one is set |
+| **changedetection.io 0.60.7** (`watch`), on `apps_direct`, as `PUID`, with `DISABLE_VERSION_CHECK`, `HIDE_REFERER`, `ALLOW_FILE_URI=false`, `ALLOW_IANA_RESTRICTED_ADDRESSES=false` and `LOGGER_LEVEL=INFO`, and **no browser beside it** | It fetches the pages it watches, so it needs the web. Without the version check it posts its version, its install's identifier and how many pages it watches to changedetection.io once a day (`flask_app.py` at 0.60.7). `file://` would read the container's own files, and a watch on a private address is refused by the app as well as the firewall. Its default log level is DEBUG. A Playwright browser for JavaScript pages would be a Chromium with the web's reach beside it; pages are fetched plainly instead. Its `/` redirects to `/login?redirect=/`, relative, once a password is set (`unauthorized_handler`, `flask_app.py`; seen on a scratch copy), so a health check that follows it stays on the VM. At the pin it fetches HTTPS without checking the certificate, which no setting changes (section 7, item 26) | A browser sidecar adds Chromium on the egress network; the version check reports the household's watch count out |
 | **Two secrets, both generated freely** when empty: `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET`, 64 lowercase hex characters each | Neither is bound to anything stored: a new SearXNG key breaks the thumbnails of a page already open, and a new ConvertX key signs everyone out. So `setup.sh`'s `env` step generates either whenever it is empty, without the check selfhost-media makes for a secret an app's state was created with; `validate.sh` fails another form, and the two being equal. A secret added later that is bound to state must stop instead, as media's `step_env` does | Copying one secret into both makes a key read out of SearXNG sign ConvertX's cookies |
 | **Backups on the VM's one disk, and an off-box copy optional**: `BACKUP_DEST` beside `CONFIG_ROOT`; `BACKUP_AGE_RECIPIENT` and `BACKUP_OFFBOX_REMOTE` both optional on this VM; **no Proxmox-level backups** | Decided on 2026-10-09. This VM has no second disk, and the host's other HDD is its owner's, so the nightly archives undo a mistake made in an app, and only the off-box copy outlives the disk. What is at stake here is small: pastes, ConvertX's account and a day's files, and the list of watched pages. So both are the owner's to set, and an empty remote is a note in `validate.sh`, `host-prep.sh` and `schedule.sh`, never a failure. `backup-push.sh` refuses to send anything off the VM without a recipient, so `validate.sh` fails a remote set without one. Proxmox's own backups would land on `local`, on the SSD they would protect, in the host's small root filesystem | Making either required fails installs that chose to keep nothing off-box; a remote without a recipient installs no push while the owner believes there is a copy |
 | **Each archive records what it must hold**: `MANIFEST`, `config.tar`, `sqlite/`, `static/`, `PROFILES`, `OWNERS`, and `env.age` or `env.names`; **the drill holds it to that record** | Decided on 2026-10-09. With no optional profile on, an archive holds no database at all, so media's rule, at least one database, would fail a whole archive. Instead `PROFILES` records `COMPOSE_PROFILES` as it was, and the drill requires every database `APPS_DATABASES` in `scripts/lib.sh` ties to a profile recorded there (today ConvertX's `mydb.sqlite`), and `backup.sh` fails when such a profile is on and its database was not snapshotted. `OWNERS` records the account and each top-level tree's owner, and the drill fails a tree some other account owned, since the restore gives every tree to `PUID:PGID`. `static/` is `config/static` as it ran, an uncommitted edit included. `MANIFEST` stays plain `sha256sum` output | Media's at-least-one-database rule fails every archive with the profiles off; without `PROFILES`, an archive missing ConvertX's database passes; without `OWNERS`, a restore can lock an app out of a tree that was never `PUID`'s |
@@ -303,7 +340,7 @@ owner's design of that day.
 | The timers at **02:40 backup, 03:30 push, Sunday 05:10 drill, 06:00 smoke**, each with up to 20 minutes' delay and `Persistent=true` | Set apart from the media VM's 03:15, Sunday 04:40 and 05:30, as every VM's disk is on the host's one SSD. The backup and the drill `Wants=` Docker, which neither uses here; the smoke test `Requires=` it; the push needs the network, not Docker. Each unit's job is bounded fifteen minutes past its own timeout, as media's are | Media's rows on `Wants=` and the job bound |
 | **`alert.sh` is media's**, with no hold for a failed push | The gateway's holds a failed push until its second night; here one failed push alerts at once (section 7) | - |
 | `check-tags.sh` **orders a dated tag by its date** | SearXNG tags every merge `2026.9.23-3cd69d30e` and IT-Tools releases as `2026.9.27`. Read as media's script reads any pin, SearXNG's was wrong twice over: Docker Hub's list was filtered by the longest run of letters in the tag, from the commit, and the commit's letters, kept in the pin's shape, matched no other tag, so it named `2026.10.2-19ffbcd30` when `2026.10.9` existed (tried on 2026-10-09). A dated pin's list is asked for unfiltered, a later day's tag is newer, another tag of the pin's own day is not counted, and a year's turn is never marked `!` | Media's shape rule reports a SearXNG pin current for ever, or names the wrong tag |
-| **`smoke.sh` reads the stack from the resolved Compose model**, holds each declared network to an egress class (`EGRESS` in `smoke.sh`, by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs every "must not" with a control opened from the VM itself, and fails while no backup is younger than 26 hours; `setup.sh` makes the first archive before its own smoke step | Decided on 2026-10-09. Names, ports, health paths and state mounts are what the stack files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its six columns, which `host-prep.sh` reads, so the class lives in `smoke.sh`, and a declared network with none fails. A probe joins the stack's bridges, so it holds no more than its containers. A refusal counts only from a probe whose own `nc` was seen to connect, as BusyBox's `nc` answers an option it does not know as it answers a refused connection, and only once the VM itself has opened the same target: a Pi, a resolver or 1.1.1.1's 53 that is down, or refused upstream, would otherwise pass every canary. A backup that stopped running alerts nothing; this is where it shows | Probing a hard-coded list misses a service renamed or added; a refusal without its control passes a probe that never ran |
+| **`smoke.sh` reads the stack from the resolved Compose model**, holds each declared network to an egress class (`EGRESS` in `smoke.sh`, by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs every "must not" with a control opened from the VM itself, and fails while no backup is younger than 26 hours; `setup.sh` makes the first archive before its own smoke step | Decided on 2026-10-09. Names, ports, health paths and state mounts are what the stack files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its six columns, which `host-prep.sh` reads, so the class lives in `smoke.sh`, and a declared network with none fails. A probe joins the stack's bridges, so it holds no more than its containers. A refusal counts only from a probe whose own `nc` was seen to connect, as BusyBox's `nc` answers an option it does not know as it answers a refused connection, and only once the VM itself has opened the same target: a Pi, a resolver or 1.1.1.1's 53 that is down, or refused upstream, would otherwise pass every canary. A backup that stopped running alerts nothing; this is where it shows. `validate.sh` reads `EGRESS` from its `declare -A` line, which therefore stays one line, and walks the rendered firewall against the same classes (above) | Probing a hard-coded list misses a service renamed or added; a refusal without its control passes a probe that never ran |
 | **Exceptions live in `validate.sh`'s tables**: `EGRESS`, `CAP_ADD`, `WRITABLE`, `AS_ROOT`, `PINS`, `ABSENT` and `CONFIG_FILES` | Decided on 2026-10-09. They are read by nothing else, so they sit beside the checks that hold the stack to them. A change to one is a decision and gets a row here | An exception made by loosening a check silently covers every service |
 | **No `config-render` service**: `render.sh` runs on the host only, and requires `RENDER_SRC` and `RENDER_OUT` | Nothing here mounts a rendered file into a container; the one template is the firewall, rendered by `firewall.sh` and `validate.sh` through `render_trees` | - |
 | **Compose 2.20.3 or later** | `compose.yaml` is made of `include:` entries, each with its `env_file`, and Docker's documentation names 2.20.3 as the first Compose to read them; `setup.sh`'s preflight refuses an older one | An older Compose reads a stack with no services |
@@ -318,10 +355,11 @@ owner's design of that day.
 - **Australian English** in prose, and selfhost-media's typography: a
   spaced hyphen, never an em dash, and "section N", never a section sign.
 - **Pins** are exact releases; `make check-tags` reports drift, a dated
-  tag by its date (section 5). Holds live in `HELD` in `check-tags.sh`,
-  beside the pin and in section 5; there are none. `validate.sh` refuses a
-  tag that names less than a whole release, three version parts, since a
-  shorter one moves with each release.
+  tag by its date (section 5), the smoke test's probe included, which it
+  reads from `scripts/smoke.sh`'s `PROBE=` line. Holds live in `HELD` in
+  `check-tags.sh`, beside the pin and in section 5; there are none.
+  `validate.sh` refuses a tag that names less than a whole release, three
+  version parts, since a shorter one moves with each release.
 - **Option names** are verified against the pinned release's source, not
   memory. Each row above names the file it came from.
 - **Secrets** come from `.env` only, never a stack file, a template or
@@ -399,13 +437,15 @@ make smoke
    refused the pull, so every run used its base,
    `nginxinc/nginx-unprivileged@sha256:9b87ad3dd9f431c733f19dfb278c7eb3dba9dca381942c79818bb42f1a566a83`,
    whose nine layers are the image's first nine, with the stack's flags:
-   healthy, as 101, read-only. The site itself is first served by
-   `make smoke` on the VM.
+   healthy, as 101, read-only; in the stand-in house a local tag of that
+   base served one stand-in page in its place. The site itself is first
+   served by `make smoke` on the VM.
 8. **The three nginx images ran only without their IPv6 listens.** This
    test kernel has no IPv6, so BentoPDF, IT-Tools and PrivateBin ran on
    test-only copies of their nginx configurations without `listen
-   [::]:8080`, never committed; on the VM, which keeps IPv6 (section 3,
-   item 14), their own configurations are first run there.
+   [::]:8080`, never committed, in the stand-in house as before it; on the
+   VM, which keeps IPv6 (section 3, item 14), their own configurations are
+   first run there.
 9. ~~**ConvertX loses every other file of a batch of documents.** With
    `MAX_CONVERT_PROCESS` at 2, two LibreOffice conversions run at once on
    the one profile `UserInstallation` names, and one of each pair fails:
@@ -428,9 +468,13 @@ make smoke
     datastore, `news.ycombinator.com` and `changedetection.io`'s
     `CHANGELOG.txt`, and no setting turns that off. They fetch until
     deleted (docs/02-install.md).
-12. **`make check-tags` does not report the smoke test's probe image**,
+12. ~~**`make check-tags` does not report the smoke test's probe image**,
     `docker.io/library/alpine:3.24.2`, pinned in `scripts/smoke.sh` and in no
-    stack file. Its pin moves by hand.
+    stack file. Its pin moves by hand.~~ **Closed** - `check-tags.sh` reads
+    the probe's pin from `scripts/smoke.sh`'s `PROBE=` line and reports it as
+    it reports a stack image; with that line gone it reports `${PROBE}` as
+    not checked, and counts it, rather than leave the probe out unseen
+    (section 8). The pin still moves in `scripts/smoke.sh`.
 13. ~~**A first `make setup` ends with the smoke test failing on "no backup
     in BACKUP_DEST"**, as `setup.sh` has no backup step and the first timed
     backup runs that night. `make backup`, then `./scripts/setup.sh --from
@@ -448,19 +492,31 @@ make smoke
 16. **`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
     word; `make smoke` names one in a live tree.
-17. **Nothing ran on a Debian 13 VM, under systemd as PID 1 with the
-    stack, or on a Proxmox host.** `systemctl`, `journalctl` and `modprobe`
-    were stand-ins, kernel IPv6 a tmpfs over `/proc/sys/net`, `daemon.json`
-    written into an overlay and Docker's restart a stand-in;
-    `systemd-analyze verify` read the units; `nftables.service` at boot and
-    `br_netfilter` from `modules-load.d` were not exercised. Proxmox's
-    firewall file was walked by `validate.sh` alone: unlike media's, it was
-    never run through pve-firewall's own parser and simulator, though its
-    renderer prints media's file but for one comment.
-18. **table inet apps was never loaded beside a Docker carrying real
+17. **Nothing ran on a Debian 13 VM, under systemd as PID 1, or on a
+    Proxmox host.** The stand-in house ran the stack on Ubuntu 24.04 with no
+    systemd (section 8). There as before it, `systemctl` and `modprobe` were
+    stand-ins, kernel IPv6 was faked under `/proc/sys/net`, `host-prep.sh`
+    wrote `daemon.json` into a scratch `/etc/docker` and Docker's restart was
+    a stand-in, so the running daemon had `dns` and `userland-proxy` false
+    alone, and `live-restore` and the log options were never in force;
+    `systemd-analyze verify` read the units; the timers never fired, and
+    `nftables.service` at boot, `br_netfilter` from `modules-load.d` and
+    `OnFailure=` were not exercised. Proxmox's firewall file was walked by
+    `validate.sh` alone, and stood in for in the house by one rule, the VM's
+    drop at the Pi's 80: unlike media's, it was never run through
+    pve-firewall's own parser and simulator, though its renderer prints
+    media's file but for one comment.
+18. ~~**table inet apps was never loaded beside a Docker carrying real
     traffic.** Its whole was loaded in scratch network namespaces, and its
     forward chain as a scoped copy on scratch bridges, since loading it on
-    the shared test host would have cut off other work there (section 8).
+    the shared test host would have cut off other work there (section 8).~~
+    **Closed** - in the stand-in house it was loaded on the test host itself,
+    by `firewall.sh`, beside Docker 29.8.2 running the whole stack, and kept
+    through a restart of `dockerd`; the Pi, a television, an admin machine
+    and probes on both networks met it as section 8 records. The table
+    loaded there had one line more than the template renders, an accept of
+    the host's own uplink ahead of the input chain's others, and `LAN_IF`
+    was a veth, not a VirtIO NIC.
 19. **The off-box push ran against a local rclone remote**, with wrappers
     standing in for a key that cannot delete and for an upload that lies.
     B2 and S3 and their key scopes were not tried.
@@ -490,24 +546,203 @@ make smoke
     the firewall was weighed and not taken: it changes, and the rule would
     sit on a stale address between a change and the next render.
 25. **`smoke.sh`'s IPv6 check has never been run.** The test kernel had no
-    IPv6, so only the branch for an interface with no IPv6 address ran;
+    IPv6, in the stand-in house as before it, so only the branch for an
+    interface with no IPv6 address ran;
     the ping of `ff02::1` that runs on the VM, and both its failures, `ping`
     missing and a LAN host answering, were read, not run. Until the input
     chain accepted echo replies on `LAN_IF` (section 5), it could not have
     failed on a VM with table inet apps loaded. docs/01-proxmox.md, section
     6, step 5 has an install see it fail once.
+26. **changedetection.io does not check an HTTPS page's certificate.** At
+    0.60.7 every fetch passes `verify=False` (`content_fetchers/requests.py`,
+    lines 103 and 123), and no setting changes it. Anyone on the path
+    between the VM and a watched site, or anything that answers for the
+    site's name, can serve any certificate, and what it serves is recorded
+    as a change and sent in notifications as the site's. In the stand-in
+    house its two default watches resolved to the stand-in's echo, which
+    served a certificate from a test CA the container does not trust, and
+    both fetched with no error (section 8). Upstream behaviour at the pin;
+    what holds whatever answers is the firewall, which keeps every such fetch
+    off the addresses at home.
+27. **`validate.sh`'s walk sees table inet apps alone, and TCP and UDP
+    alone.** It lists the one table, so another table added to the same
+    file, which `firewall.sh` would load with it, is not walked; one that
+    rewrote the source of what arrives on `LAN_IF` to the Pi's would pass.
+    And an accept keyed on ICMP or another protocol alone, from a container
+    to the LAN or from the LAN to the VM, is not seen (section 8). The
+    template has neither; a change that adds one is read, not walked.
 
 ---
 
 ## 8. What was run, and what it showed
 
-No stand-in house was built around this repository as a whole. Each part was
-run where the test environment allowed: an Ubuntu 24.04 host with kernel
-6.18.44, which has no IPv6, Docker 29.8.2 and Compose 5.6.0, nftables 1.0.9,
-Python 3.13, no systemd as PID 1, a Docker Hub mirror, and no reach to GHCR's
-blob host. Containers, networks and namespaces were named for each run and
-removed after it; no container of the stack's own names ran but in the host
-scripts' test, under project `apps`, removed after.
+A stand-in for the house was built around a test host playing the VM. Its
+`LAN_IF` was `lan0`, a veth holding `VM_APPS_HOST` and joined to a switch in
+a network namespace of its own, and on the switch, each in a namespace of
+its own, were the Pi, a television, an admin machine inside `ADMIN_SUBNET`
+and a router. The Pi answered DNS, every name under `DOMAIN` with its own
+address and any other with one in the stand-in internet; on 443, with a
+certificate from a test CA, a mock Authentik and a stand-in for Traefik
+routing each name to the gateway's target on this VM; 200 on 80; and 403
+on 3128, as its Squid refuses the house. Beyond the router, which
+masqueraded nothing, the stand-in internet held resolvers at 1.1.1.1,
+8.8.8.8 and 8.8.4.4, an echo at 1.1.1.4 on 80, 8080 and 443, and an SMTP
+server at 1.1.1.5. Only `172.27.0.0/16` was routed into the house; the
+host's own traffic left by its own uplink. The stack ran from a copy of this
+repository at `/opt/apps`, with a filled `.env` (`LAN_IF=lan0`,
+`DNS_SERVERS` the Pi, every profile on) and test-only changes, none
+committed. The stand-in's override for trusting its CA was empty here, as
+nothing on this VM signs in to Authentik; instead a Compose override put a
+local tag of CyberChef's base, serving one stand-in page, in place of its
+GHCR image, and gave BentoPDF, IT-Tools and PrivateBin their nginx
+configurations without `listen [::]:8080` (section 7, items 7 and 8). And
+the template gained `iifname "eth0" accept` as the input chain's first rule,
+so that the host's own uplink, which carried other work, stayed open
+whatever the table did. The host was Ubuntu 24.04, not Debian 13, with
+Docker 29.8.2 and Compose 5.6.0 and no systemd: `systemctl` and `modprobe`
+were logging stand-ins; the operator's steps ran as uid 1500 in the
+`docker` group, and root's by hand, as `sudo` would run them; and
+`host-prep.sh`, `schedule.sh` and the real restore ran in a private mount
+namespace with a scratch `/etc/docker` and `/etc/systemd/system` and a fake
+`/proc/sys/net/ipv6`, as the kernel has none. The running daemon was given
+`dns` and `userland-proxy` false by the harness alone (section 7, item 17).
+
+- `validate.sh`, as the operator, on the filled `.env`: exit 0, 13 OK lines
+  and two notes, the off-box remote empty and no ShellCheck. With the
+  override named in `COMPOSE_FILE`, it failed on exactly the override's own
+  five lines: CyberChef's local tag and the four test mounts.
+- `setup.sh`, step by step, as an operator runs it: the preflight made
+  `.env` and stopped, refused while `lan0` did not exist, and passed once it
+  did; `env` generated both secrets, 64 hex characters each with `.env`
+  still 0600, and said on a second run that every secret was set.
+  `host-prep.sh` refused the real kernel, which has no IPv6; in the
+  namespace it made `apps` at 2000, the trees 0750, the module and sysctl
+  files, and both networks on their bridges with icc off, `172.27.1.0/24`
+  and `172.27.2.0/24`, Docker addressing from `.128/25`; a second run
+  changed nothing. `firewall.sh` answered `no` reverted; answered `keep` it
+  persisted the table to `/etc/nftables.conf`, keeping `.pre-apps`, with its
+  drop-in, and `--check` then had nothing to do. The `stack` step brought
+  all seven up healthy in about 10 seconds and printed the ConvertX
+  reminder. `schedule.sh` wrote three services and three timers, which
+  `systemd-analyze verify` passed.
+- Each container as it ran: 977:977, 101:101 or 2000:2000; `ReadonlyRootfs`
+  true and `touch /` refused; `CapEff` and `CapBnd` zero, nothing added, and
+  `no-new-privileges` set; every port on 192.168.0.21; SearXNG and
+  changedetection.io on `apps_direct`, the other five on `apps_ingress`.
+- From the Pi, all seven published ports answered, 200, and 302 for
+  ConvertX; from the television and from the admin machine, inside
+  `ADMIN_SUBNET`, all seven timed out, and the counter "nothing else from
+  the LAN reaches a container" went from 0 to 70. At the VM's 22 the Pi and
+  the admin machine were accepted, finding no sshd, and the television was
+  dropped; 9999 was dropped for all three.
+- `apps_direct`, probed with `alpine:3.24.2` and `--cap-drop ALL`: HTTP and
+  HTTPS to the echo answered with the VM's address; TCP 80 and 443 and UDP
+  443 opened; names resolved through Docker's resolver, `example.org` to the
+  echo and the stand-in's `search.` name to the Pi, and the Pi's 53 opened
+  over UDP and TCP. Refused: the echo's 8080 and
+  22, UDP 5353, SMTP's 25, 465 and 587, 1.1.1.1's 53 and DNS straight to
+  1.1.1.1 and 8.8.8.8, and every LAN address tried, the Pi's 80, 443, 3128
+  and 22, the television's 80, 443, 22 and UDP 53, the router's 80, 443 and
+  UDP 53, the admin machine's 443, and the VM's own 22 and the bridges'
+  gateways. Each refused target answered the television or the VM over
+  `lan0` as its control, and the listeners heard nothing but the UDP 443
+  allowed.
+- `apps_ingress` reached nothing: the internet on no port, DNS neither
+  through Docker nor straight to the Pi, 1.1.1.1 or 8.8.8.8, and no LAN
+  address or port above. `smoke.sh` agreed.
+- No container reached another: from each network, a probe was refused all
+  seven container addresses and all seven published ports through
+  192.168.0.21. Each of the four lateral drops counted, and the
+  undeclared-bridge drops counted nothing.
+- SearXNG: `/healthz` answered from the Pi and through its stand-in for
+  Traefik. A search from the television through the Pi rendered the results
+  page in 3.0 seconds with "No results", every engine having failed TLS
+  against the stand-in internet. `/config` showed the limiter and public
+  mode off, autocomplete empty, 81 engines and neither onion engine; plain
+  `curl` got 200, not 429; `opensearch.xml` named the stand-in's search
+  address. `smoke.sh` showed by HMAC over a nonce that it signs with
+  `.env`'s key.
+- BentoPDF and IT-Tools answered through the Pi with their headers, COOP
+  `same-origin`, COEP `credentialless`, `X-Frame-Options: SAMEORIGIN` and
+  `frame-ancestors 'self'` for the first, COOP and COEP `require-corp` for
+  the second, and a script asset of each answered 200.
+- PrivateBin through the Pi: a paste encrypted in the client in PrivateBin's
+  v2 format was created, read back by its ID and decrypted to the same text,
+  and written `apps:apps` 0640. A second paste from the television within
+  ten seconds was refused, while one from the admin machine at the same
+  moment was taken: the limit is each `X-Forwarded-For`'s.
+- ConvertX through the Pi: `/` sent a visitor to `/setup`; the first
+  registration made the account, its cookie `HttpOnly`, `Secure` and
+  `SameSite=Strict`, and `/` then went to `/login`. A second registration,
+  `/register` and `/setup` all went to `/login`, the second address could
+  not sign in, and the users table held one row. A pandoc conversion came
+  back, written 2000:2000 0664.
+- changedetection.io through the Pi: its API refused a request without its
+  key; with it, a watch of the echo was added and fetched from the VM's
+  address, the datastore `apps:apps`'s. A password set through Settings
+  made `/` answer 302 to `/login?redirect=/`, relative, which followed
+  answered 200 on the same port. Its two default watches, of HTTPS names the
+  stand-in answered with a certificate from a CA the container does not
+  trust, fetched with no error (section 7, item 26). A watch of the echo
+  redirecting to the television failed "Redirect blocked", and one of the
+  television's own address "Fetch blocked", each before any packet left: the
+  private drop's counter did not move, and the television heard nothing
+  (section 5).
+- Traefik v3.7.14, the image's own binary, in the Pi's namespace, with the
+  services of the gateway's `apps.yaml.tmpl` rendered as they stand: all
+  seven stayed up, changedetection.io's for 80 seconds and more after its
+  password was set. Two controls in the same file went down: a path
+  answering 403, and an absolute redirect to an HTTPS name. So the relative
+  redirect keeps the gateway's route up.
+- `backup.sh` wrote an archive holding `MANIFEST`, `config.tar` without
+  ConvertX's uploads, results and live database, the ConvertX snapshot with
+  its user and jobs, `static/`, `PROFILES`, `OWNERS` and `env.names`; the
+  drill passed it, and with a recipient `env.age` decrypted to `.env` byte
+  for byte. A byte flipped in the gzip and the archive truncated (exit 2),
+  and `config.tar` tampered with and a database page overwritten under a
+  re-summed `MANIFEST` (exit 1), were each refused, leaving no `.unpack-*`;
+  a real restore of the tampered archive refused at the checksums and
+  stopped nothing.
+- A real restore, after one paste was deleted, another made and a watch
+  deleted: the first paste read again, the second was gone, the watches
+  came back with their history and a recheck answered 200,
+  changedetection.io's password and ConvertX's account were kept, every
+  file was 2000:2000, the marker was removed and the old tree kept aside,
+  and all seven were healthy within 20 seconds.
+- `smoke.sh`, three times. On the first install, 33 OK and 11 FAIL: two the
+  first install's own, ConvertX's account and no backup, and nine the
+  stand-in's, the HTTPS trace at 1.1.1.1 it does not serve (three lines),
+  1.1.1.1's 53 from the VM itself (two), Proxmox (one) and the recovery
+  tools answering 404, not 418 (three). With the account, a backup and a
+  trace over HTTP in `SMOKE_TRACE_URL`, 37 OK and 6 FAIL; with one rule of
+  Proxmox's stood in for at the switch, the VM's drop at the Pi's 80, 38 OK
+  and 5 FAIL, every one the stand-in's: 1.1.1.1's 53, as the host's own
+  traffic was never routed into the house, and the three recovery tools.
+  None pointed at this repository.
+- With `convert` taken out of `COMPOSE_PROFILES`, the stack step removed
+  ConvertX, naming it; put back, ConvertX came up healthy with its account.
+  `dockerd` restarted by hand brought all seven back healthy within seconds,
+  table inet apps stayed loaded with `firewall.sh --check` finding nothing
+  to do, and every reach above was as before.
+- Torn down, and the house with it, the host's `daemon.json`,
+  `nftables.conf`, `passwd`, `group`, `shadow` and `gshadow` matched their
+  checksums, and its routes, rules, tables, namespaces, Docker networks,
+  volumes and images the snapshot taken before.
+- It found five faults, each since fixed or recorded: `validate.sh` passed
+  an input chain accepting all of `LAN_IF`, and SSH accepted from the whole
+  LAN (section 3, item 15); `setup.sh`'s ConvertX reminder went unsaid with
+  a proxy in the operator's environment, whose 403 answered in ConvertX's
+  place; changedetection.io's certificate check (section 7, item 26); its
+  checks of the address and each redirect, which section 5 had described
+  as the address alone; and `host-prep.sh` writing `daemon.json` whole,
+  which dropped the `registry-mirrors` of the test host's file (section 5).
+
+Before the house was built, each part was run where the test environment
+allowed: the same host, its kernel 6.18.44, nftables 1.0.9, Python 3.13, a
+Docker Hub mirror, and no reach to GHCR's blob host. Containers, networks
+and namespaces were named for each run and removed after it; no container
+of the stack's own names ran but in the host scripts' test, under project
+`apps`, removed after.
 
 - **The stack, every profile on**, from a copy of the tree with a filled
   `.env` and a test-only override outside the repository: containers and
@@ -578,9 +813,10 @@ scripts' test, under project `apps`, removed after.
     other host, and the Pi's 443 and a LAN host did not; neither network
     reached a container on itself or the other, nor a published port
     through the VM's address; `apps-ingress` reached nothing; the
-    undeclared bridge was closed, `docker0` open; SSH opened from the Pi and
-    `ADMIN_SUBNET` and not from a LAN host, and no container reached a host
-    service;
+    undeclared bridge was closed, and `docker0` open, as the template then
+    held it (section 5 has since held it to the internet); SSH opened from
+    the Pi and `ADMIN_SUBNET` and not from a LAN host, and no container
+    reached a host service;
   - control: the same flows after `nft delete table inet apps`, every
     refusal opening, 52 of 52 as expected;
   - with the four container-to-container lines removed, exactly the four
@@ -817,12 +1053,96 @@ scripts' test, under project `apps`, removed after.
     `sudo`;
   - every script parsed by `bash -n`, and `render.sh` and the wrapper by
     `sh -n`, and ShellCheck 0.11.0 at `-S warning` found nothing.
-- **These docs**, before review and again after it: every mermaid block
-  parsed by mermaid 11.4.1's own parser under jsdom, with a broken block as
-  the control; every citation of a document in the code and the docs
-  resolved to a section that exists, and after review to the step or the
-  item it names as well; and the prose scanned for em dashes, section signs
-  and American spellings.
+- **After the stand-in run, on 2026-10-09**, each change run on scratch
+  copies of the tree as it stands, and against the tree before it:
+  - `validate.sh` on the filled test `.env`: exit 0, 15 OK lines, among them
+    "table inet apps holds its model, walked over 61135 flows", and two
+    notes, the off-box remote empty and no PyYAML; and the same as uid 65534
+    through `unshare -rn`;
+  - its walk against 31 mutations made on purpose, 30 of the template and
+    one of `smoke.sh`'s `EGRESS`, each in a fresh copy, each failing by name
+    with exit 1: the stand-in's two, an
+    `iifname "${LAN_IF}" accept` under `iif lo accept` (4,043 flows wrong) and
+    the SSH rule without `ip saddr @ssh_from` (53); the input chain's policy
+    accept; SSH dropped, from a wider set, open on every interface or over
+    IPv6; a hole by source port; the Pi's accept without `ct status dnat`,
+    widened, or with a stranger in `@pi`; the LAN drop gone, or placed above
+    the Pi's accept; direct's private drop, its web-only drop or its limit to
+    the resolvers gone; `192.168.0.0/16` taken out of `@private`; the ingress
+    drop gone; either undeclared-bridge drop gone, or an accept of `br-*`
+    above them; each of `docker0`'s first three rules removed in turn, and its
+    last swapped for the blanket accepts it replaced; an accept above the
+    drops; a `jump` to a chain accepting a port; a `meta mark` accept, which
+    it cannot read; a chain on the `output` hook; the LAN drop under a rate
+    limit; and `EGRESS` without `apps_ingress`. Against `validate.sh` as it
+    stood before, 30 of them were tried and 27 passed, the stand-in's two
+    among them; the order check and the Proxmox walk caught the other three. A
+    crash, and an exit 0 with nothing printed, injected into the walk each
+    failed it;
+  - a second review of the walk found five more templates it passed, each
+    since failing by name with exit 1: an input accept of `iifname
+    @trusted`, a named set holding `LAN_IF` (4,043 flows wrong), and
+    direct's accept of `meta l4proto @protos` above its private drop
+    (3,742), since a named set of names was read as one name; SearXNG given
+    `ipv4_address` 172.27.1.53 with direct's accept of that source above its
+    private drop (3,958), or the LAN's accept of it as a destination above
+    the LAN drop (8,136), since every container was walked from one address
+    in its dynamic range; and SSH accepted from `::1`, an IPv6 address below
+    2^32 having been walked as an IPv4 one. The same-bridge drop on
+    `apps-direct` gone, `docker0` accepted into every bridge, port 8080 added
+    to direct's web, the input chain accepting a bridge, a port named for
+    one LAN host, the Pi's UDP accepted without `ct status dnat`, SSH from
+    `docker0`, `docker0`'s DNS to any host, `ens*` accepted on a port, and a
+    `vmap` each failed before and after. Controls passed: the
+    undeclared-bridge drops written against a named set, and SearXNG at
+    172.27.1.53 with the template counting it. The 31 above were run again,
+    each failing as before with the same count. Passed, and still passing:
+    another table in the same file, which the walk does not list, rewriting
+    the source of all that arrives on `LAN_IF` to the Pi's in prerouting;
+    and an accept of ICMP from `apps-direct` to the LAN, or of GRE to the
+    VM, the flows walked being TCP and UDP (section 7, item 27);
+  - `docker0` in scratch namespaces, a VM facing a stand-in LAN and
+    internet with bridges named `docker0` and `apps-ingress` and a container
+    on each: with the table, the container on `docker0` reached the echo's
+    443, 22 and 8080 and the resolver's 53, and timed out at the Pi's 443, a
+    LAN host's 80 and the container on `apps-ingress`, the private drop and
+    "docker0 reaches no container" counting; with no table, all seven
+    opened, as they did with the template as it stood before;
+  - `host-prep.sh`'s `daemon.json` section, cut from the file, in a private
+    mount namespace with a scratch `/etc/docker` and stand-ins for
+    `systemctl` and `docker`: with no file, it wrote one and restarted
+    Docker, and a second run did nothing; the stand-in's file, with
+    `registry-mirrors`, was merged with the mirror kept and named, Docker
+    restarted once; its keys in another layout were left alone with no
+    restart; `userland-proxy` 0 was written as false; an empty file was
+    written; a trailing comma, a JSON array, a key given twice and a
+    directory each exited 1 with the file untouched and nothing restarted.
+    The section as it stood before dropped the mirror;
+  - `setup.sh`'s ConvertX line against a stand-in ConvertX and a stand-in
+    Squid: before, `302` to `/setup` with no proxy, and Squid's `403` with
+    `http_proxy` or `ALL_PROXY` set; after, `302` to `/setup` all three
+    ways, and Squid saw nothing;
+  - `check-tags.sh` with a stand-in `python3` printing what it was given:
+    `docker.io/library/alpine:3.24.2` in the list, which it was not before;
+    with the `PROBE=` line removed, `${PROBE}` reported as not checked and
+    counted, exit 1. Against the registries, eight pins, the probe current,
+    and exit 1 for changedetection.io 0.60.8 and SearXNG
+    `2026.10.9-f4822b3fc`, neither moved;
+  - changedetection.io 0.60.7, read in its image with no network:
+    `verify=False` at lines 103 and 123 of `content_fetchers/requests.py`
+    and nowhere else in the app; each redirect checked unless
+    `ALLOW_IANA_RESTRICTED_ADDRESSES` is set; `is_fetch_url_allowed` in
+    `validate_url.py` resolving the name at fetch time;
+  - every script parsed, and ShellCheck 0.11.0 at `-S warning` found
+    nothing.
+- **These docs**, before review, again after it, and again after the
+  stand-in run: every mermaid block parsed by mermaid 11.4.1's own parser
+  under jsdom, with a broken block as the control, and each name in it found
+  in `.env.example`, the template, `scripts/lib.sh` or the stacks; every
+  citation of a document in the code and the docs resolved to a section
+  that exists, and after review to the step or the item it names as well;
+  and the prose scanned for em dashes, section signs and American
+  spellings.
 
 Read, not run:
 
@@ -830,19 +1150,41 @@ Read, not run:
   and the VM's kernel IPv6 (section 7, items 7 and 8).
 - A Debian 13 VM, systemd firing the timers and catching them up after a
   night the VM was off, `OnFailure=`, the journal, `nftables.service` and
-  `br_netfilter` at boot, and a Proxmox host (section 7, item 17).
+  `br_netfilter` at boot, `live-restore` and the log options in force, and
+  a Proxmox host (section 7, item 17).
+- `make setup` as one command, run by an operator account through `sudo`,
+  and `make reload` as a whole: in the stand-in house each step ran on its
+  own, the operator's as uid 1500 and root's by hand; `firewall.sh --check`
+  and the stack step's handling of profiles, which `make reload` runs, ran
+  apart. `backup-push.sh`, `alert.sh` and `check-tags.sh` were not run in
+  the house.
 - `smoke.sh`'s IPv6 check as the VM runs it: only its branch for an
-  interface with no IPv6 address ran, so its ping of `ff02::1`, and both its
-  failures, `ping` not installed and a LAN host answering, were never run
-  (section 7, item 25). Also never exercised: a container running
-  unhealthy, SearXNG answering 200 without its results page, and `/config`
-  reporting the limiter on as JSON (with the limiter on, `curl` got 429
-  first).
+  interface with no IPv6 address ran, here and in the stand-in house, so its
+  ping of `ff02::1`, and both its failures, `ping` not installed and a LAN
+  host answering, were never run (section 7, item 25). Also never
+  exercised: a container running unhealthy, SearXNG answering 200 without
+  its results page, and `/config` reporting the limiter on as JSON (with the
+  limiter on, `curl` got 429 first).
+- `smoke.sh`'s default trace, `https://1.1.1.1/cdn-cgi/trace`, and its
+  canary at 1.1.1.1's 53, from the VM itself: the host's own traffic was
+  never routed into the house, so a trace over HTTP stood in for the first,
+  and the second stayed unverified.
 - ConvertX's own server converting through the wrapper: no long-running
-  container was started for it. ConvertX runs `soffice` through the same
-  `PATH` the test above used.
-- The gateway end to end: Traefik, Authentik's outpost and a browser in
-  front of the stack, SearXNG's OpenSearch and suggestions behind it, and
-  BentoPDF's cross-origin isolation in Safari.
+  container was started for it, and the stand-in house converted with
+  pandoc alone. ConvertX runs `soffice` through the same `PATH` the test
+  above used.
+- The gateway end to end: Traefik ran in the stand-in house with the
+  gateway's routes and none of its middlewares, so Authentik's outpost,
+  forward authentication and the gateway's 418 `recovery-refused` were
+  never in front of the stack; and no browser, so SearXNG's OpenSearch and
+  suggestions behind it, BentoPDF's cross-origin isolation in Safari and
+  IT-Tools' framed subnet calculator were not tried.
+- `docker0` under the table as Docker uses it: no `docker run` or
+  `docker build` ran on it with its present rules loaded, and
+  docs/04-security.md's two checks of it were written, not run; bridges in
+  scratch namespaces stood for it (above).
+- SearXNG's image proxy fetching anything: SearXNG makes no outgoing
+  request over plain HTTP, and the stand-in's certificate was one it does
+  not trust, so in the house every image failed before it was fetched.
 - Real search engines, the real 1.1.1.1 answering TCP 53 from the home's
   address, and B2 or S3.

@@ -36,10 +36,9 @@ fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-# Named in no stack file, so check-tags.sh does not see it: its pin moves by
-# hand (AGENTS.md section 7). A probe joins the stack's own bridges, so it
-# holds no more than the stack's containers do: no capability, NET_RAW
-# included.
+# Named in no stack file, so check-tags.sh reads its pin from this line. A
+# probe joins the stack's own bridges, so it holds no more than the stack's
+# containers do: no capability, NET_RAW included.
 PROBE=docker.io/library/alpine:3.24.2
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
@@ -199,7 +198,9 @@ esac
 # gives it, by the network's name less its apps_ prefix: the key the stack
 # files know it by. APPS_NETWORKS declares the networks and this says what
 # each is held to, so one added there without a class here fails below
-# rather than going unprobed.
+# rather than going unprobed. validate.sh reads EGRESS from its declare line,
+# which stays one line, and walks the rendered firewall against the same
+# classes.
 #   web   the internet's tcp 80 and 443 and udp 443, and DNS through
 #         DNS_SERVERS alone; nothing at home
 #   none  nothing beyond the VM

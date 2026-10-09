@@ -207,10 +207,12 @@ step_stack() {
   # while it is open. Nothing claims it from here: the account's password
   # would then live in .env, and the gateway's sign-in already keeps the
   # page to the household. From this host the published port is reached
-  # without crossing the forward chain.
+  # without crossing the forward chain, and directly, as smoke.sh reaches it:
+  # a proxy in the operator's environment - the Pi's Squid, say, set for apt -
+  # would answer in ConvertX's place, and the window would pass unsaid.
   if profile_on convert; then
     local answer
-    answer="$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://${VM_APPS_HOST}:8085/" || true)"
+    answer="$(curl -s --noproxy '*' -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://${VM_APPS_HOST}:8085/" || true)"
     if [[ "${answer}" == "302 "*"/setup" ]]; then
       echo "ConvertX has no account yet, and its first visitor makes the only one there will be."
       echo "Open https://convert.${DOMAIN}/ now and make it (docs/02-install.md)."

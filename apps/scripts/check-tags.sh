@@ -32,8 +32,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
-grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
-  sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
+# The smoke test's probe is named in no stack file, so its pin is read from
+# the line scripts/smoke.sh keeps it on. Without that line, the probe is
+# reported as unverified rather than left out unseen.
+probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
+# shellcheck disable=SC2016  # the name itself, printed as a pin it cannot check
+[[ -n "${probe}" ]] || probe='${PROBE}, no longer in scripts/smoke.sh'
+{
+  grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
+    sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//'
+  printf '%s\n' "${probe}"
+} |
   sort -u |
 python3 -c '
 import datetime, json, re, sys, urllib.error, urllib.request

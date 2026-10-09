@@ -147,10 +147,17 @@ and notifies on a change. It fetches plainly, without a browser, so a page
 that builds itself in JavaScript shows nothing; a Playwright browser beside
 it would be a Chromium on the network with a way out, and is not run. It
 reaches only TCP 80 and 443 and UDP 443 on public addresses, so a watch on
-another port, or on anything at home, fails, and it refuses a `file://` or
-reserved address itself as well. It never reports its version, its install
-or its watch count to changedetection.io, and hides the referrer on links
-out of it. Notification URLs often carry a credential of wherever they
-notify, and are in every archive. Its API takes its key
-(Settings, API) while the access token check there is ticked, as it is on a
-new datastore; `make smoke` fails it unticked.
+another port, or on anything at home, fails. It refuses a `file://` URL,
+and a private or reserved address, itself as well, at the address a watch
+names and at each redirect; but it looks the name up again to connect, so
+the firewall is what holds whatever a DNS answer says. It does not check an
+HTTPS page's certificate, and no setting turns that on: anyone between the
+VM and a watched site, or anything answering for the site's name, can serve
+a page that it records, and notifies, as the site's (AGENTS.md section 7).
+A change it reports is a prompt to look at the site itself, not proof of
+what the site says. It never reports its version, its install or its watch
+count to changedetection.io, and hides the referrer on links out of it.
+Notification URLs often carry a credential of wherever they notify, and are
+in every archive. Its API takes its key (Settings, API) while the access
+token check there is ticked, as it is on a new datastore; `make smoke` fails
+it unticked.

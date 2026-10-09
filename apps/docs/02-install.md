@@ -89,7 +89,7 @@ make setup
 | `preflight` | you | tools, Compose 2.20.3+, the socket, and that `LAN_IF` really holds `VM_APPS_HOST`; makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | refuses a kernel without IPv6; the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, `daemon.json`, and the two networks with inter-container communication off |
+| `host` | root | refuses a kernel without IPv6; the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, its own five keys in `daemon.json`, keeping any of yours, and the two networks with inter-container communication off |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
 | `stack` | you | pulls the pinned images, removes the containers of a profile switched off, recreates any started before `daemon.json` last changed, and waits for every container to be healthy; says so while ConvertX's first account is still to be made |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |

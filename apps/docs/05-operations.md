@@ -20,8 +20,9 @@ make smoke
 
 Nothing is held on purpose today (`HELD` in `scripts/check-tags.sh` is
 empty). One pin is not in a stack file: the smoke test's probe,
-`docker.io/library/alpine:3.24.2`, in `scripts/smoke.sh`, which
-`make check-tags` does not read (AGENTS.md section 7); move it by hand.
+`docker.io/library/alpine:3.24.2`, on the `PROBE=` line of
+`scripts/smoke.sh`, which `make check-tags` reads and reports with the
+rest; move it there.
 
 After a SearXNG move, `make smoke` runs a search and reads its page, and
 `make validate` holds `config/static/searxng/settings.yml` to what the stack
@@ -167,7 +168,10 @@ next night's push sends what the failed one left.
 | `host-prep.sh` or `make smoke` says a network is not the one `scripts/lib.sh` declares: another bridge, inter-container communication on, another subnet or range | It was made by hand, or before this repository said otherwise; Docker cannot change these on a network that exists. `docker compose down && docker network rm <network> && sudo ./scripts/host-prep.sh`, then `make up` |
 | `make smoke` says `br_netfilter` is not loaded, or `net.bridge.bridge-nf-call-iptables` is not 1 | Something undid `host-prep.sh`'s setting: `sudo ./scripts/host-prep.sh` writes and checks it again |
 | `make smoke` says a probe on one network opened a container or a published port | The line names the lock that is missing: inter-container communication on the network, or the firewall's drop within or between the bridges. `make firewall-check`; `make firewall` puts the table back |
-| `make smoke` says `docker-proxy` is running | `daemon.json` lost `"userland-proxy": false`: `sudo ./scripts/host-prep.sh` writes it and restarts Docker |
+| `make smoke` says `docker-proxy` is running | `daemon.json` lost `"userland-proxy": false`: `sudo ./scripts/host-prep.sh` writes it back, keeping the file's other keys, and restarts Docker |
+| `host-prep.sh` says `/etc/docker/daemon.json` cannot be read as Docker's settings | The file is not one JSON object, or names a key twice, so the keys in it that are not `host-prep.sh`'s could not be kept: nothing was written and Docker was not restarted. Correct it, or move it aside if nothing in it is wanted, then `sudo ./scripts/host-prep.sh`. A key of your own, such as `registry-mirrors`, is kept, and named when the file is written |
+| `make validate` says table inet apps decides some walked flows against its model, or cannot read a rule | `config/templates/nftables/apps.nft.tmpl` lets through, or drops, what AGENTS.md section 3 says it must not: each line names the part of the model broken, how many flows break it, and one of them. A rule the walk cannot read, such as a mark or a rate limit, fails by name rather than passing unread |
+| A container run by hand on the VM, or a `docker build`, cannot reach a LAN host, the Pi or a published port here | By design: `docker0` reaches `DNS_SERVERS`' 53 and the internet, and nothing at home (docs/04-security.md). Test the LAN from the VM itself |
 | A route answers 502, then 503 | Its service is not running here: its profile is off in `COMPOSE_PROFILES`, or its container is down (`make ps`, `make logs`) |
 | An optional service is down for good in Uptime Kuma, or one that runs is not watched | The gateway's `APPS_PROFILES` differs from `COMPOSE_PROFILES` here: copy it there and `make reload` on the Pi |
 | SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin |

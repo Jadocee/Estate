@@ -81,7 +81,9 @@ where it keeps the LAN out:
   reaches the LAN but the resolvers' 53.** Two declared networks with pinned
   bridge names give two egress classes: the web, for SearXNG and
   changedetection.io, and none. A bridge Docker invents for an undeclared
-  network is dropped both ways.
+  network is dropped both ways, and Docker's own `docker0`, where an ad hoc
+  `docker run` or a build lands, reaches the resolvers and the internet,
+  never home.
   Proxmox holds the VM itself, root included, to the public internet, the
   resolvers' 53 and the Pi's 443 and 3128 from outside it:
   `make proxmox-firewall` prints a firewall for the host to keep at the VM's
@@ -139,7 +141,7 @@ follow docs/02-install.md for each app's first run.
 ## Day to day
 
 ```bash
-make validate        # the gate: .env, rendering, firewall, Compose, invariants
+make validate        # the gate: .env, rendering, the firewall walked, Compose, invariants
 make up              # start what COMPOSE_PROFILES enables
 make reload          # apply a changed .env: secrets, host, firewall, containers, timers
 make update          # pull the pinned images and recreate what changed

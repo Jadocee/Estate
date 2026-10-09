@@ -158,8 +158,9 @@ services:
       # from.
       HIDE_REFERER: "true"
       # Both its own defaults, spelled out: no file:// watch, which would
-      # read the container's files, and no watch on a private, loopback or
-      # otherwise reserved address. The firewall refuses the second as well.
+      # read the container's files, and no watch on, nor redirect to, a
+      # private, loopback or otherwise reserved address. The firewall refuses
+      # the second as well, whatever the name resolves to when it connects.
       ALLOW_FILE_URI: "false"
       ALLOW_IANA_RESTRICTED_ADDRESSES: "false"
       # Its default is DEBUG.
@@ -170,7 +171,11 @@ services:
       - ${VM_APPS_HOST}:8086:5000
     # It fetches the pages it watches, plainly, without a browser: a page
     # that needs JavaScript would need a Playwright browser beside it, which
-    # this stack does not run.
+    # this stack does not run. At 0.60.7 it also fetches without checking an
+    # HTTPS page's certificate (verify=False in content_fetchers/requests.py,
+    # which no setting changes), so a page served by anyone on the path, or
+    # by whatever answers for the site's name, is recorded, and notified, as
+    # the site's (AGENTS.md section 7).
     networks:
       - direct
     # The image has no wget or curl. / answers, or redirects to the sign-in

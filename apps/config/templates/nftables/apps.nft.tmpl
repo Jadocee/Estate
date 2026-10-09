@@ -102,17 +102,19 @@ table inet apps {
     # Direct egress is the web and never the LAN. SearXNG's image proxy
     # fetches whatever image URL a search result names, following redirects,
     # and checks none of them for a private address. changedetection.io
-    # fetches whatever page a member asks it to watch, and checks the address
-    # the watch names; this is the check that holds whatever a redirect, a
-    # DNS answer or its next release does. So nothing on direct reaches the
-    # router at its LAN address, the NAS or Proxmox. The router's own public
-    # address is public to this set, as to Proxmox's: what refuses the VM
-    # there is the router's admin interface, which answers ADMIN_SUBNET alone
-    # (the gateway's docs/05-router.md, section 11). DNS reaches the resolvers
-    # and no other LAN host. The web is HTTP, HTTPS and HTTP/3: nothing here
-    # speaks anything else, so a compromised container cannot send mail, open
-    # SSH or tunnel out on another port, and a page watched on another port is
-    # out of reach.
+    # fetches whatever page a member asks it to watch; 0.60.7 checks the
+    # address the watch names and each redirect before it connects
+    # (content_fetchers/requests.py), but it looks the name up again to
+    # connect, and its next release may check less. This is the check that
+    # holds whatever a DNS answer, a parser or a release does. So nothing on
+    # direct reaches the router at its LAN address, the NAS or Proxmox. The
+    # router's own public address is public to this set, as to Proxmox's:
+    # what refuses the VM there is the router's admin interface, which
+    # answers ADMIN_SUBNET alone (the gateway's docs/05-router.md, section
+    # 11). DNS reaches the resolvers and no other LAN host. The web is HTTP,
+    # HTTPS and HTTP/3: nothing here speaks anything else, so a compromised
+    # container cannot send mail, open SSH or tunnel out on another port, and
+    # a page watched on another port is out of reach.
     iifname "apps-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
     iifname "apps-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
     iifname "apps-direct" oifname "${LAN_IF}" tcp dport { 80, 443 } accept comment "the web"
@@ -123,10 +125,23 @@ table inet apps {
     # and every tool on it runs in the browser.
     iifname "apps-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing"
 
+    # Docker's default bridge, where an ad hoc `docker run` lands to
+    # troubleshoot and `docker build` runs each step, is held to direct's
+    # rule: DNS to the resolvers, then the internet and never home, and no
+    # other container, so no published port either. It is not narrowed to the
+    # web as direct is: a build fetches from wherever its steps name, and a
+    # troubleshooting container may be there to test another port. A build
+    # step runs whatever a package's install script says, which would
+    # otherwise reach the router, the NAS and every app here past the
+    # gateway's sign-in.
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for an ad hoc docker run or a build"
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 egress is internet only"
+    iifname "docker0" oifname "${LAN_IF}" accept comment "an ad hoc docker run or a build, to the internet"
+    iifname "docker0" counter drop comment "docker0 reaches no container"
+
     # Named, not br-*. A bridge Docker made for an undeclared network - a
-    # Compose default network, a hand-made one - sends and receives nothing.
-    iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting"
-    oifname "docker0" accept
+    # Compose default network, a hand-made one - sends nothing, and neither it
+    # nor docker0 receives anything new but the Pi's, accepted above.
     iifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
     oifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
   }

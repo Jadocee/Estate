@@ -115,26 +115,59 @@ fi
 # userland-proxy false keeps the Pi's address as the source of every inbound
 # connection, which the firewall's one accept depends on. The containers that
 # egress directly resolve through DNS_SERVERS, the only LAN addresses the
-# firewall lets them reach on 53.
+# firewall lets them reach on 53. These five keys are this script's, each
+# set whole; every other key in daemon.json is the owner's - a registry
+# mirror, say, to stay under Docker Hub's pull limit - and is kept as it is.
+# A file that does not read as one JSON object is refused rather than
+# replaced, since whatever it holds would be lost with it.
 mkdir -p /etc/docker
 candidate="$(mktemp)"
-DNS_SERVERS="${DNS_SERVERS}" python3 - "${candidate}" <<'DAEMON'
+merged="$(DNS_SERVERS="${DNS_SERVERS}" python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
 import json, os, sys
-config = {
+ours = {
     "userland-proxy": False,
     "live-restore": True,
     "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
     "log-driver": "json-file",
     "log-opts": {"max-size": "10m", "max-file": "3"},
 }
-with open(sys.argv[1], "w") as fh:
+# A key given twice is one Docker and this script could each read differently,
+# and one of the two would be lost on writing.
+def once(pairs):
+    keys = [k for k, _ in pairs]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise ValueError("it names " + ", ".join(twice) + " twice")
+    return dict(pairs)
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        text = fh.read()
+    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
+    if not isinstance(have, dict):
+        raise ValueError("it is not a JSON object")
+except FileNotFoundError:
+    have = {}
+except (OSError, ValueError) as e:
+    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys", file=sys.stderr)
+    print("in it that are not this script's cannot be kept. Correct it, or move it aside", file=sys.stderr)
+    print("if nothing in it is wanted, then run this again.", file=sys.stderr)
+    sys.exit(1)
+config = {**have, **ours}
+with open(sys.argv[2], "w") as fh:
     json.dump(config, fh, indent=2)
     fh.write("\n")
+# Compared as JSON, where false and 0 differ, and not as text, so a file
+# that says the same in another layout is left alone.
+same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
+print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
 DAEMON
-if cmp -s "${candidate}" /etc/docker/daemon.json; then
+)" || { rm -f "${candidate}"; exit 1; }
+kept="${merged#*|}"
+if [[ "${merged%%|*}" == same ]]; then
   echo "Docker daemon configuration already correct - not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
+  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter name=^apps- 2>/dev/null)" ]]; then

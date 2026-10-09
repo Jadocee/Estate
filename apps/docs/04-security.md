@@ -16,27 +16,31 @@ that - LAN traffic to the VM never crosses it. This repository does.
 |---|---|---|
 | Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
-| Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client; in a scratch namespace, the Pi reached a published port and another LAN host did not (AGENTS.md section 8) |
-| Forward chain: anything else from `LAN_IF` dropped | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
+| Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client; `validate.sh` walks the rendered table, as the kernel evaluates it, and fails any other source reaching a container; in the stand-in house, the Pi reached all seven published ports, and a television and an admin machine none (AGENTS.md section 8) |
+| Forward chain: anything else from `LAN_IF` dropped | a LAN host routing to container addresses directly, or through the VM to another LAN host | the same rule, and the same walk; nothing else from the LAN is forwarded |
+| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET`, and every container, reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every TCP and UDP flow to the VM, from the LAN over IPv4 and IPv6 and from each bridge; in the stand-in house, the Pi and the admin machine reached the VM's 22 and a television did not; the check below |
 | Inter-container communication off on both networks | one container reaching another on its own network | `host-prep.sh` creates each so and refuses one made otherwise; smoke test: each network's option, and a probe on each network opening no container's address |
-| Forward chain: drops within each bridge and both ways between the two | the same on a network recreated without the option; a container reaching one on the other network; and any container reaching another through a published port, which Docker would DNAT for it as for the Pi | `validate.sh` requires each drop, and no rule ahead of it, as nft lists the chain, that could take the traffic first; smoke test: a probe on each network opens no container's address and no published port, each first opened from the VM itself |
+| Forward chain: drops within each bridge and both ways between the two | the same on a network recreated without the option; a container reaching one on the other network; and any container reaching another through a published port, which Docker would DNAT for it as for the Pi | `validate.sh` requires each drop, and no rule ahead of it, as nft lists the chain, that could take the traffic first, and its walk fails any flow from one container to another; smoke test: a probe on each network opens no container's address and no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing both locks above unseen | `host-prep.sh` persists both and fails when the value does not read 1; smoke test reads it |
-| `apps_direct`: the web alone | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names; mail, SSH or a tunnel on any other port; DNS to any resolver but `DNS_SERVERS` | smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS`, and the Pi's 443 and 80 refuse it, each refusal held to the VM itself opening the same target |
-| `apps_ingress`: no egress | the static tools, PrivateBin and ConvertX reaching anything at all | smoke test: no internet, no Pi, no resolver, no name |
+| `apps_direct`: the web alone | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names; mail, SSH or a tunnel on any other port; DNS to any resolver but `DNS_SERVERS` | `validate.sh` walks the table against `smoke.sh`'s classes, with the home ranges fixed whatever `@private` says; smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS`, and the Pi's 443 and 80 refuse it, each refusal held to the VM itself opening the same target |
+| `apps_ingress`: no egress | the static tools, PrivateBin and ConvertX reaching anything at all | the same walk; smoke test: no internet, no Pi, no resolver, no name |
 | Only SearXNG and changedetection.io on `apps_direct` | a service gaining a way out by joining it | `validate.sh` (`EGRESS`) |
-| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the stacks, `APPS_NETWORKS` and the template |
+| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the stacks, `APPS_NETWORKS` and the template, and its walk fails a stand-in bridge that sends anything, or receives anything but the Pi's |
+| `docker0`, for an ad hoc `docker run` or a `docker build`: DNS to `DNS_SERVERS` and the internet on any port, nothing at home, no container | a troubleshooting container, or a build step running a package's install script, reaching the router, the NAS, Proxmox, the Pi or a published port here around forward authentication | `validate.sh`'s walk; in scratch namespaces, a container on it reached the internet on 443, 22 and 8080 and the resolver's 53, and timed out at the Pi's 443, a LAN host and a container (AGENTS.md section 8) |
 | Read-only, a numeric account other than root's, every capability dropped, `no-new-privileges` | a compromised process rewriting the programs it runs, raw sockets on a bridge, privilege gained after start | `validate.sh`, on both resolved models; the stack, run, showed `CapEff` zero and `touch /` refused in every container |
 | The settings that keep each app closed, pinned | ConvertX taking registrations or anonymous use, or losing its cookie's Secure flag; changedetection.io reporting home, reading `file://` or a reserved address; SearXNG's limiter, its public mode, POST or the image proxy off | `validate.sh` (`PINS`, `ABSENT`, and SearXNG's settings); smoke test: ConvertX's `/register` sends visitors to sign in, changedetection.io's API refuses a request without its key, and SearXNG's limiter is off |
 | Secrets in `.env` alone | a key in git, or SearXNG on upstream's published default | `validate.sh` fails a `secret_key` in SearXNG's settings and any secret's value in a stack file or `config/`; smoke test: SearXNG signs with `.env`'s key, compared by HMAC, never printed |
-| `userland-proxy: false` | connections arriving from a bridge's address instead of the Pi's | smoke test: no `docker-proxy` |
+| `userland-proxy: false`, one of `host-prep.sh`'s five keys in `daemon.json`, the owner's others kept | connections arriving from a bridge's address instead of the Pi's | smoke test: no `docker-proxy` |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
 Every "smoke test" row was also run against stand-ins for the LAN, the Pi and
-the internet before release, and each negative one was made to fail on
-purpose but the IPv6 neighbour check, which this test kernel, having no
-IPv6, could not run: AGENTS.md section 8 records what was run and what it
-showed.
+the internet before release, piece by piece and then in a stand-in house
+around the whole stack, and each negative one was made to fail on purpose
+but the IPv6 neighbour check, which this test kernel, having no IPv6, could
+not run. `validate.sh`'s walk of the table failed 45 templates made wrong
+on purpose, and `smoke.sh`'s classes with one taken out. AGENTS.md section
+8 records what was run and what it showed, and what the walk does not see.
 
 ## Why forward authentication is the lock here
 
@@ -73,6 +77,17 @@ curl -sI https://search.${DOMAIN} # through the Pi: 302 to Authentik's sign-in, 
 From a WireGuard peer all five must time out, SSH and ping included, and
 `https://search.${DOMAIN}` must send the browser to Authentik's sign-in.
 
+On the VM itself, an ad hoc `docker run` lands on Docker's default bridge,
+`docker0`, as each step of a `docker build` does. The firewall holds it to
+DNS to `DNS_SERVERS` and the internet on any port, never an address at home
+and no container here, which `validate.sh`'s walk of the table holds it to
+as well. Test the LAN from the VM, then, not from a container on it:
+
+```bash
+docker run --rm docker.io/library/alpine:3.24.2 nc -z -w 5 1.1.1.1 443      # connects: the internet
+docker run --rm docker.io/library/alpine:3.24.2 nc -z -w 5 192.168.0.2 443  # must time out: home, the Pi included
+```
+
 ## What remains
 
 - **Anything on the Pi reaches the stack as the Pi does.** A compromised
@@ -83,6 +98,11 @@ From a WireGuard peer all five must time out, SSH and ping included, and
   cannot reach the LAN or leave on another port, and can still reach any
   public address on 80 and 443; with root on the VM it would meet Proxmox's
   firewall, which grants the public internet on any port.
+- **An ad hoc container reaches the internet on any port.** `docker0` is
+  held to the internet and the resolvers, never home, but not narrowed to
+  the web as `apps_direct` is, since a build fetches from wherever its
+  steps name. Nothing of the stack runs there; a container run there by
+  hand, or a build, can reach any public address.
 - **Two services fetch on a member's behalf.** SearXNG's image proxy fetches
   an image a result names, from the home's address, and changedetection.io
   any public page a member gives it. Each is held to public addresses by the
@@ -91,6 +111,11 @@ From a WireGuard peer all five must time out, SSH and ping included, and
   naming it reaches the router from inside; what refuses the VM there is
   the router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
   docs/05-router.md, section 11).
+- **changedetection.io takes any certificate.** At its pin it fetches HTTPS
+  without checking the certificate, so whoever is on the path to a watched
+  site, or answers for its name, can serve a page it records and notifies
+  as the site's (AGENTS.md section 7). The firewall still keeps that fetch
+  off every address at home.
 - **The search engines see the home's address**, and a household is small.
   SearXNG keeps the devices out of it, not the house (AGENTS.md section 5).
   A search typed with no Authentik session may be logged once on the

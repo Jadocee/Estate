@@ -563,6 +563,359 @@ else
   fi
 fi
 
+# --- the firewall, walked ---------------------------------------------------
+# That nft reads the file says nothing of what it does: an accept for the
+# whole LAN, or SSH from any address, parses as well as the rule it replaced,
+# and smoke.sh cannot see this VM's input chain from inside it. So the ruleset
+# nft listed above is walked as the kernel evaluates it - every chain on a
+# hook sees each new connection, the first verdict in each decides, else its
+# policy, and a drop in any is final - and each flow is held to the model
+# AGENTS.md records. In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, and
+# nothing else, with the input chain's policy drop. From the LAN: the Pi,
+# DNAT'd to a published port, and nothing else; this VM routes nothing. Out
+# of LAN_IF: each declared network as smoke.sh's EGRESS classes it (web is
+# DNS_SERVERS' 53, then HTTP, HTTPS and HTTP/3 to the internet; none is
+# nothing), and docker0, for an ad hoc docker run and docker build,
+# DNS_SERVERS' 53 and the whole internet; none of them home. No container to
+# another, on its own bridge or across, by address or through a published
+# port; a bridge no network declares, to or from nothing, the Pi's
+# connection to a published port on it or docker0 being neither required
+# nor refused. Every address and port the table names is walked at its
+# edges, and a rule the walk cannot read fails rather than passing unread.
+# The flows are TCP and UDP: an accept keyed on ICMP or another protocol
+# alone is not seen. Forwarded IPv6 is not walked: no network here has it,
+# and Proxmox drops it.
+if [[ -s "${work}/nft.json" ]]; then
+  fwwalk="$(NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" \
+            python3 -I - "${work}/nft.json" scripts/smoke.sh <<'FWWALK'
+import ipaddress, json, os, re, sys
+env, out = os.environ, []
+def fail(msg): out.append("FAIL " + msg)
+ip, net = ipaddress.ip_address, ipaddress.ip_network
+lan_if = env["LAN_IF"]
+vm, pi = ip(env["VM_APPS_HOST"]), ip(env["PI_LAN_IP"])
+admin = net(env["ADMIN_SUBNET"], strict=False)
+resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
+
+# Each declared network's class is smoke.sh's, which it proves on the running
+# VM; a container on it is walked from an address in its dynamic range, and
+# from each address the table names in its subnet, since a container given
+# that address would be the one a rule keyed on it lets through. docker0 is
+# direct without the narrowing to the web, and the stray stands for any
+# bridge no network declares.
+found = re.search(r"(?m)^declare -A EGRESS=\(([^)]*)\)$", open(sys.argv[2]).read())
+classes = dict(re.findall(r"\[([A-Za-z0-9_]+)\]=([a-z]+)", found.group(1))) if found else {}
+if not found:
+    fail("the walk found no EGRESS in scripts/smoke.sh, so it does not know what each network may reach")
+bridges, icc, member, subnet = {}, {}, {}, {}
+for row in env["NETWORKS"].splitlines():
+    name, sub, rng, _, bridge, on = row.split("|")
+    cls = classes.get(name.split("_", 1)[-1])
+    if cls not in ("web", "none"):
+        fail(f"smoke.sh's EGRESS gives {name} {'the class ' + repr(cls) if cls else 'no class'}, not web or none,"
+             f" so what {bridge} may reach is NOT known")
+    bridges[bridge], icc[bridge], member[bridge] = cls, on == "true", net(rng).network_address + 2
+    subnet[bridge] = net(sub)
+DEFAULT, STRAY = "docker0", "br-5f0e2c41d7a3"
+bridges[DEFAULT], icc[DEFAULT], member[DEFAULT] = "internet", False, ip("172.17.0.2")
+bridges[STRAY], icc[STRAY], member[STRAY] = "nothing", False, ip("172.31.0.2")
+subnet[DEFAULT], subnet[STRAY] = net("172.17.0.0/16"), net(f"{member[STRAY]}/32")
+
+sets, chains, rules = {}, {}, {}
+for node in json.load(open(sys.argv[1]))["nftables"]:
+    if isinstance(node, dict) and "set" in node:
+        sets[node["set"]["name"]] = node["set"]
+    elif isinstance(node, dict) and "chain" in node:
+        chains[node["chain"]["name"]] = node["chain"]
+        rules.setdefault(node["chain"]["name"], [])
+    elif isinstance(node, dict) and "rule" in node:
+        rules.setdefault(node["rule"]["chain"], []).append(node["rule"])
+
+class Unreadable(Exception):
+    pass
+def strings(right):
+    # A named set is the names it holds, as an address set is its addresses
+    # below; read as one name, `iifname @trusted accept` would match no flow,
+    # whatever the set opened.
+    if isinstance(right, str) and right.startswith("@"):
+        if right[1:] not in sets:
+            raise Unreadable(f"names {right}, which the table does not hold")
+        right = {"set": sets[right[1:]].get("elem", [])}
+    values = right["set"] if isinstance(right, dict) and "set" in right else right
+    values = values if isinstance(values, list) else [values]
+    if not all(isinstance(v, str) for v in values):
+        raise Unreadable(f"compares with {json.dumps(right)}")
+    return values
+# The addresses or ports a value holds, as (first, last) spans.
+def spans(right, kind):
+    if isinstance(right, str) and right.startswith("@"):
+        if right[1:] not in sets:
+            raise Unreadable(f"names {right}, which the table does not hold")
+        return spans(sets[right[1:]].get("elem", []), kind)
+    if isinstance(right, dict) and "set" in right:
+        return spans(right["set"], kind)
+    if isinstance(right, list):
+        return [s for v in right for s in spans(v, kind)]
+    if isinstance(right, dict) and isinstance(right.get("elem"), dict):
+        return spans(right["elem"].get("val"), kind)
+    try:
+        if isinstance(right, dict) and isinstance(right.get("range"), list):
+            return [tuple(map(int if kind == "port" else ip, right["range"]))]
+        if kind == "port":
+            return [(int(right), int(right))]
+        if isinstance(right, dict) and isinstance(right.get("prefix"), dict):
+            n = net(f"{right['prefix']['addr']}/{right['prefix']['len']}", strict=False)
+            return [(n[0], n[-1])]
+        return [(ip(right), ip(right))]
+    except (TypeError, ValueError):
+        raise Unreadable(f"compares with {json.dumps(right)}") from None
+
+# Each match, made a test of a flow. A packet a payload match cannot apply
+# to - an IPv6 one to `ip saddr`, a UDP one to `tcp dport` - fails it
+# whatever the operator, as nft's implied dependency makes it.
+def test(m):
+    left, op, right = m.get("left"), m.get("op"), m.get("right")
+    if op not in ("==", "!=", "in") or not isinstance(left, dict) or len(left) != 1:
+        raise Unreadable(f"matches {json.dumps(m)}")
+    want = op != "!="
+    kind, what = next(iter(left.items()))
+    key = what.get("key") if isinstance(what, dict) else None
+    if kind == "meta" and key in ("iifname", "oifname", "iif", "oif"):
+        side, names = key[0] + "if", strings(right)
+        return lambda f: any(f[side] == n or (n.endswith("*") and f[side].startswith(n[:-1])) for n in names) == want
+    if kind == "meta" and key == "l4proto":
+        names = strings(right)
+        return lambda f: (f["proto"] in names) == want
+    if kind == "meta" and key in ("nfproto", "protocol"):
+        names = set(strings(right))
+        return lambda f: bool(names & ({"ipv4", "ip"} if f["src"].version == 4 else {"ipv6", "ip6"})) == want
+    # Every flow walked is a new connection, DNAT'd or not.
+    if kind == "ct" and key == "state":
+        new = "new" in strings(right)
+        return lambda f: new == want
+    if kind == "ct" and key == "status":
+        dnat = "dnat" in strings(right)
+        return lambda f: (f["dnat"] and dnat) == want
+    if kind == "payload":
+        proto, field = what.get("protocol"), what.get("field")
+        if proto in ("ip", "ip6") and field in ("saddr", "daddr"):
+            family, side = (4 if proto == "ip" else 6), ("src" if field == "saddr" else "dst")
+            held = [(lo, hi) for lo, hi in spans(right, "addr") if lo.version == family]
+            return lambda f: f[side].version == family and any(lo <= f[side] <= hi for lo, hi in held) == want
+        if (proto, field) in (("ip", "protocol"), ("ip6", "nexthdr")):
+            family, names = (4 if proto == "ip" else 6), strings(right)
+            return lambda f: f["src"].version == family and (f["proto"] in names) == want
+        if proto in ("tcp", "udp", "th") and field in ("sport", "dport"):
+            protos, held = (("tcp", "udp") if proto == "th" else (proto,)), spans(right, "port")
+            return lambda f: f["proto"] in protos and any(lo <= f[field] <= hi for lo, hi in held) == want
+        if proto in ("icmp", "icmpv6"):
+            return lambda f: False
+    raise Unreadable(f"matches {json.dumps(left)}")
+
+def readable(rule):
+    tests, verdict, limited = [], None, False
+    for e in rule.get("expr", []):
+        if not isinstance(e, dict) or len(e) != 1 or verdict:
+            raise Unreadable("is not matches and statements ending in one verdict")
+        k, v = next(iter(e.items()))
+        if k == "match":
+            tests.append(test(v))
+        elif k == "limit":
+            limited = True
+        elif k in ("accept", "drop", "reject", "return"):
+            verdict = (k, None)
+        elif k in ("jump", "goto") and isinstance(v, dict) and v.get("target") in rules:
+            verdict = (k, v["target"])
+        elif k not in ("counter", "log"):
+            raise Unreadable(f"has a {k} statement")
+    if limited and verdict:
+        raise Unreadable("decides by a rate limit")
+    return tests, verdict
+
+walked, hooks = {}, {}
+for name, chain in chains.items():
+    if "hook" in chain:
+        hooks.setdefault(chain["hook"], []).append(chain)
+    walked[name] = []
+    for rule in rules[name]:
+        try:
+            walked[name].append(readable(rule))
+        except Unreadable as e:
+            fail(f"the walk cannot read a rule in chain {name}: it {e} - {json.dumps(rule.get('expr'))[:160]}")
+for hook in sorted(set(hooks) - {"input", "forward"}):
+    fail(f"table inet apps has a chain on the {hook} hook, which the walk does not model")
+for hook in ("input", "forward"):
+    if hook not in hooks:
+        fail(f"table inet apps has no chain on the {hook} hook")
+for chain in hooks.get("input", []):
+    if chain.get("policy", "accept") != "drop":
+        fail(f"the input chain {chain['name']} has the policy {chain.get('policy', 'accept')}, so whatever no rule"
+             " names reaches every service on this VM")
+
+def run(name, f, depth=0):
+    for tests, verdict in walked[name]:
+        if verdict is None or not all(t(f) for t in tests):
+            continue
+        kind, target = verdict
+        if kind != "jump" and kind != "goto":
+            return {"accept": "pass", "return": None}.get(kind, "drop")
+        if depth > 16:
+            raise Unreadable("jumps more than 16 chains deep")
+        got = run(target, f, depth + 1)
+        if got or kind == "goto":
+            return got
+    return None
+# Every chain on the hook sees the packet, and a drop in any of them is final.
+def decide(hook, f):
+    for chain in hooks[hook]:
+        if (run(chain["name"], f) or {"accept": "pass"}.get(chain.get("policy", "accept"), "drop")) != "pass":
+            return "drop"
+    return "pass"
+
+if not out:
+    def edges(lo, hi):
+        top = 2 ** (32 if lo.version == 4 else 128) - 1
+        return {(ipaddress.IPv6Address if lo.version == 6 else ipaddress.IPv4Address)(p)
+                for p in (int(lo) - 1, int(lo), (int(lo) + int(hi)) // 2, int(hi), int(hi) + 1) if 0 <= p <= top}
+    # Every address and port the table names, walked at its edges and either
+    # side of them: a rule keyed on one is tried where it begins and ends,
+    # not only where one is feared.
+    named, ports = set(), {"sport": set(), "dport": set()}
+    for s in sets.values():
+        if s.get("type") in ("ipv4_addr", "ipv6_addr"):
+            named |= {a for lo, hi in spans(s.get("elem", []), "addr") for a in edges(lo, hi)}
+    for rule in (r for chain in rules.values() for r in chain):
+        for e in rule.get("expr", []):
+            m = e.get("match") or {}
+            left, right = m.get("left") or {}, m.get("right")
+            field = (left.get("payload") or {}).get("field")
+            if field in ("saddr", "daddr") and not (isinstance(right, str) and right.startswith("@")):
+                named |= {a for lo, hi in spans(right, "addr") for a in edges(lo, hi)}
+            elif field in ("sport", "dport"):
+                ports[field] |= {p for lo, hi in spans(right, "port") for p in (lo - 1, lo, hi, hi + 1)
+                                 if 0 < p < 65536}
+    # What no container may reach, whatever the private set says: the home
+    # ranges, the provider's shared range, loopback, link-local, this
+    # network, multicast and the reserved block.
+    HOME = [net(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+                             "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")]
+    lan = net(f"{vm}/24", strict=False)
+    near = [pi, *sorted(resolvers), lan.network_address + 1, vm - 1, vm + 1, admin.network_address,
+            admin.broadcast_address, lan.broadcast_address - 1, ip("1.1.1.1"), ip("8.8.8.8")]
+    v4 = sorted(a for a in named if a.version == 4)
+    on_bridge = {b: [member[b], *(a for a in v4 if a in subnet[b] and a != member[b])] for b in bridges}
+    sources = [a for a in dict.fromkeys(near + v4) if a != vm]
+    targets = [a for a in dict.fromkeys(near + v4 + sorted(a for h in HOME for a in edges(h[0], h[-1]))) if a != vm]
+    dports = dict.fromkeys([443, 80, 22, 53, 25, 465, 587, 123, 2222, 3000, 5000, 5353, 8006, 8080, 8086, 9999,
+                            *sorted(ports["dport"])])
+    flows = [(p, 40000, d) for p in ("tcp", "udp") for d in dports]
+    flows += [(p, s, d) for p in ("tcp", "udp") for s in sorted(ports["sport"]) for d in (68, 443, 9999)]
+    dhcp = ("udp", 67, 68)
+    web = {("tcp", 80), ("tcp", 443), ("udp", 443)}
+
+    groups, total = {}, 0
+    def expect(want, hook, label, iif, src, oif, dst, proto, sport, dport, dnat=False):
+        global total
+        total += 1
+        got = decide(hook, {"iif": iif, "oif": oif or "", "src": src, "dst": dst, "proto": proto,
+                            "sport": sport, "dport": dport, "dnat": dnat})
+        if got != want:
+            g = groups.setdefault(label, [0, ""])
+            g[0] += 1
+            at = lambda a, p: f"[{a}]:{p}" if a.version == 6 else f"{a}:{p}"
+            g[1] = g[1] or (f"{proto} from {at(src, sport)} on {iif} to {at(dst, dport)}"
+                            f"{' on ' + oif if oif else ''}{', DNAT' + chr(39) + 'd,' if dnat else ''}"
+                            f" {'passes' if got == 'pass' else 'is dropped'}")
+
+    # In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, DHCP's answer, and
+    # nothing else to this VM's own services, from the LAN or a container.
+    v6 = [ip("fe80::1"), ip("fd00::1"), ip("2606:4700:4700::1111"), *sorted(a for a in named if a.version == 6)]
+    for src in sources + list(dict.fromkeys(v6)):
+        for proto, sport, dport in flows:
+            if (proto, sport, dport) == dhcp:
+                continue
+            ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
+            expect("pass" if ssh else "drop", "input",
+                   "SSH from the Pi and ADMIN_SUBNET" if ssh else "nothing else from the LAN reaches this VM itself",
+                   lan_if, src, None, vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
+    for b in bridges:
+        for src in (*on_bridge[b], pi):
+            for proto, sport, dport in flows:
+                if (proto, sport, dport) != dhcp:
+                    expect("drop", "input", "no container reaches this VM itself", b, src, None, vm, proto, sport,
+                           dport)
+
+    # Forward, from the LAN: the Pi, DNAT'd to a published port, and nothing
+    # else; and this VM routes nothing between LAN hosts.
+    for src in sources:
+        for b in bridges:
+            for to in on_bridge[b]:
+                for proto, sport, dport in flows:
+                    for dnat in (True, False):
+                        if src == pi and dnat and (b in (DEFAULT, STRAY) or proto != "tcp"):
+                            continue
+                        if src == pi and dnat:
+                            expect("pass", "forward", "the Pi, to a published port", lan_if, src, b, to, proto,
+                                   sport, dport, dnat)
+                        else:
+                            expect("drop", "forward",
+                                   "the LAN reaches a container only as the Pi, to a published port",
+                                   lan_if, src, b, to, proto, sport, dport, dnat)
+        for dst in (lan.network_address + 1, ip("1.1.1.1")):
+            for proto, sport, dport in flows:
+                expect("drop", "forward", "this VM routes nothing for the LAN", lan_if, src, lan_if, dst, proto,
+                       sport, dport)
+
+    # Forward, from a container: to its class beyond LAN_IF, and to no other
+    # container, on its own bridge or another, by address or through a
+    # published port.
+    for b, cls in bridges.items():
+        for src, dst in ((s, d) for s in on_bridge[b] for d in targets):
+            for proto, sport, dport in flows:
+                if cls == "nothing":
+                    want, label = "drop", "a bridge no network declares sends and receives nothing"
+                elif dst in resolvers and dport == 53:
+                    want = "drop" if cls == "none" else "pass"
+                    label = f"{b} to nothing" if cls == "none" else f"{b} to DNS_SERVERS' 53"
+                elif any(dst in h for h in HOME):
+                    want, label = "drop", f"{b} never home"
+                elif not dst.is_global:
+                    continue
+                elif cls == "web":
+                    want = "pass" if (proto, dport) in web else "drop"
+                    label = f"{b} to the web" if want == "pass" else f"{b} to nothing past the web"
+                else:
+                    want = "pass" if cls == "internet" else "drop"
+                    label = f"{b} to the internet" if want == "pass" else f"{b} to nothing"
+                expect(want, "forward", label, b, src, lan_if, dst, proto, sport, dport)
+        for o in bridges:
+            if o == b and icc[b]:
+                continue
+            label = ("a bridge no network declares sends and receives nothing" if STRAY in (b, o) else
+                     "no container reaches another")
+            for src, to in ((s, t) for s in on_bridge[b] for t in on_bridge[o]):
+                for proto, sport, dport in flows:
+                    for dnat in (False, True):
+                        expect("drop", "forward", label, b, src, o, to, proto, sport, dport, dnat)
+
+    wrong = sum(n for n, _ in groups.values())
+    if wrong:
+        fail(f"table inet apps decides {wrong} of {total} walked flows against its model:")
+        out.extend(f"FAIL   {label}: {n} wrong, such as {example}" for label, (n, example) in list(groups.items())[:12])
+    else:
+        held = ", ".join(f"{b} {'DNS_SERVERS and the web' if c == 'web' else 'nothing'}" for b, c in bridges.items()
+                         if b not in (DEFAULT, STRAY))
+        out.append(f"OK table inet apps holds its model, walked over {total} flows: SSH from the Pi and ADMIN_SUBNET"
+                   f" alone; a published port from the Pi alone; out of LAN_IF, {held}, docker0 DNS_SERVERS and the"
+                   " internet, never home; no container another; an undeclared bridge nothing but the Pi's")
+print("\n".join(out))
+FWWALK
+)" || fwwalk+="${nl}FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
+  report "the walk of the firewall" "${fwwalk}"
+else
+  note "the firewall was NOT walked against its model - nft did not list it in a scratch namespace"
+fi
+
 # --- Proxmox's firewall around the VM ---------------------------------------
 # What make proxmox-firewall prints, walked as Proxmox evaluates it: past the
 # source filter, each rule of the direction in order, the first match
