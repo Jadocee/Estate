@@ -87,7 +87,7 @@ services:
       # serves archive, export and attach/ws, every file in every container
       # and a stdin into one. The entrypoint renders it at each start, so a
       # change reaches the proxy only when it restarts, which `make reload`
-      # does not do (AGENTS.md §5).
+      # does for a changed file and `make up` does not (AGENTS.md §5).
       - ../config/static/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks:
       - socket

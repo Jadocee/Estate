@@ -551,7 +551,11 @@ own. `host-prep.sh` refuses Docker's nftables backend and iptables-legacy,
 because everything below was written beside those tables (AGENTS.md §5). The
 `inet gateway` table hooks `forward` at priority `filter - 10`, so it is
 evaluated before Docker's chains; a drop there is final, and an accept still
-leaves Docker's own policy to apply.
+leaves Docker's own policy to apply. `dmz-setup.sh` sets that policy to ACCEPT,
+as a reboot leaves it, once the ruleset it loads is kept: dockerd sets DROP when
+it turns forwarding on itself, as on a fresh install, and that DROP takes the
+DMZ's traffic to the internet and the LAN's to the DMZ, which no rule of
+Docker's accepts.
 
 **A published container port is filtered in `forward`, not in `input`.** This is
 the single most important thing to understand about this ruleset, and an earlier

@@ -250,7 +250,7 @@ in the commit that names the ID.
 
 On the VM, at its first run (its AGENTS.md §7):
 
-- [ ] Register Tdarr's administrator immediately after its first start (§7.2).
+- [ ] Sign in to Tdarr as `admin`, with the media `.env`'s `TDARR_API_KEY` as the password: Tdarr 2.95.01 makes that account at its first start and takes no registration (§7.2, closed).
 - [ ] `make smoke` after enabling each of autobrr, Decluttarr, Bookshelf and
       Janitorr, which were never pulled in testing (§7.4).
 - [ ] `make transcode` against the real GPU (§7.5).

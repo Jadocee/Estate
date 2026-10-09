@@ -25,11 +25,11 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the eight secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
+| `env` | no | creates `.env` at mode 600 and generates the nine secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
-| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, or, for CrowdSec, on an older `config/static/crowdsec/acquis.yaml` |
+| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and both socket proxies' configurations |
 | `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
@@ -91,7 +91,8 @@ Individual steps, when something needs redoing:
 
 `validate.sh` is the gate for every change, not just the first:
 
-- every required variable is present and no placeholder survives;
+- every required variable is present and no placeholder survives, and no key
+  is given twice: Compose and the scripts read only its last line;
 - `.env` is readable by its owner alone, mode 600, as the env step creates it.
   A restore decrypted with a redirect, or a copy, leaves it at the umask;
 - every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
@@ -103,7 +104,8 @@ Individual steps, when something needs redoing:
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
   seeded completely — no `PASSWORD_HASH`, `DISABLE_IPV6` exactly `"true"`, all
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
-  together, and an exact image tag;
+  together, and an exact image tag; `WG_PORT` is a port, and not a UDP port
+  another service publishes where wg-easy binds it, as Traefik does 443;
 - the Compose project parses, in a clean environment so the check matches what
   `docker compose up` will actually read;
 - **every template renders** with the real values, with no unsubstituted
@@ -201,7 +203,7 @@ fails, the fix is the configuration, not the check.
 
 Four of the failure modes in AGENTS.md §8 are the same failure — a variable
 that did not arrive — and they are hard to recognise because the substitution
-has one choke point and six callers, whose outputs are owned by five different
+has one choke point and nine callers, whose outputs are owned by six different
 things.
 
 ```mermaid
@@ -218,23 +220,31 @@ flowchart TB
 
   OUT["rendered output<br/>0600 for bouncer/, traefik/crowdsec-lapi-key<br/>and vector/remote.yaml; readable otherwise"]
 
-  subgraph CALLERS["six callers, five owners"]
+  subgraph CALLERS["nine callers, six owners"]
     direction TB
-    C1["config-render container<br/>traefik squid vector crowdsec security-txt"]
+    C1["config-render container<br/>traefik squid vector crowdsec security-txt homepage"]
     C2["host-prep.sh — crowdsec"]
     C3["dmz-setup.sh — nftables network"]
     C4["bouncer-setup.sh — bouncer"]
     C6["failover-setup.sh — keepalived"]
+    C9["uptime-kuma.sh — uptime-kuma"]
     C5["validate.sh — everything, twice"]
+    C7["setup.sh — nftables network"]
+    C8["lan-inventory.sh — nftables traefik crowdsec squid"]
   end
 
   OUT --> C1 --> V1["named volumes:<br/>traefik-conf, squid-conf, vector-conf"]
   C1 --> V7["config/rendered/security-txt<br/>bind-mounted as a directory, so its<br/>server reads each render at once"]
+  C1 --> V8["config/rendered/homepage<br/>bind-mounted as a directory,<br/>which Homepage reads in place"]
   OUT --> C2 --> V2["config/rendered/crowdsec<br/>bind-mounted as ONE file, because<br/>CrowdSec owns /etc/crowdsec"]
+  C1 --> V2
   OUT --> C3 --> V3["/etc/systemd/network/ and<br/>/etc/nftables.conf, installed as root"]
   OUT --> C4 --> V4["/etc/crowdsec/bouncers/... at 0600"]
   OUT --> C6 --> V6["/etc/keepalived/keepalived.conf, root-owned,<br/>replaced only after keepalived -t passes on a candidate"]
+  OUT --> C9 --> V9["Uptime Kuma's monitors and status page,<br/>made through its API from a throwaway tree"]
   OUT --> C5 --> V5["a throwaway tree — the check, not the deployment"]
+  OUT --> C7 --> V10["a throwaway tree, compared with what is installed<br/>to decide whether the firewall step runs"]
+  OUT --> C8 --> V11["a throwaway tree, read for the grants<br/>make inventory reports"]
 ```
 
 The two gates are the whole mechanism. A new variable has to be registered in
@@ -264,7 +274,7 @@ changes only what differs:
 |---|---|
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater |
-| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or, for CrowdSec, a changed `config/static/crowdsec/acquis.yaml`, which it mounts as it is. `docker compose up -d` alone does neither for Squid, Vector or CrowdSec, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
+| `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and both socket proxies' configurations. `docker compose up -d` alone does neither for Squid, Vector, CrowdSec or those, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` or `HOMARR_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
@@ -423,7 +433,7 @@ at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
 Both are questions a client has to answer for itself:
 
 ```bash
-make client-env                     # on the Pi: prints nine addressing values, nothing secret
+make client-env                     # on the Pi: prints eleven addressing values, nothing secret
 eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
@@ -594,6 +604,7 @@ openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
+openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
 `AUTHENTIK_BOOTSTRAP_PASSWORD` is `akadmin`'s first password, taken by

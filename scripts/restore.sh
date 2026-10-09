@@ -21,6 +21,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
+# load_env exports each value as the file spells it, and Compose takes an
+# exported value over its own reading of .env, where '$$' is '$'. So docker
+# compose runs here in a clean environment, as in validate.sh: otherwise
+# Authentik's database is restored under a password the next `make up` does
+# not send.
+compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
 
 DEST="${BACKUP_DEST:-/srv/backup/gateway}"
 FROM=""
@@ -158,7 +164,7 @@ known_volume() {
   return 1
 }
 
-step "Checking each volume archive is readable and non-empty"
+step "Checking each volume archive is readable"
 RESTORE_VOLUMES=()
 for vol in "${VOLUMES[@]}"; do
   if ! known_volume "${vol}"; then
@@ -175,10 +181,18 @@ for vol in "${VOLUMES[@]}"; do
   # exits 141, and the pipeline reports failure - so an archive that DOES carry
   # the thing being looked for reads as clean. That is the wrong way round for
   # every assertion below.
-  mapfile -t members < <(tar tzf "${archive}")
+  #
+  # Whether tar lists it is the test, not how much it holds: an empty volume
+  # archives as './' alone, and gw_authentik_templates is one on a default
+  # install, since nothing writes Authentik's /templates.
+  if ! listing="$(tar tzf "${archive}")" || [[ -z "${listing}" ]]; then
+    err "${vol}: tar cannot list the archive, or finds nothing in it — the backup is damaged"
+    continue
+  fi
+  mapfile -t members <<<"${listing}"
   entries=${#members[@]}
-  if [[ "${entries}" -lt 2 ]]; then
-    err "${vol}: archive contains ${entries} entries"
+  if [[ "${listing}" == ./ ]]; then
+    note "${vol}: the volume was empty when this backup was taken"
   else
     ok "${vol}: ${entries}+ entries"
   fi
@@ -649,7 +663,7 @@ else
 fi
 
 step "Stopping the stack"
-(cd "${ROOT}" && docker compose down)
+(cd "${ROOT}" && compose down)
 
 # First, because it is the step most likely to fail for want of space: until
 # the copy is whole nothing has been changed, and `make up` brings back the
@@ -692,6 +706,14 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
     docker run --rm -v "${vol}:/data" alpine:3.24 chmod 0700 /data
   fi
 
+  # Likewise Authentik's. A backup taken before stacks/identity.yaml mounted it
+  # nocopy holds the media link copied in from the image, which would put
+  # uploads back in the container's own layer; the repair is host-prep.sh's.
+  if [[ "${vol}" == gw_authentik_media ]]; then
+    docker run --rm -v "${vol}:/data" alpine:3.24 \
+      sh -c 'if [ -L /data/media ]; then rm -f /data/media; fi && chown 1000:1000 /data'
+  fi
+
   # The archive above deliberately has no crowdsec.db in it, so putting the
   # snapshot back is part of restoring this volume rather than an extra. Without
   # it the agent starts on an empty database: every ban is gone and every
@@ -720,7 +742,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
 done
 
 step "Restoring the Authentik database"
-(cd "${ROOT}" && docker compose up -d authentik-postgres)
+(cd "${ROOT}" && compose up -d authentik-postgres)
 if ! pg_ready gw-authentik-postgres; then
   err "Postgres never became ready — the volumes are restored but the database is not."
   echo "      Investigate with: docker compose logs authentik-postgres" >&2
@@ -738,7 +760,7 @@ if [[ ${fail} -ne 0 ]]; then
 fi
 
 step "Bringing the gateway back up"
-(cd "${ROOT}" && docker compose up -d)
+(cd "${ROOT}" && compose up -d)
 rm -f "${RESTORE_STATE}"
 
 if [[ ${NO_STANDBY} -eq 0 ]]; then

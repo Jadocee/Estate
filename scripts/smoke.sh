@@ -191,6 +191,24 @@ if [[ ${STRICT} -eq 1 && ${EUID} -eq 0 ]]; then
     note "could not record this listing in ${listed_file}, so the next run reports these restarts again"
 fi
 
+# A service whose container is gone - removed by hand or by a prune, or never
+# made by an 'up' that stopped part way - is in no listing of containers, so
+# the loop above cannot see it. Every service the project defines under the
+# current profiles must have one, config-render aside: a one-shot whose work
+# is done.
+missing=""
+if defined="$(docker compose config --services 2>/dev/null)" && [[ -n "${defined//[[:space:]]/}" ]]; then
+  have="$(docker compose ps -a --format '{{.Service}}' 2>/dev/null)"
+  while read -r svc; do
+    [[ -n "${svc}" && "${svc}" != config-render ]] || continue
+    grep -qxF -- "${svc}" <<<"${have}" || missing+="${svc} "
+  done <<<"${defined}"
+  [[ -z "${missing}" ]] || bad "services with no container at all: ${missing}— make up creates them"
+else
+  missing=unknown
+  bad "could not read the services the Compose project defines, so one with no container would go unseen"
+fi
+
 if [[ -n "${notrunning}" ]]; then
   bad "containers not running: ${notrunning}"
 elif [[ -n "${unhealthy}" ]]; then
@@ -199,8 +217,8 @@ elif [[ -n "${restarting}" ]]; then
   bad "containers have restarted, which reads as running: ${restarting}"
   printf '      a crash loop is the failure this catches — check their logs. One that has healed is\n'
   printf '      not reported again by the next daily run; docker restart <name> clears its count now\n'
-else
-  pass "${total} containers up, none restarted${since_text}, none unhealthy"
+elif [[ -z "${missing}" ]]; then
+  pass "every service has its container: ${total} up, none restarted${since_text}, none unhealthy"
 fi
 [[ -n "${reported}" ]] &&
   note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}— docker restart <name> clears the count"
@@ -849,6 +867,19 @@ if need curl; then
       bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
       printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
     fi
+    # And the IoT network, whose appliances take whatever reaches them. Any
+    # address in it will do: the deny answers before Squid connects.
+    if [[ -n "${IOT_SUBNET:-}" && "${int}" == "403" ]]; then
+      iot_ip="${IOT_SUBNET%/*}"
+      iot_ip="${iot_ip%.*}.$(( ${iot_ip##*.} + 1 ))"
+      iot="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${iot_ip}/")"
+      if [[ "${iot}" == "403" ]]; then
+        pass "Squid denies the IoT network, ${IOT_SUBNET}, as it does every private destination"
+      else
+        bad "Squid returned ${iot} for ${iot_ip}, in IOT_SUBNET, not 403 — the internal_dst deny misses the IoT"
+        printf '      network, so any LAN client, container or the media VM reaches its appliances through 3128\n'
+      fi
+    fi
   else
     bad "Squid returned ${ext} for an external request — the proxy is not working"
   fi
@@ -862,16 +893,18 @@ fi
 # block, still answers. So a throwaway container on gw_socket asks for each,
 # and for the four reads its readers need, which a deny that went too far
 # would break. Unconfined, Docker answered the first five 200 and attach/ws
-# 400 (observed), so a 403 is the template's.
+# 400 (observed), so a 403 is the template's. It also POSTs to /_ping, which
+# only POST=0 refuses: with POST=1 Docker answered it 404, and a member of
+# gw_socket created a network and joined a container to it (observed).
 # ---------------------------------------------------------------------------
 proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
 if [[ -z "${proxy_image}" ]]; then
   bad "gw-docker-socket-proxy does not exist — Traefik, Dozzle and Vector have no Docker API"
 else
   # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
-  # and nothing in 'make reload' restarts the proxy for a changed template, so
-  # a tightened block can sit unread while the probes below still pass. The
-  # running render, its bind line aside, must be this checkout's file.
+  # so a block tightened since, by a pull or an edit no 'make reload' has
+  # followed, sits unread while the probes below still pass. The running
+  # render, its bind line aside, must be this checkout's file.
   # shellcheck disable=SC2016
   running_cfg="$(timeout 20 docker exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
                  sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
@@ -900,7 +933,10 @@ else
       code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
-    done' </dev/null 2>&1)"
+    done
+    code="$(wget -q -S -T 10 -O /dev/null --post-data "" "http://docker-socket-proxy:2375/_ping" 2>&1 |
+            sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
+    echo "POST ${code:-000}"' </dev/null 2>&1)"
   missing="$(sed -n 's/^MISSING //p' <<<"${sockprobe}")"
   if [[ -n "${missing}" ]]; then
     bad "the socket proxy's image has no ${missing// / or }, which the probe runs in it, so what it serves under /containers was not asked: ${proxy_image}"
@@ -917,15 +953,20 @@ else
         *) served+="${path}(${code}) " ;;
       esac
     done < <(grep -E '^[0-9]{3} /' <<<"${sockprobe}")
+    post="$(sed -n 's/^POST //p' <<<"${sockprobe}")"
+    [[ "${post:-000}" == 000 ]] && unreached+="POST /_ping "
     if [[ -n "${unreached}" ]]; then
       bad "a container on gw_socket could not reach docker-socket-proxy:2375 for: ${unreached% }"
     elif [[ -n "${served}" ]]; then
       bad "the socket proxy hands every gw_socket member what it should refuse: ${served% }"
       printf '      any file in any container, WireGuard keys included: make validate names what is wrong; docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
+    elif [[ "${post}" != 403 ]]; then
+      bad "the socket proxy answered a POST to /_ping ${post}, not 403, so it passes writes to Docker: every gw_socket member may create a network and join a container to it"
+      printf '      make validate names a variable that turns it on; docker compose up -d --force-recreate docker-socket-proxy applies stacks/core.yaml\n'
     elif [[ -n "${refused}" ]]; then
       bad "the socket proxy refuses what Traefik, Dozzle or Vector need: ${refused% }"
     else
-      pass "the socket proxy refuses container archive, export, changes, top and attach, and serves the list, json, logs and stats"
+      pass "the socket proxy refuses a POST, container archive, export, changes, top and attach, and serves the list, json, logs and stats"
     fi
   fi
 fi
@@ -1008,6 +1049,20 @@ else
     else
       bad "the admin dashboard's MCP endpoint answers ${mcp:-nothing}, not 404: HOMEPAGE_MCP_ENABLED is set on gw-homepage"
     fi
+  fi
+
+  # The dashboard proxy's entrypoint renders dashboard.cfg into
+  # /tmp/haproxy.cfg at each start, as docker-socket-proxy's does its
+  # template, so a policy changed since its last start sits unread while
+  # the probes below still pass. Its policy names no ${BIND_CONFIG}, so the
+  # render is the file as it is.
+  dash_cfg="$(timeout 20 docker exec gw-dashboard-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  if [[ -z "${dash_cfg}" ]]; then
+    skip "whether the dashboard's socket proxy runs this checkout's policy — /tmp/haproxy.cfg could not be read in gw-dashboard-socket-proxy"
+  elif [[ "${dash_cfg}" != "$(cat config/static/socket-proxy/dashboard.cfg)" ]]; then
+    bad "gw-dashboard-socket-proxy started from another policy than config/static/socket-proxy/dashboard.cfg: docker compose up -d --force-recreate dashboard-socket-proxy"
+  else
+    pass "gw-dashboard-socket-proxy runs this checkout's policy"
   fi
 
   # Then from inside Homepage, as Homepage asks: dashboard-socket-proxy for
@@ -1561,6 +1616,67 @@ else
     pass "nftables.service stops on the gateway's own tables, not the whole ruleset"
   else
     bad "nftables.service's stop is not the gateway's, or /etc/nftables-gateway-stop.nft differs from config/static/nftables/gateway-stop.nft: sudo ./scripts/dmz-setup.sh"
+  fi
+fi
+
+# Everything above reads files, containers and the bouncer's table; this is
+# what says the gateway's own ruleset is in force. dmz-setup.sh loads it and
+# enables nftables.service without starting it, so the unit reads inactive
+# until the first boot after an install, and only enabled, or failed, says
+# anything about the next one.
+at_boot=""
+if ! need systemctl; then
+  skip "whether nftables.service loads the gateway's ruleset at boot — systemctl is not available"
+elif ! systemctl is-enabled --quiet nftables.service 2>/dev/null; then
+  bad "nftables.service is not enabled, so the gateway's ruleset is not loaded at the next boot: sudo ./scripts/dmz-setup.sh"
+elif [[ "$(systemctl is-active nftables.service 2>/dev/null)" == failed ]]; then
+  bad "nftables.service failed, so the gateway's ruleset did not load at boot: journalctl -u nftables.service says why"
+else
+  at_boot=", and nftables.service, enabled, loads it at boot"
+fi
+if ! need nft; then
+  skip "the gateway's ruleset — nft is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
+  if ! gw_table="$("${nftq[@]}" list table inet gateway 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "the gateway's ruleset — nft needs root; re-run with sudo to check it"
+    else
+      bad "table inet gateway is not loaded, so nothing but Docker's rules filters this host: sudo ./scripts/dmz-setup.sh"
+    fi
+  else
+    accepting=""
+    for chain in input forward; do
+      hook="$(awk -v c="${chain}" '$1 == "chain" && $2 == c { f = 1; next } f && / hook / { print; exit }' <<<"${gw_table}")"
+      [[ "${hook}" == *"hook ${chain} "*"policy drop;"* ]] || accepting+="${chain} "
+    done
+    if [[ -n "${accepting}" ]]; then
+      bad "in table inet gateway, not at policy drop: ${accepting% } — what no rule names passes there: sudo ./scripts/dmz-setup.sh"
+    else
+      pass "table inet gateway is loaded, its input and forward chains at policy drop${at_boot}"
+    fi
+  fi
+fi
+
+# dockerd sets iptables' FORWARD policy to DROP when it turns forwarding on
+# itself, as on a fresh install before host-prep.sh's sysctl, and nothing sets
+# it back until a reboot. Docker's chain comes after gateway.nft's forward
+# chain, so that DROP takes what gateway.nft accepts and no rule of Docker's
+# does: the DMZ's traffic to the internet, and the LAN's to the DMZ.
+if ! need iptables; then
+  skip "iptables' FORWARD policy — iptables is not installed"
+else
+  if [[ "${EUID}" -eq 0 ]]; then iptq=(iptables); else iptq=(sudo -n iptables); fi
+  if ! fwd_rules="$("${iptq[@]}" -S FORWARD 2>/dev/null)"; then
+    if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "iptables' FORWARD policy — iptables needs root; re-run with sudo to check it"
+    else
+      bad "could not read iptables' FORWARD chain, so whether it drops what gateway.nft forwards is unknown"
+    fi
+  elif grep -qx -- '-P FORWARD DROP' <<<"${fwd_rules}"; then
+    bad "iptables' FORWARD policy is DROP, which Docker set when it turned forwarding on: DMZ hosts reach no internet, and the LAN no DMZ host — sudo ./scripts/dmz-setup.sh sets ACCEPT once its ruleset is kept"
+  else
+    pass "iptables' FORWARD policy is not DROP, so what gateway.nft's forward chain accepts is forwarded"
   fi
 fi
 

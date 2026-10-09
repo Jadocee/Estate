@@ -465,6 +465,7 @@ def declared():
     state["mfa"] = {
         "name": mfa["identifiers"]["name"],
         "not_configured_action": mfa["attrs"].get("not_configured_action"),
+        "last_auth_threshold": mfa["attrs"].get("last_auth_threshold"),
         "device_classes": sorted(mfa["attrs"].get("device_classes") or []),
         "configuration_stages": sorted(label(s, {}) for s in mfa["attrs"].get("configuration_stages") or [])}
     brand = next((e for e in require if e["model"] == "authentik_brands.brand"), None)
@@ -656,6 +657,16 @@ def compare(want, have, check=False):
         elif hm["not_configured_action"] != wm["not_configured_action"]:
             out.append(("require-mfa.yaml", "the MFA stage says %r, not %r: a login with no second factor "
                         "gets through" % (hm["not_configured_action"], wm["not_configured_action"])))
+        # Judged too: above zero, a browser that presented a factor within the
+        # threshold skips the stage on a cookie (stage.py:368-414 at 2026.8.3).
+        if wm["last_auth_threshold"] != "seconds=0":
+            out.append(("require-mfa.yaml", "require-mfa.yaml sets the MFA stage's last_auth_threshold to %r, not "
+                        "'seconds=0': a browser that presented a second factor within it signs in without one"
+                        % wm["last_auth_threshold"]))
+        elif hm["last_auth_threshold"] != wm["last_auth_threshold"]:
+            out.append(("require-mfa.yaml", "the MFA stage's last_auth_threshold is %r, not %r: a browser that "
+                        "presented a second factor within it signs in without one"
+                        % (hm["last_auth_threshold"], wm["last_auth_threshold"])))
         for key in ("device_classes", "configuration_stages"):
             if hm[key] != wm[key]:
                 out.append(("require-mfa.yaml", "the MFA stage's %s are %s, not %s"
@@ -851,6 +862,7 @@ mfa = AuthenticatorValidateStage.objects.filter(name=MFA_STAGE).first()
 if mfa:
     state["mfa"] = {
         "name": mfa.name, "not_configured_action": mfa.not_configured_action,
+        "last_auth_threshold": mfa.last_auth_threshold,
         "device_classes": sorted(mfa.device_classes),
         "configuration_stages": sorted(s.name for s in mfa.configuration_stages.all())}
 # The flow auth.<domain> signs people in through: its brand's, picked as a

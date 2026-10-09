@@ -58,11 +58,16 @@ required=(
 
 # Tested against the FILE, not the environment: an exported value would
 # otherwise satisfy this check while .env - the thing Compose reads - lacks it.
+# The value is load_env's, from the key's last line, as Compose's is too.
 for var in "${required[@]}"; do
-  if ! grep -qE "^[[:space:]]*${var}=." .env; then
+  if ! grep -qE "^${var}=" .env || [[ -z "${!var:-}" ]]; then
     bad "${var} is missing or empty in .env"
   fi
 done
+dupes="$(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env | sort | uniq -d | tr '\n' ' ')"
+if [[ -n "${dupes}" ]]; then
+  bad ".env defines ${dupes% } more than once: Compose and the scripts read the last line alone, so an earlier one changes nothing — keep one"
+fi
 
 # A value still as .env.example ships it is a placeholder, whatever it looks
 # like: the example once carried a real-looking DOMAIN and WG_HOST that no
@@ -806,6 +811,103 @@ else
   pass "the WireGuard geoblock renders $([[ -n "${GEO_ALLOW:-}" ]] && echo "for ${GEO_ALLOW}" || echo "only when GEO_ALLOW is set, so none exists now")"
 fi
 
+# Squid shares gw_edge with every admin UI and answers the LAN, the containers
+# and the media VM, so internal_dst holds every segment .env declares, the IoT
+# network's included, and every private range, where any other segment at
+# home sits, and is denied ahead of every allow: a range it misses is proxied
+# to past every chain and firewall rule (observed with Squid 7.2).
+# Read as Squid reads conf.d (src/cache_cf.cc parseOneConfigFile at
+# SQUID_7_2): files in glob order, a line ended at a \r, a leading # a
+# comment, a trailing backslash joining the next line.
+if ! squid="$(LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
+              DOCKER_SUBNET="${DOCKER_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+              python3 - "${RENDERED}/squid" 2>&1 <<'SQUIDPY'
+import glob, ipaddress, os, sys
+
+out, lines, held = [], [], ""
+paths = sorted(glob.glob(os.path.join(sys.argv[1], "*.conf")))
+if not paths:
+    out.append("FAIL no Squid configuration rendered, so what Squid refuses is unverified")
+for path in paths:
+    for raw in open(path, "rb").read().decode("utf-8", "replace").split("\n"):
+        line = raw.split("\r", 1)[0].lstrip()
+        if not line or line.startswith("#"):
+            continue
+        held += line
+        if held.endswith("\\"):
+            held = held[:-1]
+            continue
+        lines.append(held.split())
+        held = ""
+odd = sorted({w[0] for w in lines if w[0] in ("if", "else", "endif", "include")})
+if odd:
+    out.append("FAIL the rendered Squid configuration holds %s, which this check does not follow, so what Squid "
+               "refuses is unverified" % ", ".join(odd))
+
+nets = []
+for w in lines:
+    if w[:3] != ["acl", "internal_dst", "dst"]:
+        continue
+    # A form read here as no range at all can only fail the check below.
+    for value in w[3:]:
+        try:
+            nets.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            pass
+
+rules = [w[1:] for w in lines if w[0] == "http_access"]
+deny = next((i for i, r in enumerate(rules) if r == ["deny", "internal_dst"]), None)
+allow = next((i for i, r in enumerate(rules) if r[:1] == ["allow"]), None)
+if deny is None or (allow is not None and allow < deny):
+    out.append("FAIL Squid does not deny internal_dst ahead of every http_access allow, so each source it allows is "
+               "proxied to every private destination")
+
+def uncovered(target, nets):
+    remaining = [target]
+    for net in nets:
+        keep = []
+        for part in remaining:
+            if net.version != part.version:
+                keep.append(part)
+            elif part.subnet_of(net):
+                pass
+            elif net.subnet_of(part):
+                keep.extend(part.address_exclude(net))
+            else:
+                keep.append(part)
+        remaining = keep
+    return remaining
+
+for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET"):
+    try:
+        target = ipaddress.ip_network(os.environ[name], strict=False)
+    except ValueError:
+        continue
+    left = uncovered(target, nets)
+    if left:
+        out.append("FAIL Squid's internal_dst leaves %s of %s %s out, so a LAN client, a container or the media VM "
+                   "reaches it through 3128" % (", ".join(map(str, left)), name, target))
+for target in map(ipaddress.ip_network, ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16")):
+    left = uncovered(target, nets)
+    if left:
+        out.append("FAIL Squid's internal_dst leaves the private range %s out%s, so Squid proxies there for a LAN "
+                   "client, a container or the media VM" % (target, "" if left == [target] else
+                                                           ", but for what the declared ranges hold of it"))
+print("\n".join(out + ["DONE"]))
+SQUIDPY
+  )" || [[ "${squid}" != *DONE ]]; then
+  squid="FAIL the Squid internal_dst check did not run to completion - unverified, not passed"
+else
+  squid="${squid%DONE}"
+fi
+if [[ -z "${squid//[[:space:]]/}" ]]; then
+  pass "Squid denies every private range ahead of every allow, and with them the LAN, WireGuard, DMZ$([[ -n "${IOT_SUBNET:-}" ]] && echo ", container and IoT" || echo " and container") subnets"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${squid}"
+fi
+
 # security.txt as it is served (RFC 9116 §2.5): one Contact, a URI that is
 # mailto:, tel: or https:, one Expires, an RFC 3339 date-time after which a
 # reader takes the file as stale, and no field the RFC does not name. Expires
@@ -982,6 +1084,9 @@ others = [v for v in srv.get("volumes") or [] if v.get("target") != "/app/config
 if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
     problems.append("homepage mounts %s beside its configuration, where dashboard-socket-proxy's socket volume, "
                     "read-only, is all it needs" % (", ".join(str(v.get("target")) for v in others) or "nothing"))
+if srv.get("volumes_from"):
+    problems.append("homepage takes the mounts of %s by volumes_from, beside its configuration and "
+                    "dashboard-socket-proxy's socket volume, which are all it needs" % ", ".join(srv["volumes_from"]))
 if str(srv.get("user") or "0").split(":")[0] in ("0", "root"):
     problems.append("homepage runs as root")
 if srv.get("read_only") is not True:
@@ -1562,17 +1667,37 @@ else:
             problems.append("the marked rule lets through: %s" % " ".join(let_through))
         if broken:
             problems.append("the marked rule refuses what Traefik, Dozzle or Vector call: %s" % " ".join(broken))
+# Each env() the template reads opens part of Docker's API to every member of
+# gw_socket, and POST opens every method on it: with POST=1 one created a
+# network and joined a container to it (observed on v0.5.0). Only what Traefik,
+# Dozzle and Vector call may be on, and the image sets the rest to 0. HAProxy
+# reads a value as true when it starts with a nonzero integer, so "true" is
+# off and "1 " is on (3.4.0 src/sample.c c_str2int; observed on 3.4.2).
+CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS", "NETWORKS", "INFO"}
+env = svc.get("environment") or {}
+for name in sorted(set(re.findall(r"\benv\(([A-Za-z0-9_]+)\)", raw.decode("ascii", "replace"))) - CALLED):
+    value = env.get(name)
+    if value is None or not int(re.match(r"[-+]?([0-9]*)", str(value)).group(1) or 0):
+        continue
+    if name == "POST":
+        problems.append("docker-socket-proxy sets POST to %r, which HAProxy reads as true, so every member of "
+                        "gw_socket may write to Docker through it as well as read: create a network and join "
+                        "a container to it, among the rest" % value)
+    else:
+        problems.append("docker-socket-proxy sets %s to %r, which HAProxy reads as true, so every member of "
+                        "gw_socket is served what it opens, which Traefik, Dozzle and Vector never call"
+                        % (name, value))
 print("\n".join(problems) if problems else "CLEAN")
 PROXYPY
   )"
   proxy_image="$(sed -n 's/^image //p' <<<"${proxycheck}")"
   proxycheck="$(sed '/^image /d' <<<"${proxycheck}")"
   if [[ "${proxycheck}" == CLEAN ]]; then
-    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers"
+    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers, and opens only what its readers call, for GET alone"
   elif [[ "${proxycheck}" == UNREADABLE ]]; then
     bad "could not read docker-socket-proxy from 'docker compose config' — what CONTAINERS=1 serves is unverified"
   else
-    bad "the socket proxy's template does not confine CONTAINERS=1, or the check itself failed:"
+    bad "the socket proxy's template or environment serves more than its readers call, or the check itself failed:"
     printf '%s\n' "${proxycheck}" | sed 's/^/      /'
   fi
   # The recorded hash is only as good as the copy it was taken from; where the
@@ -1729,6 +1854,91 @@ DNSNETPY
   fi
 else
   note "python3 absent — AdGuard's published addresses and Unbound's address were not checked"
+fi
+
+# Authentik keeps uploads below /data/media, which its image links to /media,
+# outside the volume. Copied onto a fresh gw_authentik_media, the link puts
+# every upload in the container's own layer, lost at a recreate and never
+# backed up, so both services mount the volume nocopy.
+if command -v python3 >/dev/null; then
+  akmedia="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'AKMEDIAPY'
+import json, sys
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+    pair = [(name, services[name]) for name in ("authentik-server", "authentik-worker")]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+for name, svc in pair:
+    data = [v for v in svc.get("volumes") or [] if v.get("target") == "/data"]
+    if not data or data[0].get("type") != "volume" or data[0].get("source") != "authentik-media":
+        problems.append("%s does not mount gw_authentik_media at /data, where Authentik keeps its uploads" % name)
+    elif not (data[0].get("volume") or {}).get("nocopy"):
+        problems.append("%s mounts gw_authentik_media at /data without nocopy - on a fresh volume Docker copies "
+                        "the image's /data/media link to /media into it, and every upload lands in the "
+                        "container's own layer, lost at a recreate and never backed up" % name)
+print("\n".join(problems) if problems else "CLEAN")
+AKMEDIAPY
+)"
+  if [[ "${akmedia}" == CLEAN ]]; then
+    pass "Authentik's server and worker mount gw_authentik_media at /data nocopy, so uploads stay in the volume backup.sh archives"
+  elif [[ "${akmedia}" == UNREADABLE ]]; then
+    bad "could not read authentik-server and authentik-worker from 'docker compose config' — where Authentik's uploads land is unverified"
+  else
+    bad "Authentik's uploads would not stay in gw_authentik_media, or the check failed:"
+    printf '%s\n' "${akmedia}" | sed 's/^/      /'
+  fi
+else
+  note "python3 absent — Authentik's media volume was not checked"
+fi
+
+# WG_PORT is the port the router forwards here, and wg-easy, on the host's
+# network, binds it on every address. A UDP port another service publishes on
+# every address, PI_LAN_IP or DNS_VIP - Traefik's 443 for HTTP/3, AdGuard's 53 -
+# cannot be it as well: whichever of the two starts second cannot bind it.
+if command -v python3 >/dev/null; then
+  wgport="$(WG_PORT="${WG_PORT:-}" PI_LAN_IP="${PI_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
+            python3 - "${RENDERED}/.compose.json" 2>&1 <<'WGPORTPY'
+import json, os, re, sys
+
+port = os.environ["WG_PORT"]
+if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
+    print("FAIL WG_PORT %r is not a port from 1 to 65535, so WireGuard cannot listen where the router "
+          "forwards" % port)
+    sys.exit(0)
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+here = {"", "0.0.0.0", "::", os.environ["PI_LAN_IP"], os.environ["DNS_VIP"]}
+clash = set()
+for name, svc in services.items():
+    for p in svc.get("ports") or []:
+        span = str(p.get("published") or "").partition("-")
+        if name == "wg-easy" or (p.get("protocol") or "tcp") != "udp" or (p.get("host_ip") or "") not in here \
+                or not span[0]:
+            continue
+        if int(span[0]) <= int(port) <= int(span[2] or span[0]):
+            clash.add(name)
+print("FAIL WG_PORT %s is a UDP port %s publishes on this host too, so it and wg-easy cannot both bind it"
+      % (port, " and ".join(sorted(clash))) if clash else "CLEAN")
+WGPORTPY
+)"
+  if [[ "${wgport}" == CLEAN ]]; then
+    pass "WG_PORT ${WG_PORT} is a port, and no service publishes it over UDP where wg-easy binds it"
+  elif [[ "${wgport}" == UNREADABLE ]]; then
+    bad "could not read the published ports from 'docker compose config' — whether WG_PORT collides with one is unverified"
+  elif [[ "${wgport}" == FAIL* && "${wgport}" != *$'\n'* ]]; then
+    bad "${wgport#FAIL }"
+  else
+    bad "the WG_PORT check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${wgport}" | sed 's/^/      /' | head -n 20
+  fi
+else
+  note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
 # adguardhome-sync v0.9.3 exits 0 whatever happens and, at its defaults, never
@@ -2050,8 +2260,8 @@ fi
 # Traefik leaves alone: with no forwardedHeadersTrustedIPs its pool is empty,
 # and getIP takes the rightmost value whoever sent it (ip.go:23-43, 96-129).
 if python3 -c 'import yaml' 2>/dev/null; then
-  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${RENDERED}/traefik/dynamic" 2>&1 <<'FWDPY'
-import os, sys, yaml
+  forwarding="$(python3 - "${RENDERED}/traefik/traefik.yaml" 2>&1 <<'FWDPY'
+import sys, yaml
 try:
     eps = (yaml.safe_load(open(sys.argv[1])) or {}).get("entryPoints") or {}
 except (OSError, yaml.YAMLError) as exc:
@@ -2062,41 +2272,17 @@ trusting = [name for name, ep in eps.items()
             if isinstance(ep, dict) and any(str(k).lower() == "forwardedheaders" for k in ep)]
 if trusting:
     print("EP " + " ".join(trusting))
-# Traefik hands a plugin its options through mapstructure, which matches them
-# without regard to case.
-if not os.path.isdir(sys.argv[2]):
-    sys.exit("the rendered traefik/dynamic is missing")
-for root, _, names in sorted(os.walk(sys.argv[2])):
-    for f in sorted(n for n in names if n.endswith((".yaml", ".yml"))):
-        try:
-            doc = yaml.safe_load(open(os.path.join(root, f))) or {}
-        except (OSError, yaml.YAMLError) as exc:
-            sys.exit(f"could not read the rendered {f}: {exc}")
-        http = {str(k).lower(): v for k, v in doc.items()}.get("http") if isinstance(doc, dict) else None
-        mws = {str(k).lower(): v for k, v in http.items()}.get("middlewares") if isinstance(http, dict) else None
-        for name, mw in (mws or {}).items():
-            plugin = {str(k).lower(): v for k, v in mw.items()}.get("plugin") if isinstance(mw, dict) else None
-            for conf in (plugin or {}).values():
-                for key in (conf or {}) if isinstance(conf, dict) else ():
-                    if str(key).lower() in ("forwardedheaderscustomname", "forwardedheaderstrustedips"):
-                        print("MW %s %s" % (name, key))
 print("CLEAN")
 FWDPY
 )"
   if [[ "${forwarding}" == CLEAN ]]; then
-    pass "no Traefik entry point trusts a caller's X-Forwarded-For, and no plugin middleware names a forwarded header"
-  elif [[ "${forwarding}" =~ ^((EP|MW) [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
-    while read -r kind what; do
-      case "${kind}" in
-        EP)
-          bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
-          printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
-          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
-        MW)
-          bad "middleware ${what% *} sets ${what##* } - the CrowdSec plugin must judge the TCP peer, as lan-only"
-          printf '      does; a header it took the client from would let a caller name a trusted address\n'
-          printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n' ;;
-      esac
+    pass "no Traefik entry point trusts a caller's X-Forwarded-For"
+  elif [[ "${forwarding}" =~ ^(EP [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
+    while read -r _ what; do
+      [[ -n "${what}" ]] || continue
+      bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
+      printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
+      printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n'
     done <<<"${forwarding%CLEAN}"
   else
     bad "the Traefik forwardedHeaders check itself failed:"
@@ -4063,6 +4249,44 @@ else
   note "PyYAML absent — Traefik's routers NOT read, so invariants 2, 3, 12 and 13 are NOT verified"
 fi
 
+# Nor may a plugin middleware name a forwarded header:
+# forwardedHeadersTrustedIPs and forwardedHeadersCustomName hand the CrowdSec
+# plugin a client address of the caller's choosing (the forwardedHeaders check
+# above). Judged from the model, as Traefik loads its middlewares: reading the
+# .yaml and .yml files alone passed the same middleware written in a .toml.
+if [[ -s "${TRAEFIK_MODEL}" ]]; then
+  plugin_fwd="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'PLUGINFWDPY'
+import json, sys
+
+# Traefik hands a plugin its options through mapstructure, which matches them
+# without regard to case, and the model holds every name folded.
+NAMES = {"forwardedheaderstrustedips": "forwardedHeadersTrustedIPs",
+         "forwardedheaderscustomname": "forwardedHeadersCustomName"}
+for key, mw in sorted(json.load(open(sys.argv[1]))["http"]["middlewares"].items()):
+    plugins = mw.get("plugin") if isinstance(mw.get("plugin"), dict) else {}
+    for conf in (c for c in plugins.values() if isinstance(c, dict)):
+        for option in sorted(NAMES[k] for k in conf if k in NAMES):
+            print("MW %s %s %s" % (key, option, mw.get("source")))
+print("CLEAN")
+PLUGINFWDPY
+)"
+  if [[ "${plugin_fwd}" == CLEAN ]]; then
+    pass "no plugin middleware names a forwarded header, in any file or label Traefik reads"
+  elif [[ "${plugin_fwd}" =~ ^(MW [^$'\n']+$'\n')+CLEAN$ ]]; then
+    while read -r _ name option source; do
+      [[ -n "${name}" ]] || continue
+      bad "middleware ${name} sets ${option} (${source}) - the CrowdSec plugin must judge the TCP peer, as lan-only"
+      printf '      does; a header it took the client from would let a caller name a trusted address\n'
+      printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n'
+    done <<<"${plugin_fwd%CLEAN}"
+  else
+    bad "the plugin middlewares' forwarded-header check itself failed:"
+    printf '%s\n' "${plugin_fwd}" | sed 's/^/      /'
+  fi
+else
+  note "Traefik's middlewares were not read (see above) — no plugin middleware's forwarded-header options were checked"
+fi
+
 # ---------------------------------------------------------------------------
 # Invariant 2: every router carries exactly one chain. A router with no
 # middlewares is an unprotected route, whatever it points at, and one on a bare
@@ -4176,7 +4400,7 @@ ROUTESPY
       bad "a router would answer the internet (AGENTS.md invariant 3):"
       printf '%s\n' "${inv3}"
     elif [[ "${http_routers}" -gt 0 ]]; then
-      pass "all $((http_routers + stream_routers)) routers refuse the internet by themselves: each carries lan-only, home-only or admin-only"
+      pass "all $((http_routers + stream_routers)) routers carry lan-only, home-only or admin-only, chains expanded"
     fi
     if [[ -n "${strayid}" ]]; then
       bad "chain-identity is reserved for Authentik's own routes:"
@@ -4192,6 +4416,8 @@ fi
 # stage for anyone without a device, so the blueprint that changes that is the
 # whole of the requirement: it must say so, and be mounted where the worker
 # looks. A missing host directory would mount empty and enforce nothing.
+# Its threshold must be zero, or a browser that presented a factor within it
+# skips the stage on a cookie.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! mfa="$(python3 - config/static/authentik/blueprints/require-mfa.yaml stacks/identity.yaml 2>&1 <<'MFAPY'
@@ -4227,6 +4453,12 @@ else:
     if attrs.get("not_configured_action") != "configure":
         problems.append("not_configured_action is %r, not 'configure': a login with no second factor still passes"
                         % attrs.get("not_configured_action"))
+    if "last_auth_threshold" not in attrs:
+        problems.append("last_auth_threshold is not set, so one set in Authentik's UI stands, and a browser that "
+                        "presented a second factor within it signs in without one")
+    elif attrs["last_auth_threshold"] != "seconds=0":
+        problems.append("last_auth_threshold is %r, not 'seconds=0': a browser that presented a second factor "
+                        "within it signs in without one" % attrs["last_auth_threshold"])
     found = [s for s in attrs.get("configuration_stages") or [] if isinstance(s, tuple) and s[0] == "Find"]
     if not found:
         problems.append("no configuration stage is named, and Authentik refuses 'configure' without one")
@@ -4649,7 +4881,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
-# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.1.2), and a key outlives the
+# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.3.0), and a key outlives the
 # session and the groups it was made with. Each request below must be taken on
 # mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
 # none, as Traefik v3.7.14 chooses: the highest priority, a rule's length
@@ -5200,7 +5432,7 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   dashboard_rc=0
   dashboard="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" "${RENDERED}/homepage" 2>&1 <<'DASHBOARDPY'
-import json, os, sys, yaml
+import json, os, re, sys, yaml
 
 compose, root, tree = sys.argv[1:4]
 try:
@@ -5231,6 +5463,18 @@ if mounting != ["dashboard-socket-proxy", "docker-socket-proxy"]:
     problems.append("%s mount Docker's own socket or a directory above it, which the two socket proxies alone may "
                     "(AGENTS.md invariant 1): whoever reaches it can start a container as root"
                     % (", ".join(mounting) or "nothing"))
+# volumes_from hands a service every mount of the one it names, by service or
+# container name, and the proxies' and Homepage's mounts are Docker's socket
+# or the dashboard's.
+holders = {"docker-socket-proxy", "dashboard-socket-proxy", "homepage"}
+held = holders | {services[n].get("container_name") for n in holders if n in services} - {None}
+for name, s in sorted(services.items()):
+    taken = [ref for ref in s.get("volumes_from") or []
+             if (ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in held]
+    if taken:
+        problems.append("%s takes the mounts of %s by volumes_from, and with them Docker's socket or the dashboard's, "
+                        "which the two socket proxies and homepage alone may hold (AGENTS.md invariant 1)"
+                        % (name, ", ".join(taken)))
 if proxy is None:
     problems.append("no dashboard-socket-proxy serves the admin dashboard's container list")
 else:
@@ -5268,11 +5512,23 @@ else:
             home_dir = hm[0]["target"]
         else:
             problems.append("homepage does not mount the dashboard's socket volume read-only")
+        # Read as the socket proxy's template is above: HAProxy splits at \n
+        # alone and ends a line at a \r as at a #, so `#\r http-request deny`
+        # was a comment to HAProxy, which then served everything, and a rule
+        # to a check splitting lines as Python does (observed on 3.4.2).
         try:
-            lines = [l.strip() for l in open(cfg_path) if l.strip() and not l.strip().startswith("#")]
+            raw = open(cfg_path, "rb").read().split(b"\n")
         except OSError as exc:
-            lines = []
+            raw = []
             problems.append("config/static/socket-proxy/dashboard.cfg cannot be read: %s" % exc)
+        stray = [n for n, l in enumerate(raw, 1) if re.search(rb"[^\t -~]", l)]
+        if stray:
+            problems.append("config/static/socket-proxy/dashboard.cfg holds a byte other than printable ASCII, a tab "
+                            "or a newline on line %s%s, which HAProxy may read otherwise than this check, so what it "
+                            "serves is unverified" % (", ".join(map(str, stray[:5])),
+                                                      " and %d more" % (len(stray) - 5) if len(stray) > 5 else ""))
+        lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
+                 if l.strip() and not l.strip().startswith("#")]
         want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
         if lines and lines != want:
             n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
@@ -5682,7 +5938,7 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
                  VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
-                 WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" \
+                 WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
                  python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
 import ipaddress, json, os, re, sys
 
@@ -5742,8 +5998,7 @@ if not internal_ranges:
     out.append("FAIL lan-only is not defined, or declares no sourceRange")
 
 admin = [n for n in (parse("admin-only", r) for r in admin_ranges) if n is not None]
-for r in internal_ranges:
-    parse("lan-only", r)
+internal = [n for n in (parse("lan-only", r) for r in internal_ranges) if n is not None]
 
 chain_admin, chain_internal = chain("chain-admin"), chain("chain-internal")
 if not chain_admin or not chain_internal:
@@ -5853,6 +6108,48 @@ for n in admin:
                    % (n, "outside WG_ADMIN_SUBNET" if admin_peers else "while WG_ADMIN_SUBNET is empty",
                       " (%s)" % admin_peers if admin_peers else ""))
 
+# The router check knows lan-only and admin-only by name alone, so each admits
+# exactly the ranges middlewares.yaml.tmpl gives it from .env: one more is
+# answered on every router carrying it. The CrowdSec plugin lets a caller in
+# its clientTrustedIPs through with no ban lookup and no AppSec, so those are
+# lan-only's (AGENTS.md §4): one more is a source the tripwire never judges.
+def defined(*names):
+    nets = {}
+    for name in names:
+        try:
+            nets[name] = ipaddress.ip_network(os.environ[name], strict=False)
+        except ValueError:
+            pass
+    return nets
+
+lan_wg = defined("LAN_SUBNET", "WG_SUBNET")
+held = []
+if internal_ranges:
+    held.append(("lan-only", "admit", internal, lan_wg, "and every router carrying it answers there",
+                 "which every router carrying it must answer"))
+if admin_ranges:
+    held.append(("admin-only", "admit", admin,
+                 defined("ADMIN_SUBNET", *(["WG_ADMIN_SUBNET"] if os.environ["WG_ADMIN_SUBNET"] else [])),
+                 "and chain-admin answers there", "which chain-admin must answer"))
+plugin = ((mw.get("crowdsec") or {}).get("plugin") or {}).get("crowdsec")
+if isinstance(plugin, dict):
+    # Traefik hands a plugin a string split at its commas (mapstructure's
+    # StringToSliceHookFunc), and the plugin trims each entry.
+    raw = plugin.get("clienttrustedips") or []
+    trusted = [n for n in (parse("the CrowdSec plugin's clientTrustedIPs", str(r).strip())
+                           for r in (raw if isinstance(raw, list) else str(raw).split(","))) if n is not None]
+    held.append(("the CrowdSec plugin", "trust", trusted, lan_wg,
+                 "and lets a caller there through with no ban lookup and no AppSec",
+                 "so AppSec inspects, and may refuse, the household's requests from there"))
+else:
+    out.append("FAIL crowdsec is not defined as the CrowdSec plugin, so what its chains let past it is unverified")
+for who, verb, got, want, beyond, lacking in held:
+    for n in sorted(set(got) - set(want.values()), key=str):
+        out.append("FAIL %s %ss %s beyond %s, %s" % (who, verb, n, " and ".join(want), beyond))
+    for name, n in want.items():
+        if n not in got:
+            out.append("FAIL %s does not %s %s %s, %s" % (who, verb, name, n, lacking))
+
 # The recovery tools' own routers, by name, so a route moved back onto
 # chain-internal is seen whatever the chains say.
 routers = model["routers"]
@@ -5894,6 +6191,7 @@ CHAINPY
   if [[ -z "${chains//[[:space:]]/}" ]]; then
     pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
     pass "the recovery tools are on chain-recovery, the LAN alone; peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
+    pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue
@@ -6096,8 +6394,7 @@ fi
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.
 # ---------------------------------------------------------------------------
-if ! bridges="$(python3 - config/templates/nftables/gateway.nft.tmpl config/templates/nftables/standby.nft.tmpl \
-                 2>&1 <<'BRIDGEPY'
+if ! bridges="$(python3 - config/templates/nftables/*.nft.tmpl 2>&1 <<'BRIDGEPY'
 import pathlib, re, sys
 
 prep = pathlib.Path("scripts/host-prep.sh").read_text()
@@ -6162,9 +6459,9 @@ else
   bridge_count="${BASH_REMATCH[1]}"
   bridge_problems="$(printf '%s' "${bridges%COUNT=*}" | sed '/^[[:space:]]*$/d')"
   if [[ -z "${bridge_problems}" ]]; then
-    pass "${bridge_count} container bridges are named identically in host-prep.sh and every rule of gateway.nft, and every accept names its interfaces outright"
+    pass "${bridge_count} container bridges are named identically in host-prep.sh and every rule under config/templates/nftables, and every accept names its interfaces outright"
   else
-    bad "the container bridge names have drifted between host-prep.sh and gateway.nft:"
+    bad "the container bridge names have drifted between host-prep.sh and config/templates/nftables:"
     printf '%s\n' "${bridge_problems}"
   fi
 fi
@@ -6384,6 +6681,7 @@ def keepalived(path):
     conf["virtual_ipaddress"] = re.findall(r"(?ms)^virtual_ipaddress \{\n(.*?)\n?\}", text)
     for name, body in re.findall(r"(?ms)^vrrp_script (\w+) \{\n(.*?)\n?\}", text):
         conf["script " + name] = body.splitlines()
+    conf["lines"] = lines
     return conf
 
 def adguard(body):
@@ -6424,6 +6722,76 @@ else:
               "MASTERs, and differing scripts break the priority order: %s" % ", ".join(diff))
     else:
         print("OK   VRRP version, router id, advert interval, VIP and health scripts agree")
+
+# What the parameters above do not make: the priority order docs/07-standby.md
+# §3 sets out. Each node's base priority and weights, the Pi's preempt_delay and
+# handover, no nopreempt to keep either deferring to a node it should outbid,
+# the same probes tracked on both, and each taking adverts from the other alone,
+# at TTL 255.
+def blocks(lines):
+    root, stack = [], []
+    for line in lines:
+        if line.endswith("{"):
+            node = (line[:-1].strip(), [])
+            (stack[-1][1] if stack else root).append(node)
+            stack.append(node)
+        elif line == "}":
+            if not stack:
+                return None
+            stack.pop()
+        else:
+            (stack[-1][1] if stack else root).append((line, None))
+    return None if stack else root
+
+def order(conf, node, peer, priority, delay, weights, handover):
+    tree = blocks(conf["lines"])
+    if tree is None:
+        return ["%s's template does not close every block it opens" % node]
+    inst = [kids for head, kids in tree if kids is not None and head.startswith("vrrp_instance ")]
+    if len(inst) != 1:
+        return ["%s's template has %d vrrp_instance blocks, not one" % (node, len(inst))]
+    keys = [line.split() for line, kids in inst[0] if kids is None]
+    sub = {head: [line for line, _ in kids] for head, kids in inst[0] if kids is not None}
+    value = lambda key: [k[1] if len(k) > 1 else "" for k in keys if k[0] == key]
+    wrong = []
+    if value("priority") != [priority]:
+        wrong.append("%s's priority is %s, not %s" % (node, " ".join(value("priority")) or "unset", priority))
+    if value("preempt_delay") != ([delay] if delay else []):
+        wrong.append("%s's preempt_delay is %s, not %s" % (node, " ".join(value("preempt_delay")) or "unset",
+                                                           delay or "unset"))
+    if value("nopreempt"):
+        wrong.append("%s sets nopreempt" % node)
+    if sorted(sub.get("track_script") or []) != ["adguard", "clock", "unbound"]:
+        wrong.append("%s tracks %s, not adguard, unbound and clock" % (node, ", ".join(sub.get("track_script") or [])
+                                                                        or "no script"))
+    if sub.get("unicast_peer") != ["<%s> min_ttl 255 max_ttl 255" % peer]:
+        wrong.append("%s's unicast_peer is %s, not <%s> min_ttl 255 max_ttl 255"
+                     % (node, " / ".join(sub.get("unicast_peer") or []) or "absent", peer))
+    files = [kids for head, kids in tree if head == "track_file handover" and kids is not None]
+    weight = [l.split()[1] for kids in files for l, _ in kids if l.split()[0] == "weight" and len(l.split()) > 1]
+    if (sub.get("track_file") or []) != (["handover"] if handover else []):
+        wrong.append("%s's instance tracks the files %s, not %s" % (node, ", ".join(sub.get("track_file") or [])
+                                                                     or "none", handover and "handover" or "none"))
+    elif handover and weight != [handover]:
+        wrong.append("%s's track_file handover weighs %s, not %s" % (node, " ".join(weight) or "nothing", handover))
+    for name, want in weights:
+        got = [l.split()[1] for l in conf.get("script " + name) or [] if l.startswith("weight ")]
+        if got != [want]:
+            wrong.append("%s's %s probe weighs %s, not %s" % (node, name, " ".join(got) or "nothing", want))
+    return wrong
+
+if ka_gw is not None and ka_sb is not None:
+    wrong = (order(ka_gw, "this Pi", "STANDBY_LAN_IP", "150", "30",
+                   (("adguard", "-120"), ("unbound", "-60"), ("clock", "-60")), "-100")
+             + order(ka_sb, "the standby", "PI_LAN_IP", "100", None,
+                     (("adguard", "-90"), ("unbound", "-60"), ("clock", "-60")), None))
+    if wrong:
+        print("FAIL the keepalived instances do not keep the priority order docs/07-standby.md §3 sets "
+              "out: %s" % "; ".join(wrong))
+    else:
+        print("OK   the Pi at 150 with preempt_delay 30 and its handover at -100, the standby at 100, "
+              "neither nopreempt, each weighting the same three probes as docs/07-standby.md §3 has "
+              "them, and each taking adverts from the other alone at TTL 255")
 
 # Where the sync pushes: REPLICA1_URL here, and on the standby the port it
 # publishes on STANDBY_LAN_IP, its forward grant from the Pi, and the port
@@ -6688,6 +7056,7 @@ if env.is_file():
 
     # Jellyfin's client is declared here and configured there, and a mismatch
     # shows only as a failed sign-in. The secret is compared, never printed.
+    # Its ID ships filled there, so an empty secret is a sign-in not set up yet.
     sso = {}
     for line in env.read_text().splitlines():
         m = re.match(r"\s*(JELLYFIN_SSO_[A-Z_]+)=(.*)$", line)
@@ -6696,7 +7065,7 @@ if env.is_file():
     oidc = clients.get("Jellyfin")
     if not oidc:
         print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
-    elif not sso.get("JELLYFIN_SSO_CLIENT_ID") and not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
+    elif not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
         print("NOTE selfhost-media's Jellyfin sign-in is not configured yet: its JELLYFIN_SSO_CLIENT_ID is %s,"
               " and its JELLYFIN_SSO_CLIENT_SECRET this .env's JELLYFIN_OIDC_CLIENT_SECRET" % oidc["client_id"])
     else:
@@ -6836,49 +7205,53 @@ else
   bad "not referenced by setup.sh, and not listed as outside it: ${uncovered}"
 fi
 
-# The stack step recreates a reader whose files changed, and its files are its
-# render and what STATIC_READS names under its own name: tree_hash counts a
-# file for a reader only below ./<reader>/. A file a reader mounts from
-# config/static and that list omits, or holds elsewhere, reaches the running
-# container only at its next restart, as acquis.yaml once did.
+# The stack step recreates a service whose files changed: its render, below
+# ./<service>/, and each file STATIC_READS gives it. A file a service mounts
+# from config/static that the list omits reaches the running container only
+# at its next restart, as acquis.yaml, unbound.conf and both socket proxies'
+# configurations once did. A directory shows each file as it now is: the one
+# mounted, Authentik's blueprints, the worker applies as they change, and the
+# authentik step converges.
 if command -v python3 >/dev/null; then
-  static_missing="$(
-    compose config --format json 2>/dev/null |
-    READERS="$(sed -n 's/^READERS=(\(.*\))$/\1/p' scripts/setup.sh)" \
-    STATIC_READS="$(sed -n 's/^STATIC_READS=(\(.*\))$/\1/p' scripts/setup.sh)" \
-    STATIC_DIR="${ROOT}/config/static" python3 -c '
-import json, os, sys
+  static_missing="$(STATIC_DIR="${ROOT}/config/static" \
+                    python3 - "${RENDERED}/.compose-all.json" scripts/setup.sh 2>&1 <<'STATICPY'
+import json, os, re, sys
 try:
-    services = json.load(sys.stdin)["services"]
-except (ValueError, KeyError):
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
-readers = os.environ["READERS"].split()
-if not readers:
+block = re.search(r"^STATIC_READS=\((.*?)^\)", open(sys.argv[2]).read(), re.S | re.M)
+listed = set(re.findall(r'"([^"|]+)\|([^"]+)"', block.group(1))) if block else set()
+if not listed:
     sys.exit(print("UNREADABLE"))
 static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
-listed = set(os.environ["STATIC_READS"].split())
-missing = []
-for name in readers:
-    for vol in (services.get(name) or {}).get("volumes") or []:
+followed = {("authentik-worker", "authentik/blueprints")}
+mounted, missing = set(), []
+for name, svc in sorted(services.items()):
+    for vol in svc.get("volumes") or []:
         src = os.path.realpath(vol.get("source") or "")
-        rel = src[len(static):]
         if vol.get("type") != "bind" or not src.startswith(static):
             continue
-        if rel not in listed:
-            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh omits" % (name, rel))
-        elif not rel.startswith(name + "/"):
-            missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh lists outside "
-                           "config/static/%s/, the only place tree_hash counts it for %s" % (name, rel, name, name))
+        rel = src[len(static):]
+        mounted.add((name, rel))
+        if (name, rel) in listed | followed:
+            continue
+        missing.append("%s mounts config/static/%s, which STATIC_READS in setup.sh does not give it%s, so make "
+                       "reload would not apply a change to it" % (name, rel, ", nor could, as a directory"
+                                                                  if os.path.isdir(src) else ""))
+for name, rel in sorted(listed - mounted):
+    missing.append("STATIC_READS in setup.sh gives %s config/static/%s, which it does not mount, so a change to "
+                   "that file recreates it for nothing" % (name, rel))
 print("\n".join(missing) or "CLEAN")
-'
+STATICPY
   )"
   case "${static_missing}" in
-    CLEAN) pass "every file a reader mounts from config/static is in setup.sh's STATIC_READS, under its own name" ;;
-    UNREADABLE|"") bad "could not compare the readers' static mounts with STATIC_READS — unverified, not passed" ;;
-    *) while IFS= read -r line; do bad "${line}: make reload would not apply a change to it"; done <<<"${static_missing}" ;;
+    CLEAN) pass "every file a service mounts from config/static is in setup.sh's STATIC_READS, so make reload recreates it for a change" ;;
+    UNREADABLE|"") bad "could not compare the services' static mounts with STATIC_READS — unverified, not passed" ;;
+    *) while IFS= read -r line; do bad "${line}"; done <<<"${static_missing}" ;;
   esac
 else
-  note "python3 absent — the readers' static mounts were not compared with STATIC_READS"
+  note "python3 absent — the services' static mounts were not compared with STATIC_READS"
 fi
 
 # And every script it does name has to exist and be runnable.
