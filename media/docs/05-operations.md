@@ -69,10 +69,10 @@ back. On a VM that runs 10.11:
    refuses, so every sign-out from Seerr would leave that device, and its
    token, in Jellyfin.
 3. `make reload`. Its `stack` step pulls 12.2 and recreates Jellyfin, which
-   migrates as it starts; its `plugins` step replaces Intro Skipper
-   1.10.11.24, which 12.2 does not load, with 12.0.4.0 and restarts
-   Jellyfin; its `sso` and `transcode` steps then converge the plugin and
-   prove the card on 12.2. Then `make smoke`.
+   migrates as it starts; its `sso` step converges the SSO plugin on 12.2;
+   its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 does
+   not load, with 12.0.4.0 and restarts Jellyfin; and its `transcode` step
+   proves the card on 12.2. Then `make smoke`.
 
 Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
 takes a key or token only as `Authorization: MediaBrowser ...` or
@@ -151,6 +151,18 @@ every database, and has `pg_restore` read every dump to its end. It touches
 nothing live, which is why it can run unattended. Both refuse a corrupted
 database and a tampered archive; that was tested.
 
+A backup, a drill and a restore take one lock,
+`/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
+waits up to an hour for the run that holds it and a drill up to half an hour,
+each saying so, and then fails naming the lock; a restore refuses at once, so
+run it again once the other has finished. A restore left at its prompt holds
+the lock too, and a backup that starts meanwhile fails once its hour is up.
+Holding the lock, each first removes what a run killed outright left in
+`BACKUP_DEST`, and names it: a backup's `.staging-*` directory and
+`media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`. SIGKILL,
+or a power cut, runs none of a run's own cleanup, and these are a copy of
+`CONFIG_ROOT` or a whole archive unpacked.
+
 To restore:
 
 ```bash
@@ -187,6 +199,30 @@ at all. They fail closed; they also stay broken. `media-heal.timer` runs
 gluetun's by inode, and recreates only the stranded ones. Compose's own
 `depends_on: restart: true` covers the case where Compose recreates gluetun.
 A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
+
+## Alerts
+
+With `ALERT_URL` set, `scripts/alert.sh` reports each timer's unit that
+fails: the unit, how it ended and the age of the newest backup, never a log
+line. A unit that never started is reported as one, with how its start job
+ended and each unit it needs that is not active:
+
+- `did not start: its start job ended 'dependency'; docker.service is
+  activating (auto-restart) (Result: exit-code)`: Docker would not start, so
+  neither did heal, the drill or the smoke test; `systemctl status docker`
+  and `journalctl -b -u docker` say why. The backup starts without Docker,
+  and fails only for a Postgres server it cannot dump.
+- `did not start: its start job ended 'timeout' after 20min; docker.service
+  is activating (start)`: Docker has not reported itself started, which its
+  own unit allows indefinitely. Each unit waits fifteen minutes beyond its
+  own time limit: heal 20 minutes, the smoke test 45, the drill 1 h 15 min
+  and the backup 2 h 15 min, which then has no archive that night.
+- `is still starting: its start job ended 'timeout'`: Docker came up so late
+  that the unit was still running when its job's bound ran out. Its own end
+  is reported as well, should it fail.
+
+Each runs again at its next timer, so heal reports again every two minutes
+while Docker fails to start, and every twenty while it hangs.
 
 ## When something is wrong
 
@@ -240,6 +276,7 @@ A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
 | Tdarr downloads FFmpeg at every start | `ffmpegVersion` is set; leave it unset for the image's own FFmpeg 7 |
 | No skip button on an episode | Intro Skipper has not analysed it yet: episodes are analysed as they arrive, and the rest nightly by Dashboard > Scheduled Tasks > *Detect and Analyze Media Segments*. Otherwise this device's Settings > Playback > Media Segment Actions say *None*, or the library's Media segment providers leave Intro Skipper unticked |
 | Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not; `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
+| `make plugins`, `make reload` or `make smoke` says Jellyfin's plugins directory holds something | Jellyfin loads a plugin from every directory there, through a link too, and from an assembly anywhere in `configurations`, so nothing belongs there but the pinned plugins and Jellyfin's own `.jellyfin-plugin` and `configurations`; the line after the list names them. Nothing was removed. Another version of a pinned plugin, left from before its pin moved: `make sso` or `make plugins` installs the pin and removes it; beside the pin, nothing here put it there. The SSO plugin while `JELLYFIN_SSO_CLIENT_SECRET` is empty still signs people in through the providers on its page, with nothing holding it to its pin: uninstall it under Dashboard > Plugins and restart Jellyfin, or put the secret back and `make sso`. A plugin from Jellyfin's catalogue: uninstall it the same way. Anything nobody installed was written as Jellyfin's account, by Jellyfin or something in its container: copy it somewhere only root reads before removing it, as the record of what that account did |
 | Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
 | `docker compose up` fails: `could not select device driver "nvidia"` | Docker has not picked up the NVIDIA Container Toolkit: `sudo systemctl restart docker` |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |

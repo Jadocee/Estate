@@ -226,6 +226,14 @@ Jellyfin's FFmpeg, and by chapter names and black frames.
   **Media segment providers**.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
 
+**No other plugin** may be in Jellyfin's plugins directory, one from
+Jellyfin's catalogue included. `scripts/jellyfin-plugins.sh` fails anything
+there but the two pinned plugins and what Jellyfin keeps there itself, in
+`make plugins`, `make reload` and `make smoke` alike, and removes none of it
+(docs/05-operations.md). The SSO plugin may be there only while
+`JELLYFIN_SSO_CLIENT_SECRET` is set, since nothing holds it to its pin
+otherwise.
+
 **Homarr** is the household's dashboard at `mediahub.${DOMAIN}`, with the
 `homarr` profile. What it shows, and to whom, is declared in
 `config/static/homarr/dashboard.yaml` and converged by `scripts/homarr.sh`

@@ -218,7 +218,8 @@ The contract, all of it:
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the `br-*` wildcard the gateway's old `vms/media` template carried; the gateway's AGENTS.md section 7.1 records it closed here. The networks are declared now, with their bridge names pinned | A `br-*` wildcard trusts whatever Docker creates next |
 | **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace, **and what the next boot loads**: `/etc/nftables.conf`, `nftables.service` enabled, and its drop-in | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8. The live table and the file alone passed a disabled unit and a missing drop-in, which only the end of a kept apply writes, so an apply cut short after installing the file, or `systemctl disable nftables`, read as nothing to do until a reboot loaded no table. A run that finds only the unit or its drop-in missing writes them without asking for `keep`: the table in force and `/etc/nftables.conf` are already what `.env` renders. A stale `/etc/nftables.conf` beside a correct table is applied and kept like any other change, prompt and all | Reverting to a file comparison makes the check unable to see live drift; leaving the unit and the drop-in out of it passes a VM whose next boot opens every published port to the LAN |
 | `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
-| **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there stays (section 7) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
+| **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there, the next run removes (next row) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
+| **One lock for `backup.sh`, the drill and `restore.sh`**, `/run/selfhost-media/backup.lock`, taken before any working file is made; holding it, each removes what a run killed outright left in `BACKUP_DEST`, by name and a link as a link. A backup waits up to an hour for it and a drill half an hour; a restore refuses | A run ended by SIGKILL or a power cut runs no trap, and its `.staging-*`, a copy of `CONFIG_ROOT`, its `media-*.tar.gz.partial`, or a drill's or a restore's `.unpack-*`, a whole archive unpacked with every app's keys, stayed for good, each taking room every later night needs (section 8). While the lock is held none of them is a live run's: every process that inherited it holds it, so a `tar` outliving its killed script keeps the next run waiting until it exits. The timers can overlap: a backup still running at 04:40 on a Sunday meets the drill, and `Persistent=true` starts both within twenty minutes of the boot after a Sunday morning the VM was off (systemd.timer(5) at v257, with `RandomizedDelaySec`). Refused, a drill would fail and alert for nothing, and a backup would leave the night without an archive, for a drill or a person's backup that takes minutes; so each waits up to half its unit's `TimeoutStartSec`, saying so, then fails naming the lock, and a drill that waited takes the archive just written. A restore is a person's, who can run it again, and refuses at once: one queued behind another is never wanted. At its prompt it holds the lock too, its `.unpack-*` in place. Neither script runs the other, and a restore's checks run in its own process, so nothing waits on a lock it holds. Under `/run`, at 0700, as the gateway's `backup.sh` keeps its own: in `/run/lock` any account can make the file first and hold it. Where it cannot be made the run refuses, having written nothing | Sweeping without the lock removes a drill's `.unpack-*` from under it, or a backup's staging. A lock in `/run/lock`, or in a file another account can open, lets that account hold every backup off. A drill that refuses fails whenever the timers overlap; a restore that waits begins again, prompt and all, once the one it queued behind has finished; a wait past the unit's `TimeoutStartSec` ends in systemd's stop instead, which names no lock |
 | The backup **copies plain files live**, and takes tar's exit 1 as a copy | Stopping the stack nightly would take Jellyfin and the downloads down for the length of the copy. A database read while it is written can restore to something that does not open, so SQLite goes through its backup API and Postgres through `pg_dump`; every other file is taken as tar finds it. GNU tar 1.35 exits 1 for a file that changed, shrank or went while it read the tree, and, as this backup runs it, for nothing else (`src/create.c`, `src/misc.c`; Debian 13's tar 1.35+dfsg-3.1 was observed doing the same). It archives the rest, and a file that shrank as what it had read, padded with zeros to the size it began with: a copy of no moment of that file, torn as a file rewritten in place at its own size is torn, and taken with the rest. `--warning=no-file-changed` hides the message and keeps the 1. 2 is a failure, and fails the run. Each app's account owns its tree and can swap a database there for a link, and SQLite, given a path, follows one; so the snapshot step finds databases by descriptor, never through a link, and keeps a copy only if SQLite opened the very file it checked, by device and inode | Treating 1 as a failure fails every night a writer overlaps the run - qBittorrent saving resume data, Jellyfin's trickplay task, daily at 03:00 (`TrickplayImagesTask.cs`) - and that night has no archive at all. Checking a database by name and then opening it by name archived another app's database under the first's name, for a restore to hand to the first (section 8) |
 | **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only, and `validate.sh` holds them to it: it fails any other mount of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` | Mounting downloads and library separately doubles every import's disk use without an error. A second mount for the download side, or a writable one for Jellyfin, hands it the library |
 | **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
@@ -234,7 +235,8 @@ The contract, all of it:
 | **`make reload` removes the containers of a profile switched off** | Compose counts a service whose profile is off as declared, not orphaned, so `--remove-orphans` leaves its container running (`isOrphaned`, `pkg/compose/containers.go` at v5.3.1; observed). Janitorr or Decluttarr switched off went on deleting on the configuration it last loaded, and `heal.sh` recreated a namespace member left stranded by gluetun. The stack step removes, with `docker compose rm`, the container of every service the stack files declare and `COMPOSE_PROFILES` leaves off: one `docker compose --profile '*' config --services` lists and `docker compose config --services` does not (a `--profile` replaces `COMPOSE_PROFILES`, and `*` enables every profile: compose-go v2.13.0, `cli/options.go`, `WithDefaultProfiles`, and `types/project.go`, `HasProfile`). It fails, removing nothing, when either listing fails. A service no stack file declares any more, such as the retired LDAP outpost, is an orphan: `rm` refuses it by name, and `--remove-orphans` removes it. `make up`, `update` and `restart` call Compose directly and leave the containers of a profile switched off | Dropping it makes switching a profile off a change to the next render only, while the service runs on. Removing every container the enabled listing omits names the orphans too, which `rm` answers `no such service`: every reload after a service's retirement then failed at the stack step (observed) |
 | Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
 | **`make reload` recreates every container once `daemon.json` has changed** since it started | `host-prep.sh` restarts Docker when `daemon.json` changes, and with `live-restore` the containers run on through it. One restored that way keeps the DNS servers it started with: Docker skips rebuilding its resolver configuration on a restore (moby docker-v29.6.2, `sandbox_dns_unix.go`, `startResolver`). No stack file names `DNS_SERVERS`, so Compose sees nothing to recreate, and the firewall's DNS exception follows the new value. The stack step therefore recreates the stack whenever a running `media-*` container started before `daemon.json` was last written | Without it, a new `DNS_SERVERS` leaves Jellyfin and Seerr forwarding DNS to a server the firewall then drops, with every step passing; recreating on every reload restarts the namespace for nothing |
-| **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, where a cancelled start reported the previous result (section 7) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts with the previous result rather than the failure; dropping `After=` starts the backup beside a Docker still coming up |
+| **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, as it reports a cancelled start as one (next row) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts that the backup did not start rather than naming the server it could not dump; dropping `After=` starts the backup beside a Docker still coming up |
+| **Each scheduled unit's start job ends fifteen minutes after the unit's own bound**, and **`alert.sh` reports a start that never ran as one** | A unit's `TimeoutStartSec=` runs once it starts, and one ordered `After=` a Docker that never reports itself started never does: docker-ce 29.9.0's `docker.service`, byte for byte moby's `contrib/init/systemd/docker.service` at docker-v29.9.0, gives dockerd `TimeoutStartSec=0`, which systemd reads as no bound (`parse_sec_fix_0`), and dockerd answers the API only once its start is complete, as it reports itself ready (`daemon/command/daemon.go`). `JobTimeoutSec=` runs from the job's queueing, through the wait and the run (`systemd.unit(5)`; `job_start_timer` in `src/core/job.c` at v257.13), so it is the unit's own bound and fifteen minutes, written `5min 15min`, which systemd adds up. A job that ends `timeout` or `dependency` triggers `OnFailure=` without the unit changing state (`job_finish_and_invalidate`), and only a start resets `Result` (`service.c`, `service_start`), so the alert gave the previous run's result. `alert.sh` reads instead how the newest start job ended, from the manager's own records (`JOB_RESULT=` under `_PID=1`), once `journalctl --sync` has had journald write what it held: one that is `dependency` or `timeout`, written after the unit last changed state, is reported as a start that never ran - or, with the unit running, as one still starting - with each unit it pulls in that is not active and its state as `systemctl status` gives it; any other record, or none, gives the unit's `Result`, as before, and no alert carries a log line. journald stamps a record as it writes it (`journald-server.c`), so the comparison holds while journald keeps up with the manager. A hung Docker still costs the backup that night: its job ends at 2 h 15 min, and `backup.sh` could not have dumped anything meanwhile, its first `docker` command waiting on the socket with no daemon behind it (section 8) | Dropping `JobTimeoutSec=` as covered by `TimeoutStartSec=` leaves a Docker that never starts holding the four units for good, reported by nothing; a job bound under the unit's own ends runs that would pass, and alerts for them. Reporting `Result` alone gives a cancelled start the previous run's result; reading the newest record without the comparison reports a unit that failed on its own after its job ran out as never started; without `_PID=1` any local account can make a unit's own failure read as a start that never ran, as `nobody` did; and without `--sync`, a record journald had not yet written gave the previous run's result (section 8) |
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
 | **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
 | **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
@@ -253,7 +255,8 @@ The contract, all of it:
 | **`make sso` and `make dashboard` wait for Authentik**, up to `SSO_WAIT`, fifteen minutes, and name what stands in the way | This VM is often installed while the gateway is still coming up, and Authentik's first start runs some 780 migrations. One ten-second try failed the step for causes that would have cleared by themselves, and named none. Each attempt is sorted by curl's exit status and the HTTP code: what can clear by itself - a name that does not resolve yet, nothing listening, a certificate not yet issued, 502 to 504, a 404 from Traefik before its route exists or from Authentik before the gateway declares the client - is waited on and reported each minute; what cannot - a 403, an issuer naming another `DOMAIN` - ends the wait at once. A timeout is waited on as well, since the gateway may be slow, and names this VM's own firewall: its forward chain drops and never rejects, so a stale exception for Jellyfin shows as a timeout, never as a refused connection. Time is wall-clock, and each attempt bounded. `SSO_WAIT` is refused before anything runs unless it is a whole number of seconds: bash reads a variable's value as an expression in arithmetic, a command substituted in a subscript included, and a leading 0 as octal. `--check`, which `make smoke` runs, asks once. All ten outcomes were reproduced against a stand-in. `homarr.sh` waits the same way before Homarr's own discovery, since the `sso` step before it waits for nothing while `JELLYFIN_SSO_CLIENT_SECRET` is empty; there a name that does not resolve is the `extra_hosts` pin missing, which ends the wait | One try fails installs that were only early. Waiting on a 403 spends fifteen minutes on something only a person can fix |
 | **Jellyfin's NVENC settings come from `.env`, set only once the card has done each codec** | Jellyfin takes a codec in its hardware list as one the card decodes. When NVDEC refuses it, the pipeline built on `-hwaccel_output_format cuda` has no way back to the CPU, so every stream in that codec fails. `jellyfin-transcode.sh` runs Jellyfin's own FFmpeg in its container, as its account, the way Jellyfin builds its commands (`-hwaccel cuda`, `-c:v av1` for AV1, `tonemap_cuda` for HDR; `EncodingHelper.cs` L6766-6767 and L3785 at v12.2, as at 10.11.11). A decode passes only if its frames reach `scale_cuda` in GPU memory, and the probe must end with its sentinel, or a run cut short would pass the codecs it never reached. A codec whose sample could not be made fails too, never having been tried on the card; VC-1 alone, for which FFmpeg has no encoder, is taken on trust, and the smoke test shows the note. The names are the ones the transcoding page offers for NVENC, the same in 10.11.11 and 12.2 (`features/playback/constants/codecs.ts`), MPEG-4 Part 2 among them. The defaults are a GTX 1070 Ti's: Pascal has no AV1 and no HEVC range extensions | Ticking codecs in the dashboard, or copying another card's list, breaks playback in whatever the card cannot do, and the next `make reload` puts `.env`'s list back anyway. Trusting the list unproven turns a driver update that took the card into films that fail to play, not a smoke failure |
 | **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
-| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release line, from a given release on: 12.0.4.0's `targetAbi` is 12.0.0.0, so every 12.x loads it, as 10.11.11 loaded 1.10.11.24, built for 10.11.11.0; Intro Skipper lists its builds for 12 in its `12.0/` manifest. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail; 12.2 refused 1.10.11.24 outright (`NotSupported`). So validate.sh fails a pin for another line than the Jellyfin image's, or for a later release, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces any other version with the pin. The install routine, and the pin on the assemblies installed, are the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
+| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release line, from a given release on: 12.0.4.0's `targetAbi` is 12.0.0.0, so every 12.x loads it, as 10.11.11 loaded 1.10.11.24, built for 10.11.11.0; Intro Skipper lists its builds for 12 in its `12.0/` manifest. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail; 12.2 refused 1.10.11.24 outright (`NotSupported`). So validate.sh fails a pin for another line than the Jellyfin image's, or for a later release, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces another version in the pin's place with the pin, and fails one beside it (the next row). The install routine, and the pin on the assemblies installed, are the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
+| **Nothing in Jellyfin's plugins directory but the pins in force and what Jellyfin keeps there**: `jellyfin-plugins.sh` names anything else, in a converge and `--check` alike, and removes none of it; setup's `sso` step runs before `plugins` | Jellyfin 12.2 takes every directory there for a plugin, `configurations` among them, and loads every assembly in one at any depth unless its `meta.json` lists them; a file at the top it never loads (`PluginManager.cs` L793-872, `DiscoverPlugins`, and L891-934, `TryGetPluginDlls`, at v12.2). Beside the plugins it keeps its marker, `.jellyfin-plugin`, made at every start (`BaseApplicationPaths.cs` L89, `Program.cs` L90), and the plugins' settings in `configurations` (`BaseApplicationPaths.cs` L61). A catalogue install writes into its own `<name>_<version>` directory alone, its image too (`InstallationManager.cs` L538-619; `PluginManager.cs` L388-430), and a version superseded or awaiting deletion is marked in its own `meta.json` (L564-574, L866, L957). Observed on 12.2 (section 8): a directory planted there was listed as a plugin; an assembly put in `configurations` made a plugin of that name; a link to a directory outside the tree was followed, and the assembly there taken for that plugin's. So the directory may hold Intro Skipper's pin while `JELLYFIN_INTRO_SKIPPER` is true and the SSO plugin's while `JELLYFIN_SSO_CLIENT_SECRET` is set, each a directory its own script holds to its assemblies, the second's version read from `jellyfin-sso.sh` as `check-tags.sh` reads it; the marker as a file; and `configurations` as a directory with no assembly and no link in it. With `JELLYFIN_INTRO_SKIPPER=false`, Intro Skipper's directories stay the removal's. Anything else is named and left: an administrator's plugin is theirs to remove, and a planted one is evidence. This script judges it because `make smoke` runs it whatever single sign-on's state, and `jellyfin-sso.sh --check` only while that is configured. The tree is opened from `CONFIG_ROOT` down by descriptor, `jellyfin`, `data` and `plugins` each without following a link, and nothing below is opened but a directory, so a link is read and never followed, and a pipe is never waited on. `GET /Plugins` is not compared: it is Jellyfin's own account, which a compromised Jellyfin gives; it lists what loaded at the last start, so not a plugin planted since; and it lists Jellyfin's six built-in providers beside the plugins, which would need a list of their own kept with each release. A converge that installs a pin removes every other version of that plugin first, as before, so an old one planted while the pin was missing is named by `--check` alone. With `JELLYFIN_INTRO_SKIPPER=false` the converge removes Intro Skipper as Jellyfin's account, from the plugins directory's parent, as `jellyfin_plugin` removes a version: that account owns the tree, so the removal reaches nothing it could not already remove | Judging the pins' directories alone, as before, passed a third plugin, an assembly in `configurations`, a link and a pipe for good (section 8). Following a link at `data` or `plugins` judges whatever it names on the host, while Jellyfin resolves it inside its container and may load from elsewhere. Deleting what is found destroys the evidence of a compromise along with an administrator's plugin. Allowing the SSO plugin's directory while single sign-on is off passes a plugin nothing holds to its pin. Running `plugins` before `sso` again stops `make reload` at `plugins` whenever the SSO pin moves, on the very version `sso` replaces (section 8) |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
 | **Homarr v2.3.0**, pinned by tag; its digest when chosen was `sha256:3853aa5c5018f5a78b4fb3bb46eff067edb19dd67f2b7e8b0dc8c8febaa1bca9` | The owner asked for Homarr V2. v2.1.2 was its newest stable release when chosen; v2.3.0, released 2026-10-07, replaced it on 2026-10-08, the newest then. Every behaviour `homarr.sh` relies on was read in its source at that tag, commit e8d67b9b0, against v2.1.2's, 473b6cb7c: no migration, every procedure it calls taking and returning what it did but for one field more from `user.getById`, the same procedures open to a caller with no session, and sign-in, the entrypoint, `run.sh` and the runtime libraries unchanged. It builds with Bun now, on a runner of `alpine:3.24.1` with Node's binary copied in. A stand-in built from it as v2.1.2's was bootstrapped, converged, held drift and signed in as v2.1.2's did, and took over a v2.1.2 database with nothing in it changed (section 8) | Moving the pin unread: `homarr.sh` speaks Homarr's internal tRPC API, which no release promises to keep, and Homarr migrates its database one way, so `make backup` comes first (docs/05-operations.md) |
 | **Homarr is declared** in `config/static/homarr/dashboard.yaml`, converged by `homarr.sh`, and `make smoke` fails drift | Homarr keeps its configuration in its database and offers its UI to change it; a declaration is reviewed, survives a lost database, and is what the next reload puts back. Each part is read back, compared and repaired only where it differs: every server setting, held to the file or to Homarr's default where the file says nothing (`packages/server-settings/src/index.ts`), the background jobs an administrator may switch off or reschedule, held on and at the schedules Homarr gives them (`packages/cron-jobs/src/jobs`), the search engine, apps, integrations, groups, boards by item ID with each item's kind, options, integrations and positions, the boards' settings and layouts, permissions, home boards, API keys, invitations, accounts and providers. An integration is rewritten only when it differs or its stored key fails Homarr's own connection test, since no read returns a key, so a second converge changed nothing: a logical dump of the database was the same either side of it (section 8). `--expected` resolves the file without Docker, and `validate.sh` fails one it could not converge. Not read back: trusted certificates and hostnames, custom widgets, the assistant's configuration and uploaded images, which only an administrator, the converge key, can change. Run on the stand-in, a branding `customCss` that injects into every page, a changed app name and `crawlingAndIndexing.noIndex` off each passed the previous `--check` and fail this one, and a converge puts them back; so with the status pings' job switched off and the icon updater rescheduled, which passed `--check` before the jobs were read (section 8) | Changing a board in Homarr's UI: the next reload undoes it, and the change is recorded nowhere |
@@ -331,7 +334,18 @@ make smoke
    so the default profiles never got past the stack step;
    `CONFIG_ROOT/decluttarr/logs` is bound there now. Those two calls were
    run on the image's base, as the stack runs it (section 8); the image
-   itself was not. Nor have Jellystat and Profilarr run
+   itself was not.
+   It missed, too, where Janitorr v1.8.0 reads its configuration. Its image
+   has no working directory, nor has its base,
+   `eclipse-temurin:24-jre-noble`, so Spring's `./config/` is `/config/`,
+   and Jib's `jvmFlags` add `/config/application.yaml` and
+   `/workspace/application.y[a]ml` alone (`build.gradle.kts`). The render
+   bound at `/workspace/config` was never read: Janitorr would have run on
+   its defaults, with no client set and `dryRun` false
+   (`ApplicationProperties.kt`), whatever `JANITORR_DRY_RUN` said, and its
+   healthcheck passed all the same, the defaults serving 8081 too. The
+   render is bound over `/workspace` now; read, not run (section 8).
+   Nor have Jellystat and Profilarr run
    without `NET_RAW`, or Jellystat's Postgres with every capability dropped
    (section 5): GHCR's blob host was out of reach, and Docker Hub refused
    the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
@@ -397,12 +411,24 @@ make smoke
     next `--check` fails it if it has no password or an `sso-` name, and
     passes one with a password and another name, as it passes the
     administrator.
-11. **The rendered YAML is parsed only where `yq` is installed**, and the
+11. ~~**The rendered YAML is parsed only where `yq` is installed**, and the
     install in docs/02-install.md does not install it. Without it,
     `validate.sh` notes that Decluttarr's and Janitorr's rendered
     configurations were not parsed, and each app then finds a mistake in
     them at its start. Whether Debian 13's `yq` package parses as the check
-    expects was not verified here: its package pages were out of reach.
+    expects was not verified here: its package pages were out of reach.~~
+    **Closed** - `validate.sh` parses them with PyYAML, and refuses a key
+    given twice, as Janitorr does; docs/01-proxmox.md and docs/02-install.md
+    install PyYAML, as `python3-yaml`, before `setup.sh` first runs the
+    check. On twenty files, nothing either app's own loader refused passed
+    the check but a mapping nested past SnakeYAML's 50 levels (section 8).
+    Where PyYAML is missing, `yq` parses them as before, and the check
+    notes that no key given twice was looked for; with neither, it notes
+    that nothing was parsed, as it notes a missing `nft`, and names the
+    package. Debian's `yq` parses with PyYAML itself: 3.1.0-3, which
+    Ubuntu 24.04 carries from Debian, depends on `python3-yaml`; trixie's
+    was not read. Nor was Debian 13's `python3-yaml` run: PyYAML 6.0.2,
+    the version it is understood to package, ran from PyPI.
 12. **Dispatcharr's recordings are on the SSD, and in no backup.**
     Dispatcharr v0.32.0 records to `/data/recordings`, fixed
     (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
@@ -414,7 +440,7 @@ make smoke
     Backups, gives. Moving them to the HDD would give Dispatcharr a mount of
     `DATA_ROOT`, a decision of its own beside the one-`/data`-tree row
     (section 5).
-13. **A backup, a drill or a restore killed outright leaves its working
+13. ~~**A backup, a drill or a restore killed outright leaves its working
     files.** A run ended by SIGKILL or a power cut runs no trap, so a backup's
     `.staging-*` directory, a copy of `CONFIG_ROOT`, and its
     `media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`, a
@@ -424,7 +450,15 @@ make smoke
     archive can outgrow `/tmp` (section 5, the one-HDD row). Sweeping them at
     the start would need a lock, as the gateway's `backup.sh` takes, so that
     one run cannot remove another's work, and would cover `.unpack-*` as well;
-    neither `backup.sh` nor `restore.sh` here takes one.
+    neither `backup.sh` nor `restore.sh` here takes one.~~ **Closed** -
+    `backup.sh`, the drill and `restore.sh` take one lock,
+    `/run/selfhost-media/backup.lock`, before any working file is made, and
+    with it held remove what a run killed outright left in `BACKUP_DEST`, by
+    name and a link as a link, naming each (`backup_lock` in
+    `scripts/lib.sh`). A backup and a drill wait for it, and a restore
+    refuses (section 5). Run on scratch trees with a stand-in for `docker`,
+    on this host and in Debian 13's userland; the timers were not run under
+    systemd (section 8).
 14. ~~**A Jellyfin 12 pin needs `validate.sh` and `check-tags.sh` moved
     first.** Jellyfin's releases from 12 have two version parts (`12.0`,
     `12.1`), and linuxserver publishes them only as build tags such as
@@ -447,7 +481,7 @@ make smoke
     Skipper's `12.0/` manifest for any 12.x, and takes the SSO plugin's
     build for 10.11 while none is built for 12. Each was run with crafted
     tags and releases (section 8).
-15. **A scheduled unit cancelled because Docker would not start is reported
+15. ~~**A scheduled unit cancelled because Docker would not start is reported
     with its previous result.** Heal, drill and smoke require Docker, and
     systemd runs their `OnFailure=` handler for a start that failed as a
     dependency, but only a start resets `Result`, which `alert.sh` reports:
@@ -455,15 +489,33 @@ make smoke
     never reports itself started, which moby's own unit allows indefinitely
     (`TimeoutStartSec=0` in `contrib/init/systemd/docker.service`; the
     docker-ce package's unit was not read), holds the backup behind `After=`
-    for as long.
-16. **A plugin beside the pinned two is not judged.** Jellyfin loads one
+    for as long.~~ **Closed** - `alert.sh` reads how the unit's newest start
+    job ended from the manager's own journal records, and reports a start
+    that never ran as one, naming each unit it pulls in that is not active,
+    Docker among them, with its state. Each scheduled unit's job now ends
+    fifteen minutes after the unit's own bound: docker-ce 29.9.0's unit, read
+    since, is moby's, and gives dockerd no bound. A Docker that never reports
+    itself started is reported by heal twenty minutes after its timer queues
+    it, and by the backup at 2 h 15 min, which then has no archive that night
+    (section 5). Run on systemd 257.13 around docker-ce's own units, with a
+    stand-in in place of dockerd (section 8).
+16. ~~**A plugin beside the pinned two is not judged.** Jellyfin loads one
     from every directory in its plugins directory (`PluginManager.cs`,
     `DiscoverPlugins`). `jellyfin_plugin` holds the SSO plugin's and
     Intro Skipper's directories to their pins on every run; a third,
     installed from Jellyfin's catalogue by an administrator or written
     there by a compromised Jellyfin, is reported by nothing here. Judging
     it would mean a list of the directories allowed, kept beside both
-    scripts' pins.
+    scripts' pins.~~ **Closed** - `jellyfin-plugins.sh` judges every entry
+    there, in a converge and in `--check`, which `make smoke` runs daily:
+    only the pins in force, each a directory, Jellyfin's marker and
+    `configurations`, with no assembly or link in it, may be there, and
+    anything else is named and left where it is (section 5). It reads the
+    SSO plugin's version from `jellyfin-sso.sh`, and setup's `plugins`
+    step now follows `sso`. Run on 12.2 with each kind of entry planted as
+    Jellyfin's account (section 8). An old version planted while its pin
+    is missing is named by `--check`, but a converge that installs the pin
+    removes it first, as it removes every other version of that plugin.
 17. **Homarr's image was not run here.** GHCR's blob host refused the pull,
     so every Homarr run in section 8 used a stand-in: the tag's app rebuilt
     on `node:24.18.0-slim`, with the tag's own `entrypoint.sh` and `run.sh`
@@ -564,6 +616,21 @@ make smoke
     proof of, and Proxmox's nftables backend, `proxmox-firewall`, which a
     host may run instead and which reads the same file through its own
     parser.
+28. **A restore that fails after moving `CONFIG_ROOT` aside leaves the
+    half-restored tree in its place**, and the next backup, nightly or
+    `make backup`, archives it as the newest, which the drill then checks
+    and the prune counts. The gateway's `restore.sh` records an unfinished
+    restore in `/var/lib/gateway-restore/unfinished` and refuses a backup
+    while it stands; this repository's does not. Found closing item 13;
+    the lock keeps a backup from running beside a restore, not after one
+    that failed.
+29. **`plugin_assemblies` and `jellyfin_plugin` follow a link in the middle
+    of the path** to a plugin's directory: `data` or `plugins` replaced by a
+    link would have them read, as root, a tree Jellyfin may not load. The
+    whole-directory check of item 16 opens `jellyfin`, `data` and `plugins`
+    without following one and fails such a link by name, daily in
+    `make smoke`, and the install writes as Jellyfin's account; but
+    `jellyfin-sso.sh --check` run alone passes it.
 
 ---
 
@@ -712,6 +779,60 @@ model `COMPOSE_FILE` starts.
   anything. Held once unpacked and sent SIGKILL, a drill left its
   `.unpack-*`, which the next drill did not remove; sent SIGTERM, it removed
   its own.
+- The lock and the sweep, with copies of `backup.sh`, `restore.sh` and
+  `lib.sh` run as root on scratch trees of two SQLite databases and 150 MiB
+  of random data, a stand-in for `docker`, and stubs for `host-prep.sh` and
+  `homarr.sh` that recorded whether the lock was held; on this host, and
+  the first five again in Debian 13.7's userland (bash 5.2.37, util-linux
+  2.41.5, findutils 4.10.0, coreutils 9.7):
+  - a backup SIGKILLed with its process group while tar wrote the archive
+    left its `.staging-*`, 157 MB, and a 22 MB `.partial`, and a drill so
+    killed while it unpacked left its `.unpack-*`. Every backup and drill
+    after them exited 0 and left them, and one more of each killed left
+    six. Now the next run, a backup or a drill, removes each, naming it,
+    and exits 0, and the one after finds none;
+  - a backup and a drill started 0.3 s apart, either way round, and two
+    backups or two drills, ran side by side, the drill checking the archive
+    before the one being written. Now the second says it is waiting and for
+    how long, and starts as the first ends: a drill behind a backup checks
+    the archive just written, and a backup behind a drill is stamped when
+    it took the lock;
+  - a restore started beside a backup, a drill or a restore at its prompt
+    unpacked beside it and reached its prompt; answered `restore` beside a
+    backup, it replaced `CONFIG_ROOT` while the backup read it, and that
+    backup's archive, the newest, held the tree from before the restore.
+    Now a restore refuses at once, exit 1, having made nothing and called no
+    Compose. A whole restore, with a backup and a drill started while it
+    waited at its prompt, held the lock through `host-prep.sh` and
+    `homarr.sh` and finished; the backup then archived the restored tree,
+    and the drill checked that archive;
+  - links named `.staging-x`, `.unpack-x` and
+    `media-20261009-000000.tar.gz.partial`, to two directories and a file
+    outside `BACKUP_DEST`, and a `.staging-y` holding a link to a third, were
+    removed, the links as links, with every entry and checksum outside as
+    before; `media-x.tar.gz`, two prior archives and nine other near names,
+    `.staging`, `.unpackx` and `media-x.tar.gz.part` among them, were kept;
+  - on five sets of archives, with `BACKUP_KEEP` from 1 to 5 and a stamp
+    later than tonight's among them, the prune removed and the drill chose
+    the same archives as before;
+  - on this host alone: a backup's script SIGKILLed alone while its tar
+    wrote left the tar running, holding the lock, and the next backup
+    waited, swept 7 ms after the tar exited, and wrote its archive, where
+    before it ran beside the tar and the staging and a whole `.partial`
+    stayed. With `/run` read-only, a backup, a drill and a restore each
+    refused, `BACKUP_DEST` not made. With the lock held past the wait, a
+    minute read as a second in a copy, the drill failed after 30 seconds
+    and a backup after 60, naming the lock. `nobody` could not open the
+    lock file, and made and locked one in `/run/lock`. Run as `nobody`, with
+    no archive named, one missing, `BACKUP_KEEP=0` or `BACKUP_DEST` missing,
+    each script said and did what it did before. Not run: the timers under
+    systemd, and a power cut, for which the process group's SIGKILL stood.
+  - `BACKUP_DEST` given as a link to a directory: the prune kept all three
+    archives with `BACKUP_KEEP=1`, the drill said "No backup found", and
+    the sweep, listing it with the same `find`, would find nothing, since
+    `find` follows no link it starts from. `validate.sh` passed it, with or
+    without a trailing slash; it now fails it, naming the directory to give
+    instead, and its output for the test `.env` is unchanged.
 - The drill, against the pinned Postgres image: a dump truncated, replaced
   with text or with its header changed, and a good one with an image Docker
   could not pull (its exit 125), the daemon unreachable (exit 1) or an image
@@ -1030,6 +1151,64 @@ model `COMPOSE_FILE` starts.
     exec`'s refusal and status were discarded; each now fails naming the
     exit and Docker's reason, and an FFmpeg without Chromaprint still fails
     as lacking it.
+- Jellyfin's plugins directory judged whole by `jellyfin-plugins.sh`
+  (section 5; section 7, item 16), against Jellyfin 12.2 (Docker Hub's copy
+  under GHCR's index digest, `sha256:1bb4f88d...`) run from
+  `stacks/library.yaml` with only the image reference, the name and the
+  network changed, its `CONFIG_ROOT` below a 0700 directory, through a
+  stand-in for `docker` that gave the scripts the test container's name and
+  answered the discovery fetch:
+  - both scripts installed their pins, and both passed, converge and
+    `--check`. 12.2 had made `.jellyfin-plugin` and `configurations`
+    there, the plugins' settings in the second, and kept Intro Skipper's
+    databases outside it, in `data/data/introskipper`.
+  - planted as Jellyfin's account, one at a time: a third plugin's
+    directory, an assembly at the top, a link to a directory outside the
+    tree and one to a root-only file outside it, a named pipe, Intro
+    Skipper 1.10.11.24's directory beside 12.0.4.0's, the SSO plugin
+    4.0.0.3's beside 4.0.0.4's, an assembly in `configurations` and a link
+    there. Both scripts' `--check` passed each before, and both converges,
+    with all nine planted, reported nothing and removed nothing. Now
+    `jellyfin-plugins.sh` fails each by name, within a second, while
+    `jellyfin-sso.sh` still passes. It fails as well the plugins directory
+    replaced by a link, the marker by a pipe and `configurations` by a
+    link, each of which passed before too. Under strace, with all nine
+    planted, the links were read by `readlinkat` alone and the pipe by
+    `fstatat`; nothing in the tree was opened but `jellyfin`, `data`,
+    `plugins` and `configurations`, each without following a link, and the
+    pinned Intro Skipper assembly its own pin reads; and neither link's
+    target was touched, though the directory linked held a pipe named
+    `planted.dll`. A converge failed the same way and left all nine as
+    they were, inode for inode. smoke.sh's own block, run alone, passed
+    the clean directory and failed a third plugin, showing the check's
+    lines.
+  - Jellyfin, restarted with some of them, listed the planted directory as
+    a plugin, `Malfunctioned` for want of a real assembly, and wrote its
+    `meta.json`; with an assembly in `configurations` it listed a plugin
+    named `configurations`; through the link to a directory outside the
+    tree it tried to load the assembly there, and wrote that plugin's
+    `meta.json` through the link. The assembly at the top it ignored.
+  - with `JELLYFIN_INTRO_SKIPPER=false`, `--check` failed the installed
+    pin once, as before, and named a third plugin and a link named
+    `Intro Skipper_9.9.9.9`; a converge removed Intro Skipper's two
+    directories, as before, and named and left the other two. Cleaned, a
+    converge and `--check` passed, and `true` installed the pin again.
+  - the removal under `JELLYFIN_INTRO_SKIPPER=false`, on scratch trees with
+    `docker` stubbed: as root before, it removed a directory owned by
+    `PUID` and one owned by root alike. Run now as Jellyfin's account, it
+    removed the first as before, and left the second, the converge failing
+    and naming the plugins directory.
+  - with `JELLYFIN_SSO_CLIENT_SECRET` empty, the SSO plugin's directory,
+    which Jellyfin still ran, passed both checks before, the SSO one by
+    skipping; it now fails `jellyfin-plugins.sh`. An `SSO_VERSION` line
+    the check could not read failed it too.
+  - with the SSO plugin's directory renamed 4.0.0.3, as a moved pin leaves
+    it, the `plugins` step failed on it, and setup.sh, then running
+    `plugins` first, would have stopped there; with `sso` first, as
+    setup.sh now runs them, `sso` installed 4.0.0.4 in its place and
+    `plugins` passed. With Intro Skipper's renamed 1.10.11.24 the same
+    way, `--check` named it beside the missing pin, and a converge
+    installed 12.0.4.0 in its place, removing it unnamed, and passed.
 - Transcoding, against Jellyfin 10.11.11 with the stand-in card: a converge
   set NVENC and the declared codecs; a second run and `--check` changed
   nothing; settings changed through the API made `--check` fail and a
@@ -1522,6 +1701,67 @@ model `COMPOSE_FILE` starts.
   result `success`; with `Wants=` the backup ran and nothing alerted. A
   stopped Docker that took two seconds to start was started first, and the
   backup ran after it.
+- The scheduled units and their alert as this tree's `schedule.sh` installs
+  them, against the previous ones, on Debian 13's systemd 257.13 as PID 1 in
+  a container on a cgroup2 tree of its own, from `jrei/systemd-debian:13`,
+  as Debian's own image carries no systemd and Debian's archive was out of
+  reach; `dpkg --verify` passed that image's systemd. Around them,
+  docker-ce 29.9.0's own `docker.service` and `docker.socket` with a
+  stand-in in place of `dockerd`, docker-ce-cli 29.9.0, the real `alert.sh`,
+  `backup.sh` and `restore.sh`, Debian's curl 8.14.1, and a local listener
+  as `ALERT_URL`:
+  - with the stand-in failing at once, heal, the drill and the smoke test,
+    started together, each ended "Dependency failed", and the previous
+    units alerted each with its previous result: heal `success`, the drill
+    `exit-code`, from its own failure the run before, and the smoke test,
+    never run, `success`; heal queued by its timer two minutes later,
+    `success` again. Each now reads "did not start: its start job ended
+    'dependency'; docker.service is activating (auto-restart) (Result:
+    exit-code)";
+  - with the stand-in never reporting itself started, the previous units'
+    four jobs, heal's queued by its timer, waited behind it for the two and
+    a half hours watched, and nothing alerted. Now heal's job ended
+    `timeout` at 20 minutes, "did not start: its start job ended 'timeout'
+    after 20min; docker.service is activating (start)", and again every
+    twenty minutes, its timer queuing the next at once; the smoke test's at
+    45 minutes, the drill's at 1 h 15 min and the backup's at 2 h 15 min,
+    the same. Meanwhile `docker inspect`, as `backup.sh` first runs it,
+    waited on the socket until `timeout` ended it at 20 s;
+  - before and after alike: the drill failing on its own, with no archive,
+    alerted `exit-code`, the run after a cancellation too, and a unit that
+    outlasted its own `TimeoutStartSec=` alerted `timeout`; heal, and a
+    backup with no Postgres profile on, passed and alerted nothing; and a
+    stand-in that took 30 s to start was waited for, and heal ran after
+    it. Under `Wants=`, the backup with the stand-in failing ran at once,
+    and its first `docker inspect` waited on the socket while systemd
+    restarted Docker, until Docker's start limit failed the socket 6.6 s
+    in: with `stats` on, the run then failed naming `media-jellystat-db`
+    and alerted `exit-code`; with no Postgres profile on, it wrote an
+    archive and alerted nothing;
+  - crafted: a unit whose 10 s job ran out while it ran, and which then
+    exited 3, had alerted `success` and then `exit-code`; it now reads "is
+    still starting: its start job ended 'timeout' after 10s", then
+    `exit-code`. A unit requiring one that failed at once had alerted
+    `success`, and now names it, "gap-broken.service is failed (Result:
+    exit-code)". Each guard taken out in turn failed its case: without
+    `_PID=1`, a `JOB_RESULT=dependency` that `nobody` journalled for the
+    drill made its own failure read as a start that never ran; without the
+    comparison with the unit's last change of state, the crafted unit's
+    exit read as never started; and without `--sync`, with journald held
+    for 5 s, a cancelled heal alerted the previous run's `success` before
+    journald had written the record, where the script waited for it and
+    named Docker.
+- `schedule.sh`, as it wrote the units with a redirection and as it now
+  installs them, as root in Debian 13's image with `systemctl` stubbed,
+  coreutils 9.7: under umask 0000 the redirection left all nine units
+  0666, writable by any account for root to run what they name, and under
+  0077, 0600; run again under 0022 over units left 0666, it kept 0666, as a
+  redirection keeps a file's mode. `install -T -m 0644` gave 0644 in all
+  four runs, each unit's text byte for byte the redirection's. Without
+  `-T`, a directory in a unit's place took a file named `stdin` and the run
+  went on; with it the run stops there, as the redirection's did, before
+  `systemctl`. A link in a unit's place, which the redirection wrote
+  through to its target, is replaced, its target untouched.
 - `setup.sh --only env` as the operator, on an `.env` with every secret
   empty, while a second account polled `/proc/*/cmdline`: it read all
   eleven generated secrets from the command lines of the python3 runs that
@@ -1667,6 +1907,47 @@ model `COMPOSE_FILE` starts.
     with this `.env` holds; the same line in an `#% if` block failed before
     too. With `yq` off the `PATH`, a mis-indented key in the template passed
     with nothing said, and is now noted as not parsed (section 7).
+  - `run-once:` under `application:` in Janitorr's template given a third
+    leading space, or indented by a tab; `timer:` in Decluttarr's given a
+    third; and the `url:` in Janitorr's `jellyseerr` `#% else` given a
+    fifth, with `janitorr` on and `requests` and `stats` off (section 7,
+    item 11). With `yq` off the `PATH`, each passed with the note alone;
+    each now fails under PyYAML, read by `python3 -I`, naming the render,
+    the problem, its line and column, and quoting no line, the render
+    holding every key: "mapping values are not allowed here", "found
+    character '\t' that cannot start any token". Janitorr's `jellyseerr`
+    given twice, its first `#% else` deleted, passed with `yq` too, which
+    keeps the last; it now fails, "found duplicate key jellyseerr". With
+    PyYAML hidden behind a virtual environment's `python3` and `yq` left,
+    the check takes the old path, failing the first four with the old line
+    and passing the fifth, and notes that no key given twice was looked
+    for; with neither, it notes that nothing was parsed, naming
+    `python3-yaml`, and fails nothing. The test `.env` passes, as it does
+    with `janitorr` on, or every profile; where `yq` is installed the
+    output is the old one, and without it lacks only the note.
+  - the check's loader beside each app's own, on twenty files: seven
+    renders - the two plain ones, four of the crafted ones above, and
+    Decluttarr's with `timer:` given twice - and thirteen written to tell
+    the parsers apart. Decluttarr v2.2.0's `_load_from_yaml_file`
+    (`src/settings/_user_config.py`), PyYAML's full `Loader` given `!ENV`,
+    ran on `python:3.10.13-slim` with the tag's `docker/requirements.txt`,
+    which brings PyYAML 6.0.3; refusing, it logs the error and runs on an
+    empty configuration, which then finds no instance and exits (read, not
+    run). Janitorr v1.8.0 builds on Spring Boot 3.5.5, so SnakeYAML 2.4
+    and Spring Framework 6.2.10: SnakeYAML, compiled from the 2.4 release
+    commit in its GitHub repository, was set up as `OriginTrackedYamlLoader`
+    sets it up at v3.5.5, its origin tracking left out, and read as
+    `YamlProcessor` reads a file at v6.2.10, every document. Nothing either
+    refused passed the loader but a mapping nested past SnakeYAML's 50
+    levels; the templates go four deep. The loader also refuses what
+    Decluttarr takes, a key given twice, of which it keeps the last, and
+    `!ENV`, which nothing here writes; what Janitorr takes, a second
+    document, a tab inside or after a value and a list as a key, each of
+    which Decluttarr refuses too; and keys `1` and `true` in one mapping,
+    which Python counts as one. It gave the same verdict and message on
+    every file under PyYAML 6.0.1 here and 6.0.2 and 6.0.3 from PyPI on
+    Python 3.13.5; Debian 13's `python3-yaml` was not run, its archive
+    being refused.
   - `VARS` in `scripts/render.sh` re-quoted with double quotes, which `sh`
     reads the same, alone and with `JANITORR_JELLYFIN_PASSWORD` dropped from
     config-render's environment; `scripts/jellyfin-plugins.sh` renamed; and
@@ -1735,6 +2016,17 @@ model `COMPOSE_FILE` starts.
     well. `admin`, `ops-team.1` and `opsteam` still pass, and
     `seed.sh --check` refuses what it refused before, from the same
     pattern, `QBT_USER_REFUSED` in `scripts/lib.sh`.
+- Where Janitorr v1.8.0 reads its configuration (section 7, item 4), read, not
+  run: the image configuration of `eclipse-temurin:24-jre-noble`, read from
+  Docker Hub through mirror.gcr.io, holds no `WorkingDir`; the Jib block in
+  `build.gradle.kts` at v1.8.0 sets none, and Jib keeps the base's (Jib 3.4.5,
+  `BuildImageStep.java` L109 and L146-147); its `jvmFlags` add
+  `optional:file:/config/application.yaml` and `/workspace/application.yaml`
+  and `.yml` to Spring's search, and nothing else of the image lives under
+  `/workspace`. The render at `/workspace/config/application.yml` was in no
+  place Spring looks, and the bundled `application.yml` serves the management
+  port, 8081, that the healthcheck asks. GHCR's blobs being refused, the
+  image's own configuration was not read.
 - The script audit, the gateway's PLAN.md item M5, on 52d4ecf. Its findings
   were fixed on this branch, and the runs that showed each are in the
   bullets above; this is the audit's own record. The eighteen scripts were

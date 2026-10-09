@@ -21,10 +21,18 @@ require_root
 load_env "${ROOT}/.env"
 
 mode=restore
+minutes=0
 if [[ "${1:-}" == "--drill" ]]; then
   mode=drill
+  minutes=30
   shift
 fi
+# Before the archive is chosen. The timers can overlap, and a drill refused
+# would fail for nothing, so it waits, half its unit's TimeoutStartSec, and
+# then takes the archive a backup it waited for has written. A restore is a
+# person's to run again, and refuses: one queued behind another is never
+# wanted.
+backup_lock "${minutes}"
 archive="${1:-}"
 if [[ -z "${archive}" ]]; then
   archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' | sort | tail -n1)"

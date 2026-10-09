@@ -127,6 +127,40 @@ require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }
 
+# One backup, drill or restore at a time, and what a run killed outright left
+# in BACKUP_DEST removed once the lock is held. Each makes its working files
+# there, a backup its .staging-* and media-*.tar.gz.partial and a drill or a
+# restore its .unpack-*, and removes them in an EXIT trap, which a run ended
+# by SIGKILL or a power cut never reaches. The lock is held while any process
+# that inherited it runs, a tar outliving its killed script included, so a
+# file found while holding it is no live run's. Under /run, at 0700, where
+# only root can make anything: an account that could open the file could
+# hold the lock. Waits up to $1 minutes for the run that holds it; 0 refuses
+# at once.
+backup_lock() {
+  local minutes="$1" dir=/run/selfhost-media f why
+  local -a left
+  install -d -m 0700 "${dir}" 2>/dev/null ||
+    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share; nothing was written." >&2; exit 1; }
+  exec 8>"${dir}/backup.lock"
+  if ! flock -n 8; then
+    (( minutes > 0 )) ||
+      { echo "A backup, a drill or another restore holds ${dir}/backup.lock; try again once it has finished." >&2; exit 1; }
+    echo "A backup, a drill or a restore holds ${dir}/backup.lock; waiting up to ${minutes} minutes for it to finish."
+    flock -w $(( minutes * 60 )) 8 ||
+      { echo "${dir}/backup.lock is still held after ${minutes} minutes; nothing was written." >&2; exit 1; }
+  fi
+  [[ -d "${BACKUP_DEST}" ]] || return 0
+  mapfile -d '' -t left < <(find "${BACKUP_DEST}" -mindepth 1 -maxdepth 1 \
+    \( -name '.staging-*' -o -name 'media-*.tar.gz.partial' -o -name '.unpack-*' \) -printf '%f\0')
+  for f in "${left[@]}"; do
+    why="left by a run killed outright"
+    [[ ! -L "${BACKUP_DEST}/${f}" ]] || why="a link, removed as one: no run makes a link there"
+    rm -rf -- "${BACKUP_DEST:?}/${f}"
+    echo "swept ${f}, ${why}"
+  done
+}
+
 # The declared networks: name | subnet | dynamic range | internal | bridge.
 #
 # The bridge name is pinned because the firewall accepts and drops container
