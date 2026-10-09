@@ -163,6 +163,9 @@ done
 # networks only and publish nothing; its own network reaches it, every other
 # reaches none of its addresses.
 backends=()
+# A backend that publishes a port has failed for it here, and its pass below,
+# for what reaches it, must not then say it publishes nothing.
+declare -A backend_bound=()
 for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey"; do
   IFS='|' read -r container engine _ <<<"${row}"
   case "${engine}" in
@@ -174,7 +177,10 @@ for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey"; do
   running "${container}" || continue
   nets="$(docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}}={{$v.IPAddress}} {{end}}' "${container}" 2>/dev/null)"
   bindings="$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "${container}" 2>/dev/null)"
-  [[ -z "${bindings// /}" ]] || bad "${container} publishes ${bindings% } on the VM: a server that holds data answers its own app alone"
+  if [[ -n "${bindings// /}" ]]; then
+    bad "${container} publishes ${bindings% } on the VM: a server that holds data answers its own app alone"
+    backend_bound["${container}"]=1
+  fi
   if [[ "${nets}" != *=[0-9]* ]]; then
     bad "${container} has no address on any network, so what reaches it was not checked"
     continue
@@ -319,7 +325,7 @@ else
       bad "${container} was reached from none of its own networks, so what reaches its ${port} is unverified"
     else
       # shellcheck disable=SC2086  # one network name per word
-      pass "${container} answers ${port} on $(listed ${backend_own[${container}]}) alone, and publishes nothing"
+      pass "${container} answers ${port} on $(listed ${backend_own[${container}]}) alone$([[ -n "${backend_bound[${container}]:-}" ]] || echo ", and publishes nothing")"
     fi
   done
 fi
@@ -684,11 +690,19 @@ else
 fi
 
 # --- backups and timers ---------------------------------------------------------
+# restore.sh leaves this while CONFIG_ROOT is half a restore, and backup.sh
+# refuses every night until it is gone: the archive's age would say so only a
+# day later.
+if [[ -e /var/lib/selfhost-personal/restore-unfinished ]]; then
+  bad "a restore has not finished, and backup.sh refuses until it has: $(head -n1 /var/lib/selfhost-personal/restore-unfinished) - run it again (docs/05-operations.md, Backups)"
+else
+  pass "no restore is left unfinished"
+fi
 # The nightly archive must be from last night: 26 hours allows for the
 # timer's randomised delay and a long run, and still catches one night
-# missed. Its copy off the VM goes an hour behind it, each with up to twenty
-# minutes' random delay, so the newest pushed archive may be two hours older
-# before a night is missing.
+# missed. Its copy off the VM goes an hour and a half behind it, each with up
+# to twenty minutes' random delay, so the newest pushed archive may be two
+# hours older before a night is missing.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name 'personal-*.tar.gz' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1)"
 if [[ -z "${newest}" ]]; then
   bad "${BACKUP_DEST} holds no archive: nothing here has ever been backed up - sudo make backup"
@@ -775,6 +789,18 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
   else
     pass "the household mirror's last run, $(( ($(date +%s) - ended) / 60 )) minutes ago, succeeded, and both IOU accounts agreed"
   fi
+  # The model the mirror copies through. It copies whatever the rules split,
+  # so a rule changed in Actual - a percentage, the settlement text - leaves
+  # both IOU accounts agreeing on the wrong shares, and every run above a
+  # success. The check changes nothing; what it prints carries no amount.
+  model_rc=0
+  model="$(./scripts/household.sh check 2>&1)" || model_rc=$?
+  case "${model_rc}" in
+    0) pass "both budgets hold the household's model: the IOU accounts, the Shared group and rules S, G and T" ;;
+    75) bad "a mirror run held the household job's lock throughout, so whether both budgets hold its model is unverified - journalctl -u ${unit}" ;;
+    *) bad "the budgets differ from the household's model, or could not be read - make household puts back what is the job's, and reports the rest (docs/06-household.md, section 3, step 6):"
+       grep -E '^(FAIL|note) ' <<<"${model}" | sed 's/^/      /' ;;
+  esac
 fi
 
 exit "${fail}"

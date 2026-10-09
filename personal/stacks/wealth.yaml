@@ -95,6 +95,8 @@ services:
 
   ghostfolio-db:
     <<: *hardening
+    # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
+    # there is data, not a tag.
     image: docker.io/library/postgres:18.6-alpine
     container_name: personal-ghostfolio-db
     # The data directory belongs to the stack's account like every other

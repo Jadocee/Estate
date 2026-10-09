@@ -114,10 +114,13 @@ this repository are everything the VM needs:
    section 3.
 3. On the machine that holds the private key, fetch the newest archive,
    decrypt it, and take `.env` out of it if your own copy is gone. The
-   remote lists the archives as `personal-<stamp>.tar.gz.age`:
+   remote lists the archives as `personal-<stamp>.tar.gz.age`, beside the
+   push's delete probes, `.personal-delete-probe-<time>`, which an English
+   locale's sort would put after them; the filter and a byte order keep the
+   newest archive last:
 
    ```bash
-   rclone lsf b2:house-backups/personal | sort | tail -n 1
+   rclone lsf --files-only --include 'personal-*.tar.gz.age' b2:house-backups/personal | LC_ALL=C sort | tail -n 1
    rclone copyto b2:house-backups/personal/personal-<stamp>.tar.gz.age ./personal-<stamp>.tar.gz.age
    age -d -i ~/.age/personal.key -o personal-<stamp>.tar.gz personal-<stamp>.tar.gz.age
    tar -xzOf personal-<stamp>.tar.gz ./env.age | age -d -i ~/.age/personal.key > personal.env
@@ -148,8 +151,9 @@ this repository are everything the VM needs:
 7. Finish the install against the restored apps:
    `./scripts/setup.sh --from stack`. It builds the household job's image,
    waits for every container, checks the ledger if `HOUSEHOLD_MIRROR` is
-   true, installs the timers, which the restore does not, and ends with the
-   smoke test, whose Proxmox block fails on a new host until step 8.
+   true, installs the timers, which the restore does not, takes a fresh
+   archive of the restored tree, and ends with the smoke test, whose
+   Proxmox block fails on a new host until step 8.
 8. Write Proxmox's firewall around the VM again (section 6), since a new
    host has none, then `sudo make smoke`.
 

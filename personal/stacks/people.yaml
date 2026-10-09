@@ -6,6 +6,8 @@ x-hardening: &hardening
 # Monica's web server and its scheduler: one image, one account, one set of
 # settings, so the two cannot disagree on the database, the key or the mail.
 x-monica: &monica
+  # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
+  # beta upstream abandoned, with its sign-up bypass.
   image: docker.io/library/monica:4.1.2-apache
   profiles: [people]
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
@@ -147,6 +149,8 @@ services:
 
   monica-db:
     <<: *hardening
+    # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line; 13 is a
+    # rolling release.
     image: docker.io/library/mariadb:12.3.2
     container_name: personal-monica-db
     profiles: [people]

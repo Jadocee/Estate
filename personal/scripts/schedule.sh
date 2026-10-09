@@ -95,18 +95,19 @@ retire() {
 
 # Wants=, not Requires=: a required unit that fails to start cancels this one
 # (systemd.unit(5)), and backup.sh needs Docker only for the database dumps.
-# Ahead of selfhost-media's 03:15 on the same Proxmox host, whose disks the
-# two would otherwise read at once.
+# Ahead of selfhost-apps' 02:40 and selfhost-media's 03:15 on the same
+# Proxmox host, whose one disk two backups at once would read twice over:
+# with its twenty minutes' delay, this one starts by 02:20.
 service personal-backup 2h "${ROOT}/scripts/backup.sh" "Back up the personal stack's state and databases" Wants
 timer personal-backup "Nightly personal stack backup" \
-  "OnCalendar=*-*-* 02:30" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:00" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(personal-backup personal-drill personal-smoke)
 # Its own unit, never a step at the end of backup.sh: a failed upload must not
 # read as a failed backup, nor take the night's archive or its prune with it
 # (scripts/backup-push.sh). It needs no Docker, only the network, and an hour
-# after the backup, which it also waits for if that is still running. The
-# push takes the newest archive the backup has finished.
+# and a half after the backup, which it also waits for if that is still
+# running. The push takes the newest archive the backup has finished.
 if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   install -T -m 0644 /dev/stdin "${units}/personal-backup-push.service" <<UNIT
 [Unit]

@@ -129,6 +129,15 @@ grep -q 'ct status dnat ip saddr @pi accept' <<<"${forward}" || {
   echo "The applied ruleset lacks the Pi's accept - refusing to keep it." >&2
   false
 }
+# Below the Pi's accept, and unconditional: nothing but its counter, as nft
+# lists it, between the match and the drop. Above the accept it would drop
+# the Pi's connections too; narrowed to one interface, it would let every
+# other bridge's containers into the apps.
+below_pi="$(sed -n '/ct status dnat ip saddr @pi accept/,$p' <<<"${forward}")"
+grep -qE '^[[:space:]]*ct status dnat counter packets [0-9]+ bytes [0-9]+ drop( comment .*)?$' <<<"${below_pi}" || {
+  echo "The applied ruleset lacks the drop of a container's connection to a published port, below the Pi's accept - refusing to keep it." >&2
+  false
+}
 
 echo "Applied. From ANOTHER session, confirm that you can still log in over SSH:"
 echo "  ssh <you>@${VM_PERSONAL_HOST}         (from the admin range or the Pi)"

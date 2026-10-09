@@ -64,9 +64,18 @@ pinned() {
 # can grow, and held in RAM beside the running stack.
 scratch="$(mktemp -d "${BACKUP_DEST}/.unpack-XXXXXX")"
 restoring=false
+mirror_was=false
+# The household timer, if the restore stopped it, is started again on every
+# way out but one that leaves CONFIG_ROOT half a restore: before the tree is
+# moved - a refusal, a down that failed - nothing it reads has changed, and
+# after the restore finishes it is whole. Half a restore keeps it stopped
+# until a run of this finishes it.
 finish() {
   rm -rf "${scratch}"
-  ${restoring} || return 0
+  if ! ${restoring}; then
+    ! ${mirror_was} || systemctl start personal-household.timer
+    return 0
+  fi
   echo "The restore did not finish: ${CONFIG_ROOT} is part of one, which backup.sh refuses to" >&2
   echo "archive, and the tree it replaced is at ${aside}. Run this again to finish it." >&2
   ! ${mirror_was} || echo "personal-household.timer stays stopped until then." >&2
@@ -167,6 +176,10 @@ for dump in "${scratch}"/mariadb/*.sql; do
   [[ -e "${dump}" ]] || continue
   [[ "$(tail -n 1 "${dump}")" == "-- Dump completed"* ]] ||
     { echo "FAIL $(basename "${dump}") stops short of its end" >&2; exit 1; }
+  # The dump has the mode the umask of whoever ran backup.sh gave it, which
+  # for one run by hand may be 0640 or 0600, root's: the server reads it as
+  # 999. The scratch directory is root's alone, so this shows it to no one.
+  chmod 0644 "${dump}"
   rc=0
   counts="$(docker run --rm --network none --user 999:999 --read-only --cap-drop ALL \
               --security-opt no-new-privileges:true --tmpfs /var/lib/mysql:uid=999,gid=999,mode=0700 \
@@ -216,10 +229,9 @@ read -r -p "Type 'restore' to stop the stack and replace CONFIG_ROOT: " answer
 cd "${ROOT}"
 # The household mirror's timer would fail every fifteen minutes with Actual
 # down, and its job would write a budget the moment Actual came back, before
-# the restore had finished. Stopped here, and started again only at the end.
+# the restore had finished. Stopped here, and started again by finish.
 # Enabled, not active, says whether it runs: a restore that failed stopped it,
 # and the one that finishes after it starts it again.
-mirror_was=false
 if [[ "$(systemctl is-enabled personal-household.timer 2>/dev/null)" == enabled ]]; then
   mirror_was=true
   systemctl stop personal-household.timer personal-household.service
@@ -230,13 +242,16 @@ runs="$(docker ps --filter label=com.docker.compose.project=personal --filter la
           --format '{{.Names}}' | paste -sd ' ' -)"
 if [[ -n "${runs}" ]]; then
   echo "A run of the stack's jobs is in progress: ${runs}. Nothing was changed; run this again once it ends." >&2
-  ! ${mirror_was} || systemctl start personal-household.timer
   exit 1
 fi
 # Every profile's services, so none keeps a mount of the tree being moved.
 docker compose --profile '*' down
 still="$(docker ps --filter label=com.docker.compose.project=personal --format '{{.Names}}' | paste -sd ' ' -)"
-[[ -z "${still}" ]] || { echo "FAIL containers of the stack are still running, so nothing was moved: ${still}" >&2; exit 1; }
+if [[ -n "${still}" ]]; then
+  echo "FAIL containers of the stack are still running, so nothing was moved: ${still}" >&2
+  echo "     The rest of the stack was stopped; make up starts it again." >&2
+  exit 1
+fi
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # From here until the stack is back, CONFIG_ROOT is half a restore. backup.sh
 # refuses while this exists, so the tree never becomes the newest archive;
@@ -351,10 +366,8 @@ else
   docker compose up -d
 fi
 rm -f "${RESTORE_STATE}"
+# finish starts personal-household.timer again, as it was.
 restoring=false
-if ${mirror_was}; then
-  systemctl start personal-household.timer
-fi
 echo "Restored. Check the apps, then remove ${aside} once satisfied."
 if [[ -n "${earlier}" ]]; then
   echo "An earlier restore that did not finish set aside the tree before it, which holds the stack"

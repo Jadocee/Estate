@@ -53,7 +53,7 @@ never by `make update`.
 
 ## Backups
 
-`personal-backup.timer` runs `scripts/backup.sh` nightly at about 02:30. Each
+`personal-backup.timer` runs `scripts/backup.sh` nightly at about 02:00. Each
 archive is `BACKUP_DEST/personal-<YYYYmmdd-HHMMSS>.tar.gz`, readable by root
 alone, and holds:
 
@@ -87,9 +87,11 @@ in no archive from then on.
 
 `BACKUP_AGE_RECIPIENT` is required, and `make validate` fails it empty or
 mistyped. On a night `backup.sh` cannot encrypt `.env` - the recipient
-emptied, `age` missing - it writes the archive with `env.names`, the
-variable names alone, prunes, and then fails, saying why: an archive without
-`.env` is better than none, and the alert says what it lacks.
+emptied, `age` missing, or a recipient `age` refuses, mistyped since the
+last `make validate` or the private key's line pasted in its place - it
+writes the archive with `env.names`, the variable names alone, prunes, and
+then fails, saying why: an archive without `.env` is better than none, and
+the alert says what it lacks.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
 just written always among them, and refuses to start unless `BACKUP_KEEP` is a
@@ -103,7 +105,11 @@ checksum, runs `integrity_check` on every SQLite database and matches each
 to its `OWNERS` line, has `pg_restore` read the Postgres dump to its end, and
 loads the MariaDB dump into a throwaway server - no network, read-only,
 every capability dropped, nothing kept - failing a table the dump makes that
-did not come back, or one it fills that came back empty. Both images are the
+did not come back, or one it fills that came back empty. That server runs as
+its image's account, so the drill first makes the dump readable, inside its
+scratch directory, which is root's alone: an archive taken by
+`sudo make backup` under a tight umask holds a dump root alone can read, and
+would otherwise fail as not loading. Both images are the
 ones the stacks pin, read from their `image:` lines. It touches nothing live,
 which is why it runs unattended. Tampered and truncated archives were made to
 fail it, twelve ways (AGENTS.md section 8). `make drill` runs it now.
@@ -136,18 +142,27 @@ is loaded all the same, ready for the day it is on, and removed again. Then it
 starts the stack, removes its record, starts the household timer again, and
 names the tree it set aside: remove that once the apps are checked.
 
-`/var/lib/selfhost-personal/restore-unfinished` is that record. While it
-exists, `backup.sh` refuses to run, so a half-restored tree never becomes
-the newest archive and, night by night, prunes the good ones. A restore that
-failed says what state it left; run it again to finish, and it names the
-first attempt's tree, which holds the stack as it was before either.
+A restore that stops before moving `CONFIG_ROOT` - refused for a run of the
+household job, a `docker compose down` that failed, a container still
+running after it - has changed nothing in the tree, and starts the household
+timer again as it leaves. The last has stopped the rest of the stack, and
+says so: `make up` starts it again.
+
+`/var/lib/selfhost-personal/restore-unfinished` is the record of one that
+moved it. While it exists, `backup.sh` refuses to run, so a half-restored
+tree never becomes the newest archive and, night by night, prunes the good
+ones, and `make smoke` fails, quoting it. Such a restore says what state it
+left, and leaves the household timer stopped; run it again to finish, and
+it names the first attempt's tree, which holds the stack as it was before
+either.
 
 ### The copy off the VM
 
 `BACKUP_DEST` is on the disk it backs up, so the archives undo a mistake made
 in an app but not a lost disk. Set both of these, and the `schedule` step
 installs `personal-backup-push.timer`, which encrypts each night's newest
-archive whole and copies it off at about 03:30, an hour after the backup:
+archive whole and copies it off at about 03:30, an hour and a half after the
+backup:
 
 ```bash
 # .env
@@ -214,7 +229,7 @@ the compromise.
 
 | Timer | When | Runs | Bound |
 |---|---|---|---|
-| `personal-backup.timer` | nightly at 02:30, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours; it starts without Docker, which only the dumps need |
+| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours; it starts without Docker, which only the dumps need |
 | `personal-backup-push.timer` | nightly at 03:30, likewise; with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours; it needs the network, not Docker |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
@@ -224,10 +239,11 @@ the compromise.
 `make reload`, installs each one `.env` asks for, and removes the push's and
 the household mirror's when their settings are off, so none keeps firing on
 a setting that is gone; `make smoke` fails a timer `.env` asks for that is
-not waiting, and one it does not ask for that is. The times keep clear of
-selfhost-media's backup at about 03:15 on the same host. A unit waiting for a
-Docker that never reports itself started gives up fifteen minutes after its
-own bound, and its alert says so.
+not waiting, and one it does not ask for that is. The backup's time keeps
+clear of selfhost-apps' backup at about 02:40 and selfhost-media's at about
+03:15, each with its own twenty minutes, on the same host's one disk. A
+unit waiting for a Docker that never reports itself started gives up
+fifteen minutes after its own bound, and its alert says so.
 
 ## Alerts
 
@@ -273,16 +289,18 @@ reminder at most hourly until a run succeeds, which clears the count
 | A partner cannot sign in to linkding | Their Authentik account has no e-mail address, or one another account here already holds |
 | `make smoke` says Monica's `/register` is open | It has no account, and whoever registers first owns it: register now (docs/02-install.md, section 4) |
 | `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
-| Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log; or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses |
+| Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log; or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses, which a name resolving to an address at home never does, the firewall granting the internet alone |
 | `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `docker compose logs monica-scheduler` |
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4); or remove that directory to start the database afresh, losing what it holds |
 | The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. Resetting root is MariaDB's own procedure, a start with `--skip-grant-tables`; not scripted, nor run here |
 | Every Compose command stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
 | The household mirror alerts, or `make smoke` says its last run failed | docs/06-household.md, section 8 |
+| `make smoke` says the budgets differ from the household's model | A rule, the IOU account or the `Shared` group was changed in Actual, and the mirror copies whatever the rules now split; the lines after it are `make household-check`'s, naming each. `make household` puts back what is the job's and reports the rest (docs/06-household.md, section 3, step 6) |
+| `make smoke` says a mirror run held the household job's lock throughout | A run outlasted the check's five-minute wait for the lock, or is stuck, and the check could not run: `journalctl -u personal-household`, and `docker ps` for a `personal-household-run-*` container |
 | `make smoke` says `HOUSEHOLD_TOKEN` is an administrator's session | It is a partner's token, which would let the job open every budget on the server: use `actual-bot`'s (docs/06-household.md, section 3) |
 | A LAN host other than the Pi reaches an app directly | `table inet personal` is not loaded: `make firewall-check`, then `make firewall` |
-| `make smoke` says a container opened published ports at the VM's own address | The forward chain lacks its drop of a DNAT'd connection that is not the Pi's (AGENTS.md section 7, item 1) |
+| `make smoke` says a container opened published ports at the VM's own address | The loaded `table inet personal` lacks its drop of a DNAT'd connection that is not the Pi's, an older ruleset or one edited by hand: `make firewall-check`, then `make firewall` |
 | `make smoke` says a container reached its neighbour | A network was recreated with inter-container traffic on and the firewall's drop is gone: `make validate` names which; `docker compose down`, then `sudo ./scripts/host-prep.sh` and `make firewall` |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
@@ -291,7 +309,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` does not name `VM_PERSONAL_HOST`, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_PERSONAL_HOST` is not this VM's address |
 | `make backup` fails: `personal-ghostfolio-db is not running` | The database was not dumped, and its files are never archived: `make up`, then `make backup` |
-| `make backup` refuses: a restore has not finished | A restore failed after moving `CONFIG_ROOT` aside. Run it again to finish it; if `CONFIG_ROOT` is known good without that, remove `/var/lib/selfhost-personal/restore-unfinished` |
+| `make backup` refuses, or `make smoke` says, a restore has not finished | A restore failed after moving `CONFIG_ROOT` aside. Run it again to finish it; if `CONFIG_ROOT` is known good without that, remove `/var/lib/selfhost-personal/restore-unfinished` |
 | `make drill` fails with `docker could not run pg_restore` or `could not load` | Docker could not pull the stack's Postgres or MariaDB image, or could not reach its daemon. The archive was not judged: `make drill` once Docker answers |
 | The push fails: the credential deleted the probe it wrote | The key can delete, so a compromised VM could delete every copy: give rclone a key that can write and list but not delete ("The copy off the VM", above) |
 | The push fails: rclone has no remote named ... | `sudo rclone config`, as root, which the timer runs as |

@@ -54,8 +54,11 @@ on one purchase, which corrupts its lines.
 **The mirror.** Rule S or G leaves, in your `IOU <partner>` account, the far
 end of the split's transfer: a share. The job copies each share into the
 partner's IOU account, negated, as a row of its own: dated the same, in their
-category of the same name, with the merchant as payee and a note "<you>
-paid: <merchant> - <your notes>". Each copy's import ID is
+`Shared` category of the same name, or any of that name if `Shared` has none,
+with the merchant as payee and a note
+"<you> paid: <merchant> - <your notes>". Actual lets two groups hold a
+category of one name, so a `Groceries` of your own beside `Shared`'s does
+not take the copies. Each copy's import ID is
 `mirror:<your budget's sync ID>:<the share's ID>`, and the job writes, changes
 and deletes only rows whose import ID starts with `mirror:`, in the IOU
 account, dated on or after `HOUSEHOLD_SINCE`. A settlement is never copied:
@@ -104,11 +107,14 @@ upgrade.
 Before this, the stack runs and Actual has its owner: the first account to
 sign in (docs/02-install.md).
 
-1. **Authentik, on the gateway.** Make the partner's account by hand, never
-   by invitation, and add it to the group `personal`, as docs/02-install.md
-   describes. Then make one for the job: username `actual-bot`, in `personal`,
-   with a password and the second factor every sign-in needs, enrolled in
-   your own authenticator. It signs in once, below; its email does not matter.
+1. **Authentik, on the gateway.** Invite each partner with the gateway's
+   `make invite FOR=<name>`, as anyone else, which gives the account
+   `jellyfin-users` alone, then add both to the group `personal` by hand, as
+   docs/02-install.md, section 2, describes: an invitation never grants
+   `personal`. Then make one for the job by hand: username `actual-bot`, in
+   `personal`, with a password and the second factor every sign-in needs,
+   enrolled in your own authenticator. It signs in once, below; its email
+   does not matter.
 2. **Actual, each partner.** Sign in at `https://budget.${DOMAIN}`; Actual
    makes your account at that first sign-in (`ACTUAL_USER_CREATION_MODE=login`
    in `stacks/budget.yaml`), an ordinary one unless you are its owner. Create
@@ -132,12 +138,15 @@ sign in (docs/02-install.md).
    ```
 
    and put it in `.env` as `HOUSEHOLD_TOKEN`. Each sign-in makes a session of
-   its own, and any of them works. To take the job's access away, disable
-   `actual-bot` in Actual's **User Directory**: Actual deletes a disabled
-   user's sessions (`account-db` in 26.9.0, read, not run). Disabling it in
-   Authentik alone does not, as Actual checks a token against its own
-   sessions only; that is also why the job reaches Actual straight over
-   `personal_apps`, with neither Traefik nor Authentik in the way.
+   its own, and any of them works. It must be `actual-bot`'s, an ordinary
+   user's: the owner's, an administrator's, would let the job open every
+   budget on the server, and `make smoke` fails it. To take the job's
+   access away, disable `actual-bot` in Actual's **User Directory**:
+   Actual deletes a disabled user's sessions (`account-db` in 26.9.0, read,
+   not run). Disabling it in Authentik alone does not, as Actual checks a
+   token against its own sessions only; that is also why the job reaches
+   Actual straight over `personal_apps`, with neither Traefik nor Authentik
+   in the way.
 4. **Access to both budgets.** Each partner opens their budget, chooses
    **User Access Management** from the menu at the top right, and adds
    `actual-bot`. The job then reads and writes both; it has no other access.
@@ -160,7 +169,16 @@ sign in (docs/02-install.md).
    `tools/household` and gives both budgets the IOU account, the `Shared`
    group and the three rules; run it again whenever you change one of the
    values above or the categories list. `make household-check` says whether
-   both budgets still hold the model, and changes nothing.
+   both budgets still hold the model, and changes nothing; with
+   `HOUSEHOLD_MIRROR=true`, `make smoke` runs it daily and fails on what it
+   reports. A rule the job made and someone changed is put back, keeping its
+   ID, as long as it is still recognisably S, G or T. A rule that makes whole
+   transactions transfers with `IOU <partner>` and is not T as the model has
+   it - T with a condition deleted, its stage moved or an action added - is
+   named by its ID instead: beside a T, as a note, and with none, as a
+   failure, the job making no second T beside it, since the two would both
+   take every settlement. Delete it in Actual if it was T, then
+   `make household`.
 7. **The cut-over.** Set `HOUSEHOLD_SINCE` to the day you start. The check
    adds both IOU accounts whole, so anything already in them must agree
    between the two: accounts `make household` made start at 0. Then
@@ -190,7 +208,8 @@ and moves its copies' import IDs over at the next run, tested.
 ## 4. Habits
 
 - **Put shared purchases in a `Shared` category.** Actual's own payee rules
-  then repeat it for the next purchase at the same merchant, but see P11.
+  then repeat it for a merchant once three of its last five purchases are
+  in that category, but see P11.
 - **Tag a purchase wholly the other's `#theirs`**, in lower case: their
   present, their bill. The whole amount goes to the IOU account and the
   category stays on a 0.00 line.
@@ -218,6 +237,10 @@ so both move together with no copying. Until the second statement is
 imported, the mirror notes the settlement as pending; a settlement one
 budget holds and the other has not matched, at the opposite amount within a
 week either side, for 14 days fails the run, and `make settle` names it.
+The job reads settlements from the last 28 days, so the other side of one
+it judges, which the other bank may date a week earlier, is always in view;
+one still unmatched past 21 days is no longer named, and fails instead as
+the difference between the two accounts (section 8).
 
 Settled in cash, or by calling it even: enter it in both budgets as a
 transfer between the IOU account and Cash, or any account, on the same day.
@@ -243,7 +266,7 @@ version, unless marked read.
 | P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter; leave split transactions out of *Apply actions* |
 | P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
 | P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
-| P11 | Category learning | categorise one Coles run as Groceries and Actual makes a rule that does it to every Coles run, the personal ones too, and they are then split | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
+| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.9.0 source, not run) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
 | P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.9.0 source) | section 3, Privacy |
 
@@ -263,7 +286,7 @@ make settle
 
 | The job says | Meaning | What to do |
 |---|---|---|
-| `IOU Bob and IOU Alice disagree by more than any pending settlement explains` | a row in one IOU account the other lacks: a share typed by hand, a row dated before `HOUSEHOLD_SINCE`, an account's starting balance, or a transfer to the IOU account that was not a split or a settlement | `make settle` gives the difference. Find a row of that amount in either IOU account that is not a copy (no "<partner> paid:" note) and not a transfer from a split or a settlement, and delete or match it |
+| `IOU Bob and IOU Alice disagree by more than any pending settlement explains` | a row in one IOU account the other lacks: a share typed by hand, a row dated before `HOUSEHOLD_SINCE`, an account's starting balance, a transfer to the IOU account that was not a split or a settlement, or a settlement the other side never matched, now more than 21 days old | `make settle` gives the difference. Find a row of that amount in either IOU account that is not a copy (no "<partner> paid:" note) and not a transfer from a split or a settlement, and delete or match it |
 | `... holds a settlement from <date> that ... has not matched in 14 days` | one of you has not imported the statement with the other side of a transfer, or the two amounts differ, by a fee say | import it; or correct one side's amount |
 | `... holds a settlement ... has not imported yet` (note) | the same, inside the 14 days | nothing yet |
 | `Actual refused HOUSEHOLD_TOKEN` | the bot's session is gone: `actual-bot` was disabled or deleted in Actual, or `account.sqlite` came back from an older backup | section 3, step 3 |

@@ -114,6 +114,7 @@ make setup
 | `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md); otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers; the copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
+| `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
 | `smoke` | root | proves the result |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if the
@@ -125,13 +126,13 @@ document at its first start: the gateway must be up and `auth.${DOMAIN}` must
 answer by then, or Actual starts without a sign-in method (step 1 below).
 
 The first `make setup` ends with the smoke test failing what only the first
-run, below, can fix: Wallos's and Monica's first accounts, Ghostfolio's
-sign-up, and a backup that does not exist yet. Its Proxmox block fails too
-until Proxmox's firewall around the VM is written (docs/01-proxmox.md,
-section 6), which `make proxmox-firewall` can print from now on. And it
-fails one check no first run clears until the firewall closes it (AGENTS.md
-section 7, item 1). Work through section 4, then `sudo make backup` and
-`sudo make smoke`.
+run, below, can fix: Wallos's and Monica's first accounts, and Ghostfolio's
+sign-up. Its Proxmox block fails too until Proxmox's firewall around the VM
+is written (docs/01-proxmox.md, section 6), which `make proxmox-firewall`
+can print from now on. With `BACKUP_OFFBOX_REMOTE` set, it fails until an
+archive has gone off the VM, as the first night's push or
+`make backup-push` sends one (docs/05-operations.md, Backups). Work through
+section 4, then `sudo make smoke`.
 
 ## 4. First run, app by app
 
@@ -243,16 +244,18 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    or 465 with `ssl`, `MONICA_MAIL_USERNAME`, `MONICA_MAIL_PASSWORD`, and a
    `MONICA_MAIL_FROM_ADDRESS` the server will send as. Then `make reload`.
    The firewall lets Monica's two containers reach 465 and 587 on the
-   internet and nowhere else, so `make validate` refuses another port or a
-   server at a private address, and `make smoke` then opens the server from
-   both.
+   internet and nowhere else, so `make validate` refuses another port, or a
+   private address written as the host. It does not resolve a name, since
+   the VM's resolver may answer otherwise than the containers';
+   `make smoke` then opens the server from both, and fails one the
+   firewall drops, a name that resolves to an address at home among them.
 7. **The household ledger** - once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, fills the `HOUSEHOLD_*` values and converges both budgets
    (section 5 below).
 
-Then `sudo make backup`, `sudo make smoke`, and from a LAN machine that is
-not the Pi, the one check the VM cannot make of itself (docs/04-security.md):
+Then `sudo make smoke`, and from a LAN machine that is not the Pi, the one
+check the VM cannot make of itself (docs/04-security.md):
 
 ```bash
 nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
@@ -273,10 +276,10 @@ each value's shape once it is set, and all of them once the mirror is on.
 ## 6. Changing things later
 
 Edit `.env`, then `make reload`: it re-runs the install order without
-preflight and the smoke test, applies the firewall only when what it would
-load differs from what is loaded or from what the next boot would load,
-builds the household job's image, and lets Compose recreate whatever the
-change touched. A change to Docker's `daemon.json`, which a new
+preflight, the backup and the smoke test, applies the firewall only when
+what it would load differs from what is loaded or from what the next boot
+would load, builds the household job's image, and lets Compose recreate
+whatever the change touched. A change to Docker's `daemon.json`, which a new
 `DNS_SERVERS` makes, recreates every container: one that kept running
 through Docker's restart keeps the DNS servers it started with. A profile
 switched off has its containers removed by the stack step of `make reload`

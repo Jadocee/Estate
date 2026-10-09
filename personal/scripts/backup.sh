@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Backs up CONFIG_ROOT to BACKUP_DEST, without stopping anything:
 #   every SQLite database through SQLite's online backup API: Actual's
-#   accounts and budgets, Wallos's, linkding's and the household job's;
+#   accounts and budgets, Wallos's and linkding's;
 #   Ghostfolio's Postgres through pg_dump, and Monica's MariaDB through
 #   mariadb-dump, each read in one transaction;
 #   the rest of the tree as files, each with the owner it had;
@@ -30,10 +30,11 @@ load_env "${ROOT}/.env"
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # .env goes into every archive encrypted, and only so: it holds the single
 # sign-on secrets and the keys that open Monica's and Ghostfolio's data, and
-# validate.sh fails an empty recipient. The timer runs without validate.sh,
-# though, and a night without an archive is worse than one without .env, so a
-# run that cannot encrypt it still writes the archive, with only the variable
-# names, and then fails, saying why.
+# validate.sh fails an empty recipient, or one age would refuse. The timer
+# runs without validate.sh, though, and a night without an archive is worse
+# than one without .env, so a run that cannot encrypt it - no recipient, no
+# age, or a recipient age refuses - still writes the archive, with only the
+# variable names, and then fails, saying why.
 env_left_out=""
 if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   env_left_out="BACKUP_AGE_RECIPIENT is empty"
@@ -251,9 +252,12 @@ tar -C "${CONFIG_ROOT}" --numeric-owner "${tar_excludes[@]}" \
 (( tar_rc <= 1 )) || exit "${tar_rc}"
 rm -f "${stage}/live.list"
 
-if [[ -z "${env_left_out}" ]]; then
-  age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"
-else
+# age's own error, above, says what it refused.
+if [[ -z "${env_left_out}" ]] && ! age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"; then
+  rm -f "${stage}/env.age"
+  env_left_out="age could not encrypt it to BACKUP_AGE_RECIPIENT (make validate checks the recipient)"
+fi
+if [[ -n "${env_left_out}" ]]; then
   grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
 fi
 
@@ -278,6 +282,6 @@ done < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz.pushed' -pri
 
 if [[ -n "${env_left_out}" ]]; then
   echo "FAIL .env is NOT in ${archive##*/}, only its variable names: ${env_left_out}." >&2
-  echo "     A restore from it needs .env from elsewhere. Set BACKUP_AGE_RECIPIENT and install age." >&2
+  echo "     A restore from it needs .env from elsewhere. Set a valid BACKUP_AGE_RECIPIENT and install age." >&2
   exit 1
 fi

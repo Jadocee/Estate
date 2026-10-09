@@ -281,8 +281,10 @@ personal_dirs() {
 #              read-only over public/storage, where the image's storage:link
 #              symlink would point, so it must exist before the first start
 # host-prep.sh creates each at 0750 with this owner, a parent before what it
-# holds; restore.sh gives each tree back to it after its chown to PUID.
-# shellcheck disable=SC2034  # read by host-prep.sh and restore.sh
+# holds. A restore puts every file back with the owner it was archived with
+# (tar --same-owner, and OWNERS for the SQLite snapshots), never a chown to
+# PUID, then runs host-prep.sh, which puts each of these tops back.
+# shellcheck disable=SC2034  # read by host-prep.sh and validate.sh
 PERSONAL_IMAGE_OWNED=(
   "linkding|33:33"
   "monica|33:33"

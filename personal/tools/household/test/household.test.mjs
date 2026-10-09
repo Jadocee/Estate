@@ -261,6 +261,50 @@ test('converge reports a split rule of anyone else\'s, and leaves it', async () 
   assert.equal(r.code, 0, r.out);
 });
 
+test('converge names a settlement rule changed past recognising, and makes no T beside it', async () => {
+  await open(B);
+  const isT = (x) => x.conditions.some((c) => c.field === 'imported_payee' && c.value === 'ALICE SMITH');
+  const T = (await api.getRules()).find(isT);
+  const iou = (await api.getAccounts()).find((x) => x.name === 'IOU Alice');
+  const payee = (await api.getPayees()).find((p) => p.transfer_acct === iou.id).id;
+  const toIou = async () => (await api.getRules()).filter((x) => x.actions.some((a) => a.field === 'payee' && !a.options?.splitIndex && a.value === payee));
+  // Its bank-text condition deleted: every transaction on the account would
+  // now become a settlement.
+  await api.updateRule({ ...T, conditions: T.conditions.filter((c) => c.field !== 'imported_payee') });
+  await api.sync();
+  let r = await job(['converge', '--check']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`Bob's budget: rule ${T.id} makes whole transactions transfers with IOU Alice, and is not the settlement rule \\(T\\)`));
+  assert.doesNotMatch(r.out, /lacks the settlement rule/);
+  r = await job(['converge']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`rule ${T.id} makes whole transactions transfers with IOU Alice`));
+  assert.doesNotMatch(r.out, /created the settlement rule/);
+  await open(B);
+  assert.equal((await toIou()).length, 1, 'no second T beside the changed one');
+  await api.deleteRule(T.id);
+  await api.sync();
+  r = await job(['converge']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Bob's budget: created the settlement rule \(T\)/);
+
+  // Beside T, a changed copy of it is named, and fails nothing.
+  await open(B);
+  const { id, ...made } = (await api.getRules()).find(isT);
+  const copy = await api.createRule({ ...made, stage: 'pre' });
+  await api.sync();
+  r = await job(['converge', '--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`note  Bob's budget: rule ${copy.id} makes whole transactions transfers with IOU Alice`));
+  await open(B);
+  await api.deleteRule(copy.id);
+  await api.sync();
+  r = await job(['converge', '--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /makes whole transactions transfers/);
+  void id;
+});
+
 test('the rules split, hand over and leave alone what they should on import', async () => {
   let b = await open(A);
   await b.import('A Everyday', [
@@ -339,6 +383,24 @@ test('a second run changes nothing', async () => {
   assert.match(r.out, /Alice's shares in Bob's IOU Alice: nothing to copy/);
   assert.match(r.out, /Bob's shares in Alice's IOU Bob: nothing to copy/);
   assert.doesNotMatch(r.out, /^SET/m);
+});
+
+test("a copy goes to Shared's category of its name, though another group has one too", async () => {
+  await open(B);
+  // A group made after Shared sorts below it, and Actual allows the name again there.
+  const own = await api.createCategoryGroup({ name: 'Personal food' });
+  const dup = await api.createCategory({ name: 'Groceries', group_id: own });
+  await api.sync();
+  const r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: nothing to copy/, 'the copies stay where they are');
+  const b = await open(B);
+  const shared = (await api.getCategoryGroups()).find((g) => g.name === 'Shared').id;
+  const inShared = (await api.getCategories()).find((c) => c.name === 'Groceries' && c.group_id === shared).id;
+  assert.ok((await b.copies('IOU Alice')).some((t) => t.amount === -6000 && t.category === inShared));
+  await api.deleteCategory(dup);
+  await api.deleteCategoryGroup(own);
+  await api.sync();
 });
 
 test('balance says who owes whom, from both budgets', async () => {
@@ -484,6 +546,22 @@ test('a settlement unmatched past the grace period fails the run', async () => {
   await b.import('B Everyday', [{ date: day(18), amount: -1000, payee_name: 'TO ALICE SMITH', imported_id: 'b10' }]);
   await api.sync();
   r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+});
+
+test('a settlement the two banks dated apart matches across the edge of the window', async () => {
+  // Read from 21 days back alone, the older side, Bob's, was gone while
+  // Alice's was still judged, and failed as unmatched for two days.
+  let b = await open(A);
+  await b.import('A Everyday', [{ date: day(20), amount: 2500, payee_name: 'OSKO BOB SMITH', imported_id: 'a12' }]);
+  await api.sync();
+  b = await open(B);
+  await b.import('B Everyday', [{ date: day(22), amount: -2500, payee_name: 'OSKO TO ALICE SMITH', imported_id: 'b12' }]);
+  await api.sync();
+  let r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /settlement from/);
+  r = await job(['balance']);
   assert.equal(r.code, 0, r.out);
 });
 

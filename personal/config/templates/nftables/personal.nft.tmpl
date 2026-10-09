@@ -74,6 +74,14 @@ table inet personal {
     # so the apps keep their own sign-in behind it (AGENTS.md section 5).
     iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
     iifname "${LAN_IF}" counter drop comment "nothing else from the LAN reaches a container"
+    # A container that opens a published port at the VM's own address is
+    # DNAT'd and forwarded like the Pi's connection, from its own bridge to
+    # the app's, and Docker accepts that from any bridge: it would reach the
+    # app without the gateway's forward authentication. The Pi's connections
+    # were accepted above and the rest of the LAN's dropped, so a DNAT'd
+    # packet that is still here is a container's - docker0's included, ahead
+    # of its accepts below.
+    ct status dnat counter drop comment "no container reaches a published port"
 
     # Direct egress is the internet and never the LAN: a compromised Wallos
     # or linkding can reach no host in the house but the resolvers, and the

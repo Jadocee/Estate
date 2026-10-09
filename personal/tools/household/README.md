@@ -32,11 +32,13 @@ The harness starts a throwaway `actual-server` at the version
 `package.json` pins (`docker.io/actualbudget/actual-server:<version>`),
 signs in by password, makes two budgets through the API and runs the job's
 command line against them, step by step: converge (creating, idempotent,
-`--check` naming drift, a stray split rule), the rules on import, the mirror
-(dry run, adding, a rerun, an edit, a deletion, copies changed by hand, drift
-it did not make, settlements pending and stale, the cut-over date, an
-encrypted budget's new sync ID) and the balance, with the lock tested
-in-process. It needs Node 22 and Docker, and removes its container when done:
+`--check` naming drift, a stray split rule, a settlement rule changed past
+recognising), the rules on import, the mirror (dry run, adding, a rerun, a
+category name in two groups, an edit, a deletion, copies changed by hand,
+drift it did not make, settlements pending, stale and dated apart by the two
+banks, the cut-over date, an encrypted budget's new sync ID) and the balance,
+with the lock tested in-process. It needs Node 22 and Docker, and removes its
+container when done:
 
 ```bash
 cd tools/household && npm ci && npm test

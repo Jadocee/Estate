@@ -115,7 +115,9 @@ and its task worker run; it reads no `PUID`, so the tree is 33's. It fetches
 each bookmark's page for its title, description, preview and icon, which is
 why it is on `personal_direct`. Sign-in is Authentik's: accounts are made at
 a first sign-in with no password, named after the Authentik username, and
-found again by e-mail address. Its hidden form still takes a password, so no
+found again by e-mail address. It asks for `openid email profile`, its own
+default, written in its stack file so the gateway's `make validate` holds
+the client to it. Its hidden form still takes a password, so no
 account may have one, and none is made from `.env`; a superuser, if wanted,
 is promoted through Django's shell (docs/02-install.md, section 4). Its
 browser extension, its phone apps and its feeds send an API token, which

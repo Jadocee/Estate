@@ -28,9 +28,15 @@ export function today() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** The first day a settlement can still be matched or waited for. */
+/**
+ * The first day settlements are read from. One is judged until it is
+ * GRACE_DAYS + MATCH_DAYS old (ledger.js, compare), and the other bank may
+ * date its side MATCH_DAYS earlier still, so both sides of every settlement
+ * judged are read: read from the first day judged alone, a transfer dated
+ * apart by the two banks lost its older side first and failed as unmatched.
+ */
 export function recentFrom(day) {
-  return new Date(Date.parse(`${day}T00:00:00Z`) - (GRACE_DAYS + MATCH_DAYS) * 86_400_000).toISOString().slice(0, 10);
+  return new Date(Date.parse(`${day}T00:00:00Z`) - (GRACE_DAYS + 2 * MATCH_DAYS) * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**

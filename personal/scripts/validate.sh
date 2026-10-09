@@ -274,8 +274,8 @@ if mailer == "smtp":
     if parsed(ipaddress.ip_address, host) and not ipaddress.ip_address(host).is_global:
         fail(f"MONICA_MAIL_HOST={host} is not on the internet, where the firewall lets Monica's mail go, and nowhere else")
 elif mailer == "log" and "people" in profiles:
-    note("Monica's mail is logged, not sent: an invitation's link is read with docker compose logs monica,"
-         " and reminders appear on its dashboard alone")
+    note("Monica's mail is logged, not sent: an invitation's key is read from the database (docs/02-install.md,"
+         " section 4, step 5), and reminders appear on its dashboard alone")
 sender = env.get("MONICA_MAIL_FROM_ADDRESS", "")
 if sender and not re.fullmatch(r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", sender):
     fail(f"MONICA_MAIL_FROM_ADDRESS={sender!r} is not a mail address; Monica fails every mail without one")
@@ -700,7 +700,7 @@ invariants() {
   NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
     IMAGE_OWNED="$(printf '%s\n' "${PERSONAL_IMAGE_OWNED[@]}")" DATABASES="$(printf '%s\n' "${PERSONAL_DATABASES[@]}")" \
     DIRS="$(personal_dirs)" RUN_ONLY="${RUN_ONLY_PROFILES}" PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" \
-    VM_PERSONAL_HOST="${VM_PERSONAL_HOST:-}" PI_LAN_IP="${PI_LAN_IP:-}" DOMAIN="${DOMAIN:-}" \
+    VM_PERSONAL_HOST="${VM_PERSONAL_HOST:-}" PI_LAN_IP="${PI_LAN_IP:-}" DOMAIN="${DOMAIN:-}" LAN_IF="${LAN_IF:-}" \
     CONFIG_ROOT="${CONFIG_ROOT:-}" PUID="${PUID:-}" PGID="${PGID:-}" COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}" \
     python3 - "$1" config/templates/nftables/personal.nft.tmpl "${work}/nft.json" <<'INVARIANTS'
 import glob, ipaddress, json, os, re, sys
@@ -1011,18 +1011,52 @@ def values(right):
         else:
             shown.append(v)
     return shown
-to_auth, unkeyed = set(), False
+
+# The same walk holds the chain to two more rules. A connection to a port
+# published at VM_PERSONAL_HOST is DNAT'd and forwarded wherever it starts, a
+# container's included, and Docker accepts it from any bridge: once the Pi's
+# is accepted and the rest of the LAN's dropped, what is left must be dropped
+# before anything else accepts it, or a container reaches every app round the
+# gateway's forward authentication. And every way out to the LAN from a
+# network other than the internet one is an exception, which names the fixed
+# addresses it is for: unkeyed, every container there inherits it.
+# personal_direct reaches the internet and DNS_SERVERS by design, as smoke.sh
+# has it; its exception to the Pi's 443 is keyed above.
+INTERNET = "personal_direct"
+lan_if = E["LAN_IF"]
+bridges = {b for *_, b, _ in declared.values()}
+keyed_from = bridges - {declared[INTERNET][3]} if INTERNET in declared else bridges
+to_auth, unkeyed, dnat_drop, early, wide = set(), False, False, [], set()
+pi_ahead = pi_first = False
 for item in listed:
     rule = item.get("rule") if isinstance(item, dict) else None
     if not rule or rule.get("chain") != "forward":
         continue
-    src, pi_dst, https, accept = None, False, False, False
+    src, pi_dst, https, accept, drop = None, False, False, False, False
+    inif = outif = None
+    conntrack = dnat = narrowed = False
     for e in rule.get("expr") or []:
         m = e.get("match") if isinstance(e, dict) else None
         if isinstance(e, dict) and "accept" in e:
             accept = True
-        if not m or m.get("op") != "==":
+        if isinstance(e, dict) and "drop" in e:
+            drop = True
+        if not m:
             continue
+        ct = ((m.get("left") or {}).get("ct") or {}).get("key")
+        if ct == "state":
+            conntrack = True
+        elif ct == "status" and m.get("right") == "dnat" and m.get("op") in ("in", "=="):
+            dnat = True
+        else:
+            narrowed = True
+        if m.get("op") != "==":
+            continue
+        meta = ((m.get("left") or {}).get("meta") or {}).get("key")
+        if meta == "iifname":
+            inif = values(m.get("right"))
+        elif meta == "oifname":
+            outif = values(m.get("right"))
         field = ((m.get("left") or {}).get("payload") or {})
         if field.get("protocol") == "ip" and field.get("field") == "saddr":
             src = values(m.get("right"))
@@ -1035,7 +1069,32 @@ for item in listed:
             unkeyed = True
         else:
             to_auth |= {str(v) for v in src}
+    # A ct state match narrows the drop as much as an interface does: what is
+    # established was accepted at the top, so a drop of that alone drops
+    # nothing. Ahead of the Pi's accept, the drop would take the Pi's too.
+    if drop and dnat and not narrowed and not conntrack and not dnat_drop:
+        dnat_drop, pi_first = True, pi_ahead
+    elif accept and not dnat_drop and not conntrack and inif != [lan_if]:
+        early.append(rule.get("comment") or f"handle {rule.get('handle')}")
+    if accept and dnat and inif == [lan_if] and src == ["@pi"]:
+        pi_ahead = True
+    # No iifname is every bridge, and no oifname every way out.
+    if accept and src is None and not conntrack and (outif is None or lan_if in outif):
+        wide |= (set(inif) if inif is not None else bridges) & keyed_from
 if listed:
+    if not dnat_drop:
+        fail("the firewall's forward chain has no unconditional drop of a DNAT'd connection after the Pi's accept -"
+             " a container opening a port published at VM_PERSONAL_HOST reaches the app round the gateway's"
+             " forward authentication")
+    elif not pi_first:
+        fail("the firewall's forward chain drops every DNAT'd connection with no accept of the Pi's ahead of it -"
+             " Traefik on the Pi would reach none of the apps")
+    elif early:
+        fail("the firewall's forward chain accepts ahead of its drop of a container's DNAT'd connection, so a"
+             " published port is open to whatever those admit: " + "; ".join(early))
+    for bridge in sorted(wide):
+        fail(f"the firewall's forward chain accepts from {bridge} to the LAN with no fixed source address -"
+             " every container there inherits the exception")
     clients = {name: {(c or {}).get("ipv4_address") for c in (s.get("networks") or {}).values()} - {None}
                for name, s in services.items() if oidc(s)}
     if unkeyed:
@@ -1073,6 +1132,24 @@ for line in E["DATABASES"].splitlines():
     if (s.get("profiles") or [""])[0] != profile:
         fail(f"PERSONAL_DATABASES has {container} under profile {profile or 'none'}, and it runs under"
              f" {(s.get('profiles') or ['none'])[0]} - backup.sh would fail, or pass, on the wrong one")
+    # backup.sh looks for the data of a server that is not running at
+    # CONFIG_ROOT/<service>, named from the container as restore.sh names the
+    # service it starts, to say when a profile switched off leaves it out.
+    data = os.path.join(config_root, name)
+    if not any(v.get("type") == "bind" and os.path.normpath(v.get("source") or "") == data for v in s.get("volumes") or []):
+        fail(f"PERSONAL_DATABASES has {container}, whose data backup.sh looks for in {data}, and the service keeps none there")
+# restore.sh's drill reads each dump with the server the stack pins, taken
+# from the stack files' image: lines, and refuses to check any while an
+# engine is pinned at two tags, or none.
+for engine, (repo_img, _, _) in sorted(engines.items()):
+    tags = set()
+    for f in glob.glob("stacks/*.yaml"):
+        # [^\S\n] as grep's [[:space:]], within one line: \s would follow an
+        # image: whose value YAML has on the next line, which grep never does.
+        tags |= set(re.findall(rf"(?m)^[^\S\n]+image:[^\S\n]*{re.escape(repo_img)}:([^\s#]+)", open(f).read()))
+    if len(tags) != 1:
+        fail(f"the stack files pin {repo_img} at {', '.join(sorted(tags)) or 'no tag'}, not one: restore.sh's drill"
+             f" takes the server that reads the {engine} dumps from that pin, and checks none without it")
 for name, s in sorted(services.items()):
     if image_repo(s.get("image", "")) in (r for r, _, _ in engines.values()) and s.get("container_name") not in listed_dbs:
         fail(f"service {name} is a database server that PERSONAL_DATABASES in scripts/lib.sh does not name - backup.sh would never dump it")
@@ -1134,6 +1211,20 @@ else:
         if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or \
                 not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
             fail(f"the household job is built FROM {base}, which is not an exact tag on an explicit registry")
+    # The Shared group's categories, read as the job reads them
+    # (tools/household/src/config.js, readCategories): converge refuses to
+    # run on a list that is empty or names one twice.
+    listing = "config/static/household/categories.txt"
+    try:
+        with open(os.path.join(repo, listing), encoding="utf-8") as fh:
+            names = [n for n in (line.strip() for line in fh.read().split("\n")) if n and not n.startswith("#")]
+    except (OSError, ValueError) as e:
+        names = None
+        fail(f"{listing} could not be read ({e}): make household would refuse to converge")
+    if names is not None and not names:
+        fail(f"{listing} lists no category: make household would refuse to converge")
+    for n in sorted({n for n in names or () if names.count(n) > 1}):
+        fail(f"{listing} lists {n} twice: make household would refuse to converge")
 
 # Each app's own sign-in, pinned here rather than left to its UI or its
 # defaults, behind the gateway's forward authentication.
@@ -1222,7 +1313,7 @@ INVARIANTS
 }
 if [[ -s "${work}/real.json" || -s "${work}/all.json" ]]; then
   [[ -s "${work}/nft.json" ]] ||
-    note "the firewall was NOT read as nft reads it - nft could not load it in a scratch namespace; its literal addresses stood in for its exceptions, and Authentik's was not tied to its clients"
+    note "the firewall was NOT read as nft reads it - nft could not load it in a scratch namespace; its literal addresses stood in for its exceptions, which were not checked for a fixed address each (Authentik's for its clients'), nor its forward chain for the drop of a container's connection to a published port"
   real="it did not resolve, so nothing in it was checked"
   base="${real}"
   if [[ -s "${work}/real.json" ]]; then

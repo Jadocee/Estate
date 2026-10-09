@@ -17,6 +17,7 @@
 // their IDs.
 
 import { randomUUID } from 'node:crypto';
+import { SHARED_GROUP } from './config.js';
 import { api, query, writeTransactions } from './actual.js';
 
 export const PREFIX = 'mirror:';
@@ -97,7 +98,14 @@ export async function readIou(iouId, { since = null, recentFrom }) {
 export async function reconcile(iouId, shares, { sourceSyncId, payer, since, dryRun }) {
   const rows = (await query({ account: iouId, date: { $gte: since } }, ['id', 'date', 'amount', 'category', 'payee', 'notes', 'imported_id']))
     .filter((r) => r.imported_id?.startsWith(PREFIX));
-  const categoryId = new Map((await api.getCategories()).map((c) => [c.name, c.id]));
+  // By name, as the two budgets share no IDs. Actual keeps a name unique only
+  // within its group, so a name may be in Shared and in another group too: a
+  // share is the household's, and its copy goes to Shared's of that name, put
+  // in the map last so it is the one kept, else to any of that name.
+  const sharedId = (await api.getCategoryGroups()).find((g) => g.name === SHARED_GROUP && !g.is_income)?.id;
+  const categories = await api.getCategories();
+  const categoryId = new Map([...categories.filter((c) => c.group_id !== sharedId), ...categories.filter((c) => c.group_id === sharedId)]
+    .map((c) => [c.name, c.id]));
   const payeeId = new Map();
   for (const p of await api.getPayees()) if (!p.transfer_acct && !payeeId.has(p.name)) payeeId.set(p.name, p.id);
 
@@ -153,7 +161,12 @@ export async function reconcile(iouId, shares, { sourceSyncId, payer, since, dry
  * Whether the two IOU accounts agree. A's balance is what B owes A; B's is
  * what A owes B; so they sum to zero, but for a settlement one partner has
  * imported and the other not yet. A settlement still unmatched after the
- * grace period, or a difference no settlement explains, is drift.
+ * grace period, or a difference no settlement explains, is drift. A side is
+ * judged until it is graceDays + matchDays old, while the settlements read
+ * (mirror.js, recentFrom) reach matchDays further back: its other side, dated
+ * up to a week before it by the other bank, is always among them. One older
+ * and unmatched is left to the balances, where a side never imported still
+ * shows as a difference.
  * @param {{balance: number, settlements: {date: string, amount: number}[]}} a
  * @param {{balance: number, settlements: {date: string, amount: number}[]}} b
  * @param {{today: string, graceDays: number, matchDays: number}} o
@@ -168,8 +181,9 @@ export function compare(a, b, { today, graceDays, matchDays }) {
     else used.add(i);
   }
   b.settlements.forEach((t, j) => used.has(j) || unmatched.push({ side: 'b', ...t }));
-  const pending = unmatched.filter((u) => days(u.date, today) <= graceDays);
-  const stale = unmatched.filter((u) => days(u.date, today) > graceDays);
+  const judged = unmatched.filter((u) => days(u.date, today) <= graceDays + matchDays);
+  const pending = judged.filter((u) => days(u.date, today) <= graceDays);
+  const stale = judged.filter((u) => days(u.date, today) > graceDays);
   const drift = a.balance + b.balance;
   const explained = pending.reduce((sum, u) => sum + u.amount, 0);
   return { agree: drift === explained, drift, pending, stale };

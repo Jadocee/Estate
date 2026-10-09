@@ -73,7 +73,11 @@ Three properties carry the design, each enforced twice:
   and the forward chain accepts a DNAT'd connection from the LAN only from
   `PI_LAN_IP`. There is no port list to maintain. Proxmox's firewall around
   the VM admits the Pi alone as well, with `ADMIN_SUBNET`'s SSH and ping, at
-  the VM's network device, where root on the VM cannot rewrite it.
+  the VM's network device, where root on the VM cannot rewrite it. A
+  container on the VM that opens a port at the VM's own address would reach
+  the app round the gateway's sign-in, and Proxmox never sees it, since it
+  never leaves the VM: the forward chain drops every DNAT'd connection that
+  is not the Pi's, and `make smoke` probes it from each network.
   Everything else on the Pi arrives as `PI_LAN_IP` too - every WireGuard
   peer and every container there - so each app keeps a sign-in of its own
   behind the gateway's.
@@ -143,10 +147,11 @@ make setup
 
 `make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
 preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), the stack, the household check, the timers and the smoke test, in
-that order. `./scripts/setup.sh --list` shows the steps and `--from STEP`
-resumes. Then follow docs/02-install.md for each app's first run, which
-decides who owns each one, and docs/06-household.md for the ledger.
+`keep`), the stack, the household check, the timers, the first backup and
+the smoke test, in that order. `./scripts/setup.sh --list` shows the steps
+and `--from STEP` resumes. Then follow docs/02-install.md for each app's
+first run, which decides who owns each one, and docs/06-household.md for
+the ledger.
 
 ## Day to day
 
@@ -200,12 +205,14 @@ The gateway's routes are in selfhost-gateway's
 forward-auth application per route and the four OpenID clients - in its
 `config/static/authentik/blueprints/access.yaml`. Its `make validate`
 compares the ports those routes use, its monitors' health paths, the
-clients' IDs, secrets, issuers, redirects and scopes, and the shared values
-with this repository whenever it is checked out beside it (`PERSONAL_REPO`,
-by default `../selfhost-personal`). The two share four values, spelled
-identically in both `.env` files: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
-`ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under which every
-app and Authentik are found. The gateway keeps a copy of `COMPOSE_PROFILES`
-as `PERSONAL_PROFILES`, and each client's secret is its
+clients' IDs, secrets and issuers, the redirect and scopes each app names in
+its settings - Wallos's redirect, and Ghostfolio's, Wallos's and linkding's
+scopes; Actual's built-in `openid email profile` is not read - and the
+shared values with this repository whenever it is checked out beside it
+(`PERSONAL_REPO`, by default `../selfhost-personal`). The two share four
+values, spelled identically in both `.env` files: `VM_PERSONAL_HOST`,
+`PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
+which every app and Authentik are found. The gateway keeps a copy of
+`COMPOSE_PROFILES` as `PERSONAL_PROFILES`, and each client's secret is its
 `<APP>_OIDC_CLIENT_SECRET`, copied here as `<APP>_SSO_CLIENT_SECRET`.
 AGENTS.md section 4 lists the whole contract.

@@ -3,8 +3,9 @@
 // categories config/static/household/categories.txt lists; rules S, G and T -
 // and puts back a rule of its own that someone changed. It deletes nothing,
 // and never touches a rule, account or category it did not make: anything in
-// the way is reported for a person to settle. --check reports the same and
-// changes nothing, exiting non-zero on any difference.
+// the way is reported for a person to settle, a rule of its own changed past
+// recognising among it (model.js). --check reports the same and changes
+// nothing, exiting non-zero on any difference.
 
 import * as log from './log.js';
 import { SHARED_GROUP, iouName } from './config.js';
@@ -128,9 +129,19 @@ async function convergeRules(me, where, { iou, group, accountIds }, check) {
   for (const rule of found.stray) {
     log.fail(`${where}: rule ${rule.id} splits purchases into a transfer and is not one of the household's: two split rules on one purchase corrupt it (docs/06-household.md, section 7): delete it in Actual`);
   }
+  // A rule that does what T does without being T: T changed past recognising,
+  // or one of the household's own. Beside T it is named; with no T, T is not
+  // made beside it, as S and G are not beside a stray, since the two would
+  // both take every settlement.
+  for (const rule of found.nearT) {
+    const what = `${where}: rule ${rule.id} makes whole transactions transfers with ${iouName(me)}, and is not ${KINDS.T} as the model has it`;
+    if (found.T.length) log.note(`${what}: if it is a copy of T that someone changed, delete it in Actual`);
+    else log.fail(`${what}: if it is T, changed, delete it in Actual, and make household makes T again`);
+  }
   for (const kind of ['S', 'G', 'T']) {
     const have = found[kind];
     if (found.stray.length && kind !== 'T') continue;
+    if (kind === 'T' && !have.length && found.nearT.length) continue;
     if (have.length > 1) {
       log.fail(`${where}: ${have.length} rules each look like ${KINDS[kind]} (${have.map((r) => r.id).join(', ')}): delete all but one in Actual`);
     } else if (have.length === 0 && check) {

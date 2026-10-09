@@ -24,7 +24,12 @@
 // whose only action makes the whole transaction a transfer with it, and that
 // tests both the bank's description and the account, is T. Nothing else in
 // a budget does those things unless someone copied one of these, and that is
-// reported, never guessed at.
+// reported, never guessed at. So is a rule that makes whole transactions
+// transfers with the IOU account and is not T as the model has it: T with a
+// condition deleted or its stage moved, or a rule of the household's own.
+// Taken for T, the household's own would be rewritten; left unnamed, a T
+// changed past recognising would go on working beside the T converge made
+// again.
 
 import { SHARED_GROUP, THEIRS_TAG } from './config.js';
 
@@ -82,11 +87,12 @@ export function desiredRules({ groupId, accountIds, iouPayeeId, share, otherName
  * @param {object[]} rules every rule in the budget
  * @param {Map<string, string>} transferAccount payee ID -> the account it transfers to
  * @param {string} iouId the IOU account's ID
- * @returns {{S: object[], G: object[], T: object[], stray: object[]}}
+ * @returns {{S: object[], G: object[], T: object[], stray: object[], nearT: object[]}}
  *   stray: a rule that splits into a transfer and is neither S nor G
+ *   nearT: a rule that makes whole transactions transfers with the IOU account and is not T
  */
 export function classify(rules, transferAccount, iouId) {
-  const found = { S: [], G: [], T: [], stray: [] };
+  const found = { S: [], G: [], T: [], stray: [], nearT: [] };
   for (const rule of rules) {
     const has = (field, op) => rule.conditions.some((c) => c.field === field && c.op === op);
     const splitsTo = rule.actions
@@ -100,9 +106,14 @@ export function classify(rules, transferAccount, iouId) {
       else found.stray.push(rule);
       continue;
     }
-    const whole = rule.actions.length === 1 && rule.actions[0].op === 'set' && rule.actions[0].field === 'payee' &&
-      !rule.actions[0].options?.splitIndex && transferAccount.get(rule.actions[0].value) === iouId;
-    if (whole && (rule.stage ?? null) === null && has('imported_payee', 'contains') && has('account', 'oneOf')) found.T.push(rule);
+    const toIou = rule.actions.some((a) => a.op === 'set' && a.field === 'payee' && !a.options?.splitIndex &&
+      transferAccount.get(a.value) === iouId);
+    if (!toIou) continue;
+    if (rule.actions.length === 1 && (rule.stage ?? null) === null && has('imported_payee', 'contains') && has('account', 'oneOf')) {
+      found.T.push(rule);
+    } else {
+      found.nearT.push(rule);
+    }
   }
   return found;
 }

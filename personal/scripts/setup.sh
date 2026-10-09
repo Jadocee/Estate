@@ -16,7 +16,7 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall stack household schedule smoke)
+STEPS=(preflight env validate host firewall stack household schedule backup smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, a kernel with IPv6, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds"
@@ -26,6 +26,7 @@ declare -A WHAT=(
   [stack]="pull the images, build the household job's, and start everything COMPOSE_PROFILES enables"
   [household]="with HOUSEHOLD_MIRROR=true, check that both budgets hold the shared model"
   [schedule]="the backup, off-VM copy, drill, smoke and household timers (root)"
+  [backup]="an archive now, which smoke requires and the first drill reads (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
 RELOAD_STEPS=(env validate host firewall stack household schedule)
@@ -280,6 +281,10 @@ step_household() {
   esac
 }
 step_schedule() { as_root ./scripts/schedule.sh; }
+# smoke.sh fails while BACKUP_DEST holds no archive, and the first night's is
+# up to a day away: without this, every first install would end in that
+# failure. Not a --reload step, which changes nothing worth an archive.
+step_backup() { as_root ./scripts/backup.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 
 # --- run --------------------------------------------------------------------

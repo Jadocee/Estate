@@ -46,6 +46,10 @@ services:
       OIDC_RP_CLIENT_ID: ${LINKDING_SSO_CLIENT_ID:?LINKDING_SSO_CLIENT_ID must be set in .env}
       OIDC_RP_CLIENT_SECRET: ${LINKDING_SSO_CLIENT_SECRET:?LINKDING_SSO_CLIENT_SECRET must be set in .env}
       OIDC_RP_SIGN_ALGO: RS256
+      # linkding's own default (bookmarks/settings/base.py at 1.47.0), named
+      # here so the gateway's make validate holds it to the scopes its
+      # client maps, as it does Ghostfolio's and Wallos's.
+      OIDC_RP_SCOPES: openid email profile
       # linkding matches an existing account by email, which no setting
       # changes; this names the accounts it makes after the Authentik
       # username instead of the address.

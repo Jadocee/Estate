@@ -17,6 +17,7 @@ repository does.
 | Ports bind to `VM_PERSONAL_HOST`, in short syntax | publishing on an address the firewall does not guard; a port the gateway's parity cannot read | `validate.sh` fails any other binding or form, and a port published twice |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, a port added later included | the check below, from a LAN client |
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
+| Forward chain: every other DNAT'd connection dropped, after the LAN's rules and before anything else accepts | a container on the VM opening a port at `VM_PERSONAL_HOST`, which Docker would forward from its bridge to the app's, round the gateway's forward authentication; Proxmox never sees it, as it never leaves the VM | `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept; `validate.sh` fails it missing, narrowed to an interface or a connection state, ahead of the Pi's accept, or behind another accept; smoke test: a probe on each network opens none of the published ports at the VM's own address |
 | Forward auth bound to `personal`, on the gateway | every LAN device, WireGuard peer and household account that is not one of the couple | the gateway's `validate.sh` (its invariant 14), with this checkout beside it |
 | Each app's own sign-in, pinned in its stack file | a way round Authentik in the app itself: a password, a token, a sign-up, a header | `validate.sh` holds every pinned setting (`PINS`) and refuses `LD_SUPERUSER_*`; the smoke test reads each app, below |
 | Actual knows OpenID alone | a password bootstrap by whoever reaches a server that started without Authentik; a password beside OpenID | smoke test: `/account/needs-bootstrap` reports OpenID alone and multi-user, and the account database's `auth` table holds `openid` and nothing else |
@@ -27,7 +28,7 @@ repository does.
 | `personal_direct`: internet only | a compromised Wallos, linkding or Ghostfolio reaching the router, the NAS, Proxmox or the Pi | smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
 | `personal_ingress` and the internal networks: no way out | egress from what needs none | smoke test, one probe per network: no internet, no DNS, no Pi |
 | The Pi's 443, from the four Authentik clients' fixed addresses alone | any other container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall both ways, reading the rules as nft lists them, and the exception to exactly the Authentik clients; smoke test: each client fetches its own discovery document from inside, Actual's address reaches no internet, and a dynamic address is refused the Pi's 443 |
-| Monica's mail, from its two fixed addresses: public 465 and 587, and DNS | the mail exception widening to the web, or to home | `validate.sh` refuses another port or a private mail server; smoke test: from inside both, a name resolves, the trace host and the Pi's 443 do not open, and with `smtp` the mail server does |
+| Monica's mail, from its two fixed addresses: public 465 and 587, and DNS | the mail exception widening to the web, or to home, or to every container on `personal_ingress` | `validate.sh` refuses another port or a mail server written as a private address, and fails any accept towards the LAN from a network but `personal_direct` that names no fixed source; smoke test: from inside both, a name resolves, the trace host and the Pi's 443 do not open, and with `smtp` the mail server does |
 | Inter-container traffic off on `personal_direct` and `personal_ingress`, twice | a neighbour reaching Wallos's php-fpm on 9000, or any other app's port, across the bridge | `validate.sh` ties the `icc` column to the firewall's drops and to Docker's networks; smoke test: a probe on each opens none of its neighbours' ports, each of which answers the VM itself |
 | Databases and cache on internal networks, publishing nothing; Valkey's password | another app, or the LAN, reaching a database | `validate.sh` refuses a database or cache on a network that is not internal, or publishing; smoke test: each answers its own network alone, and Valkey answers `PING` with `NOAUTH` |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the stacks, `PERSONAL_NETWORKS` and the template; smoke test probes every declared network |
@@ -35,11 +36,13 @@ repository does.
 | `userland-proxy: false`, and `dns` in `daemon.json` | a connection arriving from a bridge's address instead of the Pi's; a container resolving from the host's namespace, past the firewall | smoke test: no `docker-proxy` runs, and a dynamic address on `personal_ingress` resolves nothing |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address or inside the containers' range, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` and `proxmox-firewall.sh` refuse them before they render (`firewall_values` in `scripts/lib.sh`) |
-| `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's; root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum; `backup.sh` fails a night it could not encrypt `.env`; `backup-push.sh` fails a key that deletes its probe |
+| `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's; root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum; `backup.sh` fails a night it could not encrypt `.env`, writing the archive with the variable names alone; `backup-push.sh` fails a key that deletes its probe |
 
 Every "smoke test" row was also run against a stand-in LAN, Pi and Authentik
-before release, and each negative one was made to fail on purpose: AGENTS.md
-section 8 records what was run and what it showed.
+before release, and each negative one was made to fail on purpose but those
+AGENTS.md section 7, item 31, lists, among them Ghostfolio's OpenID and token
+items, Wallos's link to Authentik and the VM's 9000, which were read and not
+driven. AGENTS.md section 8 records what was run and what it showed.
 
 ## Why the apps keep their own sign-ins
 
@@ -72,9 +75,13 @@ Traefik and nothing else.
   it, but for Monica, whose own second factor each partner turns on.
 - **Each client is the gateway's.** Its blueprint declares the ID, the one
   redirect URI each may return to, matched exactly, and the scopes, and its
-  setup generates the secret, copied here; the gateway's `make validate`
-  compares all of it with this repository. Each exchanges one code per
-  sign-in, from the server, and keeps its own session after it.
+  setup generates the secret, copied here. The gateway's `make validate`
+  compares with this repository the IDs, the secrets, the issuers, each
+  app's own address, the redirect URI where an app's settings name it,
+  Wallos's, and the scopes where they name them, Ghostfolio's, Wallos's and
+  linkding's; Actual's, built in as `openid email profile`, are not read.
+  Each exchanges one code per sign-in, from the server, and keeps its own
+  session after it.
 - **Addresses are vouched for by hand.** The clients' e-mail scope sends
   `email_verified` as the account's own attribute of that name, which an
   administrator sets once the address is known to be the partner's.
@@ -120,13 +127,6 @@ outside `personal`.
 
 ## What remains
 
-- **A container can open a published port at the VM's own address.** Docker
-  forwards a connection from any bridge to `VM_PERSONAL_HOST`'s published
-  ports into the app, and the forward chain does not yet drop a DNAT'd
-  connection that is not the Pi's: a compromised Wallos could open Actual's
-  port and reach it without forward authentication, behind which only
-  Actual's own sign-in stands. `make smoke` fails it on every run until the
-  rule is in the template (AGENTS.md section 7, item 1).
 - **Direct egress is anything public.** A compromised Wallos, linkding or
   Ghostfolio cannot reach the LAN, and can still reach the internet on any
   port; with root on the VM it would meet Proxmox's firewall, which holds it
