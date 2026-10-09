@@ -152,6 +152,11 @@ if dest and config and within(dest, config):
     fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole - each archive would hold every earlier one")
 if dest and data and within(dest, data):
     fail(f"BACKUP_DEST={dest!r} is inside DATA_ROOT, which every *arr mounts whole - each would read every app's keys")
+# backup.sh's prune, the drill's choice and the sweep of a killed run's files
+# each list it with find, which does not follow a link it starts from.
+if dest and os.path.islink(dest.rstrip("/")):
+    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it - "
+         "name the directory it points to")
 if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
     fail("BACKUP_KEEP must be a positive number of archives")
 

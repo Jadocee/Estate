@@ -802,6 +802,12 @@ model `COMPOSE_FILE` starts.
     no archive named, one missing, `BACKUP_KEEP=0` or `BACKUP_DEST` missing,
     each script said and did what it did before. Not run: the timers under
     systemd, and a power cut, for which the process group's SIGKILL stood.
+  - `BACKUP_DEST` given as a link to a directory: the prune kept all three
+    archives with `BACKUP_KEEP=1`, the drill said "No backup found", and
+    the sweep, listing it with the same `find`, would find nothing, since
+    `find` follows no link it starts from. `validate.sh` passed it, with or
+    without a trailing slash; it now fails it, naming the directory to give
+    instead, and its output for the test `.env` is unchanged.
 - The drill, against the pinned Postgres image: a dump truncated, replaced
   with text or with its header changed, and a good one with an image Docker
   could not pull (its exit 125), the daemon unreachable (exit 1) or an image
