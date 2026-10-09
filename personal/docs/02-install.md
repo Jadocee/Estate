@@ -1,0 +1,289 @@
+# Installing
+
+## 1. The VM
+
+A Debian 13 VM built as docs/01-proxmox.md describes, holding
+`VM_PERSONAL_HOST` on `LAN_IF`, with its kernel's IPv6 left on. Then, as
+root:
+
+```bash
+apt install nftables python3 curl sudo qemu-guest-agent iputils-ping age git make
+apt install rclone          # only with BACKUP_OFFBOX_REMOTE, the copy off the VM
+```
+
+`age` is required: every archive carries `.env` encrypted with it, and
+`setup.sh`'s preflight stops without it. `shellcheck`, where installed, is
+run by `make validate`, which otherwise notes that the scripts were only
+parsed.
+
+Docker Engine comes from Docker's own Debian repository, not Debian's
+`docker.io` package, and is installed by hand like the gateway's: follow
+<https://docs.docker.com/engine/install/debian/>. The stack needs Compose 2.20
+or later, which that repository's `docker-compose-plugin` provides.
+
+The operator - the account that runs `setup.sh` and owns `.env` - needs the
+Docker socket. Membership of the `docker` group is root-equivalent, so nothing
+here grants it for you:
+
+```bash
+usermod -aG docker <you>          # then log out and in again
+```
+
+## 2. The gateway side
+
+Install the gateway's side first. This stack cannot start without it: each
+of the four apps that sign in through Authentik refuses to start without its
+client's secret, which the gateway's setup generates, and `make validate`
+fails until all four are in `.env`. On the Pi, as the gateway's PLAN.md,
+section 0, step 12, gives in full:
+
+- **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
+  here, and `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people`
+  as both ship); its setup generates `ACTUAL_OIDC_CLIENT_SECRET`,
+  `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
+  `LINKDING_OIDC_CLIENT_SECRET`. The router reserves `VM_PERSONAL_HOST`
+  outside its DHCP pool (the gateway's docs/05-router.md, section 1).
+- **Its routes** to this VM are in
+  `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
+  `chain-personal`: `budget`, `wealth`, `subs`, `links` and `people` under
+  `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite already sends every name to
+  the Pi. A route whose service is not running answers 502. `DOMAIN` is the
+  gateway's private zone: none of these names resolve off the LAN or the
+  tunnel, and none is published. From outside the house, connect WireGuard
+  first.
+- **Its blueprints** declare everything Authentik needs: the group
+  `personal`, a forward-auth application per route bound to it alone, and
+  the four OpenID clients, `actual`, `ghostfolio`, `wallos` and `linkding`,
+  each bound to it alone, with the scope mappings `Personal email` and
+  `Wallos household account`. Nothing is created in Authentik by hand but
+  who is in the group.
+- **The couple are added to `personal` by hand.** Invite each partner with
+  the gateway's `make invite FOR=<name>`, as anyone else: the link makes an
+  Authentik account with a password and a second factor, in
+  `jellyfin-users` alone, which reaches none of this. Then, in Authentik,
+  **Directory > Groups > personal > Add existing user**, and add both. An
+  invitation never grants `personal`, so a leaked link opens none of the
+  finances. An administrator is in it only if they are one of the couple.
+- **Each partner's address is vouched for.** Once each partner's e-mail
+  address is known to be theirs, open their account under **Directory >
+  Users** and set `email_verified: true` in its attributes. The clients'
+  `Personal email` scope passes that attribute on, where Authentik's own
+  sends `false` for everyone; Wallos links its account by a verified address
+  alone, and linkding finds an account by address, so each partner needs one.
+- **The household job's account**, `actual-bot`, is made by hand there as
+  well, in `personal`, with a password and its own second factor
+  (docs/06-household.md, section 3).
+
+Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
+`ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
+values, in both repositories' `.env`. With this repository checked out beside
+the gateway's, the gateway's `make validate` also compares the ports, the
+health paths, the clients and the profiles.
+
+## 3. Configure and install
+
+```bash
+sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal
+git clone https://github.com/Jadocee/selfhost-personal.git /opt/personal
+cd /opt/personal
+cp .env.example .env && chmod 600 .env
+$EDITOR .env
+```
+
+Fill in the addresses, `DOMAIN`, the paths, `COMPOSE_PROFILES`,
+`MONICA_MAIL_FROM_ADDRESS` and `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md,
+section 3), and copy the gateway's four secrets: its
+`ACTUAL_OIDC_CLIENT_SECRET` into `ACTUAL_SSO_CLIENT_SECRET`, and so on for
+`GHOSTFOLIO_`, `WALLOS_` and `LINKDING_`. The four `<APP>_SSO_CLIENT_ID`
+values ship filled and must stay as they are. Leave the other secrets empty:
+the `env` step generates each one. Leave the `HOUSEHOLD_*` values empty for
+now (section 5). Monica's mail can stay `log` until you have a server for it
+(step 6 below).
+
+```bash
+make setup
+```
+
+| Step | Runs as | What it does |
+|---|---|---|
+| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; that `LAN_IF` really holds `VM_PERSONAL_HOST`; and a kernel with IPv6, without which Wallos serves nothing |
+| `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
+| `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
+| `host` | root | the account `personal`, the trees with their owners, `daemon.json`, the five networks |
+| `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
+| `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
+| `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md); otherwise says there is nothing to prepare |
+| `schedule` | root | the backup, drill and smoke timers; the copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
+| `smoke` | root | proves the result |
+
+At the `firewall` step, open a second SSH session before typing `keep`: if the
+new session cannot connect, let the 120 seconds run out and the previous table
+comes back. A step that fails names the command that resumes from it.
+
+The `stack` step starts Actual, which asks Authentik for its discovery
+document at its first start: the gateway must be up and `auth.${DOMAIN}` must
+answer by then, or Actual starts without a sign-in method (step 1 below).
+
+The first `make setup` ends with the smoke test failing what only the first
+run, below, can fix: Wallos's and Monica's first accounts, Ghostfolio's
+sign-up, and a backup that does not exist yet. Its Proxmox block fails too
+until Proxmox's firewall around the VM is written (docs/01-proxmox.md,
+section 6), which `make proxmox-firewall` can print from now on. And it
+fails one check no first run clears until the firewall closes it (AGENTS.md
+section 7, item 1). Work through section 4, then `sudo make backup` and
+`sudo make smoke`.
+
+## 4. First run, app by app
+
+The order below avoids doing anything twice. Every URL is the gateway's
+route, from any LAN device or WireGuard peer; each asks first for an
+Authentik session, which admits the group `personal` alone, then for the
+app's own sign-in. Each partner signs in through Authentik as themselves.
+
+1. **Actual** - `https://budget.${DOMAIN}`. The first account to sign in
+   owns the server, its administrator, so the partner meant to own it signs in
+   first, at once, through Authentik, the only sign-in Actual offers. Actual
+   makes the account at that sign-in. The other partner then signs in the same
+   way and is made an ordinary user, as is anyone else Authentik admits
+   (`ACTUAL_USER_CREATION_MODE=login`); each makes their own budget. To share
+   a budget, its owner opens it and adds the other under **User Access
+   Management**. The household ledger keeps two private budgets and shares
+   neither (step 7).
+
+   If Actual started while Authentik did not answer it - the gateway still
+   coming up, a name that did not resolve - it has no sign-in method, and
+   whoever reaches it first could set a password and own it. `make smoke`
+   fails that: "Actual is not bootstrapped", or "holds no sign-in method".
+   Before anyone has made a budget, start it afresh once Authentik answers:
+
+   ```bash
+   docker compose stop actual
+   sudo rm /srv/personal/config/actual/server-files/account.sqlite
+   docker compose up -d actual
+   sudo make smoke
+   ```
+
+   It then bootstraps OpenID as a first start does, and no password exists.
+   If budgets were made meanwhile, or `make smoke` finds a `password` row,
+   export each budget from Actual's **Settings** first, start afresh as
+   above, and import them as their owners. Neither was run here (AGENTS.md
+   section 7).
+2. **Ghostfolio** - `https://wealth.${DOMAIN}`, signing in through
+   Authentik, its only sign-in offered. The first account is Ghostfolio's
+   administrator: the partner meant to be signs in first. To count in
+   Australian dollars, the administrator adds the currency under **Admin
+   Control > Market Data**, `+`, **Add Currency**, `AUD`, and each partner
+   sets **My Ghostfolio > Settings > Base Currency** to AUD; each new account
+   starts with one account of its own in US dollars, to rename and move to
+   AUD. Once both partners have signed in, the administrator switches **User
+   Signup** off under **Admin Control > Settings**: until then anyone who
+   passes forward auth can make an account without Authentik, and `make smoke`
+   fails it open. That switch also stops new accounts through Authentik. Make
+   no security token in an account's settings: the token sign-in is hidden,
+   not removed, and takes one.
+3. **Wallos** - `https://subs.${DOMAIN}`. One account serves the two of you.
+   Before it exists, Wallos sends its first visitor to register it: register
+   with the e-mail address of the partner whose Authentik account has
+   `email_verified: true`, any username and a long password, which is never
+   used again, since Wallos refuses a posted password from then on. Then that
+   partner signs in with Authentik: Wallos finds no account by the
+   household's claim, links the claim to the account whose verified address
+   matches, and signs them in. The other partner signs in with Authentik
+   next and lands in the same account by the same claim. Wallos makes no
+   account at a sign-in (`OIDC_AUTO_CREATE_USER=false`), so anyone else
+   Authentik admitted would be refused. Never switch on **Disable Login** in
+   its admin page: it signs every visitor in as that account, and
+   `make smoke` fails it.
+4. **linkding** - `https://links.${DOMAIN}`, signing in through Authentik,
+   the form being hidden. Each partner's account is made at their first
+   sign-in, named after their Authentik username, with no password; linkding
+   then finds it by e-mail address. No account here may have a password: the
+   hidden form still takes one, round Authentik, and `make smoke` fails any
+   account that has one. linkding needs no administrator. If you want its
+   admin pages, make one of the accounts a superuser through Django's shell,
+   as uWSGI's own account so that nothing it writes is root's, and never with
+   `createsuperuser`, which sets a password. Run on 1.47.0's image, this left
+   the account a superuser with still no usable password:
+
+   ```bash
+   docker exec -u 33:33 personal-linkding python3 manage.py shell -c \
+     "from django.contrib.auth import get_user_model; u = get_user_model().objects.get(username='<you>'); u.is_staff = u.is_superuser = True; u.save()"
+   ```
+
+   linkding's browser extension and phone apps send an API token, which
+   forward auth refuses; the bookmarklet, a page of its own, works
+   (AGENTS.md section 7).
+5. **Monica** (`people`) - `https://people.${DOMAIN}`. Register at once: the
+   first account can always register, whatever `APP_DISABLE_SIGNUP` says, and
+   after it `/register` answers 403, which `make smoke` checks. Then
+   **Settings > Security**: turn on two-factor authentication, and add a
+   security key if you have one; Monica's own sign-in comes after Authentik's,
+   and its second factor is its own. To bring the other partner into the same
+   account, invite them by email from **Settings > Users**. Their link goes by
+   mail; with `MONICA_MAIL_MAILER=log` the mail is in
+   `docker compose logs monica` instead, wrapped quoted-printable, so read the
+   key from the database:
+
+   ```bash
+   docker exec personal-monica-db sh -c \
+     'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -N -u monica monica -e "SELECT email, invitation_key FROM invitations"'
+   ```
+
+   The link is `https://people.${DOMAIN}/invitations/accept/<key>`. The
+   mailed one adds an expiry and a signature, which Monica 4.1.2 never
+   checks (`routes/web.php`, `InvitationController::show`): the key alone
+   opens it until it is used, run so here. The partner opens it, fills in
+   their own name, address and password, and the inviter's address as the
+   check Monica asks for; they are then a second user of the same account,
+   and each turns on their own second factor.
+6. **Monica's mail.** With `log`, reminders and invitations go to the log
+   and the dashboard alone. To send them, in `.env`:
+   `MONICA_MAIL_MAILER=smtp`, `MONICA_MAIL_HOST` your provider's submission
+   server by name, `MONICA_MAIL_PORT` 587 with `MONICA_MAIL_ENCRYPTION=tls`
+   or 465 with `ssl`, `MONICA_MAIL_USERNAME`, `MONICA_MAIL_PASSWORD`, and a
+   `MONICA_MAIL_FROM_ADDRESS` the server will send as. Then `make reload`.
+   The firewall lets Monica's two containers reach 465 and 587 on the
+   internet and nowhere else, so `make validate` refuses another port or a
+   server at a private address, and `make smoke` then opens the server from
+   both.
+7. **The household ledger** - once both partners have their budgets in
+   Actual: docs/06-household.md, section 3, makes the job's account and its
+   session, fills the `HOUSEHOLD_*` values and converges both budgets
+   (section 5 below).
+
+Then `sudo make backup`, `sudo make smoke`, and from a LAN machine that is
+not the Pi, the one check the VM cannot make of itself (docs/04-security.md):
+
+```bash
+nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
+```
+
+## 5. The household ledger
+
+The ledger needs both partners' budgets in Actual, and is set up after
+them: docs/06-household.md, section 3, gives each step. In short, the job
+gets an Authentik account, `actual-bot`, in `personal`, signs in to Actual
+once, and its session goes into `.env` as `HOUSEHOLD_TOKEN`; each partner
+gives it access to their budget; the `HOUSEHOLD_*` values name the two
+budgets, their accounts, the split and the settlement text; `make household`
+gives both budgets the model, and `HOUSEHOLD_MIRROR=true` with `make reload`
+installs the timer that mirrors every fifteen minutes. `make validate` checks
+each value's shape once it is set, and all of them once the mirror is on.
+
+## 6. Changing things later
+
+Edit `.env`, then `make reload`: it re-runs the install order without
+preflight and the smoke test, applies the firewall only when what it would
+load differs from what is loaded or from what the next boot would load,
+builds the household job's image, and lets Compose recreate whatever the
+change touched. A change to Docker's `daemon.json`, which a new
+`DNS_SERVERS` makes, recreates every container: one that kept running
+through Docker's restart keeps the DNS servers it started with. A profile
+switched off has its containers removed by the stack step of `make reload`
+or `make setup`: Compose itself leaves them running, `make up` included.
+The `schedule` step installs or removes the copy off the VM's timer and the
+household mirror's as their settings say.
+
+A change to `COMPOSE_PROFILES` belongs in the gateway's `PERSONAL_PROFILES`
+too, followed by `make reload` there, so its Uptime Kuma watches what runs
+here and nothing else.

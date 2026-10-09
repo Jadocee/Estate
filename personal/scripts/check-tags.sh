@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# Reports which pinned images have moved on upstream. It changes nothing:
+# bumping a tag is a decision, recorded in AGENTS.md, not a chore.
+#
+# Ported from selfhost-media's scripts/check-tags.sh, which adapted the
+# gateway's: the platform asserted is linux/amd64, which the VM is; GHCR tag
+# lists are paged; a candidate on GHCR counts only once its image is dated
+# newer than the pin's; and on linuxserver only its build tags count. Three
+# differences here:
+#   - the household job's base image, the FROM line of tools/household's
+#     Dockerfile, is a pin like any in the stacks, and the job's own image,
+#     built here and on no registry, is not asked about;
+#   - a hold keeps a pin within a release line, not at its tag: postgres's
+#     next 18.x is still reported, and only 19 is held;
+#   - Actual's server, the @actual-app/api the job is built from and the job's
+#     image tag move together, and a check below says when they do not.
+# A registry that could not be asked is counted, not passed over.
+#
+# A '!' marks a candidate whose leading version component differs from the
+# pin. Those are not drop-in: read the upstream release notes first.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${ROOT}" || exit 1
+command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
+
+{
+  grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
+    sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//'
+  # Each image a Dockerfile builds from, marked so the check knows where it
+  # stood; --platform and the like are not the image.
+  cat tools/*/Dockerfile 2>/dev/null |
+    sed -nE 's/^FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*([^[:space:]]+).*/FROM \2/p'
+} | sort -u |
+python3 -c '
+import json, re, sys, urllib.error, urllib.request
+
+TIMEOUT = 25
+
+# Pins held on purpose, each within a release line: a candidate in it is
+# reported like any other, and one beyond it is shown and not counted. The
+# reason is also beside the pin in its stack file and in AGENTS.md section 5.
+HELD = {
+    "docker.io/library/postgres": ("18.", "a major is a pg_upgrade once there is data, not a tag"),
+    "docker.io/library/mariadb": ("12.3.", "12.3 is the long-term line, and 13 a rolling release"),
+    "docker.io/library/node": ("22.", "the household job is built and tested on Node 22"),
+    "docker.io/library/monica": ("4.", "5.0 is the 5.0.0 beta upstream abandoned, sign-up bypass and all"),
+}
+
+# What else must move with a pin, said beside it when it is behind.
+WITH = {
+    "docker.io/actualbudget/actual-server": "move @actual-app/api in tools/household (package.json and its lock)"
+                                            " and the personal-household tag in stacks/budget.yaml with it",
+}
+
+
+def fetch(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        return json.load(resp)
+
+
+def ghcr_token(repo):
+    return fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
+
+
+def ghcr_tags(repo):
+    auth = {"Authorization": "Bearer " + ghcr_token(repo)}
+    tags, last = [], None
+    for _ in range(50):
+        url = "https://ghcr.io/v2/%s/tags/list?n=1000" % repo + ("&last=%s" % last if last else "")
+        page = fetch(url, auth).get("tags") or []
+        tags += page
+        if len(page) < 1000:
+            return tags
+        last = page[-1]
+    raise RuntimeError("more than 50000 tags; the list was not read to its end")
+
+
+def hub_tags(repo, needle):
+    out = []
+    for page in range(1, 4):
+        url = ("https://hub.docker.com/v2/repositories/%s/tags?page_size=100&page=%d&ordering=last_updated"
+               % (repo, page)) + ("&name=" + needle if needle else "")
+        try:
+            data = fetch(url)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            break
+        out += [r["name"] for r in data.get("results", [])]
+        if not data.get("next"):
+            break
+    return out
+
+
+def hub_has(repo, tag):
+    try:
+        fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag))
+        return True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
+def platforms(registry, repo, tag):
+    if registry == "docker.io":
+        info = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag))
+        return {i.get("architecture") for i in info.get("images", [])} - {None, "unknown"}
+    auth = {"Authorization": "Bearer " + ghcr_token(repo)}
+    accept = ", ".join(("application/vnd.oci.image.index.v1+json",
+                        "application/vnd.docker.distribution.manifest.list.v2+json",
+                        "application/vnd.oci.image.manifest.v1+json",
+                        "application/vnd.docker.distribution.manifest.v2+json"))
+    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), dict(auth, Accept=accept))
+    if "manifests" in man:
+        return {m.get("platform", {}).get("architecture") for m in man["manifests"]} - {None, "unknown"}
+    cfg = fetch("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["config"]["digest"]), auth)
+    return {cfg.get("architecture")}
+
+
+def ghcr_created(repo, tag):
+    """When the linux/amd64 image of a tag was built, from its config blob."""
+    auth = {"Authorization": "Bearer " + ghcr_token(repo)}
+    accept = ", ".join(("application/vnd.oci.image.index.v1+json",
+                        "application/vnd.docker.distribution.manifest.list.v2+json",
+                        "application/vnd.oci.image.manifest.v1+json",
+                        "application/vnd.docker.distribution.manifest.v2+json"))
+    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), dict(auth, Accept=accept))
+    if "manifests" in man:
+        amd64 = [m for m in man["manifests"]
+                 if m.get("platform", {}).get("architecture") == "amd64" and m.get("platform", {}).get("os") == "linux"]
+        if not amd64:
+            return ""
+        man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, amd64[0]["digest"]), dict(auth, Accept=accept))
+    return fetch("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["config"]["digest"]), auth).get("created", "")
+
+
+def shape(tag):
+    return re.compile("".join(r"\d+" if p.isdigit() else re.escape(p) for p in re.split(r"(\d+)", tag)))
+
+
+def version(tag):
+    return tuple(int(n) for n in re.findall(r"\d+", tag))
+
+
+def literal(tag):
+    words = re.findall(r"[A-Za-z]+", tag)
+    return max(words, key=len) if words else ""
+
+
+PRE = re.compile(r"(?i)(^|[^a-z])(a|b|alpha|beta|rc|pre|dev|nightly|edge|unstable|pr|custom)([^a-z]|$)")
+
+
+def release(t):
+    """The release a tag names: a linuxserver version- tag, the newest build of
+    one release, names it after the prefix."""
+    return t[len("version-"):] if t.startswith("version-") else t
+
+
+def lead_str(t):
+    m = re.match(r"v?\d+(?:\.\d+)+", release(t))
+    return m.group(0) if m else ""
+
+
+def lead(t):
+    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    integer or a date stamp, which cannot be told apart from a build number."""
+    m = lead_str(t)
+    return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
+
+
+def newest_built(repo, tag, newer):
+    """The first of newer whose linux/amd64 image was built after the pin."""
+    pinned_at = ghcr_created(repo, tag)
+    for c in newer:
+        if ghcr_created(repo, c) > pinned_at:
+            return c
+    return tag
+
+
+behind = 0
+for line in (l.strip() for l in sys.stdin):
+    if not line:
+        continue
+    image = line[len("FROM "):] if line.startswith("FROM ") else line
+    # A FROM naming an earlier stage of its own Dockerfile is no image.
+    if line.startswith("FROM ") and ":" not in image and "/" not in image:
+        continue
+    if "${" in image or "@" in image:
+        print("  ?  %-52s not a plain tag - not checked" % image)
+        behind += 1
+        continue
+    registry, _, rest = image.partition("/")
+    # No registry host: in a stack file, an image Compose builds here, which
+    # no registry holds; in a Dockerfile, a pin that names none, which Docker
+    # would read as Docker Hub and validate.sh refuses in a stack.
+    if not rest or "." not in registry:
+        if line.startswith("FROM "):
+            print("  !! %-52s names no registry: write docker.io/ before it" % image)
+            behind += 1
+        else:
+            print("  -- %-52s built here, on no registry; see the lockstep line below" % image)
+        continue
+    repo, _, tag = rest.rpartition(":")
+    name = registry + "/" + repo
+    try:
+        tags = ghcr_tags(repo) if registry == "ghcr.io" else hub_tags(repo, literal(tag))
+        present = tag in tags or (registry == "docker.io" and hub_has(repo, tag))
+        archs = platforms(registry, repo, tag) if present else set()
+    except Exception as exc:
+        print("  ?  %-52s could not query: %s" % (image, exc))
+        behind += 1
+        continue
+    if not present:
+        print("  !! %-52s pinned tag does not exist upstream" % image)
+        behind += 1
+        continue
+    if "amd64" not in archs:
+        print("  !! %-52s publishes no linux/amd64 image (%s)" % (image, ",".join(sorted(archs)) or "none"))
+        behind += 1
+        continue
+    rx = shape(tag)
+    candidates = {t for t in tags if rx.fullmatch(t)}
+    # linuxserver keeps years-old tags of the same shape, and every live
+    # release of theirs also carries build tags ending -ls<N>. A candidate
+    # without one is a relic.
+    if repo.startswith("linuxserver/"):
+        built = [t for t in tags if re.search(r"-ls\d+$", t)]
+        candidates = {c for c in candidates
+                      if any(re.match(r"^v?%s[^0-9]" % re.escape(release(c)), b) for b in built)}
+    newer = sorted((c for c in candidates if version(c) > version(tag)), key=version, reverse=True)
+    # A tag-shape change upstream (a v prefix gained or dropped, a suffix
+    # renamed) leaves nothing newer in the shape of the pin, and "current"
+    # would be reported for ever, so leading versions are compared across
+    # shapes as well, pre-releases aside. The leading version orders them, so
+    # the digits of a suffix never outrank a third component; the build
+    # breaks a tie.
+    pin = lead(tag)
+    cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
+                    and not PRE.search(release(t)[len(lead_str(t)):]) and t not in candidates
+                    and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
+                   key=lambda t: (lead(t), version(t)), reverse=True)
+    # A held pin is judged within its line alone; what lies beyond it is
+    # shown, not counted.
+    line_of, why = HELD.get(name, ("", ""))
+    beyond = [c for c in newer + cross if not release(c).startswith(line_of)]
+    newer = [c for c in newer if release(c).startswith(line_of)]
+    cross = [c for c in cross if release(c).startswith(line_of)]
+    newest, how = tag, "newer"
+    if (newer or cross) and registry == "ghcr.io":
+        # A newer version must also be a newer image.
+        try:
+            newest = newest_built(repo, tag, newer[:10]) if newer else tag
+            if newest == tag and cross:
+                newest, how = newest_built(repo, tag, cross), "newer in another tag shape"
+        except Exception as exc:
+            print("  ?  %-52s could not date the candidates: %s" % (image, exc))
+            behind += 1
+            continue
+    elif newer:
+        newest = newer[0]
+    elif cross:
+        newest, how = cross[0], "newer in another tag shape"
+    if newest == tag and beyond:
+        print("  -- %-52s current in %sx, held there: %s (newest %s)"
+              % (image, line_of, why, max(beyond, key=lambda t: (lead(t) or (), bool(rx.fullmatch(t)), version(t)))))
+    elif newest == tag:
+        print("  ok %-52s current" % image)
+    else:
+        major = "!" if version(newest)[:1] != version(tag)[:1] else " "
+        print(" %s-> %-52s %s: %s" % (major, image, how, newest) + (" - " + WITH[name] if name in WITH else ""))
+        behind += 1
+
+# The household job runs the budget engine itself through @actual-app/api,
+# which one release apart from the server can refuse its sync messages or its
+# migrations. Its version in package.json and in the lock npm installs from,
+# the server pin and the job image tag that says which server it was built
+# for must all be one.
+label = "household lockstep (stacks/budget.yaml, tools/household)"
+try:
+    budget = open("stacks/budget.yaml").read()
+    found = {
+        "actual-server": re.search(r"(?m)^\s+image:\s*docker\.io/actualbudget/actual-server:(\S+)", budget).group(1),
+        "personal-household": re.search(r"(?m)^\s+image:\s*personal-household:(\S+)", budget).group(1),
+        "package.json": json.load(open("tools/household/package.json"))["dependencies"]["@actual-app/api"],
+        "package-lock.json": json.load(open("tools/household/package-lock.json"))
+                             ["packages"]["node_modules/@actual-app/api"]["version"],
+    }
+    if len(set(found.values())) == 1:
+        print("  ok %-52s %s" % (label, found["actual-server"]))
+    else:
+        print("  !! %-52s apart: %s" % (label, ", ".join("%s %s" % kv for kv in found.items())))
+        behind += 1
+except Exception as exc:                                  # noqa: BLE001 - report, count
+    print("  ?  %-52s could not read: %s" % (label, exc))
+    behind += 1
+
+print()
+if behind:
+    print("%d pin(s) behind, missing, not amd64, apart or unverified." % behind)
+    sys.exit(1)
+print("Every pin is current or deliberately held.")
+'

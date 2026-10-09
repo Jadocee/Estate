@@ -1,0 +1,165 @@
+# Security
+
+## What the gateway assumes, and where it is enforced
+
+The gateway authenticates on the VM's behalf: `chain-personal` admits every
+LAN device and WireGuard peer, and passes a request on only with an Authentik
+session, second factor and all, for an account in the group `personal`. That
+means something only if the VM cannot be reached around it, and the
+gateway's own docs/03-security.md makes it the first condition: a VM must
+not be directly reachable, or "the authentication is decorative". The Pi
+cannot enforce that - LAN traffic to the VM never crosses it. This
+repository does.
+
+| Layer | Stops | Proven by |
+|---|---|---|
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every published port and every port a rule names; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, no IPv6 neighbour answers, and `VM_PERSONAL_HOST` is no DHCP lease |
+| Ports bind to `VM_PERSONAL_HOST`, in short syntax | publishing on an address the firewall does not guard; a port the gateway's parity cannot read | `validate.sh` fails any other binding or form, and a port published twice |
+| Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, a port added later included | the check below, from a LAN client |
+| Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
+| Forward auth bound to `personal`, on the gateway | every LAN device, WireGuard peer and household account that is not one of the couple | the gateway's `validate.sh` (its invariant 14), with this checkout beside it |
+| Each app's own sign-in, pinned in its stack file | a way round Authentik in the app itself: a password, a token, a sign-up, a header | `validate.sh` holds every pinned setting (`PINS`) and refuses `LD_SUPERUSER_*`; the smoke test reads each app, below |
+| Actual knows OpenID alone | a password bootstrap by whoever reaches a server that started without Authentik; a password beside OpenID | smoke test: `/account/needs-bootstrap` reports OpenID alone and multi-user, and the account database's `auth` table holds `openid` and nothing else |
+| Ghostfolio: OpenID, token sign-in hidden, sign-up closed | an account made without Authentik once both partners have theirs | smoke test: `/api/v1/info` grants `enableAuthOidc`, and neither `enableAuthToken` nor `createUserAccount` |
+| Wallos: one account, no password, no account made at sign-in | a posted password; an account for anyone Authentik admits; the shared account linked to an address nobody vouched for; Disable Login | `validate.sh` pins each setting; smoke test: the sign-in page has no password field and links Authentik, and a stranger is asked to sign in, not let in; the shared account run against a stand-in identity provider (AGENTS.md section 8) |
+| linkding: no account with a usable password; no header sign-in | the hidden form's posted password, round Authentik; a username header anything on the Pi could send | smoke test: counts the accounts with a usable password, as uWSGI's account, and fails any; `validate.sh` holds `LD_ENABLE_AUTH_PROXY` off |
+| Monica: links from `APP_URL`, sign-up closed after the first account, PHP hardened, no code in the uploads | a password-reset link written to another host (CVE-2026-26747); a second registration; PHP's environment from a query string (CVE-2024-52301); an upload run as PHP | `validate.sh` pins `APP_FORCE_URL`, `APP_DEBUG` and the rest, and the two read-only mounts; smoke test: with `Host: smoke.invalid` every link still names `https://people.${DOMAIN}`, and `/register` answers 403 |
+| `personal_direct`: internet only | a compromised Wallos, linkding or Ghostfolio reaching the router, the NAS, Proxmox or the Pi | smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
+| `personal_ingress` and the internal networks: no way out | egress from what needs none | smoke test, one probe per network: no internet, no DNS, no Pi |
+| The Pi's 443, from the four Authentik clients' fixed addresses alone | any other container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall both ways, reading the rules as nft lists them, and the exception to exactly the Authentik clients; smoke test: each client fetches its own discovery document from inside, Actual's address reaches no internet, and a dynamic address is refused the Pi's 443 |
+| Monica's mail, from its two fixed addresses: public 465 and 587, and DNS | the mail exception widening to the web, or to home | `validate.sh` refuses another port or a private mail server; smoke test: from inside both, a name resolves, the trace host and the Pi's 443 do not open, and with `smtp` the mail server does |
+| Inter-container traffic off on `personal_direct` and `personal_ingress`, twice | a neighbour reaching Wallos's php-fpm on 9000, or any other app's port, across the bridge | `validate.sh` ties the `icc` column to the firewall's drops and to Docker's networks; smoke test: a probe on each opens none of its neighbours' ports, each of which answers the VM itself |
+| Databases and cache on internal networks, publishing nothing; Valkey's password | another app, or the LAN, reaching a database | `validate.sh` refuses a database or cache on a network that is not internal, or publishing; smoke test: each answers its own network alone, and Valkey answers `PING` with `NOAUTH` |
+| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the stacks, `PERSONAL_NETWORKS` and the template; smoke test probes every declared network |
+| `cap_drop: ALL`, `no-new-privileges`, an account per service, read-only roots | privilege gained after start; raw sockets on a shared bridge; a container writing as another's account | `validate.sh` holds `cap_add` to Wallos's six and linkding's five, `user:` to each service's account and every mount to its tree; read in each running container's `/proc` (AGENTS.md section 8) |
+| `userland-proxy: false`, and `dns` in `daemon.json` | a connection arriving from a bridge's address instead of the Pi's; a container resolving from the host's namespace, past the firewall | smoke test: no `docker-proxy` runs, and a dynamic address on `personal_ingress` resolves nothing |
+| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
+| Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address or inside the containers' range, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` and `proxmox-firewall.sh` refuse them before they render (`firewall_values` in `scripts/lib.sh`) |
+| `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's; root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum; `backup.sh` fails a night it could not encrypt `.env`; `backup-push.sh` fails a key that deletes its probe |
+
+Every "smoke test" row was also run against a stand-in LAN, Pi and Authentik
+before release, and each negative one was made to fail on purpose: AGENTS.md
+section 8 records what was run and what it showed.
+
+## Why the apps keep their own sign-ins
+
+From the VM, the Pi is one address, and it stands for more than Traefik.
+wg-easy masquerades every WireGuard peer to `PI_LAN_IP` before it reaches the
+LAN, and Docker masquerades the Pi's containers. A request that reached
+`http://192.168.0.23:5006` directly from either would arrive from the same
+source as one Traefik forwarded after Authentik approved it.
+
+So forward authentication is not the only lock, and each app keeps a sign-in
+of its own behind it: Actual, Ghostfolio, Wallos and linkding through
+Authentik again, by their own OpenID clients, and Monica by its own password
+and second factor. None trusts a header naming the user, which anything on
+the Pi could send: linkding's header sign-in and Actual's are off, and
+`validate.sh` holds them off. And the gateway closes the gap from its side as
+well, by dropping WireGuard peers to every address at home,
+`VM_PERSONAL_HOST` and its SSH included, so peers reach the stack through
+Traefik and nothing else.
+
+## Sign-in through Authentik
+
+- **The couple alone.** Every route's forward-auth application, and each of
+  the four OpenID clients, admits the gateway's group `personal` and no
+  other. An account joins it by hand in Authentik, never through an
+  invitation, whose accounts land in `jellyfin-users`; so a household
+  member, or whoever holds a leaked invitation, reaches none of this. The
+  gateway's administrators are not in it unless they are one of the couple.
+- **A second factor at every sign-in**, which the gateway's Authentik
+  requires of every login. This repository relies on it and does not repeat
+  it, but for Monica, whose own second factor each partner turns on.
+- **Each client is the gateway's.** Its blueprint declares the ID, the one
+  redirect URI each may return to, matched exactly, and the scopes, and its
+  setup generates the secret, copied here; the gateway's `make validate`
+  compares all of it with this repository. Each exchanges one code per
+  sign-in, from the server, and keeps its own session after it.
+- **Addresses are vouched for by hand.** The clients' e-mail scope sends
+  `email_verified` as the account's own attribute of that name, which an
+  administrator sets once the address is known to be the partner's.
+  Authentik's own scope sends `false` for everyone. Wallos links its shared
+  account only to a verified address, and linkding finds an account by
+  address alone, so a household account that typed a partner's address at
+  enrolment is kept out by the binding to `personal`, and could not be
+  vouched for anyway.
+- **What each app leaves open is shut, or behind forward auth.** Actual
+  bootstraps a password when its first start cannot reach Authentik: it is
+  given OpenID alone, and `make smoke` fails one that is not so. Ghostfolio's
+  first account is its administrator, and its sign-up is open until switched
+  off: both partners sign in, then it is switched off, which `make smoke`
+  checks. Wallos's first registration is its account, made at once by the
+  owner. Monica's first registration is its account too, and `/register`
+  then answers 403. Until each is done, forward auth keeps every other LAN
+  device and household account from getting there first.
+- **Tokens in the gateway's log.** Actual's sign-in returns through
+  `/openid-cb?token=<session token>`, and its sessions never expire;
+  Ghostfolio's through `/<language>/auth/<token>`, valid 180 days. Traefik's
+  local access log on the Pi keeps both; the gateway's off-box copy of it
+  blanks them (AGENTS.md section 7).
+
+## Checking it from the LAN
+
+The VM cannot test its own forward chain: it is the destination, and its own
+connections are never forwarded. From any LAN machine that is not the Pi:
+
+```bash
+nc -vz -w3 192.168.0.23 5006    # Actual: must time out
+nc -vz -w3 192.168.0.23 3333    # Ghostfolio: must time out
+nc -vz -w3 192.168.0.23 8282    # Wallos: must time out
+nc -vz -w3 192.168.0.23 9090    # linkding: must time out
+nc -vz -w3 192.168.0.23 8181    # Monica: must time out
+nc -vz -w3 192.168.0.23 22      # SSH: times out unless this machine is in ADMIN_SUBNET
+ping -c2 -W2 192.168.0.23       # times out unless this machine is in ADMIN_SUBNET: Proxmox's firewall
+curl -sI https://budget.${DOMAIN} # through the Pi: 302, on the way to Authentik's sign-in
+```
+
+From a WireGuard peer all of them must time out, SSH and ping included, and
+`https://budget.${DOMAIN}` must ask for Authentik, and then refuse an account
+outside `personal`.
+
+## What remains
+
+- **A container can open a published port at the VM's own address.** Docker
+  forwards a connection from any bridge to `VM_PERSONAL_HOST`'s published
+  ports into the app, and the forward chain does not yet drop a DNAT'd
+  connection that is not the Pi's: a compromised Wallos could open Actual's
+  port and reach it without forward authentication, behind which only
+  Actual's own sign-in stands. `make smoke` fails it on every run until the
+  rule is in the template (AGENTS.md section 7, item 1).
+- **Direct egress is anything public.** A compromised Wallos, linkding or
+  Ghostfolio cannot reach the LAN, and can still reach the internet on any
+  port; with root on the VM it would meet Proxmox's firewall, which holds it
+  to the same. Narrowing `personal_direct` to 443 would break the sources
+  each fetches from.
+- **Through the Pi's 443, the four Authentik clients are LAN clients.**
+  From their fixed addresses, Traefik admits them to every route a LAN
+  device reaches, each behind Authentik or a sign-in of its own. The
+  gateway's recovery tools are the exception: Traefik's dashboard, which has
+  no login, and AdGuard and wg-easy, which ask for no second factor, refuse
+  this VM by its address with a 418, which `make smoke` checks.
+- **Monica is unmaintained.** Its stored-injection holes stay open to
+  whoever can write a contact, which is the two of you; Laravel 9 and, from
+  2027, PHP 8.2 are past their security support. AGENTS.md section 5 has the
+  way out.
+- **Ghostfolio's token sign-in still takes a token.** Hidden, not removed:
+  an account given a security token in its settings could sign in with it
+  round Authentik, from anywhere forward auth admits. None is made by
+  default; make none.
+- **The household job and Actual's owner read both budgets.** The job
+  downloads both whole to copy shares between them, and an administrator can
+  open every budget on the server. End-to-end encryption would keep them
+  out, at the price of its passwords in `.env` (docs/06-household.md,
+  section 3).
+- **A non-browser client has no way in.** linkding's extension and apps,
+  Monica's CardDAV and CalDAV, Wallos's iCal feed and every app's API from
+  outside a browser meet Authentik's sign-in page. No carve-out is made.
+- **Every archive is on one disk** until `BACKUP_OFFBOX_REMOTE` is set,
+  which `make validate` and `make smoke` say on every run.
+- **Proxmox's firewall is copied by hand.** Nothing on the VM may write to the
+  host, so the host's file can lag `.env`. `make smoke` fails a lag that moves
+  the Pi, the resolvers or the VM's address; a changed `ADMIN_SUBNET` shows as
+  SSH refused.
+- **Images come from their publishers.** Every tag is exact, and a pin is
+  moved by a decision (`make check-tags` reports drift); a publisher that
+  re-pushes a tag is trusted to have pushed what it says.

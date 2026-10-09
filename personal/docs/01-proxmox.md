@@ -1,0 +1,242 @@
+# The Proxmox VM
+
+The stack runs in a VM on the Proxmox host, not in a container on it and not
+on the host itself. The VM has its own kernel, so its nftables table and its
+Docker daemon are its own: a mistake in either cannot touch the hypervisor or
+the other guests, and the gateway's model - "an ordinary LAN member at
+`VM_PERSONAL_HOST` that answers the Pi alone" - is literally true of it. It
+is a VM of its own, too, rather than more containers on the media or apps
+VM: the couple's finances share no kernel with a download client or with
+tools the whole household reaches (AGENTS.md section 5).
+
+The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
+its address, gateway and resolver, the VLAN-aware bridge, and who may reach
+its web UI. Everything here is done in that web UI. The few steps that need a
+shell on the host use its **Shell** (the node, then Shell).
+
+## 1. Create the VM
+
+Debian 13 (trixie) is what the scripts are written and tested against.
+
+In the web UI, **Create VM** (top right) asks for these settings tab by tab;
+tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
+choose the Debian 13 netinst ISO, which the host downloads for itself (the
+gateway's docs/08-proxmox.md, section 10).
+
+| Setting (wizard tab) | Value | Why |
+|---|---|---|
+| Machine (System) | `q35`, BIOS `OVMF (UEFI)` | nothing is passed through to this VM, so it needs neither; they are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
+| CPU (CPU) | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments - a first start's migrations, the household job's run every fifteen minutes, the nightly backup - are short |
+| Memory (Memory) | 4 GiB | measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Docker, the page cache the three databases read through, and data an empty install does not have. Ballooning may stay on: nothing is passed through |
+| OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, 5.3 GB with the household job's; `CONFIG_ROOT`, 222 MB after a first start; and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, the VM's address shown in the web UI, and the couple's apps back after the host restarts |
+
+Then, in the VM:
+
+```bash
+apt install qemu-guest-agent nftables python3 curl sudo iputils-ping git make age
+systemctl enable --now qemu-guest-agent
+```
+
+Give the VM a fixed address - `VM_PERSONAL_HOST`, `192.168.0.23` in the
+examples. The gateway expects it there (its `.env` carries the same value),
+and the router reserves it outside its DHCP pool, as the gateway's
+docs/08-proxmox.md, section 1, and docs/05-router.md, section 1, set out.
+Proxmox's firewall passes no DHCP (section 6), so a lease would lapse, and
+`make smoke` fails one. On Proxmox the virtio NIC is `ens18`; that is
+`LAN_IF`.
+
+Leave IPv6 on in the kernel: no `ipv6.disable=1` on its command line. Wallos's
+nginx listens on `[::]:80` alone, and on a kernel without IPv6 it serves
+nothing while its container runs on; `setup.sh`'s preflight refuses such a
+kernel. No network here carries IPv6, and Proxmox's firewall passes none.
+
+## 2. Storage
+
+This VM has one disk, the OS disk above, on the host's SSD; nothing is passed
+through to it. The host's two HDDs are not this VM's: one is the media VM's
+whole, the other the owner's own (selfhost-media's docs/01-proxmox.md,
+section 2).
+
+`CONFIG_ROOT`, `/srv/personal/config` by default, and `BACKUP_DEST`,
+`/srv/backup/personal`, are directories on that disk and need no filesystem
+of their own. `host-prep.sh` makes the trees under `CONFIG_ROOT`, each owned
+by the account its container writes as; `backup.sh` makes `BACKUP_DEST` at
+0700, root's alone, since every archive holds the household's finances.
+`validate.sh` refuses either inside the other, or either nested with the
+repository: `BACKUP_DEST` under `CONFIG_ROOT` would put every archive into
+the next one, and `CONFIG_ROOT` under `BACKUP_DEST` would put the stack's
+state among what the backup prunes.
+
+## 3. Backups, and the copy off the VM
+
+Inside the VM, `backup.sh` writes a consistent copy of `CONFIG_ROOT` every
+night to `BACKUP_DEST` (docs/05-operations.md, Backups). On the same disk as
+what it copies, that archive undoes a mistake made in an app, and gives the
+weekly drill something to prove; it does not survive the disk. What does is
+the copy off the VM: with `BACKUP_OFFBOX_REMOTE` set, `backup-push.sh`
+encrypts each night's archive whole and copies it to an rclone remote, by a
+key it proves cannot delete. Whether to set it is the owner's decision,
+recorded with its reasons in AGENTS.md section 5; while it is empty,
+`make validate`, `host-prep.sh` and `make smoke` each say that every archive
+is on the one disk.
+
+`BACKUP_AGE_RECIPIENT` is required either way: an archive holds the budgets,
+the portfolio and the address book, and `.env` inside it holds the single
+sign-on secrets and the keys that open Monica's and Ghostfolio's data, so
+`.env` goes in only encrypted to it, and `make validate` fails while it is
+empty. Make the key away from this VM and keep its private half there:
+
+```bash
+age-keygen -o ~/.age/personal.key     # on your own machine; prints the public key, age1...
+```
+
+**Proxmox's own backups are left out on this host.** The only storage that
+could hold them, `local`, is on the SSD they would protect, in the host's
+small root filesystem; a snapshot sits in the same thin pool as the disk it
+copies.
+
+**Keep `.env` where a lost disk cannot take it with it:** in your password
+manager. Every archive carries it as well, as `env.age`, which the private
+key opens.
+
+## 4. Rebuilding the VM
+
+After a lost SSD, or this VM's disk alone, the newest archive off the VM and
+this repository are everything the VM needs:
+
+1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md);
+   skip this after losing the VM alone.
+2. Create this VM again (section 1), with its fixed address, and install
+   Docker and the operator's access as docs/02-install.md, section 1, says.
+   Clone the repository to `/opt/personal`, as in docs/02-install.md,
+   section 3.
+3. On the machine that holds the private key, fetch the newest archive,
+   decrypt it, and take `.env` out of it if your own copy is gone. The
+   remote lists the archives as `personal-<stamp>.tar.gz.age`:
+
+   ```bash
+   rclone lsf b2:house-backups/personal | sort | tail -n 1
+   rclone copyto b2:house-backups/personal/personal-<stamp>.tar.gz.age ./personal-<stamp>.tar.gz.age
+   age -d -i ~/.age/personal.key -o personal-<stamp>.tar.gz personal-<stamp>.tar.gz.age
+   tar -xzOf personal-<stamp>.tar.gz ./env.age | age -d -i ~/.age/personal.key > personal.env
+   scp personal-<stamp>.tar.gz personal.env <you>@192.168.0.23:
+   ```
+
+4. On the VM, put both in place:
+
+   ```bash
+   sudo install -d -m 0700 /srv/backup/personal
+   sudo mv ~/personal-<stamp>.tar.gz /srv/backup/personal/
+   mv ~/personal.env /opt/personal/.env && chmod 600 /opt/personal/.env
+   ```
+
+5. Prepare the host and load the firewall, without starting the stack on an
+   empty tree:
+
+   ```bash
+   cd /opt/personal
+   for s in preflight validate host firewall; do ./scripts/setup.sh --only "$s" || break; done
+   ```
+
+6. Restore the archive:
+   `make restore ARCHIVE=/srv/backup/personal/personal-<stamp>.tar.gz`. It
+   drills the archive first, moves the empty tree aside, unpacks it with the
+   owners it recorded, loads each database's dump into a fresh server and
+   starts the stack (docs/05-operations.md, Backups).
+7. Finish the install against the restored apps:
+   `./scripts/setup.sh --from stack`. It builds the household job's image,
+   waits for every container, checks the ledger if `HOUSEHOLD_MIRROR` is
+   true, installs the timers, which the restore does not, and ends with the
+   smoke test, whose Proxmox block fails on a new host until step 8.
+8. Write Proxmox's firewall around the VM again (section 6), since a new
+   host has none, then `sudo make smoke`.
+
+This order was not run end to end; each of its steps was, on its own
+(AGENTS.md section 7). A mistake made in an app, with the disk whole, needs
+step 6 alone, with the archive from the night before it.
+
+## 5. The way back in
+
+The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`;
+if you did, the Proxmox console (the VM's Console tab) needs no network at all:
+
+```bash
+nft delete table inet personal   # Docker's own tables are untouched
+```
+
+Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
+
+If Proxmox's firewall shuts SSH out instead, the console still works, and on
+the host the VM's **Firewall > Options > Firewall: No** lifts that layer at
+once while table inet personal stays in force. Then print and write the file
+again, as section 6 says.
+
+## 6. Proxmox's firewall around the VM
+
+table inet personal is written by root on this VM, so whoever takes root here
+can rewrite it, and Docker's rules with it. Proxmox can hold a second
+firewall at the VM's network device, outside the VM, where nothing the VM
+runs reaches. `make proxmox-firewall` prints it from `.env`, exactly as
+selfhost-media prints its own:
+
+- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
+  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
+  Squid, which refuses every destination at home, and the public IPv4
+  internet, listed range by range. Every other address in the house,
+  broadcast, multicast and all of IPv6 are dropped.
+- **As itself**: only from `VM_PERSONAL_HOST` and the VM's own MAC, and no
+  DHCP, since the address is fixed (section 1).
+
+A compromised Wallos or linkding that escaped its container and took root
+here would then reach about what a DMZ host reaches: the internet, and the
+Pi's DNS, HTTPS and Squid. `validate.sh` walks the file over some 2,000
+flows, at every port the stacks publish and every port a rule names. The
+rules end in a drop each way, both policies drop as well, and the internet is
+listed rather than granted as "everything but home", so a line Proxmox could
+not parse, rule or option, would take reach away, never grant it.
+
+1. **The datacenter firewall is on**: the gateway's docs/08-proxmox.md,
+   section 8. Without it the VM's rules do nothing, which step 5 catches.
+2. **Print it** on the VM: `make proxmox-firewall`, and read it.
+3. **Write it on the host** as `/etc/pve/firewall/<vmid>.fw`, `<vmid>` being
+   this VM's ID, in the host's **Shell**:
+
+   ```bash
+   cat > /etc/pve/firewall/<vmid>.fw    # paste the file, then Ctrl-D
+   ```
+
+   Or, from an admin machine that reaches both over SSH, printed to a file
+   there and checked before it is copied. A pipe straight to the host would
+   write it an empty file whenever the printing failed, and Proxmox reads a
+   VM's file without `enable: 1` as its firewall off:
+
+   ```bash
+   ssh <personal-vm> 'cd /opt/personal && make -s proxmox-firewall' > <vmid>.fw &&
+     grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
+     ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
+   ```
+
+   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
+   must print that line, and `pve-firewall compile >/dev/null` must print
+   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
+   it there alone; its daemon logs nothing of the kind.
+4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
+   **Firewall** ticked and VLAN Tag `1`; section 1 creates the VM with both.
+   If Hardware shows the change pending, in orange, shut the VM down and
+   start it from Proxmox; a reboot from inside the VM does not apply it. In
+   the host's Shell, `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then
+   list VLAN 1 alone; `2-4094` beneath it is the VM still without its tag.
+5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
+   `VM_PERSONAL_HOST` is fixed, not a lease; the Pi's 443 answers, the Pi's
+   80, which the Pi answers every LAN host, does not; and no IPv6 neighbour
+   answers. From a LAN machine outside `ADMIN_SUBNET`, the VM no longer
+   answers ping (docs/04-security.md).
+
+Proxmox does not read `.env`. When `VM_PERSONAL_HOST`, `PI_LAN_IP`,
+`ADMIN_SUBNET` or `DNS_SERVERS` changes, print and write the file again. What
+the VM sends and Proxmox drops is logged in the VM's **Firewall > Log**: a
+burst there names what something on the VM tried to reach.
