@@ -1,0 +1,124 @@
+#!/usr/sbin/nft -f
+
+# Replaces its own table and nothing else. Docker keeps its rules in tables of
+# its own, which `nft flush ruleset` would empty too, so this file is applied
+# only by scripts/firewall.sh.
+
+table inet apps
+delete table inet apps
+
+table inet apps {
+  set pi {
+    type ipv4_addr
+    elements = { ${PI_LAN_IP} }
+  }
+
+  # The Pi may lie inside the admin range, which nft refuses in an interval
+  # set as conflicting unless it merges the two.
+  set ssh_from {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    elements = { ${PI_LAN_IP}, ${ADMIN_SUBNET} }
+  }
+
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
+                  echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
+
+    # Host services only. A published container port never arrives here:
+    # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
+    # is where the stack's own ports are guarded. Containers reach no host
+    # service either; nothing in the stack needs one.
+    iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
+
+    limit rate 5/minute log prefix "apps-input-drop " level info
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    # Ahead of Docker's own rules, so a drop here is final and an accept only
+    # hands the packet on to them: this table narrows what Docker allows and
+    # never widens it.
+    type filter hook forward priority filter - 10; policy accept;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # Into the stack. A connection to a published port has been DNAT'd by the
+    # time it arrives, and the Pi is the only source admitted to any of them:
+    # that is what makes the gateway's forward authentication a gate rather
+    # than a detour, and it matters more here than on the media VM, since
+    # most of these apps have no sign-in of their own. There is no port list
+    # to keep in step - a port published later is refused the same way. The
+    # Pi also stands for every WireGuard peer, which wg-easy masquerades to
+    # PI_LAN_IP.
+    iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
+    iifname "${LAN_IF}" counter drop comment "nothing else from the LAN reaches a container"
+
+    # No container talks to another: each answers the Pi and nothing else.
+    # On its own network Docker drops this too, as each is created with
+    # inter-container communication off (APPS_NETWORKS in scripts/lib.sh);
+    # this is the second lock, here where a network recreated without the
+    # option still meets it. Traffic between two ports of one bridge reaches
+    # this hook only through br_netfilter, with
+    # net.bridge.bridge-nf-call-iptables at 1, as Docker's own rule needs it
+    # too. Between the two networks, the way left is a published port: a
+    # container asking for VM_APPS_HOST:8084 is DNAT'd like the Pi, then
+    # forwarded from one bridge to the other, never through LAN_IF, so the
+    # rules below would not see it. A result naming that address as an image
+    # would have SearXNG's image proxy fetch PrivateBin that way.
+    iifname "apps-direct" oifname "apps-direct" counter drop comment "no container reaches another on apps-direct"
+    iifname "apps-ingress" oifname "apps-ingress" counter drop comment "no container reaches another on apps-ingress"
+    iifname "apps-direct" oifname "apps-ingress" counter drop comment "no container reaches one on the other network"
+    iifname "apps-ingress" oifname "apps-direct" counter drop comment "no container reaches one on the other network"
+
+    # Direct egress is the web and never the LAN. SearXNG's image proxy
+    # fetches whatever image URL a search result names, following redirects,
+    # and checks none of them for a private address. changedetection.io
+    # fetches whatever page a member asks it to watch, and checks the address
+    # the watch names; this is the check that holds whatever a redirect, a
+    # DNS answer or its next release does. So nothing on direct reaches the
+    # router, the NAS or Proxmox. DNS reaches the resolvers and no other LAN
+    # host. The web is HTTP, HTTPS and HTTP/3: nothing here speaks anything
+    # else, so a compromised container cannot send mail, open SSH or tunnel
+    # out on another port, and a page watched on another port is out of
+    # reach.
+    iifname "apps-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
+    iifname "apps-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
+    iifname "apps-direct" oifname "${LAN_IF}" tcp dport { 80, 443 } accept comment "the web"
+    iifname "apps-direct" oifname "${LAN_IF}" udp dport 443 accept comment "the web over HTTP/3"
+    iifname "apps-direct" oifname "${LAN_IF}" counter drop comment "direct egress is the web only"
+
+    # Ingress starts nothing: it exists so a container can publish a port,
+    # and every tool on it runs in the browser.
+    iifname "apps-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing"
+
+    # Named, not br-*. A bridge Docker made for an undeclared network - a
+    # Compose default network, a hand-made one - sends and receives nothing.
+    iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting"
+    oifname "docker0" accept
+    iifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
+    oifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
+  }
+}
