@@ -351,16 +351,59 @@ else
 fi
 # Both trees are parsed: the one with every profile on holds every '#% if',
 # and only the one with this .env holds the '#% else' its profiles choose.
-command -v yq >/dev/null ||
-  note "yq is not installed here - the rendered decluttarr and janitorr configurations were NOT parsed as YAML"
+# Decluttarr parses them with PyYAML, and Janitorr with SnakeYAML, PyYAML's
+# port to Java, which Spring sets to refuse a key given twice. PyYAML keeps
+# the last, so the loader below refuses it too; yq, where PyYAML is
+# missing, does not.
+if python3 -I -c 'import yaml' 2>/dev/null; then
+  yaml_with=pyyaml
+elif command -v yq >/dev/null; then
+  yaml_with=yq
+  note "PyYAML is not installed here - yq parsed the rendered decluttarr and janitorr configurations, and did NOT look for a key given twice, which Janitorr refuses: sudo apt install python3-yaml"
+else
+  yaml_with=none
+  note "neither PyYAML nor yq is installed here - the rendered decluttarr and janitorr configurations were NOT parsed as YAML: sudo apt install python3-yaml"
+fi
 for tree in real all; do
   label="with this .env"
   [[ "${tree}" == all ]] && label="with every profile on"
-  if command -v yq >/dev/null; then
-    for f in "${work}/${tree}"/decluttarr/config.yaml "${work}/${tree}"/janitorr/application.yml; do
-      [[ -f "${f}" ]] && ! yq '.' "${f}" >/dev/null 2>&1 && bad "${f#"${work}/${tree}"/} is not valid YAML once rendered ${label}"
-    done
-  fi
+  for f in "${work}/${tree}"/decluttarr/config.yaml "${work}/${tree}"/janitorr/application.yml; do
+    [[ -f "${f}" ]] || continue
+    name="${f#"${work}/${tree}"/}"
+    case "${yaml_with}" in
+      pyyaml)
+        yaml_out="$(python3 -I - "${f}" "${name}" 2>&1 <<'YAML'
+import sys
+from collections.abc import Hashable
+import yaml
+
+class UniqueKeys(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        if isinstance(node, yaml.MappingNode):
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue
+                key = self.construct_object(key_node, deep=deep)
+                if not isinstance(key, Hashable):
+                    continue
+                if key in seen:
+                    raise yaml.constructor.ConstructorError("while constructing a mapping", node.start_mark,
+                                                            f"found duplicate key {key}", key_node.start_mark)
+                seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+# Read as a stream, PyYAML quotes no line of the render, which holds the keys.
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        yaml.load(stream, Loader=UniqueKeys)
+except (UnicodeDecodeError, yaml.YAMLError) as e:
+    sys.exit(str(e).replace(sys.argv[1], sys.argv[2]))
+YAML
+)" || { bad "${name} is not valid YAML once rendered ${label}:"; printf '%s\n' "${yaml_out}" | sed 's/^/      /'; } ;;
+      yq) yq '.' "${f}" >/dev/null 2>&1 || bad "${name} is not valid YAML once rendered ${label}" ;;
+    esac
+  done
   [[ "${tree}" == real && ! -f "${work}/real/unpackerr/unpackerr.conf" ]] && continue
   python3 - "${work}/${tree}/unpackerr/unpackerr.conf" <<'TOML' || bad "unpackerr.conf is not valid TOML once rendered ${label}"
 import sys

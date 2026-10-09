@@ -398,12 +398,24 @@ make smoke
     next `--check` fails it if it has no password or an `sso-` name, and
     passes one with a password and another name, as it passes the
     administrator.
-11. **The rendered YAML is parsed only where `yq` is installed**, and the
+11. ~~**The rendered YAML is parsed only where `yq` is installed**, and the
     install in docs/02-install.md does not install it. Without it,
     `validate.sh` notes that Decluttarr's and Janitorr's rendered
     configurations were not parsed, and each app then finds a mistake in
     them at its start. Whether Debian 13's `yq` package parses as the check
-    expects was not verified here: its package pages were out of reach.
+    expects was not verified here: its package pages were out of reach.~~
+    **Closed** - `validate.sh` parses them with PyYAML, and refuses a key
+    given twice, as Janitorr does; docs/01-proxmox.md and docs/02-install.md
+    install PyYAML, as `python3-yaml`, before `setup.sh` first runs the
+    check. On twenty files, nothing either app's own loader refused passed
+    the check but a mapping nested past SnakeYAML's 50 levels (section 8).
+    Where PyYAML is missing, `yq` parses them as before, and the check
+    notes that no key given twice was looked for; with neither, it notes
+    that nothing was parsed, as it notes a missing `nft`, and names the
+    package. Debian's `yq` parses with PyYAML itself: 3.1.0-3, which
+    Ubuntu 24.04 carries from Debian, depends on `python3-yaml`; trixie's
+    was not read. Nor was Debian 13's `python3-yaml` run: PyYAML 6.0.2,
+    the version it is understood to package, ran from PyPI.
 12. **Dispatcharr's recordings are on the SSD, and in no backup.**
     Dispatcharr v0.32.0 records to `/data/recordings`, fixed
     (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
@@ -1730,6 +1742,47 @@ model `COMPOSE_FILE` starts.
     with this `.env` holds; the same line in an `#% if` block failed before
     too. With `yq` off the `PATH`, a mis-indented key in the template passed
     with nothing said, and is now noted as not parsed (section 7).
+  - `run-once:` under `application:` in Janitorr's template given a third
+    leading space, or indented by a tab; `timer:` in Decluttarr's given a
+    third; and the `url:` in Janitorr's `jellyseerr` `#% else` given a
+    fifth, with `janitorr` on and `requests` and `stats` off (section 7,
+    item 11). With `yq` off the `PATH`, each passed with the note alone;
+    each now fails under PyYAML, read by `python3 -I`, naming the render,
+    the problem, its line and column, and quoting no line, the render
+    holding every key: "mapping values are not allowed here", "found
+    character '\t' that cannot start any token". Janitorr's `jellyseerr`
+    given twice, its first `#% else` deleted, passed with `yq` too, which
+    keeps the last; it now fails, "found duplicate key jellyseerr". With
+    PyYAML hidden behind a virtual environment's `python3` and `yq` left,
+    the check takes the old path, failing the first four with the old line
+    and passing the fifth, and notes that no key given twice was looked
+    for; with neither, it notes that nothing was parsed, naming
+    `python3-yaml`, and fails nothing. The test `.env` passes, as it does
+    with `janitorr` on, or every profile; where `yq` is installed the
+    output is the old one, and without it lacks only the note.
+  - the check's loader beside each app's own, on twenty files: seven
+    renders - the two plain ones, four of the crafted ones above, and
+    Decluttarr's with `timer:` given twice - and thirteen written to tell
+    the parsers apart. Decluttarr v2.2.0's `_load_from_yaml_file`
+    (`src/settings/_user_config.py`), PyYAML's full `Loader` given `!ENV`,
+    ran on `python:3.10.13-slim` with the tag's `docker/requirements.txt`,
+    which brings PyYAML 6.0.3; refusing, it logs the error and runs on an
+    empty configuration, which then finds no instance and exits (read, not
+    run). Janitorr v1.8.0 builds on Spring Boot 3.5.5, so SnakeYAML 2.4
+    and Spring Framework 6.2.10: SnakeYAML, compiled from the 2.4 release
+    commit in its GitHub repository, was set up as `OriginTrackedYamlLoader`
+    sets it up at v3.5.5, its origin tracking left out, and read as
+    `YamlProcessor` reads a file at v6.2.10, every document. Nothing either
+    refused passed the loader but a mapping nested past SnakeYAML's 50
+    levels; the templates go four deep. The loader also refuses what
+    Decluttarr takes, a key given twice, of which it keeps the last, and
+    `!ENV`, which nothing here writes; what Janitorr takes, a second
+    document, a tab inside or after a value and a list as a key, each of
+    which Decluttarr refuses too; and keys `1` and `true` in one mapping,
+    which Python counts as one. It gave the same verdict and message on
+    every file under PyYAML 6.0.1 here and 6.0.2 and 6.0.3 from PyPI on
+    Python 3.13.5; Debian 13's `python3-yaml` was not run, its archive
+    being refused.
   - `VARS` in `scripts/render.sh` re-quoted with double quotes, which `sh`
     reads the same, alone and with `JANITORR_JELLYFIN_PASSWORD` dropped from
     config-render's environment; `scripts/jellyfin-plugins.sh` renamed; and
