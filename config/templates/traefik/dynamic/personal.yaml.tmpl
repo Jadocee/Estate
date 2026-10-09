@@ -1,0 +1,157 @@
+# The personal VM runs selfhost-personal: the couple's budget, investments,
+# subscriptions, bookmarks and contacts. Monica is optional there, under the
+# Compose profile people, and this file cannot see whether it is on, so its
+# route is here regardless: off, it answers 502, then 503 once its health check
+# has failed. validate.sh compares these ports with the ones selfhost-personal
+# publishes when that checkout sits beside this one. Each router is named for
+# its Compose service there, which is its Uptime Kuma monitor's key too.
+#
+# Every route is on chain-personal, and its application in access.yaml admits
+# the personal group alone: being in the household does not open the couple's
+# finances. Actual, Ghostfolio, Wallos and linkding also sign people in through
+# Authentik themselves, each by its own OpenID client there, so each partner
+# has an identity of their own inside the app. Forward auth stays in front all
+# the same, because what each leaves open to a first visitor is reached only
+# through it: Actual's password bootstrap when its first start could not reach
+# Authentik, Ghostfolio's anonymous sign-up and token sign-in, Wallos's first
+# registration and Monica's first account.
+#
+# Actual's sign-in returns through /openid-cb?token=<session token> and
+# Ghostfolio's through /<language>/auth/<session token>, which the access log
+# keeps like every path. Vector's off-box copy blanks both (vector/remote.yaml);
+# the local log and its archive keep them, as they keep every credential in a
+# URL, for CrowdSec and the record.
+#
+# Each health check asks what the service's own healthcheck asks, at the port
+# the VM publishes, as its Kuma monitor does: Actual's /health; Ghostfolio's
+# /api/v1/health, 200 only while its database and cache answer; Wallos's
+# /health.php, the image's own HEALTHCHECK; linkding's /health. Monica has no
+# health endpoint, so its sign-in form at /login, a plain form before its
+# first account as after (laravel/ui's showLoginForm at 4.1.2). Not /, which
+# redirects to registration at APP_URL until that account exists: this
+# route, which lan-only refuses to Traefik's own bridge address, so a health
+# check that followed it would take Monica out of the route the account is
+# made through (v3.7.14, run: a check that followed such a redirect took its
+# server out, 503).
+http:
+  routers:
+    actual:
+      rule: 'Host(`budget.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: actual
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    ghostfolio:
+      rule: 'Host(`wealth.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: ghostfolio
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    wallos:
+      rule: 'Host(`subs.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: wallos
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    linkding:
+      rule: 'Host(`links.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: linkding
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    monica:
+      rule: 'Host(`people.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: monica
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    actual:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:5006'
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s
+
+    ghostfolio:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:3333'
+        healthCheck:
+          path: /api/v1/health
+          interval: 30s
+          timeout: 5s
+
+    wallos:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8282'
+        healthCheck:
+          path: /health.php
+          interval: 30s
+          timeout: 5s
+
+    linkding:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:9090'
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s
+
+    monica:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8181'
+        healthCheck:
+          path: /login
+          interval: 30s
+          timeout: 5s

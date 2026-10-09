@@ -79,7 +79,7 @@ and port from `wg0` and fails a rule that admits one (AGENTS.md §5).
 
 | Target | Works | Why |
 |---|---|---|
-| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` admit it, `chain-admin` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
+| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` admit it, `chain-admin` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
 | AdGuard at `${PI_LAN_IP}:53` | yes | a published port, so the split-horizon rewrite and the blocklists follow the device |
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
@@ -155,7 +155,8 @@ its way to Traefik.
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
 | `chain-admin` | `${ADMIN_SUBNET}` and the peers in `WG_ADMIN_SUBNET`, after Authentik | every administrative surface |
-| `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break |
+| `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, and the apps VM's utilities; anyone who can sign in |
+| `chain-personal` | LAN and WireGuard (`lan-only`), after Authentik, and only for the group `personal` | the personal VM's apps, the couple's finances, bookmarks and contacts |
 
 Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
 every name in it with `${PI_LAN_IP}`, and publicly it holds no address records
@@ -179,6 +180,8 @@ circular dependency:
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load; it holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
+| The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household` | the household's, so anyone who can sign in; most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
+| The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, Monica | `chain-personal` | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants; the four that sign in through Authentik themselves have clients bound the same way |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses
 `admin-only` (`${ADMIN_SUBNET}` plus `WG_ADMIN_SUBNET`, the administrators' own
@@ -188,8 +191,8 @@ and the administrative surfaces do not have to accept it; the recovery tools on
 `chain-recovery` do, for the reason above, and no peer at all, since with no
 Authentik in front a WireGuard key would be all they asked for. Nor the VMs:
 they run what answers the internet, the media VM's download clients above all,
-and need none of the tools, so `recovery-refused` takes every request either
-sends to the tools' three hosts, by the connection's own address, ahead of the
+and need none of the tools, so `recovery-refused` takes every request any of
+them sends to the tools' three hosts, by the connection's own address, ahead of the
 tools' own routers. Putting the \*arr stack
 behind it matters: those panels hold indexer credentials, API keys and a file
 manager pointed at your storage, and network position alone is a weak claim once
@@ -209,10 +212,10 @@ and eight rendered enumerations treat that as a credential:
 
 | Where | What membership grants |
 |---|---|
-| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}` or `${VM_APPS_HOST}`, which `input` drops above it |
+| `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821 — `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `input` drops above it |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
-| `lan-only` | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them, and to WireGuard peers as well |
-| `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor — to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}` and `${VM_APPS_HOST}` there with Traefik's own 418 |
+| `lan-only` | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route — Jellyfin among them, and to WireGuard peers as well; on `chain-personal` only with an account in `personal` too |
+| `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor — to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` route — keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
@@ -307,7 +310,7 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
 | Proxmox host, LAN VMs | unknown — their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5); a VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design** — they resolve through their own tunnel | absent, intentionally | a different tunnel | selfhost-media's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |
-| Media VM's other containers | offered through its `daemon.json`, not enforced; the only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | selfhost-media's `DNS_SERVERS` | `${PI_LAN_IP}` by default; `${DNS_VIP}` when failover is on, and then it follows |
+| The VMs' other containers: the media VM's outside the tunnel, and every one on the apps and personal VMs | offered through each VM's `daemon.json`, not enforced; the only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | each VM's `DNS_SERVERS`, in selfhost-media, selfhost-apps and selfhost-personal | `${PI_LAN_IP}` by default; `${DNS_VIP}` when failover is on, and then it follows |
 | DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}` — **never** fails over, by decision |
 | The Pi's own containers | **no**, apart from Squid, which names AdGuard itself | container attribution unverified | terminates it | `host-prep.sh`, in `daemon.json` | `1.1.1.1`, then `9.9.9.9`: none needs the rewrite. The host itself uses `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` with failover on, then `1.1.1.1` |
 

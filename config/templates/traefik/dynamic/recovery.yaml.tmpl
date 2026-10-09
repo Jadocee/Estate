@@ -9,7 +9,7 @@
 http:
   routers:
     recovery-refused:
-      rule: '(Host(`traefik.${DOMAIN}`) || Host(`dns.${DOMAIN}`) || Host(`vpn.${DOMAIN}`)) && (ClientIP(`${VM_MEDIA_HOST}`) || ClientIP(`${VM_APPS_HOST}`))'
+      rule: '(Host(`traefik.${DOMAIN}`) || Host(`dns.${DOMAIN}`) || Host(`vpn.${DOMAIN}`)) && (ClientIP(`${VM_MEDIA_HOST}`) || ClientIP(`${VM_APPS_HOST}`) || ClientIP(`${VM_PERSONAL_HOST}`))'
       entryPoints:
         - websecure
       service: noop@internal

@@ -25,7 +25,7 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `env` | no | creates `.env` at mode 600 and generates the nine secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
+| `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
 | `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon |
@@ -51,7 +51,7 @@ Reserve your admin machines into a contiguous range on the router, exclude that
 range from the DHCP pool, and put it here — a reservation puts your machines
 inside the range but keeps nothing else out. Validation rejects a range
 covering `LAN_SUBNET`, which reads as a restriction and is not one, and a range
-containing `PROXMOX_HOST` or either VM, which are hosts `chain-admin`
+containing `PROXMOX_HOST` or any VM, which are hosts `chain-admin`
 protects.
 
 ```bash
@@ -121,7 +121,7 @@ Individual steps, when something needs redoing:
 - Traefik's dashboard, AdGuard and wg-easy are on `chain-recovery`, which
   carries `home-only` and no Authentik, and `home-only` covers the whole LAN
   and no part of `${WG_SUBNET}`; on their hosts, `recovery-refused` takes
-  every request either VM sends, ahead of their routers, and no other LAN
+  every request any VM sends, ahead of their routers, and no other LAN
   address's;
 - a WireGuard peer, walked through the ruleset as `nft` reads it, reaches
   AdGuard, Traefik and the internet and nothing else: no LAN or DMZ host, no
@@ -148,7 +148,11 @@ Individual steps, when something needs redoing:
 - `PI_LAN_IP` and `ROUTER_IP` are two distinct hosts on a /24 `LAN_SUBNET`.
   `12-lan.network` routes through `ROUTER_IP`, and a gateway off that /24 is
   one the kernel will not install: the Pi would keep answering on the LAN and
-  reach nothing past it;
+  reach nothing past it. Each VM is a host there too, at an address of its
+  own, since the firewall's drops, `recovery-refused` and `lan-only` meet a
+  VM there alone; and the VMs `validate.sh` judges are exactly the
+  `VM_*_HOST` variables `.env.example` defines and the ones `dmz-setup.sh`
+  checks before it loads the firewall;
 - `DNS_VIP` and `STANDBY_LAN_IP` are both set or both empty, and when set are
   two distinct addresses inside a /24 `LAN_SUBNET`, clear of every declared
   host and outside `ADMIN_SUBNET` and the DMZ. The standby's AdGuard account
@@ -193,6 +197,18 @@ Individual steps, when something needs redoing:
 - with a checkout of selfhost-gateway-failover beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
+- with a checkout of selfhost-media, selfhost-apps or selfhost-personal
+  beside this one (or `MEDIA_REPO`, `APPS_REPO`, `PERSONAL_REPO`), that VM's
+  published ports are the ones its routes file forwards to, each monitor
+  waits for its service's profile and asks its healthcheck's path, each
+  OpenID client returning there is the one its service signs in with, and,
+  where the checkout has a `.env`, the shared values and `COMPOSE_PROFILES`
+  agree with this one's (docs/04-services.md, Each VM against its checkout).
+  Without one the check says "NOT checked";
+- `chain-personal` is `chain-household`'s composition, every application on
+  it admits the group `personal` alone, nothing forwards to
+  `${VM_PERSONAL_HOST}` on another chain but `chain-admin`, and `personal` is
+  no invitation's group, sits under no group and holds none;
 - `host-prep.sh` creates every external network and volume, and `setup.sh`
   references every installer script.
 
@@ -275,8 +291,8 @@ changes only what differs:
 | `validate` | every check, as always; nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater |
 | `stack` | recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and both socket proxies' configurations. `docker compose up -d` alone does neither for Squid, Vector, CrowdSec or those, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
-| `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `JELLYFIN_OIDC_CLIENT_SECRET` or `HOMARR_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
-| `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, `MEDIA_PROFILES` or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
+| `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `*_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
+| `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, a VM's profiles (`MEDIA_PROFILES`, `APPS_PROFILES`, `PERSONAL_PROFILES`) or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always, and for a fresh SSH login first, inside the same 120 seconds, when `trusted_admin` changes, then restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
 | `bouncer` | a key the LAPI refuses is registered again; the bouncer restarts only if its configuration changed |
@@ -285,8 +301,11 @@ changes only what differs:
 
 Every reload ends by naming what `.env` also describes and no script here can
 change: the router, the public DNS records, AdGuard's own settings,
-selfhost-media's copies of Jellyfin's and Homarr's client secrets, and the
-configuration each device already imported.
+selfhost-media's copies of Jellyfin's and Homarr's client secrets,
+selfhost-personal's copies of its four, the values every VM's `.env` shares
+with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its address, which
+also needs the router's reservation), and the configuration each device
+already imported.
 
 **wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once,
 on its first start, into a database of its own. The vpn step sets them there
@@ -604,6 +623,10 @@ openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # LINKDING_OIDC_CLIENT_SECRET
 openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
@@ -620,8 +643,16 @@ value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 rotate it, change it in both, then `make reload` here and `make sso` there.
 `HOMARR_OIDC_CLIENT_SECRET` is Homarr's, the dashboard's, likewise: there it
 is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
-All three sit in the worker's environment, with `PG_PASS`; the server is
-given none of them.
+`ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
+`WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` are the personal
+VM's four clients', each copied into selfhost-personal's `.env` under the same
+app's name, `ACTUAL_SSO_CLIENT_SECRET` and so on; `make validate` compares
+each pair when that checkout, with its `.env`, sits beside this one, and a
+rotation is `make reload` on both hosts. Every client's secret is held to
+`[A-Za-z0-9._~-]{32,}`, since it crosses Compose, the blueprint and a
+form-encoded token request, which `openssl rand -hex 32` always satisfies.
+All of them sit in the worker's environment, with `PG_PASS` and the bootstrap
+password; the server is given none of them.
 
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
 takes it once, on its first start, hashes it into its own database and never
@@ -1082,8 +1113,9 @@ make check-tags
 ```
 
 Every image in `stacks/` is looked up in its registry and compared with the
-pin, resolving `${AUTHENTIK_TAG}` from `.env`; the media VM's images are
-selfhost-media's, whose own `make check-tags` covers them. Deliberate holds are
+pin, resolving `${AUTHENTIK_TAG}` from `.env`; each VM's images are its own
+repository's, selfhost-media's, selfhost-apps' or selfhost-personal's, whose
+own `make check-tags` covers them. Deliberate holds are
 reported as held, with the reason, so a clean run means "current or decided"
 rather than "nothing to see". It changes nothing on its own — bumping
 a tag is a decision, and the reason belongs in AGENTS.md §5.
@@ -1243,16 +1275,20 @@ ahead of the code.
    the blueprints in `config/static/authentik/blueprints/`, which the
    `authentik` step converges, already hold
 
-   - `gateway-admins`, with `akadmin` in it, and `jellyfin-users` and
-     `jellyfin-admins`;
+   - `gateway-admins`, with `akadmin` in it, `jellyfin-users` and
+     `jellyfin-admins`, and `personal`, the couple, with nobody in it;
    - a forward-auth provider and application for every route that carries
      forward auth, all served by the embedded outpost, which needs no Docker
      access and is why the worker has none. Each `chain-admin` application is
      bound to `gateway-admins`, so a household member who can sign in still
-     cannot open Sonarr, Proxmox or Dozzle; `api.<domain>`, on
-     `chain-authenticated`, and `mediahub.<domain>`, on `chain-household`, admit
-     anyone who can sign in, and Homarr's own sign-in then decides who gets a
-     board;
+     cannot open Sonarr, Proxmox or Dozzle. Each `chain-personal`
+     application, the personal VM's `budget`, `wealth`, `subs`, `links` and
+     `people`, is bound to `personal` alone, so neither the household nor an
+     administrator outside it reaches the couple's apps. `api.<domain>`, on
+     `chain-authenticated`, and `mediahub.<domain>` and the apps VM's
+     `search`, `pdf`, `tools`, `chef`, `paste`, `convert` and `watch`, on
+     `chain-household`, admit anyone who can sign in; at `mediahub.<domain>`
+     Homarr's own sign-in then decides who gets a board;
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
      `JELLYFIN_OIDC_CLIENT_SECRET`: selfhost-media's docs/02-install.md takes
      it from there;
@@ -1260,6 +1296,11 @@ ahead of the code.
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: selfhost-media's
      docs/02-install.md takes it from there too;
+   - the personal VM's four OpenID clients, `actual`, `ghostfolio`, `wallos`
+     and `linkding`, each bound to `personal` alone, whose secrets are
+     `ACTUAL_OIDC_CLIENT_SECRET` and its three siblings, with the e-mail
+     mapping `Personal email` and Wallos's `Wallos household account`:
+     selfhost-personal's docs take them from there;
    - the invitation flow. `make invite FOR=<name>` prints a link that works
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
@@ -1270,7 +1311,22 @@ ahead of the code.
      `sso-` anything. The link is spent the moment it is opened, so it is
      finished in one browser; revoke an unused one under Directory,
      Invitations. The account also passes forward auth on every route bound
-     to no group, `api.<domain>` today, which `make invite` names.
+     to no group, which `make invite` names: `api.<domain>`,
+     `mediahub.<domain>` and the apps VM's seven. It never joins `personal`.
+
+   The couple are given `personal` by hand, never by an invitation, since a
+   link that granted it would open the finances to whoever held it: invite
+   each partner like anyone else, then add both under Directory, Groups,
+   `personal`, Add existing user. Add an administrator only if they are one
+   of the couple; administering the network is no reason to read the budget,
+   and the admin dashboard's Actual Budget tile is refused to an
+   administrator outside it by design. Then, once each partner's e-mail
+   address is known to be theirs, open their account under Directory, Users
+   and set `email_verified: true` in its attributes: the personal VM's
+   clients pass that attribute on as the address's `email_verified`, which
+   Authentik's own e-mail scope has sent as false for everyone since 2025.10,
+   and Wallos signs nobody in without it. Never give `personal` a parent or
+   a child, for the reason that follows.
 
    To make someone an administrator, add them to `gateway-admins` under
    Directory, Groups: the blueprint set that group's members once, when it
@@ -1302,6 +1358,16 @@ ahead of the code.
    without it. A provider or application made by hand under the same
    name or slug is taken over; any other is left alone, and dropped from the
    embedded outpost, so delete it.
+
+   An install from before the apps and personal VMs adds to `.env`, before
+   pulling, `VM_PERSONAL_HOST`, `APPS_PROFILES=`, `PERSONAL_PROFILES=people`
+   and the four `*_OIDC_CLIENT_SECRET`s of the personal VM, each from
+   `openssl rand -hex 32`: every Compose command stops without the address or
+   a secret. Its next `make reload` deletes the application of the retired
+   `apps.<domain>` route; its provider, `Apps VM`, is dropped from the
+   outpost but stays in Authentik, so delete it under Applications,
+   Providers. PLAN.md §0, step 12, has the whole order, the router's
+   reservation for `${VM_PERSONAL_HOST}` included.
 
    An install that served selfhost-media's LDAP outpost, now retired, still
    holds its outpost, application and provider, made by hand outside the

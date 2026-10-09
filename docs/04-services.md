@@ -2,17 +2,38 @@
 
 ## Forwarding to Proxmox
 
-Edit `config/templates/traefik/dynamic/proxmox.yaml.tmpl` and re-run
-`docker compose up -d --force-recreate config-render traefik`. Each backend is
-a router plus a service with an active health check; `serversTransport: insecure`
-is applied only to Proxmox itself, which serves a self-signed certificate on
-8006. Add further VMs by copying the `apps` router/service pair, and its
-provider, application and `gateway-admins` binding in
+Each backend on the Proxmox host has a routes file of its own under
+`config/templates/traefik/dynamic/`: `proxmox.yaml.tmpl` for the host's own
+UI, `pve`, and one per VM, `media.yaml.tmpl`, `apps.yaml.tmpl` and
+`personal.yaml.tmpl`. After editing one, re-run
+`docker compose up -d --force-recreate config-render traefik`, or
+`make reload`. Each backend is a router plus a service with an active health
+check; `serversTransport: insecure` is applied only to Proxmox itself, which
+serves a self-signed certificate on 8006.
+
+A route to a VM that exists is four edits: the router and service in that
+VM's file, both named for the sibling's Compose service, on the chain the
+VM's routes use; its provider, application and binding in
 `config/static/authentik/blueprints/access.yaml`, with the provider added to
-the outpost's list there: without them the route answers 404, and
-`make validate` fails until both halves exist. Copy the apps VM's `wg0` drop
-in `gateway.nft.tmpl` too: a VM that admits only `${PI_LAN_IP}` admits every
-WireGuard peer with it (below).
+the outpost's list there, bound as its chain requires (`gateway-admins` alone
+on `chain-admin`, `personal` alone on `chain-personal`, none on
+`chain-household`); a monitor in
+`config/templates/uptime-kuma/monitors.yaml.tmpl`, keyed by the same name,
+asking the path the service's healthcheck asks, at the port the VM publishes;
+and, on the VM, the publish itself. Without the provider the route answers
+404, and `make validate` fails until every half exists, and, with the VM's
+checkout beside this one, until both repositories agree.
+
+A further VM is more: a `VM_*_HOST` in `.env.example`, `scripts/render.sh`'s
+`VARS`, `config-render`'s environment in `stacks/core.yaml`, the `vms` array
+in `scripts/validate.sh`, `scripts/dmz-setup.sh`'s loop, `gateway.nft.tmpl`'s
+drop of the VMs from sshd and wg-easy's API, and `recovery-refused`'s
+`ClientIP` list, all in one change; its own routes file, its monitor group
+and profile variable, and a tile under Homepage's Servers group.
+`make validate` fails the VM lists out of step (AGENTS.md invariant 15). It needs
+no line in `forward`: a VM that admits only `${PI_LAN_IP}` would admit every
+WireGuard peer with it, and `forward` already drops `wg0` to every private
+address, every VM included (below).
 
 Because Traefik terminates TLS at the Pi, VM services stay HTTP-only on the LAN
 and are never published by the Proxmox host.
@@ -26,10 +47,11 @@ to assume from the first.
 **Inbound, from outside the house: only through WireGuard.** The router
 forwards one thing, WireGuard, to `${PI_LAN_IP}` (docs/05-router.md §3), and
 `${DOMAIN}` publishes no records, so from the internet `pve.${DOMAIN}` does not
-even resolve. A peer reaches `pve.${DOMAIN}` and `apps.${DOMAIN}` as Traefik
-routes them, on `chain-admin`, or `${PROXMOX_HOST}:8006` directly through
-`wg0`, source-NATted to `${PI_LAN_IP}`. That is the tunnel, and it is the only
-path in.
+even resolve. A peer reaches `pve.${DOMAIN}` as Traefik routes it, on
+`chain-admin`, and only from an administrator's own peer in
+`WG_ADMIN_SUBNET`; it reaches nothing at `${PROXMOX_HOST}` directly, since
+`forward` drops `wg0` to every private address, the host included (below, and
+docs/08-proxmox.md §8). That is the tunnel, and it is the only path in.
 
 **Outbound, from Proxmox to the internet: via the router, not the Pi.** Its
 egress never crosses the Pi. That is AGENTS.md §2's design rather than an
@@ -90,7 +112,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH included"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: home<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: mediahub<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM - selfhost-media"]
     direction TB
@@ -115,17 +137,17 @@ flowchart TB
 | Jellyfin's client | `access.yaml` declares it - client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins` - with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret; `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
 | Homarr's client | `access.yaml` declares it - client ID `homarr`, the redirect to `mediahub.${DOMAIN}/api/auth/callback/oidc`, upstream's `openid` and `profile` scopes and no e-mail, `jellyfin-users` and `gateway-admins` - with `HOMARR_OIDC_CLIENT_SECRET` as its secret | `HOMARR_SSO_CLIENT_SECRET` holds the same value, `config/static/homarr/dashboard.yaml` names the same two groups, and `AUTH_OIDC_ISSUER` the application `homarr`; the gateway's `make validate` compares all three |
 | Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks; an optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies, and the monitors are keyed by its service names |
-| Shared values | `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
+| Shared values | `DOMAIN`, `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
 rate; sending playback through a commercial VPN would be pointless and slow.
 
-`make validate` checks the first row and the last against a sibling checkout
-(`../selfhost-media`, or `MEDIA_REPO`): every routed port must be one the
-stacks publish on `${VM_MEDIA_HOST}` and the reverse, and the three shared
-values must agree when that checkout has a `.env`. It also walks `forward`
-from `wg0` to both VMs on every port, SSH among them, and fails a rule that
-admits one.
+`make validate` checks the routes, the monitors, the shared values and both
+clients against a sibling checkout (`../selfhost-media`, or `MEDIA_REPO`), as
+it does for every VM
+([Each VM against its checkout](#each-vm-against-its-checkout)). It also
+walks `forward` from `wg0` to every VM on every port, SSH among them, and
+fails a rule that admits one.
 
 ### Why the peer drop is here
 
@@ -140,16 +162,20 @@ masqueraded to that address would reach it with a key on a phone and no
 second factor. A shell from away is Proxmox's console, through `chain-admin`
 on an administrator's own peer (docs/02-networking.md, Administering from
 away). The drop is not one rule per VM: `forward` drops `wg0` to every private
-address, so the apps VM at `${VM_APPS_HOST}`, and any VM added later, is held
-the same way without a line of its own.
+address, so the apps VM at `${VM_APPS_HOST}`, the personal VM at
+`${VM_PERSONAL_HOST}`, and any VM added later, are held the same way without a
+line of their own.
 
 The optional services are Compose profiles on the VM, which this repository
 cannot see, so every one has its route here. A route whose service is off
-answers 502 rather than reaching anything else. Its monitor is another matter:
-one watching a service that is off would be down for good, so each optional
-monitor waits for its profile in `MEDIA_PROFILES`, and `make validate`
-compares that with the checkout's `COMPOSE_PROFILES` when it has a `.env`, and
-each monitor's profile and path with the service it watches.
+answers 502, then 503 once its health check has failed, rather than reaching
+anything else. Its monitor is another matter: one watching a service that is
+off would be down for good, so each optional monitor waits for its profile in
+its VM's copy of `COMPOSE_PROFILES` here — `MEDIA_PROFILES` for the media VM's,
+`APPS_PROFILES` and `PERSONAL_PROFILES` for the others', each read for its own
+monitor group alone — and `make validate` compares that copy with the
+checkout's `COMPOSE_PROFILES` when it has a `.env`, and each monitor's profile
+and path with the service it watches.
 
 ### Placement — resolved
 
@@ -179,3 +205,163 @@ Consequences, accepted deliberately:
   (AGENTS.md §5), not an edit, and moving the VM to the DMZ would not do it.
   Its Authentik sign-in is already in place; do not reach for forward auth —
   it will break every client that is not a browser.
+
+## The apps VM
+
+The apps VM runs [selfhost-apps](https://github.com/Jadocee/selfhost-apps):
+the household's browser utilities. Its README and docs are the reference for
+what runs there and why; this is the gateway's half of the contract. It
+replaced, on 2026-10-09, the placeholder route `apps.${DOMAIN}`, which sent
+the administrators to `${VM_APPS_HOST}:8080` on `chain-admin`: that router,
+its monitor and its tile are gone, and `access.yaml` deletes its application.
+Its provider, `Apps VM`, stays in Authentik serving nothing until it is
+deleted by hand (PLAN.md §0, step 12).
+
+Every route is on `chain-household`, and its application in `access.yaml` is
+bound to no group: the utilities are the whole household's, so anyone who can
+sign in passes, and `make invite` names them among the routes an invitation
+opens. Most have no sign-in of their own, so forward auth is what keeps them
+from every appliance on the LAN (AGENTS.md §4).
+
+| Router, monitor and Compose service | Host | Published (host:container) | Health path | Profile |
+|---|---|---|---|---|
+| `searxng` | `search.${DOMAIN}` | `8080:8080` | `/healthz` | — |
+| `bentopdf` | `pdf.${DOMAIN}` | `8081:8080` | `/` | — |
+| `it-tools` | `tools.${DOMAIN}` | `8082:8080` | `/` | — |
+| `cyberchef` | `chef.${DOMAIN}` | `8083:8080` | `/` | — |
+| `privatebin` | `paste.${DOMAIN}` | `8084:8080` | `/` | `paste` |
+| `convertx` | `convert.${DOMAIN}` | `8085:3000` | `/healthcheck` | `convert` |
+| `changedetection` | `watch.${DOMAIN}` | `8086:5000` | `/` | `watch` |
+
+| Concern | The gateway | selfhost-apps |
+|---|---|---|
+| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the seven above on `chain-household`, each forward-auth application unbound, its slug the host's first label | publishes each on `${VM_APPS_HOST}`, in short syntax, and nowhere else |
+| Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
+| WireGuard peers | `forward` drops `wg0` to every private address, `${VM_APPS_HOST}` included | cannot tell a peer from Traefik |
+| Sign-in | forward auth alone; no OpenID client returns to this VM | ConvertX's local account and changedetection.io's optional password, each claimed by whoever passes forward auth first, so made as each comes up |
+| Monitoring | each service at its published port, on the path its healthcheck asks; PrivateBin, ConvertX and changedetection.io only while `paste`, `convert` and `watch` are in `APPS_PROFILES`, which ships empty | `COMPOSE_PROFILES`, which `APPS_PROFILES` copies; the monitors are keyed by its service names |
+| Dashboard | the SearXNG tile under Servers, asking what its monitor asks: SearXNG runs under no profile, so its status is the VM's | — |
+| The access log | the `searxng` router writes none, since every search is in its URL (AGENTS.md §5) | SearXNG searches by GET and logs no queries itself |
+| Shared values | `DOMAIN`, `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
+
+Three of the utilities lose a feature to the gateway's headers or its forward
+auth, recorded rather than worked around (AGENTS.md §7.36): IT-Tools' visual
+subnet calculator, whose frame `X-Frame-Options: DENY` blocks; BentoPDF's
+Office conversions in Safari, which does not support the cross-origin
+isolation BentoPDF asks for; and SearXNG's OpenSearch one-click add and
+suggestions, so add the engine by hand as
+`https://search.${DOMAIN}/search?q=%s`.
+
+## The personal VM
+
+The personal VM runs
+[selfhost-personal](https://github.com/Jadocee/selfhost-personal): the
+couple's budget, investments, subscriptions, bookmarks and contacts. Its
+README and docs are the reference for what runs there and why; this is the
+gateway's half of the contract.
+
+Every route is on `chain-personal`, which admits the same range as
+`chain-household` in the same way, and every application on it is bound to
+the group `personal` alone (AGENTS.md §4 and invariant 14). Being in the
+household does not open the couple's finances: an invitation puts an account
+in `jellyfin-users`, never in `personal`, which is given by hand, and holds
+no administrator unless one is added by hand like the other partner. Four of
+the apps also sign each partner in through Authentik themselves, by an
+OpenID client of their own bound the same way, so each has an identity of
+their own inside the app; forward auth stays in front all the same, because
+what each leaves open to a first visitor — Actual's password bootstrap,
+Ghostfolio's sign-up and token sign-in, Wallos's first registration,
+Monica's first account — is reached only through it.
+
+| Router, monitor and Compose service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
+|---|---|---|---|---|---|
+| `actual` | `budget.${DOMAIN}` | `5006:5006` | `/health` | — | client `actual`, returning to `/openid/callback` |
+| `ghostfolio` | `wealth.${DOMAIN}` | `3333:3333` | `/api/v1/health` | — | client `ghostfolio`, returning to `/api/auth/oidc/callback` |
+| `wallos` | `subs.${DOMAIN}` | `8282:80` | `/health.php` | — | client `wallos`, returning to `/index.php` |
+| `linkding` | `links.${DOMAIN}` | `9090:9090` | `/health` | — | client `linkding`, returning to `/oidc/callback/` |
+| `monica` | `people.${DOMAIN}` | `8181:80` | `/login` | `people` | none: Monica 4 has no OpenID sign-in, so its own password and second factor |
+
+Wallos's `/health.php` is the image's own healthcheck. Monica has no health
+endpoint, so its health path is its sign-in form, which answers the same
+before its first account as after; its `/` redirects to registration at its
+public address until that account exists, and a Traefik health check that
+followed it would take Monica out of the route the account is made through.
+
+| Concern | The gateway | selfhost-personal |
+|---|---|---|
+| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the five above on `chain-personal`; each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
+| Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
+| WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
+| The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | — |
+| OpenID clients | `access.yaml` declares four, `actual`, `ghostfolio`, `wallos` and `linkding`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, with secrets `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret; its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
+| Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's; Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal` | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account |
+| The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
+| Monitoring | each service at its published port, on the path its healthcheck asks; Monica only while `people` is in `PERSONAL_PROFILES`, as it ships | `COMPOSE_PROFILES=people`, which `PERSONAL_PROFILES` copies; the monitors are keyed by its service names |
+| Dashboard | the Actual Budget tile under Servers: Actual runs under no profile, so its status is the VM's. Its link answers `personal` alone, so an administrator outside it is refused there by design | — |
+| Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET`, and the four secrets | the same values, the secrets as `<APP>_SSO_CLIENT_SECRET` |
+
+Forward auth costs the couple what it costs everyone, and more of it here
+(AGENTS.md §7.32 to 7.34). linkding's browser extension and phone apps,
+Monica's CardDAV and CalDAV, and every app's API from anything but a browser
+get a sign-in page, and no carve-out is made. A forward-auth session lasts
+about an hour, so Actual or Ghostfolio left open across it stops syncing
+until the page is reloaded. And Actual's sign-in ends at
+`/openid-cb?token=<session token>`, Ghostfolio's at
+`/<language>/auth/<session token>`: Vector blanks both on the way off-box,
+and the local access log and its archive keep them, as they keep every
+credential in a URL.
+
+## Each VM against its checkout
+
+A port, a monitor or a sign-in that moves on one side only fails quietly: a
+route that answers 502, a published port nothing routes to, a monitor green on
+a path the service does not treat as health or red for good, a sign-in that
+fails only when someone signs in. So `make validate` compares each VM with a
+checkout of its repository beside this one — `../selfhost-media`,
+`../selfhost-apps`, `../selfhost-personal`, or `MEDIA_REPO`, `APPS_REPO` and
+`PERSONAL_REPO` — and holds both sides to this (AGENTS.md invariant 16):
+
+- **Ports.** Every port the VM's `stacks/*.yaml` publish is a short-syntax
+  list item, `${VM_X_HOST}` or `${VM_X_HOST:?message}` then
+  `:HOST:CONTAINER`; any other form, long syntax, a `:-` default or a literal
+  address, fails, since the check cannot read it. The host ports are exactly
+  the ports this VM's routes file forwards to.
+- **Monitors.** Each of the VM's monitors is named for a Compose service
+  there, which runs under at most one profile, the monitor's. The monitor
+  asks a port that service publishes, or the one whose network it shares,
+  and the path its healthcheck asks — written
+  `http://127.0.0.1:<container port><path>` or with `localhost` — on the
+  container port its host port maps to. A healthcheck that names no such URL
+  leaves the path uncompared, with a note.
+- **Its own address.** Every `https://<label>.${DOMAIN}` a routed service's
+  environment names, Authentik's apart, is a host its router serves.
+- **Sign-in**, on the apps and personal VMs. Each OpenID client that returns
+  to one of the VM's routes is the one its service names as
+  `${<APP>_SSO_CLIENT_ID}` and `${<APP>_SSO_CLIENT_SECRET}`; every
+  `https://auth.${DOMAIN}/application/o/<slug>/` it names is the client's
+  own application; a variable ending in `ISSUER` is exactly that issuer,
+  trailing slash included; one ending in `REDIRECT_URI`, `REDIRECT_URL`,
+  `CALLBACK_URI` or `CALLBACK_URL`, a logout's apart, is a redirect the
+  client allows; one ending in `SCOPE` or
+  `SCOPES` asks only for scopes the client maps; `<APP>_SSO_CLIENT_ID` is
+  the client's ID, read from `.env.example` while there is no `.env`; and
+  `<APP>_SSO_CLIENT_SECRET` is this `.env`'s secret, an empty one a note
+  saying that sign-in is not configured there yet. A service that signs in
+  with an `<APP>_SSO_CLIENT_ID` while no declared client returns to its route
+  fails. The media VM's two clients are compared by a block of their own,
+  since Jellyfin's is configured in its SSO plugin rather than its
+  environment.
+- **Shared values**, when the checkout has a `.env`: `DOMAIN`, `PI_LAN_IP`,
+  the VM's address and `ADMIN_SUBNET` are equal; its `COMPOSE_PROFILES` is
+  this `.env`'s copy; and every name in that copy is a profile some service
+  there runs under.
+
+With no checkout at the path the check says `<vm> parity NOT checked`, and
+with no `.env` there it names what it did not compare; neither counts as a
+pass. Run with every sibling beside this checkout for any change one of them
+reads:
+
+```bash
+MEDIA_REPO=../selfhost-media APPS_REPO=../selfhost-apps \
+  PERSONAL_REPO=../selfhost-personal ./scripts/validate.sh
+```

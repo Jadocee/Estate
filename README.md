@@ -26,8 +26,8 @@ Authentik. The one public name is the WireGuard endpoint, `${WG_HOST}`, in a
 zone of its own, which an optional Cloudflare DDNS updater, with a token of
 its own, keeps at a dynamic WAN address. Every Authentik login presents a
 second factor, and Authentik itself is declared rather than clicked together:
-which group reaches each route, Jellyfin's and Homarr's OpenID clients, and
-sign-up by single-use invitation alone.
+which group reaches each route, the OpenID clients of Jellyfin, Homarr and the
+personal VM's four apps, and sign-up by single-use invitation alone.
 
 ## Topology
 
@@ -172,12 +172,15 @@ matches the resolved address.
    512 MB cannot hold the Pi's. One advertised address rather than two keeps
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
-4. **Six middleware chains, one per router, none open to the internet.**
+4. **Seven middleware chains, one per router, none open to the internet.**
    `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, the
    VMs refused, for the tools that must work while Authentik is down and so ask
    for no second factor), `chain-authenticated` (the LAN and VPN, plus forward auth and a
    rate limit), `chain-household` (the same without the rate limit, which a
-   dashboard's first load exceeds: Homarr's), `chain-identity` (Authentik's own
+   single-page app's first load exceeds: Homarr and the apps VM's utilities,
+   open to anyone who can sign in), `chain-personal` (the same again, its
+   applications bound to the group `personal` alone, the couple, which is
+   given by hand and never by invitation), `chain-identity` (Authentik's own
    routes) and `chain-admin` (a narrower admin range, plus forward auth — a
    television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
    and the \*arr UIs refuse it, and of the peers only those in
@@ -303,20 +306,33 @@ variable must be added to `VARS` in `scripts/render.sh`. A variable that is used
 but not set fails the render rather than substituting an empty string, because
 an empty `ipAllowList` or ACL does not look like a failure until it is one.
 
-Two neighbours live in repositories of their own. The media VM is
-[selfhost-media](https://github.com/Jadocee/selfhost-media), which this
-gateway fronts through `config/templates/traefik/dynamic/media.yaml.tmpl`.
-`make validate` compares those routes with the ports it publishes, the three
-shared values in both `.env` files, and Jellyfin's and Homarr's OpenID
-clients with what selfhost-media configures, against a sibling checkout
-(`../selfhost-media`, or `MEDIA_REPO`).
+Four neighbours live in repositories of their own. Three are the Proxmox
+host's VMs, each fronted through a routes file of its own under
+`config/templates/traefik/dynamic/`:
 
-The standby is the other: selfhost-gateway-failover, deployed to the Pi Zero
+| VM | Repository | Routes here | Sibling checkout |
+|---|---|---|---|
+| media, `${VM_MEDIA_HOST}` | [selfhost-media](https://github.com/Jadocee/selfhost-media): Jellyfin, Seerr, Homarr and the \*arrs | `media.yaml.tmpl` | `../selfhost-media`, or `MEDIA_REPO` |
+| apps, `${VM_APPS_HOST}` | [selfhost-apps](https://github.com/Jadocee/selfhost-apps): the household's browser utilities, SearXNG, BentoPDF, IT-Tools, CyberChef and, optionally, PrivateBin, ConvertX and changedetection.io | `apps.yaml.tmpl`, on `chain-household` | `../selfhost-apps`, or `APPS_REPO` |
+| personal, `${VM_PERSONAL_HOST}` | [selfhost-personal](https://github.com/Jadocee/selfhost-personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../selfhost-personal`, or `PERSONAL_REPO` |
+
+For each, `make validate` compares the routes with the ports that VM
+publishes, each Uptime Kuma monitor with the Compose service it is named
+after, its profile and its healthcheck's path, `DOMAIN`, `PI_LAN_IP`, the
+VM's address and `ADMIN_SUBNET` in both `.env` files, and the VM's
+`COMPOSE_PROFILES` with its copy here (`MEDIA_PROFILES`, `APPS_PROFILES`,
+`PERSONAL_PROFILES`). It compares the OpenID clients as well: Jellyfin's and
+Homarr's with what selfhost-media configures, and the personal VM's four,
+`actual`, `ghostfolio`, `wallos` and `linkding`, with the ID, secret, issuer,
+return address and scopes each app there is given.
+
+The standby is the fourth: selfhost-gateway-failover, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
 `dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
 these. `make validate` compares them against a sibling checkout
 (`../selfhost-gateway-failover`, where `git clone` puts it, or `STANDBY_REPO`).
-Either comparison says "not checked" when its checkout is absent.
+Each comparison says "not checked" when its checkout is absent, and a VM's
+names what it could not compare when that checkout has no `.env`.
 
 ## Documentation
 
@@ -326,7 +342,7 @@ Either comparison says "not checked" when its checkout is absent.
 | [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, security.txt, forward auth, logging |
-| [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media VM |
+| [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media, apps and personal VMs |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |

@@ -47,8 +47,8 @@ rendered enumerations key on LAN membership:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace — unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
-| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-identity` and `chain-authenticated` route — Jellyfin among them |
-| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}` or `${VM_APPS_HOST}`, which `recovery-refused` answers 418 |
+| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route — Jellyfin among them; `chain-household`, `chain-personal` and `chain-authenticated` only after Authentik, and `chain-personal` only for the group `personal` |
+| `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route — Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `recovery-refused` answers 418 |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route — but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
 | CrowdSec whitelist | its detections never produce a decision against the address; one added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely — the IP bouncer **and** the AppSec WAF |
@@ -65,8 +65,9 @@ One member is this deployment's own: the standby resolver at
 `${STANDBY_LAN_IP}` (docs/07-standby.md). It is the exception with written
 limits. `gateway.nft` drops it to 22 and 51821 above the `trusted_admin`
 accepts, and to everything Traefik publishes, so the `lan-only` and
-`clientTrustedIPs` rows reach nothing for it. The VMs at `${VM_MEDIA_HOST}`
-and `${VM_APPS_HOST}` are two more: `gateway.nft` drops them to 22 and 51821
+`clientTrustedIPs` rows reach nothing for it. The VMs at `${VM_MEDIA_HOST}`,
+`${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` are three more: `gateway.nft`
+drops them to 22 and 51821
 above the same accepts, and Traefik's `recovery-refused` answers them 418 at
 the recovery tools, so the `trusted_admin` row reaches nothing for them and
 `home-only` no tool.
@@ -262,15 +263,15 @@ None of them is hypothetical.
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
    `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`.
    **Do not fix this by adding the segment to `lan-only`** — that one line
-   hands the TV every `chain-internal`, `chain-household`, `chain-identity`
-   and `chain-authenticated` route. The recovery tools moved to `home-only`,
-   and since §2.1's split Dozzle, Proxmox and the \*arr UIs are no longer
-   among them either, which narrows the blast radius without removing the
-   objection. The
+   hands the TV every `chain-internal`, `chain-household`, `chain-personal`,
+   `chain-identity` and `chain-authenticated` route. The recovery tools moved
+   to `home-only`, and since §2.1's split Dozzle, Proxmox and the \*arr UIs
+   are no longer among them either, which narrows the blast radius without
+   removing the objection. The
    correct fix is a separate `ipAllowList` and a separate chain applied to the
    `jellyfin` router alone; `chain-identity` is the precedent for adding a
    chain rather than widening a shared one. Note what that drags with it:
-   README's "Six middleware chains", AGENTS.md §4's table and
+   README's "Seven middleware chains", AGENTS.md §4's table and
    docs/02-networking.md's chain tables all become wrong together.
 2. **The TV becomes bannable, and the ban takes its DNS with it.** The new
    subnet is outside `whitelists.yaml.tmpl` and outside `clientTrustedIPs`. A

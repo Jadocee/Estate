@@ -1,6 +1,7 @@
 # The Proxmox VE host
 
-The Proxmox host runs the media VM, the apps VM and the DMZ's hosts. Like the
+The Proxmox host runs the media VM, the apps VM, the personal VM and the DMZ's
+hosts. Like the
 router (docs/05-router.md), it holds configuration this repository cannot
 render or validate:
 
@@ -28,6 +29,7 @@ flowchart LR
     NIC["nic0"] --- BR["vmbr0, VLAN-aware<br/>the host's only address, ${PROXMOX_HOST}"]
     BR --- APPS["apps VM, ${VM_APPS_HOST}"]
     BR --- MEDIA["media VM, ${VM_MEDIA_HOST}"]
+    BR --- PERSONAL["personal VM, ${VM_PERSONAL_HOST}"]
     BR ---|"tag ${DMZ_VLAN_ID}"| DMZ["DMZ VMs, ${DMZ_WEB_HOST} and ${DMZ_API_HOST}"]
   end
   RTR --- SW
@@ -45,8 +47,9 @@ repository's `.env`.
 | `${ROUTER_IP}` | `192.168.0.1` | the ER7206 | the LAN's default gateway |
 | `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static; the LAN's resolver |
 | `${PROXMOX_HOST}` | `192.168.0.10` | the Proxmox host, on `vmbr0` | static, set in the installer |
-| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | fixed, by reservation or in the guest |
+| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | fixed, by reservation or in the guest (selfhost-apps) |
 | `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | fixed, by reservation or in the guest (selfhost-media's docs/01-proxmox.md) |
+| `${VM_PERSONAL_HOST}` | `192.168.0.23` | the personal VM | fixed, by reservation or in the guest (selfhost-personal) |
 | `${ADMIN_SUBNET}` | `192.168.0.224/28` | the machines you administer from | reserved into it (docs/05-router.md §1) |
 | `${DMZ_SUBNET}` | `10.20.0.0/24` on VLAN `${DMZ_VLAN_ID}` | the DMZ's VMs | static, with `${DMZ_PI_IP}` as gateway (docs/05-router.md §4) |
 
@@ -333,9 +336,16 @@ topic is the credential.
   - the GTX 1070 Ti of its section 3;
   - once it runs, Proxmox's firewall around it, its section 6, which needs
     section 8 here.
-- **The apps VM.** Bridged to `vmbr0`, with VLAN Tag 1 (section 5), at
-  `${VM_APPS_HOST}`. Its UI is on 8080, where the `apps` route forwards
-  (docs/04-services.md).
+- **The apps VM and the personal VM.** Each runs a repository of its own,
+  selfhost-apps at `${VM_APPS_HOST}` and selfhost-personal at
+  `${VM_PERSONAL_HOST}`, whose docs/01-proxmox.md give the VM's settings on
+  selfhost-media's model, each with reasons of its own: a Debian 13 guest on
+  `vmbr0` with VLAN Tag 1 (section 5) and the Firewall box ticked, no
+  passthrough and no data disk, its address fixed outside the DHCP pool and
+  reserved on the router (docs/05-router.md §1). Once it runs, its
+  `make proxmox-firewall` prints Proxmox's firewall around it, for
+  `/etc/pve/firewall/<vmid>.fw`, which needs section 8 here as the media
+  VM's does. What the gateway expects of each is in docs/04-services.md.
 - **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
   docs/05-router.md §4, step 6, says.
 - **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
