@@ -332,7 +332,18 @@ make smoke
    so the default profiles never got past the stack step;
    `CONFIG_ROOT/decluttarr/logs` is bound there now. Those two calls were
    run on the image's base, as the stack runs it (section 8); the image
-   itself was not. Nor have Jellystat and Profilarr run
+   itself was not.
+   It missed, too, where Janitorr v1.8.0 reads its configuration. Its image
+   has no working directory, nor has its base,
+   `eclipse-temurin:24-jre-noble`, so Spring's `./config/` is `/config/`,
+   and Jib's `jvmFlags` add `/config/application.yaml` and
+   `/workspace/application.y[a]ml` alone (`build.gradle.kts`). The render
+   bound at `/workspace/config` was never read: Janitorr would have run on
+   its defaults, with no client set and `dryRun` false
+   (`ApplicationProperties.kt`), whatever `JANITORR_DRY_RUN` said, and its
+   healthcheck passed all the same, the defaults serving 8081 too. The
+   render is bound over `/workspace` now; read, not run (section 8).
+   Nor have Jellystat and Profilarr run
    without `NET_RAW`, or Jellystat's Postgres with every capability dropped
    (section 5): GHCR's blob host was out of reach, and Docker Hub refused
    the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
@@ -1851,6 +1862,17 @@ model `COMPOSE_FILE` starts.
     well. `admin`, `ops-team.1` and `opsteam` still pass, and
     `seed.sh --check` refuses what it refused before, from the same
     pattern, `QBT_USER_REFUSED` in `scripts/lib.sh`.
+- Where Janitorr v1.8.0 reads its configuration (section 7, item 4), read, not
+  run: the image configuration of `eclipse-temurin:24-jre-noble`, read from
+  Docker Hub through mirror.gcr.io, holds no `WorkingDir`; the Jib block in
+  `build.gradle.kts` at v1.8.0 sets none, and Jib keeps the base's (Jib 3.4.5,
+  `BuildImageStep.java` L109 and L146-147); its `jvmFlags` add
+  `optional:file:/config/application.yaml` and `/workspace/application.yaml`
+  and `.yml` to Spring's search, and nothing else of the image lives under
+  `/workspace`. The render at `/workspace/config/application.yml` was in no
+  place Spring looks, and the bundled `application.yml` serves the management
+  port, 8081, that the healthcheck asks. GHCR's blobs being refused, the
+  image's own configuration was not read.
 - The script audit, the gateway's PLAN.md item M5, on 52d4ecf. Its findings
   were fixed on this branch, and the runs that showed each are in the
   bullets above; this is the audit's own record. The eighteen scripts were

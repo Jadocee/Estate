@@ -145,10 +145,13 @@ services:
     environment:
       TZ: ${TZ}
     volumes:
-      # A directory, not the file: Spring reads ./config/application.yml from
-      # its working directory, and a single-file bind whose source is missing
-      # at create time becomes a directory Docker invents.
-      - ${CONFIG_ROOT}/rendered/janitorr:/workspace/config:ro
+      # A directory, not the file: a single-file bind whose source is missing
+      # at create time becomes a directory Docker invents. The image has no
+      # working directory, nor has its base, and reads its configuration from
+      # /config/application.yaml and /workspace/application.y[a]ml alone (Jib's
+      # jvmFlags in build.gradle.kts at v1.8.0), so the render is bound over
+      # /workspace, which the image does not otherwise use.
+      - ${CONFIG_ROOT}/rendered/janitorr:/workspace:ro
       - ${CONFIG_ROOT}/janitorr/logs:/logs
       # Seeding checks and the Leaving Soon links need the tree at the paths
       # the *arrs use.
