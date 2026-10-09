@@ -1,0 +1,10 @@
+#!/bin/sh
+# ConvertX runs soffice by name (converters/libreoffice.js at v0.19.0), and
+# /usr/local/bin, where stacks/extras.yaml mounts this file, comes first on
+# the image's PATH and holds no soffice of its own: every LibreOffice
+# conversion starts here. All of them share the one profile UserInstallation
+# names, and a second soffice started while one runs exits 1 without a word,
+# failing its file. The lock takes them one at a time, across jobs as well as
+# within one, which MAX_CONVERT_PROCESS alone cannot: each job runs on its
+# own. The lock is in the container's /tmp, as the profile is.
+exec flock /tmp/libreoffice.lock /usr/bin/soffice "$@"

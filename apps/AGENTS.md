@@ -47,7 +47,8 @@ it keeps the LAN out, by Proxmox's too.
       optional age-encrypted copy off the VM by a key that cannot delete
 - [x] Proxmox's firewall around the VM, printed from `.env` and walked by
       `validate.sh`; run on no Proxmox host (section 7)
-- [x] `validate.sh` and `smoke.sh`, each check seen to fail (section 8)
+- [x] `validate.sh` and `smoke.sh`, each check seen to fail but those
+      section 8 names
 - [x] Every route on the gateway's `chain-household`, each with a
       forward-auth application of its own, and the gateway's
       `make validate` comparing ports, health paths, monitors, shared values
@@ -146,11 +147,13 @@ another, so none needs a name to reach one by.
    named volume, the Docker socket, a mount of another service's tree or of
    `CONFIG_ROOT` whole, a tree `apps_dirs` does not list or one it lists
    that nothing mounts, a writable mount from `config/static`, and anything
-   else bound in. It fails SearXNG's `settings.yml` and PrivateBin's
-   `conf.php` when unreadable by other accounts, when they do not hold what
-   the stack relies on, and when any secret's value appears in a stack file
-   or `config/`. `smoke.sh` fails a tree its service cannot write as its own
-   account, or one holding a file of another owner.
+   else bound in. It fails SearXNG's `settings.yml`, PrivateBin's
+   `conf.php` and ConvertX's `soffice` when other accounts cannot read them,
+   or run the last, when they do not hold what the stack relies on, and when
+   any secret's value appears in a stack file or `config/`. `smoke.sh`
+   fails a tree its service cannot write as its own account, or one holding
+   a file of another owner, and a ConvertX whose `soffice` is not the
+   wrapper.
 9. **The settings that keep each app closed are pinned in the resolved
    model** (`PINS` and `ABSENT` in `validate.sh`): SearXNG's and
    changedetection.io's bind address, changedetection.io's version check,
@@ -167,8 +170,8 @@ another, so none needs a name to reach one by.
     that table on revert, and installs a drop-in so that stopping
     `nftables.service` deletes that table alone.
 12. **A check must be able to fail.** Every check in `validate.sh` and
-    `smoke.sh` was made to fail on purpose (section 8). A check that cannot
-    run says so and does not count as a pass.
+    `smoke.sh` was made to fail on purpose, but those section 8 lists as not
+    run. A check that cannot run says so and does not count as a pass.
 13. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone.
@@ -181,7 +184,10 @@ another, so none needs a name to reach one by.
     IT-Tools' and PrivateBin's nginx listen on `[::]:8080` and stop at start
     without it; Proxmox's firewall for the VM accepts no IPv6 either way.
     `host-prep.sh` refuses a kernel without `/proc/sys/net/ipv6`, and
-    `smoke.sh` fails when a LAN host answers the VM on `ff02::1`.
+    `smoke.sh` fails when a LAN host answers the VM on `ff02::1`, which
+    `ping` hears only because the input chain accepts ICMPv6 echo replies on
+    `LAN_IF` ahead of its drop of what conntrack calls invalid (section 5).
+    That check has not yet been run (section 8).
 
 ---
 
@@ -266,37 +272,38 @@ owner's design of that day.
 | **Two networks, two egress classes, no internal network** | Each container gets the least that works: SearXNG and changedetection.io fetch from the web, and nothing else here starts a connection: the static tools run in the browser, and PrivateBin and ConvertX are handed what they work on. No service calls another, so no network gives one a name to call. `validate.sh` keeps `apps_direct` to its two (`EGRESS`), a decision of its own for any third | One network gives every container the egress of the most demanding; an internal network hands every service a neighbour to reach by name |
 | **No container reaches another, enforced twice, between the networks and through a published port as well**: icc off on both networks, and four drops in the forward chain, within `apps-direct`, within `apps-ingress`, and each way between them | Decided on 2026-10-09, beyond the design's drops within each bridge. A compromised SearXNG has no business with changedetection.io's port, nor BentoPDF with PrivateBin's. Docker's icc option is set at creation and lost on a network recreated by hand; the template's drop holds regardless. Between two networks Docker's isolation refuses a container's address but not a published port: a container asking for `VM_APPS_HOST:8084` is DNAT'd as the Pi is, then forwarded from one bridge to the other, never through `LAN_IF`, so only the cross drops see it, and SearXNG's image proxy would fetch it for any result naming it. Run on scratch networks against Docker 29.8.2 (section 8): with icc off and the four drops gone, only the hairpins across networks opened; with icc on and the drops in place, nothing did; with both gone, every address and hairpin within a network opened. In a scratch namespace with the rendered table, removing the four lines made exactly the four matching probes fail | Removing the cross drops "because Docker isolates networks" reopens every published port to every container; relying on icc alone leaves a recreated network open; an accept above the drops leaves them nothing to see, which `validate.sh` fails |
 | **`br_netfilter` loaded and `net.bridge.bridge-nf-call-iptables = 1` persisted** by `host-prep.sh` (`/etc/modules-load.d/apps.conf`, `/etc/sysctl.d/90-apps.conf`) | A packet between two containers on one bridge is switched, not routed, and meets the forward hook, the template's drops and Docker's icc rule alike, only through `br_netfilter` with that sysctl at 1. Docker normally sets it; the table does not rely on that. `systemd-sysctl` runs after `systemd-modules-load`, so a boot has the module before the setting | At 0 both locks within a bridge see nothing, and every check above still reads the configuration as right; `smoke.sh` fails it |
-| **Direct egress is the web alone**: TCP 80 and 443 and UDP 443 to addresses outside the private set, DNS to `DNS_SERVERS` and no other resolver | Decided on 2026-10-09, narrower than the media VM's "anything public". SearXNG's image proxy fetches whatever image URL a result names, following redirects, with no private-address check (`webapp.py` L991-1059 at 2026.9.23-3cd69d30e), and changedetection.io fetches whatever a member asks it to watch, checking only the address the watch names, so the firewall's private set is what holds after a redirect or a DNS answer. Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised container cannot send mail, open SSH or tunnel out on another port. SearXNG's engines that use HTTP/3 fall back to TCP | Widening it to every port lets a compromised container out on anything; dropping the private set turns the image proxy into a way to the router, the NAS and Proxmox. A watch on another port, or on an address at home, fails: by design, and docs/03-services.md says so |
+| **Direct egress is the web alone**: TCP 80 and 443 and UDP 443 to addresses outside the private set, DNS to `DNS_SERVERS` and no other resolver | Decided on 2026-10-09, narrower than the media VM's "anything public". SearXNG's image proxy fetches whatever image URL a result names, following redirects, with no private-address check (`webapp.py` L991-1059 at 2026.9.23-3cd69d30e), and changedetection.io fetches whatever a member asks it to watch, checking only the address the watch names, so the firewall's private set is what holds after a redirect or a DNS answer, the router's own public address aside (section 7, item 24). Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised container cannot send mail, open SSH or tunnel out on another port. SearXNG's engines that use HTTP/3 fall back to TCP | Widening it to every port lets a compromised container out on anything; dropping the private set turns the image proxy into a way to the router, the NAS and Proxmox. A watch on another port, or on an address at home, fails: by design, and docs/03-services.md says so |
 | Bridges accepted **by name**; any other bridge dropped both ways, `docker0` aside for an ad hoc `docker run` | The networks are declared, with their bridge names pinned; a Compose default network or a hand-made one sends and receives nothing. selfhost-media's rule | A `br-*` wildcard trusts whatever Docker creates next |
 | **All seven services read-only, with no capability, as a numeric account**: SearXNG as `977:977`, the three static tools as `101:101`, and PrivateBin, ConvertX and changedetection.io as `PUID:PGID` | Decided on 2026-10-09, departing from the design's PrivateBin as `65534:82` and ConvertX started as root to drop to `PUID`. SearXNG's image runs as root with Docker's default capabilities and its entrypoint drops neither; the static tools are already 101 in their images, pinned so a later image that starts as root does not. Run as `PUID`, every tree in `CONFIG_ROOT` has one owner, which `host-prep.sh` creates and `restore.sh` gives back with one `chown`. Tested at the pins (section 8): PrivateBin 2.0.6's s6, nginx and php-fpm ran as 2000 and wrote a paste 2000:2000 0640; ConvertX v0.19.0, with `PUID` unset so its entrypoint skips `usermod` and `gosu`, converted with LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg as 2000:2000 with `UMASK` honoured; changedetection.io 0.60.7 wrote its datastore as 2000:2000. Every container showed `CapEff` and `CapBnd` zero and `touch /` refused | Giving ConvertX `PUID` back: its entrypoint runs `usermod` as no root, on a read-only root, and stops (`validate.sh` fails it, `ABSENT`). Running PrivateBin as `65534:82` splits `CONFIG_ROOT` between two owners, and the restore's `chown` locks PrivateBin out of its pastes |
 | **The VM's kernel keeps IPv6**, and the three nginx images keep their own `listen [::]:8080` | BentoPDF's, IT-Tools' and PrivateBin's nginx stop at start when a listen cannot open, and their switches for dropping that line rewrite files at start, which a read-only root refuses; a copy of upstream's nginx configuration in git would drift at every image bump. So the kernel keeps IPv6, `host-prep.sh` refuses one without it, and Proxmox's firewall accepts no IPv6 either way. SearXNG and changedetection.io bind `0.0.0.0` (`GRANIAN_HOST`, `LISTEN_HOST`), since granian's default `::` stops at start without IPv6 | Booting with `ipv6.disable=1` stops three of the seven at start; a copied nginx configuration falls behind its image |
+| **The input chain accepts ICMPv6 echo replies on `LAN_IF` ahead of `ct state invalid drop`** | Decided on 2026-10-09, after review. `smoke.sh` proves that Proxmox passes no IPv6 by pinging `ff02::1`. Each host answers from its own address, which matches no connection conntrack keeps for a ping sent to a group, and conntrack starts none for an echo reply (`nf_conntrack_proto_icmpv6.c`), so every answer reads as invalid: dropped there, before any accept, the check could never fail. The kernel discards an echo reply no ping asked for, so the line opens nothing. Its IPv4 analogue was run in a scratch namespace (section 8): before the invalid drop, broadcast echo replies reached the socket; after it, none did. selfhost-media's input chain, from which this one was ported, lacks the line | Folding it into the chain's ICMPv6 set, which comes after the invalid drop, or deleting it as an unsolicited accept, leaves the IPv6 check passing whatever Proxmox does |
 | **SearXNG 2026.9.23-3cd69d30e**, from `docker.io/searxng/searxng`; its index digest when chosen was `sha256:bcfaed4091d59f7ce85670bd701a2d0295872196dc19908a3965a8353b149f83`, Docker Hub's and GHCR's alike | SearXNG has no stable branch: every merge is a tag, `YYYY.M.D-<commit>`, and engines break as search sites change their markup, so the pin goes stale faster than the others; `check-tags.sh` orders such a tag by its date (below). The container has run granian, not uWSGI, since 2025-07-04, so the old advice to let it write `uwsgi.ini` on a first start no longer applies. Its caches are SQLite files in `/tmp` and every preference is in the browser's cookie, so it keeps no state | Pinning `latest`; moving the pin unread, when a merge can change defaults: one in the week before this pin turned several image engines off |
 | **SearXNG's limiter off, with no Valkey**, and `public_instance` false | The limiter keeps bots from getting a public instance's address CAPTCHA'd. Only household members holding an Authentik session reach this one, and the gateway publishes nothing to the internet. On, it needs a Valkey of its own, answers anything but a browser 429, the gateway's health checks on `/` and scripts included, and with no trusted proxy configured counts the whole household as one client, the Pi (`limiter.py`, `botdetection/` at the pin; observed with Valkey 9.1.2: plain `curl` got 429, the sixteenth search in 20 seconds from one client got 429). `/healthz` is exempt, which is why every health check asks it. `validate.sh` fails `limiter` or `public_instance` not `false`; `smoke.sh` fails the limiter on | Turning it on "for safety" breaks every client but a browser and makes the household one bucket; leaving it on without Valkey logs that it requires one and limits nothing |
 | **SearXNG searches by GET, with the image proxy on, both locked** in `preferences.lock` | A forward-auth session that has lapsed sends the browser through Authentik and back to the URL it asked for: with GET the query is in it and survives, with POST the body is lost and the first search after every lapse lands on the front page (reasoned from the forward-auth design, not run end to end). The image proxy fetches thumbnails as SearXNG, HMAC-signed with the secret, so no member's browser shows an image host its address or takes its cookies. Locked, no browser's Preferences may change either. The cost of GET is that the query is in the URL, which the gateway's `searxng` router therefore keeps out of its access log | POST loses searches behind forward auth; with the proxy off every browser fetches every thumbnail from the image hosts; unlocked, one browser's choice undoes either for itself |
 | **SearXNG's settings merged over upstream's**: `use_default_settings` with the onion engines `ahmia` and `torch` removed, autocomplete and the favicon resolver off, HTML results only, no query in the page title, safe search 0 by default | Merged, the file holds only what differs, so an upstream default changes with the pin unless this file spells it out, which it does for everything the rest of the repository relies on. The onion engines answer only through Tor and failed to load at every start. Autocomplete would send each query as it is typed to a third party, and a browser's own address-bar suggestions fail behind forward auth anyway (Firefox fetches them without cookies); the favicon resolver would learn every result's domain. Safe search is each browser's to change in Preferences unless added to the lock | `use_default_settings` removed makes this file the whole configuration, with no engine in it, which `validate.sh` fails; autocomplete on sends partial queries out |
 | **SearXNG's key from `.env` alone**, `SEARXNG_SECRET`, and none in `settings.yml` | Unset, SearXNG refuses to start on upstream's published `ultrasecretkey` - outside debug mode only (`webapp.py` L1356 at the pin). It signs the image proxy's links and nothing stored, so a new one breaks only the thumbnails of a page already open. `validate.sh` fails a `secret_key` anywhere in the file and any secret's value in git; `smoke.sh` compares the key SearXNG signs with to `.env`'s by HMAC over a fresh nonce, never printing either | A key in git is a key in every clone; a container not recreated since `.env` changed keeps its old key, which `smoke.sh` names |
-| **No VPN for SearXNG** | Decided on 2026-10-09. The engines see the home's address, and SearXNG removes the rest: cookies, accounts, the browser's fingerprint, the referrer and every image host's contact with a browser. Three ways to hide the address were weighed and recorded, not taken. **gluetun** beside SearXNG, as the media VM's namespace: a second VPN key, as the media VM's gluetun is on another Docker host and a proxy there would break that VM's "answers the Pi alone"; and VPN exit addresses are CAPTCHA'd and rate-limited by Google, Bing, DuckDuckGo and Brave, which suspend an engine for an hour, seven days or fifteen (`search.suspended_times` at the pin), degrading every result for the household. **The Pi's Squid**: the same home address, so no privacy gained, HTTPS through it is CONNECT only so nothing is cached, it loads the Pi, and its job is a package cache with every home destination denied; an allowlist for some eighty engines and any image host cannot be kept. **Tor** (`using_tor_proxy`): the worst CAPTCHA rates of the three, for the two onion engines' sake. An optional gluetun profile remains open to the owner who values the address over the results | Routing it through a VPN without the owner's choice trades result quality for a privacy the household did not ask for; through Squid gains nothing and burdens the Pi |
+| **No VPN for SearXNG** | Decided on 2026-10-09. The engines see the home's address, and SearXNG removes the rest: cookies, accounts, the browser's fingerprint and every thumbnail host's contact with a browser (a map, a video or a track a member opens loads from its own site: docs/03-services.md). Three ways to hide the address were weighed and recorded, not taken. **gluetun** beside SearXNG, as the media VM's namespace: a second VPN key, as the media VM's gluetun is on another Docker host and a proxy there would break that VM's "answers the Pi alone"; and VPN exit addresses are CAPTCHA'd and rate-limited by Google, Bing, DuckDuckGo and Brave, which suspend an engine for an hour, seven days or fifteen (`search.suspended_times` at the pin), degrading every result for the household. **The Pi's Squid**: the same home address, so no privacy gained, HTTPS through it is CONNECT only so nothing is cached, it loads the Pi, and its job is a package cache with every home destination denied; an allowlist for some eighty engines and any image host cannot be kept. **Tor** (`using_tor_proxy`): the worst CAPTCHA rates of the three, for the two onion engines' sake. An optional gluetun profile remains open to the owner who values the address over the results | Routing it through a VPN without the owner's choice trades result quality for a privacy the household did not ask for; through Squid gains nothing and burdens the Pi |
 | **BentoPDF's self-hosted build**, `docker.io/bentopdfteam/bentopdf-simple:2.8.8`; its index digest when chosen was `sha256:3d62b8f8eece5fe947026ac3925ff08fda245b3d6ba2c3916b94da91e0010c74`, the same as `ghcr.io/alam00000/bentopdf-simple:v2.8.8` | The self-hosted build has every PDF tool and none of bentopdf.com's own pages, as upstream advises. `bentopdfteam` is the Docker Hub account upstream publishes to; `bentopdf/bentopdf-simple` there is marked deprecated and stopped at 1.x. 2.8.8 is past its four advisories of 2026 (a stored XSS fixed in 2.8.3, two SSRFs in its CORS-proxy worker and a timestamp URL fixed in 2.8.7) and dropped its analytics. Every PDF is processed in the browser, so the VM serves files and nothing more. Its `PORT`, `DISABLE_IPV6` and `ROBOTS_NOINDEX` rewrite files at start, refused by the read-only root, so each stays at its default | The deprecated repository's `latest` is 1.15.4; the full build serves bentopdf.com's marketing pages |
 | **The maintained IT-Tools fork**, `docker.io/sharevb/it-tools:2026.9.27`; its index digest when chosen was `sha256:a49111cc027bbd04110beb2a3baf5ebc84e07f1f97589919efba619798215e6c` | `corentinth/it-tools` last released 2024.10.22, runs as root on port 80, and only its `nightly` moves. The fork merges nearly all of the original's tools and many more, runs as 101 on 8080, and ships its Plausible tracking off. `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE` is emptied, as its entrypoint would otherwise try to rewrite `nginx.conf` on a read-only root at every start | The original runs as root on an nginx of 2024, unmaintained |
 | **CyberChef from GHCR**, `ghcr.io/gchq/cyberchef:11.5.0`; its index digest when chosen was `sha256:f04a39926344faf8e4cbbc8c92fb125d2b466f9be62db09aff23c7c406101a51` | GCHQ publishes the image on GHCR alone; Docker Hub carries third parties' rebuilds. 11.5.0 has a security fix (no autobake of a loaded recipe with a manual-bake operation), as 11.4.0 had for an XSS. It is nginx-unprivileged's `stable-alpine` with the site added: its first nine layers are that base's, byte for byte, which is what stood in for it here (section 7) | A third party's rebuild trusts one more publisher |
 | Images from **Docker Hub where the publisher pushes the same digests there**, GHCR where it publishes nowhere else | Decided on 2026-10-09, by the design's rule for these two repositories. SearXNG, BentoPDF, IT-Tools, PrivateBin and ConvertX publish identical digests on both, and Docker Hub's was the copy the test environment could pull and run, GHCR's blob host being out of its reach, so the image pinned is the image tested. The cost is media's reason for the other choice: Docker Hub limits anonymous pulls per address, and every VM in the house shares one, so an update that meets the limit fails its pull until it lifts. With the same digest, moving a pin to its GHCR name changes which registry must be up and nothing else; `make check-tags` reads either | Moving to a third party's copy, or to a tag whose digest differs between the two, is a different image from the one run here |
 | **PrivateBin 2.0.6** (`paste`), with `conf.php` from `config/static`: the limit between pastes kept per `X-Forwarded-For`, no identicons, pastes as files in `CONFIG_ROOT/privatebin` | Every request arrives from the Pi, so by the connection's address the whole household would share one ten-second limit. Traefik on the Pi deletes any `X-Forwarded-For` a client sends, since no entry point of the gateway's trusts forwarded headers, and writes the address it saw, so the header cannot be forged from a browser, and nothing but the Pi reaches this port. Identicons are derived from that address and a salt kept in the data directory, which every backup holds. PrivateBin passes over a configuration it cannot read without a word and runs on its defaults (`lib/Configuration.php` at 2.0.6), so `validate.sh` fails the file unreadable by others and `smoke.sh` fails it unread. Pastes are encrypted in the browser, the key in the link's fragment, which no browser sends | Without the header, one member's paste holds every other member off for ten seconds; with identicons, a backup and its salt give the members' addresses back; a file mode of 0600 silently undoes both |
-| **ConvertX v0.19.0** (`convert`), as `PUID` with `HOME=/tmp` and `UserInstallation` pointing LibreOffice's profile into `/tmp`; `JWT_SECRET` from `.env`; `ACCOUNT_REGISTRATION`, `ALLOW_UNAUTHENTICATED`, `UNAUTHENTICATED_USER_SHARING` and `HTTP_ALLOWED` all false; uploads and results deleted after a day; two files of a job at a time | No account of `PUID`'s number exists in the image, and LibreOffice exits 77, "User installation could not be completed", for an account it cannot look up unless told where its profile goes (reproduced as 2000, passed as 1000). Unset, `JWT_SECRET` is made anew at every start, signing everyone out. ConvertX reads each flag as false unless it is the string `true` (`dist/src/helpers/env.js` at v0.19.0), and pinned false here: registration stays open for the first account whatever it says (below), and plain HTTP would strip the cookie's Secure flag. `MAX_CONVERT_PROCESS` 2, against the default of every file at once, keeps a batch of documents from taking the VM's memory, LibreOffice and calibre taking hundreds of megabytes each; but two LibreOffice conversions share the one profile, and one of each pair fails (section 7, item 9) | `PUID` given back stops the entrypoint (`ABSENT`); no `UserInstallation` stops every LibreOffice conversion; registration on lets anyone past the gateway's sign-in make an account |
+| **ConvertX v0.19.0** (`convert`), as `PUID` with `HOME=/tmp` and `UserInstallation` pointing LibreOffice's profile into `/tmp`; `JWT_SECRET` from `.env`; `ACCOUNT_REGISTRATION`, `ALLOW_UNAUTHENTICATED`, `UNAUTHENTICATED_USER_SHARING` and `HTTP_ALLOWED` all false; uploads and results deleted after a day; one file of a job at a time, and **every LibreOffice conversion through `config/static/convertx/soffice`, one at a time** | No account of `PUID`'s number exists in the image, and LibreOffice exits 77, "User installation could not be completed", for an account it cannot look up unless told where its profile goes (reproduced as 2000, passed as 1000). Unset, `JWT_SECRET` is made anew at every start, signing everyone out. ConvertX reads each flag as false unless it is the string `true` (`dist/src/helpers/env.js` at v0.19.0), and pinned false here: registration stays open for the first account whatever it says (below), and plain HTTP would strip the cookie's Secure flag. Every LibreOffice run shares the one profile `UserInstallation` names, and a second `soffice` started while one runs exits 1 without a word, failing its file: at `MAX_CONVERT_PROCESS` 2, six documents in one job gave three PDFs (section 8). At 1, a job converts its files in turn, peaking at 113 MiB against 182 at 2, where the default, 0, starts them all at once; but each job keeps its own count, so two members' jobs, or one member's quick ones, still overlap. So `config/static/convertx/soffice`, mounted read-only at `/usr/local/bin/soffice`, ahead of the image's own on its `PATH`, runs `exec flock /tmp/libreoffice.lock /usr/bin/soffice "$@"`: each conversion waits for the one before it, across jobs as well. ConvertX runs `soffice` by name, from `converters/libreoffice.js` alone, at v0.19.0. `validate.sh` fails the file unreadable or unexecutable by other accounts, without its lock, or not mounted read-only at `/usr/local/bin/soffice` (`CONFIG_FILES`); `smoke.sh` fails a container whose `soffice` is not the wrapper, or that has no `flock` or no `/usr/bin/soffice` for it to run. One conversion that never ends now holds the rest (section 7) | `PUID` given back stops the entrypoint (`ABSENT`); no `UserInstallation` stops every LibreOffice conversion; registration on lets anyone past the gateway's sign-in make an account; the wrapper unmounted, not executable or not first on `PATH`, as a pin moved unread may leave it, and documents converted together fail one of each pair; an image with no `/usr/bin/soffice`, and every one fails |
 | **ConvertX's first account is whoever opens it first**, and nothing here claims it | ConvertX makes the first account at `/setup` whatever `ACCOUNT_REGISTRATION` says (`!ACCOUNT_REGISTRATION && !FIRST_RUN`, `pages/user.js` at v0.19.0), and refuses every one after (tested: the second got 302 to `/login`). Claiming it from `setup.sh` would put its password in `.env`. Behind forward auth only the household reaches the page, so `setup.sh`'s stack step says out loud while it is open, `smoke.sh` fails until the account exists, and docs/02-install.md says who should make it | Claiming it from a script keeps a password in `.env` that ConvertX never needs again; saying nothing leaves the page to whichever member happens on it first |
 | **changedetection.io 0.60.7** (`watch`), on `apps_direct`, as `PUID`, with `DISABLE_VERSION_CHECK`, `HIDE_REFERER`, `ALLOW_FILE_URI=false`, `ALLOW_IANA_RESTRICTED_ADDRESSES=false` and `LOGGER_LEVEL=INFO`, and **no browser beside it** | It fetches the pages it watches, so it needs the web. Without the version check it posts its version, its install's identifier and how many pages it watches to changedetection.io once a day (`flask_app.py` at 0.60.7). `file://` would read the container's own files, and a watch on a private address is refused by the app as well as the firewall. Its default log level is DEBUG. A Playwright browser for JavaScript pages would be a Chromium with the web's reach beside it; pages are fetched plainly instead. Its `/` redirects to `/login?redirect=/`, relative, once a password is set (`unauthorized_handler`, `flask_app.py`; seen on a scratch copy), so a health check that follows it stays on the VM | A browser sidecar adds Chromium on the egress network; the version check reports the household's watch count out |
 | **Two secrets, both generated freely** when empty: `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET`, 64 lowercase hex characters each | Neither is bound to anything stored: a new SearXNG key breaks the thumbnails of a page already open, and a new ConvertX key signs everyone out. So `setup.sh`'s `env` step generates either whenever it is empty, without the check selfhost-media makes for a secret an app's state was created with; `validate.sh` fails another form, and the two being equal. A secret added later that is bound to state must stop instead, as media's `step_env` does | Copying one secret into both makes a key read out of SearXNG sign ConvertX's cookies |
-| **Backups on the VM's one disk, and an off-box copy optional**: `BACKUP_DEST` beside `CONFIG_ROOT`; `BACKUP_AGE_RECIPIENT` and `BACKUP_OFFBOX_REMOTE` both optional on this VM; **no Proxmox-level backups** | Decided on 2026-10-09 (the design's section 1). This VM has no second disk, and the host's other HDD is its owner's, so the nightly archives undo a mistake made in an app, and only the off-box copy outlives the disk. What is at stake here is small: pastes, ConvertX's account and a day's files, and the list of watched pages. So both are the owner's to set, and an empty remote is a note in `validate.sh`, `host-prep.sh` and `schedule.sh`, never a failure. `backup-push.sh` refuses to send anything off the VM without a recipient, so `validate.sh` fails a remote set without one. Proxmox's own backups would land on `local`, on the SSD they would protect, in the host's small root filesystem | Making either required fails installs that chose to keep nothing off-box; a remote without a recipient installs no push while the owner believes there is a copy |
+| **Backups on the VM's one disk, and an off-box copy optional**: `BACKUP_DEST` beside `CONFIG_ROOT`; `BACKUP_AGE_RECIPIENT` and `BACKUP_OFFBOX_REMOTE` both optional on this VM; **no Proxmox-level backups** | Decided on 2026-10-09. This VM has no second disk, and the host's other HDD is its owner's, so the nightly archives undo a mistake made in an app, and only the off-box copy outlives the disk. What is at stake here is small: pastes, ConvertX's account and a day's files, and the list of watched pages. So both are the owner's to set, and an empty remote is a note in `validate.sh`, `host-prep.sh` and `schedule.sh`, never a failure. `backup-push.sh` refuses to send anything off the VM without a recipient, so `validate.sh` fails a remote set without one. Proxmox's own backups would land on `local`, on the SSD they would protect, in the host's small root filesystem | Making either required fails installs that chose to keep nothing off-box; a remote without a recipient installs no push while the owner believes there is a copy |
 | **Each archive records what it must hold**: `MANIFEST`, `config.tar`, `sqlite/`, `static/`, `PROFILES`, `OWNERS`, and `env.age` or `env.names`; **the drill holds it to that record** | Decided on 2026-10-09. With no optional profile on, an archive holds no database at all, so media's rule, at least one database, would fail a whole archive. Instead `PROFILES` records `COMPOSE_PROFILES` as it was, and the drill requires every database `APPS_DATABASES` in `scripts/lib.sh` ties to a profile recorded there (today ConvertX's `mydb.sqlite`), and `backup.sh` fails when such a profile is on and its database was not snapshotted. `OWNERS` records the account and each top-level tree's owner, and the drill fails a tree some other account owned, since the restore gives every tree to `PUID:PGID`. `static/` is `config/static` as it ran, an uncommitted edit included. `MANIFEST` stays plain `sha256sum` output | Media's at-least-one-database rule fails every archive with the profiles off; without `PROFILES`, an archive missing ConvertX's database passes; without `OWNERS`, a restore can lock an app out of a tree that was never `PUID`'s |
 | **ConvertX's uploads and results are left out of every archive** | They are transient and the bulk of the tree, videos among them, and ConvertX deletes each with its job after a day; it makes both directories again as a job needs them (`pages/upload.js`, `pages/convert.js` at v0.19.0). A restore lists the last day's jobs with nothing left to download | Archiving them copies every video converted that day, nightly, onto the one disk |
 | **An unfinished restore is recorded**, at `/var/lib/selfhost-apps/restore-unfinished`, **and `backup.sh` refuses while it stands** | The gateway's; selfhost-media lists its absence as a known gap. `restore.sh` writes it before it moves `CONFIG_ROOT` aside and removes it once the unpacked tree is whole and owned, before `host-prep.sh` runs. A half-restored tree archived as the newest is what the drill would pass and the off-box copy keep | Without it, the night after a failed restore archives the half-restored tree as the newest |
 | **A restore writes no `config/static` file over the checkout**: one that differs from the archive's is left in place, with the archive's copy beside it as `<file>.bak` | The settings are git's; the archive has what ran when it was made. `.gitignore` already ignores `*.bak` | Writing over a tracked file makes a restore a silent edit of the repository |
 | **One lock for `backup.sh`, the drill and `restore.sh`**, `/run/selfhost-apps/backup.lock`, and the sweep of what a killed run left; a backup waits up to an hour, a drill half an hour, a restore refuses | selfhost-media's, whose AGENTS.md section 5 has the reasoning: a run ended by SIGKILL leaves its `.staging-*`, `apps-*.tar.gz.partial` or `.unpack-*` for good, and only a run holding the lock may remove another's | Media's row |
 | The backup **copies plain files live**, takes tar's exit 1 as a copy, snapshots SQLite through its online backup API and walks the tree by descriptor | selfhost-media's. PrivateBin writes each paste once, and changedetection.io replaces its JSON by renaming a whole new file over it (`save_json_atomic` at 0.60.7), so neither is read half-written | Media's row |
-| **The off-box copy is its own script and unit**, `backup-push.sh`, ported from the gateway's: a named rclone remote only, `copyto` never `sync`, the archive age-encrypted to `BACKUP_AGE_RECIPIENT`, its size checked on the remote, a marker `<archive>.pushed` beside it, its own lock, and a probe each run that the key cannot delete | A push inside `backup.sh` would make a failed upload a failed backup, run inside its cleanup, and stop the prune. `sync` makes the remote mirror the VM, so a wrong VM deletes every copy; and since root on a compromised VM reads the same `rclone.conf`, what keeps the copies is a key that cannot delete, which a probe asks the remote each run, under a new name each time (the gateway saw a fixed name pass for good on a versioned B2 stand-in). An inline connection string would put the key in rclone's command line and the journal. The marker sits beside its archive, so the prune removes both; its own lock means a long upload never holds a backup or a drill | Media has no off-box copy; a push with `sync`, or a key that can delete, makes the copy as mortal as the VM |
+| **The off-box copy is its own script and unit**, `backup-push.sh`, ported from the gateway's: a named rclone remote only, `copyto` never `sync`, the archive age-encrypted to `BACKUP_AGE_RECIPIENT`, its size checked on the remote, a marker `<archive>.pushed` beside it, its own lock, and a probe each run that the key cannot delete; **every archive newer than the newest pushed, oldest first**, the newest alone when none has been | A push inside `backup.sh` would make a failed upload a failed backup, run inside its cleanup, and stop the prune. `sync` makes the remote mirror the VM, so a wrong VM deletes every copy; and since root on a compromised VM reads the same `rclone.conf`, what keeps the copies is a key that cannot delete, which a probe asks the remote each run, under a new name each time (the gateway saw a fixed name pass for good on a versioned B2 stand-in). An inline connection string would put the key in rclone's command line and the journal. The marker sits beside its archive, so the prune removes both; its own lock means a long upload never holds a backup or a drill. `After=` orders the push behind the backup only while both are queued at once: after a night the VM was off, each timer catches up after a random delay of its own (`RandomizedDelaySec=` applies to a catch-up too, `systemd.timer(5)`), and the push may run before the day's backup. Decided on 2026-10-09, after review: a push that sent the newest alone then passed that archive over for good, as it did one whose upload failed. Oldest first, an upload that fails stops the run with no marker written, so the newest marked archive is always where the next run starts; with none marked, the first push after the remote is set up sends one archive, not `BACKUP_KEEP` | Media has no off-box copy; a push with `sync`, or a key that can delete, makes the copy as mortal as the VM; pushing the newest alone loses a night's archive whenever the push catches up first or fails |
 | The timers at **02:40 backup, 03:30 push, Sunday 05:10 drill, 06:00 smoke**, each with up to 20 minutes' delay and `Persistent=true` | Set apart from the media VM's 03:15, Sunday 04:40 and 05:30, as every VM's disk is on the host's one SSD. The backup and the drill `Wants=` Docker, which neither uses here; the smoke test `Requires=` it; the push needs the network, not Docker. Each unit's job is bounded fifteen minutes past its own timeout, as media's are | Media's rows on `Wants=` and the job bound |
 | **`alert.sh` is media's**, with no hold for a failed push | The gateway's holds a failed push until its second night; here one failed push alerts at once (section 7) | - |
 | `check-tags.sh` **orders a dated tag by its date** | SearXNG tags every merge `2026.9.23-3cd69d30e` and IT-Tools releases as `2026.9.27`. Read as media's script reads any pin, SearXNG's was wrong twice over: Docker Hub's list was filtered by the longest run of letters in the tag, from the commit, and the commit's letters, kept in the pin's shape, matched no other tag, so it named `2026.10.2-19ffbcd30` when `2026.10.9` existed (tried on 2026-10-09). A dated pin's list is asked for unfiltered, a later day's tag is newer, another tag of the pin's own day is not counted, and a year's turn is never marked `!` | Media's shape rule reports a SearXNG pin current for ever, or names the wrong tag |
-| **`smoke.sh` reads the stack from the resolved Compose model**, holds each declared network to an egress class (`EGRESS` in `smoke.sh`, by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs every "must not" with a control opened from the VM itself, and fails while no backup is younger than 26 hours | Decided on 2026-10-09. Names, ports, health paths and state mounts are what the stack files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its six columns, which `host-prep.sh` reads, so the class lives in `smoke.sh`, and a declared network with none fails. A probe joins the stack's bridges, so it holds no more than its containers. A refusal counts only from a probe whose own `nc` was seen to connect, as BusyBox's `nc` answers an option it does not know as it answers a refused connection, and only once the VM itself has opened the same target: a Pi, a resolver or 1.1.1.1's 53 that is down, or refused upstream, would otherwise pass every canary. A backup that stopped running alerts nothing; this is where it shows | Probing a hard-coded list misses a service renamed or added; a refusal without its control passes a probe that never ran |
+| **`smoke.sh` reads the stack from the resolved Compose model**, holds each declared network to an egress class (`EGRESS` in `smoke.sh`, by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs every "must not" with a control opened from the VM itself, and fails while no backup is younger than 26 hours; `setup.sh` makes the first archive before its own smoke step | Decided on 2026-10-09. Names, ports, health paths and state mounts are what the stack files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its six columns, which `host-prep.sh` reads, so the class lives in `smoke.sh`, and a declared network with none fails. A probe joins the stack's bridges, so it holds no more than its containers. A refusal counts only from a probe whose own `nc` was seen to connect, as BusyBox's `nc` answers an option it does not know as it answers a refused connection, and only once the VM itself has opened the same target: a Pi, a resolver or 1.1.1.1's 53 that is down, or refused upstream, would otherwise pass every canary. A backup that stopped running alerts nothing; this is where it shows | Probing a hard-coded list misses a service renamed or added; a refusal without its control passes a probe that never ran |
 | **Exceptions live in `validate.sh`'s tables**: `EGRESS`, `CAP_ADD`, `WRITABLE`, `AS_ROOT`, `PINS`, `ABSENT` and `CONFIG_FILES` | Decided on 2026-10-09. They are read by nothing else, so they sit beside the checks that hold the stack to them. A change to one is a decision and gets a row here | An exception made by loosening a check silently covers every service |
 | **No `config-render` service**: `render.sh` runs on the host only, and requires `RENDER_SRC` and `RENDER_OUT` | Nothing here mounts a rendered file into a container; the one template is the firewall, rendered by `firewall.sh` and `validate.sh` through `render_trees` | - |
 | **Compose 2.20.3 or later** | `compose.yaml` is made of `include:` entries, each with its `env_file`, and Docker's documentation names 2.20.3 as the first Compose to read them; `setup.sh`'s preflight refuses an older one | An older Compose reads a stack with no services |
@@ -357,15 +364,21 @@ make smoke
    through and Safari is reported not to support. Every other tool works
    without it. Not tried on an iPhone: `window.crossOriginIsolated` there
    says.
-3. **Browsers fetch from third parties for BentoPDF and IT-Tools**:
-   BentoPDF's WebAssembly modules from `cdn.jsdelivr.net`, fonts from Google
-   and `rawcdn.githack.com`, certificate chains for its signing tools
-   through upstream's Cloudflare worker, and a timestamping authority;
-   IT-Tools' address lookups from ipinfo.io and ipify, and its URL tools
-   through `cors.outils-libre.org`. The files themselves never leave the browser,
-   and the VM fetches none of it; AdGuard blocking any of these hosts breaks
-   the matching feature (docs/03-services.md). BentoPDF's first Office
-   conversion downloads some 77 MB through the Pi, cached a year after.
+3. **Browsers fetch from third parties for BentoPDF, IT-Tools and some of
+   SearXNG's results**: BentoPDF's WebAssembly modules from
+   `cdn.jsdelivr.net`, fonts from Google and `rawcdn.githack.com`,
+   certificate chains for its signing tools through upstream's Cloudflare
+   worker, and a timestamping authority; IT-Tools' address lookups from
+   ipinfo.io and ipify, and its URL tools through `cors.outils-libre.org`.
+   The files themselves never leave the browser, and the VM fetches none of
+   it; AdGuard blocking any of these hosts breaks the matching feature
+   (docs/03-services.md). BentoPDF's first Office conversion downloads some
+   77 MB through the Pi, cached a year after. SearXNG fetches every
+   thumbnail itself, but a map a member opens loads its tiles from
+   `tile.openstreetmap.org`, sent the search page's origin; a video or track
+   a member opens plays from its provider's site; and a Music results page
+   fetches its Wikimedia Commons audio as it shows: read in the pinned
+   image's templates and scripts, not seen in a browser.
 4. **SearXNG's one-click OpenSearch add and the address bar's suggestions
    fail behind forward auth.** Firefox fetches an OpenSearch description and
    suggestions without the page's cookies, so the outpost answers each with
@@ -393,13 +406,19 @@ make smoke
    test-only copies of their nginx configurations without `listen
    [::]:8080`, never committed; on the VM, which keeps IPv6 (section 3,
    item 14), their own configurations are first run there.
-9. **ConvertX loses every other file of a batch of documents.** With
+9. ~~**ConvertX loses every other file of a batch of documents.** With
    `MAX_CONVERT_PROCESS` at 2, two LibreOffice conversions run at once on
    the one profile `UserInstallation` names, and one of each pair fails:
    six `.docx` files to PDF in one job gave three PDFs, ConvertX logging
    `Command failed: soffice` for the other three; at 1, six of six
    (section 8). `MAX_CONVERT_PROCESS: "1"` in `stacks/extras.yaml` closes
-   it, at the cost of every job's files running one at a time.
+   it, at the cost of every job's files running one at a time.~~
+   **Closed** - `MAX_CONVERT_PROCESS` is 1; and as each job keeps its own
+   count, so that two jobs can still overlap, every `soffice` runs through
+   `config/static/convertx/soffice`, which waits on a lock for the one
+   before it (section 5). In the pinned image, five conversions started at
+   once lost two documents without it and none with it (section 8). What
+   the lock costs is item 23.
 10. **ConvertX's first account goes to whoever opens it first**, and
     changedetection.io asks for no password until one is set in its
     Settings. Behind forward auth that is a household member, but any of
@@ -411,15 +430,17 @@ make smoke
     deleted (docs/02-install.md).
 12. **`make check-tags` does not report the smoke test's probe image**,
     `docker.io/library/alpine:3.24.2`, pinned in `scripts/smoke.sh` and in no
-    stack file, though the comment above it says `check-tags.sh` reads it
-    there. Its pin moves by hand.
-13. **A first `make setup` ends with the smoke test failing on "no backup
+    stack file. Its pin moves by hand.
+13. ~~**A first `make setup` ends with the smoke test failing on "no backup
     in BACKUP_DEST"**, as `setup.sh` has no backup step and the first timed
     backup runs that night. `make backup`, then `./scripts/setup.sh --from
-    smoke` (docs/02-install.md).
+    smoke` (docs/02-install.md).~~ **Closed** - `setup.sh` has a `backup`
+    step between `schedule` and `smoke`, run as root and not by `--reload`,
+    which makes the first archive (docs/02-install.md, section 3).
 14. **One failed push alerts at once.** The gateway's `alert.sh` holds a
     failed push until the second night, so a network blip says nothing;
-    this one reports the first.
+    this one reports the first. The next night's push sends what it left,
+    as each run sends every archive since the newest pushed (section 5).
 15. **A restore brings back neither `.env` nor `config/static`.** The first
     is recovered by hand from `env.age` on a rebuilt VM
     (docs/01-proxmox.md, section 4); the second is left beside the
@@ -453,6 +474,28 @@ make smoke
     `/etc/searxng/limiter.toml` is missing, which it does not read with the
     limiter off; and, for a request without forwarding headers, such as its
     healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.
+23. **A LibreOffice conversion that never ends holds every later one.**
+    ConvertX runs `soffice` with no time limit (`converters/libreoffice.js`
+    at v0.19.0), and the lock that takes conversions in turn (section 5) is
+    held until it exits, so every document conversion after it waits,
+    where before the lock each would have failed at once.
+    `docker compose restart convertx` ends it. Read in the code, not run.
+24. **The router's public address is public here.** The firewall's private
+    set and Proxmox's listed internet both take the router's WAN address
+    for the internet, so a URL naming it, through SearXNG's image proxy or
+    a watch, reaches the router from inside. What refuses the VM there is
+    the router's admin interface answering `ADMIN_SUBNET` alone (the
+    gateway's docs/05-router.md, section 11), assumed of the router whatever
+    address it is asked at, not tried on one. Resolving the address into
+    the firewall was weighed and not taken: it changes, and the rule would
+    sit on a stale address between a change and the next render.
+25. **`smoke.sh`'s IPv6 check has never been run.** The test kernel had no
+    IPv6, so only the branch for an interface with no IPv6 address ran;
+    the ping of `ff02::1` that runs on the VM, and both its failures, `ping`
+    missing and a LAN host answering, were read, not run. Until the input
+    chain accepted echo replies on `LAN_IF` (section 5), it could not have
+    failed on a VM with table inet apps loaded. docs/01-proxmox.md, section
+    6, step 5 has an install see it fail once.
 
 ---
 
@@ -521,7 +564,8 @@ scripts' test, under project `apps`, removed after.
   against it.
 - **The firewall template**, rendered from the test `.env`: `nft -c` passed,
   and loaded in `unshare --net` it listed 27 rules, among them `ct status
-  dnat ip saddr @pi accept`. A walk in a scratch namespace standing for the
+  dnat ip saddr @pi accept`; 28 with the input chain's echo-reply line,
+  added after review (below). A walk in a scratch namespace standing for the
   VM, with real bridges named `apps-direct` and `apps-ingress`, an
   undeclared bridge and `docker0`, containers in namespaces of their own,
   a stand-in LAN beyond (the Pi, a resolver, a LAN host, a router and
@@ -558,9 +602,9 @@ scripts' test, under project `apps`, removed after.
   placed above the drops, a `cap_add` of `chown`, `user: 977` and `977:0`,
   ConvertX given `PUID`, and a port written in long syntax. The unmodified
   copy passed, as root and as uid 65534 through `unshare -rn`. Run again on
-  the tree as it stands, with a filled `.env`: exit 0, 13 OK lines, among
-  them "Proxmox's firewall for this VM, walked over 2004 flows", and two
-  notes, `BACKUP_OFFBOX_REMOTE` empty and shellcheck missing.
+  the tree as it stands after review, with a filled `.env` and ShellCheck on
+  `PATH`: exit 0, 14 OK lines, among them "Proxmox's firewall for this VM,
+  walked over 2004 flows", and one note, `BACKUP_OFFBOX_REMOTE` empty.
 - **Facts read in the pinned images** for `validate.sh`'s messages, in
   containers with no network: changedetection.io 0.60.7's `LISTEN_HOST`
   default and its version check and address flags; ConvertX v0.19.0's
@@ -710,18 +754,93 @@ scripts' test, under project `apps`, removed after.
     `2025.8.31-13b8f041` each went to `2026.9.27` with no `!`, and other
     tags of the newest day were reported current; media's script, run on
     the same SearXNG pin, named `2026.10.2-19ffbcd30`.
-- **These docs**: every mermaid block parsed by mermaid 11.4.1's own parser
-  under jsdom, with a broken block as the control; every citation of a
-  document in the code resolved to a section that exists; and the prose
-  scanned for em dashes, section signs and American spellings.
+- **After review, on 2026-10-09**, each change run on the tree as it stands,
+  against the tree before it where it fixed a fault:
+  - `validate.sh` against 15 more single mutations, each expecting its line
+    and exit status, all as expected. With neither PyYAML nor yq, the
+    `config/static` line claimed only what was checked, exit 0, also with
+    `limiter: true`, which the tree before passed under its full claim;
+    with PyYAML, `limiter: true` failed. ConvertX's `soffice` at 0644, at
+    0750, without `flock`, with its lock outside `/tmp`, with no `#!/bin/sh`,
+    missing, not mounted, mounted writable and mounted elsewhere each
+    failed by name. `APPS_DATABASES` tying a database to a profile
+    `KNOWN_PROFILES` lacks failed, and emptied passed. `echo-reply`
+    misspelt in the template failed the parse;
+  - the input chain's echo-reply line: the template rendered by
+    `render_trees` with a veth as `LAN_IF`, `nft -c` passed, and the table
+    loaded whole in `unshare --net --mount` listed the line between `ct
+    state established,related accept` and `ct state invalid drop`. With no
+    IPv6 here, its IPv4 analogue stood in, a raw-socket broadcast echo sent
+    to a second namespace with a fresh identifier each time: the real table
+    heard no broadcast reply and answered a unicast ping; the analogue
+    inserted at the line's place heard the replies; placed after the
+    invalid drop, as adding echo replies to the chain's ICMP set would put
+    it, none;
+  - `restore.sh` as on a VM rebuilt from nothing, in `unshare --mount`, with
+    `BACKUP_DEST` absent and an archive `backup.sh` made moved elsewhere:
+    before the change, the drill of that archive stopped on `mktemp`'s "No
+    such file or directory", and a drill with none named exited 1 printing
+    nothing; after it, the drill passed the archive, a drill with none named
+    said "No backup found in" `BACKUP_DEST`, and `BACKUP_DEST` was left
+    0700;
+  - `backup-push.sh`, before and after the change, in `unshare --mount`
+    against a local rclone remote, a wrapper that cannot delete, one whose
+    `copyto` claims success and leaves nothing for one named archive, and a
+    real age key. Before, a push that ran ahead of two backups lost the
+    first of them for good, and a failed upload lost its archive. After, a
+    first push sent the newest of three alone; a night as usual sent the
+    new one; the catch-up sent both, oldest first; a failed upload of the
+    older of two exited 1 with no marker, and the next run sent both in
+    order; with nothing new it said already pushed, probed and exited 0;
+    `--force` sent the newest alone; no `.push-*.age` was left; and a copy
+    fetched back decrypted to its archive byte for byte;
+  - ConvertX's `soffice` in `c4illin/convertx:v0.19.0`, in `--rm`
+    containers with no network run as the stack runs it (2000:2000,
+    read-only, no capability, a `/tmp` tmpfs, `HOME=/tmp` and the same
+    `UserInstallation`): the profile warmed by one conversion, then five
+    started at once through `PATH`. Without the wrapper, two of the five
+    exited 1 with no output, four PDFs of six in all; with it mounted
+    read-only at `/usr/local/bin/soffice`, `command -v soffice` named it and
+    six of six came back. `soffice --version`, which ConvertX runs at start,
+    answered through it;
+  - `smoke.sh`'s new ConvertX check, cut from the file, its `docker exec`
+    turned into a `docker run --rm` of the pinned image: it passed with the
+    wrapper mounted, failed without it and with it at 0644, and failed as
+    unverified for a container that does not exist. Run again once it also
+    asked for the image's `/usr/bin/soffice`, which the wrapper runs: the
+    same four results, and a fifth, failing with that file not executable;
+  - `setup.sh --list` as root, and `--dry-run`, `--reload --dry-run`,
+    `--dry-run --from backup` and `--only backup --dry-run` as `nobody` in a
+    private mount namespace: `backup` between `schedule` and `smoke`, absent
+    from a reload, and reached by `--from` and `--only`. The step itself,
+    `sudo ./scripts/backup.sh` as `make backup` runs it, was not run through
+    `sudo`;
+  - every script parsed by `bash -n`, and `render.sh` and the wrapper by
+    `sh -n`, and ShellCheck 0.11.0 at `-S warning` found nothing.
+- **These docs**, before review and again after it: every mermaid block
+  parsed by mermaid 11.4.1's own parser under jsdom, with a broken block as
+  the control; every citation of a document in the code and the docs
+  resolved to a section that exists, and after review to the step or the
+  item it names as well; and the prose scanned for em dashes, section signs
+  and American spellings.
 
 Read, not run:
 
 - CyberChef 11.5.0 and the three nginx images on their own configurations,
   and the VM's kernel IPv6 (section 7, items 7 and 8).
-- A Debian 13 VM, systemd firing the timers, `OnFailure=`, the journal,
-  `nftables.service` and `br_netfilter` at boot, and a Proxmox host
-  (section 7, item 17).
+- A Debian 13 VM, systemd firing the timers and catching them up after a
+  night the VM was off, `OnFailure=`, the journal, `nftables.service` and
+  `br_netfilter` at boot, and a Proxmox host (section 7, item 17).
+- `smoke.sh`'s IPv6 check as the VM runs it: only its branch for an
+  interface with no IPv6 address ran, so its ping of `ff02::1`, and both its
+  failures, `ping` not installed and a LAN host answering, were never run
+  (section 7, item 25). Also never exercised: a container running
+  unhealthy, SearXNG answering 200 without its results page, and `/config`
+  reporting the limiter on as JSON (with the limiter on, `curl` got 429
+  first).
+- ConvertX's own server converting through the wrapper: no long-running
+  container was started for it. ConvertX runs `soffice` through the same
+  `PATH` the test above used.
 - The gateway end to end: Traefik, Authentik's outpost and a browser in
   front of the stack, SearXNG's OpenSearch and suggestions behind it, and
   BentoPDF's cross-origin isolation in Safari.

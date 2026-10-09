@@ -114,20 +114,29 @@ remove the file.
 
 With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` both set
 (docs/01-proxmox.md, section 4), `apps-backup-push.timer` runs
-`scripts/backup-push.sh` nightly at about 03:30, after the backup. It
-encrypts the newest archive to the recipient, uploads it with
-`rclone copyto` as `<remote>/apps-<stamp>.tar.gz.age`, checks the size the
-remote reports, and writes a marker beside the archive,
-`apps-<stamp>.tar.gz.pushed`, naming where it went, when, its size and its
-checksum: `sudo ls -a` over `BACKUP_DEST` shows which archives are off the
-VM, and the backup's prune removes each marker with its archive. Every run,
-one that finds the archive already pushed included, writes a small probe
-beside the copies and fails if its key can delete it.
+`scripts/backup-push.sh` nightly at about 03:30, after the backup. It sends
+every archive newer than the newest one already pushed, oldest first; the
+first run after the remote is set up, with none pushed yet, sends the newest
+alone. Each is encrypted to the recipient, uploaded with `rclone copyto` as
+`<remote>/apps-<stamp>.tar.gz.age`, its size checked against what the
+remote reports, and given a marker beside it, `apps-<stamp>.tar.gz.pushed`,
+naming where it went, when, its size and its checksum: `sudo ls -a` over
+`BACKUP_DEST` shows which archives are off the VM, and the backup's prune
+removes each marker with its archive. An upload that fails stops the run
+there, before any newer archive, and leaves no marker, so the next run
+starts from it again. A run that sends them all, or finds nothing new, then
+writes a small probe beside the copies and fails if its key can delete it.
 
-`make backup-push` runs it now; an archive already pushed is not sent again
-unless forced, `sudo ./scripts/backup-push.sh --force`. It has a lock of its
-own, so a long upload never holds a backup or a drill. Unset either variable
-and `make reload` removes the timer.
+The push is ordered after the backup only while both are queued at once.
+After a night the VM was off, each timer catches up after a random delay of
+its own, and the push may run before that day's backup: it then finds
+nothing new, and the next night's run sends both archives.
+
+`make backup-push` runs it now. With nothing new it says the newest is
+already pushed, and `sudo ./scripts/backup-push.sh --force` sends the
+newest again. It has a lock of its own, so a long upload never holds a
+backup or a drill. Unset either variable and `make reload` removes the
+timer.
 
 ## Alerts
 
@@ -139,14 +148,17 @@ the names of files converted. A unit that never started is reported as one,
 with how its start job ended and each unit it needs that is not active, as
 selfhost-media's docs/05-operations.md, Alerts, describes. An answer from
 `ALERT_URL` other than 2xx counts as not delivered. One failed push alerts at
-once: the gateway's alert waits for a second night, this one does not.
+once: the gateway's alert waits for a second night, this one does not. The
+next night's push sends what the failed one left.
 
 ## When something is wrong
 
 | Symptom | Likely cause |
 |---|---|
 | A LAN host other than the Pi reaches a UI directly | `table inet apps` is not loaded: `make firewall-check`, then `make firewall` |
+| `make smoke` says the firewall, as loaded or as persisted, is not what `.env` renders | `.env` or `config/templates/nftables/apps.nft.tmpl` changed since the table was loaded, as a `git pull` that changes the template does, or a rule was changed by hand: `make firewall-check` shows the difference, and `make reload` or `make firewall` loads the table `.env` renders |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
+| `make smoke` says a LAN host answered `ff02::1` | IPv6 passes Proxmox's firewall for this VM. With the Pi's 80 answering as well, that firewall is not in force at all (the row above). Alone, the host's file was edited to pass IPv6, or the host does not apply its IPv6 rules: `make proxmox-firewall`, and write it again (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_APPS_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
@@ -162,10 +174,11 @@ once: the gateway's alert waits for a second night, this one does not.
 | SearXNG stops at start with `PermissionError` | `config/static/searxng/settings.yml` is unreadable by 977: `chmod 644` it, as git checks it out |
 | `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (AGENTS.md section 5) |
 | `make smoke` says SearXNG signs with a key other than `.env`'s | `SEARXNG_SECRET` changed and the container was not recreated: `docker compose up -d searxng`. A results page already open loses its thumbnails |
-| The browser will not add SearXNG as a search engine, or offers no suggestions | Both are fetched without the page's cookies, and forward auth answers them with its sign-in: add the engine by hand (docs/02-install.md, step 1) |
+| The browser will not add SearXNG as a search engine, or offers no suggestions | Both are fetched without the page's cookies, and forward auth answers them with its sign-in: add the engine by hand (docs/02-install.md, section 4, step 1) |
 | `make smoke` says PrivateBin cannot read its configuration; or every member is told to wait ten seconds after anyone else's paste | `config/static/privatebin/conf.php` is unreadable by `PUID`, and PrivateBin runs on its defaults, keeping one limit for the whole household on the Pi's address: `chmod 644` it, then `docker compose restart privatebin` |
-| `make smoke` says ConvertX has no account yet | Its first visitor makes the only account there will be: make it now (docs/02-install.md, step 6) |
-| Some documents of a ConvertX job fail, its log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on one profile (AGENTS.md section 7): convert them one file at a time |
+| `make smoke` says ConvertX has no account yet | Its first visitor makes the only account there will be: make it now (docs/02-install.md, section 4, step 6) |
+| `make smoke` says ConvertX does not run `/usr/bin/soffice` through `config/static/convertx/soffice`; or documents converted together fail one of each pair, the log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on the one profile they share. The wrapper is not mounted at `/usr/local/bin/soffice`, is not executable (`chmod 755` it, as git checks it out, then `docker compose restart convertx`), or the image's `PATH` no longer puts `/usr/local/bin` ahead of its own `soffice`, or it has no `flock`, as a moved pin can do; `make validate` names the first two. An image with no `/usr/bin/soffice` for the wrapper to run fails every document instead |
+| Document conversions in ConvertX wait and never finish | A LibreOffice conversion that never ended holds the lock the rest wait on (AGENTS.md section 7): `docker compose restart convertx` |
 | Every LibreOffice conversion fails, its log saying `User installation could not be completed` | `UserInstallation` is missing from ConvertX's environment in `stacks/extras.yaml`: LibreOffice needs it for an account with no entry in the image |
 | ConvertX signs everyone out | `CONVERTX_JWT_SECRET` changed, as a `make reload` after emptying it does; sign in again |
 | `make smoke` says changedetection.io's API answers without its key | Its Settings, API, "access token" check was unticked: tick it |
@@ -174,7 +187,7 @@ once: the gateway's alert waits for a second night, this one does not.
 | `make smoke` says a service cannot write its tree, or that the tree holds a file not `PUID:PGID`'s | A copy or a restore made by hand as root: `sudo chown -R PUID:PGID` that tree |
 | `backup.sh` fails: the `convert` profile is on, and `CONFIG_ROOT/convertx/mydb.sqlite` holds no database | ConvertX has never started since `convert` was turned on: `make up`, then `make backup` |
 | `backup.sh` refuses: a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-apps/restore-unfinished` |
-| `make smoke` says there is no backup, or the newest is more than a day old | On a first install, none has run yet: `make backup`. Otherwise the timer stopped: `systemctl status apps-backup.timer apps-backup.service` |
+| `make smoke` says there is no backup, or the newest is more than a day old | On a first install, `make setup`'s `backup` step makes one; if that step was skipped, `make backup`. Otherwise the timer stopped: `systemctl status apps-backup.timer apps-backup.service` |
 | The push says its credential deleted the probe it wrote | The key can delete, so root on a compromised VM could delete every copy: give rclone a key that cannot (docs/01-proxmox.md, section 4) |
 | The push says rclone has no remote of that name | The remote was configured as another account: `sudo rclone config`, as the push runs as root |
 | The disk fills | Superseded images (`docker image prune -a`, under Updating); a day of ConvertX's uploads and results; or `BACKUP_KEEP` archives that have grown. `df -h /`, `docker system df` and `sudo du -sh CONFIG_ROOT BACKUP_DEST` say which |

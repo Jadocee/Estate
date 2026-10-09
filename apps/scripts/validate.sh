@@ -10,9 +10,10 @@
 # Ported from selfhost-media's scripts/validate.sh, keeping each check that
 # guards the same guarantee here. Its VPN, namespace, GPU, library-layout and
 # per-app checks have no counterpart and are gone. What this stack adds is
-# checked where media checks its own: the secrets' forms, SearXNG's and
-# PrivateBin's files in config/static, no container reaching another, who may
-# reach the internet, and each service's mounts and health check.
+# checked where media checks its own: the secrets' forms, SearXNG's,
+# PrivateBin's and ConvertX's files in config/static, no container reaching
+# another, who may reach the internet, and each service's mounts and health
+# check.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -337,10 +338,10 @@ fi
 # --- the configurations in git ----------------------------------------------
 # config/static is mounted into the containers as git checked it out, a file
 # each, and read there by accounts other than the one that checked it out:
-# SearXNG's 977 and the stack's PUID. SearXNG reads its file with PyYAML,
-# which keeps the last of a key given twice, so a second server: block would
-# quietly replace the first; the loader below refuses one. yq, where PyYAML
-# is missing, does not.
+# SearXNG's 977 and the stack's PUID, which also executes ConvertX's soffice.
+# SearXNG reads its file with PyYAML, which keeps the last of a key given
+# twice, so a second server: block would quietly replace the first; the
+# loader below refuses one. yq, where PyYAML is missing, does not.
 settings_json="${work}/settings.json"
 : > "${settings_json}"
 if python3 -I -c 'import yaml' 2>/dev/null; then
@@ -360,8 +361,9 @@ out = []
 def fail(msg): out.append("FAIL " + msg)
 def note(msg): out.append("NOTE " + msg)
 SETTINGS, CONF = "config/static/searxng/settings.yml", "config/static/privatebin/conf.php"
+SOFFICE = "config/static/convertx/soffice"
 
-def readable(path, who):
+def readable(path, who, fix="644"):
     try:
         mode = os.stat(path).st_mode
     except OSError as e:
@@ -371,7 +373,7 @@ def readable(path, who):
         fail(f"{path} is not a file")
         return False
     if not mode & stat.S_IROTH:
-        fail(f"{path} is mode {stat.S_IMODE(mode):04o}, unreadable by other accounts - {who}: chmod 644 {path}")
+        fail(f"{path} is mode {stat.S_IMODE(mode):04o}, unreadable by other accounts - {who}: chmod {fix} {path}")
     return True
 
 # SearXNG: the settings the stacks and the gateway rely on, and no secret.
@@ -478,6 +480,20 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
                  " CONFIG_ROOT/privatebin backup.sh archives - elsewhere they are refused by the read-only root,"
                  " lost with a tmpfs, or kept where nothing backs them up")
 
+# ConvertX: the soffice every LibreOffice conversion runs, which waits on a
+# lock for the one before it. PUID runs it, so other accounts must be able to
+# execute it; without the lock, conversions started together share one
+# profile, and all but one fail without a word.
+if readable(SOFFICE, "ConvertX runs it as PUID, and every document conversion fails", "755"):
+    mode = os.stat(SOFFICE).st_mode
+    if not mode & stat.S_IXOTH:
+        fail(f"{SOFFICE} is mode {stat.S_IMODE(mode):04o}, which other accounts cannot execute - ConvertX runs it as"
+             f" PUID, and every document conversion fails: chmod 755 {SOFFICE}")
+    text = open(SOFFICE, encoding="utf-8", errors="replace").read()
+    if not text.startswith("#!/bin/sh\n") or not re.search(r'^exec flock /tmp/\S+ /usr/bin/soffice "\$@"$', text, re.M):
+        fail(f"{SOFFICE} is not a /bin/sh script ending in exec flock /tmp/<lock> /usr/bin/soffice \"$@\" - LibreOffice"
+             " conversions started together share one profile, and all but one fail")
+
 # And no secret in anything git holds: a value .env carries, pasted into a
 # stack file or a configuration.
 for root in ("compose.yaml", "stacks", "config"):
@@ -491,9 +507,16 @@ for root in ("compose.yaml", "stacks", "config"):
             if len(os.environ.get(k, "")) >= 16 and os.environ[k] in text:
                 fail(f"{path} holds the value of {k} - a secret belongs in .env alone, which git never sees")
 
-ok = [] if any(o.startswith("FAIL ") for o in out) else [
-    "OK config/static: SearXNG's settings and PrivateBin's configuration are readable by the accounts that read"
-    " them, set what the stacks rely on, and hold no secret"]
+# With no YAML parser, SearXNG's file was read for its mode alone, and the OK
+# says no more than that.
+if os.environ["YAML_WITH"] == "none":
+    ok_text = ("OK config/static: PrivateBin's configuration and ConvertX's soffice are usable by the accounts that"
+               " use them and set what the stacks rely on, SearXNG's settings are readable by 977, and none of it"
+               " holds a value from .env")
+else:
+    ok_text = ("OK config/static: SearXNG's settings, PrivateBin's configuration and ConvertX's soffice are usable by"
+               " the accounts that use them, set what the stacks rely on, and hold no secret")
+ok = [] if any(o.startswith("FAIL ") for o in out) else [ok_text]
 print("\n".join(ok + out))
 STATIC
 )" || static+="${nl}FAIL the check of config/static stopped on the error above, so nothing after it was checked"
@@ -773,7 +796,7 @@ invariants() {
   [[ -z "${CONFIG_ROOT:-}" ]] || dirs="$(apps_dirs)"
   NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" VM_APPS_HOST="${VM_APPS_HOST:-}" \
     CONFIG_ROOT="${CONFIG_ROOT:-}" APPS_DIRS="${dirs}" APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" \
-    KNOWN_PROFILES="${KNOWN_PROFILES}" \
+    KNOWN_PROFILES="${KNOWN_PROFILES}" DATABASES="$(printf '%s\n' "${APPS_DATABASES[@]}")" \
     python3 -I - "$1" config/templates/nftables/apps.nft.tmpl "${work}/nft.json" <<'INVARIANTS'
 import ipaddress, json, os, re, sys
 
@@ -918,6 +941,14 @@ for p in sorted(carried - known):
     fail(f"profile {p} is not in KNOWN_PROFILES in scripts/lib.sh, so COMPOSE_PROFILES could not name it")
 for p in sorted(known - carried):
     fail(f"KNOWN_PROFILES in scripts/lib.sh names {p}, which no service carries")
+# backup.sh and the drill require a database only while its profile is on,
+# and a profile KNOWN_PROFILES lacks never is: an archive without it would
+# pass.
+for row in filter(None, os.environ["DATABASES"].splitlines()):
+    p, _, db = row.partition("|")
+    if p not in known:
+        fail(f"APPS_DATABASES in scripts/lib.sh ties {db} to the profile {p}, which KNOWN_PROFILES does not name - no"
+             " archive would ever be required to hold it")
 
 # The one network with a way out of the VM, and who joins it. The static
 # tools run in the browser and PrivateBin and ConvertX are handed what they
@@ -933,7 +964,8 @@ WRITABLE, AS_ROOT = set(), set()
 # reads its own; mounted from anywhere else, the file checked would not be
 # the one in use.
 CONFIG_FILES = {"searxng": ("config/static/searxng/settings.yml", "/etc/searxng/settings.yml"),
-                "privatebin": ("config/static/privatebin/conf.php", "/srv/cfg/conf.php")}
+                "privatebin": ("config/static/privatebin/conf.php", "/srv/cfg/conf.php"),
+                "convertx": ("config/static/convertx/soffice", "/usr/local/bin/soffice")}
 # What each image would do, unset or set otherwise, that nothing else here
 # stops. Read in the pinned images: SearXNG's granian binds '::' by default;
 # changedetectionio/__init__.py, flask_app.py and

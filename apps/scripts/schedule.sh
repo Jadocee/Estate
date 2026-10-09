@@ -102,15 +102,17 @@ timer apps-smoke "Daily apps smoke test" \
 timers=(apps-backup apps-drill apps-smoke)
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:
-# the header of backup-push.sh says why. It needs the network, not Docker,
-# and starts after the backup when a catch-up queues both at once; 03:30
-# leaves the 02:40 backup and its jitter time to finish. Bounded by a home
-# upstream rather than anything on this VM, so its bound is generous, and
-# still finite.
+# the header of backup-push.sh says why. It needs the network, not Docker.
+# 03:30 leaves the 02:40 backup and its jitter time to finish. After= orders
+# the two only while both are queued at once: after a night the VM was off,
+# each catch-up draws its own delay and the push may run first, which is why
+# backup-push.sh sends every archive since the last it pushed, not the newest
+# alone. Bounded by a home upstream rather than anything on this VM, so its
+# bound is generous, and still finite.
 if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   install -T -m 0644 /dev/stdin "${units}/apps-backup-push.service" <<UNIT
 [Unit]
-Description=Copy the newest apps backup off the VM, encrypted
+Description=Copy each new apps backup off the VM, encrypted
 Wants=network-online.target
 After=network-online.target apps-backup.service
 JobTimeoutSec=2h 15min

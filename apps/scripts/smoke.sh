@@ -36,9 +36,10 @@ fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-# Named in no stack file, so check-tags.sh reads its pin from this line. A
-# probe joins the stack's own bridges, so it holds no more than the stack's
-# containers do: no capability, NET_RAW included.
+# Named in no stack file, so check-tags.sh does not see it: its pin moves by
+# hand (AGENTS.md section 7). A probe joins the stack's own bridges, so it
+# holds no more than the stack's containers do: no capability, NET_RAW
+# included.
 PROBE=docker.io/library/alpine:3.24.2
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
@@ -538,6 +539,21 @@ if [[ -n "${published[convertx]:-}" ]]; then
   else
     bad "ConvertX answered /register with ${code:-nothing}: anyone the gateway lets in can make an account - ACCOUNT_REGISTRATION must be false"
   fi
+fi
+# ConvertX runs soffice by name, and the stack mounts
+# config/static/convertx/soffice in /usr/local/bin, first on the image's PATH,
+# where it takes each LibreOffice conversion in turn on a lock. An image whose
+# PATH puts another soffice first passes it by, and one without flock, or
+# without the /usr/bin/soffice the wrapper runs, fails every document;
+# validate.sh sees none of it, as it never opens the image.
+if [[ -n "${ctr[convertx]:-}" ]]; then
+  # shellcheck disable=SC2016  # the container's shell expands it
+  wrapped="$(docker exec "${ctr[convertx]}" sh -c 'test "$(command -v soffice)" = /usr/local/bin/soffice && test -x /usr/local/bin/soffice && test -x /usr/bin/soffice && command -v flock >/dev/null && echo yes || echo no' 2>/dev/null)"
+  case "${wrapped}" in
+    yes) pass "ConvertX runs LibreOffice through config/static/convertx/soffice, one conversion at a time" ;;
+    no) bad "ConvertX does not run /usr/bin/soffice through config/static/convertx/soffice with flock, so documents converted together fail one of each pair, or every one fails - check its mount, its mode, the image's PATH, flock and /usr/bin/soffice" ;;
+    *) bad "could not look inside ${ctr[convertx]}, so whether ConvertX runs LibreOffice one conversion at a time is unverified" ;;
+  esac
 fi
 
 # changedetection.io's API takes its key while the access-token check in its

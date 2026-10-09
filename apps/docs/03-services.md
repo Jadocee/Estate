@@ -74,12 +74,25 @@ relies on, spelled out:
   `.env`, and the file holds no secret.
 
 Every member's preferences live in a cookie of that browser's, and SearXNG
-logs no query; the gateway's `searxng` router writes no access log. The engines see the home's address, as a search from any device
-at home would. SearXNG reaches the engines on 80 and 443, and HTTP/3 where
-an engine asks for it, falling back to TCP; it reaches nothing at home,
+logs no query; the gateway's `searxng` router writes no access log. The
+engines see the home's address, as a search from any device at home would.
+SearXNG reaches the engines on 80 and 443, and HTTP/3 where an engine asks
+for it, falling back to TCP; at home it reaches the resolvers' 53 alone,
 which is what keeps its image proxy, which follows whatever a result names,
-off the router, the NAS and Proxmox. `make smoke` sends one search a day, to
-Wikipedia alone, and reads its page for its structure.
+off the router's LAN address, the NAS and Proxmox. The router's public
+address is public to the firewall, and its admin interface answering
+`ADMIN_SUBNET` alone is what refuses the VM there (docs/04-security.md).
+`make smoke` sends one search a day, to Wikipedia alone, and reads its page
+for its structure.
+
+Thumbnails come through SearXNG, but a member's browser still fetches some
+things from elsewhere itself. Clicking "show map" loads map tiles from
+`tile.openstreetmap.org`, which receives the `https://search.${DOMAIN}`
+origin as its referrer. Clicking "show video" or "show media" loads the
+provider's own player, `youtube-nocookie.com`, `player.vimeo.com`,
+Dailymotion, SoundCloud and the like. A Music results page fetches its
+Wikimedia Commons audio from `upload.wikimedia.org` as soon as it shows,
+with no click. AdGuard blocking those hosts breaks only those features.
 
 **BentoPDF** is its self-hosted build: every PDF tool, and none of
 bentopdf.com's own pages. Its Office conversions, Word, Excel, PowerPoint and
@@ -119,13 +132,15 @@ LibreOffice and pandoc, images through ImageMagick, Inkscape and others,
 ebooks through calibre, audio and video through ffmpeg. It has its own sign-in
 behind the gateway's: one account, made by whoever opens it first, and no
 registration after it; every member signs in with that account
-(docs/02-install.md). Two files of a job convert at a time, and two
-documents converted at once share LibreOffice's one profile, so a batch of
-documents loses every other file (AGENTS.md section 7): convert documents
-one file at a time until that is closed. Uploads and results are deleted after a
-day, and are in no backup. Video is slow on the VM's two cores: a one-minute
-1080p clip to WebM took over nine minutes in a test. Give the VM 3 GiB before
-turning it on (docs/01-proxmox.md, section 2).
+(docs/02-install.md). One file of a job converts at a time, and every
+LibreOffice conversion, whichever job or member it is for, waits for the one
+before it to finish: all of them share one LibreOffice profile, on which a
+second running at once fails its file. `config/static/convertx/soffice`,
+mounted ahead of the image's own on its `PATH`, takes them in turn
+(AGENTS.md section 5). Uploads and results are deleted after a day, and are
+in no backup. Video is slow on the VM's two cores: a one-minute 1080p clip
+to WebM took over nine minutes in a test. Give the VM 3 GiB before turning
+it on (docs/01-proxmox.md, section 2).
 
 **changedetection.io** (`watch`) fetches each watched page on its schedule
 and notifies on a change. It fetches plainly, without a browser, so a page

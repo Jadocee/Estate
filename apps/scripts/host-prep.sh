@@ -67,10 +67,10 @@ install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 while IFS= read -r dir; do
   install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
 done < <(apps_dirs)
-# backup.sh makes BACKUP_DEST at its first run; until then, the nearest
-# directory that exists is the filesystem it will land on. One disk is this
-# VM's design (docs/01-proxmox.md, section 4): the archives undo a mistake
-# made in an app, and only the off-box copy outlives the disk.
+# backup.sh or restore.sh makes BACKUP_DEST at its first run; until then,
+# the nearest directory that exists is the filesystem it will land on. One
+# disk is this VM's design (docs/01-proxmox.md, section 4): the archives undo
+# a mistake made in an app, and only the off-box copy outlives the disk.
 backup_on="${BACKUP_DEST}"
 until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
 if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]] &&

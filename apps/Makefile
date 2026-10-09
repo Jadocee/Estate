@@ -45,7 +45,7 @@ smoke: ## Prove the running stack works and does not leak
 backup: ## Back up CONFIG_ROOT now
 	@sudo ./scripts/backup.sh
 
-backup-push: ## Copy the newest backup off the VM, encrypted (needs BACKUP_OFFBOX_REMOTE)
+backup-push: ## Copy each new backup off the VM, encrypted (needs BACKUP_OFFBOX_REMOTE)
 	@sudo ./scripts/backup-push.sh
 
 drill: ## Prove the newest backup restores, touching nothing live

@@ -12,11 +12,13 @@ apt install nftables python3 python3-yaml curl sudo iproute2 kmod procps iputils
 
 Each has its use: `nft` loads the firewall; `python3-yaml` lets
 `make validate` refuse a key given twice in SearXNG's settings, which
-SearXNG would read as the last; `ip`, `modprobe` and `sysctl` are what
-`setup.sh` and `host-prep.sh` check the address and bridge filtering with;
-`ping` is the smoke test's IPv6 check; `age` encrypts `.env` into each
-archive once `BACKUP_AGE_RECIPIENT` is set, and `rclone` copies the archives
-off the VM once `BACKUP_OFFBOX_REMOTE` is (docs/01-proxmox.md, section 4).
+SearXNG would read as the last, and without it or `yq` those settings go
+unchecked, which `make validate` notes; `ip`, `modprobe` and `sysctl` are
+what `setup.sh` and `host-prep.sh` check the address and bridge filtering
+with; `ping` is the smoke test's IPv6 check; `age` encrypts `.env` into
+each archive once `BACKUP_AGE_RECIPIENT` is set, and `rclone` copies the
+archives off the VM once `BACKUP_OFFBOX_REMOTE` is (docs/01-proxmox.md,
+section 4).
 
 Docker Engine comes from Docker's own Debian repository, not Debian's
 `docker.io` package, and is installed by hand like the gateway's: follow
@@ -91,19 +93,18 @@ make setup
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
 | `stack` | you | pulls the pinned images, removes the containers of a profile switched off, recreates any started before `daemon.json` last changed, and waits for every container to be healthy; says so while ConvertX's first account is still to be made |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
+| `backup` | root | the first archive, so the smoke test finds one; the timer's first is that night |
 | `smoke` | root | proves the result |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if the
 new session cannot connect, let the 120 seconds run out and the previous table
 comes back. A step that fails names the command that resumes from it.
 
-On a first install the `smoke` step fails on three things that only time or
-you can settle, and says which:
+On a first install the `smoke` step fails on two things that only you can
+settle, and says which:
 
-- **No backup yet.** The first timed backup runs that night at 02:40. Make
-  one now with `make backup`.
 - **Proxmox's firewall** is not yet in force: docs/01-proxmox.md, section 6.
-- **ConvertX's account**, with `convert` on: step 6 below.
+- **ConvertX's account**, with `convert` on: section 4, step 6.
 
 Then `./scripts/setup.sh --from smoke`.
 
@@ -186,6 +187,8 @@ profile switched off has its containers removed by the stack step of
 included. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
 it changes.
 
-`config/static` is read by SearXNG and PrivateBin at start: after an edit
-there, `docker compose restart searxng` or `privatebin`, then
-`make validate`, which holds both files to what the stack relies on.
+`config/static` is mounted file by file, so a container keeps the file it
+started with when an edit or a `git pull` writes a new one in its place, and
+SearXNG and PrivateBin read theirs at start alone. After an edit there,
+`docker compose restart searxng`, `privatebin` or `convertx`, then
+`make validate`, which holds each file to what the stack relies on.

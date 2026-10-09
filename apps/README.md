@@ -50,12 +50,14 @@ flowchart LR
     DIRECT -.-|"dropped both ways, within each<br/>bridge too: icc off, and the<br/>published ports between them"| INGRESS
   end
 
-  DIRECT -->|"tcp 80 and 443, udp 443<br/>to the internet;<br/>DNS to DNS_SERVERS"| NET(["the internet"])
-  DIRECT -.->|"dropped: @private"| HOME(["the LAN, the Pi included"])
+  DIRECT -->|"tcp 80 and 443, udp 443<br/>to the internet"| NET(["the internet"])
+  DIRECT -.->|"dropped: @private,<br/>but DNS to DNS_SERVERS"| HOME(["the LAN, the Pi included"])
   INGRESS -.->|"dropped: no egress"| HOME
 ```
 
-Three properties carry the design, each enforced twice:
+Three properties carry the design. The VM's own firewall enforces each;
+Proxmox enforces the first again, Docker the second, and Proxmox the third
+where it keeps the LAN out:
 
 - **Only the Pi reaches the stack.** Every port binds to `VM_APPS_HOST`, and
   the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`. There
@@ -76,9 +78,10 @@ Three properties carry the design, each enforced twice:
   and must be refused each time, having first opened each from the VM
   itself as the control.
 - **What does not fetch from the web cannot reach anything, and nothing
-  reaches the LAN.** Two declared networks with pinned bridge names give two
-  egress classes: the web, for SearXNG and changedetection.io, and none. A
-  bridge Docker invents for an undeclared network is dropped both ways.
+  reaches the LAN but the resolvers' 53.** Two declared networks with pinned
+  bridge names give two egress classes: the web, for SearXNG and
+  changedetection.io, and none. A bridge Docker invents for an undeclared
+  network is dropped both ways.
   Proxmox holds the VM itself, root included, to the public internet, the
   resolvers' 53 and the Pi's 443 and 3128 from outside it:
   `make proxmox-firewall` prints a firewall for the host to keep at the VM's
@@ -95,12 +98,15 @@ Three more carry what the household meets:
   refuses every account after that one (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
-  through its image proxy, so no member's browser talks to an engine or an
-  image host. It searches by GET, so a search survives the gateway's sign-in
-  when a session has lapsed, and the gateway's `searxng` router writes no
-  access log, so none of its lines holds a query (docs/04-security.md says
-  where one may still be logged). Engines still see the home's address:
-  there is no VPN here (AGENTS.md section 5).
+  through its image proxy, so no member's browser shows an image host its
+  address. A map a member opens loads its tiles from
+  `tile.openstreetmap.org`, and a video or track a member opens plays from
+  its own site (docs/03-services.md). It searches by GET, so a search
+  survives the gateway's sign-in when a session has lapsed, and the
+  gateway's `searxng` router writes no access log, so none of its lines
+  holds a query (docs/04-security.md says where one may still be logged).
+  Engines still see the home's address: there is no VPN here (AGENTS.md
+  section 5).
 - **Nothing to lose but what the optional services keep.** SearXNG and the
   three static tools hold no state at all. PrivateBin's pastes, ConvertX's
   accounts and changedetection.io's watches are archived nightly, the
@@ -125,7 +131,8 @@ make setup
 
 `make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
 preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), the stack, the timers and the smoke test, in that order.
+`keep`), the stack, the timers, the first backup and the smoke test, in that
+order.
 `./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
 follow docs/02-install.md for each app's first run.
 
@@ -138,7 +145,7 @@ make reload          # apply a changed .env: secrets, host, firewall, containers
 make update          # pull the pinned images and recreate what changed
 make smoke           # prove it works and does not leak
 make backup          # CONFIG_ROOT now; nightly on a timer
-make backup-push     # the newest archive off the VM, encrypted; nightly once configured
+make backup-push     # each new archive off the VM, encrypted; nightly once configured
 make drill           # prove the newest backup restores, touching nothing
 make firewall-check  # the firewall loaded, and at the next boot, against .env
 make check-tags      # report pins that have moved upstream
@@ -155,6 +162,7 @@ stacks/
 config/
   static/searxng/         settings.yml, mounted read-only over SearXNG's own
   static/privatebin/      conf.php, mounted read-only
+  static/convertx/        soffice, mounted read-only: LibreOffice one conversion at a time
   templates/nftables/     table inet apps, rendered by scripts/render.sh from .env
 scripts/                  setup.sh owns the install order; each script says what it does
 docs/

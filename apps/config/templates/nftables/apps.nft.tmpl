@@ -38,6 +38,12 @@ table inet apps {
     type filter hook input priority filter; policy drop;
 
     ct state established,related accept
+    # The answers to smoke.sh's ping of ff02::1, its proof that Proxmox
+    # passes no IPv6. Each host answers from its own address, which matches
+    # no connection conntrack keeps for a ping sent to a group, and an echo
+    # reply cannot start one, so every answer is invalid: dropped below, the
+    # check could never fail. The kernel discards a reply no ping asked for.
+    iifname "${LAN_IF}" icmpv6 type echo-reply accept comment "answers to smoke.sh's ping of ff02::1"
     ct state invalid drop
     iif lo accept
 
@@ -99,11 +105,14 @@ table inet apps {
     # fetches whatever page a member asks it to watch, and checks the address
     # the watch names; this is the check that holds whatever a redirect, a
     # DNS answer or its next release does. So nothing on direct reaches the
-    # router, the NAS or Proxmox. DNS reaches the resolvers and no other LAN
-    # host. The web is HTTP, HTTPS and HTTP/3: nothing here speaks anything
-    # else, so a compromised container cannot send mail, open SSH or tunnel
-    # out on another port, and a page watched on another port is out of
-    # reach.
+    # router at its LAN address, the NAS or Proxmox. The router's own public
+    # address is public to this set, as to Proxmox's: what refuses the VM
+    # there is the router's admin interface, which answers ADMIN_SUBNET alone
+    # (the gateway's docs/05-router.md, section 11). DNS reaches the resolvers
+    # and no other LAN host. The web is HTTP, HTTPS and HTTP/3: nothing here
+    # speaks anything else, so a compromised container cannot send mail, open
+    # SSH or tunnel out on another port, and a page watched on another port is
+    # out of reach.
     iifname "apps-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
     iifname "apps-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
     iifname "apps-direct" oifname "${LAN_IF}" tcp dport { 80, 443 } accept comment "the web"

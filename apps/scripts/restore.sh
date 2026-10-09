@@ -33,9 +33,13 @@ fi
 # person's to run again, and refuses: one queued behind another is never
 # wanted.
 backup_lock "${minutes}"
+# Made here as backup.sh makes it, since only a backup makes it otherwise: on
+# a VM rebuilt from nothing, a restore or a drill of an archive fetched back
+# can come before any backup, and unpacks in here.
+install -d -m 0700 "${BACKUP_DEST}"
 archive="${1:-}"
 if [[ -z "${archive}" ]]; then
-  archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name "${APPS_ARCHIVE}" 2>/dev/null | sort | tail -n1)"
+  archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name "${APPS_ARCHIVE}" | sort | tail -n1)"
   [[ -n "${archive}" ]] || { echo "No backup found in ${BACKUP_DEST}." >&2; exit 1; }
   [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore; the newest is ${archive}." >&2; exit 2; }
 fi

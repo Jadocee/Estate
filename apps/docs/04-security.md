@@ -14,14 +14,14 @@ that - LAN traffic to the VM never crosses it. This repository does.
 
 | Layer | Stops | Proven by |
 |---|---|---|
-| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client; in a scratch namespace, the Pi reached a published port and another LAN host did not (AGENTS.md section 8) |
 | Forward chain: anything else from `LAN_IF` dropped | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
 | Inter-container communication off on both networks | one container reaching another on its own network | `host-prep.sh` creates each so and refuses one made otherwise; smoke test: each network's option, and a probe on each network opening no container's address |
 | Forward chain: drops within each bridge and both ways between the two | the same on a network recreated without the option; a container reaching one on the other network; and any container reaching another through a published port, which Docker would DNAT for it as for the Pi | `validate.sh` requires each drop, and no rule ahead of it, as nft lists the chain, that could take the traffic first; smoke test: a probe on each network opens no container's address and no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing both locks above unseen | `host-prep.sh` persists both and fails when the value does not read 1; smoke test reads it |
-| `apps_direct`: the web alone | SearXNG's image proxy or changedetection.io reaching the router, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names; mail, SSH or a tunnel on any other port; DNS to any resolver but `DNS_SERVERS` | smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS`, and the Pi's 443 and 80 refuse it, each refusal held to the VM itself opening the same target |
+| `apps_direct`: the web alone | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names; mail, SSH or a tunnel on any other port; DNS to any resolver but `DNS_SERVERS` | smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS`, and the Pi's 443 and 80 refuse it, each refusal held to the VM itself opening the same target |
 | `apps_ingress`: no egress | the static tools, PrivateBin and ConvertX reaching anything at all | smoke test: no internet, no Pi, no resolver, no name |
 | Only SearXNG and changedetection.io on `apps_direct` | a service gaining a way out by joining it | `validate.sh` (`EGRESS`) |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the stacks, `APPS_NETWORKS` and the template |
@@ -34,7 +34,9 @@ that - LAN traffic to the VM never crosses it. This repository does.
 
 Every "smoke test" row was also run against stand-ins for the LAN, the Pi and
 the internet before release, and each negative one was made to fail on
-purpose: AGENTS.md section 8 records what was run and what it showed.
+purpose but the IPv6 neighbour check, which this test kernel, having no
+IPv6, could not run: AGENTS.md section 8 records what was run and what it
+showed.
 
 ## Why forward authentication is the lock here
 
@@ -84,7 +86,11 @@ From a WireGuard peer all five must time out, SSH and ping included, and
 - **Two services fetch on a member's behalf.** SearXNG's image proxy fetches
   an image a result names, from the home's address, and changedetection.io
   any public page a member gives it. Each is held to public addresses by the
-  firewall, whatever the URL, a redirect or a DNS answer says.
+  firewall, whatever the URL, a redirect or a DNS answer says. The router's
+  own WAN address is public to this firewall and to Proxmox's, so a URL
+  naming it reaches the router from inside; what refuses the VM there is
+  the router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
+  docs/05-router.md, section 11).
 - **The search engines see the home's address**, and a household is small.
   SearXNG keeps the devices out of it, not the house (AGENTS.md section 5).
   A search typed with no Authentik session may be logged once on the

@@ -98,15 +98,22 @@ services:
       HTTP_ALLOWED: "false"
       # Uploads and results go after a day, as they would by default.
       AUTO_DELETE_EVERY_N_HOURS: "24"
-      # Two files of a job at a time, one per core, where the default starts
-      # every file of the job at once. LibreOffice and calibre take hundreds
-      # of megabytes each, so a batch of documents would take the VM's
-      # memory (converters/main.js at v0.19.0).
-      MAX_CONVERT_PROCESS: "2"
+      # One file of a job at a time, where the default, 0, starts every file
+      # of the job at once (converters/main.js at v0.19.0). Every LibreOffice
+      # run shares the one profile UserInstallation names, and two at once
+      # fail one of each pair: six documents in one job gave three PDFs at 2,
+      # and six at 1, peaking at 113 MiB against 182 (AGENTS.md section 8).
+      # Jobs still run side by side, each with its own count, so soffice
+      # itself waits on a lock (config/static/convertx/soffice).
+      MAX_CONVERT_PROCESS: "1"
     volumes:
       # Its SQLite database of accounts and jobs, and every upload and
       # result until AUTO_DELETE_EVERY_N_HOURS removes it.
       - ${CONFIG_ROOT}/convertx:/app/data
+      # In /usr/local/bin, first on the image's PATH and with no soffice of
+      # its own, so each LibreOffice conversion waits for the one before it
+      # to finish. Executable by every account, as git checks it out.
+      - ../config/static/convertx/soffice:/usr/local/bin/soffice:ro
     ports:
       - ${VM_APPS_HOST}:8085:3000
     # Everything it converts arrives from the browser; nothing it does goes

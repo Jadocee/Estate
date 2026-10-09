@@ -23,7 +23,7 @@ gateway's docs/08-proxmox.md, section 10).
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` | nothing is passed through here, so either would run it; these are the media VM's, so the host has one kind of guest and one procedure |
-| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts two files of a job at a time, and nothing else here is busy for long |
+| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in the test, AGENTS.md section 8), and nothing else here is busy for long |
 | Memory (Memory) | 2 GiB; 3 GiB with the `convert` profile; ballooning may stay on | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). No device is passed through, so the balloon can give memory back |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 1.3 GB for the core to 8.8 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
@@ -57,15 +57,15 @@ Measured on the stack with every profile on, after a minute's idle
 | SearXNG | 95 MiB | a search asks each engine at once; its caches are in a 64 MiB `/tmp` |
 | changedetection.io | 61 MiB | one fetch per watch as each falls due, without a browser |
 | PrivateBin | 29 MiB | - |
-| ConvertX | 27 MiB | 182 MiB for six documents through LibreOffice; 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes; both with its page cache and `/tmp` |
+| ConvertX | 27 MiB | 113 MiB for six documents through LibreOffice, one at a time (182 MiB two at a time); 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes; each with its page cache and `/tmp` |
 | CyberChef, IT-Tools, BentoPDF | 5, 5 and 3 MiB | each serves files; the work is in the browser |
 
 So the core needs little: 2 GiB leaves Debian, Docker and the page cache
 their share. ConvertX is the exception. Its converters run in the container,
-LibreOffice, calibre and ffmpeg each taking hundreds of megabytes, two files
-of a job at a time, and its `/tmp` is a tmpfs of up to 512 MiB, held in
-memory. Give the VM 3 GiB before adding `convert` to `COMPOSE_PROFILES`: in
-the VM's **Hardware > Memory**, then shut it down and start it from Proxmox.
+LibreOffice, calibre and ffmpeg each taking hundreds of megabytes, one file
+at a time, and its `/tmp` is a tmpfs of up to 512 MiB, held in memory. Give
+the VM 3 GiB before adding `convert` to `COMPOSE_PROFILES`: in the VM's
+**Hardware > Memory**, then shut it down and start it from Proxmox.
 
 The images take the disk, unpacked: SearXNG 382 MB, BentoPDF 401 MB, IT-Tools
 340 MB and CyberChef about 185 MB for the core; PrivateBin 215 MB;
@@ -84,7 +84,8 @@ dropping that line rewrite files as they start, which their read-only roots
 refuse, so the kernel keeps IPv6 instead, and `host-prep.sh` refuses one
 without it. Nothing passes over it all the same: Proxmox's firewall for this
 VM (section 6) accepts no IPv6 either way, and `make smoke` fails if a LAN
-host answers the VM over it.
+host answers the VM over it. That check was never run before release, as
+the test kernel had no IPv6; section 6, step 5 has you see it fail once.
 
 If `host-prep.sh` says the kernel has no IPv6, the VM was booted with
 `ipv6.disable=1`. Remove that from `GRUB_CMDLINE_LINUX` (and
@@ -141,7 +142,8 @@ small root filesystem.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
    expire old versions and the probes, as the push only ever adds.
 5. `make reload`. Its `schedule` step installs the timer, and
-   `make backup-push` sends tonight's archive now.
+   `make backup-push` sends the newest archive now. Each run after it sends
+   every archive made since the last one it sent (docs/05-operations.md).
 
 **Fetching one back**, on any machine with rclone, age and the private key:
 
@@ -251,6 +253,14 @@ grant it.
    the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,
    does not, and no IPv6 neighbour answers. From a LAN machine outside
    `ADMIN_SUBNET`, the VM no longer answers ping (docs/04-security.md).
+
+   The IPv6 line was never seen to fail before release (AGENTS.md section
+   8), so see it fail once here. Set the VM's **Firewall > Options >
+   Firewall** to No, which lifts this layer at once while table inet apps
+   stays in force, and run `sudo make smoke`: it must name the Pi's 80 and
+   each LAN host that answered `ff02::1`. Set it back to Yes and run it
+   again. Linux answers a multicast ping by default; on a LAN where no host
+   does, none is named, and the IPv6 line proves nothing there.
 
 Proxmox does not read `.env`. When `VM_APPS_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` or `DNS_SERVERS` changes, print and write the file again. What

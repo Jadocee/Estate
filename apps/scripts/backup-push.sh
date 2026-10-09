@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Copies the newest backup off the VM, encrypted.
+# Copies each new backup off the VM, encrypted.
 #
-#   ./scripts/backup-push.sh            push the newest backup, once
-#   ./scripts/backup-push.sh --force    push it again even if it already went
+#   ./scripts/backup-push.sh            push every archive since the last pushed
+#   ./scripts/backup-push.sh --force    push the newest again even if it went
 #
 # Ported from the gateway's scripts/backup-push.sh. This VM has one disk, and
 # BACKUP_DEST is on it (docs/01-proxmox.md, section 4): the nightly archives
@@ -103,8 +103,6 @@ find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name '.push-*.age' -delete
 mapfile -d '' archives < <(find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name "${APPS_ARCHIVE}" -print0 | sort -rz)
 NEWEST="${archives[0]:-}"
 [[ -n "${NEWEST}" ]] || { echo "No backup found under ${DEST} to push." >&2; exit 1; }
-STAMP="$(basename "${NEWEST}")"
-MARKER="${NEWEST}.pushed"
 
 # A typo in the remote's name otherwise only shows up as a transfer failure
 # several minutes in. Captured, not piped into grep -q: under pipefail grep
@@ -170,73 +168,105 @@ probe_delete() {
 # The marker sits beside the archive it describes, as apps-<stamp>.tar.gz.pushed,
 # not in a state file elsewhere: backup.sh's prune removes it with its own
 # archive, so there is nothing to go stale, and `ls -a` over BACKUP_DEST shows
-# which archives made it off the VM. An archive already pushed is probed
-# again all the same: a re-run after a failed probe, or a night with no new
-# backup, otherwise succeeded without asking.
-if [[ -f "${MARKER}" && ${FORCE} -eq 0 ]]; then
-  echo "${STAMP} has already been pushed:"
-  sed 's/^/    /' "${MARKER}"
-  echo "Re-send it with --force."
-  probe_delete
-  exit 0
+# which archives made it off the VM.
+#
+# Every archive newer than the newest pushed goes, oldest first, not the
+# newest alone. After a night the VM was off, this timer and the backup's
+# each catch up after a random delay of their own (RandomizedDelaySec=, which
+# systemd.timer(5) applies to a catch-up too), so the push may run before the
+# day's backup and find yesterday's archive already pushed. Sending only the
+# newest, the next night's push would then pass the day's archive over for
+# good, as it would one whose push failed. Oldest first, so the newest pushed
+# always marks where the next run starts. With none pushed yet, the newest
+# alone: the first push after the remote is set up sends one archive, not
+# BACKUP_KEEP of them.
+todo=()
+for archive in "${archives[@]}"; do
+  [[ -f "${archive}.pushed" ]] && break
+  todo=("${archive}" "${todo[@]}")
+done
+(( ${#todo[@]} < ${#archives[@]} )) || todo=("${NEWEST}")
+
+# With nothing new, the remote is probed all the same: a re-run after a
+# failed probe, or a night with no new backup, otherwise succeeded without
+# asking.
+if (( ${#todo[@]} == 0 )); then
+  if (( FORCE == 0 )); then
+    echo "$(basename "${NEWEST}") has already been pushed:"
+    sed 's/^/    /' "${NEWEST}.pushed"
+    echo "Re-send it with --force."
+    probe_delete
+    exit 0
+  fi
+  todo=("${NEWEST}")
 fi
 
-TARGET="${BACKUP_OFFBOX_REMOTE%/}/${STAMP}.age"
-# Staged with a leading dot, so APPS_ARCHIVE never matches a half-written
-# encryption, and the sweep above finds one a killed push left.
-STAGE="${DEST}/.push-${STAMP}.age"
-trap 'rm -f "${STAGE}"' EXIT
+for archive in "${todo[@]}"; do
+  STAMP="$(basename "${archive}")"
+  MARKER="${archive}.pushed"
+  TARGET="${BACKUP_OFFBOX_REMOTE%/}/${STAMP}.age"
+  # Staged with a leading dot, so APPS_ARCHIVE never matches a half-written
+  # encryption, and the sweep above finds one a killed push left.
+  STAGE="${DEST}/.push-${STAMP}.age"
+  trap 'rm -f "${STAGE}"' EXIT
 
-# Cleared before the attempt, not after it. --force exists for "I do not trust
-# what is up there", so a forced push that then fails must not leave a marker
-# behind claiming the archive is safely off the VM.
-rm -f "${MARKER}"
+  # Cleared before the attempt, not after it. --force exists for "I do not
+  # trust what is up there", so a forced push that then fails must not leave a
+  # marker behind claiming the archive is safely off the VM.
+  rm -f "${MARKER}"
 
-echo "Encrypting ${STAMP} to ${BACKUP_AGE_RECIPIENT}"
-# The archive is already one compressed file, so this only wraps it. age is
-# public-key: the private half is not on the VM, so a compromise of this host
-# cannot read back what it pushed.
-age -r "${BACKUP_AGE_RECIPIENT}" -o "${STAGE}" "${NEWEST}"
-chmod 600 "${STAGE}"
-bytes="$(stat -c %s "${STAGE}")"
-sha="$(sha256sum "${STAGE}" | cut -d' ' -f1)"
+  echo "Encrypting ${STAMP} to ${BACKUP_AGE_RECIPIENT}"
+  # The archive is already one compressed file, so this only wraps it. age is
+  # public-key: the private half is not on the VM, so a compromise of this
+  # host cannot read back what it pushed.
+  age -r "${BACKUP_AGE_RECIPIENT}" -o "${STAGE}" "${archive}"
+  chmod 600 "${STAGE}"
+  bytes="$(stat -c %s "${STAGE}")"
+  sha="$(sha256sum "${STAGE}" | cut -d' ' -f1)"
 
-echo "Uploading ${bytes} bytes to ${TARGET}"
-# copyto, never sync. sync makes the remote mirror this host, which means a
-# wrong VM deletes every off-box copy - the one thing an off-box copy exists to
-# survive. That stops this script deleting anything, and nothing more: root on
-# a compromised VM reads the same rclone.conf. What keeps the copies is a
-# credential that cannot delete, with retention set on the far side by another
-# one; the probe after the upload asks the remote whether that is so.
-rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
-  --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
-  --stats-one-line --stats 5m
+  echo "Uploading ${bytes} bytes to ${TARGET}"
+  # copyto, never sync. sync makes the remote mirror this host, which means a
+  # wrong VM deletes every off-box copy - the one thing an off-box copy exists
+  # to survive. That stops this script deleting anything, and nothing more:
+  # root on a compromised VM reads the same rclone.conf. What keeps the copies
+  # is a credential that cannot delete, with retention set on the far side by
+  # another one; the probe after the uploads asks the remote whether that is so.
+  rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
+    --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
+    --stats-one-line --stats 5m
 
-# rclone verifies the transfer hash on backends that expose one, but not on all
-# of them, so the object is looked at again afterwards. A push that reports
-# success and left nothing there is the failure this whole script exists to
-# prevent, and it must be able to fail.
-# The || is not decoration: rclone exits 3 on a missing object, which under
-# set -e would abort here with rclone's message and never reach the comparison
-# below. Its stderr still shows; the check gets to state the actual problem.
-remote_bytes="$(rclone lsf --format s "${TARGET}" | tr -d '[:space:]')" || remote_bytes=""
-if [[ "${remote_bytes}" != "${bytes}" ]]; then
-  echo "Uploaded ${bytes} bytes but the remote reports '${remote_bytes:-nothing}'." >&2
-  exit 1
-fi
+  # rclone verifies the transfer hash on backends that expose one, but not on
+  # all of them, so the object is looked at again afterwards. A push that
+  # reports success and left nothing there is the failure this whole script
+  # exists to prevent, and it must be able to fail. An older archive that
+  # fails here stops the run before the newer ones, and leaves its marker
+  # unwritten, so the next run starts from it again.
+  # The || is not decoration: rclone exits 3 on a missing object, which under
+  # set -e would abort here with rclone's message and never reach the
+  # comparison below. Its stderr still shows; the check gets to state the
+  # actual problem.
+  remote_bytes="$(rclone lsf --format s "${TARGET}" | tr -d '[:space:]')" || remote_bytes=""
+  if [[ "${remote_bytes}" != "${bytes}" ]]; then
+    echo "Uploaded ${bytes} bytes but the remote reports '${remote_bytes:-nothing}'." >&2
+    exit 1
+  fi
 
-cat > "${MARKER}" <<MARKER
+  cat > "${MARKER}" <<MARKER
 remote=${TARGET}
 pushed=$(date -Is)
 bytes=${bytes}
 sha256=${sha}
 recipient=${BACKUP_AGE_RECIPIENT}
 MARKER
-chmod 600 "${MARKER}"
+  chmod 600 "${MARKER}"
+  # An encrypted copy of each archive would otherwise sit beside it until the
+  # last one is up.
+  rm -f "${STAGE}"
 
-echo "Pushed ${STAMP} (${bytes} bytes, sha256 ${sha:0:16}...)"
+  echo "Pushed ${STAMP} (${bytes} bytes, sha256 ${sha:0:16}...)"
+done
 
 probe_delete
-echo "Fetch it back with: rclone copyto ${TARGET} ./${STAMP}.age"
-echo "Then:               age -d -i <private-key> -o ${STAMP} ${STAMP}.age"
-echo "and prove it:       sudo ./scripts/restore.sh --drill ./${STAMP}"
+echo "Fetch one back with: rclone copyto ${TARGET} ./${STAMP}.age"
+echo "Then:                age -d -i <private-key> -o ${STAMP} ${STAMP}.age"
+echo "and prove it:        sudo ./scripts/restore.sh --drill ./${STAMP}"

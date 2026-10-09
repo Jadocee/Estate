@@ -18,7 +18,8 @@ source "${ROOT}/scripts/lib.sh"
 
 # selfhost-media's order without its VPN and media steps: nothing here is
 # seeded before it starts, and no app is configured through its API after.
-STEPS=(preflight env validate host firewall stack schedule smoke)
+# A first backup comes before the smoke test, which media's does not ask for.
+STEPS=(preflight env validate host firewall stack schedule backup smoke)
 declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env"
@@ -27,6 +28,7 @@ declare -A WHAT=(
   [firewall]="table inet apps, with a 120-second revert unless kept (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
   [schedule]="the backup, drill and smoke timers, and the off-box push once configured (root)"
+  [backup]="the first archive, so the smoke test finds one (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
 RELOAD_STEPS=(env validate host firewall stack schedule)
@@ -216,6 +218,10 @@ step_stack() {
   fi
 }
 step_schedule() { as_root ./scripts/schedule.sh; }
+# smoke.sh fails while BACKUP_DEST holds no archive from the last 26 hours,
+# and the timer's first is tonight's. Not a reload step: a running stack has
+# one.
+step_backup() { as_root ./scripts/backup.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 
 # --- run --------------------------------------------------------------------
