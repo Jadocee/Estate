@@ -18,7 +18,7 @@ that - LAN traffic to the VM never crosses it. This repository does.
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client; `validate.sh` walks the rendered table, as the kernel evaluates it, and fails any other source reaching a container; in the stand-in house, the Pi reached all seven published ports, and a television and an admin machine none (AGENTS.md section 8) |
 | Forward chain: anything else from `LAN_IF` dropped | a LAN host routing to container addresses directly, or through the VM to another LAN host | the same rule, and the same walk; nothing else from the LAN is forwarded |
-| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET`, and every container, reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every TCP and UDP flow to the VM, from the LAN over IPv4 and IPv6 and from each bridge; in the stand-in house, the Pi and the admin machine reached the VM's 22 and a television did not; the check below |
+| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET`, and every container, reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM, TCP, UDP, ICMP of a type the chain does not list and other protocols, from the LAN over IPv4 and IPv6 and from each bridge; in the stand-in house, the Pi and the admin machine reached the VM's 22 and a television did not; the check below |
 | Inter-container communication off on both networks | one container reaching another on its own network | `host-prep.sh` creates each so and refuses one made otherwise; smoke test: each network's option, and a probe on each network opening no container's address |
 | Forward chain: drops within each bridge and both ways between the two | the same on a network recreated without the option; a container reaching one on the other network; and any container reaching another through a published port, which Docker would DNAT for it as for the Pi | `validate.sh` requires each drop, and no rule ahead of it, as nft lists the chain, that could take the traffic first, and its walk fails any flow from one container to another; smoke test: a probe on each network opens no container's address and no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing both locks above unseen | `host-prep.sh` persists both and fails when the value does not read 1; smoke test reads it |
@@ -39,8 +39,10 @@ the internet before release, piece by piece and then in a stand-in house
 around the whole stack, and each negative one was made to fail on purpose
 but the IPv6 neighbour check, which this test kernel, having no IPv6, could
 not run. `validate.sh`'s walk of the table failed 45 templates made wrong
-on purpose, and `smoke.sh`'s classes with one taken out. AGENTS.md section
-8 records what was run and what it showed, and what the walk does not see.
+on purpose, then 24 more it had let pass, ICMP, other protocols and a second
+table in the file among them, and `smoke.sh`'s classes with one taken out.
+AGENTS.md section 8 records what was run and what it showed, and what the
+walk does not see.
 
 ## Why forward authentication is the lock here
 

@@ -108,9 +108,10 @@ never an address at home, and to no container (section 5).
 2. **A published port is filtered in `forward`, never in `input`.** Docker
    DNATs it before routing, so it never reaches `input`: a rule there reads
    as protection and enforces nothing. This is the gateway's invariant 11.
-   `validate.sh` walks the rendered table (section 5) and fails any TCP or
-   UDP flow from `LAN_IF` that reaches a container other than the Pi's,
-   DNAT'd, and any the VM would route from one LAN host to another.
+   `validate.sh` walks the rendered table (section 5) and fails any flow
+   from `LAN_IF`, TCP, UDP, ICMP or another protocol, that reaches a
+   container other than the Pi's, DNAT'd, and any the VM would route from
+   one LAN host to another.
 3. **No container reaches another.** Both networks are declared with icc
    `false` in `APPS_NETWORKS`; `host-prep.sh` creates them with
    `com.docker.network.bridge.enable_icc=false` and refuses an existing one
@@ -135,10 +136,10 @@ never an address at home, and to no container (section 5).
    send nothing. `validate.sh` fails any other service on `apps_direct`
    (`EGRESS` in its invariants), and walks the rendered table, holding each
    declared network to its class in `smoke.sh`'s `EGRESS` and failing any
-   flow to the home ranges, whatever `@private` holds; `smoke.sh` fails
-   `apps_direct` reaching 1.1.1.1's 53, an answer from 1.1.1.1 directly, or
-   the Pi's 443 or 80, and `apps_ingress` reaching the internet, the Pi, the
-   resolvers or a name.
+   flow to the home ranges, of any protocol, whatever `@private` holds;
+   `smoke.sh` fails `apps_direct` reaching 1.1.1.1's 53, an answer from
+   1.1.1.1 directly, or the Pi's 443 or 80, and `apps_ingress` reaching the
+   internet, the Pi, the resolvers or a name.
 5. **Networks are external, declared once** in `APPS_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
    Every service declares its networks; Compose's project default network
@@ -192,7 +193,10 @@ never an address at home, and to no container (section 5).
 11. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
     `firewall.sh` replaces `table inet apps` and nothing else, restores only
     that table on revert, and installs a drop-in so that stopping
-    `nftables.service` deletes that table alone.
+    `nftables.service` deletes that table alone. The rendered file holds
+    that table and nothing else: `validate.sh` loads it in a scratch
+    namespace after stand-ins for the five tables Docker keeps, and fails
+    one that defines another table or flushes, deletes or adds to theirs.
 12. **A check must be able to fail.** Every check in `validate.sh` and
     `smoke.sh` was made to fail on purpose, but those section 8 lists as not
     run. A check that cannot run says so and does not count as a pass.
@@ -219,10 +223,12 @@ never an address at home, and to no container (section 5).
     reaches a service on the VM itself. `smoke.sh` cannot see this chain
     from the VM, and `firewall.sh` checks only the Pi's accept, so
     `validate.sh` walks it: it fails the chain's policy anything but drop,
-    and any TCP or UDP flow from `LAN_IF`, over IPv4 or IPv6, or from a
-    bridge, that reaches the VM but SSH from those two. Until 2026-10-09
-    nothing checked it: an accept of all of `LAN_IF`, and SSH from the whole
-    LAN, each passed `make validate` (section 8).
+    and any flow from `LAN_IF`, over IPv4 or IPv6, or from a bridge, that
+    reaches the VM but SSH from those two and the ICMP types the chain
+    lists, which the walk holds fixed: another ICMP type, or another
+    protocol, accepted fails. Until 2026-10-09 nothing checked it: an accept
+    of all of `LAN_IF`, and SSH from the whole LAN, each passed
+    `make validate` (section 8).
 
 ---
 
@@ -309,7 +315,7 @@ owner's design of that day.
 | **`br_netfilter` loaded and `net.bridge.bridge-nf-call-iptables = 1` persisted** by `host-prep.sh` (`/etc/modules-load.d/apps.conf`, `/etc/sysctl.d/90-apps.conf`) | A packet between two containers on one bridge is switched, not routed, and meets the forward hook, the template's drops and Docker's icc rule alike, only through `br_netfilter` with that sysctl at 1. Docker normally sets it; the table does not rely on that. `systemd-sysctl` runs after `systemd-modules-load`, so a boot has the module before the setting | At 0 both locks within a bridge see nothing, and every check above still reads the configuration as right; `smoke.sh` fails it |
 | **Direct egress is the web alone**: TCP 80 and 443 and UDP 443 to addresses outside the private set, DNS to `DNS_SERVERS` and no other resolver | Decided on 2026-10-09, narrower than the media VM's "anything public". SearXNG's image proxy fetches whatever image URL a result names, following redirects, with no private-address check (`webapp.py` L991-1059 at 2026.9.23-3cd69d30e). changedetection.io fetches whatever a member asks it to watch; 0.60.7 refuses a private or reserved address before it connects, at the address the watch names and at each redirect (`is_fetch_url_allowed` in `validate_url.py`, which resolves the name afresh, and the redirect loop in `content_fetchers/requests.py`; seen in the stand-in house, section 8), unless `ALLOW_IANA_RESTRICTED_ADDRESSES` is true, but it looks the name up again to connect, and a later release may check less. So the firewall's private set is what holds after SearXNG's redirects, and against a DNS answer that changes between check and connection, a parser difference or a release, the router's own public address aside (section 7, item 24). Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised container cannot send mail, open SSH or tunnel out on another port. SearXNG's engines that use HTTP/3 fall back to TCP | Widening it to every port lets a compromised container out on anything; dropping the private set turns the image proxy into a way to the router, the NAS and Proxmox. A watch on another port, or on an address at home, fails: by design, and docs/03-services.md says so |
 | Bridges accepted **by name**; any other bridge dropped both ways; and **`docker0`, for an ad hoc `docker run` or a `docker build`, held to DNS to `DNS_SERVERS` and the internet on any port**, never an address at home and no container | The networks are declared, with their bridge names pinned; a Compose default network or a hand-made one sends and receives nothing. selfhost-media's rule, but for `docker0`, decided on 2026-10-09 after the stand-in run: media's template accepts it both ways, as this one did, and in a scratch namespace a container on it then reached the Pi's 443, a LAN host and a container on `apps-ingress` (section 8). A troubleshooting container is run there by hand, and a build step runs whatever a package's install script says; neither has business with the router, the NAS, Proxmox or a published port here past the gateway's sign-in. So `docker0` is held to direct's rule, DNS to the resolvers and nothing in the private set, but not narrowed to the web as direct is: a build fetches from wherever its steps name, and a troubleshooting container may be there to test another port. Its last rule drops whatever else it sends, and the undeclared-bridge drops that follow refuse anything new into it but the Pi's DNAT'd connections. `validate.sh` walks it (section 3, item 5) | A `br-*` wildcard trusts whatever Docker creates next; `docker0` accepted both ways again hands any ad hoc container or build step the house and every published port here, around forward authentication; narrowed to the web, a build that fetches from another port fails |
-| **`validate.sh` walks table inet apps as the kernel evaluates it**, over some 61,000 TCP and UDP flows with the test `.env`, and holds each to the model section 3 records; a rule it cannot read fails | Decided on 2026-10-09, after the stand-in run showed an accept of all of `LAN_IF` in the input chain, and SSH accepted from the whole LAN, each passing `make validate` (section 8): that `nft` parses a file says nothing of what it does, `smoke.sh` cannot see the input chain from the VM, and `firewall.sh` checks only the Pi's accept. The walk takes the listing `nft` gives of the table loaded in a scratch namespace: every chain on a hook sees each new connection, the first verdict in each decides, else its policy, a drop in any is final, and `jump` and `goto` are followed. Each flow is held to its place in the model: SSH from the Pi and `ADMIN_SUBNET` on `LAN_IF`, and nothing else to the VM itself; the Pi, DNAT'd, the one way from the LAN to a container, and nothing routed LAN to LAN; out of `LAN_IF`, each declared network as `smoke.sh`'s `EGRESS` classes it, read from its `declare -A` line, and `docker0` to `DNS_SERVERS`' 53 and the internet; no container to another; a stand-in undeclared bridge to and from nothing, the Pi's DNAT'd connection into it or `docker0` neither required nor refused. Every address and port the table names is tried at its edges and either side, and an address inside a bridge's subnet as a container there as well, since a service given that address is the one a rule keyed on it lets through; a named set is read as what it holds, for interfaces and protocols as for addresses and ports. The flows are TCP and UDP: an accept keyed on ICMP or another protocol alone is not seen, nor is another table in the same file (section 7, item 27). The home ranges are fixed in the walk, not read from `@private`, so a range taken out of the set fails. A match, statement or hook it does not model, such as a mark, a raw payload, a rate-limited verdict or a chain on `output`, fails by name, as does a network with no `EGRESS` class. Forwarded IPv6 is not walked: no network here has it, and Proxmox drops it. Where `nft` cannot list the table it is a note, as the forward chain's order check is | A grep for the rules expected passes a rule added above them, or one widened beside them; a walk that passed over what it cannot read would let a `meta mark` accept through unseen; reading the home ranges from `@private` passes a set with one taken out |
+| **`validate.sh` walks table inet apps as the kernel evaluates it**, over some 77,000 flows with the test `.env`, and holds each to the model section 3 records; a rule it cannot read fails | Decided on 2026-10-09, after the stand-in run showed an accept of all of `LAN_IF` in the input chain, and SSH accepted from the whole LAN, each passing `make validate` (section 8): that `nft` parses a file says nothing of what it does, `smoke.sh` cannot see the input chain from the VM, and `firewall.sh` checks only the Pi's accept. The walk takes the listing `nft` gives of the table loaded in a scratch namespace: every chain on a hook sees each new connection, the first verdict in each decides, else its policy, a drop in any is final, and `jump` and `goto` are followed. Each flow is held to its place in the model: SSH from the Pi and `ADMIN_SUBNET` on `LAN_IF`, and nothing else to the VM itself but the ICMP types the input chain lists; the Pi, DNAT'd, the one way from the LAN to a container, and nothing routed LAN to LAN; out of `LAN_IF`, each declared network as `smoke.sh`'s `EGRESS` classes it, read from its `declare -A` line, and `docker0` to `DNS_SERVERS`' 53 and the internet; no container to another; a stand-in undeclared bridge to and from nothing, the Pi's DNAT'd connection into it or `docker0` neither required nor refused. Every address and port the table names is tried at its edges and either side, and an address inside a bridge's subnet as a container there as well, since a service given that address is the one a rule keyed on it lets through; a named set is read as what it holds, for interfaces and protocols as for addresses and ports. The flows are TCP and UDP at those ports, every ICMP and ICMPv6 type `nft` has a name for, and GRE, ESP, AH, SCTP and any other protocol the table names, without ports; a `th` port, which in another protocol's header is something else, GRE's protocol for one, is read only in a rule that keeps to TCP and UDP. The home ranges are fixed in the walk, not read from `@private`, so a range taken out of the set fails; so are the ICMP types the input chain may take, so one added to the table fails until it is added to the walk. The file is held to table inet apps alone: loaded in the scratch namespace after stand-ins for the five tables Docker 29 keeps through iptables-nft, it fails if the ruleset then holds another table, or theirs are not as they were, as `flush ruleset` would leave them (section 7, item 27). A match, statement or hook it does not model, such as a mark, a raw payload, a verdict map, a rate-limited verdict or a chain on `output`, fails by name, as does a network with no `EGRESS` class. Forwarded IPv6 is not walked: no network here has it, and Proxmox drops it. Where `nft` cannot list the table it is a note, as the forward chain's order check is | A grep for the rules expected passes a rule added above them, or one widened beside them; a walk that passed over what it cannot read would let a `meta mark` accept through unseen; reading the home ranges from `@private` passes a set with one taken out; listing the one table passes a second in the file, and walking TCP and UDP alone an accept of ICMP or GRE |
 | **All seven services read-only, with no capability, as a numeric account**: SearXNG as `977:977`, the three static tools as `101:101`, and PrivateBin, ConvertX and changedetection.io as `PUID:PGID` | Decided on 2026-10-09, departing from the design's PrivateBin as `65534:82` and ConvertX started as root to drop to `PUID`. SearXNG's image runs as root with Docker's default capabilities and its entrypoint drops neither; the static tools are already 101 in their images, pinned so a later image that starts as root does not. Run as `PUID`, every tree in `CONFIG_ROOT` has one owner, which `host-prep.sh` creates and `restore.sh` gives back with one `chown`. Tested at the pins (section 8): PrivateBin 2.0.6's s6, nginx and php-fpm ran as 2000 and wrote a paste 2000:2000 0640; ConvertX v0.19.0, with `PUID` unset so its entrypoint skips `usermod` and `gosu`, converted with LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg as 2000:2000 with `UMASK` honoured; changedetection.io 0.60.7 wrote its datastore as 2000:2000. Every container showed `CapEff` and `CapBnd` zero and `touch /` refused | Giving ConvertX `PUID` back: its entrypoint runs `usermod` as no root, on a read-only root, and stops (`validate.sh` fails it, `ABSENT`). Running PrivateBin as `65534:82` splits `CONFIG_ROOT` between two owners, and the restore's `chown` locks PrivateBin out of its pastes |
 | **The VM's kernel keeps IPv6**, and the three nginx images keep their own `listen [::]:8080` | BentoPDF's, IT-Tools' and PrivateBin's nginx stop at start when a listen cannot open, and their switches for dropping that line rewrite files at start, which a read-only root refuses; a copy of upstream's nginx configuration in git would drift at every image bump. So the kernel keeps IPv6, `host-prep.sh` refuses one without it, and Proxmox's firewall accepts no IPv6 either way. SearXNG and changedetection.io bind `0.0.0.0` (`GRANIAN_HOST`, `LISTEN_HOST`), since granian's default `::` stops at start without IPv6 | Booting with `ipv6.disable=1` stops three of the seven at start; a copied nginx configuration falls behind its image |
 | **The input chain accepts ICMPv6 echo replies on `LAN_IF` ahead of `ct state invalid drop`** | Decided on 2026-10-09, after review. `smoke.sh` proves that Proxmox passes no IPv6 by pinging `ff02::1`. Each host answers from its own address, which matches no connection conntrack keeps for a ping sent to a group, and conntrack starts none for an echo reply (`nf_conntrack_proto_icmpv6.c`), so every answer reads as invalid: dropped there, before any accept, the check could never fail. The kernel discards an echo reply no ping asked for, so the line opens nothing. Its IPv4 analogue was run in a scratch namespace (section 8): before the invalid drop, broadcast echo replies reached the socket; after it, none did. selfhost-media's input chain, from which this one was ported, lacks the line | Folding it into the chain's ICMPv6 set, which comes after the invalid drop, or deleting it as an unsolicited accept, leaves the IPv6 check passing whatever Proxmox does |
@@ -564,13 +570,17 @@ make smoke
     both fetched with no error (section 8). Upstream behaviour at the pin;
     what holds whatever answers is the firewall, which keeps every such fetch
     off the addresses at home.
-27. **`validate.sh`'s walk sees table inet apps alone, and TCP and UDP
-    alone.** It lists the one table, so another table added to the same
-    file, which `firewall.sh` would load with it, is not walked; one that
-    rewrote the source of what arrives on `LAN_IF` to the Pi's would pass.
-    And an accept keyed on ICMP or another protocol alone, from a container
-    to the LAN or from the LAN to the VM, is not seen (section 8). The
-    template has neither; a change that adds one is read, not walked.
+27. **`validate.sh` catches the firewall's file deleting Docker's five
+    tables, and no others.** It parses the file in an empty network
+    namespace, so a delete of a table missing there fails, and loads it in
+    another after stand-ins for the tables Docker 29 keeps through
+    iptables-nft, failing a file that leaves any table there but inet apps,
+    or theirs changed. A table of another name made and then deleted in the
+    file, `table inet f2b-table` then `delete table inet f2b-table`, leaves
+    the namespace as it found it and passes, though on the VM it would
+    delete fail2ban's table, or Docker's own under its nftables backend
+    (section 8). The template has none; a change that adds one is read, not
+    walked.
 
 ---
 
@@ -1096,11 +1106,75 @@ of the stack's own names ran but in the host scripts' test, under project
     `vmap` each failed before and after. Controls passed: the
     undeclared-bridge drops written against a named set, and SearXNG at
     172.27.1.53 with the template counting it. The 31 above were run again,
-    each failing as before with the same count. Passed, and still passing:
-    another table in the same file, which the walk does not list, rewriting
-    the source of all that arrives on `LAN_IF` to the Pi's in prerouting;
-    and an accept of ICMP from `apps-direct` to the LAN, or of GRE to the
-    VM, the flows walked being TCP and UDP (section 7, item 27);
+    each failing as before with the same count. Passed then, and failing
+    since the closing check below: another table in the same file, which
+    the walk did not list, rewriting the source of all that arrives on
+    `LAN_IF` to the Pi's in prerouting; and an accept of ICMP from
+    `apps-direct` to the LAN, or of GRE to the VM, the flows walked having
+    been TCP and UDP;
+  - a closing check held `validate.sh` and `host-prep.sh` to every hole
+    selfhost-personal's review of its own firewall check found, fixed or
+    left open, where the same could be made here, each case a fresh copy of
+    the tree, run against the commit before and against the tree as it
+    stands. Failing before and still: a verdict map accepting `LAN_IF` in
+    the input chain or ahead of the forward chain's LAN drop, accepting
+    `docker0` ahead of its rules, on a port in the input chain, or in a
+    chain jumped to; a `jump` and a `goto` to chains that accept; a named
+    set of interfaces holding `LAN_IF` or `docker0`, and one of protocols; a
+    service given a fixed address with an accept keyed on it, home from
+    `apps_direct`, from the LAN, or to the resolvers' 53 from
+    `apps_ingress`; SSH from `::1`, and from `::c0a8:2`, whose low 32 bits
+    are the Pi's address; `@ssh_from` widened where nft merges the Pi and
+    `ADMIN_SUBNET` into one range, five ways (an address beside the Pi or
+    the range, or the gap between them filled), each failing on added
+    addresses alone, the Pi's own set putting the address either side of it
+    among those walked; and `apps_ingress` reaching the internet on any
+    port, on 443, or from a fixed address. The sound `.env`s nft merges
+    passed, as before: a Pi at .240 or .223 beside `192.168.0.224/28`,
+    `ADMIN_SUBNET` one address beside the Pi, and the Pi inside it;
+  - and passing before, 24 templates, each since failing by name with exit
+    1: a second table in the file, five ways (the second review's two, an
+    empty one, a `netdev` table, and `ip apps`); `flush ruleset` at its
+    head, and Docker's `ip filter` made and deleted in it; ICMP accepted
+    from `apps-direct` home and to the internet (810 flows wrong), or to the
+    internet alone (240), from `apps_ingress`, from `docker0` home, from the
+    LAN into a container (8,040), or through a chain jumped to; ESP from
+    `apps_ingress`; every ICMP type, two ICMP and two ICMPv6 types more, and
+    all ICMP from a bridge, into the input chain; GRE and IGMP from the LAN,
+    IGMP walked because the table names it; an ICMP type given as a number,
+    and an ICMP code; and a `th` port keyed on a set of GRE and ESP, or on
+    anything but TCP and UDP, which in GRE is the protocol it carries. An
+    ICMP accept between bridges, which the order check alone had failed,
+    fails the walk as well. Controls passed: the input chain's ICMP rule
+    taken out, written with `meta l4proto icmp` and its types in another
+    order, or without `ip protocol icmp`, and table inet apps opened again,
+    empty. One more passed before only when run as root where the table it
+    deletes exists, here a network namespace holding it: fail2ban's `inet
+    f2b-table` deleted at the file's head, beside an accept of all of
+    `LAN_IF`, parsed against that ruleset, failed to load in the scratch
+    namespace, and so was not walked, two notes and exit 0; `nft -c` now
+    runs in an empty namespace for root and `sudo` too, and it fails to
+    parse. Still passing, as section 7, item 27 says: `inet f2b-table` made
+    and deleted in the file. The walk is 77,062 flows with the test `.env`,
+    where it was 61,135, and takes about the time it did; the 31 above and
+    the second review's 24 were run again, each failing as before, with the
+    same count or a larger one, but the review's two controls and its
+    forwarded IPv6 hole, which is not walked; `validate.sh` passed the tree
+    as root and as uid 65534 through `unshare -rn`, and failed a second
+    table and `flush ruleset` the same way as uid 65534. Under eight runs at
+    once, one sound case failed "check-tags.sh is neither a setup.sh step",
+    unrelated: the list of scripts run by hand is piped into `grep -q` under
+    `pipefail`, the race `firewall.sh` avoids, and the case passed alone.
+    The `sudo` branch of `nft -c` was not run;
+  - `host-prep.sh`'s `daemon.json` section, cut from the file, on a file
+    starting with a UTF-8 byte order mark, which `dockerd --validate` of
+    Docker 29.8.2 reads as "configuration OK": refused before, merged now,
+    with the mirror kept and the written file passing `dockerd --validate`;
+    such a file already holding the five keys left alone; a trailing comma,
+    an array after a mark, and two marks, which `dockerd` refuses too, still
+    refused. Every script parsed, ShellCheck 0.11.0 at `-S warning` found
+    nothing, and at every severity `validate.sh` and `host-prep.sh` gave the
+    one SC2016 note they gave before;
   - `docker0` in scratch namespaces, a VM facing a stand-in LAN and
     internet with bridges named `docker0` and `apps-ingress` and a container
     on each: with the table, the container on `docker0` reached the echo's

@@ -140,7 +140,9 @@ def once(pairs):
         raise ValueError("it names " + ", ".join(twice) + " twice")
     return dict(pairs)
 try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
+    # utf-8-sig: Docker reads past a byte order mark at the start (dockerd
+    # 29.8.2 --validate passes such a file), so one is no reason to refuse it.
+    with open(sys.argv[1], encoding="utf-8-sig") as fh:
         text = fh.read()
     have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
     if not isinstance(have, dict):

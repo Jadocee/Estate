@@ -524,7 +524,10 @@ report "the check of config/static" "${static}"
 
 # --- the firewall -----------------------------------------------------------
 # nft -c needs a netlink socket even to parse. An unprivileged user namespace
-# is enough on Debian 13; otherwise root, or passwordless sudo.
+# is enough on Debian 13; otherwise root, or passwordless sudo. Each checks
+# in an empty network namespace, as the walk below loads the file: checked
+# against this host's own ruleset, a file deleting a table only the host
+# holds would parse, then fail to load there, and go unwalked with a note.
 nft_file="${work}/real/nftables/apps.nft"
 : > "${work}/nft.json"
 if [[ ! -f "${nft_file}" ]]; then
@@ -533,11 +536,11 @@ elif ! command -v nft >/dev/null; then
   note "nft is not installed here - the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
-    nft_out="$(nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    nft_out="$(unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
   elif unshare -rn true 2>/dev/null; then
     nft_out="$(unshare -rn nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
   elif sudo -n true 2>/dev/null; then
-    nft_out="$(sudo -n nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    nft_out="$(sudo -n unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
   else
     nft_rc=200
   fi
@@ -549,7 +552,10 @@ else
   # The ruleset as nft reads it, for the invariants below: the order of the
   # forward chain's rules, and the addresses it names - 172.27.1.53/32,
   # 2887450933 and 0xac1b0135 are each 172.27.1.53 to it. Loaded in a scratch
-  # namespace, as firewall.sh --check does.
+  # namespace, as firewall.sh --check does. Docker's tables sit beside it on
+  # the VM, so stand-ins for the five Docker 29 keeps through iptables-nft are
+  # loaded there first, and the whole ruleset is listed before the file and
+  # after it: the walk holds the file to table inet apps alone (below).
   if [[ "${nft_rc}" -eq 0 ]]; then
     if [[ $EUID -eq 0 ]]; then
       scratch=(unshare --net)
@@ -558,8 +564,12 @@ else
     else
       scratch=(sudo -n unshare --net)
     fi
-    "${scratch[@]}" sh -c 'nft -f "$1" && nft -j list table inet apps' sh "${nft_file}" \
-      > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
+    for docker_table in "ip filter" "ip nat" "ip raw" "ip6 filter" "ip6 nat"; do
+      printf 'table %s {\n  chain DOCKER {\n    counter\n  }\n}\n' "${docker_table}"
+    done > "${work}/docker.nft"
+    "${scratch[@]}" sh -c 'nft -f "$2" && nft -j list ruleset > "$3" && nft -f "$1" &&
+      nft -j list ruleset > "$4" && nft -j list table inet apps' sh "${nft_file}" "${work}/docker.nft" \
+      "${work}/before.json" "${work}/after.json" > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
   fi
 fi
 
@@ -571,23 +581,26 @@ fi
 # hook sees each new connection, the first verdict in each decides, else its
 # policy, and a drop in any is final - and each flow is held to the model
 # AGENTS.md records. In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, and
-# nothing else, with the input chain's policy drop. From the LAN: the Pi,
-# DNAT'd to a published port, and nothing else; this VM routes nothing. Out
-# of LAN_IF: each declared network as smoke.sh's EGRESS classes it (web is
-# DNS_SERVERS' 53, then HTTP, HTTPS and HTTP/3 to the internet; none is
-# nothing), and docker0, for an ad hoc docker run and docker build,
-# DNS_SERVERS' 53 and the whole internet; none of them home. No container to
-# another, on its own bridge or across, by address or through a published
-# port; a bridge no network declares, to or from nothing, the Pi's
+# nothing else but the ICMP types the input chain lists, with its policy
+# drop. From the LAN: the Pi, DNAT'd to a published port, and nothing else;
+# this VM routes nothing. Out of LAN_IF: each declared network as smoke.sh's
+# EGRESS classes it (web is DNS_SERVERS' 53, then HTTP, HTTPS and HTTP/3 to
+# the internet; none is nothing), and docker0, for an ad hoc docker run and
+# docker build, DNS_SERVERS' 53 and the whole internet; none of them home. No
+# container to another, on its own bridge or across, by address or through a
+# published port; a bridge no network declares, to or from nothing, the Pi's
 # connection to a published port on it or docker0 being neither required
 # nor refused. Every address and port the table names is walked at its
 # edges, and a rule the walk cannot read fails rather than passing unread.
-# The flows are TCP and UDP: an accept keyed on ICMP or another protocol
-# alone is not seen. Forwarded IPv6 is not walked: no network here has it,
-# and Proxmox drops it.
+# The flows are TCP and UDP at those ports, every ICMP and ICMPv6 type nft
+# names, and other protocols, any the table names among them. Forwarded IPv6
+# is not walked: no network here has it, and Proxmox drops it. And the file
+# is held to table inet apps alone: firewall.sh loads it whole, so another
+# table in it would take effect unwalked, and a flush in it would empty
+# Docker's.
 if [[ -s "${work}/nft.json" ]]; then
   fwwalk="$(NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" \
-            python3 -I - "${work}/nft.json" scripts/smoke.sh <<'FWWALK'
+            python3 -I - "${work}/nft.json" scripts/smoke.sh "${work}/before.json" "${work}/after.json" <<'FWWALK'
 import ipaddress, json, os, re, sys
 env, out = os.environ, []
 def fail(msg): out.append("FAIL " + msg)
@@ -646,6 +659,13 @@ def strings(right):
     if not all(isinstance(v, str) for v in values):
         raise Unreadable(f"compares with {json.dumps(right)}")
     return values
+# A protocol by the name the walk gives it; nft lists ICMPv6 by its name in
+# /etc/protocols. Each one the table names is walked as well (below).
+named_protos = set()
+def protocols(right):
+    names = {{"ipv6-icmp": "icmpv6"}.get(n, n) for n in strings(right)}
+    named_protos.update(names)
+    return names
 # The addresses or ports a value holds, as (first, last) spans.
 def spans(right, kind):
     if isinstance(right, str) and right.startswith("@"):
@@ -684,7 +704,7 @@ def test(m):
         side, names = key[0] + "if", strings(right)
         return lambda f: any(f[side] == n or (n.endswith("*") and f[side].startswith(n[:-1])) for n in names) == want
     if kind == "meta" and key == "l4proto":
-        names = strings(right)
+        names = protocols(right)
         return lambda f: (f["proto"] in names) == want
     if kind == "meta" and key in ("nfproto", "protocol"):
         names = set(strings(right))
@@ -703,23 +723,35 @@ def test(m):
             held = [(lo, hi) for lo, hi in spans(right, "addr") if lo.version == family]
             return lambda f: f[side].version == family and any(lo <= f[side] <= hi for lo, hi in held) == want
         if (proto, field) in (("ip", "protocol"), ("ip6", "nexthdr")):
-            family, names = (4 if proto == "ip" else 6), strings(right)
+            family, names = (4 if proto == "ip" else 6), protocols(right)
             return lambda f: f["src"].version == family and (f["proto"] in names) == want
         if proto in ("tcp", "udp", "th") and field in ("sport", "dport"):
             protos, held = (("tcp", "udp") if proto == "th" else (proto,)), spans(right, "port")
             return lambda f: f["proto"] in protos and any(lo <= f[field] <= hi for lo, hi in held) == want
-        if proto in ("icmp", "icmpv6"):
-            return lambda f: False
+        # An ICMP flow carries its type where a port would be.
+        if proto in ("icmp", "icmpv6") and field == "type":
+            names = strings(right)
+            return lambda f: f["proto"] == proto and (f["dport"] in names) == want
     raise Unreadable(f"matches {json.dumps(left)}")
 
+# A th port is two bytes at a place in any transport header, a port only in
+# TCP's and UDP's: in GRE's it is the protocol carried, 2048 for IPv4. The
+# walk gives other protocols no ports, so a rule matching one is read only
+# where it keeps to TCP and UDP.
+def keeps_to_ports(m):
+    left = m["left"].get("payload") or {"protocol": "meta", "field": (m["left"].get("meta") or {}).get("key")}
+    return m["op"] in ("==", "in") and (left["protocol"], left["field"]) in (
+        ("meta", "l4proto"), ("ip", "protocol"), ("ip6", "nexthdr")) and protocols(m["right"]) <= {"tcp", "udp"}
 def readable(rule):
-    tests, verdict, limited = [], None, False
+    tests, verdict, limited, th, kept = [], None, False, False, False
     for e in rule.get("expr", []):
         if not isinstance(e, dict) or len(e) != 1 or verdict:
             raise Unreadable("is not matches and statements ending in one verdict")
         k, v = next(iter(e.items()))
         if k == "match":
             tests.append(test(v))
+            th = th or (v["left"].get("payload") or {}).get("protocol") == "th"
+            kept = kept or keeps_to_ports(v)
         elif k == "limit":
             limited = True
         elif k in ("accept", "drop", "reject", "return"):
@@ -730,6 +762,8 @@ def readable(rule):
             raise Unreadable(f"has a {k} statement")
     if limited and verdict:
         raise Unreadable("decides by a rate limit")
+    if th and not kept:
+        raise Unreadable("matches a th port and does not keep to TCP and UDP, the protocols that have one")
     return tests, verdict
 
 walked, hooks = {}, {}
@@ -812,6 +846,27 @@ if not out:
     flows += [(p, s, d) for p in ("tcp", "udp") for s in sorted(ports["sport"]) for d in (68, 443, 9999)]
     dhcp = ("udp", 67, 68)
     web = {("tcp", 80), ("tcp", 443), ("udp", 443)}
+    # Beyond TCP and UDP, by family: every ICMP or ICMPv6 type nft has a name
+    # for (it lists any other as a number, which the walk cannot read), and
+    # protocols without ports, any the table names among them.
+    ICMP = {4: ("icmp", "echo-reply destination-unreachable source-quench redirect echo-request"
+                " router-advertisement router-solicitation time-exceeded parameter-problem timestamp-request"
+                " timestamp-reply info-request info-reply address-mask-request address-mask-reply"),
+            6: ("icmpv6", "destination-unreachable packet-too-big time-exceeded parameter-problem echo-request"
+                " echo-reply mld-listener-query mld-listener-report mld-listener-done nd-router-solicit"
+                " nd-router-advert nd-neighbor-solicit nd-neighbor-advert nd-redirect router-renumbering"
+                " ind-neighbor-solicit ind-neighbor-advert mld2-listener-report")}
+    beyond = sorted((named_protos - {"tcp", "udp", "icmp", "icmpv6"}) | {"gre", "esp", "ah", "sctp"})
+    others = {v: [(p, None, t) for t in types.split()] + [(b, None, None) for b in beyond]
+              for v, (p, types) in ICMP.items()}
+    # What the input chain takes from anywhere beyond SSH and DHCP: the ICMP
+    # types it lists (AGENTS.md section 3, item 15), and on LAN_IF the ICMPv6
+    # echo replies smoke.sh's ping of ff02::1 hears. Fixed here, not read from
+    # the table, so a type added there fails until it is added here too.
+    listed = {("icmp", t) for t in "echo-request destination-unreachable time-exceeded".split()}
+    listed |= {("icmpv6", t) for t in ("destination-unreachable packet-too-big time-exceeded parameter-problem"
+                                         " echo-request nd-router-advert nd-neighbor-solicit nd-neighbor-advert"
+                                         " echo-reply").split()}
 
     groups, total = {}, 0
     def expect(want, hook, label, iif, src, oif, dst, proto, sport, dport, dnat=False):
@@ -822,17 +877,19 @@ if not out:
         if got != want:
             g = groups.setdefault(label, [0, ""])
             g[0] += 1
-            at = lambda a, p: f"[{a}]:{p}" if a.version == 6 else f"{a}:{p}"
-            g[1] = g[1] or (f"{proto} from {at(src, sport)} on {iif} to {at(dst, dport)}"
+            at = lambda a, p: (f"[{a}]" if a.version == 6 else f"{a}") + (f":{p}" if isinstance(p, int) else "")
+            kind = f"{proto} {dport}" if isinstance(dport, str) else proto
+            g[1] = g[1] or (f"{kind} from {at(src, sport)} on {iif} to {at(dst, dport)}"
                             f"{' on ' + oif if oif else ''}{', DNAT' + chr(39) + 'd,' if dnat else ''}"
                             f" {'passes' if got == 'pass' else 'is dropped'}")
 
-    # In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, DHCP's answer, and
-    # nothing else to this VM's own services, from the LAN or a container.
+    # In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, DHCP's answer and the
+    # ICMP listed above, and nothing else to this VM's own services, from the
+    # LAN or a container.
     v6 = [ip("fe80::1"), ip("fd00::1"), ip("2606:4700:4700::1111"), *sorted(a for a in named if a.version == 6)]
     for src in sources + list(dict.fromkeys(v6)):
-        for proto, sport, dport in flows:
-            if (proto, sport, dport) == dhcp:
+        for proto, sport, dport in flows + others[src.version]:
+            if (proto, sport, dport) == dhcp or (proto, dport) in listed:
                 continue
             ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
             expect("pass" if ssh else "drop", "input",
@@ -840,8 +897,8 @@ if not out:
                    lan_if, src, None, vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
     for b in bridges:
         for src in (*on_bridge[b], pi):
-            for proto, sport, dport in flows:
-                if (proto, sport, dport) != dhcp:
+            for proto, sport, dport in flows + others[4]:
+                if (proto, sport, dport) != dhcp and (proto, dport) not in listed:
                     expect("drop", "input", "no container reaches this VM itself", b, src, None, vm, proto, sport,
                            dport)
 
@@ -850,7 +907,7 @@ if not out:
     for src in sources:
         for b in bridges:
             for to in on_bridge[b]:
-                for proto, sport, dport in flows:
+                for proto, sport, dport in flows + others[4]:
                     for dnat in (True, False):
                         if src == pi and dnat and (b in (DEFAULT, STRAY) or proto != "tcp"):
                             continue
@@ -862,7 +919,7 @@ if not out:
                                    "the LAN reaches a container only as the Pi, to a published port",
                                    lan_if, src, b, to, proto, sport, dport, dnat)
         for dst in (lan.network_address + 1, ip("1.1.1.1")):
-            for proto, sport, dport in flows:
+            for proto, sport, dport in flows + others[4]:
                 expect("drop", "forward", "this VM routes nothing for the LAN", lan_if, src, lan_if, dst, proto,
                        sport, dport)
 
@@ -871,7 +928,7 @@ if not out:
     # published port.
     for b, cls in bridges.items():
         for src, dst in ((s, d) for s in on_bridge[b] for d in targets):
-            for proto, sport, dport in flows:
+            for proto, sport, dport in flows + others[4]:
                 if cls == "nothing":
                     want, label = "drop", "a bridge no network declares sends and receives nothing"
                 elif dst in resolvers and dport == 53:
@@ -894,7 +951,7 @@ if not out:
             label = ("a bridge no network declares sends and receives nothing" if STRAY in (b, o) else
                      "no container reaches another")
             for src, to in ((s, t) for s in on_bridge[b] for t in on_bridge[o]):
-                for proto, sport, dport in flows:
+                for proto, sport, dport in flows + others[4]:
                     for dnat in (False, True):
                         expect("drop", "forward", label, b, src, o, to, proto, sport, dport, dnat)
 
@@ -905,9 +962,35 @@ if not out:
     else:
         held = ", ".join(f"{b} {'DNS_SERVERS and the web' if c == 'web' else 'nothing'}" for b, c in bridges.items()
                          if b not in (DEFAULT, STRAY))
-        out.append(f"OK table inet apps holds its model, walked over {total} flows: SSH from the Pi and ADMIN_SUBNET"
-                   f" alone; a published port from the Pi alone; out of LAN_IF, {held}, docker0 DNS_SERVERS and the"
-                   " internet, never home; no container another; an undeclared bridge nothing but the Pi's")
+        out.append(f"OK table inet apps holds its model, walked over {total} flows: SSH from the Pi and ADMIN_SUBNET,"
+                   f" and the ICMP listed, alone; a published port from the Pi alone; out of LAN_IF, {held}, docker0"
+                   " DNS_SERVERS and the internet, never home; no container another; an undeclared bridge nothing but"
+                   " the Pi's")
+
+# The file holds table inet apps and nothing else. firewall.sh loads it
+# whole, so another table in it - a prerouting chain giving what arrives on
+# LAN_IF the Pi's address, say - would take effect unwalked; and a flush or a
+# delete in it, such as the `flush ruleset` heading Debian's own
+# nftables.conf, would empty Docker's tables as it empties the stand-ins for
+# them loaded before it.
+def tables(path):
+    held = {}
+    for node in json.load(open(path))["nftables"]:
+        kind, body = next(iter(node.items()))
+        if kind != "metainfo":
+            held.setdefault(f"{body['family']} {body['name' if kind == 'table' else 'table']}", []).append(node)
+    return held
+before, after = tables(sys.argv[3]), tables(sys.argv[4])
+beside = sorted(set(after) - set(before) - {"inet apps"})
+touched = sorted(t for t in before if after.get(t) != before[t])
+if beside:
+    fail(f"the firewall's file defines table {', '.join(beside)} beside table inet apps - firewall.sh would load it,"
+         " and nothing here walks it")
+if touched:
+    fail(f"the firewall's file flushes, deletes or adds to table {', '.join(touched)}, standing here for Docker's own -"
+         " firewall.sh would do the same to Docker's")
+if not beside and not touched:
+    out.append("OK the firewall's file holds table inet apps alone, and leaves the tables beside it as it found them")
 print("\n".join(out))
 FWWALK
 )" || fwwalk+="${nl}FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
@@ -1598,7 +1681,10 @@ if [[ ! -f scripts/setup.sh || ! -f scripts/schedule.sh ]]; then
 else
   for f in scripts/*.sh; do
     base="$(basename "${f}")"
-    printf '%s\n' "${outside[@]}" | grep -qx "${base}" && continue
+    # Matched in the shell, not by printf into grep -q: under pipefail, grep
+    # leaving at its first match can cost printf a SIGPIPE, and the
+    # pipeline then reads as no match, failing a sound tree now and then.
+    [[ " ${outside[*]} " == *" ${base} "* ]] && continue
     grep -qF "${base}" scripts/setup.sh scripts/schedule.sh ||
       bad "${base} is neither a setup.sh step, a scheduled unit nor listed as run by hand"
   done
