@@ -2,12 +2,12 @@
 // saw.
 //
 // Actual runs rules when a transaction is created or imported, and on no
-// edit after it (26.9.0: the interface runs them only for a row not yet
-// saved, on the web and the phone, and the batch an edit is saved through
-// runs none). An Australian bank's OFX or CSV arrives uncategorised, so a
-// purchase given a Shared category, or #theirs, after its import was never
-// split, never reached the IOU account, and was never shared. Before the
-// mirror reads a budget's shares, this splits each such purchase as the
+// edit after it (26.9.0 and 26.10.0: the interface runs them only for a row
+// not yet saved, on the web and the phone, and the batch an edit is saved
+// through runs none). An Australian bank's OFX or CSV arrives uncategorised,
+// so a purchase given a Shared category, or #theirs, after its import was
+// never split, never reached the IOU account, and was never shared. Before
+// the mirror reads a budget's shares, this splits each such purchase as the
 // rules would have, from HOUSEHOLD_SPLIT, which converge writes into rule S,
 // and the same conditions S and G test (model.js).
 //

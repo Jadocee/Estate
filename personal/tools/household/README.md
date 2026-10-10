@@ -14,6 +14,7 @@ built from this directory.
 Dockerfile          node:22.23.3-alpine, npm ci from the lock file, src/
 package.json        @actual-app/api, pinned to the server's exact version
 package-lock.json   every package beneath it, pinned
+.npmrc              no package's install script runs, here or in the image
 src/main.js         the command line: converge [--check], mirror [--dry-run], balance
 src/config.js       the HOUSEHOLD_* values, every one checked before anything connects
 src/actual.js       the connection, budgets opened by name, the awaited batch write
@@ -43,7 +44,9 @@ purchases categorised or tagged after their import, which no rule splits,
 split by the job exactly as rule S or G split a twin given the same at
 import (a dry run, a run, a rerun), and a split made by hand at another
 ratio, copied as a rule's is. The lock is tested in-process. It needs
-Node 22 and Docker, and removes its container when done:
+Node 22 and Docker, and removes its container when done; `.npmrc` keeps
+`npm ci` from running node-gyp over better-sqlite3, whose prebuilt binary
+needs no build, so no Python or compiler is needed either:
 
 ```bash
 cd tools/household && npm ci && npm test

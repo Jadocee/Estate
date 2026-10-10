@@ -3,13 +3,15 @@
 ## Updating
 
 Every image is pinned to an exact release. `make check-tags` asks each
-registry what is newer and changes nothing; it reads the household job's
-base image, the `FROM` line of `tools/household/Dockerfile`, as a pin like
-any other, and passes over the job's own image, which is built here and is on
-no registry. A release published only in another tag shape is reported as
-newer in another tag shape. A pin moves by editing its stack file, reading
-the release notes first when the leading version changes (marked `!`), and
-recording anything surprising in AGENTS.md. Then:
+registry what is newer and changes nothing; it reads the household job's base
+image, the `FROM` line of `tools/household/Dockerfile`, as a pin like any
+other, and passes over the job's own image, which is built here and is on no
+registry. A release published only in another tag shape is reported as newer
+in another tag shape. A tag that names only a line, such as Valkey's
+`9.2-alpine`, counts once that line has a release: one that points at a
+release candidate alone is not newer. A pin moves by editing its stack file,
+reading the release notes first when the leading version changes (marked
+`!`), and recording anything surprising in AGENTS.md. Then:
 
 ```bash
 make backup        # the way back, if the new release migrates
@@ -38,10 +40,13 @@ tests at the new version among them.
 
 Several apps migrate their databases forward as they start, and never back:
 Ghostfolio through Prisma at every start, Monica's entrypoint, and MariaDB's
-system tables at a newer pin's first start. So `make backup` before the
-move: the archive is the way back, with the
-previous pin. Wallos stays at 5.8.2 or later, the first release that refuses
-a posted password on the server.
+system tables at the first start of a newer major or minor. So `make backup`
+before the move: the archive is the way back, with the previous pin. Actual
+migrates each budget in the copy every client keeps, the household job's
+included, and an older release refuses a copy a newer one migrated: going
+back, the job's copies go (docs/06-household.md, section 9). Wallos stays at
+5.8.2 or later, the first release that refuses a posted password on the
+server.
 
 A pull that adds a variable Compose requires stops every Compose command,
 the household timer's, `make smoke`'s and a restore's included, until `.env`

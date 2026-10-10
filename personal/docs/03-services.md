@@ -63,13 +63,17 @@ else Authentik admits is made an ordinary user at their first sign-in, and
 sees the budgets shared with them. Sessions never expire, which the
 household job's token relies on; disabling a user in Actual's **User
 Directory** ends all of theirs, and nothing else short of deleting the user
-or switching the login method does (read in `account-db` at 26.9.0, not run). Its default listen
+or switching the login method does (read in `account-db` at 26.10.0, not run). Its default listen
 address, `::`, makes it log that it listens and exit on a kernel without
 IPv6, so `ACTUAL_HOSTNAME` is `0.0.0.0`. Its healthcheck asks `/health` for
 `UP`. Actual offers bank sync through providers on the internet, which its
 network does not reach, and none serves an Australian bank: statements are
 imported as files, OFX or QFX where the bank offers them
-(docs/06-household.md, section 4).
+(docs/06-household.md, section 4). Its interface asks GitHub, from each
+browser rather than the server, for the newest release and, from 26.10.0,
+for a news feed every six hours; unticking *Display a notification when
+updates are available* and *Show in-app notifications* under Settings, in
+each browser, stops both (read in the 26.10.0 web bundle, not run).
 
 **Ghostfolio.** The portfolio, its prices fetched from Yahoo Finance and
 CoinGecko on `personal_direct`; ASX holdings are Yahoo's, with the `.AX`
@@ -82,9 +86,10 @@ no account should have a token (docs/02-install.md, section 4), and sign-up
 is switched off by hand once both partners have signed in. Its sessions last
 180 days. Prisma migrates its database at every start, without asking
 Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init process,
-as Node ignores the stop signal as process 1. Statistics and subscriptions
-are off: on, they poll third parties and put the hosted service's paywall in
-front.
+as upstream's own Compose file runs it, and has a minute to stop, as upstream
+asks: from 3.79.0 it lets open requests and running jobs finish on the stop
+signal. Statistics and subscriptions are off: on, they poll third parties
+and put the hosted service's paywall in front.
 
 **Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can

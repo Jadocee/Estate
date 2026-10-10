@@ -6,15 +6,19 @@ x-hardening: &hardening
 services:
   ghostfolio:
     <<: *hardening
-    image: docker.io/ghostfolio/ghostfolio:3.73.0
+    image: docker.io/ghostfolio/ghostfolio:3.82.0
     container_name: personal-ghostfolio
     # Its image runs as node (1000) and writes nothing outside /tmp, where
     # Node keeps its compile cache: migrations, seed and server all run as
     # the stack's account with no capability and a read-only root.
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
-    # Node as PID 1 ignores SIGTERM, and 3.73.0 installs no handler, so a
-    # stop would wait out the grace period and end in SIGKILL.
+    # As upstream's own Compose file runs it: tini as PID 1 reaps whatever
+    # the entrypoint's npx leaves and hands the stop signal on. From 3.79.0
+    # Node also handles SIGTERM itself, letting open requests and the queue's
+    # running jobs finish (main.ts at 3.82.0); a minute for that, as upstream
+    # asks, where Docker's ten seconds would end a long job in SIGKILL.
     init: true
+    stop_grace_period: 1m
     read_only: true
     tmpfs:
       - /tmp
@@ -41,10 +45,11 @@ services:
       JWT_SECRET_KEY: ${GHOSTFOLIO_JWT_SECRET:?GHOSTFOLIO_JWT_SECRET must be set in .env}
       ROOT_URL: https://wealth.${DOMAIN:?DOMAIN must be set in .env}
       # Sign-in through Authentik. The three endpoints are given, so nothing
-      # is discovered: from the issuer alone, 3.73.0 asks a doubled-slash
-      # discovery URL of Authentik's issuer and, like every release, exits
-      # at start whenever the Pi does not answer. OIDC_ISSUER is still
-      # needed: the ID token's iss must equal it exactly, slash included.
+      # is discovered: from the issuer alone, every release asks for
+      # discovery at start and exits when the Pi does not answer (auth.module
+      # at 3.82.0), though since 3.75.0 it no longer doubles the issuer's
+      # trailing slash. OIDC_ISSUER is still needed: the ID token's iss must
+      # equal it exactly, slash included.
       ENABLE_FEATURE_AUTH_OIDC: "true"
       OIDC_ISSUER: https://auth.${DOMAIN}/application/o/ghostfolio/
       OIDC_AUTHORIZATION_URL: https://auth.${DOMAIN}/application/o/authorize/
