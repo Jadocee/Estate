@@ -428,7 +428,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.9.3 Dockerfile L57). Expiry fails every sync, which
+# (adguardhome-sync v0.9.4 Dockerfile L57). Expiry fails every sync, which
 # alerts; here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -1995,11 +1995,14 @@ else
   note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.9.3 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.9.4 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
-# included. The profiled service is invisible to a plain `compose config`, so it
-# is read with its profile. Each rule below is a way the sync goes wrong quietly.
+# included. It also reads NAME_FILE, the content of the file named, as NAME for
+# every setting it knows (internal/config/env_file.go, new in v0.9.4), so each
+# rule below on a name would miss that spelling of it. The profiled service is
+# invisible to a plain `compose config`, so it is read with its profile. Each
+# rule below is a way the sync goes wrong quietly.
 if command -v python3 >/dev/null; then
   compose --profile standby-sync config --format json >"${RENDERED}/.compose-sync.json" 2>/dev/null
   syncsvc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" STANDBY_ADGUARD_CERT="${STANDBY_ADGUARD_CERT:-}" \
@@ -2063,8 +2066,8 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.9.3 Dockerfile L52-L53,
-# internal/config/file.go L12-L25, flags.go L72-L76); Go reads every file in
+# where nothing above would see it (v0.9.4 Dockerfile L52-L53,
+# internal/config/file.go L12-L25, flags.go L78-L83); Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
     if svc.get(key):
@@ -2091,6 +2094,13 @@ for key in sorted(env):
     if key.endswith("INSECURE_SKIP_VERIFY"):
         problems.append("%s is set - the tool would accept any certificate, from anyone who answers for "
                         "the standby's address" % key)
+# Any file will do: REPLICA1_INSECURE_SKIP_VERIFY_FILE naming one of the /proc
+# files that hold 1 switched verification off on v0.9.4, past the rule above
+# (run). SSL_CERT_FILE is Go's, and names no setting of the tool's.
+for key in sorted(env):
+    if key.endswith("_FILE") and key != "SSL_CERT_FILE":
+        problems.append("%s is set - adguardhome-sync reads the file it names as %s, past every rule "
+                        "here on that name" % (key, key[:-len("_FILE")]))
 if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
@@ -4972,7 +4982,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
-# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.3.0), and a key outlives the
+# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.4.0), and a key outlives the
 # session and the groups it was made with. Each request below must be taken on
 # mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
 # none, as Traefik v3.7.14 chooses: the highest priority, a rule's length
@@ -5832,9 +5842,9 @@ else
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
   pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:36\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.3\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.4\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:187\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:298\",\"msg\":\"Start sync\",${pair}}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:299\",\"msg\":\"Start sync\",${pair}}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:320\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
   )
   done_line="{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:309\",\"msg\":\"Sync done\",${pair},\"duration\":\"0.79s\"}"

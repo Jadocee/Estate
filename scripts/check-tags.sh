@@ -149,6 +149,18 @@ def lead(t):
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
 
 
+def released(t, tags, pin):
+    """Whether a tag names a release. One with fewer leading parts than the pin
+    is an alias that moves with its line, and names a release only once that
+    line holds a release as many parts long as the pin, pre-releases aside:
+    valkey/valkey 9.2-alpine was 9.2.0-rc1-alpine, digest for digest, on
+    2026-10-10, when 9.2 had no release (selfhost-personal found it)."""
+    if len(lead(t)) >= len(pin):
+        return True
+    return any(lead(r) and len(lead(r)) >= len(pin) and lead(r)[:len(lead(t))] == lead(t)
+               and not PRE.search(r[len(lead_str(r)):]) for r in tags)
+
+
 # Tags written as ${VAR} are resolved from .env, falling back to .env.example
 # so the check is useful before the gateway is configured.
 env = {}
@@ -237,10 +249,12 @@ for line in sys.stdin:
     if version(newest) <= version(tag):
         # A tag-shape change upstream (0.3 -> v0.5.0, 10.11.11 -> 12.1ubu2604-ls50)
         # leaves nothing in the shape of the pin to compare against, so "current"
-        # would be reported for ever. Look across shapes before saying so.
+        # would be reported for ever. Look across shapes before saying so. A
+        # tag naming only a line counts once that line has a release — until
+        # then it can be a release candidate under another name.
         pin = lead(tag)
         cross = sorted({t for t in tags if pin and lead(t) and not PRE.search(t[len(lead_str(t)):])
-                        and lead(t)[:len(pin)] > pin}, key=lead) if pin else []
+                        and lead(t)[:len(pin)] > pin and released(t, tags, pin)}, key=lead) if pin else []
         if cross and repo not in HELD:
             major = "!" if lead(cross[-1])[:1] != pin[:1] else " "
             print(" %s-> %-46s newer in another tag shape: %s" % (major, image, cross[-1]))

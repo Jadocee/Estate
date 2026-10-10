@@ -125,7 +125,7 @@ services:
       - no-new-privileges:true
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.5-slim-rootless
+    image: louislam/uptime-kuma:2.5.6-slim-rootless
     container_name: gw-uptime-kuma
     restart: unless-stopped
     environment:
