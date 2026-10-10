@@ -33,6 +33,10 @@ fi
 # person's to run again, and refuses: one queued behind another is never
 # wanted.
 backup_lock "${minutes}"
+# Made here as backup.sh makes it, since only a backup makes it otherwise: on
+# a VM rebuilt from nothing, a restore or a drill of an archive fetched back
+# from elsewhere comes before any backup, and unpacks in here.
+install -d -m 0700 "${BACKUP_DEST}"
 archive="${1:-}"
 if [[ -z "${archive}" ]]; then
   archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' | sort | tail -n1)"

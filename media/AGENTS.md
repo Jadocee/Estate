@@ -25,7 +25,8 @@ each twice.
       optional services, each behind a Compose profile
 - [x] Download side confined to gluetun's namespace; DNS through the tunnel
 - [x] A second kill switch in the VM's own firewall, outside gluetun
-- [x] Published ports admitted from the Pi only, filtered in `forward`
+- [x] Published ports admitted from the Pi only, filtered in `forward`, and
+      from no container
 - [x] Declared networks with pinned bridge names; undeclared bridges dropped
 - [x] \*arr authentication pinned from `.env`, not left to their UIs
 - [x] One-filesystem layout for hardlinks, refused when split
@@ -53,6 +54,7 @@ each twice.
 Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forward
                                               │ DNAT'd from @pi: accept
                                               │ anything else from LAN_IF: drop
+                                              │ any other DNAT'd, a container's: drop
       ┌───────────────────────────────────────┼──────────────────────────┐
       ▼                                       ▼                          ▼
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
@@ -74,6 +76,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 | `media_ingress` | `media-ingress` | no | none but Homarr's to the Pi's 443, for Authentik: it exists so a container can publish a port |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
+| `bridge`, Docker's default | `docker0` | no | DNS to `DNS_SERVERS` and the internet, for an ad hoc `docker run`; no container, nothing else at home |
 
 ---
 
@@ -86,7 +89,18 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 2. **A published port is filtered in `forward`, never in `input`.** Docker
    DNATs it before routing, so it never reaches `input`: a rule there reads as
    protection and enforces nothing. This is the gateway's invariant 11, and
-   the reason its old `vms/media` template needed a forward chain.
+   the reason its old `vms/media` template needed a forward chain. After the
+   Pi's accept and the LAN's drop, the chain drops every other DNAT'd
+   connection, unconditionally and before anything else accepts: a container
+   that opens a port at the VM's own address is DNAT'd and forwarded from its
+   bridge like the Pi's, and Docker accepts it from any bridge, round the
+   gateway's forward authentication. No service reaches another that way:
+   each is given the other's name (docs/03-services.md). `firewall.sh`
+   refuses to keep a ruleset without that drop below the Pi's accept,
+   `validate.sh` fails it missing, narrowed, ahead of the Pi's accept, or
+   behind any accept but one of replies alone and the `LAN_IF` rules, and
+   `smoke.sh` fails a container on any network with a way out, or on
+   `docker0`, that opens a published port.
 3. **Anything that talks to indexers, trackers or providers joins gluetun's
    namespace** (`network_mode: service:gluetun`), depends on gluetun healthy
    with `restart: true`, and has an alias on gluetun's `media_apps` endpoint.
@@ -101,29 +115,74 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
    `scripts/lib.sh`, with the bridge names the firewall template names.
    Every service declares its networks or its `network_mode`; Compose's
    project default network is an undeclared bridge, and is dropped.
-6. **`userland-proxy: false`**, written by `host-prep.sh`. With the userland
-   proxy, a connection can arrive from the bridge's address instead of the
-   Pi's, and the one accept in the forward chain stops matching - or, worse,
-   matches everything if someone "fixes" it by admitting the bridge.
+6. **`userland-proxy: false`**, merged into `daemon.json` by `host-prep.sh`,
+   which sets its own five keys whole, keeps every other key the owner set,
+   and refuses a file it cannot read as one JSON object or that names a key
+   twice (section 5). With the userland proxy, a connection can arrive from
+   the bridge's address instead of the Pi's, and the one accept in the
+   forward chain stops matching - or, worse, matches everything if someone
+   "fixes" it by admitting the bridge.
 7. **The \*arrs' authentication comes from `.env`**: `<APP>__AUTH__METHOD:
    Forms` and `<APP>__AUTH__REQUIRED: Enabled`. Never
    `DisabledForLocalAddresses` and never `External` (section 5).
 8. **`.env` is never committed, never archived in plaintext**, and holds
    plain `KEY=value` lines only; `load_env` parses it literally, never by
-   sourcing it.
+   sourcing it. With `BACKUP_AGE_RECIPIENT` set, every archive carries it
+   encrypted, and `validate.sh` checks the recipient's checksum; a night age
+   refuses the recipient writes the archive with the variable names alone,
+   and `backup.sh` fails it.
 9. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
    `firewall.sh` replaces `table inet media` and nothing else, and restores
-   only that table on revert.
+   only that table on revert. `validate.sh` reads the rendered file's
+   statements as nft's scanner does and fails any but `table inet media`,
+   `delete table inet media` and then the table, and fails any table nft
+   makes of the file beside this one: a flush, or a delete of another table,
+   leaves nothing nft lists.
 10. **A check must be able to fail.** Every check in `validate.sh` and
-    `smoke.sh` was made to fail on purpose (section 8). A check that cannot
-    run says so and does not count as a pass.
+    `smoke.sh` was made to fail on purpose (section 8), but the ping of
+    `ff02::1` with table inet media loaded, which section 7, item 31,
+    records as read and not run. A check that cannot run says so and does
+    not count as a pass.
 11. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone. `validate.sh`
     walks it, at the ports and protocols its rules name as well as a fixed
-    set, a second time with both policies read as ACCEPT, and holds its
-    internet to the complement of table inet media's private set; `smoke.sh`
-    fails while the host does not enforce it (section 5).
+    set, from and to every address a rule names, at its edges and in its
+    own family, IPv6 included, as well as a fixed few, a second time with
+    both policies read as ACCEPT, and holds its internet to the complement
+    of table inet media's private set; `smoke.sh` fails while the host does
+    not enforce it (section 5).
+12. **table inet media keeps its shape, which `validate.sh` reads** from the
+    rendered template as nft lists it in a scratch namespace, where it is the
+    only table the file makes (invariant 9). The input chain drops by policy
+    and accepts nothing but replies, loopback, the listed ICMP, DHCP's
+    answer, SSH on `LAN_IF` from `@ssh_from`, which holds the Pi and
+    `ADMIN_SUBNET` alone, and ICMPv6 echo replies on `LAN_IF`, ahead of its
+    first drop, without which `smoke.sh`'s IPv6 check could never fail. The
+    forward chain accepts the Pi's DNAT'd connections, `@pi` being
+    `PI_LAN_IP` alone, then drops everything else from `LAN_IF`, then every
+    other DNAT'd connection (invariant 2), with no accept ahead of either
+    drop that could take what it drops. What each declared bridge and
+    `docker0` sends out of `LAN_IF` ends in a drop, of every private address
+    from `media_direct` and `docker0` and of everything from the rest, with
+    nothing accepted ahead of it but its network's class (section 2): from
+    `media_vpn` the tunnel's UDP to a public address on
+    `VPN_ENDPOINT_PORT`; from `media_direct` DNS to `@resolvers`, which is
+    `DNS_SERVERS`, the internet and the Pi's 443; from `media_ingress` the
+    Pi's 443; from `docker0` DNS and the internet. An exception to the Pi's
+    443 names its sources as plain addresses, which the invariants then tie
+    to the services that fix them. `@private` is exactly the reserved ranges
+    `proxmox_firewall` leaves out of the internet. What `docker0` sends
+    anywhere but `LAN_IF` is dropped. Both undeclared-bridge drops name
+    exactly `LAN_IF` and the five bridges, with nothing ahead that hands an
+    undeclared bridge the LAN, or it or `docker0` anything new but the Pi's.
+    No chain but these two, no jump, goto, queue or verdict map, and no
+    named set of interfaces, none of which this reads; a network
+    `MEDIA_NETWORKS` adds fails until this check gives it a class.
+    `firewall.sh --check` compares the loaded table with whatever the
+    template says, and `smoke.sh` cannot see the LAN's side from the VM, so
+    without this an edit that let the LAN or SSH in would pass every check
+    here and meet Proxmox's firewall alone.
 
 ---
 
@@ -195,7 +254,7 @@ The contract, all of it:
 | Decision | Rationale | What a naive change would break |
 |---|---|---|
 | A **VM**, not an LXC container or the Proxmox host | The VM's kernel owns its nftables table and its Docker daemon, so neither can touch the hypervisor or another guest, and "an ordinary LAN host that answers the Pi" is literally true | Docker in an LXC shares the host's kernel and nftables; on the host itself, a firewall mistake reaches every guest |
-| **Proxmox's firewall around the VM**, printed by `make proxmox-firewall` and written to `/etc/pve/firewall/<vmid>.fw` by hand: in, the Pi and `ADMIN_SUBNET`'s SSH and ping; out, `DNS_SERVERS`' 53, the Pi's 443 and 3128, and the public IPv4 internet as listed ranges; no IPv6, no DHCP, and no address or MAC but the VM's own; both policies drop, and each way ends in a drop of its own | Root on the VM can rewrite table inet media and Docker's rules, and nothing else stood between it and the LAN. Proxmox enforces this one at the VM's network device, out of its reach, so a compromised Jellyfin or Seerr that escapes its container lands with about a DMZ host's reach. Chosen with the user on 2026-10-06 over moving the VM onto the DMZ's VLAN, which would route every download through the Pi's one port, need VLAN tagging on Proxmox and the switch, and re-address the VM in both repositories. pve-firewall 6.0.6, run on the file (section 8), skips a rule line it cannot parse and reads an option line it cannot parse as the default, which for `policy_out` is ACCEPT; its daemon logs neither, and `pve-firewall compile` names both. So the internet is listed, not granted as "everything but home", and a lost rule takes reach away and never grants it; and the closing drops decide every flow the rules above leave, so a lost policy changes nothing. Nothing here writes it to the host: a VM that could write the host's configuration could unwrite it | A drop of the private ranges ahead of an accept-all hands the LAN back the moment Proxmox skips the drop; `policy_out: ACCEPT` passes IPv6 link-local to every device in the house, and without the closing drops so does `policy_out: ACCPT`, which opened 472 flows in Proxmox's own simulator; DHCP on lets a root VM starve the router's pool; another grant to the Pi opens that service to a root VM; a value typed on the host rather than printed from `.env` drifts unseen |
+| **Proxmox's firewall around the VM**, printed by `make proxmox-firewall` and written to `/etc/pve/firewall/<vmid>.fw` by hand: in, the Pi and `ADMIN_SUBNET`'s SSH and ping; out, `DNS_SERVERS`' 53, the Pi's 443 and 3128, and the public IPv4 internet as listed ranges; no IPv6, no DHCP, and no address or MAC but the VM's own; both policies drop, and each way ends in a drop of its own | Root on the VM can rewrite table inet media and Docker's rules, and nothing else stood between it and the LAN. Proxmox enforces this one at the VM's network device, out of its reach, so a compromised Jellyfin or Seerr that escapes its container lands with about a DMZ host's reach. Chosen with the user on 2026-10-06 over moving the VM onto the DMZ's VLAN, which would route every download through the Pi's one port, need VLAN tagging on Proxmox and the switch, and re-address the VM in both repositories. pve-firewall 6.0.6, run on the file (section 8), skips a rule line it cannot parse and reads an option line it cannot parse as the default, which for `policy_out` is ACCEPT; its daemon logs neither, and `pve-firewall compile` names both. So the internet is listed, not granted as "everything but home", and a lost rule takes reach away and never grants it; and the closing drops decide every flow the rules above leave, so a lost policy changes nothing. Nothing here writes it to the host: a VM that could write the host's configuration could unwrite it. From 2026-10-10 the walk visits every address an IN rule names, at its edges, as a sender and as where it sends, and every IPv6 block a rule names, each in its own family: an accept keyed on one LAN host, on one host inside `ADMIN_SUBNET`, on the LAN's broadcast, on an IPv6 host, or on 192.168.0.50 written as `::c0a8:32` each passed it before and fails now (section 8); it walks some 3,400 flows, where it walked 1,764. Ported from selfhost-personal | A drop of the private ranges ahead of an accept-all hands the LAN back the moment Proxmox skips the drop; `policy_out: ACCEPT` passes IPv6 link-local to every device in the house, and without the closing drops so does `policy_out: ACCPT`, which opened 472 flows in Proxmox's own simulator; DHCP on lets a root VM starve the router's pool; another grant to the Pi opens that service to a root VM; a value typed on the host rather than printed from `.env` drifts unseen |
 | The VM's network device carries **VLAN Tag 1** | Proxmox's firewall judges what the VM sends untagged. On the gateway's VLAN-aware `vmbr0` a device with no tag is a trunk for VLANs 2-4094 as well as 1 (pve-common `src/PVE/Network.pm` L265-301 at defd246f), so root on the VM could open a sub-interface on the DMZ's VLAN and reach its hosts at layer 2, and the firewall would not stand in the way: its ebtables chain for the port checks a tagged frame's source MAC and then accepts it, and its iptables rules never see one (pve-firewall `src/PVE/Firewall.pm` L4918-4958 and L2082-2083 at 9480dd17, read, not run). Tag 1 confines the port to VLAN 1, untagged, with nothing the VM sends or receives changed (section 8). Found on 2026-10-07, while the gateway's IoT segment was planned; the gateway's AGENTS.md section 5 has the whole derivation | Clearing the tag, as section 1 said until then, hands a compromised VM the DMZ's VLAN past both Proxmox's firewall and the Pi, and nothing on the VM sees it: the host's `bridge -c vlan show` is the only check (docs/01-proxmox.md, section 6). On a bridge that is not VLAN-aware a tag sends the VM's traffic tagged instead, so it belongs on the gateway's `vmbr0` alone |
 | **One commercial tunnel**, gluetun, as a **namespace** | A member has no interface of its own, so no setting can route it around the tunnel. This is the gateway's decision, kept | A VPN client beside the containers, or per-container proxies, each is a misconfiguration away from the home address |
 | **A second kill switch in the VM firewall**: `media-vpn` may send the tunnel's UDP to a public address and nothing else | gluetun's firewall lives in the container that holds `NET_ADMIN`; a compromised or misconfigured gluetun could flush it. Tested with gluetun's rules flushed and its tunnel rule deleted: nothing left the bridge (section 8). It filters `media-vpn` alone, so `validate.sh` refuses gluetun on any network but `media_vpn` that is not internal | Removing it leaves one layer, inside the component with the most privilege. Widening it to "any UDP" lets DNS out |
@@ -206,7 +265,7 @@ The contract, all of it:
 | **gluetun post-rules** refuse 5432, 5656, 6379, 8001 and 8191 except on loopback | gluetun admits its Docker networks on every port. Dispatcharr's all-in-one Postgres listens on every interface with `md5` (`docker/init/02-postgres.sh`) and a default password of `secret` (`docker/entrypoint.sh`), its Redis and backends likewise, and FlareSolverr is an unauthenticated browser. Their only clients are on loopback | Without them, any container on `media_apps` could try Dispatcharr's database or borrow FlareSolverr to fetch through the tunnel |
 | `DISPATCHARR_DB_PASSWORD` **generated** | The same Postgres takes its password once, at initdb, and the image's default is public: `POSTGRES_PASSWORD:-secret` in `docker/entrypoint.sh`. Observed with it set: `secret` refused over TCP from `media_apps`, the generated one accepted | Leaving it unset keeps `secret` for a database every member of the namespace can reach on loopback |
 | **Dispatcharr 0.32.0**, pinned by tag; its digest when chosen was `sha256:b7d695c5cc98b9abd64c74a94539c1ebffc23d965021613c820c67e25dea41a3`, GHCR's and Docker Hub's `0.32.0` alike, not the dated builds Docker Hub carries beside it | Its newest release, a day old when chosen, read at its tag, commit c52bf87a. It is 0.31.0's base layers with the application above them, so the same Postgres 17, Redis and Python, and the bundled database needs no upgrade; its five migrations each have a reverse. What this stack relies on holds at that tag: the password default and the migration under `set -e` (`docker/entrypoint.sh`), md5 on every interface (`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and `/data/recordings` (`apps/channels/tasks.py`). Run under the stack's definition without `NET_RAW`, fresh and over 0.31.0's database, with `backup.sh`'s dump and `restore.sh`'s load (section 8) | Turning on its Reverse Proxy Auth, new in 0.32.0 and off by default: with `DISPATCHARR_TRUSTED_PROXIES` naming the Pi, it signs in whoever the configured header names on any request from the Pi (`dispatcharr/utils.py`, `proxy_auth_identity`), so anything on the Pi, or anyone whose copy of the header the gateway passes on, is any user. Going back to 0.31.0 needs 0.32.0 to reverse its migrations first, or `make backup` from before the move; read, not run |
-| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports | A port list drifts, and the drift is a port open to the LAN |
+| Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list, **and every other DNAT'd connection dropped** after the LAN's | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports. A container that opens a port at `VM_MEDIA_HOST` is DNAT'd too, and forwarded from its own bridge to the app's, where Docker accepts it from any bridge: on Docker 29.8.2 a container on one user-defined bridge opened a port another published, Docker's `DOCKER` chain accepting it from every interface but the app's own bridge, and in scratch namespaces with the rendered template and Docker's NAT written by hand, Jellyfin's address opened Homarr's 7575, Homarr's opened Jellyfin's 8096 and Sonarr's 8989 through gluetun, and `docker0` both, round the gateway's forward authentication (section 8). selfhost-personal measured the same on its own VM's design and closed it on 2026-10-09. So once the Pi's connections are accepted and the rest of the LAN's dropped, `ct status dnat counter drop` takes what is left, `docker0`'s included. Nothing here needs a published port from inside: every service is given another's name on `media_apps`, or loopback in gluetun's namespace, which the stack files, the templates, `dashboard.yaml` and docs/02-install.md use throughout and docs/03-services.md now lists whole, Profilarr and autobrr included; the VM's own connections - `smoke.sh`, `homarr.sh`, `jellyfin-sso.sh`, the healthchecks - never cross the forward chain. `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept, unconditional, with nothing but its counter before the verdict; `validate.sh` fails it missing, narrowed by an interface, a connection state or a source, ahead of the Pi's accept, where it would take the Pi's connections too, or behind any accept but one of replies and the LAN's; `smoke.sh` probes every published port from each network with a way out, and from `docker0`. Decided on 2026-10-10 | A port list drifts, and the drift is a port open to the LAN; without the drop, a compromised container reaches every other app without Authentik; a service given `VM_MEDIA_HOST` and a port for another meets the drop, and is to be given the name |
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, whoever it proxies for, and every container's on the Pi after Docker's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`**, SSH included | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr ships with its own off. `ssh_from` admits `PI_LAN_IP`, so a peer masqueraded to it would reach sshd with a key on a phone and no second factor; since 2026-10-06 the gateway drops peers to every private address and SSH with them (the gateway's AGENTS.md §5) | Without it, a peer reaches anything whose login is off, around Authentik, and this VM's sshd as the Pi |
 | **Tdarr's `auth` on**, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` | Tdarr 2.95.01 ships with authentication off (`Tdarr_Server_Config.json`, `"auth": false`). On, it keeps local bcrypt accounts, and its internal node is refused 401 without a key; with the shared key the node registers. Given the seeded key and no account, it makes `admin` as it starts, with the key as its password (`server/createSeededApiKey.js`), which 2.91.01 did not, and so takes no registration from the first start. Observed: anonymous calls to the data API get 401, the key is accepted, `admin` signs in with it, and every registration is refused 403 | Turning it off to "avoid a second login" leaves Tdarr open to every WireGuard peer until the gateway's rule is loaded, and to anything on the Pi after |
@@ -214,12 +273,17 @@ The contract, all of it:
 | **Bazarr's login is the operator's to set, and `make smoke` fails until it is**: the check fails while Bazarr's page at `/` carries its API key to an anonymous request | Bazarr 1.6.2 ships with no login (`auth.type` null), and with none writes its key into the page it serves anyone; with Form or Basic, only into a signed-in session's (`bazarr/app/ui.py`, `catch_all`). Its API takes the key alone whatever the login (`api/utils.py`, `authenticate`), so an anonymous API call cannot tell the two apart. Observed on its image (section 8). The check also looks for the key from `.env`, should the name the page gives it change. Under Basic, `/` answers 401, so Bazarr's healthcheck takes 401 as well as 200, as the check does | Seeding a login into Bazarr's `config.yaml` before its first start, as qBittorrent's account is: Bazarr keeps the password as an unsalted MD5 (`utilities/helper.py`, `check_credentials`), and it would put one more password in `.env`. Probing Bazarr's API anonymously: it answers 401 with no login at all. A healthcheck that takes 200 alone, as `curl -f` does, holds Bazarr unhealthy under Basic, and with it the stack step's `up --wait` and `make smoke` |
 | **Five networks, four egress classes** | Each container gets the least that works: tunnel, internet-only, none, internal. `media_ingress` exists because a container must sit on a non-internal network to publish a port, and Jellystat needs to publish and nothing more; Homarr publishes there too, and reaches nothing but the Pi's 443, by the one exception its own row records | Putting everything on one network gives every container the egress of the most demanding one |
 | **Direct egress reaches no LAN address** but `DNS_SERVERS` | The most exposed services - Jellyfin, Seerr - then cannot reach the NAS, the router, Proxmox or the Pi's recovery tools | Allowing the LAN "for convenience" makes a compromised Jellyfin a foothold on the whole house |
+| **`docker0` held to `media_direct`'s rule, and to no container**: DNS to `DNS_SERVERS` and the public internet, never a private address, and nothing it sends but out of `LAN_IF` | Docker's default bridge carries what is not the stack's: an ad hoc `docker run`, for troubleshooting. The table accepted it whole both ways, so it was the one way out of the VM that only Proxmox's firewall held: in scratch namespaces with the rendered template, a container on a stand-in `docker0` opened the Pi's 22, 80, 443 and 3128, a television's 8080 and Homarr's own address, where one on `media_direct` opened none of them (section 8). Now `iifname docker0 oifname LAN_IF` accepts DNS to `@resolvers`, drops `@private` and accepts the rest, as `media_direct`'s rules do, with no exception to the Pi's 443, since nothing there signs in; all else it sends is dropped, so it reaches no container by address, and the undeclared-bridge drop of what is sent to a bridge takes new connections into it. Its DNAT'd connections were already the published-port drop's. The same run with the rule in place: the internet and the Pi's 53, and nothing else. selfhost-apps holds it the same way; selfhost-personal leaves the containers to Docker's own isolation. `validate.sh` holds it there (section 3, invariant 12). Not run on the VM. Decided on 2026-10-10 | Accepting `docker0` whole again hands a container started by hand every host in the house, Proxmox's firewall the one thing in its way; dropping it whole leaves a troubleshooting container no internet |
 | Fixed addresses **outside each network's dynamic range** | The firewall's two address-keyed exceptions - Jellyfin's `172.30.1.96` on `media_direct` and Homarr's `172.30.2.75` on `media_ingress`, each to the Pi's 443 - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the firewall, as a whole address its template names, and each address in `172.30.0.0/16` the firewall names to a service that fixes it. It reads the second from nft's own listing of the rendered file, loaded in a scratch namespace, and takes what nft lists there as an address, a prefix or a range: `172.30.1.53/32`, `2887647541` and `0xac1e0135` are all `172.30.1.53`, and a prefix or a range counts address by address. It does not read a raw payload match, such as `@nh,96,32 0xac1e0135`, which nft lists as a bare integer; and a span holding the whole of `172.30.0.0/16`, as the private set's `172.16.0.0/12` does, singles out no container and is not compared, so a rule that opened the Pi to every container that way would pass it. Where nft cannot load the file there, it says the comparison was not made | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address |
 | Bridges accepted **by name**; any other bridge dropped | Closes, for this VM, the `br-*` wildcard the gateway's old `vms/media` template carried; the gateway's AGENTS.md section 7.1 records it closed here. The networks are declared now, with their bridge names pinned | A `br-*` wildcard trusts whatever Docker creates next |
 | **`firewall.sh --check` compares the live table**, loaded side by side in a scratch namespace, **and what the next boot loads**: `/etc/nftables.conf`, `nftables.service` enabled, and its drop-in | Comparing files reported a table with a rule deleted as correct, and a re-run then left the rule deleted - found by the mutation test in section 8. The live table and the file alone passed a disabled unit and a missing drop-in, which only the end of a kept apply writes, so an apply cut short after installing the file, or `systemctl disable nftables`, read as nothing to do until a reboot loaded no table. A run that finds only the unit or its drop-in missing writes them without asking for `keep`: the table in force and `/etc/nftables.conf` are already what `.env` renders. A stale `/etc/nftables.conf` beside a correct table is applied and kept like any other change, prompt and all | Reverting to a file comparison makes the check unable to see live drift; leaving the unit and the drop-in out of it passes a VM whose next boot opens every published port to the LAN |
+| **`validate.sh` reads the firewall's shape**, and holds the rendered file to its one table | It judged only that the template parsed, and the invariants read only the addresses exceptions are keyed to, so an edit that let the LAN or SSH in met Proxmox's firewall alone: of 51 templates crafted against it, each a fresh copy with one change, 48 passed the `validate.sh` before this round - the input chain's policy accept, SSH from the whole LAN, the LAN's drop, the published-port drop and every way-out drop removed, `docker0` accepted whole, a second table and a `flush ruleset` among them. Each fails now, by its own line (section 8). It reads the table as nft lists it from a scratch load (section 3, invariant 12), each network held to its class in section 2; an exception to the Pi's 443 must name its sources as plain addresses, which the invariants tie to the services that fix them. The rendered file is read statement by statement, as nft's scanner reads it, since nft lists no trace of a flush or a delete, and the tables nft makes of it in an empty namespace are listed too. A jump, a goto, a queue, a verdict map, a third chain or a named set of interfaces fails rather than passing unread, and a network `MEDIA_NETWORKS` adds fails until the check gives it a class. Ported from selfhost-personal (its section 3, invariants 13 and 16), given media's classes. Decided on 2026-10-10 | Reading the syntax alone passes an edit that opens the LAN or SSH; reading only what nft lists passes a flush of Docker's tables |
 | `nftables.service` **stops by deleting this table only** | Debian's unit stops with `nft flush ruleset`, which also empties Docker's tables: `systemctl restart nftables` would cut every container off until Docker restarted | Removing the drop-in turns a routine restart into an outage |
+| **The input chain accepts ICMPv6 echo replies on `LAN_IF` ahead of `ct state invalid drop`** | `smoke.sh` proves that Proxmox passes no IPv6 by pinging `ff02::1`. Each host answers from its own address, which matches no connection conntrack keeps for a ping sent to a group, and conntrack starts none for an echo reply (`nf_conntrack_icmpv6_packet`, `net/netfilter/nf_conntrack_proto_icmpv6.c`), so every answer is invalid: dropped there, before any accept, the check could never fail on a VM with table inet media loaded. Its run on a kernel with IPv6 (section 8) judged the VM's traffic on a stand-in for Proxmox's bridge, with no table inet media in the VM's namespace, so it never met the drop. The kernel discards an echo reply no ping asked for, so the line opens nothing. Its IPv4 analogue ran against the rendered table in a scratch namespace: a broadcast echo heard no answer and a unicast one did; at this line's place, the analogue let the router, the Pi and a television answer; after the invalid drop, none (section 8). selfhost-apps, whose table was ported from this one, found it on 2026-10-09. `validate.sh` fails the line missing, after the first drop, folded into the chain's ICMPv6 set or widened past `LAN_IF`. Decided on 2026-10-10 | Folding it into the ICMPv6 set, which comes after the invalid drop, or deleting it as an unsolicited accept, leaves the IPv6 check passing whatever Proxmox does |
 | **One HDD for this VM, with the archives on a partition of their own**: `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to the VM. The host's other HDD is its owner's, and nothing here touches it; **no Proxmox-level backups** | The archives must not sit on the disk they protect, so they are on the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered from the other. They stay outside `DATA_ROOT` because the \*arrs mount it whole, and an archive holds every app's keys; and outside `CONFIG_ROOT`, which `backup.sh` archives whole, or each archive would hold every earlier one. `validate.sh` refuses `BACKUP_DEST` inside either. Proxmox's own backups would land on the SSD, in the host's small root filesystem, and a VM with a passed-through disk cannot be snapshotted, so a lost SSD is rebuilt from this repository and the newest archive (docs/01-proxmox.md, section 4). `backup.sh` stages there and `restore.sh` unpacks there, never in `/tmp`, which Debian 13 makes a tmpfs of half the VM's memory (systemd 257.13's `tmp.mount`, enabled by its package); what a run killed outright leaves there, the next run removes (next row) | `BACKUP_DEST` under `DATA_ROOT` lets every \*arr read every app's keys; on the SSD it dies with what it protects; scheduling Proxmox backups to `local` fills the host's root filesystem for a copy on the same disk; unpacking in `/tmp` fails the drill and the restore once an archive outgrows half the VM's memory, and holds it in RAM beside the stack until then |
 | **One lock for `backup.sh`, the drill and `restore.sh`**, `/run/selfhost-media/backup.lock`, taken before any working file is made; holding it, each removes what a run killed outright left in `BACKUP_DEST`, by name and a link as a link. A backup waits up to an hour for it and a drill half an hour; a restore refuses | A run ended by SIGKILL or a power cut runs no trap, and its `.staging-*`, a copy of `CONFIG_ROOT`, its `media-*.tar.gz.partial`, or a drill's or a restore's `.unpack-*`, a whole archive unpacked with every app's keys, stayed for good, each taking room every later night needs (section 8). While the lock is held none of them is a live run's: every process that inherited it holds it, so a `tar` outliving its killed script keeps the next run waiting until it exits. The timers can overlap: a backup still running at 04:40 on a Sunday meets the drill, and `Persistent=true` starts both within twenty minutes of the boot after a Sunday morning the VM was off (systemd.timer(5) at v257, with `RandomizedDelaySec`). Refused, a drill would fail and alert for nothing, and a backup would leave the night without an archive, for a drill or a person's backup that takes minutes; so each waits up to half its unit's `TimeoutStartSec`, saying so, then fails naming the lock, and a drill that waited takes the archive just written. A restore is a person's, who can run it again, and refuses at once: one queued behind another is never wanted. At its prompt it holds the lock too, its `.unpack-*` in place. Neither script runs the other, and a restore's checks run in its own process, so nothing waits on a lock it holds. Under `/run`, at 0700, as the gateway's `backup.sh` keeps its own: in `/run/lock` any account can make the file first and hold it. Where it cannot be made the run refuses, having written nothing | Sweeping without the lock removes a drill's `.unpack-*` from under it, or a backup's staging. A lock in `/run/lock`, or in a file another account can open, lets that account hold every backup off. A drill that refuses fails whenever the timers overlap; a restore that waits begins again, prompt and all, once the one it queued behind has finished; a wait past the unit's `TimeoutStartSec` ends in systemd's stop instead, which names no lock |
+| **A drill or a restore makes `BACKUP_DEST`**, as `backup.sh` does | On a VM rebuilt from nothing, a restore or a drill of an archive fetched back comes before any backup, and both unpack beside the archives, in `BACKUP_DEST`, which only a backup made: `mktemp` failed, and nothing ran. On a scratch copy, the drill of a minimal archive into a `BACKUP_DEST` that did not exist failed at `mktemp` before and passed after (section 8). selfhost-apps found it on 2026-10-09. Decided on 2026-10-10 | Leaving it to `backup.sh` fails the rebuild's first restore before it starts |
+| **A night whose recipient age refuses still writes its archive**, with `.env`'s variable names alone, and fails; `validate.sh` checks the recipient's checksum | `age -r` ran under `set -e`, so a recipient it refused - a character mistyped, the private key's line pasted - ended the run with every database snapshotted and nothing written: no archive that night, nor any night until someone noticed. Now the archive is written as with no recipient, and the run fails once it is, naming why, so the timer's alert fires and the night is kept. An age recipient is bech32, so `validate.sh` fails a mistyped character or a private key's line before the timer meets it, as selfhost-personal's does; an empty recipient stays allowed, and noted at each run. Run on copies of the tree with one SQLite database: a mistyped recipient left no archive before, and one with `env.names` and exit 1 after; a valid and an empty one as before (section 8). Decided on 2026-10-10 | Encrypting under `set -e` again turns a typo into nights without backups |
 | The backup **copies plain files live**, and takes tar's exit 1 as a copy | Stopping the stack nightly would take Jellyfin and the downloads down for the length of the copy. A database read while it is written can restore to something that does not open, so SQLite goes through its backup API and Postgres through `pg_dump`; every other file is taken as tar finds it. GNU tar 1.35 exits 1 for a file that changed, shrank or went while it read the tree, and, as this backup runs it, for nothing else (`src/create.c`, `src/misc.c`; Debian 13's tar 1.35+dfsg-3.1 was observed doing the same). It archives the rest, and a file that shrank as what it had read, padded with zeros to the size it began with: a copy of no moment of that file, torn as a file rewritten in place at its own size is torn, and taken with the rest. `--warning=no-file-changed` hides the message and keeps the 1. 2 is a failure, and fails the run. Each app's account owns its tree and can swap a database there for a link, and SQLite, given a path, follows one; so the snapshot step finds databases by descriptor, never through a link, and keeps a copy only if SQLite opened the very file it checked, by device and inode | Treating 1 as a failure fails every night a writer overlaps the run - qBittorrent saving resume data, Jellyfin's trickplay task, daily at 03:00 (`TrickplayImagesTask.cs`) - and that night has no archive at all. Checking a database by name and then opening it by name archived another app's database under the first's name, for a restore to hand to the first (section 8) |
 | **One `/data` tree**; the \*arrs mount it whole, qBittorrent and Unpackerr see `torrents/`, Jellyfin reads `media/` | `link()` refuses to cross mounts, so two mounts of one filesystem are two devices to it; one mount makes every import a hardlink or an atomic move. The narrower mounts keep the download side out of the library and Jellyfin read-only, and `validate.sh` holds them to it: it fails any other mount of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` | Mounting downloads and library separately doubles every import's disk use without an error. A second mount for the download side, or a writable one for Jellyfin, hands it the library |
 | **`PUID` 2000**, a service account, by default | 1000 is usually the admin's own login, and every file the containers write would be theirs. `host-prep.sh` creates the account with no login and no home | Using the admin's ID makes a container compromise write as the admin |
@@ -235,6 +299,7 @@ The contract, all of it:
 | **`make reload` removes the containers of a profile switched off** | Compose counts a service whose profile is off as declared, not orphaned, so `--remove-orphans` leaves its container running (`isOrphaned`, `pkg/compose/containers.go` at v5.3.1; observed). Janitorr or Decluttarr switched off went on deleting on the configuration it last loaded, and `heal.sh` recreated a namespace member left stranded by gluetun. The stack step removes, with `docker compose rm`, the container of every service the stack files declare and `COMPOSE_PROFILES` leaves off: one `docker compose --profile '*' config --services` lists and `docker compose config --services` does not (a `--profile` replaces `COMPOSE_PROFILES`, and `*` enables every profile: compose-go v2.13.0, `cli/options.go`, `WithDefaultProfiles`, and `types/project.go`, `HasProfile`). It fails, removing nothing, when either listing fails. A service no stack file declares any more, such as the retired LDAP outpost, is an orphan: `rm` refuses it by name, and `--remove-orphans` removes it. `make up`, `update` and `restart` call Compose directly and leave the containers of a profile switched off | Dropping it makes switching a profile off a change to the next render only, while the service runs on. Removing every container the enabled listing omits names the orphans too, which `rm` answers `no such service`: every reload after a service's retirement then failed at the stack step (observed) |
 | Janitorr's **policy lives in the template** | It deletes media; its rules belong in version control. v1.8.0 binds every client's fields even when disabled and refuses unknown `application` keys, so the template carries placeholders for unused clients | Editing the rendered file loses the change at the next `up` |
 | **`make reload` recreates every container once `daemon.json` has changed** since it started | `host-prep.sh` restarts Docker when `daemon.json` changes, and with `live-restore` the containers run on through it. One restored that way keeps the DNS servers it started with: Docker skips rebuilding its resolver configuration on a restore (moby docker-v29.6.2, `sandbox_dns_unix.go`, `startResolver`). No stack file names `DNS_SERVERS`, so Compose sees nothing to recreate, and the firewall's DNS exception follows the new value. The stack step therefore recreates the stack whenever a running `media-*` container started before `daemon.json` was last written | Without it, a new `DNS_SERVERS` leaves Jellyfin and Seerr forwarding DNS to a server the firewall then drops, with every step passing; recreating on every reload restarts the namespace for nothing |
+| **`daemon.json` merged, never replaced**: `host-prep.sh` sets its five keys, `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, keeps every other, and refuses a file it cannot read | The five are this stack's (section 3, invariant 6); every other key is the owner's, a registry mirror under Docker Hub's pull limit say. Written whole, as `host-prep.sh` did, the file lost such a key at every run, and the same settings in another layout restarted Docker. Each of the five is set whole: `log-opts` belongs to its driver, and another driver's option would stop Docker starting. A file that is not one JSON object, does not parse or names a key twice is refused, exit 1, nothing changed, since what it holds would otherwise be lost unseen; an empty or missing one counts as `{}`. A byte order mark, UTF-8 or UTF-16 either way round, is read as Docker reads it, and the file written back as UTF-8. The comparison is of JSON, not bytes, so the same settings in another layout restart nothing, and the recreate in the row above follows a real change alone. It names the keys it kept when it writes. Ported from selfhost-personal and selfhost-apps; run on twelve files in a scratch `/etc/docker`, each file it wrote passing `dockerd --validate` of Docker 29.8.2 (section 8); never against a running daemon. Decided on 2026-10-10 | Writing the file whole drops a registry mirror, and the next pull meets Docker Hub's limit; replacing a file it cannot parse loses the owner's settings unseen; merging `log-opts` key by key keeps another driver's option, and Docker does not start |
 | **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, as it reports a cancelled start as one (next row) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts that the backup did not start rather than naming the server it could not dump; dropping `After=` starts the backup beside a Docker still coming up |
 | **Each scheduled unit's start job ends fifteen minutes after the unit's own bound**, and **`alert.sh` reports a start that never ran as one** | A unit's `TimeoutStartSec=` runs once it starts, and one ordered `After=` a Docker that never reports itself started never does: docker-ce 29.9.0's `docker.service`, byte for byte moby's `contrib/init/systemd/docker.service` at docker-v29.9.0, gives dockerd `TimeoutStartSec=0`, which systemd reads as no bound (`parse_sec_fix_0`), and dockerd answers the API only once its start is complete, as it reports itself ready (`daemon/command/daemon.go`). `JobTimeoutSec=` runs from the job's queueing, through the wait and the run (`systemd.unit(5)`; `job_start_timer` in `src/core/job.c` at v257.13), so it is the unit's own bound and fifteen minutes, written `5min 15min`, which systemd adds up. A job that ends `timeout` or `dependency` triggers `OnFailure=` without the unit changing state (`job_finish_and_invalidate`), and only a start resets `Result` (`service.c`, `service_start`), so the alert gave the previous run's result. `alert.sh` reads instead how the newest start job ended, from the manager's own records (`JOB_RESULT=` under `_PID=1`), once `journalctl --sync` has had journald write what it held: one that is `dependency` or `timeout`, written after the unit last changed state, is reported as a start that never ran - or, with the unit running, as one still starting - with each unit it pulls in that is not active and its state as `systemctl status` gives it; any other record, or none, gives the unit's `Result`, as before, and no alert carries a log line. journald stamps a record as it writes it (`journald-server.c`), so the comparison holds while journald keeps up with the manager. A hung Docker still costs the backup that night: its job ends at 2 h 15 min, and `backup.sh` could not have dumped anything meanwhile, its first `docker` command waiting on the socket with no daemon behind it (section 8) | Dropping `JobTimeoutSec=` as covered by `TimeoutStartSec=` leaves a Docker that never starts holding the four units for good, reported by nothing; a job bound under the unit's own ends runs that would pass, and alerts for them. Reporting `Result` alone gives a cancelled start the previous run's result; reading the newest record without the comparison reports a unit that failed on its own after its job ran out as never started; without `_PID=1` any local account can make a unit's own failure read as a start that never ran, as `nobody` did; and without `--sync`, a record journald had not yet written gave the previous run's result (section 8) |
 | **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
@@ -255,21 +320,21 @@ The contract, all of it:
 | **`make sso` and `make dashboard` wait for Authentik**, up to `SSO_WAIT`, fifteen minutes, and name what stands in the way | This VM is often installed while the gateway is still coming up, and Authentik's first start runs some 780 migrations. One ten-second try failed the step for causes that would have cleared by themselves, and named none. Each attempt is sorted by curl's exit status and the HTTP code: what can clear by itself - a name that does not resolve yet, nothing listening, a certificate not yet issued, 502 to 504, a 404 from Traefik before its route exists or from Authentik before the gateway declares the client - is waited on and reported each minute; what cannot - a 403, an issuer naming another `DOMAIN` - ends the wait at once. A timeout is waited on as well, since the gateway may be slow, and names this VM's own firewall: its forward chain drops and never rejects, so a stale exception for Jellyfin shows as a timeout, never as a refused connection. Time is wall-clock, and each attempt bounded. `SSO_WAIT` is refused before anything runs unless it is a whole number of seconds: bash reads a variable's value as an expression in arithmetic, a command substituted in a subscript included, and a leading 0 as octal. `--check`, which `make smoke` runs, asks once. All ten outcomes were reproduced against a stand-in. `homarr.sh` waits the same way before Homarr's own discovery, since the `sso` step before it waits for nothing while `JELLYFIN_SSO_CLIENT_SECRET` is empty; there a name that does not resolve is the `extra_hosts` pin missing, which ends the wait | One try fails installs that were only early. Waiting on a 403 spends fifteen minutes on something only a person can fix |
 | **Jellyfin's NVENC settings come from `.env`, set only once the card has done each codec** | Jellyfin takes a codec in its hardware list as one the card decodes. When NVDEC refuses it, the pipeline built on `-hwaccel_output_format cuda` has no way back to the CPU, so every stream in that codec fails. `jellyfin-transcode.sh` runs Jellyfin's own FFmpeg in its container, as its account, the way Jellyfin builds its commands (`-hwaccel cuda`, `-c:v av1` for AV1, `tonemap_cuda` for HDR; `EncodingHelper.cs` L6766-6767 and L3785 at v12.2, as at 10.11.11). A decode passes only if its frames reach `scale_cuda` in GPU memory, and the probe must end with its sentinel, or a run cut short would pass the codecs it never reached. A codec whose sample could not be made fails too, never having been tried on the card; VC-1 alone, for which FFmpeg has no encoder, is taken on trust, and the smoke test shows the note. The names are the ones the transcoding page offers for NVENC, the same in 10.11.11 and 12.2 (`features/playback/constants/codecs.ts`), MPEG-4 Part 2 among them. The defaults are a GTX 1070 Ti's: Pascal has no AV1 and no HEVC range extensions | Ticking codecs in the dashboard, or copying another card's list, breaks playback in whatever the card cannot do, and the next `make reload` puts `.env`'s list back anyway. Trusting the list unproven turns a driver update that took the card into films that fail to play, not a smoke failure |
 | **Debian's own NVIDIA driver**, 550 in trixie, on trixie's own kernel | The 580 branch is Pascal's last. NVIDIA's CUDA repository for Debian 13 carries only 590 and later, which does not know the card, and 590 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550 module does not build against trixie-backports' newer kernels. The toolkit comes from NVIDIA's `libnvidia-container` repository, which carries no drivers | Adding NVIDIA's CUDA repository, or a backports kernel, trades a working card for one that no longer loads |
-| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release line, from a given release on: 12.0.4.0's `targetAbi` is 12.0.0.0, so every 12.x loads it, as 10.11.11 loaded 1.10.11.24, built for 10.11.11.0; Intro Skipper lists its builds for 12 in its `12.0/` manifest. Jellyfin refuses a build for a newer release, and one for an older line may load and then fail; 12.2 refused 1.10.11.24 outright (`NotSupported`). So validate.sh fails a pin for another line than the Jellyfin image's, or for a later release, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces another version in the pin's place with the pin, and fails one beside it (the next row). The install routine, and the pin on the assemblies installed, are the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log |
+| **Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin**, from `scripts/jellyfin-plugins.sh`; no File Transformation plugin | Like the SSO plugin, it runs inside Jellyfin with all of Jellyfin's access, and its catalogue is a manifest carrying an MD5 its publisher also writes, so the release archive is checked against a SHA-256 here. Each build targets one Jellyfin release line, from a given release on, as 10.11.11 loaded 1.10.11.24, built for 10.11.11.0; Intro Skipper lists its builds for 12 in its `12.0/` manifest. That release is read from the build's own assembly references as well as the manifest's `targetAbi`, and the later kept: its archive carries no `meta.json`, and Jellyfin writes its own version as the `targetAbi` of the one it makes, so only those references stop a build loading on an older release. 12.0.5.0 replaced 12.0.4.0 on 2026-10-10, released the day before: its manifest says 12.0.0.0, as 12.0.4.0's did, but it references Jellyfin 12.1.0.0's assemblies, so `INTRO_SKIPPER_ABI` is 12.1.0.0, which the pinned 12.2 passes. What changed matters to detection alone: one scheduler for every pass, a file's version recorded so a replaced file is analysed again, credits found from cards and keyframes, chapters named as credits trusted by default. Nothing here sets the plugin's settings, and its saved `IntroSkipper.xml` was kept as it was. It migrates its own database as it loads, four migrations that 12.0.4.0 does not undo, so the archive holds the way back (section 8). Jellyfin refuses a build for a newer release, and one for an older line may load and then fail; 12.2 refused 1.10.11.24 outright (`NotSupported`). So validate.sh fails a pin for another line than the Jellyfin image's, or for a later release, and check-tags.sh offers only builds that would load. Since Jellyfin 10.10 the plugin writes Jellyfin's own media segments and changes no web page. The File Transformation plugin its README offers would rewrite Jellyfin's web client at run time, in the UI every household member signs in to, for cosmetic extras. Jellyfin writes a manually installed plugin's `meta.json` with `autoUpdate: false`, and the script replaces another version in the pin's place with the pin, and fails one beside it (the next row). The install routine, and the pin on the assemblies installed, are the SSO plugin's, moved into `scripts/lib.sh` | Installing from its catalogue takes whatever the manifest says that day; adding its repository lets Jellyfin replace the pin; moving the Jellyfin tag alone leaves the plugin unloaded, with every skip button gone and nothing said outside Jellyfin's log. `INTRO_SKIPPER_ABI` from the manifest alone would pass 12.0.5.0 for a Jellyfin 12.0, whose own assemblies cannot meet its references to 12.1's (read, not run) |
 | **Nothing in Jellyfin's plugins directory but the pins in force and what Jellyfin keeps there**: `jellyfin-plugins.sh` names anything else, in a converge and `--check` alike, and removes none of it; setup's `sso` step runs before `plugins` | Jellyfin 12.2 takes every directory there for a plugin, `configurations` among them, and loads every assembly in one at any depth unless its `meta.json` lists them; a file at the top it never loads (`PluginManager.cs` L793-872, `DiscoverPlugins`, and L891-934, `TryGetPluginDlls`, at v12.2). Beside the plugins it keeps its marker, `.jellyfin-plugin`, made at every start (`BaseApplicationPaths.cs` L89, `Program.cs` L90), and the plugins' settings in `configurations` (`BaseApplicationPaths.cs` L61). A catalogue install writes into its own `<name>_<version>` directory alone, its image too (`InstallationManager.cs` L538-619; `PluginManager.cs` L388-430), and a version superseded or awaiting deletion is marked in its own `meta.json` (L564-574, L866, L957). Observed on 12.2 (section 8): a directory planted there was listed as a plugin; an assembly put in `configurations` made a plugin of that name; a link to a directory outside the tree was followed, and the assembly there taken for that plugin's. So the directory may hold Intro Skipper's pin while `JELLYFIN_INTRO_SKIPPER` is true and the SSO plugin's while `JELLYFIN_SSO_CLIENT_SECRET` is set, each a directory its own script holds to its assemblies, the second's version read from `jellyfin-sso.sh` as `check-tags.sh` reads it; the marker as a file; and `configurations` as a directory with no assembly and no link in it. With `JELLYFIN_INTRO_SKIPPER=false`, Intro Skipper's directories stay the removal's. Anything else is named and left: an administrator's plugin is theirs to remove, and a planted one is evidence. This script judges it because `make smoke` runs it whatever single sign-on's state, and `jellyfin-sso.sh --check` only while that is configured. The tree is opened from `CONFIG_ROOT` down by descriptor, `jellyfin`, `data` and `plugins` each without following a link, and nothing below is opened but a directory, so a link is read and never followed, and a pipe is never waited on. `GET /Plugins` is not compared: it is Jellyfin's own account, which a compromised Jellyfin gives; it lists what loaded at the last start, so not a plugin planted since; and it lists Jellyfin's six built-in providers beside the plugins, which would need a list of their own kept with each release. A converge that installs a pin removes every other version of that plugin first, as before, so an old one planted while the pin was missing is named by `--check` alone. With `JELLYFIN_INTRO_SKIPPER=false` the converge removes Intro Skipper as Jellyfin's account, from the plugins directory's parent, as `jellyfin_plugin` removes a version: that account owns the tree, so the removal reaches nothing it could not already remove | Judging the pins' directories alone, as before, passed a third plugin, an assembly in `configurations`, a link and a pipe for good (section 8). Following a link at `data` or `plugins` judges whatever it names on the host, while Jellyfin resolves it inside its container and may load from elsewhere. Deleting what is found destroys the evidence of a compromise along with an administrator's plugin. Allowing the SSO plugin's directory while single sign-on is off passes a plugin nothing holds to its pin. Running `plugins` before `sso` again stops `make reload` at `plugins` whenever the SSO pin moves, on the very version `sso` replaces (section 8) |
 | **Decluttarr in test mode, Janitorr in dry-run** until told otherwise | Both delete things. Private-tracker torrents are tagged `Obsolete` rather than removed, and removed only once seeding is done, because an early removal there is a hit-and-run | Starting live removes what nobody has seen it would remove |
-| **Homarr v2.3.0**, pinned by tag; its digest when chosen was `sha256:3853aa5c5018f5a78b4fb3bb46eff067edb19dd67f2b7e8b0dc8c8febaa1bca9` | The owner asked for Homarr V2. v2.1.2 was its newest stable release when chosen; v2.3.0, released 2026-10-07, replaced it on 2026-10-08, the newest then. Every behaviour `homarr.sh` relies on was read in its source at that tag, commit e8d67b9b0, against v2.1.2's, 473b6cb7c: no migration, every procedure it calls taking and returning what it did but for one field more from `user.getById`, the same procedures open to a caller with no session, and sign-in, the entrypoint, `run.sh` and the runtime libraries unchanged. It builds with Bun now, on a runner of `alpine:3.24.1` with Node's binary copied in. A stand-in built from it as v2.1.2's was bootstrapped, converged, held drift and signed in as v2.1.2's did, and took over a v2.1.2 database with nothing in it changed (section 8) | Moving the pin unread: `homarr.sh` speaks Homarr's internal tRPC API, which no release promises to keep, and Homarr migrates its database one way, so `make backup` comes first (docs/05-operations.md) |
+| **Homarr v2.4.0**, pinned by tag; its digest when chosen was `sha256:b65975397d0900914d4147764ff4979a164ccb2b61bb93515983f8bdcafd3413` | The owner asked for Homarr V2. v2.1.2 was its newest stable release when chosen; v2.3.0, released 2026-10-07, replaced it on 2026-10-08, the newest then. Every behaviour `homarr.sh` relies on was read in its source at that tag, commit e8d67b9b0, against v2.1.2's, 473b6cb7c: no migration, every procedure it calls taking and returning what it did but for one field more from `user.getById`, the same procedures open to a caller with no session, and sign-in, the entrypoint, `run.sh` and the runtime libraries unchanged. It builds with Bun now, on a runner of `alpine:3.24.1` with Node's binary copied in. A stand-in built from it as v2.1.2's was bootstrapped, converged, held drift and signed in as v2.1.2's did, and took over a v2.1.2 database with nothing in it changed (section 8). v2.4.0, released 2026-10-09, replaced it on 2026-10-10, read and not run: GHCR's blob host refuses this session, and no stand-in was built, since every path `homarr.sh` takes runs source unchanged from what v2.3.0's stand-in ran. Its source, commit cd126e8df, against v2.3.0's: no file changed under `packages/db`, so no migration and v2.3.0 still runs on its database, nor under `packages/definitions`, `validation`, `server-settings`, `cron-jobs`, `cli` or `redis`, `scripts/` (the entrypoint and `run.sh`) or `nginx.conf`. `packages/api` lost one procedure, the onboarding's `returnToWelcome`, which `homarr.sh` never calls, so the 46 it calls, and every one open with no session, are as they were; `packages/auth` gained one client export; under `apps/nextjs/src/app/api` only the uploaded-image route changed, to answer with an ETag. Every Homarr file cited here is the same but two, whose cited parts are: the custom CSS's `<style>` in `[locale]/layout.tsx`, and the notebook's extensions, given an image attribute for a snapshot's replay alone. The lockfile moves no version and adds two packages, the runner is `alpine:3.24.2` for 3.24.1, and the amd64 image has 13 layers, as v2.3.0's. New, and off here: a board playground at `/debug/board` behind `ENABLE_BOARD_DEBUG`, whose preview sits outside the session guard, so `validate.sh` now fails the stack if it is turned on. The rest is the pages, among them bookmark groups, Docker filter options and a snapshot any viewer can download of what their browser holds, the widgets' request cache, reworked for speed, and integrations not used here (section 8) | Moving the pin unread: `homarr.sh` speaks Homarr's internal tRPC API, which no release promises to keep, and Homarr migrates its database one way, so `make backup` comes first (docs/05-operations.md). Turning `ENABLE_BOARD_DEBUG` on serves a page outside Homarr's session guard to everything that reaches Homarr |
 | **Homarr is declared** in `config/static/homarr/dashboard.yaml`, converged by `homarr.sh`, and `make smoke` fails drift | Homarr keeps its configuration in its database and offers its UI to change it; a declaration is reviewed, survives a lost database, and is what the next reload puts back. Each part is read back, compared and repaired only where it differs: every server setting, held to the file or to Homarr's default where the file says nothing (`packages/server-settings/src/index.ts`), the background jobs an administrator may switch off or reschedule, held on and at the schedules Homarr gives them (`packages/cron-jobs/src/jobs`), the search engine, apps, integrations, groups, boards by item ID with each item's kind, options, integrations and positions, the boards' settings and layouts, permissions, home boards, API keys, invitations, accounts and providers. An integration is rewritten only when it differs or its stored key fails Homarr's own connection test, since no read returns a key, so a second converge changed nothing: a logical dump of the database was the same either side of it (section 8). `--expected` resolves the file without Docker, and `validate.sh` fails one it could not converge. Not read back: trusted certificates and hostnames, custom widgets, the assistant's configuration and uploaded images, which only an administrator, the converge key, can change. Run on the stand-in, a branding `customCss` that injects into every page, a changed app name and `crawlingAndIndexing.noIndex` off each passed the previous `--check` and fail this one, and a converge puts them back; so with the status pings' job switched off and the icon updater rescheduled, which passed `--check` before the jobs were read (section 8) | Changing a board in Homarr's UI: the next reload undoes it, and the change is recorded nowhere |
-| **One search engine, Jellyfin's**, declared | Homarr seeds Google's, YouTube's and its documentation's at every start that finds none (`packages/db/migrations/seed.ts` at v2.3.0), so declaring none would last only to the next restart. Jellyfin's web client searches from `#/search?query=` (`src/apps/legacy/routes/search.tsx` L15 at v12.2), and a search then goes to the library and nowhere else. The design left search engines out; this row is the change, an owner's to reverse | `search_engines` emptied: `homarr.sh --expected` refuses it, as the three would be back after any restart |
+| **One search engine, Jellyfin's**, declared | Homarr seeds Google's, YouTube's and its documentation's at every start that finds none (`packages/db/migrations/seed.ts` at v2.4.0), so declaring none would last only to the next restart. Jellyfin's web client searches from `#/search?query=` (`src/apps/legacy/routes/search.tsx` L15 at v12.2), and a search then goes to the library and nowhere else. The design left search engines out; this row is the change, an owner's to reverse | `search_engines` emptied: `homarr.sh --expected` refuses it, as the three would be back after any restart |
 | **Homarr signs in through Authentik alone**: `AUTH_PROVIDERS=oidc`, and one local account, `homarr-converge`, the script's | With `credentials`, Homarr offers a password sign-in that never meets the second factor, and invitations and registration with it (`packages/api/src/router/invite/checks.ts`). Homarr's onboarding is first come, first served (`/api/onboarding/claim`), so the account and its API key are made before the service starts on a database without them, on a one-off with `credentials` on that publishes nothing. Whether one is needed is read from the database Compose would start Homarr on, not from `.env`: `homarr.sh` reads its onboarding step with the image's own node, in a container with no network, and makes the account wherever the database is missing or not `finish`, whatever `HOMARR_API_KEY` holds, as after a lost disk or a restore from before the profile was on, and fails rather than start Homarr on one it cannot read, after waiting five seconds for a write of Homarr's, which locks the whole file. Who finished the onboarding is not read: a database finished on Homarr's own page is left to the converge, which fails on it, naming the remedy. The password is generated, used once and never stored; a lost key is replaced through Homarr's CLI, `reset-password`, on the same one-off. The stack step, `make up`, `make restart`, `make update`, `make dashboard` and `make restore` bootstrap before Compose starts Homarr, and stop there, starting no service, when the bootstrap fails. Run on the stand-in: with a key in `.env` and `CONFIG_ROOT/homarr` emptied, `--bootstrap` made the account and a new key on the one-off, Compose then started Homarr at `finish`, and an anonymous onboarding claim was refused (section 8) | `credentials` in `AUTH_PROVIDERS` is a way in around Authentik. A plain `docker compose up -d` with the profile on, before `homarr.sh` has onboarded the database Homarr finds, starts Homarr with its onboarding open to the first person through Authentik who opens it |
 | **Homarr is at `mediahub.${DOMAIN}`**, the gateway's route, and signs out to the outpost's `sign_out` there | The owner asked on 2026-10-05 for the media server's dashboard to have an address of its own, not `home`, and chose `mediahub`. The name is the gateway's: its routers, the forward-auth provider's host and the client's redirect URI (its AGENTS.md section 5). Here it is spelled once, in `AUTH_LOGOUT_REDIRECT_URL`: Homarr builds its sign-in redirect from the host it is asked on, and `homarr.sh` asks the VM's own port. The gateway's `validate.sh` holds that URL to the host its Homarr client's redirect URI names | Renaming it here alone sends a sign-out to a host whose outpost holds no session, so it ends nothing and the next visit signs straight back in; the gateway's `make validate` fails it |
 | **Homarr may reach the Pi's 443**, from its fixed `172.30.2.75` on `media_ingress`, with `auth.${DOMAIN}` pinned to `PI_LAN_IP` by `extra_hosts` | As Jellyfin's row: the code is exchanged server to server, and Homarr is then one more LAN client through Traefik. `media_ingress` has no DNS path off the VM, so the name is pinned, not resolved. Homarr trusts Node's bundled roots and `/appdata/trusted-certificates`, not `NODE_EXTRA_CA_CERTS`, which the gateway's public wildcard does not need. Tested in a stand-in: its address opened the Pi's 443; a neighbour at a dynamic address, the Pi's 80 and another LAN host's 443 did not; with the rule moved below ingress's drop, Homarr's did not either; and with Homarr's packets to it dropped, `homarr.sh --check` named this VM's firewall | Widening the exception to `media_ingress` hands the Pi's routes to Jellystat and whatever joins it later |
 | **The media board is view-only, and requests are made in Seerr**; Seerr's and Jellyfin's integrations are on the admin board alone | Homarr asks Seerr with its administrator key only, so a request through Homarr's widget is made as Seerr's first user, approved at once and outside each person's quota, and `interact` lets whoever holds it approve or decline everyone's (`overseerr-integration.ts`; Seerr's `server/middleware/auth.ts`). An integration on a board opens every query of it to the board's viewers (`integration-query-permissions.ts`), through every widget that takes its kind, wherever that widget is (`createManyWidgetIntegrationMiddleware` checks kinds, not boards), so Jellyfin's would show every media user what everyone is watching, and Seerr's everyone's requests. The owner chose on 2026-10-05 to show both to `gateway-admins` alone, on the admin board: what is playing and what Jellyfin added last, and everyone's requests with their counts, which `gateway-admins` may approve or decline. `--expected`, so `make validate`, refuses a widget on either on a board any other group views. Run on the stand-in: alice, in `jellyfin-users`, got 403 from every query of Jellyfin and Seerr, from approving a request and from Seerr's search; bob, in `gateway-admins`, read them all and approved one, which reached Seerr (section 8) | Adding Seerr's request widget, or Jellyfin's "recently added", to the media board; `make validate` refuses either |
-| **Homarr reads every service here it has an integration for**: the \*arrs, Bookshelf as Readarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr and Jellystat, each with its key from `.env`; not Tdarr or gluetun | The owner asked on 2026-10-05 for the \*arrs', Jellystat's and the rest's integrations. Each kind is one Homarr v2.3.0 reads with an API key alone (`packages/definitions/src/integration.ts`), and Bookshelf kept Readarr's API, so it is a `readarr`. Profilarr and Dispatcharr have no integration at that tag. Tdarr sits on `direct` alone, which Homarr does not join, and gluetun's control server answers on its own loopback with a role for its version alone (`config/static/gluetun/auth.toml`): reading either needs a new network path, or a wider control server on the kill switch's container, and the owner chose to leave both out. The media board gets the \*arrs' calendar, Bookshelf's included, and Jellystat's four counts of the last 30 days' plays by kind, which are all Homarr can ask Jellystat for (`packages/integrations/src/stats/providers/jellystat.ts`); the rest go on the admin board. A key that only its app makes - Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's - may be empty: its integration then waits, with every widget it leaves with none, and `homarr.sh`, `make validate` and `make smoke` say where to get the key, rather than failing an install before the apps have started. Homarr tests Jellyfin with `/System/Ping`, which Jellyfin answers to anyone (`SystemController.cs` L102-106 at v12.2), so a stale key passes Homarr's own test: `homarr.sh` also puts the stored key to `/System/Info` through Homarr's `integration.request`, which needs full access, `homarr-converge`'s alone, and a refused key is a difference a converge repairs (section 8). A widget on one profile's integrations alone carries that profile | Tdarr or gluetun's control server on `media_apps` for a widget: each widens what reaches what. A widget on one profile's integrations declared without that profile: `make validate` refuses the declaration whenever the profile is off |
-| **The media board shows what the server costs to run**: a `notebook` whose table `homarr.sh` works out from `costs:` in `dashboard.yaml`, in Australian dollars per month and per year, as at the date declared | The owner asked for the running cost to be in front of the media server's users, household and outside alike. The figures sit in the declaration, reviewed with the rest, and the table is computed rather than typed, so a total cannot disagree with its lines: electricity is each device's watts over 8,766 hours at the tariff, a monthly bill counts twelve times a year, and hardware is its price over its expected years. A figure not yet known is null, shown as a dash and left out of every total, and `make validate` lists each. The HTML is the form Homarr's editor saves (TipTap 3.30 with the notebook's extensions, `notebook.tsx` L154-230), so it reads back byte for byte and a save from the UI would leave it as it is; `showToolbar` and `allowReadOnlyCheck` are false, and no integration feeds it. Only `modify` on the board changes it (`widget.notebook.updateContent`, `widget.options.saveItemOptions`, `board.saveBoard`), and no group holds that | Typing the figures into Homarr's own notebook leaves them unreviewed and outside `--check`; giving a group `modify` lets its members rewrite what every viewer reads. Everyone who views the media board sees the table, outside users over WireGuard included, so it holds only what the household is content to share (section 7, item 22) |
+| **Homarr reads every service here it has an integration for**: the \*arrs, Bookshelf as Readarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr and Jellystat, each with its key from `.env`; not Tdarr or gluetun | The owner asked on 2026-10-05 for the \*arrs', Jellystat's and the rest's integrations. Each kind is one Homarr v2.4.0 reads with an API key alone (`packages/definitions/src/integration.ts`), and Bookshelf kept Readarr's API, so it is a `readarr`. Profilarr and Dispatcharr have no integration at that tag. Tdarr sits on `direct` alone, which Homarr does not join, and gluetun's control server answers on its own loopback with a role for its version alone (`config/static/gluetun/auth.toml`): reading either needs a new network path, or a wider control server on the kill switch's container, and the owner chose to leave both out. The media board gets the \*arrs' calendar, Bookshelf's included, and Jellystat's four counts of the last 30 days' plays by kind, which are all Homarr can ask Jellystat for (`packages/integrations/src/stats/providers/jellystat.ts`); the rest go on the admin board. A key that only its app makes - Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's - may be empty: its integration then waits, with every widget it leaves with none, and `homarr.sh`, `make validate` and `make smoke` say where to get the key, rather than failing an install before the apps have started. Homarr tests Jellyfin with `/System/Ping`, which Jellyfin answers to anyone (`SystemController.cs` L102-106 at v12.2), so a stale key passes Homarr's own test: `homarr.sh` also puts the stored key to `/System/Info` through Homarr's `integration.request`, which needs full access, `homarr-converge`'s alone, and a refused key is a difference a converge repairs (section 8). A widget on one profile's integrations alone carries that profile | Tdarr or gluetun's control server on `media_apps` for a widget: each widens what reaches what. A widget on one profile's integrations declared without that profile: `make validate` refuses the declaration whenever the profile is off |
+| **The media board shows what the server costs to run**: a `notebook` whose table `homarr.sh` works out from `costs:` in `dashboard.yaml`, in Australian dollars per month and per year, as at the date declared | The owner asked for the running cost to be in front of the media server's users, household and outside alike. The figures sit in the declaration, reviewed with the rest, and the table is computed rather than typed, so a total cannot disagree with its lines: electricity is each device's watts over 8,766 hours at the tariff, a monthly bill counts twelve times a year, and hardware is its price over its expected years. A figure not yet known is null, shown as a dash and left out of every total, and `make validate` lists each. The HTML is the form Homarr's editor saves (TipTap 3.31.3 with the notebook's extensions, `notebook.tsx` L156-246 at v2.4.0, whose one change, an image attribute, applies only to a snapshot's replay), so it reads back byte for byte and a save from the UI would leave it as it is; `showToolbar` and `allowReadOnlyCheck` are false, and no integration feeds it. Only `modify` on the board changes it (`widget.notebook.updateContent`, `widget.options.saveItemOptions`, `board.saveBoard`), and no group holds that | Typing the figures into Homarr's own notebook leaves them unreviewed and outside `--check`; giving a group `modify` lets its members rewrite what every viewer reads. Everyone who views the media board sees the table, outside users over WireGuard included, so it holds only what the household is content to share (section 7, item 22) |
 | **Homarr's look is `config/static/homarr/custom.css`**, its custom CSS, named by `css:` in `dashboard.yaml` and held by `homarr.sh` like every other server setting | The owner gave the stylesheet on 2026-10-05, and it is kept as given. A file of its own reads and diffs as CSS, where a YAML block scalar would not, and is checked like the rest: `--expected` refuses a name that is not a `.css` file beside the declaration, a file that cannot be read or is not UTF-8, one over the 16,384 characters Homarr keeps, counted as JavaScript counts them (`packages/server-settings/src/index.ts`), one holding `</`, and `settings.branding.customCss` beside `css:`. A byte-order mark is dropped: in a `<style>` it voids the first rule, here the `:root` that holds every colour. Homarr renders the text unescaped in a `<style>` in every page's head, the sign-in page included (`apps/nextjs/src/app/[locale]/layout.tsx`), so the look is everyone's, and `--check` names a difference by length and SHA-256, not by the text | Restyling in Homarr's settings: `make smoke` names the difference and the next reload puts the file's back. A stylesheet grown past 16,384 characters fails `make validate` before Homarr's own schema refuses it at `make dashboard` (`brandingServerSettingsUpdateSchema`, `packages/api/src/router/serverSettings.ts`), and one holding `</` fails it rather than ending Homarr's `<style>` early |
-| **One group permission, `gateway-admins`' `integration-interact-all`**; boards hold `view`, no integration holds a grant of its own, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Homarr v2.3.0 counts every group's grant on an integration as the caller's, member or not, and a grant of any kind makes the integration answer its queries to a caller with no session (`packages/api/src/middlewares/integration.ts`, `packages/auth/permissions/integration-permissions.ts`). Run against Authentik 2026.8.3 with `interact` granted to `gateway-admins` on each integration, alice, in `jellyfin-users` alone, paused every torrent and tested every indexer by their IDs, and a request with no session read qBittorrent's torrents. A global permission counts only for the groups a user is in (`packages/auth/callbacks.ts`): with `integration-interact-all` on `gateway-admins` and no grant on any integration, the same calls got 403, and bob, in `gateway-admins`, paused torrents and tested indexers from the admin board. It changes nothing a converge would undo, which is why no group holds any other: what each group may see is in the file. `everyone` holds nothing and has no home board, and users, made by Authentik sign-ins, hold nothing of their own. The owner's split is held by `--expected`, so `make validate`: it refuses `interact` on any group but `gateway-admins`, and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board any other group views; both passed before, and fail now (section 8) | A grant on an integration again, for any group: it is everyone's who names the integration. A wider permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
-| Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh` at v2.3.0). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`. FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
+| **One group permission, `gateway-admins`' `integration-interact-all`**; boards hold `view`, no integration holds a grant of its own, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Homarr v2.4.0, as v2.3.0, counts every group's grant on an integration as the caller's, member or not, and a grant of any kind makes the integration answer its queries to a caller with no session (`packages/api/src/middlewares/integration.ts`, `packages/auth/permissions/integration-permissions.ts`). Run against Authentik 2026.8.3 with `interact` granted to `gateway-admins` on each integration, alice, in `jellyfin-users` alone, paused every torrent and tested every indexer by their IDs, and a request with no session read qBittorrent's torrents. A global permission counts only for the groups a user is in (`packages/auth/callbacks.ts`): with `integration-interact-all` on `gateway-admins` and no grant on any integration, the same calls got 403, and bob, in `gateway-admins`, paused torrents and tested indexers from the admin board. It changes nothing a converge would undo, which is why no group holds any other: what each group may see is in the file. `everyone` holds nothing and has no home board, and users, made by Authentik sign-ins, hold nothing of their own. The owner's split is held by `--expected`, so `make validate`: it refuses `interact` on any group but `gateway-admins`, and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board any other group views; both passed before, and fail now (section 8) | A grant on an integration again, for any group: it is everyone's who names the integration. A wider permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
+| Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh`, the same at v2.3.0 and v2.4.0). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`. FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
 | **Homarr reaches out for nothing itself**: `NO_EXTERNAL_CONNECTION=true`, `ENABLE_DOCKER=false`, status pings to the services' own health paths on `media_apps` | Without the first, Homarr sends analytics and asks GitHub, jsDelivr and a weather service; with Docker on and no host given it reads `/var/run/docker.sock` (`packages/docker/src/singleton.ts`), never mounted here. The public addresses have no DNS path from `media_ingress`, so a ping there would fail every minute. `validate.sh` fails other values, and a `_FILE` variable the entrypoint would read in their place | Docker turned on, with the socket mounted to make it work: root on the host for whoever reaches Homarr's administrator |
 
 ---
@@ -280,7 +345,9 @@ The contract, all of it:
 - **Australian English** in prose.
 - **Pins** are exact releases; `make check-tags` reports drift, including
   across tag shapes, and dates candidates so a years-old tag in the same
-  shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. Holds
+  shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. A tag
+  that names only a line counts once that line has a release:
+  selfhost-personal's Valkey `9.2-alpine` was a release candidate's alias. Holds
   live in `HELD` in `check-tags.sh`, beside the pin and in section 5.
   `validate.sh` refuses a tag that names less than a whole release, three
   version parts or Postgres's two, since a shorter one moves with each
@@ -294,6 +361,12 @@ The contract, all of it:
 - **Scripts**: `setup.sh` is the install order and the only place it exists;
   a script is either a step, a scheduled unit or listed in `validate.sh`'s
   `outside` array.
+- **A name is matched against a list** in the shell or against a here-string,
+  never by `printf` piped into `grep -q` under `pipefail`: bash's `printf`
+  writes a line at a time, `grep -q` leaving at its first match can cost it a
+  SIGPIPE, and the pipeline then reads as no match. `validate.sh`'s script
+  check and `setup.sh`'s `--only` and `--from` did, so now and then a sound
+  tree failed or a step that exists was refused (section 8).
 
 ### Workflow for any change
 
@@ -531,7 +604,11 @@ make smoke
     compiled default to off (seen in `redis:8.2-alpine`'s build history).
     Alpine's package patches only `redis.conf` (aports, `community/redis`),
     which `/app/redis.conf` replaces, so the real image keeps upstream's
-    default, on. `make smoke` fails it if that is wrong.
+    default, on. `make smoke` fails it if that is wrong. v2.4.0 was not run
+    even as a stand-in: its source differs from v2.3.0's in no path
+    `homarr.sh` takes, only in the pages people see, the media board's
+    calendar and notebook among them (section 5), so `make reload` and
+    `make smoke` on the VM are its first run.
 18. **Sign-in has not run through the Pi itself.** It ran against
     Authentik 2026.8.3 with the gateway's blueprints, its embedded outpost
     and Traefik v3.7.13 serving the gateway's rendered routes and
@@ -547,10 +624,10 @@ make smoke
     refuse them, which `make smoke` checks. None of those containers passes
     the gateway's forward auth on its way in, gluetun's namespace among
     them, where qBittorrent and the \*arrs face the internet through the
-    tunnel: each reaches what Homarr answers with no session, at v2.3.0
-    `board.getPublicBoards` and `getAllBoards`, `app.byId` and `byIds`,
-    `integration.byIds` and MCP's client registration. No board is public,
-    so none of them shows a board.
+    tunnel: each reaches what Homarr answers with no session, run at v2.3.0
+    and the same in v2.4.0's source: `board.getPublicBoards` and
+    `getAllBoards`, `app.byId` and `byIds`, `integration.byIds` and MCP's
+    client registration. No board is public, so none of them shows a board.
 20. **The converge key is an administrator's credential that never meets
     Authentik.** `HOMARR_API_KEY` opens Homarr's whole API to anything that
     reaches port 7575: the VM itself, and anything on the Pi. It lives in
@@ -581,7 +658,7 @@ make smoke
     (`strict-origin-when-cross-origin`), as Seerr's posters already go out.
     Homarr itself fetches none.
 25. **Homarr counts a grant on an integration as everyone's.** Homarr
-    v2.3.0 loads every group's grants on an integration
+    v2.4.0, as v2.3.0, loads every group's grants on an integration
     (`packages/api/src/middlewares/integration.ts`, `groupPermissions:
     true`) and counts them for whoever asks
     (`packages/auth/permissions/integration-permissions.ts`,
@@ -631,6 +708,77 @@ make smoke
     without following one and fails such a link by name, daily in
     `make smoke`, and the install writes as Jellyfin's account; but
     `jellyfin-sso.sh --check` run alone passes it.
+30. ~~**A container can open a published port at `VM_MEDIA_HOST`.** Docker
+    DNATs a connection from any bridge to the VM's own address, forwards it
+    to the app's bridge and accepts it there; the forward chain accepted the
+    Pi's DNAT'd connections from `LAN_IF` and dropped the rest of the LAN,
+    and said nothing of one from a bridge. selfhost-personal and
+    selfhost-apps, built from this design, found it in theirs. Here, with
+    the rendered template in scratch namespaces, nine flows from containers
+    opened a published port, Jellyfin's address to Homarr's 7575 and
+    Homarr's to Sonarr's 8989 among them, round the gateway's forward
+    authentication.~~ **Closed** - the forward chain drops every DNAT'd
+    connection left after the Pi's accept and the LAN's drop, `firewall.sh`
+    refuses to keep a ruleset without it, `validate.sh` fails it missing,
+    narrowed or misplaced, and `smoke.sh` probes the published ports from
+    inside (section 5). Every URL one service is given for another was read
+    first, in the stack files, the templates, `dashboard.yaml`,
+    `homarr.sh`, `jellyfin-sso.sh` and docs/02-install.md: each is a name
+    on `media_apps` or loopback in the namespace, none `VM_MEDIA_HOST`, so
+    nothing that works is cut off. Profilarr's and autobrr's, which the
+    docs left to the owner, are now listed in docs/03-services.md. Run in
+    scratch namespaces with Docker's NAT written by hand, and the smoke
+    probe on a test host's Docker against a stand-in for the drop (section
+    8); not on the VM. A hairpin, a container opening a port its own
+    bridge's app publishes, was run only in the namespaces: the test host's
+    userland proxy relays one itself, which the VM's, off, does not.
+31. **`smoke.sh`'s ping of `ff02::1` has not run with table inet media
+    loaded.** Until 2026-10-10 the input chain dropped every answer as
+    invalid ahead of any accept, so the check could not fail on the VM;
+    its runs in section 8, on a kernel with IPv6, had no table inet media
+    in the VM's namespace. The line that accepts ICMPv6 echo replies on
+    `LAN_IF` ahead of that drop (section 5) was proven by its IPv4
+    analogue alone: the test kernel here has no IPv6. Until a run on the
+    VM, or on a kernel with IPv6 and this table loaded, its pass is read,
+    not run.
+32. ~~**A container on `docker0` reached every host at home.** table inet
+    media accepted Docker's default bridge whole, both ways: in scratch
+    namespaces a container on a stand-in `docker0` opened the Pi's 22, 80,
+    443 and 3128, a television's 8080 and Homarr's own address, where one
+    on `media_direct` opened none. Proxmox's firewall alone stood in its
+    way, where section 1 holds every limit twice.~~ **Closed** - `docker0`
+    is held to `media_direct`'s rule, DNS to `DNS_SERVERS` and the
+    internet, never a private address, and reaches no container; the same
+    run then opened the internet and the Pi's 53 alone (section 5). Not run
+    on the VM.
+33. ~~**`validate.sh` read the firewall's syntax, not its shape.** It passed
+    a template whose input chain accepted everything, whose LAN drop,
+    published-port drop or any way-out drop was gone, whose `docker0` was
+    accepted whole, or which flushed the ruleset or made a second table:
+    48 of 51 crafted templates, each with one such change, passed it.~~
+    **Closed** - it reads the table's shape and the file's one table
+    (section 3, invariants 9 and 12), and the Proxmox walk visits every
+    address a rule names, each in its own family (invariant 11); the 51
+    templates and five Proxmox files each fail now (section 8). One part
+    stays open, as in selfhost-personal: `make firewall` loads the file
+    without `validate.sh`, so a template edited to flush the ruleset is
+    refused only where `validate.sh` runs - `make validate`, `setup`,
+    `reload`, `up`, `restart` and `update`.
+34. ~~**`host-prep.sh` replaced `daemon.json` whole**, dropping every key the
+    owner set, a registry mirror among them, at each run.~~ **Closed** - it
+    merges its five keys and refuses a file it cannot read (section 5).
+    Run on twelve files in a scratch `/etc/docker` with Docker stubbed;
+    never against a running daemon.
+35. ~~**A drill or a restore on a VM rebuilt from nothing failed before it
+    began**: it unpacked in `BACKUP_DEST`, which only a backup made.~~
+    **Closed** - both make it (section 5).
+36. ~~**A night age refused the recipient wrote no archive at all.**~~
+    **Closed** - the archive is written with `.env`'s variable names, the
+    run fails, and `validate.sh` checks the recipient (section 5).
+37. ~~**`validate.sh` failed a sound tree now and then**, and `setup.sh
+    --only` or `--from` refused a step that exists: each piped `printf`
+    into `grep -q` under `pipefail`.~~ **Closed** - each matches in the
+    shell or a here-string (section 6, and section 8).
 
 ---
 
@@ -2848,3 +2996,236 @@ model `COMPOSE_FILE` starts.
   a range of the same addresses. The table's listing, as `firewall.sh`
   keeps it to revert to, loaded back and listed as the rendered file does,
   and `validate.sh` passes with either value.
+- The fixes ported on 2026-10-10 from selfhost-personal and selfhost-apps,
+  whose reviews and stand-in runs found these defects in the design they
+  took from this one (section 5's rows of that date; section 7, items 30 to
+  37). Each was first shown here, on this tree before the change, then
+  proven on scratch copies, in private network and mount namespaces and on a
+  test host's Docker 29.8.2, whose own namespace, `/etc` and daemon were
+  never changed but for one stand-in table scoped to a test subnet. Nothing
+  here ran on the VM:
+  - Docker's part of the published-port hole: on the test host, a container
+    on one user-defined bridge opened a port published at the host's address
+    by a container on another, and so did one on `docker0`, while the
+    listener's own address was refused it. The kernel's DNAT rule counted
+    the packet, so no `docker-proxy` relayed it (the host's userland proxy
+    was on), and Docker's `DOCKER` chain accepted the port from every
+    interface but the listener's own bridge.
+  - The table's part, in a namespace standing for the VM: `lan0` on a switch
+    with the Pi (22, 53, 80, 443, 3128), a television (8080) and a router to
+    a stand-in internet at 1.1.1.4; the five bridges, `docker0` and an
+    undeclared bridge, each with a container at media's fixed addresses or a
+    dynamic one; Docker's NAT written by hand for Jellyfin's 8096, Homarr's
+    7575 and Sonarr's 8989 through gluetun, as Docker writes it with the
+    userland proxy off, hairpin included; and the rendered template loaded
+    as `firewall.sh` loads it. Docker's filter rules were not written:
+    forward's policy accept stood for them. With the template as it was,
+    the Pi opened all three ports and the television none, but nine flows
+    from containers opened one: a dynamic address on `media_direct` to all
+    three, its own Jellyfin's by hairpin, Jellyfin's address to Homarr's,
+    Homarr's to Jellyfin's and Sonarr's, a dynamic address on
+    `media_ingress` to Jellyfin's, and `docker0` to Jellyfin's and Homarr's.
+    `docker0` also opened the Pi's 22, 80, 443 and 3128, a television's
+    8080 and Homarr's own address, and reached the router's 80, which
+    refused it. With the template now, all 37 flows came out as intended:
+    the Pi still opened the three ports, every container's connection to
+    one timed out, the drop counting 20 packets; `docker0` reached the
+    internet's 80 and 443 and the Pi's 53 over UDP and TCP and nothing
+    else; `media_direct`'s DNS and internet, Jellyfin's and Homarr's 443 to
+    the Pi and the tunnel's UDP were unchanged, and each other way out
+    still timed out.
+  - Before the drop was added, every address one service is given for
+    another was read: the stack files' environments, the rendered
+    templates, `dashboard.yaml`'s pings and integrations, `homarr.sh`,
+    `jellyfin-sso.sh`, `seed.sh` and docs/02-install.md's wiring. Each is a
+    name on `media_apps`, loopback in the namespace, or Authentik through
+    the Pi; `VM_MEDIA_HOST` is used only by scripts on the VM itself, whose
+    connections are never forwarded. docs/03-services.md had no row for
+    Profilarr's \*arrs or autobrr's clients, which the owner types in; it
+    has now, by name.
+  - `firewall.sh` in a scratch network namespace with the stand-in's values,
+    answering "no" at its prompt, as every case did: it applied the
+    template and reverted on the answer, and refused, "lacks the drop of a
+    container's connection to a published port", the drop removed, moved
+    above the Pi's accept, narrowed to `media-direct`, to `ct state new` or
+    to a source range, and made an accept, reverting each.
+  - `smoke.sh`'s new probe, its helpers and block cut from the script, on
+    the test host's Docker: a listener labelled as the media project's,
+    publishing two ports at the host's address from a network of its own,
+    and `MEDIA_NETWORKS` standing for an outward network, an internal one
+    and one that does not exist. As the host is, the outward network and
+    `docker0` each opened both ports, and it failed naming them; with a
+    stand-in for the drop, `ct status dnat ip daddr 10.213.0.0/16 drop`,
+    the test's own subnets and nothing else, both passed and the stand-in
+    counted 12 packets; the internal network was skipped, the missing one
+    failed as unverified, and with the listener gone it failed with no
+    port to probe. Not run: a hairpin on the app's own bridge, which this
+    host's userland proxy relays; the VM's has none.
+  - The input chain's echo-reply line, in the same namespace. The test
+    kernel has no IPv6 (`/proc/sys/net/ipv6` absent), so its IPv4 analogue
+    stood in: three raw-socket echoes to 192.168.0.255, each round with a
+    fresh identifier. With the template as it was, the broadcast heard no
+    answer and a unicast echo to the Pi heard the Pi; with
+    `iifname "lan0" icmp type echo-reply accept` inserted at the line's
+    place, the router, the Pi and the television answered; placed after
+    the invalid drop, none. That an ICMPv6 echo reply starts no connection
+    was read in `nf_conntrack_icmpv6_packet`. The template now lists the
+    line between `ct state established,related accept` and
+    `ct state invalid drop`; the ping of `ff02::1` itself was not run
+    (section 7, item 31).
+  - `validate.sh`, on 58 crafted cases and three controls, each a fresh
+    copy of the tree with the contract's test `.env` and one change, run
+    through this `validate.sh` and the one before it, six at once. All 58
+    fail now, each by its own line; 55 passed before. The templates, 51:
+    the input chain's policy accept, SSH from the whole LAN, a host port
+    opened, `ssh_from` widened, the echo-reply line removed, put after the
+    invalid drop, folded into the ICMPv6 set or taken off `LAN_IF`; `@pi`
+    holding a television, the LAN's drop removed, the Pi's accept without
+    `@pi`, a port accepted ahead of the LAN's drop; the published-port drop
+    removed, put above the Pi's accept, narrowed to `media-direct` or to
+    `ct state new`, a bridge or `ct state new` accepted ahead of it;
+    `media_vpn`'s drop removed, the tunnel on any port or to any address,
+    DNS let off it; `media_direct`'s drop removed, the Pi's 443 for any
+    address or with its 80, a host at home, the resolvers on any port;
+    `media_ingress`'s drop removed, the Pi's 443 for any address, the
+    internet, DNS; `media_db`'s drop gone; `docker0` accepted whole as
+    before, its private drop removed, the Pi's 443, its drop of all else
+    removed, a bridge accepted ahead of that, new connections into it; each
+    undeclared-bridge drop removed, sparing `br-extra` or taking `media-db`,
+    `br-*` accepted ahead; `@private` without 192.168.0.0/16; a second
+    table, `flush ruleset`, a table made and deleted, an `include`; a jump
+    to a third chain, a verdict map, a named set of interfaces. Of those,
+    the Pi's 443 for any address, on either network, and `@private`
+    narrowed had failed before, on the invariants and the Proxmox walk.
+    The Proxmox files, five, each with one rule added: one LAN host let in
+    on 8096, one host inside `ADMIN_SUBNET` on 8080, the LAN's broadcast as
+    a destination, one IPv6 host, and 192.168.0.50 written as `::c0a8:32`;
+    the walk, 1,764 flows before, met none of them, and with the test `.env`
+    it now walks 3,380. The recipients, two: a character mistyped, and a
+    private key's line. The controls, the tree as it is, a comment reworded
+    and two exceptions swapped, passed both.
+  - The same readings with nft 1.1.3, Debian 13's, where the cases above had
+    the test host's 1.0.9: `nft` and the scratch namespace stood in for by
+    `nicolaka/netshoot:v0.14`, whose Alpine ships 1.1.3, in a container with
+    no network. The contract tree passed with 16 OK and no FAIL, as did the
+    Pi inside `ADMIN_SUBNET` and at its edge, two resolvers and a static
+    forwarded port; the published-port drop removed or narrowed, a bridge
+    accepted ahead of it, `docker0` accepted whole, the echo-reply line
+    removed, SSH from the whole LAN, `@private` narrowed and a
+    `flush ruleset` each failed, naming the change, as with 1.0.9. Its listing
+    of the forward chain matched `firewall.sh`'s two greps.
+  - `restore.sh --drill` of a minimal archive, one SQLite database,
+    `config.tar` and its `MANIFEST`, into a `BACKUP_DEST` that did not exist,
+    in a mount namespace with its own `/run`: before, `mktemp` failed and
+    the drill with it; after, "drill passed".
+  - `backup.sh` on copies of the tree, `CONFIG_ROOT` holding one SQLite
+    database and no profile with a database server, in a mount namespace
+    with its own `/run`: with a recipient one character off, age 1.1.1
+    refused it, "invalid checksum", and the run before wrote no archive,
+    exit 1; now it wrote the archive with `env.names`, said why, and exited
+    1. A valid recipient wrote `env.age`, and none wrote `env.names` with
+    its note, both exit 0, before and after.
+  - `host-prep.sh`'s `daemon.json` section, cut from the script, in a mount
+    namespace whose `/etc/docker` was a tmpfs, `systemctl` and `docker`
+    stubbed, on twelve files. Before, every one was rewritten with the five
+    keys alone and Docker restarted, the owner's mirror dropped, a file
+    already right and the same in another layout included, and a trailing
+    comma, an array and a key named twice overwritten. Now: none or empty
+    written with the five; the mirror, a UTF-8 mark, and UTF-16 either way
+    round with its mark each kept the mirror, named it, and were written as
+    UTF-8; an owner's `dns` replaced and `data-root` kept; the file already
+    right, and the same in another layout, left alone with no restart; a
+    trailing comma, an array and a key named twice refused, exit 1, the
+    file unchanged. `dockerd --validate` of Docker 29.8.2 passed every file
+    written. The host's own `/etc/docker/daemon.json` was untouched.
+  - The `pipefail` race: `strace` showed bash 5.2.21's `printf` writing the
+    list of scripts run by hand a line at a time; on one CPU with four runs
+    beside each other, `printf ... | grep -qx lib.sh` read as no match once
+    in 6,000, and render.sh, check-tags.sh and proxmox-firewall.sh, which
+    neither `setup.sh` nor `schedule.sh` names, would then fail a sound
+    tree. With the list padded by 20,000 lines on a scratch copy, the old
+    check failed all three every time and the new one none.
+    `setup.sh --only` and `--from`, matched against a here-string now,
+    still refused an unknown step and took a known one.
+  - The tree, with the contract's `media.env`, passed `validate.sh` with 16
+    OK and no FAIL, as root and as uid 1000 in a user namespace, which takes
+    nft through `unshare -rn`, each printing the same lines. Every script
+    parsed with `bash -n`, `render.sh` and the port-forward hook with
+    `sh -n`; ShellCheck 0.11.0 found nothing at warning level, and at its
+    default level the same findings as before the change. No image pin was
+    moved.
+- The pin moves of 2026-10-10 (section 5's Homarr and Intro Skipper rows):
+  - Intro Skipper 12.0.5.0, against `linuxserver/jellyfin:version-12.2ubu2604`
+    from Google's mirror of Docker Hub, under GHCR's index digest
+    `sha256:1bb4f88d...`, run with the stack file's flags (the six
+    capabilities, `no-new-privileges`, `PUID` 2000, the library read-only, the
+    healthcheck) under a test name, its port on a loopback address, and
+    `jellyfin-plugins.sh` run from scratch copies of this tree, before and
+    after the change, with the contract's `.env`, `CONFIG_ROOT` in a scratch
+    directory and the scripts given the test name:
+    - Each archive, fetched from its release URL, matched the MD5 in Intro
+      Skipper's `12.0/` manifest, and 12.0.4.0's the SHA-256 and assemblies
+      pinned before. Each holds `IntroSkipper.dll` alone. Read with dnfile
+      0.18.0's metadata tables, 12.0.4.0 references Jellyfin's assemblies at
+      12.0.0.0 and 12.0.5.0 at 12.1.0.0, each Entity Framework Core 10.0.11.0;
+      12.2 ships its own at 12.2.0.0, and that EF Core.
+    - After the wizard and a key, the old tree installed 12.0.4.0, Active
+      after one restart, its database at two migrations. The new tree's
+      `--check` then failed 12.0.4.0 as not the pin and as a directory beside
+      it; a converge replaced it with 12.0.5.0, restarted Jellyfin once and
+      read it back Active; a second converge and `--check` changed nothing.
+      Jellyfin wrote its `meta.json` with `targetAbi` 12.2.0.0, its own
+      version, and `autoUpdate: false`. As it loaded, 12.0.5.0 applied four
+      migrations to its database (`AddAnalyzedItemFileVersion`,
+      `DropDisabledItemSeasonId`, `AddSeasonAnalysisOverrides`,
+      `AddPreviewFromCreditsEndOverride`), and left the saved
+      `IntroSkipper.xml` as it was, byte for byte. Its two tasks and
+      Jellyfin's segment scan completed, with no library.
+    - 12.0.4.0, put back over the migrated database by the old tree, loaded
+      Active and its tasks completed; with no episodes nothing read its
+      tables, so what it makes of a database holding segments was not seen,
+      and the way back is the archive's databases.
+    - Not run: detection on real episodes (section 7, item 7), and a Jellyfin
+      12.0, on which 12.0.5.0's 12.1 references should fail to load.
+  - Homarr v2.4.0, read and not run (section 7, item 17): GHCR answered both
+    tags' indexes, v2.3.0's at the digest recorded, v2.4.0's at
+    `sha256:b6597539...`, and refused their blobs. Each amd64 manifest holds 13
+    layers in the same order and nearly the same sizes, the app's 76.4 MB
+    before and 78.7 MB now. The source, cloned from GitHub, at cd126e8df
+    against e8d67b9b0: 19 commits and 115 files, 36 of them translations and
+    14 the board snapshot and its playground.
+    - Unchanged, file for file: `packages/db` (49 migrations at both),
+      `definitions`, `validation`, `server-settings`, `cron-jobs`,
+      `cron-jobs-core`, `cli`, `redis`, `docker`, `scripts/` and `nginx.conf`;
+      under `apps/nextjs/src/app`, `api/trpc`, `api/auth`, `api/onboarding`,
+      `api/health`, `api/openapi`, `api/mcp` and `well-known`; and in
+      `packages/api` and `packages/auth` everything but the onboarding router,
+      `client.ts`, and `packages/api`'s new `board-replay.tsx`, a browser-side
+      flag for a snapshot's replay, and its export in `package.json`, neither
+      a procedure. The onboarding router lost `returnToWelcome`, a
+      revert, which `homarr.sh` never calls; the 46 procedures it calls are
+      in files unchanged. Every Homarr file cited in this tree is unchanged
+      but `[locale]/layout.tsx`, where only the font's import moved and the
+      custom CSS's `<style>` is still in the head, and `notebook.tsx`, where
+      an image attribute is added only in a snapshot's replay.
+    - The proxy's matcher still skips `/api`, so no call `homarr.sh` makes
+      meets it; ahead of the onboarding redirect it now answers
+      `/debug/board` with 404 unless `ENABLE_BOARD_DEBUG` is on, and each
+      playground page calls `notFound()` as well. The lockfile adds
+      `css-tree` and its types, makes `@babel/parser` a direct dependency
+      and moves no version:
+      Next.js 16.3.6, Auth.js 0.41.3, `@jellyfin/sdk` 0.13.0 and TipTap
+      3.31.3 are v2.3.0's. The Dockerfile moves the runner to
+      `alpine:3.24.2`. The release notes name no breaking change, migration,
+      security fix or setting; the playground's switch is in the source and
+      its environment-variable docs, off by default.
+    - `validate.sh` now fails `ENABLE_BOARD_DEBUG` at `true`, `TRUE`, `1`,
+      `yes`, `t` or `on`, and `ENABLE_BOARD_DEBUG_FILE` set, and passes it at
+      `false`, `0`, `No` and unset; the script before the change passed
+      `true`.
+  - The tree, with the contract's `media.env`, passed `validate.sh` with 16 OK
+    and no FAIL, with the `homarr` profile off and on, and ShellCheck 0.11.0
+    found nothing at warning level. `check-tags.sh` read
+    `ghcr.io/homarr-labs/homarr:v2.4.0` and Intro Skipper 12.0.5.0 as
+    current; qBittorrent and Sonarr stayed `?`, as GHCR's blob host refuses
+    the image configs that date their candidates.

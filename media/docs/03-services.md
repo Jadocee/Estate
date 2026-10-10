@@ -39,7 +39,10 @@ inside gluetun's namespace, which gluetun carries as aliases, but three:
 Tdarr, on `media_direct` alone, which nothing in the stack calls; Jellystat's
 Postgres, on `media_db`, which only Jellystat reaches; and config-render,
 which has no network. So `http://<service>:<port>` works from anywhere in the
-stack, and is what every setting below uses unless noted.
+stack, and is what every setting below uses unless noted. Never
+`VM_MEDIA_HOST` and a published port: those are the Pi's way in, and the VM's
+firewall drops a container's connection to one, which would otherwise reach
+the app round the gateway's forward authentication (docs/04-security.md).
 
 | From | To | Address |
 |---|---|---|
@@ -48,6 +51,8 @@ stack, and is what every setting below uses unless noted.
 | Prowlarr | an \*arr | `http://sonarr:8989`, and Prowlarr itself as `http://prowlarr:9696` |
 | Prowlarr | FlareSolverr | `http://localhost:8191` - loopback is the only way in |
 | Bazarr | Sonarr, Radarr | `localhost:8989`, `localhost:7878` |
+| autobrr | qBittorrent, Sonarr, Radarr | `localhost:8080`, `localhost:8989`, `localhost:7878` - same namespace |
+| Profilarr | Sonarr, Radarr | `http://sonarr:8989`, `http://radarr:7878` |
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
@@ -208,10 +213,10 @@ first signs in, and after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
-`make setup` and `make reload`). It pins release 12.0.4.0, the build for
-Jellyfin 12, by SHA-256. It finds each episode's intro, recap, preview
-and credits by their audio, which it fingerprints with the Chromaprint in
-Jellyfin's FFmpeg, and by chapter names and black frames.
+`make setup` and `make reload`). It pins release 12.0.5.0, a build for
+Jellyfin 12.1 and later in the 12 line, by SHA-256. It finds each episode's
+intro, recap, preview and credits by their audio, which it fingerprints with
+the Chromaprint in Jellyfin's FFmpeg, and by chapter names and black frames.
 
 - **When it runs.** It analyses an episode as soon as it is added. Its
   *Detect and Analyze Media Segments* task, under Dashboard > Scheduled

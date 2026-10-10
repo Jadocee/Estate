@@ -44,6 +44,8 @@ no_egress() {
   esac
 }
 trace_ip() { sed -n 's/^ip=//p'; }
+# A connection from the VM itself: 0 when it opened, 124 when it timed out.
+host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
 
 # --- containers -------------------------------------------------------------
 mapfile -t services < <(docker compose config --services 2>/dev/null)
@@ -138,6 +140,39 @@ if probe media_direct "nslookup one.one.one.one"; then
     || pass "media_direct cannot open connections into the LAN"
 else
   bad "media_direct cannot resolve through ${DNS_SERVERS} - the LAN check has no control"
+fi
+
+# --- published ports, from inside -------------------------------------------------
+# A container that opens a port published at VM_MEDIA_HOST is DNAT'd like the
+# Pi's connection, and Docker accepts it from any bridge: table inet media
+# drops it, or the container reaches the app round the gateway's forward
+# authentication. Each port is first opened from the VM itself, which never
+# crosses the forward chain, so one with nothing behind it is not counted as
+# refused. Every network with a way off its bridge is probed, and docker0,
+# where a plain docker run lands; an internal one has no route to the VM's
+# address at all.
+mapfile -t published < <(docker ps --filter label=com.docker.compose.project=media --format '{{.Ports}}' |
+                         grep -oE "${VM_MEDIA_HOST//./\\.}:[0-9]+->" | sed -E 's/.*:([0-9]+)->$/\1/' | sort -un)
+answering=()
+for port in "${published[@]}"; do
+  [[ "$(host_connect "${VM_MEDIA_HOST}" "${port}")" == 0 ]] && answering+=("${port}")
+done
+if (( ${#answering[@]} == 0 )); then
+  bad "no port published at ${VM_MEDIA_HOST} answered this VM, so whether a container reaches one is unverified"
+else
+  for entry in "${MEDIA_NETWORKS[@]}" "bridge||||docker0"; do
+    IFS='|' read -r net _ _ internal _ <<<"${entry}"
+    [[ "${internal}" == true ]] && continue
+    # Every port at once, and a last line that says the probe ran.
+    reached="$(probe_out "${net}" "for p in ${answering[*]}; do (nc -z -w 3 ${VM_MEDIA_HOST} \$p && echo \$p) & done; wait; echo ran")"
+    if [[ "${reached}" != *ran ]]; then
+      bad "no probe ran on ${net}, so whether a container there reaches a published port is unverified"
+    elif [[ "${reached}" != ran ]]; then
+      bad "a container on ${net} opened $(grep -v '^ran$' <<<"${reached}" | sort -n | paste -sd ' ' -) at ${VM_MEDIA_HOST}, reaching the app behind each round the gateway's forward authentication - the firewall's ct status dnat drop is not in force"
+    else
+      pass "a container on ${net} opens none of the ${#answering[@]} ports published at ${VM_MEDIA_HOST}"
+    fi
+  done
 fi
 
 # --- the control server and the service names ---------------------------------
@@ -312,7 +347,6 @@ fi
 # every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:
 # it must time out, while the Pi's 443, which the same file grants, answers.
 # The file also passes no IPv6 and no DHCP (docs/01-proxmox.md, section 6).
-host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
 held="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -F " ${VM_MEDIA_HOST}/")"
 if [[ -z "${held}" ]]; then
   bad "${LAN_IF} does not hold ${VM_MEDIA_HOST}, the address Proxmox's firewall lets this VM send from"

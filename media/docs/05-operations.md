@@ -9,9 +9,11 @@ was: linuxserver publishes it with no plain `12.2`, as build tags such as
 `12.2ubu2604-ls53` and as `version-12.2ubu2604`, which follows that
 release's newest build as the other linuxserver pins' plain tags do. That
 is Jellyfin's pin, and the next release in its shape reads as newer
-(AGENTS.md section 5). A pin moves by editing its stack file, reading the
-release notes first when the leading version changes (marked `!`), and
-recording anything surprising in AGENTS.md. Then:
+(AGENTS.md section 5). A tag that names only a line, with fewer parts than
+the pin, counts once that line has a release: one that points at a release
+candidate alone is not newer. A pin moves by editing its stack file,
+reading the release notes first when the leading version changes (marked
+`!`), and recording anything surprising in AGENTS.md. Then:
 
 ```bash
 make update        # validate, pull, recreate what changed
@@ -39,8 +41,11 @@ compares only releases the pinned Jellyfin loads: built for its release line,
 and for no later release than it. Jellyfin 12.2 loads the SSO plugin's
 4.0.0.4, built for 10.11, and none is built for 12 yet, so `check-tags`
 compares builds for 10.11 until one is. Intro Skipper moves the same way, with
-`INTRO_SKIPPER_ABI` set to the new build's target and `make plugins` in place
-of `make sso`.
+`make plugins` in place of `make sso`, and `INTRO_SKIPPER_ABI` set to the later
+of the release its manifest names and the Jellyfin release whose assemblies it
+references: 12.0.5.0's manifest names 12.0, and it references 12.1's. A build
+may migrate the plugin's own databases as it loads, as 12.0.5.0 does, and the
+older build does not undo that, so `make backup` first: the archive holds them.
 
 Homarr moves like any image, with two cautions. It migrates its database
 forward as it starts, and never back, so run `make backup` first: the archive
@@ -71,7 +76,7 @@ back. On a VM that runs 10.11:
 3. `make reload`. Its `stack` step pulls 12.2 and recreates Jellyfin, which
    migrates as it starts; its `sso` step converges the SSO plugin on 12.2;
    its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 does
-   not load, with 12.0.4.0 and restarts Jellyfin; and its `transcode` step
+   not load, with 12.0.5.0 and restarts Jellyfin; and its `transcode` step
    proves the card on 12.2. Then `make smoke`.
 
 Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
@@ -233,6 +238,9 @@ while Docker fails to start, and every twenty while it hangs.
 | gluetun never becomes healthy; its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
+| An app given another at `VM_MEDIA_HOST` and its port times out, as Profilarr's Sonarr might | The VM's firewall drops a container's connection to a published port, which would otherwise reach the app round Authentik: give it the other's name, `http://sonarr:8989` and so on, or `localhost` inside gluetun's namespace (docs/03-services.md). `sudo nft list chain inet media forward` shows the count of "no container reaches a published port" rising |
+| `make smoke` says a container opened ports published at `VM_MEDIA_HOST` | That drop is not in force: `make firewall-check`, then `make firewall` |
+| An ad hoc `docker run` reaches the internet but nothing at home, nor any container | `docker0` is held to the internet and `DNS_SERVERS` by design; run the container on the stack's network it means to test instead, `--network media_apps` say |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_MEDIA_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |

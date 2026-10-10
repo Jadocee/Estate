@@ -206,7 +206,9 @@ Authentik session first and then for the app's own login.
 10. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
    at their route, each with its own login. docs/03-services.md lists every
-   address. Once autobrr's account exists, make a key in its Settings, API
+   address one app is given for another, always a name and never
+   `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every
+   container. Once autobrr's account exists, make a key in its Settings, API
    keys, put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
    check fails without it, since it reads each action's seeding limits
    (docs/03-services.md, seeding).

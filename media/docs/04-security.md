@@ -13,22 +13,28 @@ it. This repository does.
 
 | Layer | Stops | Proven by |
 |---|---|---|
-| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 1,800 flows, at every port and protocol a rule names as well as a fixed set; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 3,400 flows, at every port and protocol a rule names as well as a fixed set, from and to every address a rule names, each in its own family, IPv6 included; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers |
 | Ports bind to `VM_MEDIA_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding |
-| Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | smoke test; the check below, from a LAN client |
-| Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | the same rule; nothing else from the LAN is forwarded |
+| Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | `validate.sh` reads the forward chain's shape: the Pi's accept, `@pi` being `PI_LAN_IP` alone, then the LAN's drop; smoke test; the check below, from a LAN client |
+| Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | `validate.sh` fails the drop missing or narrowed, and any accept ahead of it that could take a LAN packet; nothing else from the LAN is forwarded |
+| Forward chain: every other DNAT'd connection dropped, after the LAN's rules and before anything else accepts | a container on the VM opening a port at `VM_MEDIA_HOST`, which Docker forwards from its bridge to the app's, round the gateway's forward authentication; Proxmox never sees it, as it never leaves the VM | `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept; `validate.sh` fails it missing, narrowed to an interface or a connection state, ahead of the Pi's accept, or behind any accept but one of replies and the LAN's; smoke test: a probe on each network with a way out, and on `docker0`, opens none of the published ports at the VM's own address. Every service reaches another by name (docs/03-services.md), never by a published port |
+| Input chain: policy drop, SSH on `LAN_IF` from `@ssh_from` alone, ICMPv6 echo replies on `LAN_IF` ahead of the invalid drop | every LAN host but the Pi and `ADMIN_SUBNET` reaching what listens on the VM itself, SSH among it; the smoke test's IPv6 check passing whatever Proxmox does, as each answer to its ping of `ff02::1` is one conntrack calls invalid | `validate.sh` reads the input chain: policy drop, nothing accepted but replies, loopback, the listed ICMP, the echo replies ahead of the first drop, DHCP's answer and that SSH rule, `@ssh_from` within the Pi and `ADMIN_SUBNET`; the check below; Proxmox's firewall as well |
 | gluetun's namespace | the download side having any interface but gluetun's, a service moved out of it included | `validate.sh`: the members are the services `MEDIA_TUNNELLED` names; smoke test: each running one shares gluetun's namespace |
 | gluetun's firewall | traffic leaving the namespace outside the tunnel | smoke test: INPUT, OUTPUT, FORWARD policies DROP |
 | Forward chain: `media-vpn` sends the tunnel's UDP only | a leak even with gluetun's firewall flushed | smoke test, with a probe beside gluetun on `media_vpn` |
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
-| `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | smoke test: a probe cannot open the Pi's port 80 |
+| `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and Jellyfin's 443 to the Pi; smoke test: a probe cannot open the Pi's port 80 |
+| `docker0`, Docker's default bridge: `DNS_SERVERS` and the internet, as `media_direct`, and no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends; run with `docker0` stood in for in scratch namespaces, not on the VM (AGENTS.md section 8) |
 | Authentik's two ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's on `media_ingress` | any other container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it - as an address, a prefix or a range short of the whole `/16`, not a raw payload match - to a service; tested with the neighbours refused |
 | Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's; another provider enabled in the plugin; a local `sso-` account an Authentik user would sign in as; an `sso-` account that takes a password, or a linked one an empty password; an Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test; the round trip in AGENTS.md section 8 |
-| `media_ingress`, `media_apps`, `media_db` | egress from what needs none | smoke test, one probe per network; on `media_ingress`, the Pi's 443 refused to any address but Homarr's |
+| `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's 443 to the Pi from its fixed address; smoke test, one probe per network; on `media_ingress`, the Pi's 443 refused to any address but Homarr's |
+| `media_vpn`: the tunnel alone | a container beside gluetun, or gluetun itself, sending anything but the tunnel | `validate.sh` reads the drop of all it sends, with nothing ahead of it but UDP to a public address on `VPN_ENDPOINT_PORT`; smoke test, the second kill switch's probe |
 | Homarr signs in through Authentik alone | a password sign-in around the second factor, an invitation or a registration, an onboarding page left for anyone to claim, a permission granted in Homarr's UI | `validate.sh`: `AUTH_PROVIDERS=oidc`, `ENABLE_DOCKER=false`, `NO_EXTERNAL_CONNECTION=true`, and no `_FILE` variable to replace them; `homarr.sh --check` in the smoke test: the providers, the one local account, every group's and board's permissions |
 | Homarr's Redis in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
-| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists |
+| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `docker0` anything new but the Pi's |
+| The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it; a `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace; a jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
+| `userland-proxy: false` in `daemon.json`, merged | a connection arriving from a bridge's address instead of the Pi's; the owner's other Docker settings lost | `host-prep.sh` sets its five keys and keeps every other, refusing a file it cannot read as one JSON object; smoke test: no `docker-proxy` runs |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
 | Tdarr's `auth` on, node key from `.env` | an open Tdarr, which ships with authentication off | smoke test: its data API refuses anonymous calls |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
@@ -39,8 +45,13 @@ it. This repository does.
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
 Every "smoke test" row was also run against a stand-in LAN and provider before
-release, and each negative one was made to fail on purpose: AGENTS.md section 8
-records what was run and what it showed.
+release, and each negative one was made to fail on purpose, but two. The probe
+of the published ports from inside ran on a test host's Docker, against a
+stand-in for the drop, and the ping of `ff02::1` has not run with table inet
+media loaded: the test kernel had no IPv6, and its IPv4 analogue stood in
+(AGENTS.md section 7, item 31). Each reading of the firewall's shape by
+`validate.sh` above was made to fail by templates crafted against it.
+AGENTS.md section 8 records what was run and what it showed.
 
 ## Why the apps keep their own logins
 
@@ -144,9 +155,15 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.3.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.4.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
+- **No board playground.** Since v2.4.0 Homarr can serve `/debug/board`, a
+  page that replays a board snapshot, and its preview sits outside Homarr's
+  session guard. It is off unless `ENABLE_BOARD_DEBUG` turns it on, and
+  `validate.sh` fails the stack if it does. Any viewer can still take a
+  snapshot of a board from Homarr's search: a redacted JSON file of what
+  their browser already holds, made with no new request to the server.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
   Homarr with `credentials` on, before the service starts on a database
   without it, as `homarr.sh` reads the database itself. The one-off
@@ -171,7 +188,7 @@ groups allow and so has to know who they are.
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **No grant on an integration.** Homarr v2.3.0 counts a permission granted to
+- **No grant on an integration.** Homarr v2.4.0 counts a permission granted to
   any group on an integration as granted to whoever asks: the integration
   middleware loads every group's grants
   (`packages/api/src/middlewares/integration.ts`), and
@@ -225,7 +242,7 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   the LAN, and can still reach the internet on any port; with root on the VM
   it would meet Proxmox's firewall, which holds it to the same. Restricting
   `media_direct` to 443 would break metadata providers and live TV sources that
-  use other ports.
+  use other ports. A container run by hand on `docker0` has the same reach.
 - **Through the Pi's 443 the VM is one more LAN client**, Proxmox's firewall
   or not: Traefik admits it to every route a LAN device reaches, each behind
   its own login or Authentik. The gateway's recovery tools are the exception:

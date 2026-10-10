@@ -307,9 +307,9 @@ systemctl restart docker
 
 Skip `nvidia-ctk runtime configure`: the compose file asks for the GPU with a
 device request, which Docker serves through the toolkit without a runtime
-entry, and `host-prep.sh` owns `/etc/docker/daemon.json` and would replace
-the entry anyway. Restart Docker all the same, so that the daemon picks the
-toolkit up.
+entry. `host-prep.sh` would keep such an entry, as it keeps every key in
+`/etc/docker/daemon.json` but its own five, but nothing reads it. Restart
+Docker all the same, so that the daemon picks the toolkit up.
 
 **Jellyfin.** In `.env`:
 
@@ -435,7 +435,8 @@ runs reaches. `make proxmox-firewall` prints it from `.env`:
 A compromised Jellyfin that escaped its container and took root here would
 then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
 HTTPS and Squid.
-`validate.sh` walks the file over some 1,800 flows. The rules end in a drop
+`validate.sh` walks the file over some 3,400 flows, from and to every
+address a rule names, each in its own family. The rules end in a drop
 each way, both policies drop as well, and the internet is listed rather than
 granted as "everything but home", so a line Proxmox could not parse, rule or
 option, would take reach away, never grant it.

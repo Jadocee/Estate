@@ -97,7 +97,9 @@ VER
   fi
   load_env .env
   # A file that agrees with itself can still describe another network.
-  if ! ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -q " ${VM_MEDIA_HOST}/"; then
+  # Matched in the shell, not by ip into grep -q: under pipefail, grep leaving
+  # at its first match can cost ip a SIGPIPE, which would refuse a sound host.
+  if [[ "$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null)" != *" ${VM_MEDIA_HOST}/"* ]]; then
     echo "${LAN_IF} does not hold ${VM_MEDIA_HOST} on this host:" >&2
     ip -4 -br addr >&2
     echo "Every port binds to VM_MEDIA_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2
@@ -333,11 +335,15 @@ if [[ "${mode}" == reload ]]; then
 else
   run=("${STEPS[@]}")
 fi
+# Each name is looked for in a here-string, not piped from printf: grep -q
+# leaving at its first match can cost printf a SIGPIPE, and under pipefail a
+# step that exists would then read as unknown, now and then.
+steps="$(printf '%s\n' "${run[@]}")"
 if [[ -n "${only}" ]]; then
-  printf '%s\n' "${run[@]}" | grep -qx "${only}" || { echo "No step '${only}' (see --list)." >&2; exit 2; }
+  grep -qxF -- "${only}" <<<"${steps}" || { echo "No step '${only}' (see --list)." >&2; exit 2; }
   run=("${only}")
 elif [[ -n "${from}" ]]; then
-  printf '%s\n' "${run[@]}" | grep -qx "${from}" || { echo "No step '${from}' (see --list)." >&2; exit 2; }
+  grep -qxF -- "${from}" <<<"${steps}" || { echo "No step '${from}' (see --list)." >&2; exit 2; }
   while [[ "${run[0]}" != "${from}" ]]; do run=("${run[@]:1}"); done
 fi
 
