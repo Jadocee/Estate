@@ -1,0 +1,196 @@
+# The optional services, each behind a Compose profile of its own, and the
+# only ones here with state: CONFIG_ROOT/<service>, which backup.sh archives.
+# All three run as the stack's account, read-only, with no capability at all,
+# so that account owns every tree in CONFIG_ROOT and a restore needs no owner
+# but PUID:PGID.
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  privatebin:
+    <<: *hardening
+    image: docker.io/privatebin/nginx-fpm-alpine:2.0.6
+    container_name: apps-privatebin
+    profiles: [paste]
+    # The image runs as nobody:www-data, 65534:82. nginx, php-fpm and the s6
+    # that supervises them run as any account, and as this one the pastes
+    # belong to the stack's account like every other tree (tested at 2.0.6:
+    # a paste created, its file written, the next from the same client
+    # refused for ten seconds).
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      # s6 copies its service directories here and executes each one's run
+      # script from here, so this one must allow exec. php-fpm's socket and
+      # nginx's pid are here too.
+      - /run:size=8m,uid=${PUID},gid=${PGID},mode=0700,exec,nosuid,nodev
+      - /tmp:size=16m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+      - /var/lib/nginx/tmp:size=16m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    volumes:
+      # Encrypted in the browser before they arrive: the key is in the
+      # link's fragment, which no browser sends, so these files are
+      # ciphertext to anyone who reads them, a backup included.
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/privatebin:/srv/data
+      # Readable by every account, as git checks it out: PrivateBin passes
+      # over a file it cannot read without a word and runs on its defaults,
+      # one limit between pastes for the whole household, on the Pi's address
+      # (lib/Configuration.php at 2.0.6).
+      - ../config/static/privatebin/conf.php:/srv/cfg/conf.php:ro
+    # Its nginx listens on [::]:8080 as well, and stops at start on a kernel
+    # without IPv6, as BentoPDF's and IT-Tools' do (stacks/tools.yaml).
+    ports:
+      - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8084:8080
+    networks:
+      - ingress
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  convertx:
+    <<: *hardening
+    image: docker.io/c4illin/convertx:v0.19.0
+    container_name: apps-convertx
+    profiles: [convert]
+    # Its entrypoint starts as root, renumbers its convertx account to PUID
+    # in /etc/passwd, chowns its trees and drops to it with gosu - which
+    # needs a writable root and root's capabilities to chown and change
+    # account. Started as the stack's account instead, with
+    # PUID unset, the entrypoint only applies UMASK and executes the server
+    # (entrypoint.sh at v0.19.0). No account of that number exists in the
+    # image, so HOME is pointed at /tmp for the converters' own settings,
+    # and LibreOffice is told where its profile goes: without one it refuses
+    # to start for an account it cannot look up. Tested at v0.19.0 like this:
+    # LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg each
+    # converted a file.
+    user: ${PUID}:${PGID}
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=512m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      HOME: /tmp
+      UserInstallation: file:///tmp/libreoffice
+      # Signs the sign-in cookie. Unset, ConvertX makes a random one at
+      # every start, so each restart signs everyone out
+      # (services/user.js at v0.19.0).
+      JWT_SECRET: ${CONVERTX_JWT_SECRET:?CONVERTX_JWT_SECRET must be set in .env}
+      # Local accounts, behind the gateway's sign-in as well. The first
+      # account is made at /setup whatever this says; this refuses every one
+      # after it, so the first member to open the page should be the one
+      # who means to keep it (docs/02-install.md).
+      ACCOUNT_REGISTRATION: "false"
+      ALLOW_UNAUTHENTICATED: "false"
+      UNAUTHENTICATED_USER_SHARING: "false"
+      # The cookie is marked Secure: the browser reaches ConvertX over the
+      # gateway's HTTPS, never over plain HTTP.
+      HTTP_ALLOWED: "false"
+      # Uploads and results go after a day, as they would by default.
+      AUTO_DELETE_EVERY_N_HOURS: "24"
+      # One file of a job at a time, where the default, 0, starts every file
+      # of the job at once (converters/main.js at v0.19.0). Every LibreOffice
+      # run shares the one profile UserInstallation names, and two at once
+      # fail one of each pair: six documents in one job gave three PDFs at 2,
+      # and six at 1, peaking at 113 MiB against 182 (AGENTS.md section 8).
+      # Jobs still run side by side, each with its own count, so soffice
+      # itself waits on a lock (config/static/convertx/soffice).
+      MAX_CONVERT_PROCESS: "1"
+    volumes:
+      # Its SQLite database of accounts and jobs, and every upload and
+      # result until AUTO_DELETE_EVERY_N_HOURS removes it.
+      - ${CONFIG_ROOT}/convertx:/app/data
+      # In /usr/local/bin, first on the image's PATH and with no soffice of
+      # its own, so each LibreOffice conversion waits for the one before it
+      # to finish. Executable by every account, as git checks it out.
+      - ../config/static/convertx/soffice:/usr/local/bin/soffice:ro
+    ports:
+      - ${VM_APPS_HOST}:8085:3000
+    # Everything it converts arrives from the browser; nothing it does goes
+    # out.
+    networks:
+      - ingress
+    # / sends anyone not signed in to its sign-in page; /healthcheck answers
+    # without one.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:3000/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  changedetection:
+    <<: *hardening
+    image: docker.io/dgtlmoon/changedetection.io:0.60.7
+    container_name: apps-changedetection
+    profiles: [watch]
+    # Root in its image, with no account of its own and no PUID. As the
+    # stack's account it needs to write the datastore and nothing else
+    # (tested at 0.60.7).
+    user: ${PUID}:${PGID}
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    environment:
+      TZ: ${TZ}
+      HOME: /tmp
+      LISTEN_HOST: 0.0.0.0
+      PORT: "5000"
+      # Each notification links back here.
+      BASE_URL: https://watch.${DOMAIN:?DOMAIN must be set in .env}/
+      # Otherwise it posts its version, its install's identifier and how many
+      # pages it watches to changedetection.io once a day.
+      DISABLE_VERSION_CHECK: "true"
+      # A member following a link out of it does not tell the site where
+      # from.
+      HIDE_REFERER: "true"
+      # Both its own defaults, spelled out: no file:// watch, which would
+      # read the container's files, and no watch on, nor redirect to, a
+      # private, loopback or otherwise reserved address. The firewall refuses
+      # the second as well, whatever the name resolves to when it connects.
+      ALLOW_FILE_URI: "false"
+      ALLOW_IANA_RESTRICTED_ADDRESSES: "false"
+      # Its default is DEBUG.
+      LOGGER_LEVEL: INFO
+    volumes:
+      - ${CONFIG_ROOT}/changedetection:/datastore
+    ports:
+      - ${VM_APPS_HOST}:8086:5000
+    # It fetches the pages it watches, plainly, without a browser: a page
+    # that needs JavaScript would need a Playwright browser beside it, which
+    # this stack does not run. At 0.60.7 it also fetches without checking an
+    # HTTPS page's certificate (verify=False in content_fetchers/requests.py,
+    # which no setting changes), so a page served by anyone on the path, or
+    # by whatever answers for the site's name, is recorded, and notified, as
+    # the site's (AGENTS.md section 7).
+    networks:
+      - direct
+    # The image has no wget or curl. / answers, or redirects to the sign-in
+    # page once a password is set, which urlopen follows.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=8)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  direct:
+    external: true
+    name: apps_direct
+  ingress:
+    external: true
+    name: apps_ingress

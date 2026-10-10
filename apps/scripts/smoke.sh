@@ -1,0 +1,665 @@
+#!/usr/bin/env bash
+# Proves the running stack works and does not leak, from the VM itself.
+#
+# Each "must not reach" probe is paired with a "must reach" control run the
+# same way: a probe container that could reach nothing at all would otherwise
+# pass every negative test and prove nothing. A check that could not run says
+# so and counts as a failure, never as a pass.
+#
+# What it cannot see from here: that a LAN host other than the Pi is refused
+# at the published ports. The VM is the destination, and its own connections
+# never cross the forward chain. docs/04-security.md has that check, to run
+# from a LAN client.
+#
+# selfhost-media's smoke test without its tunnel, its namespace and its media
+# apps. What this stack adds is lateral: no container here has any business
+# with another, so a probe on each network must open none of them, by its
+# address or through a published port, and direct egress must be the web and
+# nothing else. No secret is put on a command line: the one this reads,
+# SEARXNG_SECRET, reaches python on its standard input, as an argument is in
+# a /proc cmdline every local account can read.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+cd "${ROOT}" || exit 1
+# Every request below is to this VM, the Pi or the internet by address, and
+# means to arrive directly: a proxy in the caller's environment - the Pi's
+# Squid, say, set for apt - would answer in their place.
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+
+fail=0
+pass() { printf 'OK    %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+
+# Named in no stack file, so check-tags.sh reads its pin from this line. A
+# probe joins the stack's own bridges, so it holds no more than the stack's
+# containers do: no capability, NET_RAW included.
+PROBE=docker.io/library/alpine:3.24.2
+# Cloudflare's trace echoes the caller's address as "ip=...". Reached by
+# address, so no resolver is involved in the answer. 1.1.1.1 is also a
+# resolver, answering DNS over UDP and TCP to anyone, which makes it the
+# canary for every port but the web's. Overridable only to test this script
+# against a stand-in internet.
+TRACE="${SMOKE_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}"
+probe_out() { docker run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+# A probe that must fail prints its command's status from inside the container,
+# so a container that never started (a missing network, say) is not read as a
+# block.
+no_egress() {
+  local rc
+  rc="$(docker run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
+  case "${rc}" in
+    0) bad "$2" ;;
+    [1-9]*) pass "$3" ;;
+    *) bad "no probe ran on $1, so whether it has egress is unverified" ;;
+  esac
+}
+trace_ip() { sed -n 's/^ip=//p'; }
+
+# Tries every target at once from one probe on network $1, and prints each
+# with its status from inside the container: "HOST:PORT rc" for a TCP
+# connection, "dns:NAME rc" for a lookup through the container's own
+# resolver, "dns:NAME@SERVER rc" for one sent to SERVER directly. A target
+# missing from the output had no probe, which is never read as refused.
+# First in the output is the probe's connection to a listener of its own, on
+# its loopback: busybox's nc answers an option it does not know with its
+# usage and status 1, as it answers a refused connection, so a refusal counts
+# only from a probe whose nc was seen to connect.
+SELF_PORT=18099
+probe_each() {
+  local net="$1"
+  shift
+  # shellcheck disable=SC2016  # the probe's own shell expands these
+  docker run --rm --cap-drop ALL --network "${net}" "${PROBE}" sh -c '
+    port="$1"; shift
+    nc -l -p "${port}" >/dev/null 2>&1 &
+    listener=$!
+    sleep 1
+    pids=""
+    for t in "127.0.0.1:${port}" "$@"; do
+      ( case "${t}" in
+          dns:*@*) n="${t#dns:}"; timeout 10 nslookup "${n%@*}" "${n#*@}" ;;
+          dns:*) timeout 10 nslookup "${t#dns:}" ;;
+          *) nc -z -w 5 "${t%:*}" "${t##*:}" ;;
+        esac >/dev/null 2>&1
+        echo "${t} $?" ) &
+      pids="${pids} $!"
+    done
+    wait ${pids}
+    kill "${listener}" 2>/dev/null' sh "${SELF_PORT}" "$@" 2>/dev/null
+}
+rc_of() { awk -v t="$1" '$1 == t { print $2; exit }' <<<"$2"; }
+host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
+
+# --- containers -------------------------------------------------------------
+# Each service COMPOSE_PROFILES enables, as Compose resolves it: its
+# container, the port and path its healthcheck asks, where that port is
+# published, and the tree it keeps in CONFIG_ROOT. The gateway's routes and
+# Uptime Kuma ask the published port at that same path (validate.sh holds the
+# healthcheck to it), so what is asked below is what the stack files say.
+mapfile -t rows < <(docker compose config --format json 2>/dev/null | python3 -c '
+import json, os, re, sys
+model = json.load(sys.stdin)
+root = os.path.normpath(os.environ.get("CONFIG_ROOT") or "/nonexistent")
+health = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s\x27\"|]*)")
+for name, s in sorted(model.get("services", {}).items()):
+    test = (s.get("healthcheck") or {}).get("test") or []
+    found = health.search(" ".join(map(str, test)) if isinstance(test, list) else str(test))
+    target, path = (found.group(1), found.group(2)) if found else ("", "")
+    published = next((str(p.get("published")) for p in s.get("ports") or []
+                      if str(p.get("target")) == target), "")
+    state = next(((v["source"], v.get("target") or "") for v in s.get("volumes") or []
+                  if v.get("type") == "bind" and os.path.normpath(v.get("source") or "").startswith(root + os.sep)),
+                 ("", ""))
+    print("|".join((name, s.get("container_name") or "", target, published, path, *state)))
+' 2>/dev/null)
+if (( ${#rows[@]} == 0 )); then
+  bad "docker compose config lists no services - the checks below did not run"
+  exit 1
+fi
+services=()
+declare -A ctr port published hpath state_src state_dst
+for row in "${rows[@]}"; do
+  IFS='|' read -r svc c p pub hp src dst <<<"${row}"
+  services+=("${svc}")
+  ctr["${svc}"]="${c}" port["${svc}"]="${p}" published["${svc}"]="${pub}" hpath["${svc}"]="${hp}"
+  state_src["${svc}"]="${src}" state_dst["${svc}"]="${dst}"
+done
+
+for svc in "${services[@]}"; do
+  name="${ctr[${svc}]}"
+  if [[ -z "${name}" ]]; then
+    bad "service ${svc} has no container_name, so nothing here can find its container - make validate"
+    continue
+  fi
+  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${name}" 2>/dev/null)"
+  # Docker restarts a container that ran ten seconds or more at once
+  # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
+  # running, and mostly as healthy. RestartCount counts Docker's own restarts;
+  # any other start, by hand, by Compose or at boot, sets it back to 0.
+  read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "${name}" 2>/dev/null)
+  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
+     && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
+    bad "${name} exited and was restarted within five minutes (restart count ${restarts}) - docker compose logs ${svc}"
+    continue
+  fi
+  # Every service here has a healthcheck (validate.sh), and the checks below
+  # ask the same port: one running without has been made from something else.
+  case "${state}" in
+    "running healthy") pass "${name} is running and healthy" ;;
+    "running none") bad "${name} is running with no healthcheck, which its stack file gives it - docker compose up -d ${svc}" ;;
+    "running starting") bad "${name} is running but not yet healthy - run this again once it has settled" ;;
+    "running unhealthy") bad "${name} is running but unhealthy - docker compose logs ${svc}" ;;
+    "") bad "${name} does not exist - docker compose up -d" ;;
+    *) bad "${name} is ${state%% *} - docker compose logs ${svc}" ;;
+  esac
+done
+
+# --- the networks -------------------------------------------------------------
+# Each as scripts/lib.sh declares it. host-prep.sh made it so, but a network
+# recreated by hand since carries Docker's br-<hash>, which the firewall
+# drops whole, and inter-container communication on, which leaves the
+# firewall's drop within the bridge as the only lock between its containers.
+declare -A bridge_of
+for entry in "${APPS_NETWORKS[@]}"; do
+  IFS='|' read -r net _ _ _ bridge icc <<<"${entry}"
+  bridge_of["${net}"]="${bridge}"
+  have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}|{{index .Options "com.docker.network.bridge.enable_icc"}}' "${net}" 2>/dev/null)"
+  IFS='|' read -r have_bridge have_icc <<<"${have}"
+  # Docker leaves the option out when inter-container communication is on,
+  # its default.
+  have_icc="${have_icc:-true}"
+  if [[ -z "${have}" ]]; then
+    bad "network ${net} does not exist - sudo ./scripts/host-prep.sh"
+  elif [[ "${have_bridge}" != "${bridge}" ]]; then
+    bad "${net} is on bridge '${have_bridge:-<Docker-generated>}', not ${bridge}: the firewall drops every packet on a bridge it does not name - sudo ./scripts/host-prep.sh says how to recreate it"
+  elif [[ "${have_icc}" != "${icc}" ]]; then
+    bad "${net} has inter-container communication $([[ "${have_icc}" == true ]] && echo on || echo off), where scripts/lib.sh declares it $([[ "${icc}" == true ]] && echo on || echo off) - sudo ./scripts/host-prep.sh says how to recreate it"
+  else
+    pass "${net} is on ${bridge}, with inter-container communication $([[ "${icc}" == true ]] && echo on || echo off)"
+  fi
+done
+# A packet between two ports of one bridge is switched, never routed, and
+# meets the forward hook - the firewall's drops within a bridge and Docker's
+# own for inter-container communication off - only through br_netfilter.
+case "$(cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null)" in
+  1) pass "traffic within a bridge passes through the firewall (net.bridge.bridge-nf-call-iptables is 1)" ;;
+  "") bad "br_netfilter is not loaded, so traffic between two containers on one bridge meets no firewall - sudo ./scripts/host-prep.sh" ;;
+  *) bad "net.bridge.bridge-nf-call-iptables is not 1, so traffic between two containers on one bridge meets no firewall - sudo ./scripts/host-prep.sh" ;;
+esac
+
+# --- egress and lateral reach, network by network ---------------------------
+# What each declared network may reach beyond the VM, as the firewall template
+# gives it, by the network's name less its apps_ prefix: the key the stack
+# files know it by. APPS_NETWORKS declares the networks and this says what
+# each is held to, so one added there without a class here fails below
+# rather than going unprobed. validate.sh reads EGRESS from its declare line,
+# which stays one line, and walks the rendered firewall against the same
+# classes.
+#   web   the internet's tcp 80 and 443 and udp 443, and DNS through
+#         DNS_SERVERS alone; nothing at home
+#   none  nothing beyond the VM
+declare -A EGRESS=([direct]=web [ingress]=none)
+
+trace_hostport="${TRACE#*://}"
+trace_hostport="${trace_hostport%%/*}"
+trace_host="${trace_hostport%:*}"
+if [[ "${trace_hostport}" == *:* ]]; then
+  trace_port="${trace_hostport##*:}"
+elif [[ "${TRACE}" == https:* ]]; then
+  trace_port=443
+else
+  trace_port=80
+fi
+IFS=',' read -r -a resolvers <<<"${DNS_SERVERS// /}"
+
+# Every running container of the stack, at its address on each declared
+# network and the port its healthcheck asks, and each port published on
+# VM_APPS_HOST, through which a container would be DNAT'd to another as the
+# Pi is. A probe on any network must open none of them. Each is first opened
+# from this host, whose own connections are never forwarded: a target that
+# does not answer here would be refused anywhere, and proves nothing.
+declare -A what kind via
+for svc in "${services[@]}"; do
+  [[ -n "${ctr[${svc}]}" && -n "${port[${svc}]}" ]] || continue
+  hp="${VM_APPS_HOST}:${published[${svc}]}"
+  # A container that is not running has no address, which Docker prints as
+  # "invalid IP".
+  while read -r n a; do
+    [[ -n "${n}" && "${a}" =~ ^[0-9]+(\.[0-9]+){3}$ && -n "${bridge_of[${n}]:-}" ]] || continue
+    what["${a}:${port[${svc}]}"]="${svc} on ${n}"
+    kind["${a}:${port[${svc}]}"]="${n}"
+    via["${hp}"]="${n}"
+  done < <(docker inspect -f '{{range $n, $e := .NetworkSettings.Networks}}{{$n}} {{$e.IPAddress}}{{"\n"}}{{end}}' "${ctr[${svc}]}" 2>/dev/null)
+  if [[ -n "${published[${svc}]}" ]]; then
+    what["${hp}"]="${svc}'s published port"
+    kind["${hp}"]=hairpin
+  fi
+done
+for t in "${!what[@]}"; do
+  if [[ "$(host_connect "${t%:*}" "${t##*:}")" != 0 ]]; then
+    bad "${what[${t}]} does not answer this host at ${t}, so whether a container is refused it is unverified"
+    unset 'what[$t]'
+  fi
+done
+lateral=("${!what[@]}")
+
+# Web networks first: what they reach is the control for what the others
+# must not.
+nets=()
+for entry in "${APPS_NETWORKS[@]}"; do
+  IFS='|' read -r net _ <<<"${entry}"
+  [[ "${EGRESS[${net#*_}]:-}" == web ]] && nets=("${net}" "${nets[@]}") || nets+=("${net}")
+done
+
+# The probes' control for every network without egress: a probe on a web
+# network reaches the internet, the same way theirs must not.
+direct_ip=""
+for net in "${nets[@]}"; do
+  [[ "${EGRESS[${net#*_}]:-}" == web && -z "${direct_ip}" ]] || continue
+  direct_ip="$(probe_out "${net}" "wget -q -T 10 -O - ${TRACE}" | trace_ip)"
+  if [[ -z "${direct_ip}" ]]; then
+    bad "a probe on ${net} could not reach ${TRACE}, so every egress test below lacks its control"
+  else
+    pass "${net} reaches the internet (${direct_ip}) - the probes' control"
+  fi
+done
+
+# Each address that a probe must not open, opened from this host first,
+# which Proxmox lets reach the Pi's 443, the resolvers' 53 and the whole
+# internet: a Pi or a resolver that is down, or a router or provider that
+# refuses the home 1.1.1.1's 53, refuses every probe too, and proves
+# nothing. A lookup sent to 1.1.1.1 is held to its 53 answering here, and
+# one through DNS_SERVERS to a web network resolving the same name. The
+# Pi's 80 has no control here, as Proxmox refuses it this host; its refusal
+# is held to the Pi's 443 answering.
+declare -A answered=([dns:one.one.one.one]=none)
+for t in "${PI_LAN_IP}:443" "${resolvers[@]/%/:53}" "${trace_host}:53"; do
+  answered["${t}"]="$(host_connect "${t%:*}" "${t##*:}")"
+done
+answered["dns:one.one.one.one@${trace_host}"]="${answered[${trace_host}:53]}"
+
+for net in "${nets[@]}"; do
+  class="${EGRESS[${net#*_}]:-}"
+  # Each "must open" with its "must not", run from the same probe.
+  opens=() refuses=()
+  case "${class}" in
+    web)
+      # 1.1.1.1 answers on 53 as on 443, and Proxmox grants this VM the whole
+      # public internet, so only this VM's firewall can refuse the one and
+      # open the other. Proxmox grants the Pi's 443 as well (lib.sh,
+      # proxmox_firewall), so a refusal there, on the web's own port, is
+      # this VM's firewall too: its private set, ahead of the web's accept.
+      # The Pi's 80, which the Pi answers every LAN host, Proxmox refuses
+      # the VM itself.
+      opens=("${trace_host}:${trace_port}" "dns:one.one.one.one")
+      refuses=("${trace_host}:53" "dns:one.one.one.one@${trace_host}" "${PI_LAN_IP}:443" "${PI_LAN_IP}:80") ;;
+    none)
+      refuses=("${PI_LAN_IP}:443" "${PI_LAN_IP}:80" "dns:one.one.one.one")
+      for r in "${resolvers[@]}"; do refuses+=("${r}:53"); done ;;
+    *)
+      bad "smoke.sh gives ${net} no egress class, so what it reaches was not checked - add it to EGRESS" ;;
+  esac
+  if [[ "${class}" == none ]]; then
+    if [[ -z "${direct_ip}" ]]; then
+      bad "whether ${net} has egress is unverified: no probe reached the internet to show the test could pass"
+    else
+      no_egress "${net}" "${net} reached the internet" "${net} has no egress"
+    fi
+  fi
+  out="$(probe_each "${net}" "${opens[@]}" "${refuses[@]}" "${lateral[@]}")"
+  self="$(rc_of "127.0.0.1:${SELF_PORT}" "${out}")"
+  if [[ -z "${out}" ]]; then
+    bad "no probe ran on ${net}, so nothing it reaches or is refused is verified - docker run ${PROBE}"
+    continue
+  elif [[ "${self}" != 0 ]]; then
+    bad "a probe on ${net} could not open a connection to itself (status '${self:-none}'), so no refusal on ${net} is verified"
+    continue
+  fi
+  missing=() wrong=()
+  for t in "${opens[@]}"; do
+    rc="$(rc_of "${t}" "${out}")"
+    [[ -n "${rc}" ]] || { missing+=("${t}"); continue; }
+    [[ "${rc}" == 0 ]] || wrong+=("${t}")
+  done
+  for t in "${wrong[@]}"; do
+    case "${t}" in
+      dns:*) bad "${net} cannot resolve through ${DNS_SERVERS} - the check that it asks no other resolver has no control" ;;
+      *) bad "a probe on ${net} could not open ${t}, where ${TRACE} is served - the port checks on ${net} have no control" ;;
+    esac
+  done
+  [[ "${class}" == web && "$(rc_of dns:one.one.one.one "${out}")" == 0 ]] && answered[dns:one.one.one.one]=0
+  leaks=() unverified=()
+  for t in "${refuses[@]}"; do
+    rc="$(rc_of "${t}" "${out}")"
+    [[ -n "${rc}" ]] || { missing+=("${t}"); continue; }
+    if [[ "${rc}" == 0 ]]; then
+      leaks+=("${t}")
+    elif [[ "${answered[${t}]-0}" != 0 ]]; then
+      unverified+=("${t}")
+    fi
+  done
+  for t in "${unverified[@]}"; do
+    case "${t}" in
+      dns:*@*) bad "this VM could not open ${t#*@}:53 itself, so whether ${net} has no answer from it is unverified" ;;
+      dns:*) bad "no network here resolved a name through ${DNS_SERVERS}, so whether ${net} resolves none is unverified" ;;
+      *) bad "this VM could not open ${t} itself, so whether ${net} is refused it is unverified" ;;
+    esac
+  done
+  for t in "${leaks[@]}"; do
+    case "${class}:${t}" in
+      web:dns:*) bad "a probe on ${net} had an answer from ${t#*@} directly: DNS leaves by other resolvers than ${DNS_SERVERS}" ;;
+      web:"${PI_LAN_IP}":*) bad "a probe on ${net} opened ${t} - direct egress reaches the LAN" ;;
+      web:*) bad "a probe on ${net} opened ${t} - direct egress is wider than the web (tcp 80 and 443, udp 443)" ;;
+      none:dns:*) bad "a probe on ${net} resolved a name - ${net} reaches DNS_SERVERS" ;;
+      *) bad "a probe on ${net} opened ${t} - ${net} reaches the LAN" ;;
+    esac
+  done
+  if (( ${#wrong[@]} + ${#leaks[@]} + ${#unverified[@]} == 0 )); then
+    case "${class}" in
+      web) pass "${net} reaches the web and no further: ${trace_host} answers it on ${trace_port} and not on 53, it resolves through DNS_SERVERS and through no other resolver, and it opens neither the Pi's 443 nor its 80" ;;
+      none) pass "${net} reaches nothing at home: the Pi's 443 and 80 and DNS_SERVERS refuse it, and it resolves no name" ;;
+    esac
+  fi
+
+  opened=0
+  for t in "${lateral[@]}"; do
+    rc="$(rc_of "${t}" "${out}")"
+    [[ -n "${rc}" ]] || { missing+=("${t}"); continue; }
+    [[ "${rc}" == 0 ]] || continue
+    opened=$((opened + 1))
+    # What each lock is, as Docker 29.8 and the firewall template were seen
+    # to hold them on scratch networks (AGENTS.md section 8): within a
+    # network, Docker's inter-container communication off and the firewall's
+    # drop each refuse a container's address and a published port of its
+    # own network alike; across networks, Docker's isolation refuses the
+    # address and only the firewall the published port, which Docker DNATs
+    # as it does the Pi's connection. docker-proxy, with userland-proxy on,
+    # carries a connection to a port of the probe's own network unforwarded.
+    case "${kind[${t}]}:${via[${t}]:-}" in
+      "hairpin:${net}") bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into ${net} - Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off, or docker-proxy carries the connection" ;;
+      hairpin:?*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads from ${net} into ${via[${t}]} - the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${via[${t}]}]} is missing" ;;
+      hairpin:) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack" ;;
+      "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other - Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off" ;;
+      *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks - Docker's isolation and the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} are both off" ;;
+    esac
+  done
+  if (( ${#lateral[@]} == 0 )); then
+    bad "no container of the stack answered this host, so whether one on ${net} reaches another is unverified"
+  elif (( opened == 0 )); then
+    hairpins=0
+    for t in "${lateral[@]}"; do [[ "${kind[${t}]}" == hairpin ]] && hairpins=$((hairpins + 1)); done
+    pass "a container on ${net} reaches no other: $(( ${#lateral[@]} - hairpins )) container addresses and ${hairpins} published ports refused it"
+  fi
+  (( ${#missing[@]} == 0 )) ||
+    bad "no probe on ${net} reported ${missing[*]}, so whether ${net} reaches them is unverified"
+done
+
+# --- each service, on its published port -------------------------------------
+# The port and path its healthcheck asks, at the address the gateway reaches
+# it on: what Traefik's route and Uptime Kuma's monitor ask, through the
+# redirects they follow. From this host the request is not forwarded, so the
+# firewall's accept for the Pi is not what admits it.
+for svc in "${services[@]}"; do
+  if [[ -z "${published[${svc}]}" ]]; then
+    bad "${svc}'s healthcheck asks no port it publishes, so neither this test nor the gateway's monitor has a path to ask - make validate"
+    continue
+  fi
+  url="http://${VM_APPS_HOST}:${published[${svc}]}${hpath[${svc}]}"
+  code="$(curl -s -L --max-redirs 5 -o /dev/null -w '%{http_code}' -m 10 "${url}")"
+  if [[ "${code}" == 2?? ]]; then
+    pass "${svc} answers ${url} (${code}), as the gateway asks it"
+  else
+    bad "${svc} answered ${url} with ${code} - docker compose logs ${svc}"
+  fi
+done
+
+# Each tree in CONFIG_ROOT belongs to PUID:PGID, the account every service
+# with state runs as (stacks/extras.yaml), and a restore gives it back to
+# that account. A tree left another owner's - a restore stopped part-way, a
+# copy made by hand as root - passes every healthcheck, which writes nothing,
+# and fails the first paste or conversion. Asked from inside, as the
+# service's own account, and over every file from here.
+for svc in "${services[@]}"; do
+  src="${state_src[${svc}]}" dst="${state_dst[${svc}]}"
+  [[ -n "${src}" && -n "${ctr[${svc}]}" ]] || continue
+  # shellcheck disable=SC2016  # the container's shell expands $1
+  writable="$(docker exec "${ctr[${svc}]}" sh -c 'test -w "$1" && echo yes || echo no' sh "${dst}" 2>/dev/null)"
+  stranger="$(find "${src}" \( ! -user "${PUID}" -o ! -group "${PGID}" \) -print -quit 2>/dev/null)"
+  if [[ -z "${writable}" ]]; then
+    bad "could not look inside ${ctr[${svc}]}, so whether ${svc} can write ${src} is unverified"
+  elif [[ "${writable}" != yes ]]; then
+    bad "${svc} cannot write ${dst} (${src}) as its own account - sudo chown -R ${PUID}:${PGID} ${src}"
+  elif [[ -n "${stranger}" ]]; then
+    bad "${src} holds ${stranger}, which is not ${PUID}:${PGID}'s, so ${svc} may fail to change it - sudo chown -R ${PUID}:${PGID} ${src}"
+  else
+    pass "${svc} writes ${src}, all of it ${PUID}:${PGID}'s"
+  fi
+done
+
+# SearXNG. A search through one engine, Wikipedia, so that a daily test sends
+# one query to one site: its page is read for structure alone, the results
+# container and list that the front page and an empty search lack. Offline,
+# or with the engine refusing this address, the list is empty, which SearXNG
+# says on that same page. Asked with curl's own User-Agent, which SearXNG's
+# limiter, were it on, answers 429.
+if [[ -n "${published[searxng]:-}" ]]; then
+  sx="http://${VM_APPS_HOST}:${published[searxng]}"
+  page="$(curl -s -m 30 -w '\n%{http_code}' "${sx}/search?q=selfhost&engines=wikipedia")"
+  code="${page##*$'\n'}"
+  if [[ "${code}" == 200 && "${page}" == *'id="results"'* && "${page}" == *'id="urls"'* ]]; then
+    pass "SearXNG answers a search with its results page, $(grep -o '<article class="result ' <<<"${page}" | wc -l) results from Wikipedia"
+  elif [[ "${code}" == 429 ]]; then
+    bad "SearXNG answered a search 429: its limiter is on, refusing anything but a browser and counting the whole household as one client, the Pi"
+  elif [[ "${code}" == 200 ]]; then
+    bad "SearXNG answered a search 200, but not with its results page"
+  else
+    bad "SearXNG answered a search with ${code}"
+  fi
+  # /config reports the limiter as installed (limiter.is_installed() in
+  # webapp.py at 2026.9.23-3cd69d30e), whatever settings.yml or
+  # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
+  # limiter refuses /config itself to curl, which says the same. /healthz,
+  # which the gateway asks, it never refuses; what it does refuse is anything
+  # but a browser, and with nothing here telling it the Pi is a proxy it
+  # counts every member as the Pi.
+  config="$(curl -s -m 10 -w '\n%{http_code}' "${sx}/config")"
+  if [[ "${config##*$'\n'}" == 429 ]]; then
+    limiter=True
+  else
+    limiter="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["limiter"]["enabled"])' \
+      <<<"${config%$'\n'*}" 2>/dev/null)"
+  fi
+  case "${limiter}" in
+    False) pass "SearXNG's limiter is off, so nothing behind the gateway's sign-in is turned away for how it asks" ;;
+    True) bad "SearXNG's limiter is on, refusing anything but a browser and counting the whole household as one client - settings.yml's server.limiter must be false" ;;
+    *) bad "SearXNG's /config did not say whether its limiter is on" ;;
+  esac
+  # The key SearXNG signs its image proxy's links with. It refuses upstream's
+  # published default, ultrasecretkey, at start, but only outside debug mode
+  # (webapp.py L1356 at 2026.9.23-3cd69d30e), and a container not recreated
+  # since .env changed keeps the key it started with. Its settings loader,
+  # run beside granian in the same virtual environment (entrypoint.sh at the
+  # same tag), and python here each sign a fresh nonce: equal signatures are
+  # the same key, and neither key is printed or passed as an argument.
+  nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  theirs="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
+import hashlib, hmac, sys
+from searx import settings
+print(hmac.new(settings["server"]["secret_key"].encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest())' "${nonce}" 2>/dev/null | tail -n 1)"
+  read -r ours default < <(python3 -c '
+import hashlib, hmac, sys
+key = sys.stdin.readline().rstrip("\n")
+print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() for k in (key, "ultrasecretkey")))' \
+    "${nonce}" <<<"${SEARXNG_SECRET:-}")
+  if [[ ! "${theirs}" =~ ^[0-9a-f]{64}$ ]]; then
+    bad "could not read the key SearXNG signs with, so whether it is upstream's published default is unverified"
+  elif [[ "${theirs}" == "${default}" ]]; then
+    bad "SearXNG signs with ultrasecretkey, upstream's published default: anyone can sign links for its image proxy"
+  elif [[ "${theirs}" == "${ours}" ]]; then
+    pass "SearXNG signs with SEARXNG_SECRET from .env, not upstream's published default"
+  else
+    bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed - docker compose up -d searxng"
+  fi
+fi
+
+# PrivateBin passes over a configuration file it cannot read without a word
+# and runs on its defaults (lib/Configuration.php at 2.0.6, is_readable),
+# which key the ten-second limit between pastes on the connection's address,
+# the Pi's: one limit for the whole household. Its page answers either way.
+if [[ -n "${ctr[privatebin]:-}" ]]; then
+  readable="$(docker exec "${ctr[privatebin]}" sh -c 'test -r /srv/cfg/conf.php && echo yes || echo no' 2>/dev/null)"
+  case "${readable}" in
+    yes) pass "PrivateBin reads config/static/privatebin/conf.php, so the limit between pastes is each member's" ;;
+    no) bad "PrivateBin cannot read config/static/privatebin/conf.php and runs on its defaults: one limit between pastes for the whole household - chmod 644 it" ;;
+    *) bad "could not look inside ${ctr[privatebin]}, so whether PrivateBin reads its configuration is unverified" ;;
+  esac
+fi
+
+# ConvertX makes its first account for whoever opens it first, and with
+# ACCOUNT_REGISTRATION false refuses every one after (pages/user.js and
+# pages/root.js at v0.19.0): / sends an anonymous visitor to /setup until
+# that account exists, and to /login after. GET /register only answers, so
+# asking it makes nothing.
+if [[ -n "${published[convertx]:-}" ]]; then
+  cx="http://${VM_APPS_HOST}:${published[convertx]}"
+  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")
+  case "${code} ${where:-}" in
+    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: open https://convert.${DOMAIN}/ and make it (docs/02-install.md)" ;;
+    "302 "*/login) pass "ConvertX has its account, and sends every visitor to sign in" ;;
+    *) bad "ConvertX answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
+  esac
+  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/register")
+  if [[ "${code} ${where:-}" == "302 "*/login ]]; then
+    pass "ConvertX takes no account after its first: /register sends visitors to sign in"
+  else
+    bad "ConvertX answered /register with ${code:-nothing}: anyone the gateway lets in can make an account - ACCOUNT_REGISTRATION must be false"
+  fi
+fi
+# ConvertX runs soffice by name, and the stack mounts
+# config/static/convertx/soffice in /usr/local/bin, first on the image's PATH,
+# where it takes each LibreOffice conversion in turn on a lock. An image whose
+# PATH puts another soffice first passes it by, and one without flock, or
+# without the /usr/bin/soffice the wrapper runs, fails every document;
+# validate.sh sees none of it, as it never opens the image.
+if [[ -n "${ctr[convertx]:-}" ]]; then
+  # shellcheck disable=SC2016  # the container's shell expands it
+  wrapped="$(docker exec "${ctr[convertx]}" sh -c 'test "$(command -v soffice)" = /usr/local/bin/soffice && test -x /usr/local/bin/soffice && test -x /usr/bin/soffice && command -v flock >/dev/null && echo yes || echo no' 2>/dev/null)"
+  case "${wrapped}" in
+    yes) pass "ConvertX runs LibreOffice through config/static/convertx/soffice, one conversion at a time" ;;
+    no) bad "ConvertX does not run /usr/bin/soffice through config/static/convertx/soffice with flock, so documents converted together fail one of each pair, or every one fails - check its mount, its mode, the image's PATH, flock and /usr/bin/soffice" ;;
+    *) bad "could not look inside ${ctr[convertx]}, so whether ConvertX runs LibreOffice one conversion at a time is unverified" ;;
+  esac
+fi
+
+# changedetection.io's API takes its key while the access-token check in its
+# Settings is ticked, as it is on a new datastore; unticked, it takes any
+# request at all (api/auth.py at 0.60.7).
+if [[ -n "${published[changedetection]:-}" ]]; then
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_APPS_HOST}:${published[changedetection]}/api/v1/watch")"
+  case "${code}" in
+    403) pass "changedetection.io's API refuses a request without its key" ;;
+    200) bad "changedetection.io's API answers without its key - in its Settings, API, tick the access token check" ;;
+    *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
+  esac
+fi
+
+# --- Proxmox's firewall around the VM -------------------------------------------
+# Nothing on this VM filters what the host itself sends, and the Pi answers
+# every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:
+# it must time out, while the Pi's 443, which the same file grants, answers.
+# The file also passes no IPv6 and no DHCP (docs/01-proxmox.md, section 6).
+held="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -F " ${VM_APPS_HOST}/")"
+if [[ -z "${held}" ]]; then
+  bad "${LAN_IF} does not hold ${VM_APPS_HOST}, the address Proxmox's firewall lets this VM send from"
+elif grep -qw dynamic <<<"${held}"; then
+  bad "${VM_APPS_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew - fix the address (docs/01-proxmox.md, section 1)"
+else
+  pass "${VM_APPS_HOST} is fixed on ${LAN_IF}, as Proxmox's firewall for this VM requires"
+fi
+control="$(host_connect "${PI_LAN_IP}" 443)"
+canary="$(host_connect "${PI_LAN_IP}" 80)"
+if [[ "${control}" != 0 ]]; then
+  bad "this VM could not open ${PI_LAN_IP}:443, so whether Proxmox confines it is unverified"
+elif [[ "${canary}" == 124 ]]; then
+  pass "Proxmox confines this VM: ${PI_LAN_IP}:443 answers it, and ${PI_LAN_IP}:80, which the Pi answers every LAN host, does not"
+else
+  bad "${PI_LAN_IP}:80 answered this VM, and only Proxmox refuses it that: Proxmox's firewall for this VM is not in force (docs/01-proxmox.md, section 6)"
+fi
+# This VM keeps IPv6 in its kernel for the nginx images (stacks/tools.yaml),
+# so LAN_IF has at least its link-local address and the ping below is the
+# check that runs.
+own6="$(ip -6 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+if [[ -z "${own6}" ]]; then
+  pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
+elif ! command -v ping >/dev/null; then
+  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"
+else
+  heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
+    | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
+  if [[ -n "${heard}" ]]; then
+    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+  else
+    pass "no LAN host answers this VM over IPv6"
+  fi
+fi
+
+# --- the gateway's recovery tools -----------------------------------------------
+# Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
+# is on the LAN their chain admits, so the gateway refuses it them by its
+# address, answering 418 itself (selfhost-gateway's AGENTS.md section 5).
+refused=()
+for tool in traefik dns vpn; do
+  code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
+    "https://${tool}.${DOMAIN}/")"
+  case "${code}" in
+    418) refused+=("${tool}.${DOMAIN}") ;;
+    000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
+    *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_APPS_HOST}, or the Pi has not run make reload since it was pulled (selfhost-gateway's AGENTS.md section 8)" ;;
+  esac
+done
+[[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"
+
+# --- the host -----------------------------------------------------------------
+if pgrep -x docker-proxy >/dev/null; then
+  bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
+else
+  pass "no docker-proxy - published ports keep the source address"
+fi
+if nft list table inet apps >/dev/null 2>&1; then
+  if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
+    pass "table inet apps is loaded and matches .env, as does /etc/nftables.conf, which nftables.service loads at boot"
+  else
+    bad "the firewall, as loaded or as persisted, is not what .env renders - sudo ./scripts/firewall.sh:"
+    printf '%s\n' "${fw_out}" | sed 's/^/      /'
+  fi
+else
+  bad "table inet apps is not loaded: every published port is open to the LAN, and every container to the others"
+fi
+
+# --- backups ------------------------------------------------------------------
+# The newest of backup.sh's finished archives, by the name it gives one only
+# once it is whole (APPS_ARCHIVE in lib.sh). Within 26 hours: the timer fires
+# nightly at 02:40, up to twenty minutes late, and a run may take two hours
+# (schedule.sh). A backup that fails alerts by itself; one that stopped
+# running - a timer disabled, a unit removed - alerts nothing, and this is
+# where it shows.
+newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${APPS_ARCHIVE}" -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
+if [[ -z "${newest}" ]]; then
+  bad "no backup in ${BACKUP_DEST}: sudo ./scripts/backup.sh makes one, and apps-backup.timer one each night"
+else
+  read -r stamp archive <<<"${newest}"
+  hours=$(( ($(date +%s) - ${stamp%.*}) / 3600 ))
+  if (( $(date +%s) - ${stamp%.*} < 26 * 3600 )); then
+    pass "the newest backup, ${archive}, is ${hours}h old"
+  else
+    bad "the newest backup, ${archive}, is ${hours}h old: none has been made since - systemctl status apps-backup.timer apps-backup.service"
+  fi
+fi
+
+exit "${fail}"
