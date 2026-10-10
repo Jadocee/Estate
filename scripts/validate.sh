@@ -7168,7 +7168,7 @@ if unreadable:
 # healthy a path the service does not answer as health.
 mine = {p.strip() for p in os.environ[profvar].split(",") if p.strip()}
 declared = load(sys.argv[5])
-watched, behind = {}, {}
+watched, behind, asks = {}, {}, {}
 if not declared:
     print("NOTE the %s monitors NOT compared with %s - PyYAML or the declared monitors are missing" % (label, name))
 elif yaml:
@@ -7200,7 +7200,9 @@ elif yaml:
         inner = published.get(url.port, (url.port, None))[0]
         if not health:
             unchecked.append(key)
-        elif (int(health.group(1)), health.group(2)) != (inner, url.path or "/"):
+            continue
+        asks[key] = (int(health.group(1)), health.group(2))
+        if asks[key] != (inner, url.path or "/"):
             wrong.append("monitor %s asks :%s%s (the container's :%s), and %s's healthcheck for %s asks :%s%s"
                          % (key, url.port, url.path or "/", inner, name, key, health.group(1), health.group(2)))
     unknown = sorted(mine - used)
@@ -7222,10 +7224,10 @@ elif yaml:
 # given, Authentik's apart, is the one the gateway routes it at; another is a
 # name whose links lead to some other route, or to nothing.
 model = load(sys.argv[3])
-hosts = {}
+hosts, checks = {}, {}
 if model is None:
-    print("NOTE the names %s's services call themselves NOT compared with the routes - Traefik's routers could not "
-          "be read" % name)
+    print("NOTE the names %s's services call themselves NOT compared with the routes, nor Traefik's health checks "
+          "with their healthchecks - Traefik's routers could not be read" % name)
 else:
     http = model["http"]
     for key, r in http["routers"].items():
@@ -7235,6 +7237,7 @@ else:
         urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
         if any(urlsplit(str(u)).hostname == vm for u in urls):
             hosts[router] = {h.lower() for h in re.findall(r"\bHost\(`([^`]+)`\)", str(r.get("rule") or ""))}
+            checks[router] = ((svc.get("loadbalancer") or {}).get("healthcheck"), urls)
     wrong, naming = [], set()
     for router, key in sorted(behind.items()):
         svc = theirs.get(key)
@@ -7253,6 +7256,32 @@ else:
     if not wrong and naming:
         print("OK   the %d routed %s services that are given their own address (%s) are given the one their router "
               "serves" % (len(naming), name, ", ".join(sorted(naming))))
+
+    # Traefik keeps a server in its route while its health check passes and
+    # takes it out while it fails. One asking a path or port the service does
+    # not answer as health is a route that answers 503 with the service up,
+    # and one asking what answers while the service is not keeps a dead server
+    # in. Each asks what the service's own healthcheck asks, on the container
+    # port the VM maps the checked port to, as its monitor does; held to the
+    # monitor alone, a path corrected there would leave this one behind.
+    wrong, compared = [], set()
+    for router, key in sorted(behind.items()):
+        check, urls = checks.get(router, (None, []))
+        if not check or key not in asks:
+            continue
+        compared.add(router)
+        for u in urls:
+            port = int(check.get("port") or urlsplit(str(u)).port or 80)
+            got = (published.get(port, (port, None))[0], str(check.get("path") or "/"))
+            if got != asks[key]:
+                wrong.append("router %s's health check asks :%s%s (the container's :%s), and %s's healthcheck for %s "
+                             "asks :%s%s: Traefik takes a server out of the route while its check fails"
+                             % (router, port, got[1], got[0], name, key, asks[key][0], asks[key][1]))
+    for w in wrong:
+        print("FAIL " + w)
+    if not wrong and compared:
+        print("OK   each health check Traefik runs on a %s route (%s) asks what that service's own healthcheck asks"
+              % (name, ", ".join(sorted(compared))))
 
 # The VM's .env, where the shared values and the client secrets live. Its
 # client IDs ship filled in .env.example, so with no .env they are read there.

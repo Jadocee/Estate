@@ -331,8 +331,11 @@ checkout of its repository beside this one — `../selfhost-media`,
   asks a port that service publishes, or the one whose network it shares,
   and the path its healthcheck asks — written
   `http://127.0.0.1:<container port><path>` or with `localhost` — on the
-  container port its host port maps to. A healthcheck that names no such URL
-  leaves the path uncompared, with a note.
+  container port its host port maps to. Traefik's health check of the route,
+  where it has one, asks the same, on the port it checks: one asking another
+  path takes a healthy server out of the route, 503, or keeps a dead one in.
+  A healthcheck that names no such URL leaves the path uncompared, with a
+  note.
 - **Its own address.** Every `https://<label>.${DOMAIN}` a routed service's
   environment names, Authentik's apart, is a host its router serves.
 - **Sign-in**, on the apps and personal VMs. Each OpenID client that returns

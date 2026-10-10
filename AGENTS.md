@@ -349,7 +349,8 @@ repositories.
     Compose service there, which runs under at most one profile, the monitor's;
     the monitor asks a port that service publishes, or the one whose network
     it shares, and the path its healthcheck asks on the container port that
-    host port maps to; every `https://<label>.${DOMAIN}` in a routed service's
+    host port maps to, and so does Traefik's health check of the route, where
+    it has one; every `https://<label>.${DOMAIN}` in a routed service's
     environment, Authentik's apart, is a host its router serves; `DOMAIN`,
     `PI_LAN_IP`, the VM's address and `ADMIN_SUBNET` hold the same values in
     both `.env` files, and its `COMPOSE_PROFILES` equals the copy here; and
@@ -1688,22 +1689,24 @@ runs is worse than no step.
     and IT-Tools 2026.9.27; no browser was tried. A `SAMEORIGIN` variant of
     `security-headers` for those routes would restore the frames; it is a
     decision about one header on one chain, not taken.
-37. **The sibling parity was proved against checkouts still being built.**
-    The real selfhost-apps and selfhost-personal had no `.env` when it ran,
-    so their shared values, profiles and client secrets were compared only
-    in scratch copies given one; their docs did not exist yet, so the
-    references to them here (docs/08-proxmox.md section 10) name what
-    their design fixes. Its reading has limits worth knowing: a service's
-    scopes are compared only where it sets a variable ending in `SCOPE` or
-    `SCOPES`, so Actual's fixed `openid email profile` and linkding's
-    default are not read; a routed service that names another route's host
-    in its environment fails, which none does today but a future
-    cross-link would; and a healthcheck that names no
-    `http://127.0.0.1` or `localhost` URL leaves that monitor's path
-    uncompared, with a note, as for four of the media VM's. Monica's
-    `/login` health path rests on reading laravel/ui's `showLoginForm` at
-    4.1.2, a plain form before its first account and after; it was not run
-    with a database.
+37. **The sibling parity was first proved against checkouts still being
+    built.** The real selfhost-apps and selfhost-personal have no `.env`, as
+    no checkout does, so their shared values, profiles and client secrets
+    are compared only in scratch copies given one (§7b). Their docs exist
+    now, and docs/08-proxmox.md section 10 matches them: each VM's
+    docs/01-proxmox.md gives its settings, and its `make proxmox-firewall`
+    prints Proxmox's firewall. Its reading has limits worth knowing: a
+    service's scopes are compared only where it sets a variable ending in
+    `SCOPE` or `SCOPES`, so Actual's fixed `openid email profile` is not
+    read, while linkding's default is, since selfhost-personal names it as
+    `OIDC_RP_SCOPES` for this comparison; a routed service that names
+    another route's host in its environment fails, which none does today but
+    a future cross-link would; and a healthcheck that names no
+    `http://127.0.0.1` or `localhost` URL leaves that monitor's path, and
+    Traefik's health check's, uncompared, with a note, as for four of the
+    media VM's. Monica's `/login` health path rests on reading laravel/ui's
+    `showLoginForm` at 4.1.2, a plain form before its first account and
+    after; it was not run with a database.
 
 ---
 
@@ -2346,6 +2349,42 @@ Read, not run:
   `rd` (§7.34).
 - The sibling `.env` comparisons against the real checkouts, which had none
   (§7.37).
+
+Re-run once both siblings had had two rounds of fixes (linkding naming
+`OIDC_RP_SCOPES`, Monica's mail on 465, ConvertX one conversion at a time),
+on scratch copies of this tree, the three siblings and the standby, with
+`.env` files made to agree: this one's by `./scripts/setup.sh --only env`
+and the values it leaves to the owner, with `APPS_PROFILES=paste,watch`;
+each sibling's from its `.env.example`, holding this one's `DOMAIN`,
+`PI_LAN_IP`, `ADMIN_SUBNET` and its address, its `COMPOSE_PROFILES` equal
+to the copy here, the client secrets equal to these, and its own secrets in
+the shapes its env step makes:
+
+- **`validate.sh`** with `MEDIA_REPO`, `APPS_REPO`, `PERSONAL_REPO` and
+  `STANDBY_REPO` at the copies: exit 0, 100 OK, no FAIL; against the real
+  sibling checkouts, which have no `.env`: 92 OK, no FAIL. Each sibling's own
+  `validate.sh` on its copy, shellcheck on the path: exit 0 and no FAIL for
+  each, 16 OK for selfhost-apps and for selfhost-personal, 14 for
+  selfhost-media.
+- **A hole, closed.** Nothing compared Traefik's health check of a VM's route
+  with anything, though the §5 row on the siblings and the §8 row on a 503
+  said the parity did: Wallos's health path changed there and corrected in
+  its monitor alone, Wallos's check here asking `/`, and linkding's asking
+  Actual's port each passed, exit 0 and no FAIL — a route that would answer
+  503 with its service up. `sibling_parity` now holds each such check to the
+  service's own healthcheck, on the container port the port it checks maps
+  to, as it holds the monitor (invariant 16); those three, and SearXNG's
+  path changed there and in its monitor, now fail by name.
+- **Thirty-one crafted breakages**, each on its own copy, each caught by
+  name: a port moved on either side, and a container port; a health path
+  changed there, in a monitor, or in Traefik's check alone, and its port; a
+  client secret differing on either side, Jellyfin's among them; a client
+  ID, an issuer, a JWKS slug, a return address, a scope and a host
+  differing; `COMPOSE_PROFILES` differing from either side's copy, a
+  profile renamed and a service renamed; and `DOMAIN`, `PI_LAN_IP`,
+  `ADMIN_SUBNET` and the VM's address differing.
+- **`bash -n`, and `shellcheck -x -S warning`** 0.11.0: `validate.sh` clean,
+  its one style note (SC2001, line 363) as at 39833fd.
 
 ## 8. Failure modes worth knowing
 
