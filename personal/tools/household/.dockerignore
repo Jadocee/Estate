@@ -1,6 +1,8 @@
-# Only the lock file, package.json and src/ go into the image: node_modules is
-# installed from the lock file inside it, and the tests run outside it.
+# Only the lock file, package.json, .npmrc and src/ go into the image:
+# node_modules is installed from the lock file inside it, and the tests run
+# outside it.
 *
 !package.json
 !package-lock.json
+!.npmrc
 !src/

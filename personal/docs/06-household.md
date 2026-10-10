@@ -80,24 +80,24 @@ on one purchase, which corrupts its lines.
 
 **Categorised after the import.** Actual runs rules on a transaction only as
 it is created or imported. Its interface, on the web and the phone, runs
-them for a row not yet saved (read in the 26.9.0 source), and the batch it
-saves an edit through runs none (tested). An Australian bank's OFX or CSV
-arrives uncategorised, so most shared purchases are categorised, or tagged
-`#theirs`, after their import, where S and G never see them. Every mirror
-run therefore first splits them itself, exactly as S or G would have: your
-percentage, rounded as Actual rounds it, or 0% for `#theirs`, stays in the
-category, and the rest becomes a transfer into `IOU <partner>` with the same
-note. It touches only a whole purchase - not one already split, a split's
-line, or a transfer - on an account `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on
-or after `HOUSEHOLD_SINCE`, and writes through the batch Actual's interface
-saves a split with, so the transfer has its other end. A purchase already
-split is left alone, so a second run splits nothing. The test harness gives
-one purchase its category at import and its twin the same category after,
-and the two splits come out the same, in both budgets. **Run Rules** on
-selected transactions (the selection menu in Actual's register; read in the
-26.9.0 interface, not clicked) does the same at once, but never select a
-purchase already split: a split rule run again over one corrupts its lines
-(P3).
+them for a row not yet saved (read in the 26.9.0 and 26.10.0 sources), and
+the batch it saves an edit through runs none (tested on both). An Australian
+bank's OFX or CSV arrives uncategorised, so most shared purchases are
+categorised, or tagged `#theirs`, after their import, where S and G never
+see them. Every mirror run therefore first splits them itself, exactly as S
+or G would have: your percentage, rounded as Actual rounds it, or 0% for
+`#theirs`, stays in the category, and the rest becomes a transfer into
+`IOU <partner>` with the same note. It touches only a whole purchase - not
+one already split, a split's line, or a transfer - on an account
+`HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, and
+writes through the batch Actual's interface saves a split with, so the
+transfer has its other end. A purchase already split is left alone, so a
+second run splits nothing. The test harness gives one purchase its category
+at import and its twin the same category after, and the two splits come out
+the same, in both budgets. **Run Rules** on selected transactions (the
+selection menu in Actual's register; read in the 26.10.0 interface, not
+clicked) does the same at once, but never select a purchase already split: a
+split rule run again over one corrupts its lines (P3).
 
 **The mirror.** Rule S or G, or the job in their place, leaves in your
 `IOU <partner>` account the far end of the split's transfer: a share. The job
@@ -151,7 +151,7 @@ share in their own categories, whoever's card was used. Measured: the first
 three rows, imported and run through `scripts/household.sh` against
 actual-server 26.9.0, gave these balances, these lines and these totals, and
 `tools/household/test` runs the same purchases and a settlement at every
-upgrade.
+upgrade, last against 26.10.0.
 
 ## 3. Setting it up
 
@@ -198,14 +198,14 @@ sign in (docs/02-install.md).
    the couple's Wallos account, a linkding account of its own at a sign-in,
    and forward authentication into Ghostfolio and Monica, none of which the
    job needs. Its token keeps working: Actual checks a token against its own
-   sessions and users alone (`account-db` in 26.9.0, read, not run against
+   sessions and users alone (`account-db` in 26.10.0, read, not run against
    Authentik), and the job reaches Actual straight over `personal_apps`, with
    neither Traefik nor Authentik in the way. Activate it and add it to
    `personal` again only to make a new token, then undo both.
 
    To take the job's access away, disable `actual-bot` in Actual's **User
    Directory**: Actual deletes a disabled user's sessions (`account-db` in
-   26.9.0, read, not run). Deactivating it in Authentik does not, which is
+   26.10.0, read, not run). Deactivating it in Authentik does not, which is
    why it can stay deactivated.
 4. **Access to both budgets.** Each partner opens their budget, chooses
    **User Access Management** from the menu at the top right, and adds
@@ -376,15 +376,15 @@ The two sides match as a bank transfer's would.
 - The IOU account's balance in Actual's sidebar, in each budget.
 - `make settle`, which reads both and says whether they agree.
 - Actual's Net Worth report filtered to the IOU account for the balance over
-  time (read in the 26.9.0 source, not clicked), or a custom report, type
+  time (read in the 26.10.0 source, not clicked), or a custom report, type
   Net, split by category, for what the other paid for you by category.
 
 ## 7. Pitfalls
 
 Found by running each against actual-server 26.9.0 and the API at the same
-version, unless marked read. The numbers are IDs, kept from the research
-behind the ledger so that a reference elsewhere stays right; the gaps are
-deliberate.
+version, unless marked read; P1, P5 and P16 ran again against 26.10.0. The
+numbers are IDs, kept from the research behind the ledger so that a
+reference elsewhere stays right; the gaps are deliberate.
 
 | | Pitfall | What happens | What to do |
 |---|---|---|---|
@@ -393,9 +393,9 @@ deliberate.
 | P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter; leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
 | P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
 | P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
-| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.9.0 source, not run) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
+| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules and the job match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
-| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.9.0 source) | section 3, Privacy |
+| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.10.0 source) | section 3, Privacy |
 | P16 | A category or `#theirs` given after the import | no rule runs on a saved edit, so the purchase stays whole and is not shared | the job splits it at its next run, as S or G would; **Run Rules** on the selected purchase does it at once (P3) |
 
 ## 8. When the mirror alerts
@@ -441,7 +441,10 @@ migrations. Three pins therefore move together: the server's image in
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
    which rewrites both files; on a machine without Node 22, run it in
-   `node:22.23.3-alpine` with the directory mounted.
+   `node:22.23.3-alpine` with the directory mounted. Then read
+   `git diff package-lock.json`: only what the API's own dependencies ask
+   for should move. npm may also lift a package they share past what any of
+   them asks (uuid, at 26.10.0), which goes back to its old entry.
 3. Set both tags in `stacks/budget.yaml`.
 4. `cd tools/household && npm ci && npm test`, which starts a throwaway
    server at the new version and runs every step of this document against
@@ -451,9 +454,21 @@ migrations. Three pins therefore move together: the server's image in
 5. On the VM: `make update`, `make household`, `make household-check`,
    `make mirror DRY_RUN=1`, then `make mirror`.
 
+Going back a release is the same steps with the older version, and one more.
+Each release may add a migration to the budgets' own databases, and an older
+API refuses a copy a newer one has migrated: after 26.10.0, the 26.9.0 API
+failed with `out-of-sync-migrations` on the job's copy and opened the same
+budget from a fresh directory (run on 2026-10-10). So
+`sudo systemctl stop personal-household.timer`, remove
+`CONFIG_ROOT/household/budgets`, which no backup holds, and start the timer
+again: the next run downloads both budgets by name. A browser keeps a copy
+of its own, which may need the same, closed and opened again from the server
+(not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
+as it was.
+
 The base image, `node:22.23.3-alpine`, is held at Node 22 in
-`scripts/check-tags.sh`: 26.10.0 needs 22 or later, and the job is tested on
-22.
+`scripts/check-tags.sh`: the API at 26.10.0, and better-sqlite3 13 beneath
+it, need 22 or later, and the job is tested on 22.
 
 ## 10. Other ways to do it
 

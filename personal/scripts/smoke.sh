@@ -543,9 +543,10 @@ fi
 # that account. Otherwise it offers what it accepts: Authentik alone shows as
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
-# is refused for want of an account's password either way; at 5.8.2 the
-# setting that drops the field is the one that refuses a posted password
-# (login.php, password_login_disabled), so the field's absence is the proof.
+# is refused for want of an account's password either way; from 5.8.2, and
+# at 5.8.3, the setting that drops the field is the one that refuses a posted
+# password (login.php, password_login_disabled), so the field's absence is
+# the proof.
 if url="$(app_url personal-wallos 80)"; then
   page="$(curl -s -m 15 -D - "${url}/login.php" | tr -d '\r')"
   location="$(sed -n 's/^[Ll]ocation: *//p' <<<"${page}" | head -n1)"
@@ -559,7 +560,7 @@ if url="$(app_url personal-wallos 80)"; then
       elif [[ "${page}" != *"https://auth.${DOMAIN}/application/o/authorize/?"* ]]; then
         bad "Wallos's sign-in page has no link to Authentik: its OIDC settings did not take"
       else
-        pass "Wallos offers Authentik alone: no password field, and 5.8.2 refuses a posted password on the setting that drops it"
+        pass "Wallos offers Authentik alone: no password field, and from 5.8.2 the setting that drops it refuses a posted password"
       fi ;;
     *) bad "Wallos's sign-in page answered '$(head -n1 <<<"${page}")'" ;;
   esac

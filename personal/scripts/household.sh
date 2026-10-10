@@ -2,7 +2,7 @@
 # The household ledger's job (tools/household, docs/06-household.md), run
 # through Compose as the stack's account, with personal_apps its only network:
 #
-#   ./scripts/household.sh build               build personal-household:26.9.0
+#   ./scripts/household.sh build               build personal-household:26.10.0
 #                                              from tools/household's lock file
 #   ./scripts/household.sh converge            create what either budget lacks
 #                                              of the model, and put back the
@@ -52,10 +52,10 @@ say() { printf '%-5s %s\n' "$1" "$2"; }
 
 if [[ "${command}" == build ]]; then
   # Docker pulls the base image itself. npm ci, a step of the build, fetches
-  # the lock file's packages and better-sqlite3's prebuilt binary from
-  # GitHub's release downloads over docker0, which table inet personal holds
-  # to personal_direct's rule - DNS_SERVERS and the internet, no other host
-  # at home - and Proxmox's firewall grants the internet like any egress.
+  # the lock file's packages from npm's registry, better-sqlite3's prebuilt
+  # binary inside its own, over docker0, which table inet personal holds to
+  # personal_direct's rule - DNS_SERVERS and the internet, no other host at
+  # home - and Proxmox's firewall grants the internet like any egress.
   exec docker compose --profile jobs build household
 fi
 

@@ -15,7 +15,7 @@
 // where a share entered there would be split into a transfer to itself
 // (`transfer is false` would not: it never matches a new transaction); the
 // #theirs test keeps S and G apart, as two split rules matching one purchase
-// corrupt its lines (both verified on 26.9.0).
+// corrupt its lines (both run on 26.9.0, and again on 26.10.0).
 //
 // Actual's rules have no name or note to mark them, and their IDs differ in
 // each budget and are lost with a re-created rule, so converge knows its own

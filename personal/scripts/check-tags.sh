@@ -171,6 +171,18 @@ def lead(t):
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
 
 
+def released(t, tags, pin):
+    """Whether a tag names a release. One with fewer leading parts than the
+    pin is an alias that moves with its line, as valkey/valkey 9.2-alpine
+    does, and names a release only once the line has one, as many parts long
+    and no pre-release: on 2026-10-10 that tag was 9.2.0-rc1-alpine, digest
+    for digest, and 9.2 had no release."""
+    if len(lead(t)) >= len(pin):
+        return True
+    return any(lead(r) and len(lead(r)) >= len(pin) and lead(r)[:len(lead(t))] == lead(t)
+               and not PRE.search(release(r)[len(lead_str(r)):]) for r in tags)
+
+
 def newest_built(repo, tag, newer):
     """The first of newer whose linux/amd64 image was built after the pin."""
     pinned_at = ghcr_created(repo, tag)
@@ -234,12 +246,14 @@ for line in (l.strip() for l in sys.stdin):
     # A tag-shape change upstream (a v prefix gained or dropped, a suffix
     # renamed) leaves nothing newer in the shape of the pin, and "current"
     # would be reported for ever, so leading versions are compared across
-    # shapes as well, pre-releases aside. The leading version orders them, so
-    # the digits of a suffix never outrank a third component; the build
+    # shapes as well, pre-releases aside, and the alias of a line with them
+    # while that line holds nothing else. The leading version orders them,
+    # so the digits of a suffix never outrank a third component; the build
     # breaks a tie.
     pin = lead(tag)
     cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
                     and not PRE.search(release(t)[len(lead_str(t)):]) and t not in candidates
+                    and released(t, tags, pin)
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
     # A held pin is judged within its line alone; what lies beyond it is
