@@ -13,7 +13,7 @@ repository does.
 
 | Layer | Stops | Proven by |
 |---|---|---|
-| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every published port and every port a rule names; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, no IPv6 neighbour answers, and `VM_PERSONAL_HOST` is no DHCP lease |
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC; and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 3,900 flows, at every published port, every port a rule names and every address one names, IPv6 included; smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, no IPv6 neighbour answers, and `VM_PERSONAL_HOST` is no DHCP lease |
 | Ports bind to `VM_PERSONAL_HOST`, in short syntax | publishing on an address the firewall does not guard; a port the gateway's parity cannot read | `validate.sh` fails any other binding or form, and a port published twice |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, a port added later included | `validate.sh` reads the forward chain's shape: the Pi's accept, `@pi` being `PI_LAN_IP` alone, then the LAN's drop; in the stand-in house the Pi opened all five ports and a television and an admin machine none (AGENTS.md section 8); the check below, from a LAN client |
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | `validate.sh` fails the drop missing or narrowed, and any accept ahead of it that could take a LAN packet; in the stand-in house its counter took every other LAN host's attempt |
@@ -37,7 +37,7 @@ repository does.
 | `cap_drop: ALL`, `no-new-privileges`, an account per service, read-only roots | privilege gained after start; raw sockets on a shared bridge; a container writing as another's account | `validate.sh` holds `cap_add` to Wallos's six and linkding's five, `user:` to each service's account and every mount to its tree; read in each running container's `/proc` (AGENTS.md section 8) |
 | `userland-proxy: false`, and `dns` in `daemon.json` | a connection arriving from a bridge's address instead of the Pi's; a container resolving from the host's namespace, past the firewall | `host-prep.sh` merges them into `daemon.json`, keeping the owner's other keys and refusing a file it cannot read; smoke test: no `docker-proxy` runs, and a dynamic address on `personal_ingress` resolves nothing |
 | Monica's mail on 465 with `ssl` | the mail account's password, and the mail, sent in clear where a server's STARTTLS offer is missing or stripped, as 587 allows | `.env.example` ships it, and `validate.sh` notes 587; on 587 a stand-in server offering no STARTTLS received the password in clear (AGENTS.md section 7, item 10) |
-| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
+| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's; a file that loads a table beside this one, or flushes or deletes Docker's | `firewall.sh --check`; smoke test; `validate.sh` reads the file's statements, and lists the tables nft makes of it |
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address or inside the containers' range, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` and `proxmox-firewall.sh` refuse them before they render (`firewall_values` in `scripts/lib.sh`) |
 | `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's; root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum; `backup.sh` fails a night it could not encrypt `.env`, writing the archive with the variable names alone; `backup-push.sh` fails a key that deletes its probe |
 
@@ -49,8 +49,10 @@ driven. In a stand-in house, with the stack installed as `personal`,
 `smoke.sh` ran whole and failed the published-port hole since closed and
 what the house lacked - Proxmox, the gateway's 418 and systemd - and
 nothing else. Each reading of the firewall's shape by `validate.sh` above
-was made to fail by templates crafted against it, 33 in all. AGENTS.md
-section 8 records what was run and what it showed.
+was made to fail by templates crafted against it, 33 at first and 31 more in
+a later review, and its reading of the file by nine, eight of which had
+passed until then (AGENTS.md section 7, item 34). AGENTS.md section 8
+records what was run and what it showed.
 
 ## Why the apps keep their own sign-ins
 

@@ -213,11 +213,12 @@ selfhost-media prints its own:
 
 A compromised Wallos or linkding that escaped its container and took root
 here would then reach about what a DMZ host reaches: the internet, and the
-Pi's DNS, HTTPS and Squid. `validate.sh` walks the file over some 2,000
-flows, at every port the stacks publish and every port a rule names. The
-rules end in a drop each way, both policies drop as well, and the internet is
-listed rather than granted as "everything but home", so a line Proxmox could
-not parse, rule or option, would take reach away, never grant it.
+Pi's DNS, HTTPS and Squid. `validate.sh` walks the file over some 3,900
+flows, at every port the stacks publish and every port a rule names, from
+and to every address one names, IPv6 included. The rules end in a drop each
+way, both policies drop as well, and the internet is listed rather than
+granted as "everything but home", so a line Proxmox could not parse, rule or
+option, would take reach away, never grant it.
 
 1. **The datacenter firewall is on**: the gateway's docs/08-proxmox.md,
    section 8. Without it the VM's rules do nothing, which step 5 catches.

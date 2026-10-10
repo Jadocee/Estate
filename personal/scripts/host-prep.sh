@@ -138,10 +138,13 @@ def once(pairs):
         raise ValueError("it names " + ", ".join(twice) + " twice")
     return dict(pairs)
 try:
-    # utf-8-sig: a byte order mark, which Docker itself reads past, is no reason
-    # to refuse the file.
-    with open(sys.argv[1], encoding="utf-8-sig") as fh:
-        text = fh.read()
+    # Docker decodes the file by its byte order mark, if it has one, as UTF-8
+    # or as UTF-16 either way round, which Windows' Notepad and PowerShell
+    # write; a mark it reads is no reason to refuse the file. Without one, the
+    # file is UTF-8, as Docker reads it. It is written back as UTF-8.
+    with open(sys.argv[1], "rb") as fh:
+        raw = fh.read()
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
     if not isinstance(have, dict):
         raise ValueError("it is not a JSON object")

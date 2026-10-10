@@ -463,6 +463,7 @@ else
   # 2887581963 and 0xac1d010b are each 172.29.1.11 to it. Loaded in a scratch
   # namespace, as firewall.sh --check does, and listed twice: as JSON to be
   # read, and as nft prints each rule, by its handle, to name one in a failure.
+  # The namespace's tables are listed too, which are all the file made there.
   if [[ "${nft_rc}" -eq 0 ]]; then
     if [[ $EUID -eq 0 ]]; then
       scratch=(unshare --net)
@@ -471,11 +472,70 @@ else
     else
       scratch=(sudo -n unshare --net)
     fi
-    "${scratch[@]}" sh -c 'nft -f "$1" && nft -s -a list table inet personal && echo "@@JSON@@" && nft -j list table inet personal' \
+    "${scratch[@]}" sh -c 'nft -f "$1" && nft -s -a list table inet personal && echo "@@JSON@@" && nft -j list table inet personal && echo "@@TABLES@@" && nft -j list tables' \
       sh "${nft_file}" > "${work}/nft.both" 2>/dev/null || : > "${work}/nft.both"
     awk '/^@@JSON@@$/ { exit } { print }' "${work}/nft.both" > "${work}/nft.txt"
-    awk 'json { print } /^@@JSON@@$/ { json = 1 }' "${work}/nft.both" > "${work}/nft.json"
+    awk '/^@@TABLES@@$/ { exit } json { print } /^@@JSON@@$/ { json = 1 }' "${work}/nft.both" > "${work}/nft.json"
+    awk 'tables { print } /^@@TABLES@@$/ { tables = 1 }' "${work}/nft.both" > "${work}/nft.tables"
   fi
+fi
+
+# --- the firewall's one table -----------------------------------------------
+# firewall.sh loads the rendered file whole, and nftables.service loads it at
+# every boot, so it must replace table inet personal and do nothing else
+# (AGENTS.md section 3, invariant 13). A second table acts where nothing here
+# reads it: a prerouting chain in one could give a LAN host the Pi's address
+# before this table sees it. A flush ruleset, which Debian's own
+# nftables.conf opens with, or a delete of another table empties Docker's,
+# and its isolation of one network from another with them. nft lists no
+# trace of a flush or a delete, so the file's statements are read here as
+# nft's scanner reads them: one ends at a newline or ';' outside braces, '#'
+# opens a comment outside a double-quoted string, and a backslash before a
+# newline joins two lines. The shape check below holds what nft made of the
+# file to table inet personal too.
+if [[ -f "${nft_file}" ]]; then
+  onetable="$(python3 - "${nft_file}" <<'ONETABLE'
+import sys
+text = open(sys.argv[1]).read()
+said, now, depth, i = [], [], 0, 0
+while i < len(text):
+    c = text[i]
+    if c == '"':
+        j = text.find('"', i + 1)
+        j = len(text) if j < 0 else j
+        if not depth:
+            now.append(text[i:j + 1])
+        i = j + 1
+        continue
+    if c == "#":
+        j = text.find("\n", i)
+        i = len(text) if j < 0 else j
+        continue
+    if c == "\\" and text[i + 1:i + 2] == "\n":
+        now.append(" ")
+        i += 2
+        continue
+    if c == "{":
+        now.append(" { ... } " if not depth else "")
+        depth += 1
+    elif c == "}":
+        depth -= 1
+    elif not depth and c in "\n;":
+        said.append(" ".join("".join(now).split()))
+        now = []
+    elif not depth:
+        now.append(c)
+    i += 1
+said = [s for s in said + [" ".join("".join(now).split())] if s]
+head, block = ["table inet personal", "delete table inet personal"], "table inet personal { ... }"
+if said[:2] != head or len(said) < 3 or set(said[2:]) != {block}:
+    print("FAIL the rendered firewall must replace table inet personal and do nothing else - table inet personal,"
+          " delete table inet personal, then the table - and it reads: " + "; ".join(said))
+else:
+    print("OK the firewall's file replaces table inet personal and touches no other table")
+ONETABLE
+)" || onetable="FAIL the check stopped on the error above, so what the firewall's file does beyond table inet personal was NOT checked"
+  report "the firewall's file" "${onetable}"
 fi
 
 # --- the firewall's shape ---------------------------------------------------
@@ -499,11 +559,12 @@ fi
 #               keyed to are held to the fixed addresses below
 #   undeclared  what any other bridge sends, or is sent, dropped, and
 #               nothing that hands one the LAN accepted ahead of the drop
+#   tables      no table made by the file but this one
 # docker0 is Docker's default bridge, which an ad hoc docker run and the
 # household job's build use, and is held to personal_direct's rule.
 if [[ -s "${work}/nft.json" ]]; then
   shape="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" \
-           python3 - "${work}/nft.json" "${work}/nft.txt" <<'SHAPE'
+           python3 - "${work}/nft.json" "${work}/nft.txt" "${work}/nft.tables" <<'SHAPE'
 import ipaddress, json, os, re, sys
 
 E, out = os.environ, []
@@ -528,6 +589,12 @@ for line in open(sys.argv[2]):
         shown[int(m.group(2))] = m.group(1)
 def show(rule):
     return shown.get(rule.get("handle")) or f"the rule at handle {rule.get('handle')}"
+# What the file made in a namespace that held nothing before it: a table
+# beside this one is loaded with it and read by nothing here.
+made = [f"table {t.get('family')} {t.get('name')}" for t in (i.get("table") for i in json.load(open(sys.argv[3]))["nftables"]) if t]
+if made != ["table inet personal"]:
+    fail(f"the rendered firewall makes {', '.join(made) or 'no table'}, not table inet personal alone - firewall.sh, and"
+         " every boot, would load the rest, which nothing here reads")
 chains = {c["name"]: c for c in (i.get("chain") for i in listing) if c}
 sets = {s["name"]: s for s in (i.get("set") for i in listing) if s}
 rules = {}
@@ -764,7 +831,7 @@ if not out:
     out.append(f"OK the firewall holds its shape: the VM answers SSH from the Pi and ADMIN_SUBNET alone; {lan} reaches"
                f" a container from the Pi alone; {' and '.join(sorted(internet - {'docker0'}) + ['docker0'])} reach"
                " DNS_SERVERS and the internet and no other host at home, the other bridges their exceptions alone;"
-               " an undeclared bridge, nothing")
+               " an undeclared bridge, nothing; and the file makes no other table")
 print("\n".join(out))
 SHAPE
 )" || shape="FAIL the check stopped on the error above, so the firewall's shape was NOT checked"
@@ -885,9 +952,12 @@ def allowed(dst, proto, port):
 # Each block's first, middle and last address and its two neighbours: where
 # the file's internet and the complement of the private set differ at all,
 # one of them changes at a boundary, so an address either side is walked.
+# Each is made in its block's own family: ::1 is an integer below 2**32, and
+# taken as IPv4 it would walk 0.0.0.1, never the address the rule names.
 def edges(n):
     lo, hi = int(n.network_address), int(n.broadcast_address)
-    return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
+    make = ipaddress.IPv4Address if n.version == 4 else ipaddress.IPv6Address
+    return {make(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** n.max_prefixlen}
 probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, *published)] + \
          [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
 # And every port span a rule names, at both ends and either side of them, over
@@ -932,29 +1002,44 @@ for a in (pi, *resolvers):
     for proto, port in probes:
         if not allowed(a, proto, port):
             expect(False, "OUT", vm, a, proto, port, "the Pi and the resolvers, past their grants")
-for a in (ip("fe80::1"), ip("ff02::1"), ip("fd00::1"), ip("2606:4700:4700::1111")):
-    for proto, port in (("tcp", 443), ("udp", 53), ("icmpv6", None)):
-        expect(False, "OUT", ip("fe80::2"), a, proto, port, "IPv6")
+# IPv6 at a few addresses of its own and at the edges of every IPv6 block a
+# rule names, each to each and both ways, on every port probed: an accept
+# keyed on one IPv6 host, link-local or otherwise, is met where it begins.
+six = sorted({ip("fe80::1"), ip("fe80::2"), ip("ff02::1"), ip("fd00::1"), ip("2606:4700:4700::1111"),
+              *(a for r in rules for key in ("-source", "-dest") for n in r.get(key, []) if n.version == 6
+                for a in edges(n))})
+for src in six:
+    for a in six:
+        for proto, port in [*probes, ("icmpv6", None)] if a != src else ():
+            expect(False, "OUT", src, a, proto, port, "IPv6")
+            expect(False, "IN", src, a, proto, port, "IPv6 in")
 # A container's own address, which Docker masquerades to the VM's: one that
 # left unmasqueraded would be another host on the LAN.
 for src in (pi, vm + 1, *fixed):
     expect(False, "OUT", src, ip("1.1.1.1"), "tcp", 443, "a source other than VM_PERSONAL_HOST")
 for proto, port in [("tcp", 22), ("tcp", 443), *(("tcp", p) for p in published), ("icmp", None)]:
     expect(True, "IN", pi, vm, proto, port, "the Pi, to anything")
-for a in (admin.network_address, admin.broadcast_address):
+# And every IPv4 address an IN rule names, at its edges, as a sender and as
+# where it sends: an accept keyed on one host at home, or on an address but
+# the VM's own - a broadcast, a container's routed through the VM - is
+# otherwise never met, the senders and the VM's address being a fixed few.
+named_in = {key: {a for r in rules if r["dir"] == "IN" for n in r.get(key, []) if n.version == 4 for a in edges(n)}
+            for key in ("-source", "-dest")}
+targets = sorted({vm, *named_in["-dest"]})
+for a in sorted({admin.network_address, admin.broadcast_address, *(s for s in named_in["-source"] if s in admin)}):
     expect(True, "IN", a, vm, "tcp", 22, "SSH from ADMIN_SUBNET")
     expect(True, "IN", a, vm, "icmp", None, "ping from ADMIN_SUBNET")
-    for proto, port in probes if a != pi else ():
-        if (proto, port) not in (("tcp", 22), ("icmp", None)):
-            expect(False, "IN", a, vm, proto, port, "ADMIN_SUBNET, past SSH and ping")
+    for dst in targets:
+        for proto, port in probes if a != pi else ():
+            if (proto, port) not in (("tcp", 22), ("icmp", None)):
+                expect(False, "IN", a, dst, proto, port, "ADMIN_SUBNET, past SSH and ping")
 lan = net(f"{vm}/24", strict=False)
 strangers = {lan.network_address + 1, lan.broadcast_address - 1, vm - 1, admin.network_address - 1,
-             *resolvers, ip("8.8.8.8")} - {pi, vm, *admin}
-for a in strangers:
-    for proto, port in probes:
-        expect(False, "IN", a, vm, proto, port, "any other host")
-for proto, port in (("tcp", 22), ("udp", 53), ("icmpv6", None)):
-    expect(False, "IN", ip("fe80::1"), ip("fe80::2"), proto, port, "IPv6 in")
+             *resolvers, ip("8.8.8.8"), *named_in["-source"]} - {pi, vm, *admin}
+for a in sorted(strangers):
+    for dst in targets:
+        for proto, port in probes:
+            expect(False, "IN", a, dst, proto, port, "any other host")
 
 if groups["wrong"]:
     fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
@@ -1710,7 +1795,10 @@ outside=(lib.sh render.sh)
 orphans=0
 for f in scripts/*.sh; do
   base="$(basename "${f}")"
-  printf '%s\n' "${outside[@]}" | grep -qx "${base}" && continue
+  # Matched in the shell, not by printf into grep -q: under pipefail, grep
+  # leaving at its first match can cost printf a SIGPIPE, and the
+  # pipeline then reads as no match, failing a sound tree now and then.
+  [[ " ${outside[*]} " == *" ${base} "* ]] && continue
   if ! grep -qE "^[[:space:]]*[^#[:space:]].*scripts/${base//./\\.}" scripts/setup.sh scripts/schedule.sh &&
      ! grep -qE $'^\t'".*scripts/${base//./\\.}" Makefile; then
     bad "${base} is neither a setup.sh step, a unit schedule.sh installs nor a make target"

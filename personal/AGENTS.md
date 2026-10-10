@@ -214,7 +214,11 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 13. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
     `firewall.sh` replaces table inet personal and nothing else, and
     restores only that table on revert; its drop-in stops
-    `nftables.service` with a delete of this table alone.
+    `nftables.service` with a delete of this table alone. `validate.sh`
+    reads the rendered file's statements as nft's scanner does and fails
+    any but `table inet personal`, `delete table inet personal` and then the
+    table, and fails any table nft makes of the file beside this one: a
+    flush, or a delete of another table, leaves nothing nft lists.
 14. **A check must be able to fail.** Every check in `validate.sh` and
     `smoke.sh` was made to fail on purpose (section 8), but the smoke
     branches section 7, item 31, lists, which were read and not driven. A
@@ -224,14 +228,17 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone, byte for
     byte as selfhost-media's for the same values. `validate.sh` walks it,
     at the ports the stacks publish and every port a rule names as well as a
-    fixed set, a second time with both policies read as ACCEPT, and holds
-    its internet to the complement of table inet personal's private set;
-    `smoke.sh` fails while the host does not enforce it.
+    fixed set, from and to every address a rule names, at its edges and in
+    its own family, IPv6 included, as well as a fixed few, a second time
+    with both policies read as ACCEPT, and holds its internet to the
+    complement of table inet personal's private set; `smoke.sh` fails while
+    the host does not enforce it.
 16. **table inet personal keeps its shape, which `validate.sh` reads** from
-    the rendered template as nft lists it in a scratch namespace. The input
-    chain drops by policy and accepts nothing but replies, loopback, the
-    listed ICMP, DHCP's answer and SSH on `LAN_IF` from `@ssh_from`, which
-    holds the Pi and `ADMIN_SUBNET` alone; no chain jumps, and there is no
+    the rendered template as nft lists it in a scratch namespace, where it
+    is the only table the file makes (invariant 13). The input chain drops
+    by policy and accepts nothing but replies, loopback, the listed ICMP,
+    DHCP's answer and SSH on `LAN_IF` from `@ssh_from`, which holds the Pi
+    and `ADMIN_SUBNET` alone; no chain jumps, and there is no
     third. The forward chain accepts the Pi's DNAT'd connections, `@pi`
     being `PI_LAN_IP` alone, and then drops everything else from `LAN_IF`,
     with no accept ahead of that drop that could take a LAN packet. What
@@ -240,8 +247,10 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
     of everything from the rest, with nothing accepted ahead of it but DNS
     to `@resolvers`, which is `DNS_SERVERS`, a public address, from the rest
     on tcp 465 and 587 alone, and the Pi's 443, never from `docker0`; no
-    verdict map, which it does not read, decides anywhere; invariant 5
-    holds each exception's source.
+    verdict map, which it does not read, decides anywhere; a named set of
+    interfaces, protocols, ports or states is read as able to hold anything,
+    so it narrows no accept and stands for none of these drops; invariant 5
+    holds each exception's source, which the shape leaves open.
     Both undeclared-bridge drops name exactly `LAN_IF` and the five
     bridges. `firewall.sh --check` compares the loaded table with whatever
     the template says and `smoke.sh` cannot see the LAN's side from the VM,
@@ -342,7 +351,7 @@ The contract, all of it:
 | **`docker0` held to `personal_direct`'s rule**: DNS to `DNS_SERVERS` and the public internet, never a private address, ahead of its accepts | Docker's default bridge carries what is not the stack's: an ad hoc `docker run`, for troubleshooting, and the household job's build, whose `npm ci` fetches the lock file's packages from npm's registry and `better-sqlite3`'s prebuilt binary from GitHub's release downloads. Both want the resolvers and the internet, nothing at home. The table accepted `docker0` whole, so it was the one way out of the VM that only Proxmox's firewall held: in the stand-in house, with the table loaded, an ad hoc `docker run` opened the television's 8080 and the Pi's 80 and 3128, where a probe on `personal_direct` opened none, contrary to section 1. Now `iifname docker0 oifname LAN_IF` accepts DNS to `@resolvers` and drops `@private`, as `personal_direct`'s rules do, with no exception to the Pi's 443, since nothing there signs in; its DNAT'd connections were already the published-port drop's. `validate.sh` holds it to that (section 3, invariant 16). In scratch namespaces with the rendered table, a container on a stand-in `docker0` then opened the internet and the Pi's 53 alone, as one on `pers-direct` did, where before it opened the Pi's 80, 443 and 3128 and a television's 8080 (section 8); not run on the VM, nor the household build through it (section 7, item 5). Decided on 2026-10-09 | Accepting `docker0` whole again hands a container started by hand every host in the house, Proxmox's firewall the one thing in its way; dropping it whole breaks `make household`'s build and every troubleshooting container |
 | Fixed addresses **outside each network's dynamic range**, each exception keyed to one | The firewall's address-keyed exceptions - Actual's `172.29.2.10`, linkding's, Wallos's and Ghostfolio's `172.29.1.11` to `.13`, each to the Pi's 443, and Monica's `172.29.2.14` and the scheduler's `.15` to SMTP submission and DNS - must not fall to another container. `--ip-range` keeps Docker's own assignments in the upper half. `validate.sh` ties each fixed address to the template, as a whole address, and each address in `172.29.0.0/16` that nft lists in the loaded rules, as an address, a prefix or a range, to a service that fixes it; the exception to the Pi's 443 must name every Authentik client's address and no other; and an accept towards the LAN from any network but `personal_direct`, or from no named one, must name its source, since an exception with none is every container's there - Monica's mail, unkeyed, would let all of `personal_ingress` send to any public address on 465 and 587, and nothing in `smoke.sh` could see it with mail logged and no server to answer | A fixed address inside the range can be handed to the first container that starts; an exception left behind by a service that is gone passes to the next one fixed at its address; a source key dropped in an edit hands the exception to the whole network |
 | **Monica's two addresses may ask `DNS_SERVERS`**, and `daemon.json` names them | The design of 2026-10-09 gave Monica SMTP alone. With `dns` set in `daemon.json`, Docker's embedded resolver forwards a container's lookups from inside its own network namespace, so they cross the forward chain from the container's address; without it, from the host's, where the chain never sees them. Measured with nft counters on Docker 29.8.2 and read in moby docker-v29.0.0 (`resolver.go`, `resolvconf.go`, `container_operations.go`). So Monica's mail could not find its server without the exception, and every other dynamic address on `personal_ingress` still resolves nothing, which `smoke.sh` checks | Dropping the exception breaks every mail Monica sends by name; dropping `dns` from `daemon.json` lets every container resolve from the host's namespace, past the firewall |
-| **`daemon.json` merged, never replaced**: `host-prep.sh` sets its five keys, `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, keeps every other, and refuses a file it cannot read | The five are this stack's (section 3, invariant 6); every other key is the owner's, a registry mirror under Docker Hub's pull limit say, as the stand-in house's host itself carried beside them. Written whole, as `host-prep.sh` first did, the file lost such a key at every run. Each of the five is set whole: `log-opts` belongs to its driver, and another driver's option would stop Docker starting. A file that is not one JSON object, does not parse or names a key twice is refused, exit 1, nothing changed, since what it holds would otherwise be lost unseen; an empty or missing one counts as `{}`. The comparison is of JSON, not bytes, so the same settings in another layout restart nothing. It names the keys it kept when it writes, as selfhost-apps' `host-prep.sh` does. Run on eight files in a scratch `/etc/docker`, with `systemctl` stubbed (section 8); never against a running daemon. Decided on 2026-10-09 | Writing the file whole drops a registry mirror, and the next pull meets Docker Hub's limit; replacing a file it cannot parse loses the owner's settings unseen; merging `log-opts` key by key keeps another driver's option and Docker does not start |
+| **`daemon.json` merged, never replaced**: `host-prep.sh` sets its five keys, `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, keeps every other, and refuses a file it cannot read | The five are this stack's (section 3, invariant 6); every other key is the owner's, a registry mirror under Docker Hub's pull limit say, as the stand-in house's host itself carried beside them. Written whole, as `host-prep.sh` first did, the file lost such a key at every run. Each of the five is set whole: `log-opts` belongs to its driver, and another driver's option would stop Docker starting. A file that is not one JSON object, does not parse or names a key twice is refused, exit 1, nothing changed, since what it holds would otherwise be lost unseen; an empty or missing one counts as `{}`. A byte order mark, UTF-8 or UTF-16 either way round, is read as Docker reads it, the file written back as UTF-8. The comparison is of JSON, not bytes, so the same settings in another layout restart nothing. It names the keys it kept when it writes, as selfhost-apps' `host-prep.sh` does. Run on eight files in a scratch `/etc/docker`, with `systemctl` stubbed, and its reading on fourteen beside `dockerd --validate` (section 8); never against a running daemon. Decided on 2026-10-09 | Writing the file whole drops a registry mirror, and the next pull meets Docker Hub's limit; replacing a file it cannot parse loses the owner's settings unseen; merging `log-opts` key by key keeps another driver's option and Docker does not start |
 | **`172.29.0.0/16`, and bridges named `pers-`** | One VM's kernel holds the range, so it may repeat another VM's; kept apart from selfhost-media's `172.30.0.0/16` so that an address in a log or a rule says which VM it is. A LAN address inside it would be routed to a bridge, so `firewall_values` and `validate.sh` refuse one. Bridge names are pinned because the firewall matches by interface name, and the kernel's limit is 15 characters: `personal-ingress` would be 16 | A Docker-generated `br-<hash>` changes whenever a network is recreated, and the firewall drops it as undeclared |
 | **Forward auth bound to `personal` in front of every app, and the app's own sign-in behind it; never header authentication** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, every WireGuard peer's and every container's on the Pi. A header naming the user is therefore anyone's to send, so linkding's `LD_ENABLE_AUTH_PROXY` and Actual's `header` method stay off, and `validate.sh` holds them so. Forward auth stays in front because what each app leaves open to a first visitor is then reached only through it - Actual's password bootstrap when its first start could not reach Authentik, Ghostfolio's anonymous sign-up and token sign-in, Wallos's first registration, Monica's first account. Behind it, Actual, Ghostfolio, Wallos and linkding sign in through their own OpenID clients, so each partner is a person of their own in the app, and Monica, which has no OpenID in 4.x, by its own password and second factor. The binding to `personal`, given by hand, is the gateway's (its AGENTS.md section 5), so an invitation's account reaches none of it. Decided on 2026-10-09 | Dropping forward auth opens each first-visitor hole to every LAN device; header authentication makes anything on the Pi any user; binding to `jellyfin-users` hands the finances to every invitee |
 | **Actual knows OpenID alone from its first start**: `ACTUAL_LOGIN_METHOD=openid`, `ACTUAL_ALLOWED_LOGIN_METHODS=openid`, `ACTUAL_OPENID_ENFORCE=true`, `ACTUAL_USER_CREATION_MODE=login`, `ACTUAL_TOKEN_EXPIRATION=never`, `ACTUAL_TRUSTED_PROXIES` the Pi | With these present at its first start, actual-server 26.9.0 bootstraps OpenID and no password exists. When discovery fails at that start, it serves anyway with `/account/bootstrap` open, and whoever posts a password first becomes its administrator; that password then signs in whatever the allowed methods say, since the login method falls back to the one in its database, and its sessions outlive a later switch to OpenID (run against 26.9.0 while this was designed). So `smoke.sh` fails `needs-bootstrap` unless it reports OpenID alone, and fails any row in the account database's `auth` table but `openid`, read through the server's own library as its own account. The first account to sign in owns the server; with `login`, everyone else Authentik admits is made an ordinary user at their first sign-in, the binding to `personal` being the gate. A session never expires, which the household job's token needs; that is the default, written down. `X-Forwarded-For` is believed from the Pi alone, narrower than the RFC 1918 default. The URL its healthcheck asks is written into it rather than left in the image's `health-check.js`, so the gateway's parity can read the path | A password method left allowed, or a first start without Authentik, hands the server to whoever comes first; `manual` creation makes the owner pre-create the partner and the bot by exact username; an expiry kills the household job's session on its schedule |
@@ -571,7 +580,7 @@ section 9).
     and S3's behaviour, `--b2-hard-delete` and `--s3-no-check-bucket`
     among it, is the gateway's, ported and read here.
 12. **Proxmox's firewall was walked, not loaded.** `validate.sh` walks the
-    file over 2,081 flows with the example values, and `proxmox_firewall`
+    file over 3,869 flows with the example values, and `proxmox_firewall`
     prints byte for byte what selfhost-media's does, whose output
     pve-firewall 6.0.6 parsed and compiled (its AGENTS.md section 8). No
     Proxmox host was in reach.
@@ -585,7 +594,8 @@ section 9).
     that the firewall was not read as nft reads it, and then neither ties
     the exception to the Pi's 443 to its clients, nor checks each exception
     for a source address, the forward chain for its drop of a container's
-    DNAT'd connection, nor the firewall's shape; `firewall.sh` still refuses
+    DNAT'd connection, nor the firewall's shape, though it still reads the
+    file's statements (section 3, invariant 13); `firewall.sh` still refuses
     to keep a ruleset without that drop.
 14. **Some checks read other files' text.** `validate.sh` greps
     `host-prep.sh` for `com.docker.network.bridge.enable_icc=false`, reads
@@ -710,6 +720,33 @@ section 9).
     simulated in scratch namespaces (section 8); not on the VM, nor the
     household build through it (item 5). selfhost-media's template still
     accepts `docker0` whole, and is not this repository's to change.
+34. ~~**The firewall checks shared blind spots selfhost-apps' review found
+    in its own.** That review walked its firewall and found a named set of
+    interfaces or protocols read as one name, a container at a fixed address
+    walked from another address, IPv6 below 2^32 walked as IPv4, and a
+    second table and anything but TCP and UDP not walked at all. Here the
+    shape check, which walks no flow, already failed every one of them but
+    the second table wherever it let something past a drop or into the VM,
+    as it fails `@ssh_from` widened beside a Pi merged with `ADMIN_SUBNET`
+    and an exception widened to any port. But a second table in the rendered
+    file, a `flush ruleset`, which Debian's own `nftables.conf` opens with,
+    and a delete of another table each passed, nft listing table inet
+    personal alone and no trace of the last two; and the walk of Proxmox's
+    firewall met an IN accept keyed on one host at home, or on a destination
+    but the VM's own address, and any rule keyed on an IPv6 address, at no
+    flow, each passing.~~ **Closed** - `validate.sh` reads the rendered
+    file's statements and fails any but table inet personal replaced, and
+    any table nft makes of it beside this one (section 3, invariant 13); the
+    walk takes every address a rule names, at its edges and in its own
+    family, as a sender and as where it sends (invariant 15). Run on scratch
+    copies; not on the VM (section 8). Two parts stay open. An exception of
+    the three shapes, DNS, the Pi's 443 or Monica's mail, keyed on a fixed
+    address, passes from an internal network as from any other; Docker's
+    internal flag, which `host-prep.sh` sets and `validate.sh` compares with
+    Docker's networks, is what leaves it no way out. And `make firewall`
+    loads the file without `validate.sh`, so a template edited to flush the
+    ruleset is refused only where `validate.sh` runs: `make validate`,
+    `setup`, `reload`, `up`, `restart` and `update`.
 
 ---
 
@@ -1366,6 +1403,65 @@ every run.
     deliberate SC2016, which the tree before has too.
   - The household job, `tools/household`, was not changed, and its harness
     not run again.
+  - Against the blind spots selfhost-apps' review found in its own firewall
+    walk (section 7, item 34), on scratch copies of the tree with a filled
+    `.env`, each a fresh copy with one change. 54 templates against table inet
+    personal's checks, 40 of them new, each fails now with its own line. 45 of
+    them failed before as well, on the shape check: a verdict map named, or
+    jumping to a third chain, and a jump and a goto to one; a named set of
+    interfaces in the input chain, ahead of the LAN's drop or `docker0`'s, and
+    as the output interface ahead of `personal_ingress`'s drop, a set of
+    protocols from `personal_direct` and into the input chain, of ports taking
+    Monica's mail to 25 as well, and of connection states holding `new` ahead
+    of the LAN's drop; an accept keyed on linkding's fixed address to home, on
+    Actual's from the LAN, on linkding's into the input chain, and on an
+    address newly fixed for Ghostfolio's database, its stack and
+    `PERSONAL_FIXED` to match; SSH from `ip6 saddr ::1`, `::192.168.0.2`
+    accepted from the LAN, and IPv6 from `personal_direct` ahead of its drop;
+    Actual's and `personal_direct`'s exceptions to the Pi's 443, Monica's DNS
+    and an internal network's DNS each widened to any port or to more ports;
+    ICMP to home from `personal_direct`, to the resolvers, from Monica's
+    addresses and from `docker0`, ESP from the LAN, GRE and SCTP into the
+    input chain, and `redirect` and `nd-redirect` among the input chain's
+    ICMP; and fourteen of round 2's, of verdict maps, interface sets, widened
+    exceptions, all of ICMP and `@ssh_from` widened, beside a merged Pi among
+    them.
+  - Eight passed with no failure until this change: a second table, with a
+    prerouting chain giving a LAN host the Pi's address or a forward chain of
+    its own accepting `pers-direct`; `flush ruleset` at the top, and again
+    split by a backslash; Docker's `ip filter` made and deleted;
+    `destroy table ip nat`; an `include` beside the table; and
+    `delete table inet personal` at the end, which left nft nothing to list. A
+    `flush ruleset` after the first statement failed `nft -c` before, and
+    fails this check as well now.
+  - Eleven Proxmox files, `proxmox_firewall` given one more rule: an IN accept
+    from one LAN host on 22 or on anything, from a /27 on 8006, to the
+    broadcast address on 137 and to linkding's address routed through the VM,
+    and an accept of `fe80::5` or of `::c0a8:32`, 192.168.0.50 as an integer,
+    in or out. Those nine passed and fail now, the low address walked as IPv6;
+    a GRE accept and an OUT accept to a LAN host failed before and after. The
+    walk covers 3,869 flows, where it covered 2,081.
+  - Controls: the tree, the Pi at .240, .223 and .230 beside or inside
+    .224/28, and an `ADMIN_SUBNET` of the one address beside the Pi each exit
+    0, as does linkding's address named by a counter alone, and a DNS
+    exception keyed on a fixed address from `personal_apps` still passes
+    (section 7, item 34); the undeclared-bridge drops written `!= @declared`
+    fail, as before, the check reading the set as able to hold anything. Each
+    new block, made to crash, fails. The 53 of round 2's cases its log
+    records, rerun, each gave the same exit.
+  - `validate.sh` on the tree exits 0 as root, and as `nobody` with both nft
+    steps through an unprivileged user namespace, each printing that the file
+    replaces table inet personal and touches no other table. `bash -n` passed
+    every script; shellcheck 0.11.0 found nothing at warning level, and at
+    every level the same as the tree before.
+  - `host-prep.sh`'s reading of `daemon.json`, its block cut from the file,
+    over fourteen files beside `dockerd --validate` of Docker 29.8.2: UTF-16
+    with a byte order mark, either way round, which Docker reads, was refused
+    and is merged now, written back as UTF-8 that Docker reads, and the same
+    settings in UTF-16 are already correct; a UTF-8 mark is read as before;
+    UTF-16 without a mark, a mark before broken JSON, a trailing comma and a
+    list are refused, as Docker refuses them, and a key given twice, in UTF-16
+    too, by design.
 - Read, not run: Actual's interface menus named in docs/06-household.md, and
   its category learning, pitfall P11 there, whose threshold is from the
   26.9.0 source; Ghostfolio's token endpoint ignoring its flag (at 3.72.0);
