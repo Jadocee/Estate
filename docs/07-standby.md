@@ -284,7 +284,7 @@ Dozzle and Vector through container inspect, which the socket proxy serves
 them. That is the class `PG_PASS` and `WG_ADMIN_PASSWORD` are already in
 (AGENTS.md §5).
 
-**The tool cannot report its own failure.** adguardhome-sync v0.9.3 exits 0
+**The tool cannot report its own failure.** adguardhome-sync v0.9.4 exits 0
 after an origin it could not log in to, a standby that was off, or an action
 abandoned half way. At its default API port it never exits at all. So
 `stacks/dns.yaml` runs it as a profiled service, `standby-sync`, that
@@ -300,7 +300,11 @@ abandoned half way. At its default API port it never exits at all. So
   and the image's own command runs: a file at `/config/adguardhome-sync.yaml`
   or a `--replica-insecure-skip-verify` flag would switch verification off,
   so `make validate` fails a `command`, an `entrypoint`, or any other volume,
-  config or secret;
+  config or secret. From v0.9.4 the tool also reads `NAME_FILE`, the content
+  of the file it names, as any setting `NAME` it knows, and a file holding
+  `1` in `/proc` turned verification off that way (AGENTS.md §5), so
+  `make validate` fails every `*_FILE` variable but `SSL_CERT_FILE`, which is
+  Go's;
 - every feature switch set globally, as a literal `"false"`. Any
   `REPLICA1_FEATURES_*` variable, even an empty one, turns every feature back
   on for that replica, the Pi's 2.3 million blocklist rules included. The
