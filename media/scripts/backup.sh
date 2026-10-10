@@ -45,7 +45,7 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
 # Directories whose contents are caches, logs or regenerated on demand, as
 # Homarr's Redis dump is: widget caches, log history and sessions with the
-# integrations (packages/redis at v2.3.0). The Postgres data directories are
+# integrations (packages/redis at v2.4.0). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed in
 # v0.32.0 (apps/channels/tasks.py): media, like the library, and growing while
@@ -196,13 +196,21 @@ rm -f "${stage}/live.list"
 
 # .env holds every credential in the stack. With an age recipient it travels
 # encrypted; without one, only the variable names are recorded, so a restore
-# knows what it has to supply.
-if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
-  age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"
-else
-  grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
-  echo "note: .env NOT included - set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
+# knows what it has to supply. A recipient age refuses - a character mistyped,
+# the private key's line pasted - records the names too, and the run fails
+# once the archive is written, rather than here under set -e with every
+# database snapshotted and no archive at all. validate.sh checks the
+# recipient, but the timer runs this without it.
+env_refused=false
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && ! age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"; then
+  rm -f "${stage}/env.age"
+  env_refused=true
 fi
+if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || ${env_refused}; then
+  grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
+fi
+[[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] ||
+  echo "note: .env NOT included - set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
 
 (cd "${stage}" && find . -type f ! -name MANIFEST -print0 | sort -z | xargs -0 sha256sum > MANIFEST)
 tar -C "${stage}" -czf "${archive}.partial" .
@@ -218,3 +226,10 @@ for f in "${old[@]}"; do
   rm -f "${BACKUP_DEST}/${f}"
   echo "pruned ${f}"
 done
+
+# age's own error, above, says what it refused.
+if ${env_refused}; then
+  echo "FAIL .env is NOT in ${archive##*/}, only its variable names: age could not encrypt it to BACKUP_AGE_RECIPIENT." >&2
+  echo "     A restore from it needs .env from elsewhere. Correct the recipient; make validate checks it." >&2
+  exit 1
+fi

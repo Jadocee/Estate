@@ -83,7 +83,8 @@ Three properties carry the design, each enforced twice:
   the `media-vpn` bridge send the tunnel's UDP and nothing else, so even a
   gluetun with its firewall flushed cannot leak.
 - **Only the Pi reaches the stack.** Every port binds to `VM_MEDIA_HOST`, and
-  the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`. There
+  the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`, and
+  drops one from any container: the services reach each other by name. There
   is no port list to maintain. Everything else on the Pi arrives as
   `PI_LAN_IP` too, so the admin apps keep their own logins behind Authentik:
   the \*arrs take Forms authentication from `.env` and cannot be switched to
@@ -91,10 +92,12 @@ Three properties carry the design, each enforced twice:
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
   classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways. Proxmox holds the VM itself
-  to the same from outside it: `make proxmox-firewall` prints a firewall for
-  the host to keep at the VM's network device, which root on the VM cannot
-  rewrite, and `make smoke` proves the host enforces it.
+  for an undeclared network is dropped both ways, and Docker's default
+  `docker0`, for a container run by hand, is held to the internet. Proxmox
+  holds the VM itself to the same from outside it: `make proxmox-firewall`
+  prints a firewall for the host to keep at the VM's network device, which
+  root on the VM cannot rewrite, and `make smoke` proves the host enforces
+  it.
 
 Three more carry what the household meets:
 

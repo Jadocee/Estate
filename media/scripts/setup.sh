@@ -333,11 +333,15 @@ if [[ "${mode}" == reload ]]; then
 else
   run=("${STEPS[@]}")
 fi
+# Each name is looked for in a here-string, not piped from printf: grep -q
+# leaving at its first match can cost printf a SIGPIPE, and under pipefail a
+# step that exists would then read as unknown, now and then.
+steps="$(printf '%s\n' "${run[@]}")"
 if [[ -n "${only}" ]]; then
-  printf '%s\n' "${run[@]}" | grep -qx "${only}" || { echo "No step '${only}' (see --list)." >&2; exit 2; }
+  grep -qxF -- "${only}" <<<"${steps}" || { echo "No step '${only}' (see --list)." >&2; exit 2; }
   run=("${only}")
 elif [[ -n "${from}" ]]; then
-  printf '%s\n' "${run[@]}" | grep -qx "${from}" || { echo "No step '${from}' (see --list)." >&2; exit 2; }
+  grep -qxF -- "${from}" <<<"${steps}" || { echo "No step '${from}' (see --list)." >&2; exit 2; }
   while [[ "${run[0]}" != "${from}" ]]; do run=("${run[@]:1}"); done
 fi
 
