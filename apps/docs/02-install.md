@@ -1,5 +1,20 @@
 # Installing
 
+## Before you start
+
+These are yours to decide or supply; nothing here chooses them for you. The
+rest of `.env` has working defaults, or is generated.
+
+| Decide or supply | Why | Where it goes |
+|---|---|---|
+| Which optional services run: `paste`, `convert`, `watch`, any or none | the core - SearXNG, BentoPDF, IT-Tools and CyberChef - always runs; each profile adds a service and its state, and `watch` a second one that fetches from the web | `COMPOSE_PROFILES`, and the same list in the gateway's `APPS_PROFILES` (section 2) |
+| With `convert`, 3 GiB of memory for the VM rather than 2 | ConvertX's converters, and its 512 MiB `/tmp` held in memory | the VM's **Hardware > Memory**, before `convert` is added (docs/01-proxmox.md, section 2) |
+| With `convert`, which member makes ConvertX's one account | its first visitor makes the only account there will be, and every member then signs in with it | that member opens it straight after the `make reload` that starts it (section 4, step 6) |
+| An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted; without it, as its variable names alone, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
+| An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk; `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
+| An ntfy topic, or another alert URL, that someone is subscribed to | a failed backup, off-box push, drill or smoke test is reported there; while it is empty, only the VM's journal records one | `ALERT_URL` |
+| The VM's address, `192.168.0.21` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it; Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_APPS_HOST`; the router (the gateway's docs/05-router.md, section 1); the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
+
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_APPS_HOST`
