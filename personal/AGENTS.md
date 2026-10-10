@@ -492,8 +492,7 @@ section 9).
    five, Actual's discovery still answered from its fixed address and
    `personal_direct` still reached the internet (section 8). The template's
    own copy of the drop was not loaded there, and not run on the VM.
-   selfhost-media's template still has the hole, and is not this
-   repository's to change.
+   selfhost-media's template has had the same drop since 2026-10-10.
 2. ~~**The first `make setup` ends in a failing smoke test.** The smoke step
    fails until the first-run items of docs/02-install.md, section 4, are
    done - Wallos's and Monica's first accounts, Ghostfolio's sign-up
@@ -773,8 +772,8 @@ section 9).
     rule, DNS to `DNS_SERVERS` and the internet, never a private address,
     and `validate.sh` holds it there (section 5). Run with `docker0`
     simulated in scratch namespaces (section 8); not on the VM, nor the
-    household build through it (item 5). selfhost-media's template still
-    accepts `docker0` whole, and is not this repository's to change.
+    household build through it (item 5). selfhost-media's template has
+    held `docker0` to DNS and the internet, never home, since 2026-10-10.
 34. ~~**The firewall checks shared blind spots selfhost-apps' review found
     in its own.** That review walked its firewall and found a named set of
     interfaces or protocols read as one name, a container at a fixed address
