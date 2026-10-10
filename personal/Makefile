@@ -83,5 +83,5 @@ settle: ## Say who owes whom, from both IOU accounts, and whether they agree
 
 # DRY_RUN=1 reports what the run would add, change and delete, and writes
 # nothing.
-mirror: ## Mirror each partner's shares into the other's IOU account once, now
+mirror: ## Split what the rules left whole, then mirror each partner's shares into the other's IOU account, now
 	@./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)

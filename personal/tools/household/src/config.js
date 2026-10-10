@@ -18,10 +18,11 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(
 
 // What each command needs. Every command opens both budgets by name with the
 // bot's token; converge also builds the rules, which name the accounts, the
-// split and the settlement text; the mirror needs the day it starts from.
+// split and the settlement text; the mirror needs the day it starts from,
+// and splits what the rules left whole on those accounts by that split.
 const NEEDS = {
   converge: ['SPLIT', 'ACCOUNTS', 'SETTLE_MATCH'],
-  mirror: ['SINCE'],
+  mirror: ['SINCE', 'SPLIT', 'ACCOUNTS'],
   balance: [],
 };
 

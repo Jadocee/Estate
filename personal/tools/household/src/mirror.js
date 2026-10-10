@@ -1,10 +1,12 @@
-// mirror [--dry-run]: copies each partner's shares into the other's IOU
-// account, then checks the two accounts agree.
+// mirror [--dry-run]: splits the shared purchases the rules left whole,
+// copies each partner's shares into the other's IOU account, then checks the
+// two accounts agree.
 //
 // A share is entered once, by whoever paid, and split by their own budget's
-// rule; without the mirror, the other would have to type their half of it
-// into their IOU account by hand. One way at a time, A's shares into B and
-// B's into A, then the check: the two balances sum to zero, but for a
+// rule, or by this run when it was categorised after its import (split.js);
+// without the mirror, the other would have to type their half of it into
+// their IOU account by hand. One way at a time, A's shares into B and B's
+// into A, then the check: the two balances sum to zero, but for a
 // settlement only one of them has imported yet (ledger.js, compare). Any
 // other difference fails the run, which personal-household.service reports
 // to ALERT_URL. Every line printed is a count or a date.
@@ -13,6 +15,7 @@ import * as log from './log.js';
 import { iouName } from './config.js';
 import { api, openBudget, sync, writeTransactions } from './actual.js';
 import { compare, readIou, reconcile } from './ledger.js';
+import { splitLeftovers } from './split.js';
 
 /** A settlement one partner has imported waits this long for the other's. */
 export const GRACE_DAYS = 14;
@@ -60,22 +63,28 @@ export async function mirror(config, { dryRun }) {
   const day = today();
   const window = { since: config.since, recentFrom: recentFrom(day) };
 
-  // A: read its shares, and stamp the lines of their splits.
+  // A: split what the rules left whole, read its shares, and stamp the lines
+  // of their splits. A dry run splits nothing, and counts the shares its
+  // splits would leave as if they were there.
   let open = await openIou(a);
+  const splitA = await splitLeftovers(a, open.iouId, { since: config.since, dryRun });
   const fromA = await readIou(open.iouId, window);
+  fromA.shares.push(...splitA.shares);
   const sourceA = open.syncId;
   await stamp(a, fromA.stamps, dryRun);
 
-  // B: read and stamp its own, then take in A's.
+  // B: the same for its own, then take in A's.
   open = await openIou(b);
+  const splitB = await splitLeftovers(b, open.iouId, { since: config.since, dryRun });
   const fromB = await readIou(open.iouId, window);
+  fromB.shares.push(...splitB.shares);
   const sourceB = open.syncId;
   await stamp(b, fromB.stamps, dryRun);
   const intoB = await reconcile(open.iouId, fromA.shares, { sourceSyncId: sourceA, payer: a.name, since: config.since, dryRun });
   report(`${a.name}'s shares in ${b.name}'s ${iouName(b)}`, intoB, dryRun);
   if (!dryRun) await sync();
   const stateB = await readIou(open.iouId, window);
-  if (dryRun) stateB.balance += intoB.delta;
+  if (dryRun) stateB.balance += splitB.delta + intoB.delta;
 
   // A again: take in B's, then read it as it now stands.
   open = await openIou(a);
@@ -83,7 +92,7 @@ export async function mirror(config, { dryRun }) {
   report(`${b.name}'s shares in ${a.name}'s ${iouName(a)}`, intoA, dryRun);
   if (!dryRun) await sync();
   const stateA = await readIou(open.iouId, window);
-  if (dryRun) stateA.balance += intoA.delta;
+  if (dryRun) stateA.balance += splitA.delta + intoA.delta;
 
   // Someone who changed A's shares while the run was in B leaves B a step
   // behind until the next run; that is no drift, and is not called one.

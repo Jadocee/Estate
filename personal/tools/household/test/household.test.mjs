@@ -3,8 +3,9 @@
 // in order and build on each other, as the household's own use would: the
 // model converged, purchases imported and split by its rules, the mirror run
 // over adds, edits, deletions, hand edits, drift, settlements and the
-// cut-over date, and the balance read. Each check that guards something is
-// also made to fail here, on purpose.
+// cut-over date, the balance read, and purchases categorised after their
+// import split by the job as the rules split their twins. Each check that
+// guards something is also made to fail here, on purpose.
 //
 //   npm test                                     the job from src/, with node
 //   HOUSEHOLD_TEST_IMAGE=personal-household:26.9.0 npm test
@@ -16,6 +17,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import api from '@actual-app/api';
 import { quietConsole } from '../src/log.js';
@@ -135,10 +137,31 @@ async function open(name) {
 }
 
 const parentOf = (rows, importedId) => rows.find((t) => t.imported_id === importedId);
+/** Waits for a write the API does not wait for itself (actualbudget/actual#9104). */
+async function until(landed) {
+  for (let i = 0; i < 100; i += 1) {
+    if (await landed()) return;
+    await sleep(100);
+  }
+  assert.fail('the edit never landed');
+}
+
+/**
+ * Waits, if need be, for the server to allow the requests a step makes.
+ * actual-server allows one address 500 requests a minute (26.9.0), and says
+ * how many are left in every answer; the harness and the job run from
+ * source are one address, and the steps above use most of a minute's.
+ */
+async function headroom(requests) {
+  const r = await fetch(`${server.url}/health`);
+  await r.arrayBuffer();
+  if (Number(r.headers.get('ratelimit-remaining')) < requests) await sleep((Number(r.headers.get('ratelimit-reset')) + 1) * 1000);
+}
+
 // No line the job prints may carry an amount or a merchant.
 const quiet = (out) => {
   assert.doesNotMatch(out, /\d+\.\d\d/, 'printed an amount');
-  assert.doesNotMatch(out, /COLES|TELSTRA|SUSHI|BUNNINGS|OSKO/i, 'printed a payee');
+  assert.doesNotMatch(out, /COLES|TELSTRA|SUSHI|BUNNINGS|OSKO|WOOLWORTHS|KMART|MYER|MURPHY/i, 'printed a payee');
 };
 
 test('a configuration that cannot work is refused before anything connects', async () => {
@@ -613,6 +636,179 @@ test('an encrypted budget opens with its password, and its new sync ID re-keys t
   assert.match(r.out, new RegExp(`Alice's shares in Bob's IOU Alice: 0 added, ${copies} changed, 0 deleted`));
   await open(B);
   assert.ok(current(await b.copies('IOU Alice')).every((t) => t.imported_id.startsWith(`mirror:${syncId[A]}:`)));
+});
+
+// Actual runs rules on a transaction as it is created or imported, and on
+// no edit saved after it. An Australian bank's statement arrives
+// uncategorised, so the household categorises its purchases, or tags one
+// #theirs, after the import. Each case below has a twin given the same
+// category or notes at import, which rule S or G splits, for the split the
+// job's must equal.
+test('purchases categorised or tagged after their import: the edit runs no rule', async () => {
+  await headroom(150);
+  let b = await open(A);
+  await b.import('A Everyday', [
+    { date: day(3), amount: -3333, payee_name: 'WOOLWORTHS 1234', imported_id: 'a20' },
+    // Before the cut-over: categorised later, and never split.
+    { date: day(65), amount: -2500, payee_name: 'WOOLWORTHS 0001', imported_id: 'a22' },
+  ]);
+  await b.import('A Credit', [{ date: day(3), amount: -3333, payee_name: 'WOOLWORTHS 1235', imported_id: 'a21', category: 'Groceries' }]);
+  await api.sync();
+  b = await open(A);
+  let rows = await b.rows('A Everyday');
+  // As the interface saves an edit: the awaited batch, which runs no rule.
+  // A settlement given #theirs is a transfer, and is never split.
+  await b.batch({ updated: [
+    { id: parentOf(rows, 'a20').id, category: b.category('Groceries') },
+    { id: parentOf(rows, 'a22').id, category: b.category('Groceries') },
+    { id: parentOf(rows, 'a9').id, notes: 'settled #theirs' },
+  ] });
+  await api.sync();
+
+  b = await open(B);
+  await b.import('B Everyday', [
+    { date: day(3), amount: -3333, payee_name: 'KMART 0100', imported_id: 'b20' },
+    { date: day(12), amount: -3333, payee_name: 'KMART 0101', imported_id: 'b21', category: 'Dining out' },
+    { date: day(3), amount: -1234, payee_name: 'MYER 0200', imported_id: 'b22' },
+    { date: day(12), amount: -1234, payee_name: 'MYER 0201', imported_id: 'b23', notes: 'birthday #Theirs' },
+  ]);
+  await api.sync();
+  b = await open(B);
+  rows = await b.rows('B Everyday');
+  // The API's own edit, on a whole row, where its not waiting for its own
+  // write (#9104) costs only time.
+  const b20 = parentOf(rows, 'b20').id;
+  await api.updateTransaction(b20, { category: b.category('Dining out') });
+  await until(async () => (await b.rows('B Everyday')).find((t) => t.id === b20).category === b.category('Dining out'));
+  await b.batch({ updated: [{ id: parentOf(rows, 'b22').id, notes: 'birthday #Theirs' }] });
+  await api.sync();
+
+  b = await open(A);
+  rows = [...await b.rows('A Everyday'), ...await b.rows('A Credit')];
+  assert.equal(parentOf(rows, 'a21').subtransactions.length, 2, 'categorised at import: rule S split it');
+  assert.equal(parentOf(rows, 'a20').subtransactions.length, 0, 'categorised after: no rule ran');
+  assert.equal(parentOf(rows, 'a20').category, b.category('Groceries'));
+  b = await open(B);
+  rows = await b.rows('B Everyday');
+  assert.equal(parentOf(rows, 'b21').subtransactions.length, 2);
+  assert.equal(parentOf(rows, 'b23').subtransactions.length, 2, 'tagged at import: rule G split it');
+  assert.equal(parentOf(rows, 'b20').subtransactions.length, 0);
+  assert.equal(parentOf(rows, 'b22').subtransactions.length, 0, 'tagged after: no rule ran');
+  assert.equal(parentOf(rows, 'b22').notes, 'birthday #Theirs');
+});
+
+test('mirror --dry-run counts the splits it would make, and writes nothing', async () => {
+  await headroom(150);
+  const r = await job(['mirror', '--dry-run']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /note  Alice's budget: would split 1 shared purchase the rules left whole/);
+  assert.match(r.out, /note  Bob's budget: would split 2 shared purchases the rules left whole/);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: would add 2, change 0, delete 0/);
+  assert.match(r.out, /Bob's shares in Alice's IOU Bob: would add 4, change 0, delete 0/);
+  assert.match(r.out, /IOU Bob and IOU Alice agree/, 'checked as the run would leave them');
+  quiet(r.out);
+  let b = await open(A);
+  assert.equal(parentOf(await b.rows('A Everyday'), 'a20').subtransactions.length, 0);
+  b = await open(B);
+  assert.equal(parentOf(await b.rows('B Everyday'), 'b22').subtransactions.length, 0);
+});
+
+test('mirror splits them as S and G split their twins, and shares them both ways', async () => {
+  await headroom(150);
+  // Every split already made, the rules' and the interface's, by its lines.
+  const before = {};
+  for (const [name, accounts] of [[A, ['A Everyday', 'A Credit']], [B, ['B Everyday']]]) {
+    const b = await open(name);
+    for (const n of accounts) for (const t of await b.rows(n)) if (t.is_parent) before[t.id] = t.subtransactions.map((s) => `${s.id}:${s.amount}`).join();
+  }
+  const r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /SET   Alice's budget: split 1 shared purchase the rules left whole/);
+  assert.match(r.out, /SET   Bob's budget: split 2 shared purchases the rules left whole/);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: 2 added, 0 changed, 0 deleted/);
+  assert.match(r.out, /Bob's shares in Alice's IOU Bob: 4 added, 0 changed, 0 deleted/);
+  assert.match(r.out, /OK {4}IOU Bob and IOU Alice agree/);
+  quiet(r.out);
+
+  const lines = (b, rows, id) => parentOf(rows, id).subtransactions.map((s) => [s.amount, !!s.transfer_id, b.categoryName(s.category), s.notes]);
+  let b = await open(A);
+  let rows = [...await b.rows('A Everyday'), ...await b.rows('A Credit'), ...await b.rows('A Other')];
+  // 60% of -33.33 is -19.998: -20.00 stays, -13.33 is Bob's, as fixed-percent rounds it.
+  assert.deepEqual(lines(b, rows, 'a20'), [[-2000, false, 'Groceries', null], [-1333, true, null, "Bob's share"]]);
+  assert.deepEqual(lines(b, rows, 'a20'), lines(b, rows, 'a21'), 'the split rule S made of its twin');
+  assert.deepEqual(parentOf(rows, 'a20').subtransactions.map((s) => s.imported_id), ['a20#1', 'a20#2'], 'its lines stamped (#4805)');
+  const iou = await b.rows('IOU Bob');
+  assert.equal(iou.find((t) => t.id === parentOf(rows, 'a20').subtransactions[1].transfer_id).amount, 1333, 'the transfer has its other end');
+  assert.equal(parentOf(rows, 'a22').subtransactions.length, 0, 'before HOUSEHOLD_SINCE: left whole');
+  assert.equal(parentOf(rows, 'a5').subtransactions.length, 0, 'on an account not listed: left whole');
+  assert.equal(parentOf(rows, 'a3').subtransactions.length, 0, 'in no Shared category: left whole');
+  assert.ok(parentOf(rows, 'a9').transfer_id && !parentOf(rows, 'a9').is_parent, 'a settlement tagged #theirs: left a transfer');
+  assert.ok(iou.every((t) => !t.is_parent), 'nothing in the IOU account is split, the copies in Shared categories included');
+  const fromB = (await b.copies('IOU Bob')).filter((t) => /Kmart|Myer/.test(t.notes)).map((t) => [t.amount, b.categoryName(t.category), t.notes]).sort();
+  assert.deepEqual(fromB, [
+    [-2000, 'Dining out', 'Bob paid: Kmart 0100'],
+    [-2000, 'Dining out', 'Bob paid: Kmart 0101'],
+    [-1234, null, 'Bob paid: Myer 0200 - birthday #Theirs'],
+    [-1234, null, 'Bob paid: Myer 0201 - birthday #Theirs'],
+  ].sort());
+
+  b = await open(B);
+  rows = await b.rows('B Everyday');
+  // 40% of -33.33 is -13.332: -13.33 stays, -20.00 is Alice's.
+  assert.deepEqual(lines(b, rows, 'b20'), [[-1333, false, 'Dining out', null], [-2000, true, null, "Alice's share"]]);
+  assert.deepEqual(lines(b, rows, 'b20'), lines(b, rows, 'b21'), 'categorised by the API\'s own edit, split as S split its twin');
+  assert.deepEqual(lines(b, rows, 'b22'), [[0, false, null, null], [-1234, true, null, "Alice's share"]]);
+  assert.deepEqual(lines(b, rows, 'b22'), lines(b, rows, 'b23'), 'tagged in another case, split as G split its twin');
+  assert.ok((await b.rows('IOU Alice')).every((t) => !t.is_parent));
+  const fromA = (await b.copies('IOU Alice')).filter((t) => /Woolworths 123/.test(t.notes)).map((t) => [t.amount, b.categoryName(t.category), t.notes]).sort();
+  assert.deepEqual(fromA, [[-1333, 'Groceries', 'Alice paid: Woolworths 1234'], [-1333, 'Groceries', 'Alice paid: Woolworths 1235']]);
+
+  // The splits that were there are as they were.
+  for (const [name, accounts] of [[A, ['A Everyday', 'A Credit']], [B, ['B Everyday']]]) {
+    b = await open(name);
+    for (const n of accounts) {
+      for (const t of await b.rows(n)) if (before[t.id]) assert.equal(t.subtransactions.map((s) => `${s.id}:${s.amount}`).join(), before[t.id]);
+    }
+  }
+});
+
+test('a second run splits nothing more, and copies nothing', async () => {
+  await headroom(150);
+  const r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /^SET/m);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: nothing to copy/);
+  assert.match(r.out, /Bob's shares in Alice's IOU Bob: nothing to copy/);
+});
+
+test('a split made by hand, with a line into the IOU account, is copied as a rule\'s is', async () => {
+  await headroom(150);
+  // Another ratio for one purchase, 70/30, split as the interface saves a
+  // split: the purchase becomes the parent, and its lines are added.
+  let b = await open(A);
+  await b.import('A Everyday', [{ date: day(2), amount: -10000, payee_name: 'DAN MURPHYS', imported_id: 'a30' }]);
+  await api.sync();
+  b = await open(A);
+  const a30 = parentOf(await b.rows('A Everyday'), 'a30');
+  const transfer = (await api.getPayees()).find((p) => p.transfer_acct === b.id('IOU Bob')).id;
+  const line = (fields) => ({ id: crypto.randomUUID(), account: a30.account, date: a30.date, cleared: true, is_child: true, parent_id: a30.id, ...fields });
+  await b.batch({
+    added: [line({ amount: -7000, category: b.category('Dining out'), payee: a30.payee, sort_order: 0 }), line({ amount: -3000, payee: transfer, notes: "Bob's share", sort_order: -1 })],
+    updated: [{ id: a30.id, is_parent: true, category: null }],
+  });
+  await api.sync();
+  let r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /split \d+ shared/, 'a split already: the job does not split it again');
+  assert.match(r.out, /Alice's budget: gave 2 split lines an import ID/);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: 1 added, 0 changed, 0 deleted/);
+  assert.match(r.out, /OK {4}IOU Bob and IOU Alice agree/);
+  b = await open(B);
+  assert.deepEqual((await b.copies('IOU Alice')).filter((t) => /Dan Murphys/.test(t.notes)).map((t) => [t.amount, b.categoryName(t.category), t.notes]),
+    [[-3000, 'Dining out', 'Alice paid: Dan Murphys']]);
+  r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /^SET/m);
 });
 
 test('the model is still whole after all of it', async () => {

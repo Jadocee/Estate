@@ -41,18 +41,10 @@ repository does.
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address or inside the containers' range, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` and `proxmox-firewall.sh` refuse them before they render (`firewall_values` in `scripts/lib.sh`) |
 | `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's; root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum; `backup.sh` fails a night it could not encrypt `.env`, writing the archive with the variable names alone; `backup-push.sh` fails a key that deletes its probe |
 
-Every "smoke test" row was also run against a stand-in LAN, Pi and Authentik
-before release, and each negative one was made to fail on purpose but those
-AGENTS.md section 7, item 31, lists, among them Ghostfolio's OpenID and token
-items, Wallos's link to Authentik and the VM's 9000, which were read and not
-driven. In a stand-in house, with the stack installed as `personal`,
-`smoke.sh` ran whole and failed the published-port hole since closed and
-what the house lacked - Proxmox, the gateway's 418 and systemd - and
-nothing else. Each reading of the firewall's shape by `validate.sh` above
-was made to fail by templates crafted against it, 33 at first and 31 more in
-a later review, and its reading of the file by nine, eight of which had
-passed until then (AGENTS.md section 7, item 34). AGENTS.md section 8
-records what was run and what it showed.
+Every check `validate.sh` and `smoke.sh` make in this table was made to fail
+on purpose, but the smoke branches AGENTS.md section 7, item 31, lists,
+which were read and not driven (AGENTS.md section 3, invariant 14).
+AGENTS.md section 8 records what was run, against what, and what it showed.
 
 ## Why the apps keep their own sign-ins
 
@@ -79,13 +71,18 @@ Traefik and nothing else.
   other. An account joins it by hand in Authentik, never through an
   invitation, whose accounts land in `jellyfin-users`; so a household
   member, or whoever holds a leaked invitation, reaches none of this. The
-  gateway's administrators are not in it unless they are one of the couple.
+  gateway's administrators are not in it unless they are one of the couple,
+  and then by an everyday account, never their `gateway-admins` one
+  (docs/02-install.md, section 2). The household job's `actual-bot` is in
+  it only long enough to sign in to Actual once (docs/06-household.md,
+  section 3).
 - **A second factor at every sign-in**, which the gateway's Authentik
   requires of every login. This repository relies on it and does not repeat
   it, but for Monica, whose own second factor each partner turns on.
 - **Each client is the gateway's.** Its blueprint declares the ID, the one
   redirect URI each may return to, matched exactly, and the scopes, and its
-  setup generates the secret, copied here. The gateway's `make validate`
+  `.env` holds the secret, copied here (docs/02-install.md, section 2, says
+  where it comes from). The gateway's `make validate`
   compares with this repository the IDs, the secrets, the issuers, each
   app's own address, the redirect URI where an app's settings name it,
   Wallos's, and the scopes where they name them, Ghostfolio's, Wallos's and

@@ -18,6 +18,30 @@ assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
 that the apps holding the household's finances reach nothing at home but the
 resolvers and, from fixed addresses, Authentik.
 
+## The couple's ledger
+
+Each of you keeps a private budget in Actual, and both budgets agree on who
+owes whom. Put a shared purchase in a category under `Shared`, at the import
+or days later: within fifteen minutes your share stays there, the rest is
+owed to you in `IOU <partner>`, and the household job copies it, negated,
+into the other's budget. With Alice's share of shared purchases at 60%,
+Alice pays Coles 150.00 for groceries and Bob's phone bill, 45.00, tagged
+`#theirs`, and Bob pays Sushi Train 85.00 for dinner; then `make settle`
+says:
+
+```
+Alice's budget: Bob owes Alice 54.00
+Bob's budget: Bob owes Alice 54.00
+OK    IOU Bob and IOU Alice agree
+```
+
+Bob's transfer of 54.00 with the reference they agreed, `IOU SETTLE`, takes
+both accounts back to 0.00. The privacy has limits: the job reads both
+budgets whole, and Actual's owner, the first account to sign in to it, can
+open every budget on the server. [docs/06-household.md](docs/06-household.md)
+opens with the habits, "For the two of you"; its section 3, Privacy, makes a
+third account Actual's owner, so that neither of you is.
+
 ## What runs
 
 | Service | Profile | Reaches the internet | Route on the gateway |
@@ -37,6 +61,13 @@ there, so a plain `docker compose up -d` and `make up` start the same set.
 is a one-shot that `make household`, `make mirror` and
 `personal-household.timer` run with `docker compose --profile jobs run`, and
 `make validate` refuses it in `COMPOSE_PROFILES`.
+
+Monica runs unless you take `people` out, and whether it stays is yours to
+decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
+runs on loses security support on 2026-12-31. It sits behind forward auth
+bound to the two of you, with its known holes closed here; AGENTS.md
+section 5 records why it was taken, and the way out, by vCard or an SQL
+export, to be weighed again no later than that date.
 
 ## How it fits together
 
@@ -117,10 +148,13 @@ Three more carry what the couple meet:
 - **One ledger, two private budgets.** Each partner keeps a budget of their
   own in Actual. In each, an `IOU <partner>` account holds what the other
   owes, fed by rules that split every shared purchase and settle every bank
-  transfer between you, and the household job copies each partner's shares
-  into the other's budget every fifteen minutes, then checks that the two
-  accounts agree. `make settle` says who owes whom. docs/06-household.md is
-  the whole of it.
+  transfer between you. Every fifteen minutes the household job splits, as
+  the rules would, each purchase categorised or tagged `#theirs` after its
+  import, since Actual runs no rule on an edit and an Australian statement
+  arrives uncategorised; it then copies each partner's shares into the
+  other's budget and checks that the two accounts agree. Categorising later
+  is enough. `make settle` says who owes whom. docs/06-household.md is the
+  whole of it.
 - **The finances leave the VM only encrypted.** Every night `backup.sh`
   archives the budgets, the portfolio, the address book and the rest, each
   database through its own engine, with `.env` encrypted to an age recipient
@@ -135,11 +169,17 @@ docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
 ## Quick start
 
-Install the gateway's side first: its blueprints declare the four OpenID
-clients and the group `personal`, and its setup generates the clients'
-secrets, which `.env` here needs before anything starts (docs/02-install.md,
-section 2). Then, on a Debian 13 VM prepared as docs/01-proxmox.md describes,
-with Docker Engine installed and the operator in the `docker` group:
+docs/02-install.md opens with what only you can decide or supply: read it
+first. Install the gateway's side next: its blueprints declare the four
+OpenID clients and the group `personal`, and `.env` here needs the clients'
+secrets before anything starts. A fresh gateway's setup generates them with
+its `.env`; on a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
+`GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
+`LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
+own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives
+(docs/02-install.md, section 2). Then, on a Debian 13 VM prepared as
+docs/01-proxmox.md describes, with Docker Engine installed and the operator
+in the `docker` group:
 
 ```bash
 sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal

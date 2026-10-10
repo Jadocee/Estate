@@ -63,12 +63,13 @@ fi
 # value is named here without starting a container. Every command opens both
 # budgets by name with the bot's token; converge builds the rules, which name
 # the accounts, the split and the settlement text; the mirror starts at the
-# cut-over date. The job then checks each value's shape.
+# cut-over date, and first splits what the rules left whole on those accounts
+# by that split. The job then checks each value's shape.
 need=(HOUSEHOLD_TOKEN HOUSEHOLD_A_NAME HOUSEHOLD_A_BUDGET HOUSEHOLD_B_NAME HOUSEHOLD_B_BUDGET)
 case "${command}" in
   converge|check)
     need+=(HOUSEHOLD_SPLIT HOUSEHOLD_A_ACCOUNTS HOUSEHOLD_A_SETTLE_MATCH HOUSEHOLD_B_ACCOUNTS HOUSEHOLD_B_SETTLE_MATCH) ;;
-  mirror) need+=(HOUSEHOLD_SINCE) ;;
+  mirror) need+=(HOUSEHOLD_SINCE HOUSEHOLD_SPLIT HOUSEHOLD_A_ACCOUNTS HOUSEHOLD_B_ACCOUNTS) ;;
 esac
 missing=()
 for var in "${need[@]}"; do

@@ -1,5 +1,33 @@
 # Installing
 
+## Before you start
+
+These are yours to decide or supply; nothing here chooses them for you. The
+rest of `.env` has working defaults, or is generated.
+
+| Decide or supply | Why | Where it goes |
+|---|---|---|
+| The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it; Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`; the router (the gateway's docs/05-router.md, section 1); the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
+| The gateway's four client secrets | each app that signs in through Authentik refuses to start without its own; a running gateway does not generate them | its `.env`, then `<APP>_SSO_CLIENT_SECRET` here (section 2) |
+| Whether Monica runs | it is on as shipped, unmaintained, and its PHP 8.2 loses security support on 2026-12-31 (README.md, What runs) | `COMPOSE_PROFILES`, and the gateway's `PERSONAL_PROFILES` |
+| Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing; Actual's moves later only in lockstep with the household job | the stack files (section 3) |
+| Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`; Wallos and linkding find an account by its verified address; an administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
+| Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it; Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2; docs/06-household.md, section 3, Privacy) |
+| Whose address the shared Wallos account is registered with | Wallos links the household's account to the partner whose verified address matches it | Wallos's first visit (section 4, step 3) |
+| A mail provider for Monica: its submission server, a user, an app password, and a From address it lets you send as, or none yet | reminders and invitations; with `log` they go to the log | `MONICA_MAIL_*` (section 4, step 6) |
+| Which of you is A, and each of your names | `HOUSEHOLD_SPLIT` is A's share; the names go into notes and into `IOU <name>` | `HOUSEHOLD_A_NAME`, `HOUSEHOLD_B_NAME` (docs/06-household.md, section 3) |
+| A's percentage of every shared purchase | rule S and the job split every shared purchase by it | `HOUSEHOLD_SPLIT` |
+| The `Shared` categories, agreed between you | a purchase in one is shared, and a share finds its category in the other budget by name; the shipped list is a proposal | `config/static/household/categories.txt`, before `make household` |
+| Each budget's name, and the accounts each of you pays shared purchases from, never a joint account | the job finds each budget by name, and splits only what is paid from a listed account | `HOUSEHOLD_<X>_BUDGET`, `HOUSEHOLD_<X>_ACCOUNTS` (docs/06-household.md, section 4) |
+| One settlement reference you both type on every transfer between you, such as `IOU SETTLE` | rule T knows a settlement by it; each bank prints names its own way | both `HOUSEHOLD_<X>_SETTLE_MATCH` |
+| The day the ledger starts | its first run splits every whole purchase from that day on that is in a `Shared` category or tagged `#theirs`; nothing earlier is touched | `HOUSEHOLD_SINCE` |
+| An age key pair made on your own machine, its private half kept there and in your password manager | required: `.env` goes into every archive encrypted to it, and the copy off the VM whole | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) |
+| An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the copy off the VM is the only one that outlives the disk; `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 3) |
+| An ntfy topic both of you subscribe to | a failed backup, push, drill, smoke test or mirror is reported there; with one subscriber, only they hear that the ledger stopped | `ALERT_URL` |
+
+The household job's own Authentik account is made when the ledger is set
+up, and docs/06-household.md, section 3, describes it.
+
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding
@@ -33,16 +61,20 @@ usermod -aG docker <you>          # then log out and in again
 
 Install the gateway's side first. This stack cannot start without it: each
 of the four apps that sign in through Authentik refuses to start without its
-client's secret, which the gateway's setup generates, and `make validate`
-fails until all four are in `.env`. On the Pi, as the gateway's PLAN.md,
+client's secret, which the gateway's `.env` holds, and `make validate` fails
+until all four are in `.env` here. On the Pi, as the gateway's PLAN.md,
 section 0, step 12, gives in full:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
-  here, and `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people`
-  as both ship); its setup generates `ACTUAL_OIDC_CLIENT_SECRET`,
+  here; `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people` as
+  both ship); and the four clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
   `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
-  `LINKDING_OIDC_CLIENT_SECRET`. The router reserves `VM_PERSONAL_HOST`
-  outside its DHCP pool (the gateway's docs/05-router.md, section 1).
+  `LINKDING_OIDC_CLIENT_SECRET`. A fresh gateway's setup generates the four
+  when it first makes its `.env`, and never after. On a gateway already
+  running, add the four lines yourself, each the output of its own
+  `openssl rand -hex 32`, then `make reload` there, which gives each to its
+  client. The router reserves `VM_PERSONAL_HOST` outside its DHCP pool (the
+  gateway's docs/05-router.md, section 1).
 - **Its routes** to this VM are in
   `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
   `chain-personal`: `budget`, `wealth`, `subs`, `links` and `people` under
@@ -60,19 +92,25 @@ section 0, step 12, gives in full:
 - **The couple are added to `personal` by hand.** Invite each partner with
   the gateway's `make invite FOR=<name>`, as anyone else: the link makes an
   Authentik account with a password and a second factor, in
-  `jellyfin-users` alone, which reaches none of this. Then, in Authentik,
-  **Directory > Groups > personal > Add existing user**, and add both. An
-  invitation never grants `personal`, so a leaked link opens none of the
-  finances. An administrator is in it only if they are one of the couple.
-- **Each partner's address is vouched for.** Once each partner's e-mail
-  address is known to be theirs, open their account under **Directory >
-  Users** and set `email_verified: true` in its attributes. The clients'
-  `Personal email` scope passes that attribute on, where Authentik's own
-  sends `false` for everyone; Wallos links its account by a verified address
-  alone, and linkding finds an account by address, so each partner needs one.
-- **The household job's account**, `actual-bot`, is made by hand there as
-  well, in `personal`, with a password and its own second factor
-  (docs/06-household.md, section 3).
+  `jellyfin-users` alone, which reaches none of this. A partner who
+  administers the gateway invites themselves the same way, an everyday
+  account for these apps, and their account in `gateway-admins` stays out
+  of `personal`: the account that opens the finances every day then cannot
+  administer the house, and the one that can is never signed in to them.
+  Then, in Authentik, **Directory > Groups > personal > Add existing user**,
+  and add both everyday accounts. An invitation never grants `personal`, so
+  a leaked link opens none of the finances.
+- **Each partner's address is vouched for.** Enrolment asks for an e-mail
+  address but does not require one: each partner fills theirs in there, or
+  you add it to their account under **Directory > Users**. Once each address
+  is known to be theirs, set `email_verified: true` in that account's
+  attributes, there too. The clients' `Personal email`
+  scope passes that attribute on, where Authentik's own sends `false` for
+  everyone; Wallos links its account by a verified address alone, and
+  linkding finds an account by address, so each partner needs one.
+- **The household job's account**, `actual-bot`, is made when the ledger is
+  set up, after the couple's budgets; docs/06-household.md, section 3,
+  describes it.
 
 Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
@@ -87,6 +125,17 @@ sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal
 git clone https://github.com/Jadocee/selfhost-personal.git /opt/personal
 cd /opt/personal
 cp .env.example .env && chmod 600 .env
+make check-tags
+```
+
+`make check-tags` needs no `.env`, and reports each pin that has moved
+upstream since it was set; five had on the day they were (AGENTS.md
+section 7, item 30). Decide on each now, while no app holds data: read its
+release notes and move its tag in the stack file, or leave it on purpose.
+Actual's pin moves only together with the household job's API and image
+tag, as docs/06-household.md, section 9, gives, now or later.
+
+```bash
 $EDITOR .env
 ```
 
@@ -149,7 +198,12 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    (`ACTUAL_USER_CREATION_MODE=login`); each makes their own budget. To share
    a budget, its owner opens it and adds the other under **User Access
    Management**. The household ledger keeps two private budgets and shares
-   neither (step 7).
+   neither (step 7). The owner can open every budget on the server, the
+   other partner's included. For privacy between the two of you, neither
+   need own it: an Authentik account made for the purpose, in `personal`,
+   signs in first, in a private window, before either partner; then it is
+   removed from `personal` and deactivated, and both of you are ordinary
+   users (docs/06-household.md, section 3, Privacy).
 
    If Actual started while Authentik did not answer it - the gateway still
    coming up, a name that did not resolve - it has no sign-in method, and
@@ -259,8 +313,8 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    firewall drops, a name that resolves to an address at home among them.
 7. **The household ledger** - once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
-   session, fills the `HOUSEHOLD_*` values and converges both budgets
-   (section 5 below).
+   session, takes the account out of `personal` again, fills the
+   `HOUSEHOLD_*` values and converges both budgets (section 5 below).
 
 Then `sudo make smoke`, and from a LAN machine that is not the Pi, the one
 check the VM cannot make of itself (docs/04-security.md):
@@ -273,13 +327,16 @@ nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
 
 The ledger needs both partners' budgets in Actual, and is set up after
 them: docs/06-household.md, section 3, gives each step. In short, the job
-gets an Authentik account, `actual-bot`, in `personal`, signs in to Actual
-once, and its session goes into `.env` as `HOUSEHOLD_TOKEN`; each partner
-gives it access to their budget; the `HOUSEHOLD_*` values name the two
-budgets, their accounts, the split and the settlement text; `make household`
-gives both budgets the model, and `HOUSEHOLD_MIRROR=true` with `make reload`
-installs the timer that mirrors every fifteen minutes. `make validate` checks
-each value's shape once it is set, and all of them once the mirror is on.
+gets an Authentik account, `actual-bot`, which signs in to Actual once, and
+its session goes into `.env` as `HOUSEHOLD_TOKEN`; the account is then
+removed from `personal` and deactivated, and the session keeps working; each
+partner gives it access to their budget; the `HOUSEHOLD_*` values name the
+two budgets, their accounts, the split, the settlement reference and the
+first day; `make household` gives both budgets the model, and
+`HOUSEHOLD_MIRROR=true` with `make reload` installs the timer that, every
+fifteen minutes, splits what was categorised after its import and mirrors
+the shares. `make validate` checks each value's shape once it is set, and
+all of them once the mirror is on.
 
 ## 6. Changing things later
 

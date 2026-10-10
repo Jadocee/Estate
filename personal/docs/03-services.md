@@ -61,9 +61,9 @@ is OpenID alone, from its first start (AGENTS.md section 5): the first
 account to sign in owns the server and can open every budget on it; anyone
 else Authentik admits is made an ordinary user at their first sign-in, and
 sees the budgets shared with them. Sessions never expire, which the
-household job's token relies on; signing out ends one, and disabling a user
-in Actual's **User Directory** ends all of theirs (read in `account-db` at
-26.9.0, not run). Its default listen
+household job's token relies on; disabling a user in Actual's **User
+Directory** ends all of theirs, and nothing else short of deleting the user
+or switching the login method does (read in `account-db` at 26.9.0, not run). Its default listen
 address, `::`, makes it log that it listens and exit on a kernel without
 IPv6, so `ACTUAL_HOSTNAME` is `0.0.0.0`. Its healthcheck asks `/health` for
 `UP`. Actual offers bank sync through providers on the internet, which its
