@@ -10,8 +10,9 @@ acl containers src ${DOCKER_SUBNET}
 # client could proxy to gw-dozzle's or authentik-server's address and arrive
 # behind the Traefik chain that is supposed to authenticate them. This proxy
 # exists to cache packages from the internet; private destinations are never
-# its job. selfhost-media's Proxmox firewall grants its VM 3128 on the
-# strength of this deny, and nothing else of the house.
+# its job. Each VM's Proxmox firewall, as selfhost-media, selfhost-apps and
+# selfhost-personal print it, grants that VM 3128 on the strength of this
+# deny, and nothing else of the house.
 acl internal_dst dst ${DOCKER_SUBNET}
 acl internal_dst dst ${LAN_SUBNET}
 acl internal_dst dst ${WG_SUBNET}

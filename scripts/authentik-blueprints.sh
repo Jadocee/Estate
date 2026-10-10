@@ -12,26 +12,27 @@
 # The comparison covers what decides who reaches what: every forward-auth
 # provider, its host, its application and exactly its bindings, and that none
 # lets a path through, shares its cookie or signs in by a flow of its own; the
-# embedded outpost's providers and sign-in address; the three groups, the
+# embedded outpost's providers and sign-in address; the four groups, the
 # parents of every group a blueprint declares, and that no group the household
-# lands in sits under gateway-admins, whatever the blueprints say; each OpenID
-# client by its provider's name, its secret compared by hash, and no OpenID
-# provider the blueprints do not declare; Jellyfin's profile scope compared by
-# hash, judged to be the only one and to put sso- before preferred_username,
-# and held with --check to upstream's, which it copies but for that line, and
-# that no two usernames differ only in case; the invitation flow and every
-# policy that decides whether one of its stages runs; and the second factor:
-# the stage, that the brand's sign-in flow runs it before it logs anyone in,
-# and that the policies there are upstream's own. Besides the blueprints, it
-# holds Authentik to having recorded its setup, which closes the initial-setup
-# flow, and to its bootstrap blueprint being disabled. That stops the worker
-# applying it on its own, not Authentik's events blueprint applying it on an
-# upgrade that changes that file, and then it makes a missing akadmin again.
-# So every account that can sign in as a superuser must be in gateway-admins,
-# and with --check have a second factor too; akadmin is deactivated, never
-# deleted or renamed. Membership of the groups is Authentik's to keep, and is
-# not compared; their parents are, so one added in the UI is named until it is
-# removed there or declared.
+# lands in sits under gateway-admins, and no other group under personal,
+# whatever the blueprints say; each OpenID client by its provider's name, its
+# secret compared by hash, and no OpenID provider the blueprints do not
+# declare; Jellyfin's profile scope compared by hash, judged to be the only
+# one and to put sso- before preferred_username, and held with --check to
+# upstream's, which it copies but for that line, and that no two usernames
+# differ only in case; the invitation flow and every policy that decides
+# whether one of its stages runs; and the second factor: the stage, that the
+# brand's sign-in flow runs it before it logs anyone in, and that the policies
+# there are upstream's own. Besides the blueprints, it holds Authentik to
+# having recorded its setup, which closes the initial-setup flow, and to its
+# bootstrap blueprint being disabled. That stops the worker applying it on its
+# own, not Authentik's events blueprint applying it on an upgrade that changes
+# that file, and then it makes a missing akadmin again. So every account that
+# can sign in as a superuser must be in gateway-admins, and with --check have
+# a second factor too; akadmin is deactivated, never deleted or renamed.
+# Membership of the groups is Authentik's to keep, and is not compared; their
+# parents are, so one added in the UI is named until it is removed there or
+# declared.
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
 # permissions for all of its providers, and queues the worker a task that
@@ -85,7 +86,11 @@ import yaml
 
 ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
        "JELLYFIN_OIDC_CLIENT_SECRET": os.environ.get("JELLYFIN_OIDC_CLIENT_SECRET", ""),
-       "HOMARR_OIDC_CLIENT_SECRET": os.environ.get("HOMARR_OIDC_CLIENT_SECRET", "")}
+       "HOMARR_OIDC_CLIENT_SECRET": os.environ.get("HOMARR_OIDC_CLIENT_SECRET", ""),
+       "ACTUAL_OIDC_CLIENT_SECRET": os.environ.get("ACTUAL_OIDC_CLIENT_SECRET", ""),
+       "GHOSTFOLIO_OIDC_CLIENT_SECRET": os.environ.get("GHOSTFOLIO_OIDC_CLIENT_SECRET", ""),
+       "WALLOS_OIDC_CLIENT_SECRET": os.environ.get("WALLOS_OIDC_CLIENT_SECRET", ""),
+       "LINKDING_OIDC_CLIENT_SECRET": os.environ.get("LINKDING_OIDC_CLIENT_SECRET", "")}
 
 
 class Tag:
@@ -590,11 +595,20 @@ def compare(want, have, check=False):
                                        "parent in Authentik" % (group, parent)))
     household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
     household |= {b.split(":", 1)[1] for o in list(want["oidc"].values()) + list(have["oidc"].values())
+                  + list(want["forward_auth"].values()) + list(have["forward_auth"].values())
                   for b in o.get("bindings", []) if b.startswith("group:")}
     for group in sorted(household - {None, "gateway-admins"}):
         if "gateway-admins" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits gateway-admins, so each of its members passes every "
                                        "chain-admin binding; remove that parent in Authentik" % group))
+    # personal is the couple's, and every other group is kept out of it the
+    # same way, gateway-admins too: administering the network is no reason to
+    # read the budget (access.yaml).
+    for group in sorted((household | {"gateway-admins"}) - {None, "personal"}):
+        if "personal" in ancestors(group, have["parents"]):
+            out.append(("access.yaml", "group %s inherits personal, so each of its members passes every "
+                                       "chain-personal binding and the personal VM's clients; remove that parent "
+                                       "in Authentik" % group))
     wo, ho = want["outpost"], have["outpost"]
     if not ho:
         out.append(("access.yaml", "there is no embedded outpost, so every forward-auth route answers 404"))
@@ -796,8 +810,8 @@ embedded = Outpost.objects.filter(managed="goauthentik.io/outposts/embedded").fi
 state = {
     "ready": bool(embedded) and CertificateKeyPair.objects.filter(name="authentik Self-signed Certificate").exists(),
     "unapplied": BlueprintInstance.objects.filter(enabled=True, status="unknown").count(),
-    "groups": sorted(Group.objects.filter(name__in=["gateway-admins", "jellyfin-users", "jellyfin-admins"])
-                     .values_list("name", flat=True)),
+    "groups": sorted(Group.objects.filter(name__in=["gateway-admins", "jellyfin-users", "jellyfin-admins",
+                                                    "personal"]).values_list("name", flat=True)),
     "parents": {g.name: sorted(p.name for p in g.parents.all()) for g in Group.objects.prefetch_related("parents")},
     "outpost": {"authentik_host": embedded.config.authentik_host,
                 "providers": sorted(p.name for p in embedded.providers.all())} if embedded else None,

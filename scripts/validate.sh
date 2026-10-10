@@ -46,13 +46,15 @@ required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
   DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
-  PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST
+  PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST VM_PERSONAL_HOST
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
   WG_HOST WG_PORT WG_ADMIN_PASSWORD
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
   AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
+  ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
+  LINKDING_OIDC_CLIENT_SECRET
   SECURITY_CONTACT SECURITY_EXPIRES
 )
 
@@ -69,6 +71,34 @@ if [[ -n "${dupes}" ]]; then
   bad ".env defines ${dupes% } more than once: Compose and the scripts read the last line alone, so an earlier one changes nothing — keep one"
 fi
 
+# The VMs this gateway proxies to, each named by the address variable its own
+# repository's .env shares with this one. Every check below that judges the
+# VMs — the firewall's drops, the recovery tools' refusal, the address and
+# range checks — reads this list, so a VM missing from it is one whose drops
+# and refusals nobody proves, while every check still passes. Each VM_*_HOST
+# that .env.example defines must therefore be here. dmz-setup.sh holds its own
+# list, the VMs whose addresses it insists are dotted quads before it loads
+# the drops that name them, since nft reads a leading zero as octal and
+# resolves a name; one missing there is loaded unchecked.
+vms=(VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST)
+vm_env=()
+for var in "${vms[@]}"; do
+  vm_env+=("${var}=${!var:-}")
+done
+example_vms="$(sed -n 's/^\(VM_[A-Z0-9_]*_HOST\)=.*/\1/p' .env.example 2>/dev/null | sort -u | xargs)"
+listed_vms="$(printf '%s\n' "${vms[@]}" | sort -u | xargs)"
+dmz_vms="$(sed -n 's/^[[:space:]]*for vm in \([A-Z0-9_ ]*\); do.*/\1/p' scripts/dmz-setup.sh 2>/dev/null |
+           tr ' ' '\n' | sed '/^$/d' | sort -u | xargs)"
+if [[ -z "${example_vms}" ]]; then
+  bad ".env.example defines no VM_*_HOST, so which VMs the checks below must judge cannot be read from it"
+elif [[ "${example_vms}" != "${listed_vms}" ]]; then
+  bad "the VMs validate.sh judges (${listed_vms}) are not the ones .env.example defines (${example_vms}): a VM left out of either is one whose drops and refusals nothing proves"
+elif [[ "${dmz_vms}" != "${listed_vms}" ]]; then
+  bad "dmz-setup.sh checks ${dmz_vms:-no VM address} before loading the firewall, not ${listed_vms}: a VM it leaves out has its drop loaded with whatever nft makes of its address"
+else
+  pass "validate.sh and dmz-setup.sh judge the same VMs .env.example defines: ${listed_vms}"
+fi
+
 # A value still as .env.example ships it is a placeholder, whatever it looks
 # like: the example once carried a real-looking DOMAIN and WG_HOST that no
 # pattern here matched, so an unedited copy passed and every peer configuration
@@ -76,7 +106,8 @@ fi
 placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_ADMIN_PASSWORD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
-              UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
+              ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
+              LINKDING_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -181,11 +212,13 @@ fi
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
 fi
-# Jellyfin's and Homarr's client secrets each cross three parsers - Compose
-# into the worker, the blueprint into Authentik, and a form-encoded token
-# request from the client - and must match selfhost-media's copy byte for byte,
-# so each is kept to characters none of them treats specially.
-for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET; do
+# Each OpenID client's secret crosses three parsers - Compose into the worker,
+# the blueprint into Authentik, and a form-encoded token request from the
+# client - and must match its VM's copy byte for byte, Jellyfin's and Homarr's
+# selfhost-media's, the other four selfhost-personal's, so each is kept to
+# characters none of them treats specially.
+for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
+           GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -219,11 +252,15 @@ fi
 if [[ "${kumapw}" == *'$'* ]]; then
   bad "UPTIME_KUMA_PASSWORD contains '\$': Compose reads every line of .env and warns about it at every command"
 fi
-# Uptime Kuma watches an optional media service only while its profile is
-# here. Absent, which is how an older .env reads, none of them is watched.
-if ! grep -qE '^[[:space:]]*MEDIA_PROFILES=' .env; then
-  note "MEDIA_PROFILES is not in .env, so Uptime Kuma watches no optional media service: copy selfhost-media's COMPOSE_PROFILES"
-fi
+# Uptime Kuma watches a VM's optional service only while its profile is in
+# that VM's variable here, each read for its own monitor group alone
+# (uptime-kuma.sh). Absent, which is how an .env from before that VM reads,
+# none of that VM's optional services is watched.
+for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; do
+  if ! grep -qE "^[[:space:]]*${pair%%:*}=" .env; then
+    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy selfhost-${pair#*:}'s COMPOSE_PROFILES"
+  fi
+done
 # The same split for AdGuard: the standby sync receives these through Compose,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
 # The sync tool exits 0 on a refused login, so the mismatch would be silent.
@@ -508,10 +545,9 @@ fi
 # ---------------------------------------------------------------------------
 if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" \
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
-               VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
                WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" NARROW="${NARROW}" \
-               IOT_SUBNET="${IOT_SUBNET:-}" python3 - <<'ADDRPY'
+               IOT_SUBNET="${IOT_SUBNET:-}" env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'ADDRPY'
 import ipaddress, os, re
 
 env = os.environ
@@ -534,7 +570,8 @@ elif lan.version != 4 or lan.prefixlen != 24:
                "for PI_LAN_IP and DNS_VIP, and the VIP is a secondary only inside that prefix" % lan)
     lan = None
 
-others = ("PI_LAN_IP", "ROUTER_IP", "PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST")
+vms = tuple(env["VMS"].split())
+others = ("PI_LAN_IP", "ROUTER_IP", "PROXMOX_HOST") + vms
 admin, dmz = network("ADMIN_SUBNET"), network("DMZ_SUBNET")
 
 def same(a, b):
@@ -590,7 +627,16 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
 # gateway.nft drops the VMs from sshd and wg-easy's API by address, and nft
 # reads a leading zero as octal and resolves a name (nftables 1.0.9, observed:
 # 192.168.0.022 loads as 192.168.0.18), so the drop would fall on another host.
-for name in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+#
+# Each is a host on the LAN with an address of its own, too. gateway.nft drops
+# a VM as a sender on LAN_IF, recovery-refused tells it from the rest of the
+# LAN by address, and a VM's sign-ins reach Authentik through lan-only, so a
+# VM elsewhere is judged by rules that never meet its traffic. The sibling
+# checks below find each VM's routes and monitors by its address alone, so two
+# VMs on one address would each be judged against the other's checkout,
+# besides fighting over ARP with each other or with the Pi, the router or
+# Proxmox.
+for name in vms:
     raw = env.get(name, "")
     try:
         addr = ipaddress.ip_address(raw)
@@ -600,6 +646,14 @@ for name in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
         continue
     if addr.version != 4:
         out.append("FAIL %s is %s - IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
+    elif lan is not None and (addr not in lan or addr in (lan.network_address, lan.broadcast_address)):
+        out.append("FAIL %s %s is not a host on LAN_SUBNET %s - the firewall's drops, recovery-refused and "
+                   "lan-only meet a VM there and nowhere else" % (name, addr, lan))
+    for other in others[:others.index(name)]:
+        if env.get(other) and same(raw, env[other]):
+            out.append("FAIL %s is the same address as %s (%s) - each VM needs its own, or the checks that tell "
+                       "the VMs apart by address judge one against another's repository, and two hosts answer "
+                       "ARP for it" % (name, other, raw))
 
 # Narrowed, trusted_admin is ADMIN_SUBNET alone: an ADMIN_SUBNET apart from the
 # LAN shuts every LAN address out of sshd, and one holding the whole LAN
@@ -687,9 +741,9 @@ else
   addrs="${addrs%DONE}"
 fi
 if [[ -z "${addrs//[[:space:]]/}" && ${FAILOVER} -eq 1 ]]; then
-  pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
+  pass "PI_LAN_IP, ROUTER_IP and the VMs are hosts on LAN_SUBNET, each VM at an address of its own; DNS_VIP and STANDBY_LAN_IP are distinct LAN addresses outside ADMIN_SUBNET and the DMZ"
 elif [[ -z "${addrs//[[:space:]]/}" ]]; then
-  pass "PI_LAN_IP and ROUTER_IP are hosts on LAN_SUBNET"
+  pass "PI_LAN_IP, ROUTER_IP and the VMs are hosts on LAN_SUBNET, each VM at an address of its own"
 fi
 if [[ -z "${addrs//[[:space:]]/}" ]]; then
   pass "the LAN, WireGuard, DMZ and container subnets are disjoint, and DOCKER_SUBNET holds every network host-prep.sh makes"
@@ -2386,10 +2440,10 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
   if ! order="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" FAILOVER="${FAILOVER}" \
                 ROUTER_IP="${ROUTER_IP:-}" LAN_IF="${LAN_IF:-}" PI_LAN_IP="${PI_LAN_IP:-}" \
                 LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" \
-                DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
+                DMZ_IF="${DMZ_IF:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
-                VM_APPS_HOST="${VM_APPS_HOST:-}" IOT_SUBNET="${IOT_SUBNET:-}" GEO_ALLOW="${GEO_ALLOW:-}" \
-                python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
+                IOT_SUBNET="${IOT_SUBNET:-}" GEO_ALLOW="${GEO_ALLOW:-}" \
+                env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
 import contextlib, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
@@ -3186,7 +3240,7 @@ print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
 # for Traefik, so only this Pi can tell a peer from a route. SSH too: a key on
 # a phone carries no second factor.
 media = []
-for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+for vm in env["VMS"].split():
     must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-65535"]) +
               packets(peers, host(env[vm]), "udp", ["1-65535"]),
               lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
@@ -3242,7 +3296,7 @@ for label, senders, ports, daddr in (
         must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
 with cleared():
-    for vm in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+    for vm in env["VMS"].split():
         for port in (22, 51821):
             must_drop(services, "input", inp, packets([(env["LAN_IF"], host(env[vm]))], [anyone], "tcp", [port]),
                       lambda p: "%s (%s) to the host's tcp %d%s" % (vm, env[vm], port, later))
@@ -3586,7 +3640,7 @@ ORDERPY
   )" || [[ "${order}" != *DONE ]]; then
     bad "the firewall rule-order check did not run to completion - unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
-    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on VM_MEDIA_HOST and VM_APPS_HOST is unverified'
+    order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on the VMs is unverified'
     order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
@@ -3641,7 +3695,7 @@ ORDERPY
   if [[ -n "${media}" ]]; then
     bad "${media}"
   else
-    pass "WireGuard peers reach the media and apps VMs through Traefik alone, SSH included"
+    pass "WireGuard peers reach the VMs (${vms[*]}) through Traefik alone, SSH included"
   fi
 
   # Nothing is published, so a caller from outside the LAN on LAN_IF can only
@@ -4500,10 +4554,9 @@ if python3 -c 'import yaml' 2>/dev/null; then
     sed 's/^/      /' "${RENDERED}/.authentik.err"
   else
     access_rc=0
-    access="$(DOMAIN="${DOMAIN}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" VM_APPS_HOST="${VM_APPS_HOST:-}" \
-                LAN_SUBNET="${LAN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+    access="$(DOMAIN="${DOMAIN}" LAN_SUBNET="${LAN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
                 HOMEPAGE_SERVICES="${RENDERED}/homepage/services.yaml" KUMA_MONITORS="${RENDERED}/uptime-kuma" \
-                python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
+                env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
 import glob, ipaddress, json, os, re, sys, yaml
 from urllib.parse import urlsplit
@@ -4723,6 +4776,44 @@ for host, (pname, p) in sorted(providers.items()):
     if host not in guarded:
         problems.append("access.yaml has a provider for %s (%s), and no router with forward auth answers for it"
                         % (host, pname))
+
+# The couple's apps (AGENTS.md §4). chain-personal is chain-household's
+# composition, held equal below, so only the bindings tell the two apart: every
+# chain-personal host's application admits the personal group alone, never
+# gateway-admins, whose members administer the network and are not the couple,
+# nor a household group, where every invitation lands. And whatever forwards
+# to the personal VM is on chain-personal, or on chain-admin, which the loop
+# above holds to gateway-admins alone: on any other chain the household, or
+# with chain-internal every LAN device, reaches the couple's finances.
+chain_of = {name: [m.split("@")[0] for m in mws] for name, (_, mws) in routers.items()}
+
+
+def backends(name):
+    key = next(k for k in http["routers"] if k.rsplit("@", 1)[0] == name)
+    ref = str(http["routers"][key].get("service") or "")
+    svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, key.rsplit("@", 1)[1])) or {}
+    return [str(u) for u in svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers")
+                                                or []]]
+
+
+personal_routes, personal_vm = 0, os.environ.get("VM_PERSONAL_HOST", "")
+to_personal = {name for name in routers if personal_vm and any(urlsplit(u).hostname == personal_vm
+                                                               for u in backends(name))}
+for name in sorted(n for n, c in chain_of.items() if c == ["chain-personal"]):
+    personal_routes += 1
+    for host in named[name]:
+        if host in providers and providers[host][1]["bindings"] != ["group:personal"]:
+            problems.append("router %s is on chain-personal, and %s's application admits %s, not the personal group "
+                            "alone" % (name, providers[host][0], ", ".join(providers[host][1]["bindings"])
+                                       or "anyone who can sign in"))
+if not personal_vm:
+    problems.append("VM_PERSONAL_HOST is empty, so which routes reach the personal VM, and on which chain, is "
+                    "unverified")
+for name in sorted(to_personal):
+    if chain_of[name] not in (["chain-personal"], ["chain-admin"]):
+        problems.append("router %s forwards to the personal VM (%s) on %s, not chain-personal or chain-admin: the "
+                        "household would reach the couple's apps" % (name, personal_vm,
+                                                                      ", ".join(chain_of[name]) or "no chain"))
 
 # The outpost signs in an Authorization header, Bearer or Basic with an app
 # password, with no second factor and whatever intercept_header_auth says
@@ -4995,7 +5086,7 @@ for method, path, header, refused in (
 # The VMs sit inside home-only like any LAN host, and run what answers the
 # internet, the media VM's download clients above all. The recovery tools ask
 # for no second factor, Traefik's dashboard for nothing, so on each tool's
-# hosts a router on noop@internal must take every request either VM sends,
+# hosts a router on noop@internal must take every request any VM sends,
 # whatever its path, method and headers, and nothing at or above it may take
 # one but another refusal or Authentik's own routes. Every other LAN address
 # must still reach the tool's own router: a refusal wider than the VMs takes
@@ -5003,7 +5094,7 @@ for method, path, header, refused in (
 RECOVERY = (("dashboard", "Traefik's dashboard", "nothing"), ("adguard", "AdGuard", "no second factor"),
             ("wireguard", "wg-easy", "no second factor"))
 vms = []
-for var in ("VM_MEDIA_HOST", "VM_APPS_HOST"):
+for var in os.environ["VMS"].split():
     try:
         vms.append((var, ipaddress.IPv4Address(os.environ.get(var, ""))))
     except ValueError:
@@ -5188,6 +5279,60 @@ for group in sorted(household):
         problems.append("%s, where invitations put people or which Jellyfin admits, inherits gateway-admins: each "
                         "of its members passes every chain-admin binding" % group)
 
+# personal is the couple, given by hand (access.yaml): never where an
+# invitation lands, since a leaked link would then open the finances, and
+# alone in its place in the tree. Under another group, the couple would pass
+# that group's bindings; any group under it, gateway-admins or a household one,
+# would pass every chain-personal binding and each of the couple's clients.
+if "personal" not in declared["groups"]:
+    problems.append("access.yaml declares no group personal, which every chain-personal application admits alone")
+if enrol["group"] == "personal":
+    problems.append("an invitation puts people in personal, so each of them passes every chain-personal binding")
+for parent in sorted(ancestors("personal")):
+    problems.append("personal sits under %s, so each of the couple passes every binding on %s" % (parent, parent))
+for group in sorted(g for g in declared["parents"] if g != "personal" and "personal" in ancestors(g)):
+    problems.append("%s sits under personal, so each of its members passes every chain-personal binding and each of "
+                    "the couple's OpenID clients" % group)
+
+# The couple's OpenID clients: every client that returns to a chain-personal
+# route or to the personal VM, or that admits personal at all. Each admits
+# personal alone, as the route's forward auth does, so either gate holds by
+# itself should the other be loosened; returns, at an exact address, to a
+# route on chain-personal, where forward auth already asks for personal; and
+# offers authorization_code alone, as its app exchanges one code per sign-in.
+personal_clients = 0
+for cname, client in sorted(declared["oidc"].items()):
+    returns = []
+    for entry in client.get("redirect_uris") or []:
+        mode, _, url = entry.partition(" ")
+        u = urlsplit(url)
+        winner, why = taken({"host": (u.hostname or "").lower(), "path": u.path or "/", "method": "GET",
+                             "headers": {}, "client": reader})
+        returns.append((mode, url, winner, why))
+    if not ("group:personal" in client.get("bindings", []) or
+            any(w and (chain_of.get(w[0]) == ["chain-personal"] or w[0] in to_personal) for _, _, w, _ in returns)):
+        continue
+    personal_clients += 1
+    if client.get("bindings") != ["group:personal"]:
+        problems.append("OpenID client %s is the couple's, and its application admits %s, not the personal group "
+                        "alone" % (cname, ", ".join(client.get("bindings") or []) or "anyone who can sign in"))
+    if client.get("grant_types") != ["authorization_code"]:
+        problems.append("OpenID client %s is the couple's, and offers %s: its app exchanges one code per sign-in, "
+                        "and Authentik honours every grant listed, and only those" % (
+                            cname, ", ".join(client.get("grant_types") or []) or "no grant"))
+    if not returns:
+        problems.append("OpenID client %s is the couple's, and returns nowhere" % cname)
+    for mode, url, winner, why in returns:
+        if mode != "strict":
+            problems.append("OpenID client %s returns to %s by %s matching, which admits whatever else the pattern "
+                            "matches: each of the couple's clients returns to one exact address" % (cname, url, mode))
+        if winner is None:
+            problems.append("whether OpenID client %s's return to %s reaches a chain-personal route cannot be read "
+                            "from Traefik's routers: %s" % (cname, url, why))
+        elif chain_of.get(winner[0]) != ["chain-personal"]:
+            problems.append("OpenID client %s returns to %s, which router %s takes on %s, not chain-personal"
+                            % (cname, url, winner[0], ", ".join(chain_of.get(winner[0]) or []) or "no chain"))
+
 stages = [s.split(" ", 1)[1] for s in enrol["stages"]]
 if enrol["without_invitation"] or not stages or stages[0] != enrol["invitation_stage"]:
     problems.append("the household-enrollment flow does not begin with an invitation it insists on: anyone who "
@@ -5211,12 +5356,15 @@ identity = next(p for p in sys.argv[5:] if p.endswith("identity.yaml"))
 services = (yaml.safe_load(open(identity)) or {}).get("services") or {}
 worker = services.get("authentik-worker", {}).get("environment") or {}
 server = services.get("authentik-server", {}).get("environment") or {}
-for key, source in (("GATEWAY_DOMAIN", "DOMAIN"), ("JELLYFIN_OIDC_CLIENT_SECRET", "JELLYFIN_OIDC_CLIENT_SECRET"),
-                    ("HOMARR_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET")):
+# Every client's secret, as its blueprint entry names it with !Env, so a
+# client added later is held to the same as Jellyfin's and Homarr's.
+secrets = sorted({"JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET"} |
+                 {c["secret_env"] for c in declared["oidc"].values() if c.get("secret_env")})
+for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secrets]:
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
                         % (key, source))
-for key in ("JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET", "AUTHENTIK_BOOTSTRAP_PASSWORD"):
+for key in secrets + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
@@ -5224,13 +5372,16 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
-      "prefix; invitations lead to Jellyfin, outside gateway-admins, through a second factor; Homarr's client "
-      "returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
+      "prefix; the %d on chain-personal admit the personal group alone, as the %d OpenID clients returning there do, "
+      "and nothing else forwards to the personal VM but chain-admin; personal is no invitation's group, sits under "
+      "no group and holds none; invitations lead to Jellyfin, outside gateway-admins, through a second factor; "
+      "Homarr's client returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
       "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; at "
       "%s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
       "security.txt answers on %s alone; and the admin dashboard on admin.%s alone, its %d links each reaching a "
       "route from %s, and each status asking what that route's monitor asks, or with none its backend"
-      % (sum(len(r) for r in guarded.values()), admin_routes, homarr_host, ", ".join(recovery_hosts),
+      % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_host,
+         ", ".join(recovery_hosts),
          " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr))
 ACCESSPY
 )" || access_rc=$?
@@ -5399,7 +5550,7 @@ if not units:
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routers are each watched at their own backend or listed as unmonitored with a reason, and every job "
       "that alerts on failure reports success to one of the %d push monitors, or is the heartbeat (%d monitors, %d "
-      "set aside for a media profile that is off)" % (len(routers), pushes, len(declared["monitors"]),
+      "set aside for a VM's profile that is off there)" % (len(routers), pushes, len(declared["monitors"]),
                                                     len(declared["skipped"])))
 KUMAPY
 )" || watched_rc=$?
@@ -5824,10 +5975,9 @@ fi
 # ---------------------------------------------------------------------------
 if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
                DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
-               VM_APPS_HOST="${VM_APPS_HOST:-}" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
                DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
                STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
-               python3 - 2>&1 <<'CGNATPY'
+               env "${vm_env[@]}" VMS="${vms[*]}" python3 - 2>&1 <<'CGNATPY'
 import csv, ipaddress, os, socket, urllib.parse
 
 env = os.environ
@@ -5839,7 +5989,7 @@ called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", ""))
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
         called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))
-for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST", "DMZ_WEB_HOST", "DMZ_API_HOST"):
+for name in ["PROXMOX_HOST"] + env["VMS"].split() + ["DMZ_WEB_HOST", "DMZ_API_HOST"]:
     if env.get(name):
         called.append((name, "Traefik's route and Kuma's monitor", "//" + env[name]))
 # REPLICA1_URL in stacks/dns.yaml, and uptime-kuma/failover.yaml.tmpl; DNS_VIP
@@ -5937,9 +6087,8 @@ fi
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
-                 VM_APPS_HOST="${VM_APPS_HOST}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" \
                  WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
-                 python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
+                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
 import ipaddress, json, os, re, sys
 
 # The definitions Traefik serves: the first of each name across every file it
@@ -6043,6 +6192,19 @@ else:
                    "from its own devices")
     if "rate-limit" in household:
         out.append("FAIL chain-household carries rate-limit, which answers part of a Homarr board's first load 429")
+
+# chain-personal is the couple's: chain-household's composition, middleware for
+# middleware, so whatever holds chain-household to every LAN device and peer,
+# through forward auth and with no rate limit, holds it too. Only the
+# bindings of its applications, to personal alone, set it apart (AGENTS.md
+# §4), and the access check holds those; a chain that differed would answer
+# the couple from a range, or with a limit, their apps were never judged under.
+personal = chain("chain-personal")
+if not personal:
+    out.append("FAIL chain-personal is missing - the personal VM's routes name it")
+elif personal != household:
+    out.append("FAIL chain-personal is %s, not chain-household's composition (%s): the bindings, not the chain, are "
+               "what set the couple's apps apart" % (", ".join(personal), ", ".join(household) or "none"))
 
 # chain-identity serves Authentik's sign-in page, whose first load exceeds a
 # rate limit as a board's does (AGENTS.md §5).
@@ -6169,7 +6331,7 @@ for key, label in (("dashboard@docker", "Traefik's dashboard"), ("adguard@docker
 # The media VM is the sharpest case: Docker there source-NATs the download
 # containers to the VM's own address, and AGENTS.md calls those the containers
 # most likely to be exploited.
-for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
+for name in ["PROXMOX_HOST"] + os.environ["VMS"].split():
     value = os.environ.get(name, "")
     if not value:
         continue
@@ -6184,12 +6346,12 @@ for name in ("PROXMOX_HOST", "VM_APPS_HOST", "VM_MEDIA_HOST"):
 print("\n".join(out + ["DONE"]))
 CHAINPY
   )" || [[ "${chains}" != *DONE ]]; then
-    chains="FAIL the chain-admin and chain-household check did not run to completion - unverified, not passed"
+    chains="FAIL the chain-admin, chain-household and chain-personal check did not run to completion - unverified, not passed"
   else
     chains="${chains%DONE}"
   fi
   if [[ -z "${chains//[[:space:]]/}" ]]; then
-    pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit"
+    pass "chain-admin is narrower than chain-internal, and not vacuously so; chain-household admits lan-only's range through forward auth, with no rate limit, and chain-personal is its composition"
     pass "the recovery tools are on chain-recovery, the LAN alone; peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
     pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
   else
@@ -6202,7 +6364,7 @@ CHAINPY
     done <<<"${chains}"
   fi
 else
-  note "PyYAML absent - the chain-admin narrowing and chain-household were NOT verified"
+  note "PyYAML absent - the chain-admin narrowing, chain-household and chain-personal were NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
@@ -6868,99 +7030,407 @@ PARITYPY
 fi
 
 # ---------------------------------------------------------------------------
-# The media VM is selfhost-media, and a port that moves on one side only is a
-# route that answers 502 or a published port nothing routes to. Compared here,
-# against a sibling checkout, like the standby.
+# Each VM runs a repository of its own: the media VM selfhost-media, the apps
+# VM selfhost-apps, the personal VM selfhost-personal. A port that moves on one
+# side only is a route that answers 502 or a published port nothing routes to;
+# a monitor that asks another path than the service's healthcheck is green
+# while the service is not, or red for good; a profile on one side only is an
+# optional service watched while it is off, or never; and a sign-in configured
+# there for another client, issuer, return address or secret than access.yaml
+# declares here fails only when someone signs in. Compared here, against each
+# sibling checkout, like the standby. With none at the path, nothing is
+# compared, and the note says so; with no .env there, nothing that lives only
+# in it.
 # ---------------------------------------------------------------------------
-MEDIA_REPO="${MEDIA_REPO:-${ROOT}/../selfhost-media}"
-if [[ ! -f "${MEDIA_REPO}/compose.yaml" || ! -d "${MEDIA_REPO}/stacks" ]]; then
-  note "media parity NOT checked — no selfhost-media checkout at ${MEDIA_REPO} (set MEDIA_REPO)"
-else
-  media="$(PI_LAN_IP="${PI_LAN_IP}" VM_MEDIA_HOST="${VM_MEDIA_HOST}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
-           JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
-           HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
-           MEDIA_PROFILES="${MEDIA_PROFILES:-}" \
-           AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" KUMA_DECLARED="${RENDERED}/.kuma.json" \
-           python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
+# Prints one parity check's lines, each under its VM's name; anything without
+# its DONE, a traceback included, is a check that did not run.
+parity_report() {
+  local label="$1" out="$2" line
+  if [[ "${out}" != *DONE ]]; then
+    bad "the ${label} parity check did not run to completion - unverified, not passed:"
+    printf '%s\n' "${out}" | sed 's/^/      /'
+    return 0
+  fi
+  while IFS= read -r line; do
+    case "${line}" in
+      OK*)   pass "${label}: ${line#OK   }" ;;
+      FAIL*) bad "${label}: ${line#FAIL }" ;;
+      NOTE*) note "${label}: ${line#NOTE }" ;;
+    esac
+  done <<<"${out}"
+}
+
+# One VM against its checkout: label, checkout, the VM's address variable, the
+# template of its routes here, the variable holding its COMPOSE_PROFILES here,
+# and whether its OpenID clients are compared in this generic way (1) or, as
+# the media VM's are, by a block of their own (0). Returns 1 when there is no
+# checkout, so that block is skipped too. The address and profile variables
+# are passed by name through env, since "${hostvar}=..." before a command is a
+# word, not an assignment, and bash would run it.
+sibling_parity() {
+  local label="$1" repo="$2" hostvar="$3" template="$4" profvar="$5" clients="$6" out
+  if [[ ! -f "${repo}/compose.yaml" || ! -d "${repo}/stacks" ]]; then
+    note "${label} parity NOT checked — no selfhost-${label} checkout at ${repo} (set ${label^^}_REPO)"
+    return 1
+  fi
+  out="$(env LABEL="${label}" HOSTVAR="${hostvar}" PROFVAR="${profvar}" CLIENTS="${clients}" \
+             "${hostvar}=${!hostvar:-}" "${profvar}=${!profvar:-}" DOMAIN="${DOMAIN:-}" \
+             PI_LAN_IP="${PI_LAN_IP:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+             python3 - "${repo}" "${template}" "${TRAEFIK_MODEL}" "${RENDERED}/.authentik.json" \
+             "${RENDERED}/.kuma.json" 2>&1 <<'SIBLINGPY'
+# argv: the checkout, this repository's template of the VM's routes, Traefik's
+# model, and the declared Authentik state and monitors. The secrets the
+# clients' comparison reads are this .env's, which load_env has exported.
 import json, os, pathlib, re, sys
 from urllib.parse import urlsplit
 
-repo = pathlib.Path(sys.argv[1])
-routes = pathlib.Path("config/templates/traefik/dynamic/media.yaml.tmpl").read_text()
-routed = {int(p) for p in re.findall(r"url:\s*'http://\$\{VM_MEDIA_HOST\}:(\d+)'", routes)}
-
-published = {}
-for stack in sorted(repo.glob("stacks/*.yaml")):
-    text = stack.read_text()
-    for port in re.findall(r"(?m)^\s*-\s*[\"']?\$\{VM_MEDIA_HOST(?::\?[^}]*)?\}:(\d+):\d+", text):
-        published[int(port)] = stack.name
-
-if not routed:
-    print("FAIL media.yaml.tmpl routes no http://${VM_MEDIA_HOST}:<port> - the pattern this check reads has changed")
-elif not published:
-    print("FAIL %s/stacks publishes nothing on ${VM_MEDIA_HOST} - the pattern this check reads has changed" % repo)
-else:
-    unrouted = sorted(set(published) - routed)
-    dangling = sorted(routed - set(published))
-    if unrouted:
-        print("FAIL selfhost-media publishes %s with no route here"
-              % ", ".join("%d (%s)" % (p, published[p]) for p in unrouted))
-    if dangling:
-        print("FAIL media.yaml.tmpl routes %s, which selfhost-media does not publish"
-              % ", ".join(map(str, dangling)))
-    if not unrouted and not dangling:
-        print("OK   the %d routed ports are the %d selfhost-media publishes" % (len(routed), len(published)))
-
-# A media monitor is keyed by its service's name there. It has to wait for the
-# profile that service runs under, and ask what the service's own healthcheck
-# asks, or it reports an optional service down for good, or healthy on a path
-# the service does not answer as health.
-mine = {p.strip() for p in os.environ["MEDIA_PROFILES"].split(",") if p.strip()}
+repo, template = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+label, hostvar, profvar = os.environ["LABEL"], os.environ["HOSTVAR"], os.environ["PROFVAR"]
+name, vm, domain = "selfhost-" + label, os.environ[hostvar], os.environ["DOMAIN"].lower()
+var = re.escape(hostvar)
+# ${DOMAIN}, bare or with the :? or :- Compose takes, as the siblings write it.
+DOMAIN_REF = r"\$\{DOMAIN(?::?[?-][^}]*)?\}"
 try:
     import yaml
-    declared = json.loads(pathlib.Path(os.environ["KUMA_DECLARED"]).read_text())
-except (ImportError, OSError, ValueError):
-    declared = None
-if not declared:
-    print("NOTE the media monitors NOT compared with selfhost-media - PyYAML or the declared monitors are missing")
+except ImportError:
+    yaml = None
+
+
+def load(path):
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+# The ports, read as the routes and the stacks write them: a route here is a
+# single-quoted http://${VAR}:<port>, a publish there a short-syntax list item,
+# quoted or not, whose variable has at most a :? modifier.
+routes = template.read_text() if template.is_file() else ""
+routed = {int(p) for p in re.findall(r"url:\s*'http://\$\{%s\}:(\d+)'" % var, routes)}
+published = {}
+for stack in sorted(repo.glob("stacks/*.yaml")):
+    for host, inner in re.findall(r"(?m)^\s*-\s*[\"']?\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, stack.read_text()):
+        published[int(host)] = (int(inner), stack.name)
+
+if not routed:
+    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
+elif not published:
+    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
 else:
+    unrouted, dangling = sorted(set(published) - routed), sorted(routed - set(published))
+    if unrouted:
+        print("FAIL %s publishes %s with no route here"
+              % (name, ", ".join("%d (%s)" % (p, published[p][1]) for p in unrouted)))
+    if dangling:
+        print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
+    if not unrouted and not dangling:
+        print("OK   the %d routed ports are the %d %s publishes" % (len(routed), len(published), name))
+
+# Its services, as Compose reads them: anchors merged, an environment written
+# as a list read as the mapping it is.
+theirs, used, owner, unreadable = {}, set(), {}, []
+if yaml is None:
+    print("NOTE %s's services NOT read - PyYAML is missing, so its monitors, publishes and sign-ins are not compared"
+          % name)
+for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
+    try:
+        doc = yaml.safe_load(stack.read_text()) or {}
+    except yaml.YAMLError as exc:
+        print("FAIL %s/stacks/%s cannot be read: %s" % (name, stack.name, " ".join(str(exc).split())[:160]))
+        continue
+    for svc_name, svc in ((doc.get("services") or {}) if isinstance(doc, dict) else {}).items():
+        svc = svc if isinstance(svc, dict) else {}
+        environment = svc.get("environment") or {}
+        if isinstance(environment, list):
+            environment = dict(str(e).partition("=")[::2] for e in environment)
+        svc["environment"] = {str(k): "" if v is None else str(v) for k, v in environment.items()}
+        theirs[svc_name] = svc
+        used.update(svc.get("profiles") or [])
+        # Who publishes each port, for a monitor that must ask its own
+        # service: a publish this cannot read is one the route check above
+        # cannot see either.
+        for entry in svc.get("ports") or []:
+            m = re.fullmatch(r"\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, str(entry)) if isinstance(entry, str) else None
+            if m:
+                owner[int(m.group(1))] = svc_name
+            else:
+                unreadable.append("%s publishes %r" % (svc_name, entry))
+if unreadable:
+    print("FAIL %s: %s, which the route check cannot read - publish each port as ${%s:?...}:HOST:CONTAINER, a "
+          "short-syntax list item" % (name, "; ".join(unreadable), hostvar))
+
+# A monitor of this VM is keyed by its service's name there. It waits for the
+# profile that service runs under, asks a port that service publishes, or the
+# one whose network it shares, and asks the path the service's own
+# healthcheck asks, on the container port the VM maps that port to, or it
+# reports an optional service down for good, watches another service, or calls
+# healthy a path the service does not answer as health.
+mine = {p.strip() for p in os.environ[profvar].split(",") if p.strip()}
+declared = load(sys.argv[5])
+watched, behind, asks = {}, {}, {}
+if not declared:
+    print("NOTE the %s monitors NOT compared with %s - PyYAML or the declared monitors are missing" % (label, name))
+elif yaml:
     watched = dict(declared["monitors"])
     watched.update(declared["skipped"])
-    theirs, used = {}, set()
-    for stack in sorted(repo.glob("stacks/*.yaml")):
-        for name, svc in ((yaml.safe_load(stack.read_text()) or {}).get("services") or {}).items():
-            theirs[name] = svc or {}
-            used.update((svc or {}).get("profiles") or [])
-    wrong, count = [], 0
+    watched = {k: m for k, m in watched.items() if m["type"] == "http" and urlsplit(m["url"]).hostname == vm}
+    wrong, unchecked = [], []
     for key, m in sorted(watched.items()):
-        if m["type"] != "http" or urlsplit(m["url"]).hostname != os.environ["VM_MEDIA_HOST"]:
-            continue
-        count += 1
+        for router in m.get("routers") or []:
+            behind[router] = key
         svc = theirs.get(key)
         if svc is None:
-            wrong.append("monitor %s asks the media VM, and selfhost-media has no service named %s" % (key, key))
+            wrong.append("monitor %s asks the %s VM, and %s has no service named %s" % (key, label, name, key))
             continue
         runs = svc.get("profiles") or []
         if len(runs) > 1:
-            wrong.append("selfhost-media runs %s under %s, and a monitor waits for one profile" % (key, ", ".join(runs)))
+            wrong.append("%s runs %s under %s, and a monitor waits for one profile" % (name, key, ", ".join(runs)))
         elif (runs[0] if runs else None) != m["profile"]:
-            wrong.append("monitor %s waits for %s, and selfhost-media runs %s %s"
-                         % (key, "profile " + m["profile"] if m["profile"] else "no profile", key,
-                            "under profile " + runs[0] if runs else "whatever the profiles"))
+            wrong.append("monitor %s waits for %s, and %s runs %s %s" % (
+                key, "profile " + m["profile"] if m["profile"] else "no profile", name, key,
+                "under profile " + runs[0] if runs else "whatever the profiles"))
+        url = urlsplit(m["url"])
+        shared = re.fullmatch(r"service:(.+)", str(svc.get("network_mode") or ""))
+        shares = {key} | ({shared.group(1)} if shared else set())
+        if url.port in owner and owner[url.port] not in shares:
+            wrong.append("monitor %s asks :%s, which %s publishes for %s" % (key, url.port, name, owner[url.port]))
         test = " ".join(str(t) for t in ((svc.get("healthcheck") or {}).get("test") or []))
         health = re.search(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
-        url = urlsplit(m["url"])
-        if health and (int(health.group(1)), health.group(2)) != (url.port, url.path or "/"):
-            wrong.append("monitor %s asks :%s%s, and selfhost-media's healthcheck for %s asks :%s%s"
-                         % (key, url.port, url.path or "/", key, health.group(1), health.group(2)))
+        inner = published.get(url.port, (url.port, None))[0]
+        if not health:
+            unchecked.append(key)
+            continue
+        asks[key] = (int(health.group(1)), health.group(2))
+        if asks[key] != (inner, url.path or "/"):
+            wrong.append("monitor %s asks :%s%s (the container's :%s), and %s's healthcheck for %s asks :%s%s"
+                         % (key, url.port, url.path or "/", inner, name, key, health.group(1), health.group(2)))
     unknown = sorted(mine - used)
     if unknown:
-        wrong.append("MEDIA_PROFILES names %s, which no selfhost-media service runs under" % ", ".join(unknown))
+        wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))
     for w in wrong:
         print("FAIL " + w)
     if not wrong:
-        print("OK   the %d media monitors wait for the profiles their services run under, and ask what their "
-              "healthchecks ask" % count)
+        print("OK   the %d %s monitors wait for the profiles their services run under, each asks a port its own "
+              "service publishes, and the %d whose healthchecks name a URL ask what those ask"
+              % (len(watched), label, len(watched) - len(unchecked)))
+    if unchecked:
+        print("NOTE the paths of %s NOT compared - %s's healthcheck for each names no http://127.0.0.1 or localhost "
+              "URL" % (", ".join(unchecked), name))
+
+# The names each routed service goes by here, from Traefik's routers. An app
+# builds its links, redirects, CSRF origins and OpenID return address from the
+# public address its environment gives it, so every https name in DOMAIN it is
+# given, Authentik's apart, is the one the gateway routes it at; another is a
+# name whose links lead to some other route, or to nothing.
+model = load(sys.argv[3])
+hosts, checks = {}, {}
+if model is None:
+    print("NOTE the names %s's services call themselves NOT compared with the routes, nor Traefik's health checks "
+          "with their healthchecks - Traefik's routers could not be read" % name)
+else:
+    http = model["http"]
+    for key, r in http["routers"].items():
+        router = key.rsplit("@", 1)[0]
+        ref = str(r.get("service") or "")
+        svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, key.rsplit("@", 1)[1])) or {}
+        urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
+        if any(urlsplit(str(u)).hostname == vm for u in urls):
+            hosts[router] = {h.lower() for h in re.findall(r"\bHost\(`([^`]+)`\)", str(r.get("rule") or ""))}
+            checks[router] = ((svc.get("loadbalancer") or {}).get("healthcheck"), urls)
+    wrong, naming = [], set()
+    for router, key in sorted(behind.items()):
+        svc = theirs.get(key)
+        if svc is None or router not in hosts:
+            continue
+        for k, v in sorted(svc["environment"].items()):
+            for label_ in re.findall(r"https://([A-Za-z0-9-]+)\.%s" % DOMAIN_REF, v):
+                if label_.lower() == "auth":
+                    continue
+                naming.add(key)
+                if "%s.%s" % (label_.lower(), domain) not in hosts[router]:
+                    wrong.append("%s's %s gives it https://%s.${DOMAIN} (%s), and router %s serves it at %s" % (
+                        name, key, label_, k, router, ", ".join(sorted(hosts[router])) or "no host"))
+    for w in wrong:
+        print("FAIL " + w)
+    if not wrong and naming:
+        print("OK   the %d routed %s services that are given their own address (%s) are given the one their router "
+              "serves" % (len(naming), name, ", ".join(sorted(naming))))
+
+    # Traefik keeps a server in its route while its health check passes and
+    # takes it out while it fails. One asking a path or port the service does
+    # not answer as health is a route that answers 503 with the service up,
+    # and one asking what answers while the service is not keeps a dead server
+    # in. Each asks what the service's own healthcheck asks, on the container
+    # port the VM maps the checked port to, as its monitor does; held to the
+    # monitor alone, a path corrected there would leave this one behind.
+    wrong, compared = [], set()
+    for router, key in sorted(behind.items()):
+        check, urls = checks.get(router, (None, []))
+        if not check or key not in asks:
+            continue
+        compared.add(router)
+        for u in urls:
+            port = int(check.get("port") or urlsplit(str(u)).port or 80)
+            got = (published.get(port, (port, None))[0], str(check.get("path") or "/"))
+            if got != asks[key]:
+                wrong.append("router %s's health check asks :%s%s (the container's :%s), and %s's healthcheck for %s "
+                             "asks :%s%s: Traefik takes a server out of the route while its check fails"
+                             % (router, port, got[1], got[0], name, key, asks[key][0], asks[key][1]))
+    for w in wrong:
+        print("FAIL " + w)
+    if not wrong and compared:
+        print("OK   each health check Traefik runs on a %s route (%s) asks what that service's own healthcheck asks"
+              % (name, ", ".join(sorted(compared))))
+
+# The VM's .env, where the shared values and the client secrets live. Its
+# client IDs ship filled in .env.example, so with no .env they are read there.
+envfile = repo / ".env"
+served = {}
+source = envfile if envfile.is_file() else repo / ".env.example"
+values = {}
+for line in source.read_text().splitlines() if source.is_file() else []:
+    m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+    if m:
+        values[m.group(1)] = m.group(2).strip()
+
+# The OpenID clients that return to this VM's routes, each to the service its
+# router's monitor names. The service there signs in with the client ID and
+# secret its environment names as <APP>_SSO_CLIENT_ID and _SECRET, asks the
+# endpoints under the client's own application, returns where the client
+# allows, asks only for scopes the client maps, and holds the secret this .env
+# gives the worker. A mismatch shows only as a failed sign-in.
+if os.environ["CLIENTS"] == "1":
+    clients = (load(sys.argv[4]) or {}).get("oidc")
+    if clients is None or model is None or not declared or yaml is None:
+        print("NOTE %s's sign-ins NOT compared - access.yaml, Traefik's routers, the monitors or PyYAML could not be "
+              "read" % name)
+    else:
+        SSO = {kind: re.compile(r"\$\{([A-Z0-9_]+)_SSO_CLIENT_%s(?::?[?-][^}]*)?\}" % kind)
+               for kind in ("ID", "SECRET")}
+        signs_in = {}
+        for key, svc in theirs.items():
+            text = "\n".join(svc["environment"].values())
+            ids, secrets = set(SSO["ID"].findall(text)), set(SSO["SECRET"].findall(text))
+            if ids or secrets:
+                signs_in[key] = (ids, secrets)
+        GENERIC = {"authorize", "token", "userinfo", "introspect", "revoke", "device"}
+        wrong, notes = [], []
+        for cname, c in sorted(clients.items()):
+            returns = {entry.partition(" ")[2] for entry in c.get("redirect_uris") or []}
+            targets = sorted({(behind.get(router), router) for router, names in hosts.items()
+                              for url in returns if (urlsplit(url).hostname or "").lower() in names})
+            for key, router in targets:
+                if key is None:
+                    wrong.append("client %s returns to router %s, which no monitor ties to a service of %s" % (
+                        cname, router, name))
+                    continue
+                served[key] = cname
+                if key not in theirs:
+                    continue
+                ids, secrets = signs_in.get(key, (set(), set()))
+                if len(ids) != 1 or ids != secrets:
+                    wrong.append("client %s returns to %s's %s, whose environment names %s, not one "
+                                 "<APP>_SSO_CLIENT_ID and its _SECRET" % (cname, name, key, ", ".join(sorted(
+                                     ["%s_SSO_CLIENT_ID" % i for i in ids] + ["%s_SSO_CLIENT_SECRET" % s
+                                                                              for s in secrets])) or "neither"))
+                    continue
+                app, = ids
+                environment = theirs[key]["environment"]
+                text = "\n".join(environment.values())
+                for slug in sorted(set(re.findall(r"https://auth\.%s/application/o/([^/\s'\"]+)" % DOMAIN_REF, text))
+                                   - GENERIC):
+                    if slug != c["app"]:
+                        wrong.append("%s's %s asks Authentik's application %s, and client %s is application %s"
+                                     % (name, key, slug, cname, c["app"]))
+                for k, v in sorted(environment.items()):
+                    if k.upper().endswith("ISSUER") and not re.fullmatch(
+                            r"https://auth\.%s/application/o/%s/" % (DOMAIN_REF, re.escape(str(c["app"]))), v):
+                        wrong.append("%s's %s has %s %r, not https://auth.${DOMAIN}/application/o/%s/, the issuer "
+                                     "Authentik names in every token of client %s, trailing slash included"
+                                     % (name, key, k, v, c["app"], cname))
+                    if re.search(r"(?:^|_)(?:REDIRECT|CALLBACK)_UR[IL]$", k.upper()) and "LOGOUT" not in k.upper():
+                        url = re.sub(DOMAIN_REF, domain, v)
+                        if url not in returns:
+                            wrong.append("%s's %s returns to %s (%s), which client %s does not allow: it allows %s"
+                                         % (name, key, url, k, cname, ", ".join(sorted(returns))))
+                    if re.search(r"(?:^|_)SCOPES?$", k.upper()):
+                        mapped = {s.split(" ", 1)[0] for s in c.get("scopes") or []}
+                        missing = sorted(set(re.findall(r"[A-Za-z0-9_.:-]+", v)) - mapped)
+                        if missing:
+                            wrong.append("%s's %s asks for %s (%s), which client %s maps no claim to: Authentik "
+                                         "answers nothing for a scope its provider has no mapping for"
+                                         % (name, key, ", ".join(missing), k, cname))
+                if values.get("%s_SSO_CLIENT_ID" % app) != c["client_id"]:
+                    wrong.append("%s's %s gives %s_SSO_CLIENT_ID %r, not %r, client %s's ID" % (
+                        name, source.name, app, values.get("%s_SSO_CLIENT_ID" % app), c["client_id"], cname))
+                if not envfile.is_file():
+                    continue
+                if not values.get("%s_SSO_CLIENT_SECRET" % app):
+                    notes.append("%s's %s sign-in is not configured there yet: its %s_SSO_CLIENT_SECRET is this "
+                                 ".env's %s" % (name, key, app, c.get("secret_env")))
+                elif values["%s_SSO_CLIENT_SECRET" % app] != os.environ.get(c.get("secret_env") or "", ""):
+                    wrong.append("%s's %s_SSO_CLIENT_SECRET is not this .env's %s, client %s's secret" % (
+                        name, app, c.get("secret_env"), cname))
+        for key in sorted(set(signs_in) - set(served)):
+            wrong.append("%s's %s signs in with %s, and no client access.yaml declares returns to its route" % (
+                name, key, ", ".join(sorted("%s_SSO_CLIENT_ID" % i for i in signs_in[key][0])) or "a client secret"))
+        for w in wrong:
+            print("FAIL " + w)
+        for n in notes:
+            print("NOTE " + n)
+        if not wrong:
+            print("OK   %s" % ("the %d OpenID clients returning to %s's routes (%s) are the ones its services sign in "
+                               "with: each ID, as its %s has it, each issuer and endpoint under the client's own "
+                               "application, each return address and scope the client allows%s"
+                               % (len(served), name, ", ".join(sorted(served.values())),
+                                  ".env" if envfile.is_file() else ".env.example",
+                                  ", and each secret this .env's" if envfile.is_file() and not notes else "")
+                               if served else "no OpenID client returns to %s's routes, and none of its services "
+                               "signs in through one" % name))
+
+# The values both .env files hold, compared as each repository's own scripts
+# read them, KEY=value alone.
+if envfile.is_file():
+    keys = ("DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET")
+    listed = "%s and %s" % (", ".join(keys[:-1]), keys[-1])
+    differ = [k for k in keys if values.get(k, "").lower() != os.environ[k].lower()]
+    if differ:
+        print("FAIL %s between this .env and %s's: %s" % (
+            "%s differs" % differ[0] if len(differ) == 1 else "%s differ" % ", ".join(differ), name,
+            "; ".join("%s here, %s there" % (os.environ[k], values.get(k, "absent")) for k in differ)))
+    else:
+        print("OK   %s agree with %s's .env" % (listed, name))
+    running = {p.strip() for p in values.get("COMPOSE_PROFILES", "").split(",") if p.strip()}
+    if running != mine:
+        print("FAIL %s is not %s's COMPOSE_PROFILES (%s), so Uptime Kuma watches the wrong optional services" % (
+            profvar, name, "; ".join(part for part in (
+                "only here: " + ", ".join(sorted(mine - running)) if mine - running else "",
+                "only there: " + ", ".join(sorted(running - mine)) if running - mine else "") if part)))
+    else:
+        print("OK   %s is %s's COMPOSE_PROFILES" % (profvar, name))
+else:
+    unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else [])
+    print("NOTE %s and %s NOT compared - %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
+print("DONE")
+SIBLINGPY
+)"
+  parity_report "${label}" "${out}"
+}
+
+# The media VM's clients are compared by a block of their own: Jellyfin's is
+# configured in its SSO plugin, not its environment, and Homarr's also gives
+# boards by group and signs out through the outpost.
+MEDIA_REPO="${MEDIA_REPO:-${ROOT}/../selfhost-media}"
+if sibling_parity media "${MEDIA_REPO}" VM_MEDIA_HOST config/templates/traefik/dynamic/media.yaml.tmpl \
+     MEDIA_PROFILES 0; then
+  media="$(JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
+           HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
+           AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" \
+           python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
+import json, os, pathlib, re, sys
+
+repo = pathlib.Path(sys.argv[1])
 
 # The OpenID clients access.yaml declares, by provider name; none when it
 # could not be read, which the access check above has already failed.
@@ -7031,29 +7501,6 @@ if homarr:
 
 env = repo / ".env"
 if env.is_file():
-    theirs = {}
-    for line in env.read_text().splitlines():
-        m = re.match(r"\s*(PI_LAN_IP|VM_MEDIA_HOST|ADMIN_SUBNET)=(.*)$", line)
-        if m:
-            theirs[m.group(1)] = re.sub(r"\s+", "", m.group(2).strip().strip("\"'"))
-    differ = [k for k in ("PI_LAN_IP", "VM_MEDIA_HOST", "ADMIN_SUBNET")
-              if theirs.get(k) != re.sub(r"\s+", "", os.environ[k])]
-    if differ:
-        print("FAIL %s %s between this .env and selfhost-media's"
-              % (", ".join(differ), "differs" if len(differ) == 1 else "differ"))
-    else:
-        print("OK   PI_LAN_IP, VM_MEDIA_HOST and ADMIN_SUBNET agree with selfhost-media's .env")
-
-    m = re.search(r"(?m)^\s*COMPOSE_PROFILES=(.*)$", env.read_text())
-    running = {p.strip() for p in (m.group(1).strip().strip("\"'") if m else "").split(",") if p.strip()}
-    if running != mine:
-        print("FAIL MEDIA_PROFILES is not selfhost-media's COMPOSE_PROFILES (%s), so Uptime Kuma watches the wrong "
-              "optional services" % "; ".join(part for part in (
-                  "only here: " + ", ".join(sorted(mine - running)) if mine - running else "",
-                  "only there: " + ", ".join(sorted(running - mine)) if running - mine else "") if part))
-    else:
-        print("OK   MEDIA_PROFILES is selfhost-media's COMPOSE_PROFILES")
-
     # Jellyfin's client is declared here and configured there, and a mismatch
     # shows only as a failed sign-in. The secret is compared, never printed.
     # Its ID ships filled there, so an empty secret is a sign-in not set up yet.
@@ -7108,19 +7555,13 @@ if env.is_file():
 print("DONE")
 MEDIAPY
 )"
-  if [[ "${media}" != *DONE ]]; then
-    bad "the media parity check did not run to completion - unverified, not passed:"
-    printf '%s\n' "${media}" | sed 's/^/      /'
-  else
-    while IFS= read -r line; do
-      case "${line}" in
-        OK*)   pass "media: ${line#OK   }" ;;
-        FAIL*) bad "media: ${line#FAIL }" ;;
-        NOTE*) note "media: ${line#NOTE }" ;;
-      esac
-    done <<<"${media}"
-  fi
+  parity_report media "${media}"
 fi
+
+sibling_parity apps "${APPS_REPO:-${ROOT}/../selfhost-apps}" VM_APPS_HOST \
+  config/templates/traefik/dynamic/apps.yaml.tmpl APPS_PROFILES 1
+sibling_parity personal "${PERSONAL_REPO:-${ROOT}/../selfhost-personal}" VM_PERSONAL_HOST \
+  config/templates/traefik/dynamic/personal.yaml.tmpl PERSONAL_PROFILES 1
 
 # From this host, Traefik refuses a script's own connection whatever the
 # credentials: with userland-proxy off it arrives from the bridge's address,

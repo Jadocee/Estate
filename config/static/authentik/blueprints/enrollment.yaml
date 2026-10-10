@@ -1,10 +1,12 @@
 # How someone joins the household: by an invitation, and no other way.
 # make invite creates a link that works once and expires; this flow refuses
 # anyone who arrives without one. The account lands in jellyfin-users, which
-# Jellyfin's sign-in admits and no other application names - though, like any
-# account, it passes forward auth on a route bound to no group, api.<domain>
-# today - and it enrols a second factor before its first session begins,
-# through the same stage every login runs (require-mfa.yaml).
+# Jellyfin's sign-in and Homarr's admit - and, like any account, it passes
+# forward auth on every route bound to no group: the DMZ API's, Homarr's and
+# the apps VM's, which make invite names - and it enrols a second factor
+# before its first session begins, through the same stage every login runs
+# (require-mfa.yaml). Never personal: the couple's apps admit that group
+# alone, and it is given by hand in Authentik, so no link reaches them.
 #
 # The link is https://auth.<domain>/if/flow/household-enrollment/?itoken=<id>,
 # so it opens from the LAN or over WireGuard only, like everything else here.

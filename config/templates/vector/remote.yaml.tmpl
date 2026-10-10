@@ -12,9 +12,13 @@
 # pkg/middlewares/accesslog/logger.go L245-L260 copies RawQuery into
 # RequestPath when it is kept.
 # Jellyfin's web client opens its websocket with ?api_key=<access token>, an
-# Authentik invitation travels as ?itoken=, and a sign-in returns through ?code=
-# and ?state=. Traefik writes JSON whose '&' is \u0026, because logrus escapes
-# HTML by default (v1.9.4 json_formatter.go L119), so that is a separator too.
+# Authentik invitation travels as ?itoken=, a sign-in returns through ?code=
+# and ?state=, and Actual's ends at /openid-cb?token=<session token>. Traefik
+# writes JSON whose '&' is \u0026, because logrus escapes HTML by default
+# (v1.9.4 json_formatter.go L119), so that is a separator too.
+# Ghostfolio's sign-in ends at /<language>/auth/<session token>, a JWT it
+# honours for 180 days, in the path rather than the query; a JWT opens with
+# eyJ, the encoding of {", so that is what is blanked after /auth/.
 transforms:
   remote_redacted:
     type: remap
@@ -26,6 +30,7 @@ transforms:
         .message = replace_with(string!(.message), r'(?i)(?P<name>(?:[?&]|\\u0026)(?:[a-z0-9_.-]*token|api_?key|code|state|password|secret)=)[^&#\s"\\]*') -> |m| {
           string!(m.name) + "REDACTED"
         }
+        .message = replace(.message, r'/auth/eyJ[A-Za-z0-9_.-]*', "/auth/REDACTED")
       }
 
 sinks:

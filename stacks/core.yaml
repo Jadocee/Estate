@@ -35,6 +35,7 @@ services:
       PROXMOX_HOST: ${PROXMOX_HOST:?PROXMOX_HOST must be set in .env}
       VM_APPS_HOST: ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}
       VM_MEDIA_HOST: ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}
+      VM_PERSONAL_HOST: ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}
       CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       LOG_REMOTE_URL: ${LOG_REMOTE_URL:-}
       LOG_REMOTE_TOKEN: ${LOG_REMOTE_TOKEN:-}

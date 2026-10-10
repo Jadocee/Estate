@@ -27,8 +27,9 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 # would otherwise be truncated at the first space, losing its closing brace and
 # becoming permanently unresolvable - and therefore permanently unchecked.
 # The file is kept beside the image: stacks/ runs on the Pi, so every image
-# there must publish linux/arm64. The media VM's images are selfhost-media's,
-# which has a check-tags.sh of its own.
+# there must publish linux/arm64. Each VM's images are its own repository's,
+# selfhost-media's, selfhost-apps' or selfhost-personal's, which checks them
+# with a check-tags.sh of its own.
 grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
   sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
   sort -u |

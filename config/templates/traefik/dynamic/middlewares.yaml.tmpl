@@ -142,13 +142,31 @@ http:
           - compress
           - authentik
 
-    # Household apps used in a browser that also sign in through Authentik
-    # themselves: chain-admin's composition with chain-internal's range, so
-    # every LAN device and WireGuard peer reaches them, and only through
-    # forward auth. No rate limit, which a single-page app's first load
-    # exceeds, and no CrowdSec, as chain-admin and chain-internal carry none:
-    # lan-only refuses every caller it would judge.
+    # Household apps used in a browser: Homarr, which also signs people in
+    # through Authentik itself, and the apps VM's utilities, most of which
+    # have no sign-in of their own, so forward auth is all that is before them.
+    # chain-admin's composition with chain-internal's range, so every LAN
+    # device and WireGuard peer reaches them, and only through forward auth.
+    # No rate limit, which a single-page app's first load exceeds, and no
+    # CrowdSec, as chain-admin and chain-internal carry none: lan-only refuses
+    # every caller it would judge.
     chain-household:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - compress
+          - authentik
+
+    # The personal VM's apps: the couple's finances, bookmarks and contacts.
+    # The same composition as chain-household, for the same reasons: their
+    # own devices and peers reach them, through forward auth, with no rate
+    # limit. What narrows it is not here but in access.yaml, where every
+    # application on this chain is bound to the personal group alone. A chain
+    # of its own is what lets make validate hold each of its routes to that
+    # binding: on chain-household, one that had lost it would look like
+    # Homarr's, unbound by design.
+    chain-personal:
       chain:
         middlewares:
           - security-headers

@@ -45,7 +45,9 @@ Zero or the media VM.
   - With selfhost-media checked out at `../selfhost-media` and the standby at
     `../selfhost-gateway-failover` (or `MEDIA_REPO` and `STANDBY_REPO` set),
     `validate.sh` also checks both parities; run it that way for anything
-    either reads.
+    either reads. The same goes for selfhost-apps and selfhost-personal, at
+    `../selfhost-apps` and `../selfhost-personal` (or `APPS_REPO` and
+    `PERSONAL_REPO`).
 - A test `.env`: in a scratch worktree, run `./scripts/setup.sh --only env`,
   then give `DOMAIN`, `WG_HOST`, `ACME_EMAIL` and `CF_DNS_API_TOKEN`
   non-placeholder values. It must stay mode 600.
@@ -166,6 +168,38 @@ In this order. Each step names where its detail lives.
     (the browser's network panel, or Traefik's access log for `homarr@file`),
     Homarr's sign-out lands on Authentik's "logged out" page, and
     `./scripts/client-check.sh` finds Homarr's MCP endpoints refused.
+12. **The apps and personal VMs** (selfhost-apps and selfhost-personal, whose
+    own docs take each VM from its Proxmox install). Before pulling, add to the
+    Pi's `.env`: `VM_PERSONAL_HOST=192.168.0.23`, with its router reservation
+    and its exclusion from the DHCP pool (docs/05-router.md); `APPS_PROFILES=`
+    and `PERSONAL_PROFILES=people`; and `ACTUAL_OIDC_CLIENT_SECRET`,
+    `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
+    `LINKDING_OIDC_CLIENT_SECRET`, each the output of its own
+    `openssl rand -hex 32`. Every Compose command refuses to run without the
+    address or a secret. Then pull and `make reload`, typing `keep` at the
+    firewall step, which adds the personal VM to the drop from sshd and
+    wg-easy's API. The reload retires `apps.${DOMAIN}`, whose application the
+    blueprint deletes; its provider, `Apps VM`, stays in Authentik serving
+    nothing, so delete it under Applications, Providers. Add the couple to
+    `personal` by hand (Directory, Groups, `personal`, Add existing user),
+    and once each partner's e-mail address is confirmed as theirs, set
+    `email_verified: true` in that account's attributes. Then build each VM
+    from its repository, copying the four secrets into selfhost-personal's
+    `.env` as `ACTUAL_SSO_CLIENT_SECRET` and the rest, and each VM's
+    `COMPOSE_PROFILES` back into `APPS_PROFILES` and `PERSONAL_PROFILES`
+    here. Last, `make reload` and `make validate` with both checkouts beside,
+    which compares their ports, monitors, shared values and clients. Clone
+    each to `/opt/selfhost-apps` and `/opt/selfhost-personal`, and give each
+    a `.env` of only the lines the comparison reads, at mode 600 — never a
+    copy of the VM's whole file, whose database passwords, `MONICA_APP_KEY`,
+    never-expiring `HOUSEHOLD_TOKEN` and any end-to-end test passwords have
+    no business on the host that faces the internet. On the apps VM,
+    `grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' .env`;
+    on the personal VM,
+    `grep -E '^(DOMAIN|PI_LAN_IP|VM_PERSONAL_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|[A-Z0-9_]+_SSO_CLIENT_(ID|SECRET))=' .env`,
+    whose client secrets are the four this `.env` already holds. The
+    commands that carry each to the Pi, and the media VM's, are in
+    docs/04-services.md, "Each VM against its checkout".
 
 ---
 

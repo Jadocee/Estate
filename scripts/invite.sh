@@ -104,4 +104,6 @@ Invitation ${name}, for one use, until ${expires}:
 The account it makes enrols a passkey or an authenticator app before its first
 sign-in, and joins jellyfin-users, which Jellyfin and Homarr admit. So does
 every route whose application is bound to no group: ${open_routes:-each route on chain-authenticated or chain-household (make validate lists the routers)}.
+It is never in personal, which the couple's apps admit alone: that is given by
+hand in Authentik, under Directory, Groups, personal.
 DONE

@@ -69,7 +69,7 @@ fi
 require_pyyaml "$(basename "$0")" || exit 2
 
 # The declared state: each rendered file under the uptime-kuma tree, merged,
-# defaults applied, and media monitors whose profile is off set aside as
+# defaults applied, and a VM's monitors whose profile is off there set aside as
 # skipped, where validate.sh still compares them.
 DECLARED_PY="$(cat <<'PY'
 import glob, hashlib, json, os, re, sys
@@ -103,7 +103,13 @@ if pages:
         sys.exit("status_page has no title")
     page = {"slug": slug, "title": title}
 
-profiles = {p.strip() for p in env.get("MEDIA_PROFILES", "").split(",") if p.strip()}
+# Each VM's COMPOSE_PROFILES as this .env records it, by the group its
+# monitors are in. A profile is only ever one VM's: read against another's,
+# the apps VM's paste would be off for good while MEDIA_PROFILES lacked it. A
+# monitor waiting for a profile in a group no VM's profiles are read for could
+# never be told on or off, so it is refused rather than guessed at.
+PROFILES = {"media": "MEDIA_PROFILES", "apps": "APPS_PROFILES", "personal": "PERSONAL_PROFILES"}
+profiles = {group: {p.strip() for p in env.get(var, "").split(",") if p.strip()} for group, var in PROFILES.items()}
 password = env.get("UPTIME_KUMA_PASSWORD", "")
 out = {"groups": groups, "unmonitored": unmonitored, "monitors": {}, "skipped": {}, "status_page": page,
        "order": {"groups": list(groups), "monitors": list(monitors)}}
@@ -129,7 +135,10 @@ for key, m in monitors.items():
             d["pushToken"] = hashlib.sha256(("%s:%s" % (password, m["job"])).encode()).hexdigest()[:32]
     else:
         sys.exit("monitor %s has type %s, which this does not converge" % (key, kind))
-    out["skipped" if d["profile"] and d["profile"] not in profiles else "monitors"][key] = d
+    if d["profile"] and d["group"] not in PROFILES:
+        sys.exit("monitor %s waits for profile %s, and its group %s is no VM's, whose profiles this reads"
+                 % (key, d["profile"], d["group"]))
+    out["skipped" if d["profile"] and d["profile"] not in profiles[d["group"]] else "monitors"][key] = d
 
 if mode == "input":
     out["user"], out["password"] = env["KUMA_USER"], password

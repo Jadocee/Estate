@@ -23,7 +23,15 @@ therefore mounts no host log (AGENTS.md §5).
 The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
 capture reduced to `User-Agent` only — enough for the parsers, without logging
-cookies or authorisation headers.
+cookies or authorisation headers. Query strings are kept, because CrowdSec's
+scenarios read them. One router writes no line at all: `searxng`, whose every
+search is in its URL, carries `observability.accessLogs: false`. CrowdSec
+loses little by it: every caller the route admits is inside `lan-only`, which
+CrowdSec's whitelist holds, and a DMZ host refused there is still logged on
+every other route it tries. Two sign-ins end at a URL holding a session
+token, Actual's `/openid-cb?token=` and Ghostfolio's `/<language>/auth/<JWT>`:
+the off-box copy blanks both, and the log and its archive keep them, as they
+keep every credential in a URL (AGENTS.md §7.34).
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated` and
@@ -538,19 +546,29 @@ flowchart LR
   P -->|"yes"| S{"a session<br/>for this host?"}
   S -->|"no"| IN["sign in at auth.${DOMAIN}:<br/>password, then a second factor"] --> B
   S -->|"yes"| B{"the application's bindings"}
-  B -->|"gateway-admins, and a member"| OK(["the route"])
-  B -->|"gateway-admins, and not a member"| NO(["access denied"])
-  B -->|"none: api.${DOMAIN}<br/>and mediahub.${DOMAIN}"| ANY(["anyone who signed in"])
+  B -->|"gateway-admins or personal,<br/>and a member"| OK(["the route"])
+  B -->|"gateway-admins or personal,<br/>and not a member"| NO(["access denied"])
+  B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}<br/>and mediahub.${DOMAIN}"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
+  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's five hosts<br/>and its four OpenID clients"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
-`chain-admin` application to `gateway-admins`, and leaves unbound only
-`api.${DOMAIN}` and `mediahub.${DOMAIN}`, whose chains, `chain-authenticated`
-and `chain-household`, mean anyone who can sign in; at `mediahub.${DOMAIN}`
-Homarr's own sign-in then decides who gets a board. `make validate` fails a
-`chain-admin` router whose application admits anyone else, a router
+`chain-admin` application to `gateway-admins`, every `chain-personal`
+application to `personal`, and leaves unbound only those whose chains,
+`chain-authenticated` and `chain-household`, mean anyone who can sign in:
+`api.${DOMAIN}`, `mediahub.${DOMAIN}`, where Homarr's own sign-in then
+decides who gets a board, and the apps VM's `search`, `pdf`, `tools`,
+`chef`, `paste`, `convert` and `watch`. `personal` is the couple, given by
+hand under Directory, Groups, never by an invitation, and holding no
+administrator unless one is added the same way: administering the network is
+no reason to read the budget. The personal VM's four OpenID clients admit
+`personal` alone as well, so either gate holds should the other be loosened.
+`make validate` fails a `chain-admin` router whose application admits anyone
+else, a `chain-personal` router whose application admits anything but
+`personal`, a router on another chain but `chain-admin` that forwards to
+`${VM_PERSONAL_HOST}`, a router
 with forward auth and no provider - which answers 404 rather than opening,
 observed - and a provider with no router. It also fails a route on a looser
 chain that shares a host with a `chain-admin` route, since both share that
@@ -565,7 +583,9 @@ issues is used only through the host's own route, behind `admin-only`.
 `make validate` also fails a household group placed under `gateway-admins`:
 a group binding admits the members of every group below the
 bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
-member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3).
+member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3). For
+the same reason it fails `personal` under any group, any group under
+`personal`, and an invitation that puts people in it.
 `make smoke` compares Authentik's live bindings and group parents with the
 files, so a binding or a parent added in the UI is named; an apply adds them
 and never removes one, so such a binding or parent is removed by hand.
@@ -613,8 +633,11 @@ out of the outpost, failed the check.
 expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy,
 enrols a second factor, and joins `jellyfin-users`, which Jellyfin and Homarr
-admit; like every account, it also passes forward auth on `api.${DOMAIN}` and
-`mediahub.${DOMAIN}`, which are bound to no group. Its username is lower-case
+admit; like every account, it also passes forward auth on `api.${DOMAIN}`,
+`mediahub.${DOMAIN}` and the apps VM's seven hosts, which are bound to no
+group, and `make invite` names them. It never joins `personal`, which the
+couple's apps admit alone and an administrator gives by hand, so no link,
+leaked or forwarded, reaches the finances. Its username is lower-case
 and unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`:
 the SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
 case, so a bare name could land on another member's account or on Jellyfin's
@@ -627,35 +650,42 @@ a browser runs it, and no one outside the house can resolve its name.
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the
-service runs. Both routes to the Proxmox host and its apps VM, `pve` and
-`apps`, carry `chain-admin` (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`),
-so Traefik on the Pi first admits the source only from `${ADMIN_SUBNET}` or
-`${WG_SUBNET}`, then asks Authentik locally, and proxies onward on any 2xx
-answer (`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends
-one, a bare 200, only for a request carrying a valid session for that host's
-provider, and `access.yaml` lets only `gateway-admins` obtain one for these
-applications; anything else gets a redirect to sign in, a 401 or an error. The
-VM never sees an unauthenticated request and needs no Authentik awareness of
-its own; `apps.${DOMAIN}` on a VM is protected identically to Dozzle or an
-\*arr UI on the Pi.
+service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
+(`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
+first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
+then asks Authentik locally, and proxies onward on any 2xx answer
+(`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends one, a
+bare 200, only for a request carrying a valid session for that host's
+provider, and `access.yaml` lets only `gateway-admins` obtain one for that
+application; anything else gets a redirect to sign in, a 401 or an error. The
+same holds on every VM's routes, with the chain and the binding each VM's
+routes take: an \*arr UI on `chain-admin` is protected identically to Dozzle
+on the Pi, a personal app on `chain-personal` admits the group `personal`
+alone, and an apps VM utility on `chain-household` anyone who can sign in.
+The VM never sees an unauthenticated request and needs no Authentik awareness
+of its own.
 
 Two conditions make that true rather than merely intended:
 
-1. **The VM must not be directly reachable.** If `192.168.0.21:8080` answers
-   anyone on the LAN, the authentication is decorative — anybody simply skips
-   Traefik. selfhost-media's `config/templates/nftables/media.nft.tmpl` shows
-   the pattern, and the chain it uses matters: the \*arr and Jellyfin ports
-   belong to containers, so their traffic is DNAT'd and **forwarded**, never
-   reaching `input`. Filtering them in `input` looks right and enforces
-   nothing. The VM ruleset therefore drops non-Pi traffic to those ports in
-   `forward`, hooked ahead of Docker's own rules, and uses `input` only for the
-   host services — SSH — that genuinely terminate there. WireGuard peers are
-   the case the VM cannot judge: masqueraded, they arrive as `${PI_LAN_IP}`,
-   so `gateway.nft` stops them on the Pi instead, at every private address,
-   every VM included, on every port, SSH among them (docs/02-networking.md).
-   A VM you proxy needs nothing more on the Pi for peers; give it the VM-side
-   rules, and verify both from a LAN host that is not the Pi, and from a
-   WireGuard peer, rather than assuming it.
+1. **The VM must not be directly reachable.** If `${VM_APPS_HOST}:8080`
+   answers anyone on the LAN, the authentication is decorative — anybody
+   simply skips Traefik. Each VM's own firewall holds its published ports to
+   `${PI_LAN_IP}` alone: selfhost-media's
+   `config/templates/nftables/media.nft.tmpl`, selfhost-apps'
+   `apps.nft.tmpl` and selfhost-personal's `personal.nft.tmpl`, each with
+   Proxmox's firewall around the VM besides. The chain they use matters:
+   every published port belongs to a container, the \*arrs and Jellyfin as
+   much as Actual or SearXNG, so its traffic is DNAT'd and **forwarded**,
+   never reaching `input`. Filtering it in `input` looks right and enforces
+   nothing. Each VM's ruleset therefore drops non-Pi traffic to a published
+   port in `forward`, hooked ahead of Docker's own rules, and uses `input`
+   only for the host services — SSH — that genuinely terminate there.
+   WireGuard peers are the case the VM cannot judge: masqueraded, they
+   arrive as `${PI_LAN_IP}`, so `gateway.nft` stops them on the Pi instead,
+   at every private address, every VM included, on every port, SSH among
+   them (docs/02-networking.md). A VM you proxy needs nothing more on the Pi
+   for peers; give it the VM-side rules, and verify both from a LAN host that
+   is not the Pi, and from a WireGuard peer, rather than assuming it.
 2. **Trust the proxy, not the client.** Authentik passes identity in
    `X-authentik-*` headers. Those are only meaningful because Traefik is the
    sole path in; a VM that also accepts direct traffic can be handed forged
@@ -699,6 +729,16 @@ workable answers, in order of preference:
   web UI on another. Available, but rejected in this build: every exempted
   prefix is a prefix trusted to the application, and the list drifts as the
   application is updated.
+
+The personal VM's Actual, Ghostfolio, Wallos and linkding take the first
+answer and keep forward auth too, as Homarr does: each signs its partner in
+through an OpenID client of its own, and forward auth, bound to `personal`
+like the client, keeps what each leaves open to a first visitor out of the
+household's reach. Monica, which has no OpenID sign-in, keeps its own password
+and second factor behind forward auth. The cost is the one above, accepted
+rather than carved out: linkding's browser extension and phone apps, Monica's
+CardDAV and CalDAV, and every one of those apps' APIs from anything but a
+browser get a sign-in page (AGENTS.md §7.32).
 
 ### Reaching the media stack from outside
 
@@ -898,7 +938,7 @@ detection depends on both.
 To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
 
 ```
-DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media
+DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media,tcp://192.168.0.23:2375|personal
 ```
 
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
@@ -955,9 +995,12 @@ monitor paused in the UI stays paused.
   compares it with the address the DDNS updater last set. `make validate`
   fails the updater turned on without a dns monitor that asks a public
   resolver for `WG_HOST`.
-- A media monitor waits for its profile in `MEDIA_PROFILES`, selfhost-media's
-  `COMPOSE_PROFILES` copied here, and asks what that service's own healthcheck
-  asks. `make validate` compares both against a sibling checkout.
+- A VM's monitor is named for its service in that VM's repository, waits for
+  its profile in that VM's `COMPOSE_PROFILES` copied here — `MEDIA_PROFILES`,
+  `APPS_PROFILES` or `PERSONAL_PROFILES`, each read for its own group alone —
+  and asks what that service's own healthcheck asks, at the port the VM
+  publishes it on. `make validate` compares all three against each sibling
+  checkout it can see.
 - Each scheduled job reports success to a push monitor from its unit's
   `ExecStartPost`, and the monitor goes down once the job's period and a margin
   pass in silence: `OnFailure=` reports a job that fails, this one that stopped

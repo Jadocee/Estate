@@ -18,20 +18,6 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    apps:
-      rule: 'Host(`apps.${DOMAIN}`)'
-      entryPoints:
-        - websecure
-      service: vm-apps
-      middlewares:
-        - chain-admin
-      tls:
-        certResolver: letsencrypt
-        domains:
-          - main: '${DOMAIN}'
-            sans:
-              - '*.${DOMAIN}'
-
   services:
     pve:
       loadBalancer:
@@ -39,16 +25,6 @@ http:
         passHostHeader: true
         servers:
           - url: 'https://${PROXMOX_HOST}:8006'
-        healthCheck:
-          path: /
-          interval: 30s
-          timeout: 5s
-
-    vm-apps:
-      loadBalancer:
-        passHostHeader: true
-        servers:
-          - url: 'http://${VM_APPS_HOST}:8080'
         healthCheck:
           path: /
           interval: 30s

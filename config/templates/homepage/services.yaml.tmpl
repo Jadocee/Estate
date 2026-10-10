@@ -45,15 +45,24 @@
 - Servers:
     - Proxmox VE:
         href: https://pve.${DOMAIN}/
-        description: The host both VMs run on
+        description: The host the VMs run on
         siteMonitor: https://${PROXMOX_HOST}:8006/
-    - Apps VM:
-        href: https://apps.${DOMAIN}/
-        siteMonitor: http://${VM_APPS_HOST}:8080/
+    # One tile per VM, each its service that runs under no profile, so its
+    # status means the VM is up and not that an option is off. The personal
+    # VM's link answers the personal group alone, which an administrator is
+    # not in unless added by hand; its status is measured all the same.
+    - SearXNG:
+        href: https://search.${DOMAIN}/
+        description: The apps VM's search
+        siteMonitor: http://${VM_APPS_HOST}:8080/healthz
     - Jellyfin:
         href: https://media.${DOMAIN}/
         description: The media VM's server
         siteMonitor: http://${VM_MEDIA_HOST}:8096/health
+    - Actual Budget:
+        href: https://budget.${DOMAIN}/
+        description: The personal VM's budget, for the personal group alone
+        siteMonitor: http://${VM_PERSONAL_HOST}:5006/health
 
 - Containers:
     - traefik:
