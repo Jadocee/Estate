@@ -1,0 +1,93 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  wallos:
+    <<: *hardening
+    # 5.8.2 is the first release that refuses a password sign-in on the
+    # server when password sign-in is off; earlier ones only hid the form.
+    image: docker.io/bellamy/wallos:5.8.2
+    container_name: personal-wallos
+    # Its startup script must run as root: it renumbers www-data to PUID and
+    # PGID, chowns the web root, then starts nginx, php-fpm and cron, whose
+    # jobs run as root and write the database www-data owns. Under any other
+    # account it exits at once (startup.sh at 5.8.2). These are the
+    # capabilities that leaves it needing, and no more.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      # www-data takes these IDs, so what Wallos writes is the stack's like
+      # every other tree.
+      PUID: ${PUID:?PUID must be set in .env}
+      PGID: ${PGID:?PGID must be set in .env}
+      WALLOS_SERVER_URL: https://subs.${DOMAIN:?DOMAIN must be set in .env}
+      # Sign-in through Authentik alone, one shared household account. Every
+      # setting set here is fixed: the admin page shows it managed and cannot
+      # change it. The gateway gives this client a scope of its own, wallos,
+      # that adds the claim wallos_account: household to the user info, the
+      # same for both partners, and Wallos finds its account by that claim
+      # rather than by sub: both partners land in the one account. The first
+      # sign-in links that claim to the account whose email matches, which
+      # Authentik must vouch for (email_verified), and the account must exist
+      # already: no sign-in creates one (docs/02-install.md).
+      OIDC_ENABLED: "true"
+      OIDC_PROVIDER_NAME: Authentik
+      OIDC_CLIENT_ID: ${WALLOS_SSO_CLIENT_ID:?WALLOS_SSO_CLIENT_ID must be set in .env}
+      OIDC_CLIENT_SECRET: ${WALLOS_SSO_CLIENT_SECRET:?WALLOS_SSO_CLIENT_SECRET must be set in .env}
+      # Explicit rather than OIDC_ISSUER, which Wallos fetches afresh on every
+      # load of the sign-in page.
+      OIDC_AUTH_URL: https://auth.${DOMAIN}/application/o/authorize/
+      OIDC_TOKEN_URL: https://auth.${DOMAIN}/application/o/token/
+      OIDC_USERINFO_URL: https://auth.${DOMAIN}/application/o/userinfo/
+      OIDC_REDIRECT_URL: https://subs.${DOMAIN}/index.php
+      OIDC_LOGOUT_URL: https://auth.${DOMAIN}/application/o/wallos/end-session/
+      OIDC_USER_IDENTIFIER: wallos_account
+      OIDC_SCOPES: openid email profile wallos
+      OIDC_AUTO_CREATE_USER: "false"
+      OIDC_DISABLE_PASSWORD_LOGIN: "true"
+      OIDC_REQUIRE_EMAIL_VERIFIED: "true"
+      # Its guard against server-side requests refuses a private address,
+      # which is what auth.DOMAIN is: the Pi. This one name, and nothing else
+      # at home, is let through.
+      SSRF_ALLOWLIST: auth.${DOMAIN}
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/wallos/db:/var/www/html/db
+      - ${CONFIG_ROOT}/wallos/logos:/var/www/html/images/uploads/logos
+    # nginx on 80 only. php-fpm listens on 9000 on every interface inside
+    # the container, where FastCGI is code execution for whoever can send
+    # it: it is never published, and pers-direct lets no container reach
+    # another.
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8282:80
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+    # Direct: exchange rates and logo searches come from the internet.
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # single sign-on - the code exchange with Authentik on the Pi's 443 -
+      # can never fall to another container.
+      direct:
+        ipv4_address: 172.29.1.12
+    # The image's own check, with the port written out so the gateway's
+    # validate.sh can read the path its monitor must ask.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/health.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  direct:
+    external: true
+    name: personal_direct

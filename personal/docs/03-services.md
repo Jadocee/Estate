@@ -1,0 +1,180 @@
+# Services
+
+## Every service
+
+| Service | Container | Port | Egress | Runs as | Keeps, under CONFIG_ROOT |
+|---|---|---|---|---|---|
+| Actual Budget | `personal-actual` | 5006 | Authentik on the Pi's 443, from `172.29.2.10`, and nothing else | `PUID:PGID` | `actual/` |
+| Ghostfolio | `personal-ghostfolio` | 3333 | internet only, and Authentik on the Pi's 443 from `172.29.1.13` | `PUID:PGID` | – |
+| Ghostfolio's Postgres | `personal-ghostfolio-db` | – | none, `personal_folio` only | `PUID:PGID` | `ghostfolio-db/` |
+| Ghostfolio's Valkey | `personal-ghostfolio-cache` | – | none, `personal_folio` only | `PUID:PGID` | nothing: it keeps no file |
+| Wallos | `personal-wallos` | 8282, its nginx's 80 | internet only, and Authentik on the Pi's 443 from `172.29.1.12` | root at start; PHP as `PUID:PGID` | `wallos/db/`, `wallos/logos/` |
+| linkding | `personal-linkding` | 9090 | internet only, and Authentik on the Pi's 443 from `172.29.1.11` | root at start; its servers as 33 | `linkding/` |
+| Monica | `personal-monica` | 8181, its Apache's 80 | its mail alone, from `172.29.2.14`: 465 and 587 on the internet, and DNS | 33:33 | `monica/` |
+| Monica's scheduler | `personal-monica-scheduler` | – | its mail alone, from `172.29.2.15`, as Monica's | 33:33 | `monica/`, shared with Monica |
+| Monica's MariaDB | `personal-monica-db` | – | none, `personal_people` only | `PUID:PGID` | `monica-db/` |
+| The household job | `personal-household-run-<id>`, while it runs | – | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
+
+Every port is published on `VM_PERSONAL_HOST`, which the firewall opens to
+the Pi alone; Wallos's and Monica's servers listen on 80 inside their
+containers, published as 8282 and 8181. "Internet only" means
+`personal_direct`: anything public, DNS to `DNS_SERVERS`, the Pi's 443 from
+the three fixed addresses, and no other address at home. "None" means
+`personal_ingress`, where nothing leaves but from the fixed addresses named,
+or an internal network, from which nothing leaves at all. `PUID:PGID` is the
+stack's account, `personal`, 2000:2000 by default; 33 is the images'
+www-data. AGENTS.md section 5 says why each runs as it does. No service here
+uses Docker's default bridge, `docker0`: it carries a container run by hand,
+for troubleshooting, and the household job's build, and reaches
+`DNS_SERVERS` on 53 and the internet, as `personal_direct` does, and
+nothing else at home, not even the Pi's 443.
+
+## Reaching one service from another
+
+No app reaches another app: each reaches its own database or cache by name
+on an internal network of its own, and Authentik through the Pi.
+
+| From | To | Address |
+|---|---|---|
+| Ghostfolio | its Postgres | `ghostfolio-db:5432`, in `DATABASE_URL`, with `GHOSTFOLIO_DB_PASSWORD` |
+| Ghostfolio | its Valkey | `ghostfolio-cache:6379`, with `GHOSTFOLIO_REDIS_PASSWORD` |
+| Monica, its scheduler | MariaDB | `monica-db:3306`, with `MONICA_DB_PASSWORD` |
+| The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
+| Actual | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/actual/.well-known/openid-configuration`, through the Pi |
+| Ghostfolio | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/token/` and `/userinfo/`; its issuer is `https://auth.${DOMAIN}/application/o/ghostfolio/` |
+| Wallos | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`; signing out, `/application/o/wallos/end-session/` |
+| linkding | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`, and its keys at `/application/o/linkding/jwks/` |
+| Monica, its scheduler | their mail server | `MONICA_MAIL_HOST` on `MONICA_MAIL_PORT`, found through `DNS_SERVERS` |
+
+Each of the four that sign in through Authentik has `auth.${DOMAIN}` pinned
+to `PI_LAN_IP` by `extra_hosts`, so its server-side requests go to the Pi
+whatever answers DNS, and reach it only from the fixed address the firewall's
+exception names. The browser is sent to `/application/o/authorize/`; only the
+code exchange, the user's details and the keys are asked for from the server.
+
+## Notes, service by service
+
+**Actual Budget.** The budgets, in `CONFIG_ROOT/actual`: `server-files/`
+holds `account.sqlite`, its accounts, sessions and who may open which
+budget, and `user-files/` each budget's database and its snapshots. Sign-in
+is OpenID alone, from its first start (AGENTS.md section 5): the first
+account to sign in owns the server and can open every budget on it; anyone
+else Authentik admits is made an ordinary user at their first sign-in, and
+sees the budgets shared with them. Sessions never expire, which the
+household job's token relies on; disabling a user in Actual's **User
+Directory** ends all of theirs, and nothing else short of deleting the user
+or switching the login method does (read in `account-db` at 26.9.0, not run). Its default listen
+address, `::`, makes it log that it listens and exit on a kernel without
+IPv6, so `ACTUAL_HOSTNAME` is `0.0.0.0`. Its healthcheck asks `/health` for
+`UP`. Actual offers bank sync through providers on the internet, which its
+network does not reach, and none serves an Australian bank: statements are
+imported as files, OFX or QFX where the bank offers them
+(docs/06-household.md, section 4).
+
+**Ghostfolio.** The portfolio, its prices fetched from Yahoo Finance and
+CoinGecko on `personal_direct`; ASX holdings are Yahoo's, with the `.AX`
+suffix. Everything it keeps is in its Postgres. It signs in through
+Authentik with all three endpoints given, so it discovers nothing and starts
+whether or not the Pi answers; its issuer carries the trailing slash
+Authentik's ID tokens carry, which it compares exactly. Accounts are keyed
+on Authentik's `sub`. The security-token sign-in is hidden, not removed, so
+no account should have a token (docs/02-install.md, section 4), and sign-up
+is switched off by hand once both partners have signed in. Its sessions last
+180 days. Prisma migrates its database at every start, without asking
+Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init process,
+as Node ignores the stop signal as process 1. Statistics and subscriptions
+are off: on, they poll third parties and put the hosted service's paywall in
+front.
+
+**Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
+versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can
+sit beside it; the backup dumps it with `pg_dump`, and never copies those
+files. It is held at 18 (docs/05-operations.md, Updating). Valkey holds
+Ghostfolio's cache and job queues and writes no file, so a restart starts it
+empty; it asks every client for its password, which reaches it through its
+environment rather than a command line any local account could read.
+
+**Wallos.** The subscriptions, one account the two of you share: the
+gateway's client gives both partners the same `wallos_account` claim, and
+Wallos keys its account on that claim rather than on either person
+(AGENTS.md section 5; docs/02-install.md, section 4, makes it). Its
+database is `CONFIG_ROOT/wallos/db/wallos.db`, its uploaded logos
+`wallos/logos`. Its start must run as root: it renumbers www-data to
+`PUID:PGID`, chowns its web root and starts nginx, php-fpm and cron. Every
+sign-in setting is in `stacks/subscriptions.yaml`, which its admin page then
+shows as managed and cannot change; a posted password is refused, from
+5.8.2. Its guard against server-side requests to private addresses lets
+`auth.${DOMAIN}`, the Pi, alone through. php-fpm listens on 9000 inside the
+container and is never published; nothing beside Wallos on `personal_direct`
+can reach it. Its nginx listens on `[::]:80` alone, so the VM's kernel keeps
+IPv6. Exchange rates and logo searches come from the internet. Its iCal feed
+and its API, which take a key in the URL, are refused by forward auth.
+Never switch on **Disable Login** in its admin page: it signs every visitor
+in as the shared account.
+
+**linkding.** The bookmarks: `CONFIG_ROOT/linkding` holds its SQLite
+databases, in WAL mode, its favicons, previews and secret key. Its bootstrap
+runs as root, migrates, and hands the tree to www-data (33), as which uWSGI
+and its task worker run; it reads no `PUID`, so the tree is 33's. It fetches
+each bookmark's page for its title, description, preview and icon, which is
+why it is on `personal_direct`. Sign-in is Authentik's: accounts are made at
+a first sign-in with no password, named after the Authentik username, and
+found again by e-mail address. It asks for `openid email profile`, its own
+default, written in its stack file so the gateway's `make validate` holds
+the client to it. Its hidden form still takes a password, so no
+account may have one, and none is made from `.env`; a superuser, if wanted,
+is promoted through Django's shell (docs/02-install.md, section 4). Its
+browser extension, its phone apps and its feeds send an API token, which
+forward auth refuses.
+
+**Monica.** The people the two of you keep in touch with: contacts,
+birthdays and reminders, gifts, debts, notes and the journal, one account
+both partners share, each with a sign-in of their own. With the `people`
+profile. `CONFIG_ROOT/monica` is its `storage`: the uploads, under
+`app/public`, which Apache serves read-only and never runs as PHP, and
+`oauth-private.key` and `oauth-public.key`, without which every API token
+stops working; Laravel's compiled views and caches under `framework/` are
+made again and left out of the backup. The cache and the sessions are in the
+database, and mail is sent within the request. It runs as 33, read-only, its
+PHP settings from `config/static/monica/zz-hardening.ini`, since the image
+loads no php.ini of its own. `APP_KEY`, `MONICA_APP_KEY`, encrypts each
+person's second factor in the database: lose it, and nobody's second factor
+opens. Every link it writes names `https://people.${DOMAIN}`, whatever Host
+a request carried. With `MONICA_MAIL_MAILER=log`, mail goes to its log and
+reminders to its dashboard; with `smtp`, out through the firewall's
+exception. Monica 4.1.2 encrypts by the port, whatever
+`MONICA_MAIL_ENCRYPTION` says: on 465, TLS from the first byte, the server's
+certificate checked; on 587, STARTTLS only where the server offers it, and
+its password after that either way, so a server that offers none, or a path
+that strips the offer, gets the password and the mail in clear. Hence 465
+with `ssl`, which `.env.example` ships, and 587 only for a provider without
+it (AGENTS.md section 5). Its CardDAV, CalDAV and API are on, and
+refused by forward auth to every client but a browser. Its version check,
+which posts the instance's count of contacts, geolocation and weather are
+off. AGENTS.md section 5 records why Monica, unmaintained as it is, and how
+to leave it.
+
+**Monica's scheduler.** The same image and settings as Monica, running
+`php artisan schedule:work` in the foreground, as 33: the hourly reminders
+and stay-in-touch mails, its weekly gravatar refresh, whose lookups the
+firewall drops, and its clean-ups. It skips the image's entrypoint, so it
+starts only once Monica is healthy and has migrated the database. Its
+healthcheck, `config/static/monica/scheduler-health.php`, reads from the
+database that the hourly `send:reminders` ran within the last 65 minutes,
+so it fails when the loop, the database or Monica's own code stops.
+
+**Monica's MariaDB.** As the stack's account, read-only, with no capability.
+Its root password, `MONICA_DB_ROOT_PASSWORD`, is read only when the data
+directory is first made, and good only from inside the container; Monica
+never uses it. A newer pin upgrades its system tables at its first start
+(`MARIADB_AUTO_UPGRADE`). It is held at 12.3, the long-term line. The
+backup dumps it in one transaction, and the weekly drill loads that dump into
+a throwaway server (docs/05-operations.md, Backups).
+
+**The household job.** Not a service that runs: `scripts/household.sh`, its
+`make` targets and `personal-household.timer` run it with
+`docker compose --profile jobs run --rm --no-deps`, once Actual is healthy.
+It reads and writes both partners' budgets with the session of its own
+Authentik account, `actual-bot`, an ordinary user both partners have given
+access; `CONFIG_ROOT/household` keeps its copy of each budget, which the
+backup leaves out, and its lock. docs/06-household.md is the whole of it.

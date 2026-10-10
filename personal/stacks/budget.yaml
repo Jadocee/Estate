@@ -1,0 +1,147 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  actual:
+    <<: *hardening
+    image: docker.io/actualbudget/actual-server:26.9.0
+    container_name: personal-actual
+    # Root in its image, which never switches to its own account. As the
+    # stack's, with /data its only write, it needs no capability and no
+    # writable root.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      # Its default, ::, makes the server log that it listens and exit 0 on
+      # a kernel without IPv6, which restart then repeats without a word.
+      ACTUAL_HOSTNAME: 0.0.0.0
+      ACTUAL_PORT: "5006"
+      # OpenID alone, from the very first start: with these present then,
+      # the server bootstraps OpenID and no password exists at all. On a
+      # server that ever had one, the password method left allowed signs
+      # whoever knows it in as the server's hidden admin, whatever
+      # ACTUAL_OPENID_ENFORCE says, and the sessions it made outlive a later
+      # switch to OpenID.
+      ACTUAL_LOGIN_METHOD: openid
+      ACTUAL_ALLOWED_LOGIN_METHODS: openid
+      ACTUAL_OPENID_ENFORCE: "true"
+      ACTUAL_OPENID_DISCOVERY_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}/application/o/actual/.well-known/openid-configuration
+      ACTUAL_OPENID_CLIENT_ID: ${ACTUAL_SSO_CLIENT_ID:?ACTUAL_SSO_CLIENT_ID must be set in .env}
+      ACTUAL_OPENID_CLIENT_SECRET: ${ACTUAL_SSO_CLIENT_SECRET:?ACTUAL_SSO_CLIENT_SECRET must be set in .env}
+      ACTUAL_OPENID_SERVER_HOSTNAME: https://budget.${DOMAIN}
+      ACTUAL_OPENID_PROVIDER_NAME: Authentik
+      # The first account to sign in owns the server; anyone else Authentik
+      # lets through - the gateway binds this client to the personal group
+      # alone - is made an ordinary user at their first sign-in, and sees
+      # only the budgets shared with them.
+      ACTUAL_USER_CREATION_MODE: login
+      # A session never expires: the household job signs in with one, made
+      # once by an account of its own (docs/06-household.md). This is the
+      # default, written down so that a change to it is a decision.
+      ACTUAL_TOKEN_EXPIRATION: never
+      # X-Forwarded-For is believed from the Pi alone, where Traefik is, so
+      # the per-address limit on failed sign-ins counts each client and
+      # nothing else on the VM can choose the address it is counted as.
+      ACTUAL_TRUSTED_PROXIES: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/actual:/data
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:5006:5006
+    # Its address has no DNS path out of ingress, so Authentik's name is
+    # pinned to the Pi, where AdGuard's *.DOMAIN rewrite would send it
+    # anyway. The server asks Authentik at every start and every sign-in.
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP}"
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's one exception for
+      # ingress to the Pi - this server's code exchange with Authentik on its
+      # 443 - can never fall to another container.
+      ingress:
+        ipv4_address: 172.29.2.10
+      apps: {}
+    # The bundled scripts/health-check.js asks the same URL, but names it
+    # nowhere the gateway's validate.sh can read the path its monitor must
+    # ask; this says it, and fails the same way unless the answer is UP.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5006/health').then(r => r.json()).then(j => process.exit(j.status === 'UP' ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # The household ledger's job (tools/household, docs/06-household.md): it
+  # converges both partners' budgets on the shared model and mirrors each
+  # one's shares into the other's IOU account. Never started by `up`: its
+  # profile is run-only, and scripts/household.sh and personal-household.timer
+  # run it with `docker compose --profile jobs run --rm --no-deps household
+  # <command>`, once Actual is healthy: without --no-deps, a run would start
+  # Actual, or recreate it whenever .env changed since the last make up.
+  household:
+    image: personal-household:26.9.0
+    # Built here from a lock file that pins @actual-app/api to the server's
+    # own version: the API runs the budget engine itself, and one release
+    # apart it can refuse the server's migrations. The tag says which server
+    # it was built for; bump the server's pin, the lock file and this tag
+    # together.
+    build:
+      context: ../tools/household
+    container_name: personal-household
+    profiles: [jobs]
+    restart: "no"
+    user: ${PUID}:${PGID}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ}
+      # Over personal_apps to the server's own port: a session token is
+      # checked against the server's database alone, so the job needs
+      # neither Traefik nor Authentik, nor any way out of the VM.
+      ACTUAL_SERVER_URL: http://actual:5006
+      HOUSEHOLD_DATA_DIR: /data
+      HOUSEHOLD_CONFIG_DIR: /config
+      # Empty while HOUSEHOLD_MIRROR is false; validate.sh checks each one's
+      # shape once it is set.
+      HOUSEHOLD_TOKEN: ${HOUSEHOLD_TOKEN:-}
+      HOUSEHOLD_SINCE: ${HOUSEHOLD_SINCE:-}
+      HOUSEHOLD_SPLIT: ${HOUSEHOLD_SPLIT:-}
+      HOUSEHOLD_A_NAME: ${HOUSEHOLD_A_NAME:-}
+      HOUSEHOLD_A_BUDGET: ${HOUSEHOLD_A_BUDGET:-}
+      HOUSEHOLD_A_ACCOUNTS: ${HOUSEHOLD_A_ACCOUNTS:-}
+      HOUSEHOLD_A_SETTLE_MATCH: ${HOUSEHOLD_A_SETTLE_MATCH:-}
+      HOUSEHOLD_A_E2E_PASSWORD: ${HOUSEHOLD_A_E2E_PASSWORD:-}
+      HOUSEHOLD_B_NAME: ${HOUSEHOLD_B_NAME:-}
+      HOUSEHOLD_B_BUDGET: ${HOUSEHOLD_B_BUDGET:-}
+      HOUSEHOLD_B_ACCOUNTS: ${HOUSEHOLD_B_ACCOUNTS:-}
+      HOUSEHOLD_B_SETTLE_MATCH: ${HOUSEHOLD_B_SETTLE_MATCH:-}
+      HOUSEHOLD_B_E2E_PASSWORD: ${HOUSEHOLD_B_E2E_PASSWORD:-}
+    volumes:
+      # The API's copy of each budget and the job's lock, kept between runs
+      # so a run downloads only what changed.
+      - ${CONFIG_ROOT}/household:/data
+      # The shared model the job converges on, such as the Shared group's
+      # categories, from the repository, read-only.
+      - ../config/static/household:/config:ro
+    networks:
+      - apps
+    depends_on:
+      actual:
+        condition: service_healthy
+
+networks:
+  ingress:
+    external: true
+    name: personal_ingress
+  apps:
+    external: true
+    name: personal_apps
