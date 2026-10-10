@@ -5,7 +5,7 @@
 # relies on, the latter spelled out so that an upstream change of default
 # cannot quietly undo it.
 # Option names are the pinned release's (searx/settings_defaults.py and
-# searx/settings.yml at 2026.9.23-3cd69d30e).
+# searx/settings.yml at 2026.10.7-6671d89be).
 #
 # No secret lives here. server.secret_key comes from SEARXNG_SECRET and
 # server.base_url from SEARXNG_BASE_URL, which Compose sets from .env and
@@ -64,6 +64,14 @@ ui:
   # A page title holding the query would sit in every browser's history
   # under it.
   query_in_title: false
+
+# None, where upstream's default is oadoi.org. Since 2026.10.2 a resolver
+# chosen here or in Preferences turns the Open Access DOI rewrite on, so every
+# paper among the results would link through oadoi.org, which would learn
+# each one a member opens. With none, a paper links to its own site, as it
+# did before; a member may choose a resolver in Preferences for their own
+# browser.
+default_doi_resolver: ""
 
 preferences:
   # Settings no browser's Preferences may change, since the comments above

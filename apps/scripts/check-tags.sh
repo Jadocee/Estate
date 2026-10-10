@@ -49,9 +49,27 @@ import datetime, json, re, sys, urllib.error, urllib.request
 
 TIMEOUT = 25
 
-# Pins held on purpose. The reason is also beside the pin in its stack file
-# and in AGENTS.md section 5. None today.
-HELD = {}
+# Pins held on purpose: the newest tag each hold covers, and why. The reason
+# is also beside the pin in its stack file and in AGENTS.md section 5. A
+# candidate newer than the tag a hold names is reported as any other, so a
+# hold made over one release does not hide the next; a dated tag is compared
+# by its day, so a hold over a day of SearXNG builds ends with that day.
+HELD = {
+    "docker.io/searxng/searxng": ("2026.10.9", "the builds of 2026-10-09 bring nothing this stack uses"),
+}
+
+
+def held(name, newest):
+    """Why a pin is held at this candidate, or None: no hold, or a candidate
+    newer than the last tag its hold covers."""
+    if name not in HELD:
+        return None
+    through, why = HELD[name]
+    if dated(through):
+        covered = dated(newest) is not None and dated(newest) <= dated(through)
+    else:
+        covered = version(newest) <= version(through)
+    return why if covered else None
 
 
 def fetch(url, headers=None):
@@ -280,8 +298,8 @@ for image in (l.strip() for l in sys.stdin):
     # pin whose suffix has them.
     if newest == tag:
         print("  ok %-52s current" % image)
-    elif name in HELD:
-        print("  -- %-52s held: %s (newest %s)" % (image, HELD[name], newest))
+    elif held(name, newest):
+        print("  -- %-52s held: %s (newest %s)" % (image, held(name, newest), newest))
     else:
         major = "!" if not when and version(newest)[:1] != version(tag)[:1] else " "
         print(" %s-> %-52s %s: %s" % (major, image, how, newest))
