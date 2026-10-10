@@ -97,7 +97,9 @@ VER
   fi
   load_env .env
   # A file that agrees with itself can still describe another network.
-  if ! ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -q " ${VM_MEDIA_HOST}/"; then
+  # Matched in the shell, not by ip into grep -q: under pipefail, grep leaving
+  # at its first match can cost ip a SIGPIPE, which would refuse a sound host.
+  if [[ "$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null)" != *" ${VM_MEDIA_HOST}/"* ]]; then
     echo "${LAN_IF} does not hold ${VM_MEDIA_HOST} on this host:" >&2
     ip -4 -br addr >&2
     echo "Every port binds to VM_MEDIA_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2

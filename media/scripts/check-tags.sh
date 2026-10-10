@@ -153,6 +153,18 @@ def lead(t):
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
 
 
+def released(t, tags, pin):
+    """Whether a tag names a release. One with fewer leading parts than the
+    pin is an alias that moves with its line, and names a release only once
+    the line has one, as many parts long and no pre-release: selfhost-personal
+    found valkey/valkey 9.2-alpine to be 9.2.0-rc1-alpine, digest for digest,
+    on 2026-10-10, when 9.2 had no release."""
+    if len(lead(t)) >= len(pin):
+        return True
+    return any(lead(r) and len(lead(r)) >= len(pin) and lead(r)[:len(lead(t))] == lead(t)
+               and not PRE.search(release(r)[len(lead_str(r)):]) for r in tags)
+
+
 def newest_built(repo, tag, newer):
     """The first of newer whose linux/amd64 image was built after the pin."""
     pinned_at = ghcr_created(repo, tag)
@@ -210,15 +222,19 @@ for image in (l.strip() for l in sys.stdin):
     # and "current" would be reported for ever. The gateway compares leading
     # versions across shapes; here, on linuxserver, only build tags, since its
     # relics in other shapes (2021.12.16, 20.04.1) carry none. Those that do
-    # (qbittorrent 14.3.8.99202110081405-...-ls157, sonarr 5.14-2.0.0.5344-ls15)
-    # fail the dating below, which is why these are not capped at ten. As in
-    # the gateway, the leading version orders them, so the digits of a suffix
-    # (ubu2604) never outrank a third component; the build breaks a tie. A pin
-    # of two components (jellyfin version-12.2ubu2604) still sees a third,
-    # 12.2.1, as newer.
+    # (qbittorrent 14.3.8.99202110081405-...-ls157) fail the dating below,
+    # which is why these are not capped at ten. As in the gateway, the
+    # leading version orders them, so the digits of a suffix (ubu2604) never
+    # outrank a third component; the build breaks a tie. A pin of two
+    # components (jellyfin version-12.2ubu2604) still sees a third, 12.2.1, as
+    # newer. A tag naming only a line, fewer components than the pin, counts
+    # once that line holds a release, since until then it can be a release
+    # candidate under another name; sonarr 5.14-2.0.0.5344-ls15, a build of
+    # 2021 that the dating once turned away, is now passed over here.
     pin = lead(tag)
     cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
                     and not PRE.search(release(t)[len(lead_str(t)):]) and t not in candidates
+                    and released(t, tags, pin)
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
     newest, how = tag, "newer"

@@ -9,9 +9,11 @@ was: linuxserver publishes it with no plain `12.2`, as build tags such as
 `12.2ubu2604-ls53` and as `version-12.2ubu2604`, which follows that
 release's newest build as the other linuxserver pins' plain tags do. That
 is Jellyfin's pin, and the next release in its shape reads as newer
-(AGENTS.md section 5). A pin moves by editing its stack file, reading the
-release notes first when the leading version changes (marked `!`), and
-recording anything surprising in AGENTS.md. Then:
+(AGENTS.md section 5). A tag that names only a line, with fewer parts than
+the pin, counts once that line has a release: one that points at a release
+candidate alone is not newer. A pin moves by editing its stack file,
+reading the release notes first when the leading version changes (marked
+`!`), and recording anything surprising in AGENTS.md. Then:
 
 ```bash
 make update        # validate, pull, recreate what changed
