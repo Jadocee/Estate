@@ -368,3 +368,27 @@ reads:
 MEDIA_REPO=../selfhost-media APPS_REPO=../selfhost-apps \
   PERSONAL_REPO=../selfhost-personal ./scripts/validate.sh
 ```
+
+**On the Pi, a checkout's `.env` holds only the lines the comparison reads.**
+A VM's whole `.env` holds its database passwords and app keys, the media
+VM's VPN key, and the personal VM's `MONICA_APP_KEY`, its household job's
+`HOUSEHOLD_TOKEN`, which never expires, and any end-to-end test passwords.
+Copied whole, all of it would sit on the one host that faces the internet,
+for a check that reads none of it. The comparison reads the four shared
+values, `COMPOSE_PROFILES` and the `*_SSO_*` lines, and each client secret
+among those is one this `.env` already holds. So each VM's repository is
+cloned beside `/opt/gateway` (`/opt/selfhost-apps` and the rest), and its
+`.env` there is cut from the VM's, at mode 600, from the admin machine, which
+reaches both:
+
+```bash
+ssh ${VM_APPS_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' /opt/apps/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost-apps/.env && chmod 600 /opt/selfhost-apps/.env'
+ssh ${VM_PERSONAL_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_PERSONAL_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|[A-Z0-9_]+_SSO_CLIENT_(ID|SECRET))=' /opt/personal/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost-personal/.env && chmod 600 /opt/selfhost-personal/.env'
+ssh ${VM_MEDIA_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_MEDIA_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|JELLYFIN_SSO_[A-Z_]+|HOMARR_SSO_CLIENT_(ID|SECRET))=' /opt/media/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost-media/.env && chmod 600 /opt/selfhost-media/.env'
+```
+
+Cut it again whenever one of those lines changes on the VM, a new
+`COMPOSE_PROFILES` above all: the comparison reads the copy, not the VM.

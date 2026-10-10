@@ -47,9 +47,9 @@ repository's `.env`.
 | `${ROUTER_IP}` | `192.168.0.1` | the ER7206 | the LAN's default gateway |
 | `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static; the LAN's resolver |
 | `${PROXMOX_HOST}` | `192.168.0.10` | the Proxmox host, on `vmbr0` | static, set in the installer |
-| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | fixed, by reservation or in the guest (selfhost-apps) |
-| `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | fixed, by reservation or in the guest (selfhost-media's docs/01-proxmox.md) |
-| `${VM_PERSONAL_HOST}` | `192.168.0.23` | the personal VM | fixed, by reservation or in the guest (selfhost-personal) |
+| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | static in the guest, and reserved on the router (selfhost-apps' docs/01-proxmox.md) |
+| `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | static in the guest, and reserved on the router (selfhost-media's docs/01-proxmox.md) |
+| `${VM_PERSONAL_HOST}` | `192.168.0.23` | the personal VM | static in the guest, and reserved on the router (selfhost-personal's docs/01-proxmox.md) |
 | `${ADMIN_SUBNET}` | `192.168.0.224/28` | the machines you administer from | reserved into it (docs/05-router.md §1) |
 | `${DMZ_SUBNET}` | `10.20.0.0/24` on VLAN `${DMZ_VLAN_ID}` | the DMZ's VMs | static, with `${DMZ_PI_IP}` as gateway (docs/05-router.md §4) |
 
@@ -58,6 +58,24 @@ Keep every one of these outside the router's DHCP pool. A pool of
 address to its MAC on the router: that records the address in the router's UI,
 and stops it being handed to anything else. With DNS failover on,
 `${STANDBY_LAN_IP}` and `${DNS_VIP}` join the plan (docs/07-standby.md).
+
+A VM's address is set in the guest as well as reserved, never left to a
+lease. Each VM's Proxmox firewall passes no DHCP, so a lease taken at install
+is never renewed once that firewall is in force, and each VM's `make smoke`
+fails an address held by lease. In a Debian guest, choose *Configure network
+manually* in the installer, or write `/etc/network/interfaces` afterwards;
+for the apps VM:
+
+```text
+auto ens18
+iface ens18 inet static
+    address 192.168.0.21/24
+    gateway 192.168.0.1
+```
+
+Its resolver, `nameserver` in `/etc/resolv.conf`, is `${PI_LAN_IP}`, or
+`${DNS_VIP}` with failover on, as the VM's own `DNS_SERVERS` is: Proxmox's
+firewall around the VM admits DNS to those and to no other address at home.
 
 ## 2. Before installing
 
@@ -325,6 +343,36 @@ topic is the credential.
    notifies.
 
 ## 10. Then the guests
+
+**Capacity.** What each LAN VM is given, as its own docs/01-proxmox.md,
+section 1, sets it. The DMZ's VMs are sized by what they run, which nothing
+here decides: add theirs.
+
+| Guest | Cores | Memory | Disk on `local-lvm` |
+|---|---|---|---|
+| media VM | 4 | 8 GiB, all of it pinned by the passed-through card (its section 3) | 64 GiB; its library is a disk of its own (its section 2) |
+| apps VM | 2 | 2 GiB; 3 GiB with its `convert` profile | 32 GiB |
+| personal VM | 2 | 4 GiB | 32 GiB |
+| **The three LAN VMs** | **8** | **14 GiB; 15 GiB with `convert`** | **128 GiB** |
+
+The host needs that memory, the DMZ's, and about 2 GiB of its own, the
+minimum Proxmox states for itself, plus ZFS's cache if section 3 chose ZFS.
+Cores may add up past the host's threads, since an idle guest leaves its
+share; memory and disk may not. Every OS disk is thin on `local-lvm`, so the
+disks may add up past the pool and nothing warns: a full pool fails every
+guest's writes at once. Before creating the apps VM or the personal VM, in
+the Shell:
+
+```bash
+free -g    # total: room for every guest's memory in the table, the new one's included, and 2 GiB more
+lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is how full it is now
+```
+
+Judge memory by the table, not by `free`'s *available*: a guest's memory is
+taken as it is touched, so a VM that has run only briefly looks small. On the
+250 GB SSD the installer's defaults leave the pool about 150 GiB (worked out
+from those defaults, not seen on this host), so the three LAN VMs' 128 GiB
+leaves about 20 GiB for the DMZ's. With ZFS, `zfs list` replaces `lvs`.
 
 - **ISO images.** On storage **local**, open **ISO Images > Download from
   URL**. Paste the image's URL and, under the advanced options, its SHA-256.

@@ -188,7 +188,18 @@ In this order. Each step names where its detail lives.
     `.env` as `ACTUAL_SSO_CLIENT_SECRET` and the rest, and each VM's
     `COMPOSE_PROFILES` back into `APPS_PROFILES` and `PERSONAL_PROFILES`
     here. Last, `make reload` and `make validate` with both checkouts beside,
-    which compares their ports, monitors, shared values and clients.
+    which compares their ports, monitors, shared values and clients. Clone
+    each to `/opt/selfhost-apps` and `/opt/selfhost-personal`, and give each
+    a `.env` of only the lines the comparison reads, at mode 600 — never a
+    copy of the VM's whole file, whose database passwords, `MONICA_APP_KEY`,
+    never-expiring `HOUSEHOLD_TOKEN` and any end-to-end test passwords have
+    no business on the host that faces the internet. On the apps VM,
+    `grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' .env`;
+    on the personal VM,
+    `grep -E '^(DOMAIN|PI_LAN_IP|VM_PERSONAL_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|[A-Z0-9_]+_SSO_CLIENT_(ID|SECRET))=' .env`,
+    whose client secrets are the four this `.env` already holds. The
+    commands that carry each to the Pi, and the media VM's, are in
+    docs/04-services.md, "Each VM against its checkout".
 
 ---
 

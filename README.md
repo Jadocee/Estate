@@ -326,6 +326,10 @@ Homarr's with what selfhost-media configures, and the personal VM's four,
 `actual`, `ghostfolio`, `wallos` and `linkding`, with the ID, secret, issuer,
 return address and scopes each app there is given.
 
+Bring-up order: the Proxmox host ([docs/08-proxmox.md](docs/08-proxmox.md)),
+then the gateway, then — on a gateway already running — the `.env` lines of
+PLAN.md §0 step 12, then each VM from its own `docs/02-install.md`.
+
 The standby is the fourth: selfhost-gateway-failover, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
 `dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
