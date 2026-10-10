@@ -66,6 +66,10 @@ relies on, spelled out:
 - Autocomplete and the favicon resolver are off: the first would send each
   query to a third party as it is typed, the second every result's domain.
   A member may turn autocomplete on for their own browser in Preferences.
+- No DOI resolver is chosen, where upstream's default is oadoi.org: a paper
+  among the results links to its own site, not through a resolver that
+  would learn each paper a member opens. A member may choose one in
+  Preferences for their own browser.
 - Safe search is 0, none; each browser may change it, or add `safesearch` to
   the lock to make it the household's.
 - The onion engines, `ahmia` and `torch`, are removed: they answer through
