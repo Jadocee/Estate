@@ -788,7 +788,9 @@ without it, 94 requests, none refused, and the form drew each time.
   linux/arm64, because two pins read as current for a year while they were
   not: the socket proxy's `0.3`,
   whose upstream had moved to `v`-prefixed tags, and `mvance/unbound`, which had
-  stopped publishing and had never published for the Pi. A registry that could
+  stopped publishing and had never published for the Pi. A tag that names only a
+  line counts once that line has a release — selfhost-personal found Valkey's
+  `9.2-alpine` to be a release candidate. A registry that could
   not be asked is counted, not passed over. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
   the check reports "current or deliberately held" rather than a standing list
