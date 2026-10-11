@@ -1124,3 +1124,11 @@ it is served from memory and logs one
 After `make reload` changes a setting, a browser that has visited before
 rebuilds the page and reloads once by itself; a changed tile shows at the next
 request.
+
+**The banner.** The household's banner heads the page, above the Pi's figures:
+`config/static/homepage/purplecoral-header.jpg`, mounted read-only as one file
+where Homepage serves images, and drawn by `custom.css`. The browser asks
+`admin.${DOMAIN}` for it, and for nothing elsewhere: `make validate` fails a
+stylesheet that names any other address, or an image it names that Homepage
+is not given, read-only, from that directory. A changed image reaches Homepage
+at `make reload`.

@@ -79,19 +79,32 @@ firewall around the VM admits DNS to those and to no other address at home.
 
 ## 2. Before installing
 
-**The host's firmware (BIOS or UEFI setup):**
+**The machine.** A desktop PC: an AMD Ryzen 5 2600 (six cores, twelve
+threads), 16 GB of DDR4, and a GTX 1070 Ti, which goes to the media VM. The
+Ryzen 5 2600 has no integrated graphics, so that card is also the only
+display the host has. The firmware, the boot menu and the installer draw on
+it, and once the media VM holds it the host's own screen stays dark from the
+moment the kernel starts: from then on the web UI, and SSH from
+`${ADMIN_SUBNET}`, are the host's console (selfhost-media's
+docs/01-proxmox.md, section 3, sets this up, and says how to get the screen
+back for one boot). Section 10 fits every guest into the 16 GB.
 
-- **VT-x or AMD-V (SVM) on:** every VM needs it.
-- **VT-d or AMD-Vi (the IOMMU) on:** passing a card through needs it, such as
-  the GTX 1070 Ti to the media VM.
-- **Above 4G decoding on**, where offered: a passed-through card's memory is
+**The host's firmware (BIOS or UEFI setup).** The names below are AMD's on
+AM4 boards; where each sits, and its exact label, varies by maker:
+
+- **SVM Mode on** (AMD-V): every VM needs it.
+- **IOMMU: Enabled**, not Auto, which some boards read as off; often under
+  *AMD CBS > NBIO Common Options*. Passing the GTX 1070 Ti through needs it.
+- **Above 4G Decoding on**, where offered: a passed-through card's memory is
   mapped there.
-- **Primary display on the integrated graphics**, if the CPU has any. A host
-  that boots on the GTX 1070 Ti keeps part of the card's memory
-  (selfhost-media's docs/01-proxmox.md, section 3).
-- **Restore on AC power loss: Power On.** The host then comes back after a
+- **The card in the top full-length slot**, the one wired to the CPU, where
+  it normally has an IOMMU group of its own (selfhost-media's
+  docs/01-proxmox.md, section 3, checks).
+- **Restore on AC Power Loss: Power On.** The host then comes back after a
   power cut by itself, and so does every VM set to start at boot.
-- **UEFI boot.** Secure Boot may stay on: Proxmox VE's boot chain is signed.
+- **UEFI boot, with CSM off.** The host then boots the way section 3 of
+  selfhost-media's docs/01-proxmox.md expects, on the card's UEFI firmware.
+  Secure Boot may stay on: Proxmox VE's boot chain is signed.
 
 **Cabling.** Connect the host's network port to a switch port, or an ER7206
 LAN port, that carries:
@@ -122,7 +135,7 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 
 | Screen | Set | Why |
 |---|---|---|
-| Target Harddisk | the OS SSD. **Options**: `ext4` for one disk, `zfs (RAID1)` for two identical ones | the VMs' OS disks live here. ZFS's mirror survives a dead disk, and takes up to a tenth of the host's memory for its cache |
+| Target Harddisk | the OS SSD. **Options**: `ext4` | the VMs' OS disks live here, thin on `local-lvm`. ZFS's mirror of two identical disks would survive a dead one, but the installer gives its cache up to a tenth of the host's memory, some 1.6 GiB of 16, which section 10 has already given to the guests. With 32 GB, `zfs (RAID1)` on two disks is the better choice |
 | Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country picks the package mirror; the time zone stamps every log and backup |
 | Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
 | Management Network Configuration | the table below | |
@@ -345,26 +358,42 @@ topic is the credential.
 ## 10. Then the guests
 
 **Capacity.** What each LAN VM is given, as its own docs/01-proxmox.md,
-section 1, sets it. The DMZ's VMs are sized by what they run, which nothing
-here decides: add theirs.
+section 1, sets it for this host's 16 GB. The DMZ's VMs are sized by what
+they run, which nothing here decides: add theirs.
 
-| Guest | Cores | Memory | Disk on `local-lvm` |
+| Guest | Cores | Memory, and its ballooning minimum | Disk on `local-lvm` |
 |---|---|---|---|
-| media VM | 4 | 8 GiB, all of it pinned by the passed-through card (its section 3) | 64 GiB; its library is a disk of its own (its section 2) |
-| apps VM | 2 | 2 GiB; 3 GiB with its `convert` profile | 32 GiB |
-| personal VM | 2 | 4 GiB | 32 GiB |
-| **The three LAN VMs** | **8** | **14 GiB; 15 GiB with `convert`** | **128 GiB** |
+| media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its section 3), so no minimum | 64 GiB; its library is a disk of its own (its section 2) |
+| apps VM | 2 | 2 GiB, minimum 1 GiB; 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
+| personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
+| **The three LAN VMs** | **8** | **11 GiB, minimum 9 GiB; 12 GiB, minimum 10 GiB, with `convert`** | **128 GiB** |
 
-The host needs that memory, the DMZ's, and about 2 GiB of its own, the
-minimum Proxmox states for itself, plus ZFS's cache if section 3 chose ZFS.
-Cores may add up past the host's threads, since an idle guest leaves its
-share; memory and disk may not. Every OS disk is thin on `local-lvm`, so the
-disks may add up past the pool and nothing warns: a full pool fails every
-guest's writes at once. Before creating the apps VM or the personal VM, in
-the Shell:
+Proxmox itself needs about 2 GiB, the minimum it states for itself, and
+`ext4` (section 3) adds no ZFS cache to that. So Proxmox and the three LAN
+VMs take 13 GiB at most (14 with `convert`) and 11 GiB at least (12), which
+leaves the DMZ's VMs about 1 GiB each, with ballooning on. The maxima then
+add up to a little more than the host has, and that is the design:
+
+- **Ballooning.** A VM with *Ballooning Device* ticked and a *Minimum
+  memory* below its *Memory* starts with its most. When the host's memory
+  use passes 80% (the default), Proxmox's balloon daemon takes memory back
+  from such guests, never below each one's minimum, and returns it as use
+  falls.
+- **KSM.** Proxmox merges the guests' identical pages, all running the same
+  Debian, once free memory falls under a fifth.
+- **The media VM takes part in neither.** A passed-through card reads and
+  writes the guest's memory directly, so every page of it is pinned: its
+  6 GiB is taken whole when it starts and never handed back. That is why it
+  is the smallest the media stack runs well in: the Tdarr and IPTV profiles
+  need more (selfhost-media's docs/01-proxmox.md, section 1).
+
+Cores may add up past the host's twelve threads, since an idle guest leaves
+its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
+may add up past the pool and nothing warns: a full pool fails every guest's
+writes at once. Before creating the apps VM or the personal VM, in the Shell:
 
 ```bash
-free -g    # total: room for every guest's memory in the table, the new one's included, and 2 GiB more
+free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep; every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
 lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is how full it is now
 ```
 
@@ -372,7 +401,13 @@ Judge memory by the table, not by `free`'s *available*: a guest's memory is
 taken as it is touched, so a VM that has run only briefly looks small. On the
 250 GB SSD the installer's defaults leave the pool about 150 GiB (worked out
 from those defaults, not seen on this host), so the three LAN VMs' 128 GiB
-leaves about 20 GiB for the DMZ's. With ZFS, `zfs list` replaces `lvs`.
+leaves about 20 GiB for the DMZ's.
+
+**The cheaper fix is memory.** 32 GB of DDR4, two 16 GB modules or two more
+8 GB ones where the board has free slots, is the least costly change to the
+whole system: it gives the media VM back the 8 GiB its Tdarr and IPTV
+profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
+(section 3).
 
 - **ISO images.** On storage **local**, open **ISO Images > Download from
   URL**. Paste the image's URL and, under the advanced options, its SHA-256.
@@ -397,7 +432,10 @@ leaves about 20 GiB for the DMZ's. With ZFS, `zfs list` replaces `lvs`.
 - **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
   docs/05-router.md §4, step 6, says.
 - **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
-  returns with the host after a power cut.
+  returns with the host after a power cut; the media VM's only once its card
+  has been passed through and the host has come back from a reboot with it
+  (selfhost-media's docs/01-proxmox.md, section 3). Set to start sooner, a
+  VM that hangs the host as it takes the card hangs it at every boot.
 
 ## 11. Verify
 

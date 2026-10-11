@@ -1103,7 +1103,9 @@ fi
 # skeleton to any file missing at start, which the read-only mount refuses, and
 # then never answers, so all nine must render. It answers the Host values
 # Traefik and Uptime Kuma send and no other, which is what stops a name
-# rebound to the Pi reaching it from a browser elsewhere. Where each tile
+# rebound to the Pi reaching it from a browser elsewhere. Its header is a file
+# of config/static/homepage it serves itself, and its stylesheet asks the
+# browser for nothing else. Where each tile
 # leads is checked with the routes, and its Docker host and container list
 # with the stacks, below.
 if python3 -c 'import yaml' 2>/dev/null; then
@@ -1134,10 +1136,31 @@ conf = bound(srv, "/app/config")
 if len(conf) != 1 or conf[0].get("type") != "bind" or os.path.realpath(conf[0].get("source") or "") != want \
         or not conf[0].get("read_only"):
     problems.append("homepage does not mount config/rendered/homepage read-only at /app/config")
-others = [v for v in srv.get("volumes") or [] if v.get("target") != "/app/config"]
+# Beside its configuration: dashboard-socket-proxy's socket volume, read-only,
+# and the images custom.css draws, each one file of config/static/homepage,
+# read-only, at its own name in /app/public/images, which Homepage serves at
+# /images/. A directory mounted there would hide the files the image ships in
+# it.
+art = os.path.realpath(os.path.join(root, "config/static/homepage")) + os.sep
+served, others = {}, []
+for v in srv.get("volumes") or []:
+    target = str(v.get("target") or "")
+    if target == "/app/config":
+        continue
+    if os.path.dirname(target) != "/app/public/images":
+        others.append(v)
+        continue
+    src = os.path.realpath(str(v.get("source") or ""))
+    if v.get("type") != "bind" or not v.get("read_only") or not src.startswith(art) or not os.path.isfile(src) \
+            or os.path.basename(src) != os.path.basename(target):
+        problems.append("homepage mounts %s at %s: an image it serves is one file of config/static/homepage, "
+                        "mounted read-only at its own name" % (v.get("source") or "nothing", target))
+    else:
+        served[os.path.basename(target)] = src
 if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
-    problems.append("homepage mounts %s beside its configuration, where dashboard-socket-proxy's socket volume, "
-                    "read-only, is all it needs" % (", ".join(str(v.get("target")) for v in others) or "nothing"))
+    problems.append("homepage mounts %s beside its configuration and its images, where dashboard-socket-proxy's "
+                    "socket volume, read-only, is all it needs"
+                    % (", ".join(str(v.get("target")) for v in others) or "nothing"))
 if srv.get("volumes_from"):
     problems.append("homepage takes the mounts of %s by volumes_from, beside its configuration and "
                     "dashboard-socket-proxy's socket volume, which are all it needs" % ", ".join(srv["volumes_from"]))
@@ -1209,6 +1232,23 @@ for f, doc in sorted(docs.items()):
     if named:
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
 
+# custom.css asks the browser for nothing but those images: any other address
+# it names is fetched by every administrator's browser at each visit, and one
+# Homepage does not serve leaves the header empty.
+if "custom.css" not in missing:
+    css = re.sub(r"/\*.*?\*/", "", open(os.path.join(tree, "custom.css"), encoding="utf-8", errors="replace").read(),
+                 flags=re.S)
+    refs = ["".join(m) for m in re.findall(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)""", css)]
+    refs += re.findall(r"""@import\s+["']([^"']*)["']""", css)
+    for ref in refs:
+        if ref.startswith(("data:", "#")):
+            continue
+        name = re.split(r"[?#]", ref[len("/images/"):])[0] if ref.startswith("/images/") else None
+        if name not in served:
+            problems.append("homepage/custom.css names %r, not an image homepage mounts from config/static/homepage "
+                            "(%s): every administrator's browser would ask another address for it, or find nothing"
+                            % (ref, ", ".join(sorted(served)) or "none"))
+
 # The one widget: Uptime Kuma's tally, which reads the status page the
 # monitors step declares, from no other address than its tile's own status
 # asks, and holds nothing but where to look.
@@ -1250,11 +1290,12 @@ for group in groups if isinstance(groups, list) else [groups]:
                                         "status asks" % (name, w["url"], tile.get("siteMonitor") or "nothing"))
 if not tiles:
     problems.append("homepage/services.yaml holds no tile")
-print("\n".join("FAIL " + p for p in problems) or "OK %d" % tiles)
+print("\n".join("FAIL " + p for p in problems) or "OK %d %s" % (tiles, ",".join(sorted(served)) or "-"))
 HOMEPAGEPY
   )"
   case "${homepage}" in
-    OK*) pass "config-render renders the admin dashboard's ${homepage#OK } tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone" ;;
+    OK*) read -r _ hp_tiles hp_art <<<"${homepage}"
+         pass "config-render renders the admin dashboard's ${hp_tiles} tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone; its stylesheet asks for $([[ "${hp_art}" == - ]] && echo "no image" || echo "${hp_art//,/, } alone, one file of config/static/homepage mounted read-only")" ;;
     UNREADABLE|"") bad "could not read homepage from 'docker compose config' - unverified, not passed" ;;
     *) while IFS= read -r line; do
          case "${line}" in
