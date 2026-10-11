@@ -143,8 +143,9 @@ second running at once fails its file. `config/static/convertx/soffice`,
 mounted ahead of the image's own on its `PATH`, takes them in turn
 (AGENTS.md section 5). Uploads and results are deleted after a day, and are
 in no backup. Video is slow on the VM's two cores: a one-minute 1080p clip
-to WebM took over nine minutes in a test. Give the VM 3 GiB before turning
-it on (docs/01-proxmox.md, section 2).
+to WebM took over nine minutes in a test. Give the VM 3 GiB, and a
+ballooning minimum of 2 GiB, before turning it on (docs/01-proxmox.md,
+section 2).
 
 **changedetection.io** (`watch`) fetches each watched page on its schedule
 and notifies on a change. It fetches plainly, without a browser, so a page

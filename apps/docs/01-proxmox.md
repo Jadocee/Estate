@@ -24,7 +24,7 @@ gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` | nothing is passed through here, so either would run it; these are the media VM's, so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in the test, AGENTS.md section 8), and nothing else here is busy for long |
-| Memory (Memory) | 2 GiB; 3 GiB with the `convert` profile; ballooning may stay on | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). No device is passed through, so the balloon can give memory back |
+| Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB); with the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 1.3 GB for the core to 8.8 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
@@ -64,8 +64,11 @@ So the core needs little: 2 GiB leaves Debian, Docker and the page cache
 their share. ConvertX is the exception. Its converters run in the container,
 LibreOffice, calibre and ffmpeg each taking hundreds of megabytes, one file
 at a time, and its `/tmp` is a tmpfs of up to 512 MiB, held in memory. Give
-the VM 3 GiB before adding `convert` to `COMPOSE_PROFILES`: in the VM's
-**Hardware > Memory**, then shut it down and start it from Proxmox.
+the VM 3 GiB, and raise its *Minimum memory* to 2 GiB, before adding
+`convert` to `COMPOSE_PROFILES`: in the VM's **Hardware > Memory**, then shut
+it down and start it from Proxmox. The floor matters as much as the ceiling:
+the balloon may take a guest down to its minimum when the host runs short,
+and a tmpfs and a running LibreOffice are memory it cannot hand back.
 
 The images take the disk, unpacked: SearXNG 382 MB, BentoPDF 401 MB, IT-Tools
 340 MB and CyberChef about 185 MB for the core; PrivateBin 215 MB;
