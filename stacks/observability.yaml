@@ -202,6 +202,11 @@ services:
       - ../config/rendered/homepage:/app/config:ro
       # dashboard-socket-proxy's socket, docker.yaml's one server.
       - dashboard-socket:/run/dashboard:ro
+      # The household's banner, which custom.css draws above the widgets.
+      # Homepage serves /app/public/images at /images/; the file alone, since
+      # the directory holds the image's own, which mounting it would hide.
+      # make reload recreates the container for a changed one (STATIC_READS).
+      - ../config/static/homepage/purplecoral-header.jpg:/app/public/images/purplecoral-header.jpg:ro
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge

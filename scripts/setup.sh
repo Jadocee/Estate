@@ -492,12 +492,14 @@ READ_RECORD="${ROOT}/config/rendered/.readers"
 # acquis.yaml changed by a 'git pull' reached CrowdSec only at its next
 # restart, and so did the socket proxies' configurations and Unbound's. Each
 # counts as part of its service's tree, which makes that service a reader
-# too; validate.sh fails a file mounted from config/static missing here.
+# too, Homepage of config/rendered/homepage as well as its header; validate.sh
+# fails a file mounted from config/static missing here.
 STATIC_READS=(
   "crowdsec|crowdsec/acquis.yaml"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
   "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
   "dozzle|dozzle/dozzle.yml"
+  "homepage|homepage/purplecoral-header.jpg"
   "unbound|unbound/unbound.conf"
 )
 # Every reader the stack step follows, the rendered trees' first, and the

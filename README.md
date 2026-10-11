@@ -265,6 +265,7 @@ matches the resolved address.
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's and Homarr's clients, invitations, the second factor
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard proxy's policy
+│   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
