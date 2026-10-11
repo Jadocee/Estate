@@ -2430,13 +2430,17 @@ Run:
   3840 px: the brand whole at every width and no sideways scroll.
 - **`validate.sh` as changed**: exit 0, 100 OK, no FAIL, its Homepage line
   naming `purplecoral-header.jpg` alone.
+- **Eleven crafted breakages**, each on its own copy, each caught by name:
+  the image's mount removed, made writable, widened to the directory or
+  renamed, or joined by a file from outside `config/static/homepage`; the
+  image deleted; the stylesheet naming another host, importing one, or
+  naming the image by a relative path or another name; the image left out of
+  `STATIC_READS`. Two benign variants passed, 100 OK and no FAIL: the image
+  named in single quotes with a query string, and another host's address in a
+  comment.
 
 Read, not run:
 
-- **The new check's failures**: an image mounted writable, from outside
-  `config/static/homepage`, under another name or not at all; a directory over
-  `/app/public/images`; a stylesheet naming another host, or importing one;
-  the image missing from `STATIC_READS`. The cases were written and not run.
 - **docs/08-proxmox.md's sizing**: arithmetic from the guests' own
   measurements and Proxmox's stated defaults (ballooning's 80% target,
   `ksmtuned`'s fifth, the installer's ZFS cache at a tenth of memory). There
