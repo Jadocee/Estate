@@ -8,7 +8,7 @@ rest of `.env` has working defaults, or is generated.
 | Decide or supply | Why | Where it goes |
 |---|---|---|
 | Which optional services run: `paste`, `convert`, `watch`, any or none | the core - SearXNG, BentoPDF, IT-Tools and CyberChef - always runs; each profile adds a service and its state, and `watch` a second one that fetches from the web | `COMPOSE_PROFILES`, and the same list in the gateway's `APPS_PROFILES` (section 2) |
-| With `convert`, 3 GiB of memory for the VM rather than 2 | ConvertX's converters, and its 512 MiB `/tmp` held in memory | the VM's **Hardware > Memory**, before `convert` is added (docs/01-proxmox.md, section 2) |
+| With `convert`, 3 GiB of memory for the VM rather than 2, and a ballooning minimum of 2 GiB rather than 1 | ConvertX's converters, and its 512 MiB `/tmp` held in memory, which the balloon cannot take back | the VM's **Hardware > Memory**, before `convert` is added (docs/01-proxmox.md, section 2) |
 | With `convert`, which member makes ConvertX's one account | its first visitor makes the only account there will be, and every member then signs in with it | that member opens it straight after the `make reload` that starts it (section 4, step 6) |
 | An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted; without it, as its variable names alone, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
 | An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk; `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
@@ -171,8 +171,8 @@ most of these, nothing more.
      80 and 443 and UDP 443 on public addresses: a page that needs
      JavaScript shows nothing, and a watch on another port or on an address
      at home fails (docs/03-services.md).
-5. Before ConvertX, give the VM 3 GiB of memory (docs/01-proxmox.md,
-   section 2).
+5. Before ConvertX, give the VM 3 GiB of memory and a minimum of 2 GiB
+   (docs/01-proxmox.md, section 2).
 6. **ConvertX** (`convert`) - add `convert` the same way. ConvertX makes its
    first account for whoever opens it first, and refuses every account after
    that one, so the member who means to keep it opens
