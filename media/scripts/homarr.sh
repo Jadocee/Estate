@@ -7,6 +7,9 @@
 #   settings         - the server's, its custom CSS from its own file, its
 #                      background jobs, its search engine, and no invite or
 #                      other key
+#   header           - the banner image atop the boards, uploaded as a media
+#                      named for its content, and the rule naming it that
+#                      ends the custom CSS
 #   apps             - the links on the boards, and what Homarr pings for each
 #   integrations     - the services the boards read, each with its key from
 #                      .env; one whose key is made in its own app waits for it
@@ -167,6 +170,36 @@ OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr", "jellyfin", 
 def js_len(s):
     return len(s.encode("utf-16-le")) // 2
 
+# The images Homarr takes as a media, by the type the upload names, and the
+# most it takes (packages/validation/src/media.ts); nginx in front allows
+# more (client_max_body_size 256M). The type is read from a file's first
+# bytes, never its name.
+MEDIA_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg"}
+MEDIA_MAX = 32 * 1024 * 1024
+
+def image_type(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    head = data[:4096]
+    head = head[3:] if head.startswith(b"\xef\xbb\xbf") else head
+    if re.match(rb"\s*(<\?xml[^>]*\?>\s*)?(<!--.*?-->\s*|<!DOCTYPE[^>\[]*(\[[^\]]*\])?\s*>\s*)*<svg[\s>/]", head, re.S):
+        return "image/svg+xml"
+    return None
+
+# The header image is a media of homarr-converge's, named for its content, and
+# the custom CSS ends with this rule, naming it by the ID Homarr gives it at
+# upload (createId), which custom.css's banner rule draws. Only the account's
+# own medias named so are this script's to replace.
+HEADER = re.compile(r"header-[0-9a-f]{12}\.(png|jpg|webp|gif|svg)")
+HEADER_RULE = ('\n/* header: in dashboard.yaml, uploaded by homarr.sh */\n'
+               ':root { --header-image: url("/api/user-medias/%s"); --header-content: ""; }\n')
+
 
 # --- the declaration -----------------------------------------------------------
 def load():
@@ -240,8 +273,8 @@ def load():
         elif isinstance(node, str):
             yield where, node
 
-    top = mapping("the declaration", doc, {"settings", "css", "search_engines", "groups", "apps", "integrations", "boards",
-                                           "costs"}, ("search_engines", "groups", "apps", "integrations", "boards"))
+    top = mapping("the declaration", doc, {"settings", "css", "header", "search_engines", "groups", "apps", "integrations",
+                                           "boards", "costs"}, ("search_engines", "groups", "apps", "integrations", "boards"))
     for where, s in strings(top, ""):
         rest = s.replace("${DOMAIN}", "")
         if "$" in rest:
@@ -278,6 +311,41 @@ def load():
                 bad("css's %s holds </, which could end Homarr's <style> early" % name)
         if isinstance(settings.get("branding"), dict) and "customCss" in settings["branding"]:
             bad("settings.branding.customCss and css both declare the custom CSS: keep it in the file css names")
+
+    # The header image, a file beside the declaration, which a converge
+    # uploads and the custom CSS draws. Its rule, which names it by an ID of
+    # at most 32 characters (cuid2's longest), ends the CSS, within Homarr's
+    # 16,384.
+    header = None
+    if "header" in top:
+        name = top["header"]
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|svg)", name):
+            bad("header is %r, not the name of a .png, .jpg, .webp, .gif or .svg file beside the declaration" % (name,))
+        else:
+            try:
+                with open(os.path.join(os.path.dirname(env["DECLARATION"]), name), "rb") as f:
+                    data = f.read(MEDIA_MAX + 1)
+            except OSError as exc:
+                bad("header names %s, which cannot be read: %s" % (name, exc.strerror or exc))
+            else:
+                kind = image_type(data)
+                ext = name.rsplit(".", 1)[1].replace("jpeg", "jpg")
+                if len(data) > MEDIA_MAX:
+                    bad("header's %s is over 32 MiB, the most Homarr takes" % name)
+                elif kind is None:
+                    bad("header's %s is, by its first bytes, none of the images Homarr takes: PNG, JPEG, WebP, GIF or SVG" % name)
+                elif MEDIA_TYPES[kind] != ext:
+                    bad("header's %s is, by its first bytes, %s, which its name does not say" % (name, kind))
+                else:
+                    digest = hashlib.sha256(data).hexdigest()
+                    header = {"file": name, "media": "header-%s.%s" % (digest[:12], ext), "type": kind, "bytes": len(data),
+                              "sha256": digest, "rule": HEADER_RULE % "<id>"}
+        if css is None or not all(re.search(r"var\(\s*%s\b" % v, css) for v in ("--header-image", "--header-content")):
+            bad("header names %r, which no stylesheet draws: css's file must use var(--header-image) and var(--header-content),"
+                " as custom.css's banner rule does" % (name,))
+        elif js_len(css) + js_len(HEADER_RULE % ("x" * 32)) > 16384:
+            bad("css's %s and the rule naming the header image are %s characters together, and Homarr keeps 16,384 at most"
+                % (top["css"], format(js_len(css) + js_len(HEADER_RULE % ("x" * 32)), ",")))
 
     engines = mapping("search_engines", top.get("search_engines") or {}, None)
     if not engines:
@@ -526,6 +594,7 @@ def load():
                "apps": {}, "integrations": {}, "boards": {}}
         if css is not None:
             out["settings"]["branding"]["customCss"] = css
+        out["header"] = header
         for key, a in apps.items():
             if enabled(a):
                 out["apps"][key] = {"name": a["name"], "href": sub(a["href"]), "pingUrl": sub(a["ping"]) if a.get("ping") else None,
@@ -623,8 +692,8 @@ class Homarr:
         self.said = False
 
     # nginx answers 502 until Next.js listens, a little after the healthcheck
-    # can first pass.
-    def request(self, method, path, body=None, form=None):
+    # can first pass, before the request reaches Homarr.
+    def request(self, method, path, body=None, form=None, raw=None):
         headers = {"Accept": "application/json"}
         if self.key:
             headers["ApiKey"] = self.key
@@ -633,6 +702,8 @@ class Homarr:
             data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
         elif form is not None:
             data, headers["Content-Type"] = urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded"
+        elif raw is not None:
+            data, headers["Content-Type"] = raw
         deadline = time.monotonic() + 120
         while True:
             try:
@@ -654,6 +725,10 @@ class Homarr:
             status, raw = self.request("GET", "/api/trpc/%s%s" % (proc, "" if data is None else "?input=" + urllib.parse.quote(json.dumps({"json": data}))))
         else:
             status, raw = self.request("POST", "/api/trpc/" + proc, body={"json": data})
+        return self.answer(proc, status, raw)
+
+    @staticmethod
+    def answer(proc, status, raw):
         try:
             doc = json.loads(raw)
         except ValueError:
@@ -665,6 +740,26 @@ class Homarr:
 
     q = lambda self, proc, data=None: self.trpc(proc, data, True)
     m = lambda self, proc, data=None: self.trpc(proc, data, False)
+
+    # One file, as Homarr's own upload sends it: tRPC hands multipart form
+    # data to the procedure as it is, untransformed, and answers as for any
+    # other call (@trpc/server 11.18.0, formDataContentTypeHandler).
+    def upload(self, name, kind, content):
+        boundary = "homarr-sh-" + secrets.token_hex(16)
+        body = b"".join((b"--%s\r\n" % boundary.encode(),
+                         b'Content-Disposition: form-data; name="files"; filename="%s"\r\n' % name.encode(),
+                         b"Content-Type: %s\r\n\r\n" % kind.encode(), content, b"\r\n--%s--\r\n" % boundary.encode()))
+        status, raw = self.request("POST", "/api/trpc/media.uploadMedia", raw=(body, "multipart/form-data; boundary=" + boundary))
+        return self.answer("media.uploadMedia", status, raw)
+
+    # What a browser is given at a media's address, with no session: the
+    # route asks for none (apps/nextjs/src/app/api/user-medias/[id]/route.ts).
+    def media(self, media_id):
+        try:
+            with self.opener.open(urllib.request.Request(self.base + "/api/user-medias/" + media_id), timeout=60) as r:
+                return r.status, r.headers.get("Content-Type"), r.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers.get("Content-Type"), exc.read()
 
 
 # --- bootstrap ---------------------------------------------------------------------
@@ -754,14 +849,16 @@ def bootstrap():
 
 
 # --- converge and check --------------------------------------------------------------
-def settings_part(api, want):
+def settings_part(api, want, unknown=()):
+    """Every server setting as declared but those in unknown, (key, field) pairs left as Homarr has them."""
     have = api.q("serverSettings.getAll") or {}
     wrong = lambda: {(k, f): (have.get(k) or {}).get(f) for k, fs in want.items() for f, v in fs.items()
-                     if (have.get(k) or {}).get(f) != v}
+                     if (k, f) not in unknown and (have.get(k) or {}).get(f) != v}
+    want = {k: dict(fs, **{f: (have.get(k) or {}).get(f) for kk, f in unknown if kk == k}) for k, fs in want.items()}
     off = wrong()
     if not off:
-        say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s"
-            % listed(want))
+        say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s%s"
+            % (listed(want), "; %s not compared" % listed("%s.%s" % kf for kf in unknown) if unknown else ""))
         return
     # A long text, as the custom CSS is, is shown by its length and digest.
     def brief(v):
@@ -778,6 +875,91 @@ def settings_part(api, want):
             fail("Homarr did not keep the server settings %s" % listed("%s.%s" % kf for kf in kept))
         else:
             say("SET", "the server settings %s" % listed("%s.%s" % kf for kf in off))
+
+# The header image comes before the settings, since the custom CSS names it
+# by the ID Homarr gives it at upload. It is judged by what a browser is given
+# at that address: the bytes themselves, but for an SVG, which Homarr rewrites
+# as it serves it (DOMPurify). Those it replaces are removed only once the CSS
+# has moved off them, by header_prune.
+def header_medias(api):
+    found, page = [], 1
+    while True:
+        got = api.q("media.getPaginated", {"page": page, "pageSize": 100, "search": "header-", "includeFromAllUsers": False}) or {}
+        found += got.get("items") or []
+        if not got.get("items") or len(found) >= (got.get("totalCount") or 0):
+            return [m for m in found if HEADER.fullmatch(m.get("name") or "")]
+        page += 1
+
+def header_part(api, want):
+    """The header image's media ID, or None, and the account's header images to remove once the CSS is set."""
+    def wrong(m):
+        if (m.get("contentType"), m.get("size")) != (want["type"], want["bytes"]):
+            return "it is %s bytes of %s" % (m.get("size"), m.get("contentType"))
+        status, kind, body = api.media(m["id"])
+        if status != 200:
+            return "its address answers HTTP %d" % status
+        if (kind or "").split(";")[0].strip() != want["type"]:
+            return "its address serves %s" % kind
+        if want["type"] != "image/svg+xml" and hashlib.sha256(body).hexdigest() != want["sha256"]:
+            return "its address serves other bytes"
+        return None
+    have = header_medias(api)
+    css = ((api.q("serverSettings.getAll") or {}).get("branding") or {}).get("customCss") or ""
+    good, why = None, []
+    if want:
+        # The one the stored CSS names first, so that a second copy never
+        # moves it.
+        for m in sorted((m for m in have if m["name"] == want["media"]), key=lambda m: m["id"] not in css):
+            what = wrong(m)
+            if what is None:
+                good = m
+                break
+            why.append("%s: %s" % (m["id"], what))
+    stale = [m for m in have if good is None or m["id"] != good["id"]]
+    if good and not stale:
+        say("OK", "the header image %s is in Homarr as %s, served at /api/user-medias/%s%s"
+            % (want["file"], want["media"], good["id"], "" if want["type"] == "image/svg+xml" else " byte for byte"))
+    if want and not good:
+        drift("the header image %s is not in Homarr as %s%s%s" % (
+            want["file"], want["media"], " (%s)" % "; ".join(why) if why else "",
+            ", so the custom CSS, which names it by the ID Homarr gives it, is compared once it is" if mode == "check" else ""))
+    if stale:
+        drift("header images %s: %s" % ("besides %s (%s), which the custom CSS names" % (good["name"], good["id"]) if good
+                                         else "nothing declares", listed("%s (%s)" % (m["name"], m["id"]) for m in stale)))
+    if mode == "check":
+        return (good or {}).get("id"), []
+    if not want or good:
+        return (good or {}).get("id"), stale
+    with open(os.path.join(os.path.dirname(env["DECLARATION"]), want["file"]), "rb") as f:
+        content = f.read()
+    if hashlib.sha256(content).hexdigest() != want["sha256"]:
+        fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
+        return None, []
+    ids = api.upload(want["media"], want["type"], content) or []
+    made = ids[0] if len(ids) == 1 and isinstance(ids[0], str) else ""
+    # The ID goes into the CSS, so it must be what createId makes.
+    if not re.fullmatch(r"[a-z0-9]{1,32}", made):
+        fail("Homarr answered the header image's upload with %s, not one media's ID" % json.dumps(ids)[:120])
+        return None, []
+    what = wrong({"id": made, "contentType": want["type"], "size": want["bytes"]})
+    if what:
+        # Removed again, and the CSS left naming the image it had.
+        fail("Homarr took the header image as %s, and %s" % (made, what))
+        return None, [{"id": made, "name": want["media"]}]
+    say("SET", "the header image %s, uploaded as %s, at /api/user-medias/%s" % (want["file"], want["media"], made))
+    return made, stale
+
+def header_prune(api, stale):
+    if not stale:
+        return
+    for m in stale:
+        api.m("media.deleteMedia", {"id": m["id"]})
+    left = {m["id"] for m in header_medias(api)}
+    kept = [m for m in stale if m["id"] in left]
+    if kept:
+        fail("Homarr kept the header images %s" % listed(m["name"] for m in kept))
+    else:
+        say("SET", "removed the header images %s" % listed("%s (%s)" % (m["name"], m["id"]) for m in stale))
 
 def jobs_part(api):
     def read():
@@ -1318,7 +1500,15 @@ def converge(want):
              " then make dashboard; everything in it is declared" % (step, env["CONFIG_ROOT"]))
         return
     say("OK", "Homarr's onboarding is finished")
-    settings_part(api, want["settings"])
+    media_id, stale = header_part(api, want["header"])
+    settings, unknown = want["settings"], ()
+    if want["header"] and media_id:
+        settings = dict(settings, branding=dict(settings["branding"],
+                                                customCss=settings["branding"]["customCss"] + HEADER_RULE % media_id))
+    elif want["header"]:
+        unknown = (("branding", "customCss"),)
+    settings_part(api, settings, unknown)
+    header_prune(api, stale)
     jobs_part(api)
     search_part(api, want["search_engines"])
     app_ids, extra_apps = apps_part(api, want["apps"])

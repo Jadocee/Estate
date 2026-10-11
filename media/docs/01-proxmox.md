@@ -15,6 +15,12 @@ shell on the host use its **Shell** (the node, then Shell).
 
 Debian 13 (trixie) is what the scripts are written and tested against.
 
+The host this is written for is a desktop PC: an AMD Ryzen 5 2600 (Zen+, 6
+cores and 12 threads, AVX2 but no AVX-512, and no integrated graphics), 16 GB
+of DDR4, and the GeForce GTX 1070 Ti that section 3 passes to this VM, which
+is also the card the host boots on. Its memory sets this VM's, below, and its
+lack of integrated graphics sets how the card is handed over (section 3).
+
 In the web UI, **Create VM** (top right) asks for these settings tab by tab;
 tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
 choose the Debian 13 netinst ISO, which the host downloads for itself (the
@@ -23,11 +29,39 @@ gateway's docs/08-proxmox.md, section 10).
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` | PCIe passthrough, section 3, needs both |
-| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides |
-| Memory (Memory) | 8 GiB; 4 GiB for the core alone | Jellyfin transcoding, Chromium, Tdarr and Dispatcharr's Postgres are the large consumers |
+| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 for the three LAN VMs, with the DMZ's, fit the host's 12 threads |
+| Memory (Memory) | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** in the VM's Options left off until section 3's passthrough is proven - the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing - then yes | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
+
+**Memory.** This VM gets 6 GiB, and once the card is passed through all of
+it is pinned for the card's use, so none of it goes back to the host while
+the VM idles (section 3). On this host's 16 GB, a little under 16 GiB as
+Linux sees it, the guests share:
+
+| Guest | Memory |
+|---|---|
+| Proxmox itself | about 2 GiB, the minimum Proxmox states for itself, with its root on `ext4` and the guests' disks on LVM-thin, `local-lvm` (the gateway's docs/08-proxmox.md, section 3): not ZFS, whose cache would take memory the guests need |
+| this VM | 6 GiB, pinned |
+| the personal VM | 3 GiB, ballooning down to 2 GiB (its own docs/01-proxmox.md) |
+| the apps VM | 2 GiB, ballooning down to 1 GiB; 3 GiB, down to 2 GiB, with its `convert` profile |
+| the DMZ's VMs | what remains, about 1 GiB each |
+
+That is 13 GiB before the DMZ's VMs, 14 with `convert`, and 15 or 16 with
+the DMZ's two: ballooning and KSM, which Proxmox runs by itself (`ksmtuned`),
+take back what the other guests are not using. The core and the default
+profiles should idle well under 6 GiB, since Jellyfin transcodes on the card
+rather than in memory; that is reckoned, not yet measured on the VM
+(AGENTS.md section 7, item 38). The 8 GiB this VM was given before was an allowance for
+Tdarr, Dispatcharr and transcoding on the CPU, which a 16 GB host cannot give
+beside the other guests: turn on the `tdarr` or `iptv` profile only once the
+host has more memory. The core alone, with no profile on, runs in 4 GiB.
+
+The cheapest change in the whole system is the host's memory. 32 GB of
+DDR4, two 16 GB modules or two more 8 GB ones where the board has free slots,
+gives this VM its 8 GiB back and the personal VM its 4 GiB, with room to
+spare.
 
 Then, in the VM:
 
@@ -164,6 +198,22 @@ fine for direct play and one or two software transcodes. With one, add the
 matching file to `COMPOSE_FILE` in `.env` - and not before, because a
 `devices:` entry for an absent device stops the container starting at all.
 
+First, the host's firmware, in its setup screen as the PC starts (Del or F2
+on most boards). The names vary by board and firmware version; these are the
+usual ones on an AMD board such as this host's:
+
+- **SVM Mode** on: any VM needs it.
+- **IOMMU** set to Enabled, not Auto, under AMD CBS > NBIO Common Options on
+  many boards.
+- **Above 4G Decoding** on: the card's memory is mapped there.
+- **CSM** off, so the host boots by UEFI alone and the card starts through
+  its UEFI GOP.
+- **Restore on AC Power Loss** set to Power On, so the host comes back after
+  a power cut.
+- The card in the top x16 slot, the one wired to the CPU, where it normally
+  gets an IOMMU group of its own: check it as the NVIDIA steps below do
+  before passing it through.
+
 Both vendors need IOMMU on the host first, set in the node's Shell:
 
 ```bash
@@ -176,8 +226,10 @@ proxmox-boot-tool refresh
 printf 'vfio\nvfio_iommu_type1\nvfio_pci\n' >> /etc/modules
 update-initramfs -u -k all
 reboot
-dmesg | grep -e DMAR -e IOMMU          # "IOMMU enabled"
+dmesg | grep -e DMAR -e IOMMU -e AMD-Vi   # "IOMMU enabled"; on AMD, "AMD-Vi: Interrupt remapping enabled"
 ```
+
+This host's root is `ext4`, not ZFS, so it boots with GRUB.
 
 ### Intel iGPU (Quick Sync)
 
@@ -225,13 +277,35 @@ update-initramfs -u -k all && reboot
 lspci -nnk -s 01:00 | grep 'in use'                         # vfio-pci, twice
 ```
 
+The address, `01:00` here, is the board's: on this host's AMD board it may
+well be another, and every command here and below takes the one `lspci`
+prints at the start of the card's line.
+
 Another device in the card's IOMMU group would have to go to the VM with it:
-move the card to another slot rather than pass that device too. If the host
-boots on the card, with no integrated graphics or with them off in the
-firmware, the firmware's framebuffer keeps part of the card's memory, and the
-host's `dmesg` shows `BAR 1: can't reserve`. Add `initcall_blacklist=sysfb_init`
-to the kernel command line, where the IOMMU options went. The host's console
-then goes dark; the web UI and SSH carry on.
+move the card to another slot rather than pass that device too.
+
+**This host boots on the card.** The Ryzen 5 2600 has no integrated graphics,
+so the GTX 1070 Ti is the host's own display as well. The firmware's
+framebuffer on it keeps part of the card's memory, and the host's `dmesg` then
+shows `BAR 1: can't reserve` when the VM starts, and the card fails in the
+VM. So the kernel must leave that framebuffer alone: on this host the line in
+`/etc/default/grub` reads, in full,
+
+```
+GRUB_CMDLINE_LINUX_DEFAULT="quiet iommu=pt initcall_blacklist=sysfb_init"
+```
+
+then `update-grub` and a reboot. From then on the host's screen goes dark as
+its kernel starts, and stays dark while the card is `vfio-pci`'s: the host is
+reached through its web UI and SSH, from `ADMIN_SUBNET` (the gateway's
+docs/08-proxmox.md, section 8). If neither answers, bring the screen back
+for one boot by hand. The firmware still drives the card until the kernel
+starts, so the GRUB menu shows (Esc as the host starts, if it does not):
+press `e` on the first entry, delete `initcall_blacklist=sysfb_init` from the
+line that begins `linux`, and press Ctrl-X. That boot has a console and no
+working passthrough; mend what kept the network away, then reboot as normal.
+This is why the VM's **Start at boot** stays off until passthrough is proven
+(section 1).
 
 Pass the card to the VM with ballooning off. Passthrough pins all of the VM's
 memory for the card's DMA, so a balloon could never give any back, and the
@@ -344,7 +418,10 @@ play.
 | AV1 | no | no |
 
 What the card does not decode, the CPU does, and the card still encodes the
-result.
+result. On this host that is AV1 above all: this VM's four threads of a Zen+
+CPU decode it in software, and a 4K AV1 stream may be more than they decode as
+fast as it plays. Direct play, to a client that decodes AV1 itself, needs no
+decoding here at all.
 
 The same file gives Tdarr and Dispatcharr the card. Each uses it as its own
 settings say: a Tdarr flow that encodes with `hevc_nvenc`, on a node given
@@ -415,6 +492,11 @@ If Proxmox's firewall shuts SSH out instead, the console still works, and on
 the host the VM's **Firewall > Options > Firewall: No** lifts that layer at
 once while table inet media stays in force. Then print and write the file
 again, as section 6 says.
+
+Every console here is the web UI's. The host's own screen is dark once the
+card is the VM's (section 3), so the VM's Console tab, in the host's web UI
+from `ADMIN_SUBNET`, is the way in. If the host's web UI is out of reach as
+well, section 3's GRUB edit gives the host its screen back for one boot.
 
 ## 6. Proxmox's firewall around the VM
 

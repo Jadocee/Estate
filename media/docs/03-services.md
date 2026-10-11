@@ -250,7 +250,8 @@ background jobs, held on and at Homarr's own schedules.
 `make dashboard` applies the file, as the `dashboard` step of `make setup` and
 `make reload` does; `make smoke` runs `homarr.sh --check`, which names every
 difference in all of that and changes nothing. Trusted certificates, custom
-widgets, the assistant's configuration and uploaded images are not read. A
+widgets, the assistant's configuration and uploaded images other than the
+header image are not read. A
 change made in Homarr's own UI is undone by the next reload: to change a
 board, edit the file and run `make dashboard`. Positions are cells on a
 12-column layout, and a 3-column one for phones. `homarr.sh --expected` prints
@@ -309,6 +310,20 @@ not converge; `make validate` runs it.
   `<style>` early; `make smoke` names a CSS changed in Homarr's settings by
   its length and the start of its SHA-256, which `sha256sum` prints for the
   file.
+- **Its header** is the household's purplecoral banner, across the top of each
+  board, as wide as its cards and with their corners. Its height follows the
+  window's width, up to 208 pixels, and goes past that only where a slimmer
+  strip would crop the brand. The image is `purplecoral-header.jpg` beside the
+  declaration, which `header:` names. Homarr gives an image an address only
+  when it is uploaded, so `make dashboard` uploads it as one of
+  `homarr-converge`'s own images, named for its content, ends the custom CSS
+  with a rule naming that address, and removes the image it replaced; the
+  banner rule in `custom.css` draws it, and draws nothing without that rule.
+  To change it, replace the file, or name another PNG, JPEG, WebP, GIF or SVG
+  of up to 32 MiB, and run `make dashboard`. `make validate` refuses a file
+  Homarr would not take, or a stylesheet that no longer draws it, and
+  `make smoke` names an image missing from Homarr, one left over, or one whose
+  address does not serve the file's bytes.
 - **Its own account.** `homarr-converge` is Homarr's only local account and
   its only administrator, and exists for the script. Homarr offers no sign-in
   with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never

@@ -115,7 +115,8 @@ Three more carry what the household meets:
   card cannot do is named, never enabled, and `make smoke` repeats the proof
   daily.
 - **One page for the household.** Homarr, with the `homarr` profile, is the
-  dashboard at `mediahub.${DOMAIN}`. It signs in through Authentik alone: the
+  dashboard at `mediahub.${DOMAIN}`, each board under the household's
+  purplecoral banner. It signs in through Authentik alone: the
   household's group lands on a media board it may only view, with Seerr one
   click away for requests, Jellystat's count of recent plays and a table of
   what the server costs to run, and administrators on a board for the
