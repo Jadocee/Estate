@@ -181,9 +181,10 @@ Authentik session first and then for the app's own login.
    device or WireGuard peer: Authentik asks for the password and the second
    factor, and Homarr opens on the media board for `jellyfin-users` and on the
    admin board for `gateway-admins`. Authentik refuses anyone in neither
-   group. Nothing is set in Homarr's own UI: edit
-   `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
-   look, then `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
+   group. Each board opens under the household's banner, the image beside
+   the declaration that `header:` names. Nothing is set in Homarr's own UI:
+   edit `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for
+   the look, then `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
    ship as `null`, so the media board's cost summary shows dashes until the
    household's figures are in.
    Jellyfin's, Seerr's, Jellystat's, autobrr's and Bazarr's widgets wait for

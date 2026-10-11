@@ -1613,6 +1613,20 @@ homarr_rc=0
 "${ROOT}/scripts/homarr.sh" --expected > "${work}/homarr.json" 2>&1 || homarr_rc=$?
 case "${homarr_rc}" in
   0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone"
+     # The header image's checks are --expected's; this says what passed.
+     header="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+h = d.get("header")
+if h:
+    n = lambda s: len(s.encode("utf-16-le")) // 2
+    css = n(d["settings"]["branding"]["customCss"] or "") + n(h["rule"].replace("<id>", "x" * 32))
+    kind = {"image/png": "a PNG", "image/jpeg": "a JPEG", "image/webp": "a WebP", "image/gif": "a GIF",
+            "image/svg+xml": "an SVG"}[h["type"]]
+    print("config/static/homarr/%s, the header image, is %s of %s bytes, as Homarr takes, and with the rule naming it"
+          " the custom CSS is at most %s of the 16,384 characters Homarr keeps"
+          % (h["file"], kind, format(h["bytes"], ","), format(css, ",")))' "${work}/homarr.json" 2>/dev/null)" || true
+     [[ -z "${header}" ]] || pass "${header}"
      python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("\n".join((d.get("notes") or []) + (d.get("waiting") or [])))' \
        "${work}/homarr.json" 2>/dev/null |
        while IFS= read -r line; do

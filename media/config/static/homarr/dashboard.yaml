@@ -24,6 +24,15 @@ settings:
 # dashboard.
 css: custom.css
 
+# The household's banner across the top of every board: the image named here,
+# beside this file. homarr.sh uploads it to Homarr as a media named for its
+# content (header-, the start of its SHA-256), removes the one it replaces,
+# and ends the custom CSS with a rule naming its address, which Homarr gives
+# only at upload; custom.css's banner rule draws it. Homarr takes PNG, JPEG,
+# WebP, GIF or SVG up to 32 MiB (packages/validation/src/media.ts at v2.4.0).
+# To change it, replace the file or name another, then make dashboard.
+header: purplecoral-header.jpg
+
 # One search engine, the library's. Homarr seeds Google's, YouTube's and its
 # documentation's again at every start that finds none (packages/db/
 # migrations/seed.ts at v2.4.0), so none would not last past a restart; this
