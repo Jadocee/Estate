@@ -1482,9 +1482,15 @@ ahead of the code.
    login of its own: a tile for each admin tool with its live status, Uptime
    Kuma's tally of monitors up and down, a tile for every container with its
    state (select the state for its CPU, memory and traffic), and the Pi's CPU,
-   memory, disk, temperature and uptime. Nothing needs setting. Add a tool's
-   tile in `config/templates/homepage/services.yaml.tmpl` and `make reload`;
+   memory, disk, temperature and uptime. Its Security group summarises
+   CrowdSec: detections and AppSec blocks in the last day, what is in
+   simulation, the bans in force and the community blocklist's size, then the
+   scenarios and sources seen most and the newest alerts, from a summary
+   the schedule step's `gateway-crowdsec-summary.timer` writes every two
+   minutes. Nothing needs setting. Add a tool's tile in
+   `config/templates/homepage/services.yaml.tmpl` and `make reload`;
    `make validate` fails one whose link no route takes from the admin range, or
    whose status asks something other than that route's monitor, and a container
    the stacks run without its tile. It holds no credential, so it shows no
-   tool's own figures (docs/03-security.md).
+   tool's own figures but that summary, which the host writes for it
+   (docs/03-security.md).

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs the gateway's scheduled host maintenance: log rotation, archive
-# pruning, the nightly backup and the weekly restore drill, the off-box
-# heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's weekly
-# list when GEO_ALLOW is.
+# pruning, the nightly backup and the weekly restore drill, the admin
+# dashboard's summary of CrowdSec, the off-box heartbeat when HEARTBEAT_URL is
+# set, and the WireGuard geoblock's weekly list when GEO_ALLOW is.
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design
@@ -122,6 +122,43 @@ TIMER
 
 systemctl daemon-reload
 systemctl enable --now gateway-log-prune.timer
+
+# The admin dashboard's Security group: CrowdSec's last day and its active
+# decisions, as the file Homepage serves from gw_dashboard_security
+# (scripts/crowdsec-summary.sh). Every two minutes, at half past, clear of the
+# jobs that start on the minute. No OnFailure= and no push monitor: it is a
+# view, a run that fails leaves the last summary in place, and the dashboard
+# shows how old that is. CrowdSec's own outage is the smoke test's and the
+# heartbeat's to raise. One run now, so the dashboard need not wait for the
+# first tick.
+cat >/etc/systemd/system/gateway-crowdsec-summary.service <<CSSUMMARY
+[Unit]
+Description=Summarise CrowdSec for the admin dashboard's Security group
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=${ROOT}/scripts/crowdsec-summary.sh
+Nice=10
+TimeoutStartSec=3min
+CSSUMMARY
+
+cat >/etc/systemd/system/gateway-crowdsec-summary.timer <<'CSSUMMARYTIMER'
+[Unit]
+Description=Two-minute summary of CrowdSec for the admin dashboard
+
+[Timer]
+OnCalendar=*:0/2:30
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+CSSUMMARYTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-crowdsec-summary.timer
+systemctl start --no-block gateway-crowdsec-summary.service
 
 # Nothing scheduled a backup, so the drill below had nothing to verify and
 # exited "No backup found" every Sunday. Nightly, an hour before the drill.
@@ -535,6 +572,7 @@ Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations
   gateway-smoke.timer                   daily at 07:30, --strict
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
+  gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00
   ${OFFBOX}
