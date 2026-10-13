@@ -163,11 +163,12 @@ services:
       traefik.http.services.status.loadbalancer.server.port: "3001"
 
   # The admin dashboard at admin.${DOMAIN}: a tile, a live status and a link
-  # for each admin tool, Uptime Kuma's tally from its status page, every
-  # container's state, and the Pi's own CPU, memory, disk, temperature and
-  # uptime. It reads config/rendered/homepage, which config-render writes from
-  # config/templates/homepage, read-only, as nobody, with no capabilities and
-  # no port of its own. It holds no credential and is on no socket network:
+  # for each admin tool, Uptime Kuma's tally from its status page, a Security
+  # group summarising CrowdSec, every container's state, and the Pi's own CPU,
+  # memory, disk, temperature and uptime. It reads config/rendered/homepage,
+  # which config-render writes from config/templates/homepage, read-only, as
+  # nobody, with no capabilities and no port of its own. It holds no
+  # credential and is on no socket network:
   # every other widget for a tool here wants that tool's admin password or a
   # token, and docker-socket-proxy would make it a fourth reader of every
   # container's environment. Docker reaches it through dashboard-socket-proxy
@@ -207,6 +208,12 @@ services:
       # the directory holds the image's own, which mounting it would hide.
       # make reload recreates the container for a changed one (STATIC_READS).
       - ../config/static/homepage/purplecoral-header.jpg:/app/public/images/purplecoral-header.jpg:ro
+      # The Security group's summary of CrowdSec, which the host's
+      # gateway-crowdsec-summary.timer writes and Homepage serves at
+      # /security/crowdsec.json for its own widgets to read. A volume, not a
+      # file, since each summary replaces the last by a rename, which a mount
+      # of the file alone would never see.
+      - dashboard-security:/app/public/security:ro
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge
@@ -297,3 +304,6 @@ volumes:
   dashboard-socket:
     external: true
     name: gw_dashboard_socket
+  dashboard-security:
+    external: true
+    name: gw_dashboard_security

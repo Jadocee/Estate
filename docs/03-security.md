@@ -1047,8 +1047,9 @@ stopped recording its checks
 
 `admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
 tool, with its link and a live status, Uptime Kuma's tally of monitors up and
-down, a tile for every container the gateway runs with its state, and above them
-the Pi's own CPU, memory, disk, temperature and uptime. It is Homepage,
+down, a Security group summarising CrowdSec, a tile for every container the
+gateway runs with its state, and above them the Pi's own CPU, memory, disk,
+temperature and uptime. It is Homepage,
 configured from `config/templates/homepage`, which config-render renders into
 `config/rendered/homepage`; Homepage reads that directory read-only, tiles at
 each request and settings when the page is rebuilt.
@@ -1062,13 +1063,44 @@ The dashboard would then hold the keys to everything it shows, and Homepage
 hands its configuration to every browser that passes `chain-admin`: its settings
 in the page, its tiles from its API. So there is no provider key, cluster or
 Proxmox token, no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in,
-and one widget: Uptime Kuma's tally of monitors up and down, read from the
-status page the monitors step declares, which Kuma serves without a login
-(below). `make validate` fails any other widget, and any key in the tree named
-for a credential. The Pi's figures come from the resources widget, which needs
+and one widget for a tool: Uptime Kuma's tally of monitors up and down, read
+from the status page the monitors step declares, which Kuma serves without a
+login (below). Beside it are the Security group's, which read a summary
+Homepage serves itself (below). `make validate` fails any other widget, and any
+key in the tree named for a credential. The Pi's figures come from the resources widget, which needs
 none: inside the container, `/proc`, the root filesystem and
 `/sys/class/thermal` are the host's, so it shows the Pi's CPU, memory and
 uptime, the disk Docker keeps its data on, and the SoC's temperature.
+
+**The Security group, from a summary.** CrowdSec's own widget signs in to the
+LAPI as a machine, and a machine can add and delete decisions, so Homepage
+never holds one. `gateway-crowdsec-summary.timer` runs
+`scripts/crowdsec-summary.sh` on the host every two minutes instead: `cscli`,
+inside `gw-crowdsec` and on the credentials CrowdSec already holds, lists the
+last day's alerts and counts the active decisions by origin, and the script
+writes what the group shows into `gw_dashboard_security`. Homepage mounts that
+volume read-only and serves it at `/security/crowdsec.json`, and its widgets
+read it at `homepage:3000`, so they hold nothing and the browser asks
+`admin.${DOMAIN}` alone. The group shows:
+
+- the detections of the last 24 hours: alerts from CrowdSec's scenarios and
+  AppSec's rules, never a decision made by hand or pulled from the Central API;
+- of them, AppSec's blocks;
+- what the scenarios in simulation saw, which no bouncer acted on;
+- the bans in force from here, the detections' and those made by hand, and the
+  community blocklist's size, as the LAPI counts them;
+- the five scenarios seen most and the five newest alerts, each from a
+  scenario in simulation marked so, and the five sources detected most, each
+  with its country and network.
+
+Each summary replaces the last by a rename, so Homepage serves one or the
+other, never half; a run that cannot read CrowdSec leaves the last one, and
+*Updated* shows its age. Homepage serves only the files its public directory
+held at its start, so `host-prep.sh` seeds a placeholder before the stack
+step starts it. `make validate` fails a widget there that asks another address
+or carries anything but how to show the summary, and a mount there other than
+that volume, read-only; `make smoke` reads the summary through Homepage's own
+proxy, as a browser's request does, and fails one more than ten minutes old.
 
 **Containers, read narrowly.** The Containers group has a tile for every
 container the stacks keep running, with its state, and its CPU, memory and

@@ -11,8 +11,9 @@ access — it does nothing for a device that stays at home; see
 Dozzle and Vector (live logs and a durable archive), Uptime Kuma (every route,
 service and scheduled job watched, with its monitors declared in the
 repository), Homepage (the admin dashboard: every admin tool's link and live
-status, Uptime Kuma's tally, every container's state, and the Pi's own
-figures, holding no credential), and docker-socket-proxy (no raw socket
+status, Uptime Kuma's tally, a Security group summarising CrowdSec, every
+container's state, and the Pi's own figures, holding no credential), and
+docker-socket-proxy (no raw socket
 exposure), with a narrower one for the dashboard: the container list and its
 stats, and nothing else.
 
@@ -291,6 +292,7 @@ matches the resolved address.
 │   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
 │   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
+│   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
 │   ├── check-tags.sh         registry drift for every pinned image
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently

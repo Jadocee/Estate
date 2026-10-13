@@ -1105,9 +1105,11 @@ fi
 # Traefik and Uptime Kuma send and no other, which is what stops a name
 # rebound to the Pi reaching it from a browser elsewhere. Its header is a file
 # of config/static/homepage it serves itself, and its stylesheet asks the
-# browser for nothing else. Where each tile
-# leads is checked with the routes, and its Docker host and container list
-# with the stacks, below.
+# browser for nothing else. Its Security group reads a summary of CrowdSec,
+# which the host writes into gw_dashboard_security and Homepage serves itself,
+# so those widgets ask Homepage's own address and hold nothing. Where each
+# tile leads is checked with the routes, and its Docker host and container
+# list with the stacks, below.
 if python3 -c 'import yaml' 2>/dev/null; then
   compose config --format json >"${RENDERED}/homepage.json" 2>/dev/null
   homepage="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/homepage.json" "${ROOT}" "${RENDERED}" 2>&1 <<'HOMEPAGEPY'
@@ -1117,9 +1119,11 @@ from urllib.parse import urlsplit
 compose, root, rendered = sys.argv[1:4]
 domain = os.environ["DOMAIN"]
 try:
-    services = json.load(open(compose))["services"]
+    model = json.load(open(compose))
+    services = model["services"]
 except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
+volumes = model.get("volumes") or {}
 srv, render = services.get("homepage"), services.get("config-render") or {}
 if srv is None:
     sys.exit(print("FAIL no homepage service serves the admin dashboard"))
@@ -1136,16 +1140,28 @@ conf = bound(srv, "/app/config")
 if len(conf) != 1 or conf[0].get("type") != "bind" or os.path.realpath(conf[0].get("source") or "") != want \
         or not conf[0].get("read_only"):
     problems.append("homepage does not mount config/rendered/homepage read-only at /app/config")
-# Beside its configuration: dashboard-socket-proxy's socket volume, read-only,
-# and the images custom.css draws, each one file of config/static/homepage,
+# Beside its configuration: dashboard-socket-proxy's socket volume, read-only;
+# the images custom.css draws, each one file of config/static/homepage,
 # read-only, at its own name in /app/public/images, which Homepage serves at
-# /images/. A directory mounted there would hide the files the image ships in
-# it.
+# /images/, since a directory mounted there would hide the files the image
+# ships in it; and the Security group's summary of CrowdSec, the volume
+# gw_dashboard_security, read-only at /app/public/security, which Homepage
+# serves at /security/ and the host alone writes.
 art = os.path.realpath(os.path.join(root, "config/static/homepage")) + os.sep
-served, others = {}, []
+SUMMARY_DIR, SUMMARY_URL = "/app/public/security", "http://homepage:3000/security/crowdsec.json"
+served, others, summary = {}, [], []
 for v in srv.get("volumes") or []:
     target = str(v.get("target") or "")
     if target == "/app/config":
+        continue
+    if target == SUMMARY_DIR:
+        name = (volumes.get(str(v.get("source") or "")) or {}).get("name")
+        if v.get("type") != "volume" or not v.get("read_only") or name != "gw_dashboard_security":
+            problems.append("homepage mounts %s at %s: the Security group's summary is the volume "
+                            "gw_dashboard_security, read-only, which the host alone writes"
+                            % (name or v.get("source") or "nothing", target))
+        else:
+            summary.append(v)
         continue
     if os.path.dirname(target) != "/app/public/images":
         others.append(v)
@@ -1158,8 +1174,8 @@ for v in srv.get("volumes") or []:
     else:
         served[os.path.basename(target)] = src
 if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
-    problems.append("homepage mounts %s beside its configuration and its images, where dashboard-socket-proxy's "
-                    "socket volume, read-only, is all it needs"
+    problems.append("homepage mounts %s beside its configuration, its images and its summary, where "
+                    "dashboard-socket-proxy's socket volume, read-only, is all it needs"
                     % (", ".join(str(v.get("target")) for v in others) or "nothing"))
 if srv.get("volumes_from"):
     problems.append("homepage takes the mounts of %s by volumes_from, beside its configuration and "
@@ -1249,9 +1265,11 @@ if "custom.css" not in missing:
                             "(%s): every administrator's browser would ask another address for it, or find nothing"
                             % (ref, ", ".join(sorted(served)) or "none"))
 
-# The one widget: Uptime Kuma's tally, which reads the status page the
-# monitors step declares, from no other address than its tile's own status
-# asks, and holds nothing but where to look.
+# The one widget for a tool: Uptime Kuma's tally, which reads the status page
+# the monitors step declares, from no other address than its tile's own status
+# asks, and holds nothing but where to look. Beside it, the Security group's,
+# which read the summary of CrowdSec Homepage serves itself, and hold nothing
+# but how to show it.
 page = None
 for path in sorted(glob.glob(os.path.join(rendered, "uptime-kuma", "*.yaml"))):
     page = ((yaml.safe_load(open(path)) or {}).get("status_page") or {}).get("slug") or page
@@ -1265,7 +1283,7 @@ def origin(url):
         return None
 
 
-tiles = 0
+tiles = summaries = 0
 groups = docs.get("services.yaml") or []
 for group in groups if isinstance(groups, list) else [groups]:
     for gname, entries in (group or {}).items() if isinstance(group, dict) else []:
@@ -1276,6 +1294,17 @@ for group in groups if isinstance(groups, list) else [groups]:
                 widgets = ([tile["widget"]] if "widget" in tile else []) + list(tile.get("widgets") or [])
                 for w in widgets:
                     w = w if isinstance(w, dict) else {}
+                    if w.get("type") == "customapi":
+                        if w.get("url") != SUMMARY_URL \
+                                or not set(w) <= {"type", "url", "refreshInterval", "display", "mappings"}:
+                            problems.append("homepage tile %s carries a customapi widget asking %s, with %s: one "
+                                            "here reads the summary of CrowdSec Homepage serves itself, %s, with "
+                                            "type, url, refreshInterval, display and mappings alone, and holds "
+                                            "nothing" % (name, w.get("url") or "nothing", ", ".join(sorted(w)),
+                                                         SUMMARY_URL))
+                        else:
+                            summaries += 1
+                        continue
                     if w.get("type") != "uptimekuma" or sorted(w) != ["slug", "type", "url"]:
                         problems.append("homepage tile %s carries the widget %s, with %s: the one widget here "
                                         "is Uptime Kuma's tally, with type, url and slug alone, and every other "
@@ -1290,12 +1319,29 @@ for group in groups if isinstance(groups, list) else [groups]:
                                         "status asks" % (name, w["url"], tile.get("siteMonitor") or "nothing"))
 if not tiles:
     problems.append("homepage/services.yaml holds no tile")
-print("\n".join("FAIL " + p for p in problems) or "OK %d %s" % (tiles, ",".join(sorted(served)) or "-"))
+# The summary exists only where the host writes it: host-prep.sh makes the
+# volume and a placeholder before the stack starts, since Homepage serves no
+# file written after its own start, and schedule.sh installs the timer that
+# replaces it every two minutes.
+if summaries:
+    if not summary:
+        problems.append("the Security group's %d widgets read %s, and homepage mounts no gw_dashboard_security at "
+                        "%s, so each answers 404" % (summaries, SUMMARY_URL, SUMMARY_DIR))
+    prep = open(os.path.join(root, "scripts/host-prep.sh")).read()
+    if not re.search(r"(?m)^\s+gw_dashboard_security$", prep) or "scripts/crowdsec-summary.sh\" --seed" not in prep:
+        problems.append("host-prep.sh does not make gw_dashboard_security and seed it with crowdsec-summary.sh "
+                        "--seed, so Homepage starts with no summary to serve, and answers 404 until it restarts")
+    sched = open(os.path.join(root, "scripts/schedule.sh")).read()
+    if "ExecStart=${ROOT}/scripts/crowdsec-summary.sh\n" not in sched \
+            or "enable --now gateway-crowdsec-summary.timer" not in sched:
+        problems.append("schedule.sh installs no gateway-crowdsec-summary.timer running crowdsec-summary.sh, so "
+                        "the Security group shows the placeholder for ever")
+print("\n".join("FAIL " + p for p in problems) or "OK %d %s %d" % (tiles, ",".join(sorted(served)) or "-", summaries))
 HOMEPAGEPY
   )"
   case "${homepage}" in
-    OK*) read -r _ hp_tiles hp_art <<<"${homepage}"
-         pass "config-render renders the admin dashboard's ${hp_tiles} tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone; its stylesheet asks for $([[ "${hp_art}" == - ]] && echo "no image" || echo "${hp_art//,/, } alone, one file of config/static/homepage mounted read-only")" ;;
+    OK*) read -r _ hp_tiles hp_art hp_summary <<<"${homepage}"
+         pass "config-render renders the admin dashboard's ${hp_tiles} tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page and ${hp_summary} reading the summary of CrowdSec it serves itself from gw_dashboard_security, read-only, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone; its stylesheet asks for $([[ "${hp_art}" == - ]] && echo "no image" || echo "${hp_art//,/, } alone, one file of config/static/homepage mounted read-only")" ;;
     UNREADABLE|"") bad "could not read homepage from 'docker compose config' - unverified, not passed" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -5262,7 +5308,15 @@ tiles = [(name, tile if isinstance(tile, dict) else {})
          for group in (tiles if isinstance(tiles, list) else []) if isinstance(group, dict)
          for entries in group.values() for entry in entries or [] if isinstance(entry, dict)
          for name, tile in entry.items()]
-tiles = [(name, tile) for name, tile in tiles if tile.get("href") or not tile.get("container")]
+# Nor does a tile of the Security group's: it shows the summary Homepage
+# serves itself, which the check of its widgets above holds.
+def summary_only(tile):
+    ws = ([tile["widget"]] if "widget" in tile else []) + list(tile.get("widgets") or [])
+    return bool(ws) and all(isinstance(w, dict) and w.get("type") == "customapi" for w in ws)
+
+
+tiles = [(name, tile) for name, tile in tiles
+         if tile.get("href") or not (tile.get("container") or summary_only(tile))]
 watching = {}
 for path in sorted(glob.glob(os.path.join(os.environ["KUMA_MONITORS"], "*.yaml"))):
     for m in ((yaml.safe_load(open(path)) or {}).get("monitors") or {}).values():
@@ -7684,7 +7738,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

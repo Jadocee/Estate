@@ -45,6 +45,7 @@ VOLUMES=(
   gw_logs_archive
   gw_uptime_kuma
   gw_dashboard_socket
+  gw_dashboard_security
 )
 
 # Restarting Docker takes the whole gateway down, so it happens only when the
@@ -333,6 +334,13 @@ chmod 0700 "$(volume_path gw_adguard_work)"
 authentik_media="$(volume_path gw_authentik_media)"
 [[ -L "${authentik_media}/media" ]] && rm -f "${authentik_media}/media"
 chown 1000:1000 "${authentik_media}"
+
+# The admin dashboard's Security group reads a summary of CrowdSec that
+# Homepage serves itself from gw_dashboard_security. Homepage serves only the
+# files that directory held when it started, and answers 404 for one written
+# later, so a placeholder is there before the stack step starts it, until
+# gateway-crowdsec-summary.timer writes the first real summary.
+"${ROOT}/scripts/crowdsec-summary.sh" --seed
 
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
 # to exist before anything creates that container — 'docker compose create'

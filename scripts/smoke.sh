@@ -1068,9 +1068,10 @@ else
   # Then from inside Homepage, as Homepage asks: dashboard-socket-proxy for
   # what it serves and for each thing it must refuse, inspect, whose Config.Env
   # is every container's environment, above all; Homepage itself for each
-  # container tile's state; and Uptime Kuma's tally through its widget. A proxy
-  # started without its mounted policy runs upstream's template, which refuses
-  # every container path, so the list fails too.
+  # container tile's state; Uptime Kuma's tally through its widget; and the
+  # Security group's summary of CrowdSec through its widgets, by its age. A
+  # proxy started without its mounted policy runs upstream's template, which
+  # refuses every container path, so the list fails too.
   hp_sock="$(docker inspect -f '{{range .Mounts}}{{if eq .Name "gw_dashboard_socket"}}{{.Destination}}{{end}}{{end}}' gw-homepage 2>/dev/null)"
   # shellcheck disable=SC2016
   hp_inside="$(timeout 90 docker exec gw-homepage node -e '
@@ -1122,6 +1123,16 @@ else
           try { n = JSON.parse(kbody).publicGroupList.reduce((a, g) => a + g.monitorList.length, 0); } catch (e) {}
           console.log("KUMA " + n + " " + s.name);
         }
+        for (const w of (s.widgets || []).filter((w) => w.type === "customapi")) {
+          const q = new URLSearchParams({ group: s.group, service: s.name, index: w.index });
+          const [ccode, cbody] = await api("/api/services/proxy?" + q);
+          let age = "ERR" + ccode;
+          try {
+            const t = Date.parse(JSON.parse(cbody).generated);
+            if (!isNaN(t)) age = Math.round((Date.now() - t) / 1000);
+          } catch (e) {}
+          console.log("SUMMARY " + age + " " + s.name);
+        }
       }
       if (scode !== 200) console.log("SERVICES " + scode);
     })();' "${hp_sock:-/run/dashboard}" </dev/null 2>&1)"
@@ -1158,6 +1169,27 @@ else
     done < <(grep '^KUMA ' <<<"${hp_inside}")
     grep -q '^STATES ' <<<"${hp_inside}" || bad "the admin dashboard shows no container: config/templates/homepage has no tile with a container"
     grep -q '^KUMA ' <<<"${hp_inside}" || bad "no tile on the admin dashboard reads Uptime Kuma's status page"
+    # gateway-crowdsec-summary.timer replaces the summary every two minutes,
+    # so ten minutes is five runs missed. A tile that cannot read it at all
+    # sits on a Homepage started before host-prep.sh seeded the file.
+    summary_tiles=0 summary_old=0 summary_err=""
+    while read -r _ age name; do
+      summary_tiles=$((summary_tiles + 1))
+      if [[ "${age}" =~ ^-?[0-9]+$ ]]; then
+        (( age > summary_old )) && summary_old="${age}"
+      else
+        summary_err+="${name} (${age#ERR}), "
+      fi
+    done < <(grep '^SUMMARY ' <<<"${hp_inside}")
+    if (( summary_tiles == 0 )); then
+      :
+    elif [[ -n "${summary_err}" ]]; then
+      bad "the Security group cannot read the summary of CrowdSec: ${summary_err%, }: Homepage serves only the files it found at its start, so after scripts/crowdsec-summary.sh --seed, docker compose restart homepage"
+    elif (( summary_old > 600 )); then
+      bad "the Security group shows a summary of CrowdSec $((summary_old / 60)) min old: gateway-crowdsec-summary.timer has stopped replacing it — systemctl status gateway-crowdsec-summary.service, or make schedule"
+    else
+      pass "the Security group's ${summary_tiles} tiles read the summary of CrowdSec, $((summary_old / 60)) min old"
+    fi
   fi
 fi
 
