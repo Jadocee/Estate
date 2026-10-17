@@ -222,7 +222,7 @@ if first_run:
         die("the wizard closed before this script completed it - something else claimed this "
             "AdGuard. Check docker logs sb-adguardhome; to start again: docker compose down; "
             "remove and recreate the sb_adguard_conf and sb_adguard_work volumes (docker volume "
-            "rm, then docker volume create); load the firewall first (make firewall), then "
+            "rm, then sudo ./scripts/host-prep.sh); load the firewall first (make firewall), then "
             "./scripts/setup.sh --from stack")
     elif status == 422:
         die("AdGuard refused ADGUARD_PASSWORD as too weak: %s" % text(raw))
@@ -379,7 +379,7 @@ else:
     ok("the default AdGuard DNS filter is off")
 rules = sum(int(f.get("rules_count") or 0) for f in filtering.get("filters") or [] if f.get("enabled"))
 ok("blocklists: %d added, %d already present, %d rules enabled now "
-   "(make smoke fails above 320000)" % (added, kept_lists, rules))
+   "(make smoke fails above 380000)" % (added, kept_lists, rules))
 
 # --- the certificate the gateway's sync pins -----------------------------------------
 # Made here, handed to AdGuard through this host's own API, and kept nowhere

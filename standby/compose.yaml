@@ -72,8 +72,15 @@ services:
       - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/tcp"
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3000:3000/tcp"
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3443:3443/tcp"
+    # AdGuard warns at every start unless its work directory is 0700, and
+    # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
+    # Docker would otherwise copy the image's own 0755 directory over it.
     volumes:
-      - adguard-work:/opt/adguardhome/work
+      - type: volume
+        source: adguard-work
+        target: /opt/adguardhome/work
+        volume:
+          nocopy: true
       - adguard-conf:/opt/adguardhome/conf
     networks:
       - dns

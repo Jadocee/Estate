@@ -298,7 +298,8 @@ else
   # firewall filters published ports in forward, but a wider publish is still a
   # wider publish. Unbound is AdGuard's upstream by address, the same address on
   # both hosts, because AdGuard resolves an upstream NAME through its public
-  # bootstrap servers and never through Docker's DNS.
+  # bootstrap servers and never through Docker's DNS. AdGuard's work volume
+  # needs both host-prep.sh's chmod 0700 and the nocopy mount that keeps it.
   compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
   svc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
          python3 - "${RENDERED}/.compose.json" config/static/unbound/unbound.conf 2>&1 <<'SVCPY'
@@ -307,7 +308,8 @@ import ipaddress, json, os, re, sys
 UNBOUND = "172.28.1.53"
 standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
 try:
-    services = json.load(open(sys.argv[1]))["services"]
+    doc = json.load(open(sys.argv[1]))
+    services = doc["services"]
 except (OSError, ValueError, KeyError):
     print("UNREADABLE")
     sys.exit(0)
@@ -351,6 +353,20 @@ if not mem:
 elif str(swap) != str(mem):
     problems.append("sb-adguardhome's memswap_limit (%s) differs from mem_limit (%s) - it would swap into "
                     "zram and fail its probes slowly instead" % (swap, mem))
+work = [v for v in agh.get("volumes") or [] if v.get("target") == "/opt/adguardhome/work"]
+if not work or not (work[0].get("volume") or {}).get("nocopy"):
+    problems.append("sb-adguardhome mounts /opt/adguardhome/work without nocopy - on a fresh volume Docker "
+                    "copies the image's 0755 directory over the 0700 host-prep.sh sets, and AdGuard warns "
+                    "about it at every start")
+if work:
+    vol = ((doc.get("volumes") or {}).get(work[0].get("source")) or {}).get("name") or work[0].get("source")
+    try:
+        prep = open("scripts/host-prep.sh").read()
+    except OSError:
+        prep = ""
+    if not re.search(r'(?m)^[ \t]*chmod 0700 "\$\(volume_path %s\)"' % re.escape(str(vol)), prep):
+        problems.append("scripts/host-prep.sh never makes %s 0700 - nocopy keeps whatever mode it has, "
+                        "and AdGuard warns at every start unless it is 0700" % vol)
 
 nets = unbound.get("networks") or {}
 got = [(n or {}).get("ipv4_address") for n in nets.values()]
@@ -382,7 +398,7 @@ print("\n".join(problems) if problems else "CLEAN")
 SVCPY
 )"
   if [[ "${svc}" == CLEAN ]]; then
-    pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, and Unbound sits at 172.28.1.53"
+    pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, keeps its work volume's 0700, and Unbound sits at 172.28.1.53"
   elif [[ "${svc}" == UNREADABLE ]]; then
     bad "could not read the services from 'docker compose config' — their addresses and limits are unverified"
   else
@@ -884,7 +900,7 @@ import os, re, sys
 env = os.environ
 lines = []
 for line in open(sys.argv[1]).read().splitlines():
-    line = re.split(r"[#!]", line, 1)[0].strip()
+    line = re.split(r"[#!]", line, maxsplit=1)[0].strip()
     if line:
         lines.append(re.sub(r"\s+", " ", line))
 text = "\n".join(lines)
