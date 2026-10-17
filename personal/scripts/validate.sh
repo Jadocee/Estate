@@ -1637,6 +1637,7 @@ PINS = {
     "ghostfolio": {
         "ENABLE_FEATURE_AUTH_OIDC": ("true", "Ghostfolio would sign in by security token alone"),
         "ENABLE_FEATURE_AUTH_TOKEN": ("false", "the security-token sign-in would be offered beside Authentik's"),
+        "ENABLE_FEATURE_MCP": ("false", "/mcp would take an access a member grants as a lasting key to the portfolio"),
     },
     "wallos": {
         "OIDC_ENABLED": ("true", "Wallos would sign in by password"),
