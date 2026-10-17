@@ -3075,8 +3075,21 @@ v3.7.15 and Vector 0.59.0.
   `INFO` on, `stats` kept in the block, Dozzle's Traefik network
   `gw_edge`, and Traefik off `gw_logs`. ShellCheck 0.11.0 finds what it found
   before.
-- **Not run:** any of it on the Pi, `gateway.nft` loaded in a kernel, Uptime
-  Kuma itself on `gw_logs`, and an agent on a real VM dialled through
+- **`gateway.nft` in a kernel.** Rendered with the contract's `.env` and
+  loaded, with `geo.nft`, into a network namespace standing in for the Pi,
+  with veths named `gw-dozzle`, `gw-edge` and `eth0` and a LAN namespace
+  holding the three VMs, another host, the router and an internet address,
+  each listening on 7007, 2375, 8080, 443 and 53. From `gw-dozzle`: the VMs
+  answered on 7007 and 2375, and the VM's 8080 and 443, the other host's
+  7007, the router, the internet's 443 and 53 and a ping to a VM did not.
+  From `gw-edge`, the control: the other host and the internet answered, the
+  router did not.
+- **Uptime Kuma itself**, its pinned rootless image read-only with every
+  capability dropped, on a network like `gw_edge` and an internal one like
+  `gw_logs`: healthy, its default route on the first, reaching Dozzle on the
+  second and a service on the first, while a container on the first alone
+  could not resolve Dozzle.
+- **Not run:** any of it on the Pi, and an agent on a real VM dialled through
   `gw-dozzle`'s rule.
 
 ## 8. Failure modes worth knowing
