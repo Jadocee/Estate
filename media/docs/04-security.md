@@ -249,16 +249,28 @@ and an update here, and the container kept running.
 **The network.** The agent is on `media_ingress`, whose traffic out of the
 VM the firewall drops, and 7007, like every published port, admits the Pi
 alone. A hub sends its agents its notification rules and its Dozzle Cloud
-link; from here, neither reaches anything.
+link. From here the link reaches nothing, and a webhook, which Dozzle sends
+to any private address, reaches only Homarr and Jellystat beside it on
+`media_ingress`, whose ports the Pi reaches already.
 
 What it costs: inspect carries each container's environment, so every value
 `.env` gives a container here - the VPN's private key, the \*arrs' keys,
 qBittorrent's password - travels to the gateway's Dozzle and sits in its
 memory. Dozzle shows the names of those variables and never their values
-while its shell is off, which the gateway's `validate.sh` holds; whoever runs
-code as that Dozzle, or as root on the Pi, could read them. Refusing inspect
-instead left the agent logging an error on every container event and showing
-no health, ports or mounts.
+while its shell is off, which the gateway's `validate.sh` holds, since it
+asks no one to sign in and so gives every caller the shell's role; whoever
+runs code as that Dozzle, or as root on the Pi, could read them. Refusing
+inspect instead left the agent logging an error on every container event and
+showing no health, ports or mounts.
+
+It also widens who reads this VM's logs: whoever reaches the gateway's
+Dozzle, which is every container beside it on the Pi's `gw_edge` and
+`gw_socket` as well as the administrators, reads every container's logs here
+as it reads the Pi's, can push a notification rule the agent runs, and can
+link a Dozzle Cloud account whose tools read them from outside. And one pair
+serves every agent the gateway dials, so the `.env` of any VM running one,
+or root there, reads this VM's containers as well. The gateway's AGENTS.md,
+section 7, records both.
 
 ## Checking it from the LAN
 

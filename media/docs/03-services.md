@@ -357,7 +357,8 @@ not converge; `make validate` runs it.
 **Dozzle's agent**, with the `logs` profile, is how the gateway's Dozzle, at
 `logs.${DOMAIN}`, shows this VM's containers beside the Pi's: their logs,
 live and back through what Docker keeps of them, their stats and their
-health, and the name of each environment variable, never its value. It
+health, and the name of each environment variable, never its value while
+the gateway's Dozzle keeps its shell off, which its `make validate` holds. It
 answers the gateway on 7007, over mutual TLS with the pair the gateway's
 `scripts/dozzle-pair.sh` made, copied into `.env` as `DOZZLE_AGENT_CERT` and
 `DOZZLE_AGENT_KEY`, and reads Docker through `dozzle-socket-proxy` alone,

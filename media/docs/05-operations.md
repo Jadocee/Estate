@@ -26,10 +26,11 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data) and Profilarr (V2 is a
 closed beta).
 
-Dozzle's agent moves with the gateway's Dozzle, never alone: an agent
-answers its own release's hub, and the gateway's `make validate` fails the
-two apart. Move the gateway's first, then this one, then `make reload`
-here.
+Dozzle's agent moves with the gateway's Dozzle, never alone: the hub only
+marks an agent on another release outdated, and an RPC either adds is one
+the other lacks, so the gateway's `make validate` fails the two apart while
+`logs` is on. Move both pins in one sitting, pull both checkouts, then run
+`make reload` on the gateway and here.
 
 Two pins are not images: Jellyfin's SSO plugin and Intro Skipper, each with
 its version and two hashes together, in `scripts/jellyfin-sso.sh` and

@@ -324,7 +324,9 @@ if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
 # makes it, and the agent answers no hub without it. Each end presents the
 # pair and trusts its certificate alone, so it is held here to what both ends
 # ask of it: a certificate and its key, each authenticating itself to the
-# other over TLS, as agent and as hub, and not expired.
+# other over TLS, as agent and as hub, and valid by this host's clock, which
+# is tested first, since a pair outside its dates fails the handshake for
+# that alone.
 if "logs" in profiles:
     lacking = [k for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY") if not env.get(k)]
     if lacking:
@@ -351,7 +353,8 @@ if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
             with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
                 fh.write(pem(der[1], "PRIVATE KEY"))
             try:
-                until = ssl.cert_time_to_seconds(ssl._ssl._test_decode_cert(cpath)["notAfter"])
+                dates = ssl._ssl._test_decode_cert(cpath)
+                until, start = (ssl.cert_time_to_seconds(dates[k]) for k in ("notAfter", "notBefore"))
                 server, client = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 client.check_hostname = False
                 for ctx in (server, client):
@@ -360,6 +363,14 @@ if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
                 server.verify_mode = ssl.CERT_REQUIRED
             except (ssl.SSLError, ValueError, KeyError) as exc:
                 problem = "is not a certificate and its key (%s)" % (getattr(exc, "reason", None) or exc)
+            if not problem and until < time.time():
+                problem = "expired on %s: the gateway's scripts/dozzle-pair.sh --renew makes a new one" % time.strftime(
+                    "%Y-%m-%d", time.gmtime(until))
+            elif not problem and start > time.time():
+                problem = ("is valid only from %s UTC, and this host's clock reads %s UTC: until then each end refuses"
+                           " it - timedatectl shows whether this clock or the gateway's is wrong" % (
+                               time.strftime("%Y-%m-%d %H:%M", time.gmtime(start)),
+                               time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
             if not problem:
                 ends, got, why = socket.socketpair(), [], []
                 for end in ends:
@@ -384,9 +395,6 @@ if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
                 if got != [b"x"]:
                     problem = "does not authenticate itself both ways, as Dozzle's hub and agent each require it to (%s)" % (
                         "; ".join(why) or "no answer")
-                elif until < time.time():
-                    problem = "expired on %s: the gateway's scripts/dozzle-pair.sh --renew makes a new one" % time.strftime(
-                        "%Y-%m-%d", time.gmtime(until))
                 elif until < time.time() + 60 * 86400:
                     note("the Dozzle pair expires on %s: the gateway's scripts/dozzle-pair.sh --renew makes a new one,"
                          " to copy here before then" % time.strftime("%Y-%m-%d", time.gmtime(until)))
