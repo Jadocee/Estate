@@ -973,6 +973,15 @@ until the disk objects. Vector fills both gaps and does nothing else:
   it is deleted from the config volume if they are cleared, so a disabled sink
   cannot linger as stale configuration.
 
+Grafana and Loki are not here either, on the Pi or on a VM, and nothing
+here needs them: Dozzle is the live view of the Pi's containers and, through
+its agent, the media VM's, Vector the Pi's archive, Uptime Kuma and the
+heartbeat the alerting. Measured on
+2026-10-17, Loki, Grafana and Alloy took about 355 MiB at a test host's
+light load, before any retention, and 3.1 GB of images, which neither the
+Pi beside Authentik nor the Proxmox host's 16 GB has to give (AGENTS.md §5,
+which says what would change that, and how they would go in).
+
 Rotation of the live access log is a host job, installed by
 `scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
 access log on `SIGUSR1`, and the only way to send that signal is
