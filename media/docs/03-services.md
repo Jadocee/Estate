@@ -317,13 +317,17 @@ not converge; `make validate` runs it.
   declaration, which `header:` names. Homarr gives an image an address only
   when it is uploaded, so `make dashboard` uploads it as one of
   `homarr-converge`'s own images, named for its content, ends the custom CSS
-  with a rule naming that address, and removes the image it replaced; the
-  banner rule in `custom.css` draws it, and draws nothing without that rule.
-  To change it, replace the file, or name another PNG, JPEG, WebP, GIF or SVG
-  of up to 32 MiB, and run `make dashboard`. `make validate` refuses a file
-  Homarr would not take, or a stylesheet that no longer draws it, and
-  `make smoke` names an image missing from Homarr, one left over, or one whose
-  address does not serve the file's bytes.
+  with a rule naming that address, and removes the image it replaced once
+  Homarr holds the CSS that has moved off it; the banner rule in `custom.css`
+  draws it, and draws nothing without that rule. To change it, replace the
+  file, or name another PNG, JPEG, WebP, GIF or SVG of up to 32 MiB, and run
+  `make dashboard`. Homarr cleans an SVG as it serves it, and keeps only the
+  elements its sanitiser allows: `make validate` refuses a file Homarr would
+  not take, an SVG holding an element it removes, such as the `<use>` that
+  Illustrator's symbols and Figma's image fills draw through, or a stylesheet
+  that no longer draws it, and `make dashboard` and `make smoke` name an image
+  missing from Homarr, one left over, or one whose address does not serve the
+  file's bytes or, for an SVG, every element the file draws with.
 - **Its own account.** `homarr-converge` is Homarr's only local account and
   its only administrator, and exists for the script. Homarr offers no sign-in
   with a password (`AUTH_PROVIDERS=oidc`), and the account's password is never

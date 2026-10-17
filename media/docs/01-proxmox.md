@@ -73,8 +73,24 @@ systemctl enable --now qemu-guest-agent
 Give the VM a fixed address - `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
 The gateway expects it there (its `.env` carries the same value), and the
 router reserves it outside its DHCP pool, as the gateway's docs/08-proxmox.md
-section 1 and docs/05-router.md section 1 set out. On Proxmox the virtio NIC
-is `ens18`; that is `LAN_IF`.
+section 1 and docs/05-router.md section 1 set out. Set it in the VM itself as
+well, rather than leaving a lease to be renewed: Proxmox's firewall passes no
+DHCP (section 6), so a lease would lapse, and `make smoke` fails one. On
+Proxmox the virtio NIC is `ens18`; that is `LAN_IF`. Choose *Configure network
+manually* in the installer, or write `/etc/network/interfaces` afterwards:
+
+```text
+auto ens18
+iface ens18 inet static
+    address 192.168.0.22/24
+    gateway 192.168.0.1
+```
+
+Its resolver, `nameserver` in `/etc/resolv.conf`, is the one the containers
+use, `DNS_SERVERS`: the Pi's AdGuard, `192.168.0.2`, or the gateway's
+`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS to
+those addresses and to no other at home. Reboot to apply both; `ip addr show
+ens18` then lists the address without the `dynamic` that marks a lease.
 
 ## 2. Storage for DATA_ROOT
 

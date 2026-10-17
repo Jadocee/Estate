@@ -9,7 +9,8 @@
 # itself recreates gluetun (depends_on: restart: true).
 #
 # Run every two minutes by media-heal.timer. It compares each member's
-# namespace with gluetun's by inode, and recreates only the ones that differ.
+# namespace with gluetun's by inode, and recreates only the ones that differ;
+# an orphan among them fails the run by name, after the rest have rejoined.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,12 +29,23 @@ fi
 want="$(readlink "/proc/${gluetun_pid}/ns/net")"
 
 stale=()
+orphans=()
 enabled=""
+declared=""
 while IFS=$'\t' read -r name mode running pid service; do
   [[ "${mode}" == container:* ]] || continue
   if [[ "${running}" == "true" ]]; then
     have="$(readlink "/proc/${pid}/ns/net" 2>/dev/null || true)"
     [[ "${have}" == "${want}" ]] && continue
+    # An orphan, whose service no stack file declares any more, and which
+    # make down, make restore and a plain up leave running: named to Compose,
+    # it would make Compose refuse the whole recreate, every member with it.
+    [[ -n "${declared}" ]] || declared="$(docker compose --profile '*' config --services)"
+    if ! grep -qxF "${service}" <<< "${declared}"; then
+      echo "${name}: not in gluetun's current namespace, and no stack file declares its service, ${service}"
+      orphans+=("${name}")
+      continue
+    fi
     echo "${name}: not in gluetun's current namespace"
   elif [[ "${mode#container:}" == "${gluetun_id}" ]]; then
     # Stopped, but still pointed at the gluetun that is running: its restart
@@ -52,8 +64,11 @@ done < <(docker ps -aq --filter label=com.docker.compose.project=media |
          xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Running}}{{"\t"}}{{.State.Pid}}{{"\t"}}{{index .Config.Labels "com.docker.compose.service"}}' |
          sed 's|^/||')
 
-if (( ${#stale[@]} == 0 )); then
-  exit 0
+if (( ${#stale[@]} > 0 )); then
+  echo "Recreating: ${stale[*]}"
+  docker compose up -d --no-deps --force-recreate "${stale[@]}"
 fi
-echo "Recreating: ${stale[*]}"
-docker compose up -d --no-deps --force-recreate "${stale[@]}"
+if (( ${#orphans[@]} > 0 )); then
+  echo "Left with no network, as Compose has no service to recreate them from: ${orphans[*]} - docker rm -f ${orphans[*]}" >&2
+  exit 1
+fi

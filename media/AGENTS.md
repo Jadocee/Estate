@@ -197,12 +197,21 @@ this checkout sits beside it (`MEDIA_REPO`, default `../selfhost-media`).
 
 The contract, all of it:
 
-- `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET` mean the same thing in both
-  `.env` files.
+- `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` mean the same
+  thing in both `.env` files, and the gateway's `MEDIA_PROFILES` is this
+  `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma watches the optional
+  services that run here and no others. The gateway's `validate.sh` fails
+  when either differs.
 - Each port the gateway routes to - 8096, 8080, 9696, 8989, 7878, 8686, 8787,
   6767, 7474, 9191, 5055, 3000, 6868, 8265, 7575 - is published here on
   `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
   `stacks/*.yaml`.
+- Each Uptime Kuma monitor the gateway keeps of this VM is keyed by a
+  Compose service's name here, waits for the profile that service runs
+  under, asks a port that service publishes, or the one whose network it
+  shares, and asks the path its healthcheck here asks. The gateway's
+  `validate.sh` compares each with `stacks/*.yaml`, and fails one that
+  differs.
 - The gateway drops WireGuard peers' traffic to `VM_MEDIA_HOST` on every
   port, SSH included, as to every private address, because from here a peer
   is indistinguishable from Traefik (section 5). A peer reaches the stack
@@ -220,7 +229,8 @@ The contract, all of it:
   answer the LAN with no second factor, and refuse `VM_MEDIA_HOST` by its
   address: its `recovery-refused` answers 418 at `traefik.`, `dns.` and
   `vpn.${DOMAIN}`, which `smoke.sh` checks from here. The gateway's
-  `validate.sh` holds the refusal to the VMs' two addresses.
+  `validate.sh` holds the refusal to the VMs' three addresses,
+  `VM_MEDIA_HOST`, `VM_APPS_HOST` and `VM_PERSONAL_HOST`.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
   `VM_MEDIA_HOST` as a LAN address: Jellyfin's and Homarr's code exchanges
   arrive from there. The gateway requires a second factor on every Authentik login; this
@@ -306,7 +316,7 @@ The contract, all of it:
 | **`daemon.json` merged, never replaced**: `host-prep.sh` sets its five keys, `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, keeps every other, and refuses a file it cannot read | The five are this stack's (section 3, invariant 6); every other key is the owner's, a registry mirror under Docker Hub's pull limit say. Written whole, as `host-prep.sh` did, the file lost such a key at every run, and the same settings in another layout restarted Docker. Each of the five is set whole: `log-opts` belongs to its driver, and another driver's option would stop Docker starting. A file that is not one JSON object, does not parse or names a key twice is refused, exit 1, nothing changed, since what it holds would otherwise be lost unseen; an empty or missing one counts as `{}`. A byte order mark, UTF-8 or UTF-16 either way round, is read as Docker reads it, and the file written back as UTF-8. The comparison is of JSON, not bytes, so the same settings in another layout restart nothing, and the recreate in the row above follows a real change alone. It names the keys it kept when it writes. Ported from selfhost-personal and selfhost-apps; run on twelve files in a scratch `/etc/docker`, each file it wrote passing `dockerd --validate` of Docker 29.8.2 (section 8); never against a running daemon. Decided on 2026-10-10 | Writing the file whole drops a registry mirror, and the next pull meets Docker Hub's limit; replacing a file it cannot parse loses the owner's settings unseen; merging `log-opts` key by key keeps another driver's option, and Docker does not start |
 | **The nightly backup `Wants=` Docker**, where heal, drill and smoke `Requires=` it; all four are ordered `After=` it | A unit that requires another, and is ordered after it, is not started when that one fails to start (`systemd.unit(5)`, systemd 257), and `backup.sh` needs Docker only for the Postgres dumps. With `Requires=`, a Docker that would not start - a bad `daemon.json`, a failed upgrade, a full disk - cancelled every night's archive while it lasted. `After=` still starts a stopped Docker first. Observed on systemd 257.13: with Docker failing, the backup's job ended `dependency` before and ran after, and a Docker slow to start was waited for. With `stats` or `iptv` on, as `stats` is by default, that run then fails by design, naming the server it could not dump (docs/05-operations.md, Backups), and its alert reports that failure, as it reports a cancelled start as one (next row) | Going back to `Requires=` loses, with no Postgres profile on, the archives exactly while the host is being repaired, and, with one on, alerts that the backup did not start rather than naming the server it could not dump; dropping `After=` starts the backup beside a Docker still coming up |
 | **Each scheduled unit's start job ends fifteen minutes after the unit's own bound**, and **`alert.sh` reports a start that never ran as one** | A unit's `TimeoutStartSec=` runs once it starts, and one ordered `After=` a Docker that never reports itself started never does: docker-ce 29.9.0's `docker.service`, byte for byte moby's `contrib/init/systemd/docker.service` at docker-v29.9.0, gives dockerd `TimeoutStartSec=0`, which systemd reads as no bound (`parse_sec_fix_0`), and dockerd answers the API only once its start is complete, as it reports itself ready (`daemon/command/daemon.go`). `JobTimeoutSec=` runs from the job's queueing, through the wait and the run (`systemd.unit(5)`; `job_start_timer` in `src/core/job.c` at v257.13), so it is the unit's own bound and fifteen minutes, written `5min 15min`, which systemd adds up. A job that ends `timeout` or `dependency` triggers `OnFailure=` without the unit changing state (`job_finish_and_invalidate`), and only a start resets `Result` (`service.c`, `service_start`), so the alert gave the previous run's result. `alert.sh` reads instead how the newest start job ended, from the manager's own records (`JOB_RESULT=` under `_PID=1`), once `journalctl --sync` has had journald write what it held: one that is `dependency` or `timeout`, written after the unit last changed state, is reported as a start that never ran - or, with the unit running, as one still starting - with each unit it pulls in that is not active and its state as `systemctl status` gives it; any other record, or none, gives the unit's `Result`, as before, and no alert carries a log line. journald stamps a record as it writes it (`journald-server.c`), so the comparison holds while journald keeps up with the manager. A hung Docker still costs the backup that night: its job ends at 2 h 15 min, and `backup.sh` could not have dumped anything meanwhile, its first `docker` command waiting on the socket with no daemon behind it (section 8) | Dropping `JobTimeoutSec=` as covered by `TimeoutStartSec=` leaves a Docker that never starts holding the four units for good, reported by nothing; a job bound under the unit's own ends runs that would pass, and alerts for them. Reporting `Result` alone gives a cancelled start the previous run's result; reading the newest record without the comparison reports a unit that failed on its own after its job ran out as never started; without `_PID=1` any local account can make a unit's own failure read as a start that never ran, as `nobody` did; and without `--sync`, a record journald had not yet written gave the previous run's result (section 8) |
-| **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off |
+| **Heal on a host timer**, not a container | Recreating containers needs the Docker API, and a container with the socket is root on the host. The check compares namespace inodes and recreates only stranded members; tested with `docker restart media-gluetun`. A member stopped and joined to a gluetun that is gone is recreated only while `COMPOSE_PROFILES` enables it: naming a service to Compose turns its profile on (compose-go v2.13.0, `WithServicesEnabled`). From 2026-10-16 a stranded member whose service no stack file declares any more, an orphan, which `make down`, `make restore` and a plain `docker compose up -d` leave running, is named and left, and heal fails once the rest are recreated: named to Compose with them, it made Compose refuse the whole call (`no such service`), so every member stayed without a network (section 8) | An "autoheal" container with the socket; or nothing, and members that stay without a network; or recreating every stopped member, which starts one its operator stopped with its profile off; or naming an orphan to Compose with the rest, which strands them all |
 | **Postgres 18** for Jellystat, as the stack's account | The gateway moved to 18 while nothing was deployed; Jellystat 1.1.12 ran against it. The user is named `jfstat` like its database, because Jellystat first connects to a database named after its user | Naming the user differently logs an error at every start |
 | **Seerr**, not Jellyseerr; **Bookshelf**, not Readarr; **Profilarr V1** | Jellyseerr's last release was 2.7.3 before the merge into Seerr; Readarr was retired upstream in 2025; Profilarr V2's README calls it a closed beta | Returning to the old images returns to unmaintained code |
 | **Seerr v3.5.0**, pinned by tag; its digest when chosen was `sha256:27602401178d54f1964442287b9f23f67a3fa2252645ee8065839ea1c3f69e45`, GHCR's and Docker Hub's alike | Its newest release, ten days old when chosen, read at its tag, commit e2f24cb4. It closes GHSA-8j73-j6rc-q8xh, by which a request carried its requester's notification settings, Pushover and Pushbullet tokens, PGP key and Telegram chat among them, to whoever could read it (`server/entity/User.ts`, `toJSON`), and GHSA-xc6j-6p6h-p799, by which `GET /movie/:id` and `/tv/:id` carried other users' e-mail addresses, and issue comments to users refused the issues (`server/entity/Media.ts`, `filter`). Run on its image against Jellyfin 10.11.11 and 12.2: every call Homarr and Janitorr make that needs no TMDB, Quick Connect sign-in, and an upgrade from v3.4.1 (section 8). It answers 409 to approving or declining a request no longer pending, where v3.4.1 answered 200 (`server/routes/request.ts`) | Moving the pin unread: Seerr migrates its database as it starts, and v3.5.0's `RemapOverseerrDeletedStatus` turns status 6 to 7 with an empty `down`, so only `make backup` undoes it, though v3.4.1 runs on the result (section 8). Going back to v3.4.1 reopens both advisories |
@@ -337,7 +347,9 @@ The contract, all of it:
 | **Homarr reads every service here it has an integration for**: the \*arrs, Bookshelf as Readarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr and Jellystat, each with its key from `.env`; not Tdarr or gluetun | The owner asked on 2026-10-05 for the \*arrs', Jellystat's and the rest's integrations. Each kind is one Homarr v2.4.0 reads with an API key alone (`packages/definitions/src/integration.ts`), and Bookshelf kept Readarr's API, so it is a `readarr`. Profilarr and Dispatcharr have no integration at that tag. Tdarr sits on `direct` alone, which Homarr does not join, and gluetun's control server answers on its own loopback with a role for its version alone (`config/static/gluetun/auth.toml`): reading either needs a new network path, or a wider control server on the kill switch's container, and the owner chose to leave both out. The media board gets the \*arrs' calendar, Bookshelf's included, and Jellystat's four counts of the last 30 days' plays by kind, which are all Homarr can ask Jellystat for (`packages/integrations/src/stats/providers/jellystat.ts`); the rest go on the admin board. A key that only its app makes - Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's - may be empty: its integration then waits, with every widget it leaves with none, and `homarr.sh`, `make validate` and `make smoke` say where to get the key, rather than failing an install before the apps have started. Homarr tests Jellyfin with `/System/Ping`, which Jellyfin answers to anyone (`SystemController.cs` L102-106 at v12.2), so a stale key passes Homarr's own test: `homarr.sh` also puts the stored key to `/System/Info` through Homarr's `integration.request`, which needs full access, `homarr-converge`'s alone, and a refused key is a difference a converge repairs (section 8). A widget on one profile's integrations alone carries that profile | Tdarr or gluetun's control server on `media_apps` for a widget: each widens what reaches what. A widget on one profile's integrations declared without that profile: `make validate` refuses the declaration whenever the profile is off |
 | **The media board shows what the server costs to run**: a `notebook` whose table `homarr.sh` works out from `costs:` in `dashboard.yaml`, in Australian dollars per month and per year, as at the date declared | The owner asked for the running cost to be in front of the media server's users, household and outside alike. The figures sit in the declaration, reviewed with the rest, and the table is computed rather than typed, so a total cannot disagree with its lines: electricity is each device's watts over 8,766 hours at the tariff, a monthly bill counts twelve times a year, and hardware is its price over its expected years. A figure not yet known is null, shown as a dash and left out of every total, and `make validate` lists each. The HTML is the form Homarr's editor saves (TipTap 3.31.3 with the notebook's extensions, `notebook.tsx` L156-246 at v2.4.0, whose one change, an image attribute, applies only to a snapshot's replay), so it reads back byte for byte and a save from the UI would leave it as it is; `showToolbar` and `allowReadOnlyCheck` are false, and no integration feeds it. Only `modify` on the board changes it (`widget.notebook.updateContent`, `widget.options.saveItemOptions`, `board.saveBoard`), and no group holds that | Typing the figures into Homarr's own notebook leaves them unreviewed and outside `--check`; giving a group `modify` lets its members rewrite what every viewer reads. Everyone who views the media board sees the table, outside users over WireGuard included, so it holds only what the household is content to share (section 7, item 22) |
 | **Homarr's look is `config/static/homarr/custom.css`**, its custom CSS, named by `css:` in `dashboard.yaml` and held by `homarr.sh` like every other server setting | The owner gave the stylesheet on 2026-10-05, and it is kept as given, but for the banner's rule, added at its end on 2026-10-11 (the next row). A file of its own reads and diffs as CSS, where a YAML block scalar would not, and is checked like the rest: `--expected` refuses a name that is not a `.css` file beside the declaration, a file that cannot be read or is not UTF-8, one over the 16,384 characters Homarr keeps, counted as JavaScript counts them (`packages/server-settings/src/index.ts`), with the header image's rule where `header:` names one, one holding `</`, and `settings.branding.customCss` beside `css:`. A byte-order mark is dropped: in a `<style>` it voids the first rule, here the `:root` that holds every colour. Homarr renders the text unescaped in a `<style>` in every page's head, the sign-in page included (`apps/nextjs/src/app/[locale]/layout.tsx`), so the look is everyone's, and `--check` names a difference by length and SHA-256, not by the text | Restyling in Homarr's settings: `make smoke` names the difference and the next reload puts the file's back. A stylesheet grown past 16,384 characters fails `make validate` before Homarr's own schema refuses it at `make dashboard` (`brandingServerSettingsUpdateSchema`, `packages/api/src/router/serverSettings.ts`), and one holding `</` fails it rather than ending Homarr's `<style>` early |
-| **The boards open under the household's banner**, `config/static/homarr/purplecoral-header.jpg`, which `header:` in `dashboard.yaml` names (2026-10-11): `homarr.sh` uploads it as a media of `homarr-converge`'s named for its content, `header-` and the first 12 hex of its SHA-256, ends the custom CSS with a rule setting `--header-image` to its address and `--header-content` to `""`, and removes the account's other `header-` medias once the CSS has moved off them; `custom.css` draws it as the `::before` of the board's canvas | The owner asked on 2026-10-11 for the image given as the header of the dashboards. It is the household's purplecoral banner, a JPEG of 2064 x 512 and 55,311 bytes (SHA-256 `3a17116c1559...`), whose EXIF block and a 13.8 KB APP11 segment were dropped losslessly before it came here. It cannot be inlined: as a data URI it would be some 74,000 characters, where Homarr keeps 16,384 of custom CSS. Homarr serves an uploaded media at `/api/user-medias/<id>` to anyone, with no session check (`apps/nextjs/src/app/api/user-medias/[id]/route.ts` at v2.4.0), and its CSP allows any image (`img-src * data:`, `next.config.ts`). The ID is `createId`'s, random, so it is known only after the upload: `media.uploadMedia`, which takes multipart form data that tRPC 11.18.0 hands the procedure untransformed (`formDataContentTypeHandler`) and answers as any other call. Named for its content, a changed file is a new media. `--check` judges the media by what its address serves, byte for byte but for an SVG, which Homarr rewrites as it serves it (DOMPurify), and names an image missing, a copy or an older one left over, and a CSS that differs; with the image missing it compares the CSS once it is there, since the rule names an ID not yet given. The banner's rule is static, readable CSS that draws nothing until the generated rule sets `--header-content` (`content: var(--header-content, none)`), so the file works with no header at all. It sits in the canvas, `main[data-advanced-focus-background] [data-board-canvas-content]::before`, and not in `<main>` as first designed: Homarr v2.4.0 zooms the canvas to fit the window (`scaled-board-canvas.tsx`), so in it the banner has the cards' corners at every width, `--card-radius` zoomed alike, lines up with their edges by Homarr's own inset of each card, `calc(10px * var(--board-canvas-inverse-scale))` (`section-grid.module.css`), and pushes them down. In `<main>` it overhung the cards by 10 pixels a side at 1280 wide, with corners twice theirs (section 8). Its height follows the width as padding does: 35% of it on a phone, at most 208 pixels, and never under 12.5%, past which `cover` would crop the brand, about x 479 to 1585 and y 144 to 365 of the image; in a window 480 pixels high or less, a phone on its side, 12.5% alone. No viewport unit is used inside the canvas: Chromium 141 scales `vh` and `vw` there by the canvas's zoom, and another browser may not. `--expected`, so `make validate`, refuses a name that is not an image file beside the declaration, one that cannot be read, one that is not PNG, JPEG, WebP, GIF or SVG by its first bytes or whose name says another type, one over 32 MiB (`packages/validation/src/media.ts`), a stylesheet that does not use both variables, and custom CSS that with the rule, its ID counted at cuid2's longest, 32 characters, would pass 16,384 | Embedding the image in the CSS: Homarr refuses a stylesheet that long. Uploading it in Homarr's UI instead: its ID is one the CSS does not name, and `make smoke` names it until `make dashboard`. Moving the rule into `<main>`: its edges and corners no longer match the cards'. Replacing `custom.css` with a new theme and no banner rule: `make validate` refuses the declaration until the rule is back or `header:` goes |
+| **The boards open under the household's banner**, `config/static/homarr/purplecoral-header.jpg`, which `header:` in `dashboard.yaml` names (2026-10-11): `homarr.sh` uploads it as a media of `homarr-converge`'s named for its content, `header-` and the first 12 hex of its SHA-256, ends the custom CSS with a rule setting `--header-image` to its address and `--header-content` to `""`, and removes the account's other `header-` medias once the CSS has moved off them; `custom.css` draws it as the `::before` of the board's canvas | The owner asked on 2026-10-11 for the image given as the header of the dashboards. It is the household's purplecoral banner, a JPEG of 2064 x 512 and 55,311 bytes (SHA-256 `3a17116c1559...`), whose EXIF block and a 13.8 KB APP11 segment were dropped losslessly before it came here. It cannot be inlined: as a data URI it would be some 74,000 characters, where Homarr keeps 16,384 of custom CSS. Homarr serves an uploaded media at `/api/user-medias/<id>` to anyone, with no session check (`apps/nextjs/src/app/api/user-medias/[id]/route.ts` at v2.4.0), and its CSP allows any image (`img-src * data:`, `next.config.ts`). The ID is `createId`'s, random, so it is known only after the upload: `media.uploadMedia`, which takes multipart form data that tRPC 11.18.0 hands the procedure untransformed (`formDataContentTypeHandler`) and answers as any other call. Named for its content, a changed file is a new media. `--check` judges the media by what its address serves, byte for byte but for an SVG, which Homarr rewrites as it serves it (DOMPurify; the next row), and names an image missing, a copy or an older one left over, and a CSS that differs; with the image missing it compares the CSS once it is there, since the rule names an ID not yet given. The banner's rule is static, readable CSS that draws nothing until the generated rule sets `--header-content` (`content: var(--header-content, none)`), so the file works with no header at all. It sits in the canvas, `main[data-advanced-focus-background] [data-board-canvas-content]::before`, and not in `<main>` as first designed: Homarr v2.4.0 zooms the canvas to fit the window (`scaled-board-canvas.tsx`), so in it the banner has the cards' corners at every width, `--card-radius` zoomed alike, lines up with their edges by Homarr's own inset of each card, `calc(10px * var(--board-canvas-inverse-scale))` (`section-grid.module.css`), and pushes them down. In `<main>` it overhung the cards by 10 pixels a side at 1280 wide, with corners twice theirs (section 8). Its height follows the width as padding does: 35% of it on a phone, at most 208 pixels, and never under 12.5%, past which `cover` would crop the brand, about x 479 to 1585 and y 144 to 365 of the image; in a window 480 pixels high or less, a phone on its side, 12.5% alone. No viewport unit is used inside the canvas: Chromium 141 scales `vh` and `vw` there by the canvas's zoom, and another browser may not. `--expected`, so `make validate`, refuses a name that is not an image file beside the declaration, one that cannot be read, one that is not PNG, JPEG, WebP, GIF or SVG by its first bytes or whose name says another type, one over 32 MiB (`packages/validation/src/media.ts`), a stylesheet that does not use both variables, and custom CSS that with the rule, its ID counted at cuid2's longest, 32 characters, would pass 16,384 | Embedding the image in the CSS: Homarr refuses a stylesheet that long. Uploading it in Homarr's UI instead: its ID is one the CSS does not name, and `make smoke` names it until `make dashboard`. Moving the rule into `<main>`: its edges and corners no longer match the cards'. Replacing `custom.css` with a new theme and no banner rule: `make validate` refuses the declaration until the rule is back or `header:` goes |
+| **An SVG banner is held to what Homarr's sanitiser keeps** (2026-10-16): `--expected`, so `make validate`, refuses an SVG that does not parse as XML, has no `<svg>` root in the SVG namespace, or holds an element DOMPurify's svg and svgFilters profiles drop, such as `<use>`, `<foreignObject>` or `<script>`; `make dashboard` and `make smoke` judge what an SVG's address serves by its parsing as XML and by the elements in the SVG namespace the file draws with, each counted | Homarr v2.4.0 runs an SVG media through DOMPurify's `sanitize` with those two profiles as it serves it (`apps/nextjs/src/app/api/user-medias/[id]/route.ts`; isomorphic-dompurify 3.18.0, DOMPurify 3.4.11 and jsdom 29.1.1 in its `bun.lock`), which drops every element outside the profiles' lists and writes what is left back as HTML. A banner drawn through `<use>`, as Illustrator's symbols, Figma's image fills and cairo's glyphs are, came out as the empty fallback box while `make validate`, `make dashboard` and `make smoke` passed it: the last two compared only the Content-Type. The list in `homarr.sh` is DOMPurify 3.4.11's, and refuses such a file before anything is uploaded. What is served is judged as well, because two files the list passes came out with nothing drawn in the run: an Illustrator export whose namespace is an entity, which the HTML parser leaves unexpanded, and an Inkscape file with a non-breaking space, written back as `&nbsp;`, which XML does not define (section 8). A file that does not parse as XML is refused even where Homarr's parser would repair it, since a browser would then be given something other than the file. Attributes the sanitiser drops are not compared (section 7, item 40) | Comparing an SVG's served bytes with the file's: Homarr rewrites every one, so none would pass. Taking `<use>` off the refused list: the banner is an empty box that every check passes. Judging a served SVG by its Content-Type alone, as before |
+| **A replaced header image is removed only once the custom CSS Homarr holds no longer names it** (2026-10-16), read back after the settings are saved; `--check` says which image the stored CSS names | The banner row promised it, but the converge removed the replaced images whenever the save did not raise, so a save Homarr acknowledged and did not keep, which the settings check reports, left the CSS naming an image already deleted, and every board drew the empty box until a later converge's save held. In v2.4.0 `saveSettings` and `getAll` read and write the database directly, so that takes a write lost after it was acknowledged, which is the case the read-back exists for. `--check` called the declared image the one the custom CSS names after an upload whose settings save had failed, while the CSS still named the old one (section 8) | Removing the replaced images straight after the save, as before: a lost save leaves the CSS on a deleted image |
 | **One group permission, `gateway-admins`' `integration-interact-all`**; boards hold `view`, no integration holds a grant of its own, and only `credentials-admin`, which holds `homarr-converge` alone, is `admin` | Homarr v2.4.0, as v2.3.0, counts every group's grant on an integration as the caller's, member or not, and a grant of any kind makes the integration answer its queries to a caller with no session (`packages/api/src/middlewares/integration.ts`, `packages/auth/permissions/integration-permissions.ts`). Run against Authentik 2026.8.3 with `interact` granted to `gateway-admins` on each integration, alice, in `jellyfin-users` alone, paused every torrent and tested every indexer by their IDs, and a request with no session read qBittorrent's torrents. A global permission counts only for the groups a user is in (`packages/auth/callbacks.ts`): with `integration-interact-all` on `gateway-admins` and no grant on any integration, the same calls got 403, and bob, in `gateway-admins`, paused torrents and tested indexers from the admin board. It changes nothing a converge would undo, which is why no group holds any other: what each group may see is in the file. `everyone` holds nothing and has no home board, and users, made by Authentik sign-ins, hold nothing of their own. The owner's split is held by `--expected`, so `make validate`: it refuses `interact` on any group but `gateway-admins`, and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board any other group views; both passed before, and fail now (section 8) | A grant on an integration again, for any group: it is everyone's who names the integration. A wider permission for `gateway-admins` "to manage it from the UI": each change made with it is undone by the next reload |
 | Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh`, the same at v2.3.0 and v2.4.0). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`. FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
 | **Homarr reaches out for nothing itself**: `NO_EXTERNAL_CONNECTION=true`, `ENABLE_DOCKER=false`, status pings to the services' own health paths on `media_apps` | Without the first, Homarr sends analytics and asks GitHub, jsDelivr and a weather service; with Docker on and no host given it reads `/var/run/docker.sock` (`packages/docker/src/singleton.ts`), never mounted here. The public addresses have no DNS path from `media_ingress`, so a ping there would fail every minute. `validate.sh` fails other values, and a `_FILE` variable the entrypoint would read in their place | Docker turned on, with the socket mounted to make it work: root on the host for whoever reaches Homarr's administrator |
@@ -812,6 +824,17 @@ make smoke
     gateway the image is one more request under forward auth, carrying
     neither `ApiKey` nor `Authorization`, which the gateway's refusal router
     turns away at `mediahub.${DOMAIN}`; not run.
+40. **An SVG banner's attributes are not compared, and no Homarr has served
+    one through the checks of 2026-10-16.** `homarr.sh` judges a served SVG
+    by its parsing as XML and by its elements (section 5). DOMPurify also
+    drops attributes outside its list; Inkscape's and Sodipodi's, which draw
+    nothing, are among them, but a drawing resting on another it drops would
+    pass. The checks ran against a fake of Homarr's API serving DOMPurify
+    3.4.11's own output for each file, and Chromium 141 drew each file and
+    that output (section 8); Homarr's image was not run for them (item 17).
+    A Homarr pin that moves DOMPurify can change what it keeps: the served
+    SVG is still judged, but `--expected`'s list is 3.4.11's until it is
+    moved with the pin.
 
 ---
 
@@ -2540,7 +2563,7 @@ model `COMPOSE_FILE` starts.
     forward auth" page, and the next visit signed straight back in.
   - With `interact` granted per integration, as first declared, alice's two
     calls succeeded and reached the stand-ins, and a request with no session
-    read the download list (section 5, item 25).
+    read the download list (section 7, item 25).
   - Through the gateway's `chain-identity` as it stood, a cold-cache load of
     Authentik's sign-in page had 30 or 31 of 89 requests answered 429 and
     never drew its form (the gateway's AGENTS.md section 5). Without its
@@ -3353,3 +3376,118 @@ model `COMPOSE_FILE` starts.
     address and the memory table follow the owner's description of the
     host and the gateway's docs/08-proxmox.md; the 6 GiB is reckoned
     (section 7, item 38).
+- The verification's fixes of 2026-10-16 (section 5's rows for the SVG
+  banner, the replaced header image and heal; section 7, item 40), each
+  defect shown on a copy of the tree before the change, then gone after it:
+  - Ten crafted SVGs, run through `sanitize` as Homarr's route calls it,
+    with isomorphic-dompurify 3.18.0, DOMPurify 3.4.11 and jsdom 29.1.1
+    installed as Homarr's `bun.lock` pins them, and each file and its output
+    drawn by Chromium 141 as `custom.css` draws the banner, a CSS background
+    of 200 x 50 pixels. Painted, of 10,000, as uploaded and as served: a
+    `<symbol>` drawn through `<use>`, 7,200 and 0; Figma's image fill,
+    `<pattern>` then `<use>` then `<image>`, 2,500 and 0; a
+    `<foreignObject>` with a `<script>`, 10,000 and 0; an Illustrator export
+    whose `xmlns` is the entity `&ns_svg;`, 7,200 and 0, its output starting
+    `]&gt;` before the root; an Inkscape file with a `&#160;`, 10,000 and 0,
+    written back as `&nbsp;`; the same without it, and a plain gradient,
+    rectangle, path and text, 10,000 each way; no `xmlns`, 0 each way; a
+    file that does not parse as XML, 0 and 7,200, as Homarr's parser
+    repaired it; and `<svg:svg>` with a prefix, refused by its first bytes
+    before and after.
+  - Before: `--expected` passed every one of them but the prefixed; against
+    a fake of Homarr's API, which keeps medias and settings as v2.4.0 does
+    and serves an SVG as DOMPurify's output, the converge uploaded the
+    `<use>`, Figma, Illustrator and Inkscape files and set the CSS, and
+    `--check` passed each. After: `--expected`, so `make validate`, refused
+    the `<use>` and Figma files for `<use>`, the `<foreignObject>` one for
+    `<foreignObject>` and `<script>`, the one with no `xmlns` for its root,
+    and the one that does not parse; the converge refused the Illustrator
+    and Inkscape files at upload, as an SVG that does not parse as XML
+    ("syntax error", "undefined entity"), removed what it had uploaded and
+    left the CSS as it was, and `--check` then named the image missing; the
+    `<use>` and Figma files, let past `--expected` in the harness, were
+    refused the same way, "without `<use>` (1 of 1)"; and with the `<use>`
+    file already in Homarr, as the converge before left it, `--check` named
+    it so. The plain and the Inkscape file without `&#160;` were uploaded,
+    and `--check` passed each, "every element it draws with kept".
+  - The shipped JPEG: `--expected`'s output the same, byte for byte, before
+    and after; a first converge uploaded it and set the CSS, `--check`
+    passed, and a second converge set nothing.
+  - An upload whose settings save failed, the CSS still naming the old
+    image: `--check` said "besides header-3a17116c1559.jpg (...), which the
+    custom CSS names", of the image it did not name; now "which the
+    declaration names", and "the custom CSS names header-0123456789ab.jpg",
+    the old one.
+  - A save Homarr acknowledged and did not keep: the converge reported the
+    CSS not kept, then removed the replaced image, which the CSS still
+    named. Now it fails naming the image, which stays; a converge whose
+    save held then removed it, and `--check` passed. With `header:` taken
+    out, the same: the image the CSS still named was removed before, and is
+    kept now.
+  - `heal.sh` with a stand-in for Docker's CLI, gluetun's and the members'
+    namespaces made with `unshare -n`, and Compose 5.6.0 resolving this
+    tree with the contract's `media.env`, while Docker's daemon was not
+    running, so Compose's refusal of an undeclared service, which comes
+    before it asks the daemon, was run, and no recreate was. The live run
+    below recreated two stranded running members; prowlarr stopped and
+    joined to a gluetun that is gone, and tdarr stranded with its profile
+    off, were recreated in no run. With an orphan, readarr, stranded beside sonarr and
+    qbittorrent, and prowlarr stopped and joined to a gluetun that is gone:
+    before, Compose refused all four with "no such service: readarr", and
+    heal exited 1; now readarr is named, the other three pass Compose's
+    check, and heal exits 1 naming `docker rm -f media-readarr`. With no
+    orphan, and tdarr, its profile off, running stranded: all four named,
+    and heal exits 0, as before.
+  - The orphan, run live on 2026-10-17 against Docker 29.8.2 and Compose
+    5.6.0, on a copy of the tree with the contract's `media.env`, its
+    `DATA_ROOT`, `CONFIG_ROOT` and `BACKUP_DEST` pointed at scratch and a
+    test override added to `COMPOSE_FILE`: a
+    stand-in gluetun, Alpine 3.24.2 under gluetun's service and container
+    name, with its published ports left off, this host having no
+    `VM_MEDIA_HOST`; two members, qBittorrent 5.2.4 and Prowlarr 2.6.5,
+    from Docker Hub's copies of the pinned images, with the same index
+    digests as GHCR's, under the stack's definitions, their container names
+    and the external networks renamed for the test; and an orphan joined to
+    gluetun's namespace, made by Compose under the project `media` as a
+    service, readarr, that no stack file declares. A plain `docker restart
+    media-gluetun` gave gluetun a new namespace and left all three in the
+    old one, with loopback alone. `heal.sh` as it was before the change
+    named the three, asked
+    Compose to recreate "readarr qbittorrent prowlarr", was refused, "no
+    such service: readarr", and exited 1, with nothing recreated: the same
+    containers, still with no network. The changed one, on that state,
+    named the orphan and its service, recreated qbittorrent and prowlarr
+    into gluetun's new namespace, where both were healthy and answered 200
+    at gluetun's address on the apps network, then said the orphan was
+    left with no network, gave `docker rm -f` with its name, and exited 1.
+    Compose's warning that the project has an orphan container stopped
+    nothing. A second run recreated nothing and failed the same way; with
+    the orphan removed by the command it named, heal exited 0 with nothing
+    to do.
+  - `smoke.sh`'s IPv6 check, cut from the script and run with `LAN_IF`
+    ens18, which this host lacks: before, "ens18 has no IPv6 address, so
+    this VM sends nothing over IPv6", a pass; now a failure naming the
+    missing interface. eth0 and lo pass as before, with no IPv6 address on
+    a kernel booted without it; the `ff02::1` branch was not run.
+  - docs/01-proxmox.md section 1's address in the guest, the gateway's
+    contract in section 4, docs/02-install.md section 2 and the README, the
+    VMs' three addresses, the item cited in section 8 and `.env.example`'s
+    peers: read, not run.
+  - `validate.sh` with the contract's `media.env`, the `homarr` profile off
+    and on: 17 OK and no FAIL each; with `<use>` in a declared SVG it
+    failed naming it, and with the plain SVG it passed, "an SVG of 425
+    bytes". ShellCheck 0.11.0, run with `-x`, found nothing at warning
+    level in `homarr.sh`, `heal.sh` and `smoke.sh`, and at every level the
+    same 17 notes as before the change (14 SC2015, 1 SC2016, 1 SC2153, 1
+    SC2329);
+    `bash -n` passed on each.
+  - A review of these fixes found that a refusal named the elements in
+    DOMPurify's lower case, `<foreignobject>`, which a search of a file
+    that says `<foreignObject>` does not find. `homarr.sh` now counts each
+    element as the file spells it and compares the names in lower case, as
+    DOMPurify does. Run again on copies before and after: `--expected` on
+    the ten SVGs and the JPEG differed only in the `<foreignObject>` file's
+    line, and the converge and `--check` only in the lines naming
+    `<foreignObject>`; a file spelling `<lineargradient>`, served as
+    `<linearGradient>`, was not reported lost, before or after, and its
+    lost `<clipPath>` was named so, not `<clippath>`.
