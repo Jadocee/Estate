@@ -593,9 +593,12 @@ else
 fi
 # This VM keeps IPv6 in its kernel for the nginx images (stacks/tools.yaml),
 # so LAN_IF has at least its link-local address and the ping below is the
-# check that runs.
+# check that runs. An interface that is not there has no address either, and
+# proves nothing.
 own6="$(ip -6 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
-if [[ -z "${own6}" ]]; then
+if ! ip link show dev "${LAN_IF}" >/dev/null 2>&1; then
+  bad "this VM has no interface ${LAN_IF}, LAN_IF in .env, so whether IPv6 reaches the LAN from it is unverified"
+elif [[ -z "${own6}" ]]; then
   pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
 elif ! command -v ping >/dev/null; then
   bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"
