@@ -1005,10 +1005,12 @@ pair's files to `.env` and Dozzle's label to both, and asks each named agent,
 with Dozzle's own `agent-test` from inside `gw-dozzle`, whether it accepts this
 pair and which release it runs.
 
-What it costs: inspect carries each container's environment, so every
-secret the media VM passes as an environment variable, its VPN key among
-them, sits in Dozzle's memory here, beside the Pi's own. Dozzle shows the
-names of those variables and never their values while its shell is off,
+What it costs: inspect carries each container's environment, so every secret
+the media VM passes as an environment variable, the \*arrs' keys and its
+databases' passwords among them, sits in Dozzle's memory here, beside the Pi's
+own. Its VPN key does not: gluetun reads it from a file only root reads there,
+and inspect shows the path (selfhost-media AGENTS.md section 5). Dozzle shows
+the names of those variables and never their values while its shell is off,
 which `make validate` holds, since the `none` provider gives every caller the
 shell's role; the values are reachable by whoever runs code as Dozzle or as
 root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle reads the media

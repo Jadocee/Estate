@@ -1772,15 +1772,16 @@ runs is worse than no step.
     namespace and docs/09-iot.md beside it.
 40. **The media VM's environment sits in Dozzle's memory.** Its agent
     sends every container's environment to Dozzle as inspect returns it,
-    values included: the VPN's private key, the \*arrs' keys,
-    qBittorrent's password. Dozzle shows the names alone while
+    values included: the \*arrs' keys, qBittorrent's password, the
+    databases' passwords. Dozzle shows the names alone while
     `DOZZLE_ENABLE_SHELL` is false, which `validate.sh` holds, so the values
     are readable by code running as Dozzle, or as root on the Pi, as the
     Pi's own containers' environments already are through its socket proxy.
     The media VM's proxy refusing inspect broke the agent's view of every
     container, health and ports included (selfhost-media AGENTS.md section
-    5). A secret passed to a container as a file would not travel: gluetun
-    reads its key from `WIREGUARD_PRIVATE_KEY_SECRETFILE`. Not done.
+    5). A secret passed to a container as a file does not travel: since
+    2026-10-17 the VPN's private key reaches gluetun so, a file only root
+    reads on the VM, and the rest could follow where their images read one.
 41. ~~**Whoever reaches Dozzle reads the media VM's logs.** Dozzle asks no
     one to sign in (`none`), and every container on `gw_edge` and
     `gw_socket` reaches it directly, as do the administrators past
