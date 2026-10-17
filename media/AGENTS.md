@@ -62,21 +62,23 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
       ▼                                       ▼                          ▼
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
  └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat homarr
-   flaresolverr sonarr radarr lidarr    profilarr tdarr
+   flaresolverr sonarr radarr lidarr    profilarr tdarr             dozzle-agent
    bookshelf bazarr autobrr dispatcharr
       │                                       │                          │
       ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress but Homarr
    the provider                            (never the LAN)                 to the Pi's 443
 
- media_apps (internal): every service by name but tdarr, jellystat-db and config-render.
+ media_apps (internal): every service by name but tdarr, jellystat-db, config-render and the
+   Dozzle agent and its socket proxy.
  media_db (internal): jellystat and jellystat-db, its Postgres.
+ no network: config-render, and dozzle-socket-proxy, the agent's Docker on a Unix socket.
 ```
 
 | Network | Bridge | Internal | Egress the firewall allows |
 |---|---|---|---|
 | `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
 | `media_direct` | `media-direct` | no | the internet; DNS to `DNS_SERVERS`; Jellyfin to the Pi's 443, for Authentik |
-| `media_ingress` | `media-ingress` | no | none but Homarr's to the Pi's 443, for Authentik: it exists so a container can publish a port |
+| `media_ingress` | `media-ingress` | no | none but Homarr's to the Pi's 443, for Authentik: it exists so a container can publish a port, Homarr's, Jellystat's and Dozzle's agent's |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
 | `bridge`, Docker's default | `docker0` | no | DNS to `DNS_SERVERS` and the internet, for an ad hoc `docker run`; no container, nothing else at home |
@@ -259,6 +261,15 @@ The contract, all of it:
   arrives, and Homarr's sign-out sends the browser to the outpost's
   `sign_out` there, `AUTH_LOGOUT_REDIRECT_URL`, which the gateway's
   `validate.sh` holds to the host of that redirect URI.
+- Dozzle's agent, with `logs` on, is dialled by the gateway's Dozzle at
+  `VM_MEDIA_HOST:7007`, which its `DOZZLE_REMOTE_AGENTS` names while its
+  `MEDIA_PROFILES` names `logs`, and is watched by a port monitor keyed
+  `dozzle-agent`. Its pair is the gateway's, made by its
+  `scripts/dozzle-pair.sh`: `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY` here
+  are its own, copied. It runs the gateway's Dozzle release. 7007 is no
+  route, so the port list above leaves it out; the gateway's `validate.sh`
+  holds it to `DOZZLE_REMOTE_AGENTS` instead, and compares the pair, the
+  release and the monitor, and its `make smoke` asks the agent with the pair.
 
 ---
 
@@ -355,6 +366,9 @@ The contract, all of it:
 | Homarr on **the PUID path, with CHOWN, DAC_OVERRIDE, SETGID and SETUID**; root file system writable | Its `run.sh` rewrites `/etc/nginx/nginx.conf` at every start and runs nginx and Redis in the container; its entrypoint chowns `/appdata` and nginx's paths, then drops to `PUID` with `su-exec` (`scripts/entrypoint.sh`, the same from v2.3.0 to v2.6.0). With `user:`, nginx's root-owned paths are not writable and it never listens. Each capability was removed in turn on the stand-in, and Homarr stopped where it is needed: the chown of `/appdata`, a `mkdir` in it, `setgroups`, `setuid`; again at v2.6.0 (section 8). FOWNER and KILL, which the linuxserver images get, are not | `read_only: true` or a `user:` stops the entrypoint before Homarr serves; dropping any of the four stops it at that step |
 | **Homarr reaches out for nothing itself**: `NO_EXTERNAL_CONNECTION=true`, `ENABLE_DOCKER=false`, status pings to the services' own health paths on `media_apps` | Without the first, Homarr sends analytics and asks GitHub, jsDelivr and a weather service; with Docker on and no host given it reads `/var/run/docker.sock` (`packages/docker/src/singleton.ts`), never mounted here. The public addresses have no DNS path from `media_ingress`, so a ping there would fail every minute. `validate.sh` fails other values, and a `_FILE` variable the entrypoint would read in their place. Its assistant, which Homarr seeds on whatever these say, is held off (the next row) | Docker turned on, with the socket mounted to make it work: root on the host for whoever reaches Homarr's administrator |
 | **Homarr's assistant is held off** (2026-10-17): `homarr.sh` reads it with `assistant.getAdminConfiguration`, a converge turns it off with `assistant.clearCredentials`, and `--check`, so `make smoke`, fails it on | Since v2.5.0 Homarr seeds an assistant at every start that finds none, on, with its own hosted provider, `homarr` at `https://homarr.dev/api/ai/v1` and the model `homarr/model`, which needs no API key, whatever `NO_EXTERNAL_CONNECTION` says (`packages/db/migrations/seed.ts`, `seedAssistantConfigurationAsync`; `packages/definitions/src/assistant.ts` at v2.6.0). Every signed-in user is then offered a chat whose tools read what that user can read, sent to the provider once they sign in to Homarr's Community Workshop. Homarr has no way out to it from this VM, but the household would be offered it all the same, and nothing here declares one. `clearCredentials` turns it off and clears its model without asking the provider anything, where `updateConfiguration` asks the provider for its models first (`packages/api/src/router/assistant.ts`); the seed adds nothing where a configuration exists, so it stays off across restarts. Run on the stand-in: v2.6.0's first start on a v2.4.0 database seeded it on, which the previous `--check` passed and this one fails; a converge turned it off, and a restart left it off. With its configuration deleted, the next start seeded it on again, and the same followed (section 8) | Leaving it as Homarr seeds it: every member is offered a chat with a third party's model. Declaring a provider, hosted or local: it sees whatever the asking member can read, the admin board's integrations for `gateway-admins` included |
+| **The gateway's Dozzle reads this VM's containers through Dozzle's agent** (`logs`), `media-dozzle-agent` on `media_ingress`, publishing 7007 on `VM_MEDIA_HOST`, at the hub's release, v11.3.2 | Asked for by the owner on 2026-10-17. The agent serves a hub the container list, each container's logs, stats, events and inspect, over gRPC with mutual TLS: each end presents one pair and trusts its certificate alone (`internal/agentcerts/certs.go`, `internal/container/agent/server.go` and `client.go` at v11.3.2), so the pair is the credential. The gateway's `DOZZLE_REMOTE_HOST`, a Docker API on the LAN, was the other way: a socket proxy here would answer anyone who reached it, with no credential at all, where the agent refuses a client without the pair (no certificate: alert "certificate required"; another pair: "unknown ca"; run) and the hub refuses an agent without it. On `media_ingress` it answers the Pi and starts nothing: the hub sends it its notification and Cloud settings, and webhooks and a Cloud link would go out from here, which the firewall drops. The hub's version, because an agent answers its own release's hub: the gateway's `validate.sh` holds the two tags equal. The profile is off by default, as `homarr` is, since it needs the gateway's pair; 16 MiB for the agent and 18 MiB for its proxy, measured, beside the VM's 6 GiB | Without the profile the gateway's Dozzle shows the Pi alone, and this VM's logs are read over SSH. On another network than `media_ingress` the agent could post the hub's webhooks to the internet or the house |
+| **The agent reaches Docker through `dozzle-socket-proxy` alone**, docker-socket-proxy's image running this repository's whole policy (`config/static/socket-proxy/dozzle-agent.cfg`), **no network**, answering on a Unix socket in `media_dozzle_socket`, which the agent alone mounts beside it; **no other service mounts Docker's socket** | The agent checks nothing a hub holding the pair asks: start, stop, restart, remove, update, rollback, exec, attach and prune are each one RPC, carried out as asked (`internal/container/agent/server.go` at v11.3.2), and a hub's actions and shell switches live in the hub. So Docker's socket is the boundary: the policy allows `HEAD` and `GET /_ping`, `GET /version`, `/info`, `/events`, `/containers/json` and a container's `json`, `logs` and `stats`, which is everything the agent called while a hub listed, streamed, inspected and charted (observed, through a proxy that logged each request), and refuses the rest, matched on the raw path. `GET /system/df`, which it asks for disk usage, is refused, as on the Pi; it logs that at Debug. Inspect stays allowed: refused, the agent logged an error on every container event and showed no health, ports or mounts (run). Run: every allowed read answered 200; a stop, restart, exec, attach, delete, archive, export, pull, prune, image list, disk usage, network and volume list, an escaped path and a dot-dot path answered 403; and a hub with actions and the shell on, holding the pair, was refused a stop, a restart, a remove and an update of a container here, which kept running. Before this no service mounted Docker's socket at all; `validate.sh` now fails any other that mounts it or a directory above it, takes it by `volumes_from`, or mounts the agent's socket volume, holds the proxy to no network, read-only with no capability, and the policy line for line, read as HAProxy reads it; `smoke.sh` compares the policy the proxy started from with the checkout's and asks it each allowed and refused request | The agent on Docker's socket, read-only or not, starts, stops, execs into and pulls for any hub holding the pair. The proxy on upstream's template serves archive and export, every file in every container. A policy changed in the checkout reaches the proxy only when it restarts |
+| **The agent's pair is the gateway's, copied into `.env`** as `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`, the base64 of each DER on one line, **and reaches the agent as root's files**, which `host-prep.sh` writes to `/etc/selfhost-media/dozzle-pair/` and the agent binds read-only with `create_host_path: false`, never through its environment | `.env` is where every secret here lives, and the backup carries it encrypted. In the agent's environment, the key would be read by whatever reads container inspect, and the agent sends every container's environment to the hub; a file under `CONFIG_ROOT` would sit in a directory the stack's account owns, and in the plaintext archive. Dozzle reads a pair from `DOZZLE_CERT_PEM`, then from its files, then from the pair built into every copy of its image (`internal/cli/certs.go` at v11.3.2), which anyone holds: so without both files Compose refuses to create the container, rather than the agent falling back to that. A new pair changes the agent's `selfhost.dozzle-pair` label, its certificate, so the next up recreates it to read the new files. `host-prep.sh` writes the files only with `logs` on and the pair set, each by a rename and only when it differs, and removes them otherwise; `validate.sh` holds the pair to what Dozzle asks of it, a certificate and its key authenticating each other both ways, as hub and as agent, and not expired, and the gateway's compares it with its own; `smoke.sh` checks the files' owner, modes and content against `.env` and that the running agent serves that pair and refuses a client holding none | A pair in the environment is every inspect reader's. Files missing with the bind's default would leave Docker to make empty directories, and Dozzle to present its image's pair. Without the label, a new pair reaches the agent only when something else recreates it |
 
 ---
 
@@ -847,6 +861,16 @@ make smoke
     A Homarr pin that moves DOMPurify can change what it keeps: the served
     SVG is still judged, but `--expected`'s list is 3.4.11's until it is
     moved with the pin.
+41. **The gateway's Dozzle holds this VM's environment.** With `logs` on,
+    the agent sends every container's environment to the hub as inspect
+    returns it, values and all: the VPN's private key, the \*arrs' keys,
+    qBittorrent's password. The hub shows the names alone while its shell is
+    off, which the gateway's `validate.sh` holds, so the values are readable
+    by code running as the gateway's Dozzle, or as root on the Pi. Refusing
+    inspect at the proxy broke the agent's view instead (section 5). A
+    secret passed as a file rather than a variable would not travel:
+    gluetun, for one, reads its key from `WIREGUARD_PRIVATE_KEY_SECRETFILE`
+    (its Dockerfile at v3.41.3). Not done here.
 
 ---
 
@@ -3743,3 +3767,63 @@ model `COMPOSE_FILE` starts.
   - `validate.sh` passed on the same tree, as above, and `check-tags.sh`
     read `ghcr.io/haveagitgat/tdarr:3.01.00 current`; qBittorrent stayed
     `?`, as GHCR's blob host refuses the configs that date its candidates.
+- The Dozzle agent of 2026-10-17 (section 5's three rows on it), each part
+  run on the test host from this tree's own files, Dozzle v11.3.2 at both
+  ends, docker-socket-proxy v0.5.0's HAProxy 3.4.2 under the agent:
+  - What the agent asks of Docker, through a proxy that logged every
+    request while a hub listed, streamed, charted and inspected its
+    containers: `HEAD /_ping`, `GET /version`, `/info`, `/events`,
+    `/containers/json` with `all` and `size`, a container's `json` with and
+    without `size`, its `logs` with `follow`, `since`, `until`, `tail` and
+    `timestamps`, its `stats` streamed, and `GET /system/df`, which the
+    policy refuses and the agent logs at Debug.
+  - The policy, through its socket: those reads 200, and a stop, restart,
+    exec, attach, attach over websocket, archive, export, top, changes,
+    delete, archive upload, image list, pull, image, container, build-cache
+    and volume prune, disk usage, network and volume list, an exec's
+    inspect, an escaped path, dot-dot paths, a doubled slash, a trailing
+    slash and the version or path in capitals 403, and a fragment in the
+    request line 400.
+  - A hub with actions and the shell on, holding the pair: stop, restart
+    and remove answered 500, carrying the proxy's 403, and an update
+    reported its pull refused; the container kept running, started when it
+    had been.
+  - With inspect refused as well, the agent logged an error on every
+    container event and showed no health, ports or mounts, so inspect
+    stays.
+  - The pair, made by `openssl` as the gateway's `dozzle-pair.sh` makes it:
+    the agent answered a hub and `agent-test` holding it; a client holding
+    no certificate got "certificate required", one holding another pair
+    "unknown ca", and `agent-test` with the image's own pair or another was
+    refused. `/dozzle healthcheck`, exec form, with `DOZZLE_CERT` and
+    `DOZZLE_KEY` naming the bound files, passed.
+  - `stacks/logs.yaml` up from `compose.yaml` with an override renaming
+    `media_ingress` and adding a host ID, since the test host's hub saw the
+    same Docker: both containers up, the agent healthy, the label the 488
+    characters of the certificate. Agent 16 MiB, proxy 18 MiB.
+  - `host-prep.sh`'s writer: root's directory 0700, certificate 0644, key
+    0600, the key matching the certificate; a second run wrote nothing; a
+    key set to 0644 was put back; an empty pair removed both.
+  - `smoke.sh`'s new block against them: the policy as started, each
+    allowed and refused request, the files and the agent serving `.env`'s
+    pair and refusing a bare client, all passing; it failed a policy edited
+    in the checkout since the start, a key at 0644, a `.env` holding
+    another pair than the files and the agent, an agent on the image's own
+    pair, and a proxy running a policy that allows every read (archive,
+    export, images, disk usage, networks, volumes and an escaped path each
+    answered 200). A TCP connection to 7007 opened and closed, as Uptime
+    Kuma's port monitor makes, left nothing in the agent's log.
+  - `validate.sh` with the contract's `media.env`, `logs` off and on with a
+    pair: 17 OK and no FAIL each. Nineteen crafted breakages each failed
+    with its own message: the pair missing, mismatched or not base64, a
+    `DOZZLE_KEY_PEM` in the agent's environment, a pair bind without
+    `create_host_path: false`, the agent on `media_direct` too, the proxy
+    on a network, a policy allowing POST, a `#` and `\r` before its deny,
+    Docker's socket or `/run` mounted by Jellystat, the agent publishing
+    7008, another healthcheck, no `cap_drop`, a stale label, upstream's
+    template, the socket volume shared with Jellystat, another command and
+    another `DOCKER_HOST`. ShellCheck 0.11.0 found nothing at warning level
+    in the four scripts changed, and the same 17 notes in `smoke.sh` as
+    before.
+  - Not run: the agent on the VM, Proxmox's firewall around 7007, the
+    gateway's Dozzle on the Pi dialling it, and its `make smoke`.

@@ -53,6 +53,15 @@ admits `jellyfin-users` and `gateway-admins`, its secret generated as
 `chain-household`, which every LAN device and WireGuard peer reaches through
 Authentik.
 
+And the `logs` profile's, Dozzle's agent: the gateway's setup made the pair
+its Dozzle and this VM's agent authenticate each other with, as
+`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY` (an older gateway `.env` gets one
+from its `make dozzle-pair`). Copy both lines into this `.env`, and on the
+gateway set `DOZZLE_REMOTE_AGENTS` to this VM's address and 7007, for example
+`192.168.0.22:7007|media`, and add `logs` to its `MEDIA_PROFILES`. Its `make
+validate` then compares the pair, the agent's release and its monitor, and
+its `make smoke` asks the agent whether it accepts the pair.
+
 ## 3. Configure and install
 
 ```bash
@@ -79,7 +88,7 @@ make setup
 | `preflight` | you | tools, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
 | `env` | you | generates every empty secret; never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account, the trees, `daemon.json`, the five networks |
+| `host` | root | the account, the trees, `daemon.json`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |

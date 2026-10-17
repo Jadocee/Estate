@@ -330,6 +330,128 @@ if profile_on homarr; then
   fi
 fi
 
+# The Dozzle agent.
+# The agent does what any hub holding the pair asks, writes included, so what
+# keeps it a reader is its socket proxy's policy: each read it makes answers,
+# and every write and every other read is refused, asked here through the
+# proxy's own socket. The proxy renders its policy into /tmp/haproxy.cfg at
+# each start, so one changed since the last start passes every probe while it
+# sits unread. Then the agent itself: it must serve this .env's pair and
+# refuse a client that holds none, which Dozzle's image would otherwise
+# accept with the pair built into every copy of it.
+if profile_on logs; then
+  agent_cfg="$(timeout 20 docker exec media-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  if [[ -z "${agent_cfg}" ]]; then
+    bad "whether the agent's socket proxy runs this checkout's policy is unverified - /tmp/haproxy.cfg could not be read in media-dozzle-socket-proxy"
+  elif [[ "${agent_cfg}" != "$(cat config/static/socket-proxy/dozzle-agent.cfg)" ]]; then
+    bad "media-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle-agent.cfg: docker compose up -d --force-recreate dozzle-socket-proxy"
+  else
+    pass "the agent's socket proxy runs config/static/socket-proxy/dozzle-agent.cfg as it stands"
+  fi
+  agent_sock="$(docker volume inspect -f '{{.Mountpoint}}' media_dozzle_socket 2>/dev/null)/docker.sock"
+  some="$(docker ps -q --filter name=^media-dozzle-agent$ 2>/dev/null)"
+  if [[ ! -S "${agent_sock}" || -z "${some}" ]]; then
+    bad "the agent's socket proxy was not probed - no socket at ${agent_sock}, or no media-dozzle-agent to probe with"
+  else
+    # Each request through the socket, its status printed; 000 when none came.
+    policy="$(python3 -I - "${agent_sock}" "${some}" <<'POLICY'
+import http.client, socket, sys
+path, cid = sys.argv[1:3]
+class Unix(http.client.HTTPConnection):
+    def __init__(self): super().__init__("docker", timeout=10)
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(10); self.sock.connect(path)
+allowed = ["HEAD /_ping", "GET /v1.44/version", "GET /v1.44/info", "GET /v1.44/containers/json",
+           "GET /v1.44/containers/%s/json" % cid, "GET /v1.44/containers/%s/logs?stdout=1&tail=1" % cid,
+           "GET /v1.44/containers/%s/stats?stream=0" % cid, "GET /v1.44/events?since=0&until=1"]
+refused = ["POST /v1.44/containers/%s/stop" % cid, "POST /v1.44/containers/%s/exec" % cid,
+           "POST /v1.44/containers/%s/attach" % cid, "DELETE /v1.44/containers/%s" % cid,
+           "GET /v1.44/containers/%s/archive?path=/etc/hostname" % cid, "GET /v1.44/containers/%s/export" % cid,
+           "POST /v1.44/images/create?fromImage=alpine", "POST /v1.44/images/prune", "GET /v1.44/images/json",
+           "GET /v1.44/system/df", "GET /v1.44/networks", "GET /v1.44/volumes",
+           "GET /v1.44/containers/%s%%2fjson" % cid]
+for want, lines in (("allowed", allowed), ("refused", refused)):
+    for line in lines:
+        method, target = line.split(" ", 1)
+        c = Unix()
+        try:
+            c.putrequest(method, target, skip_host=True, skip_accept_encoding=True)
+            c.putheader("Host", "docker")
+            c.endheaders()
+            status = c.getresponse().status
+        except OSError:
+            status = 0
+        finally:
+            c.close()
+        print(want, status, line.replace(cid, "{agent}"))
+POLICY
+)"
+    wrong="$(awk '($1 == "allowed" && $2 != 200) || ($1 == "refused" && $2 != 403)' <<<"${policy}")"
+    if [[ -z "${policy}" ]]; then
+      bad "the agent's socket proxy was not probed - python3 printed nothing"
+    elif [[ -n "${wrong}" ]]; then
+      bad "the agent's socket proxy answers otherwise than its policy:"
+      printf '%s\n' "${wrong}" | sed 's/^/      /'
+    else
+      pass "the agent's socket proxy serves the list, a container's json, logs and stats, events, ping, version and info, and refuses stop, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes"
+    fi
+  fi
+  # The pair as host-prep.sh wrote it, then as the agent serves it.
+  pair_dir=/etc/selfhost-media/dozzle-pair
+  pair_state="$(stat -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
+  if [[ "${pair_state}" != "root 700 root 644 root 600 " ]]; then
+    bad "the agent's pair in ${pair_dir} is not root's, 0700 with the key 0600 (${pair_state:-missing}): sudo make reload, whose host step writes it"
+  fi
+  # The pair from the environment load_env exported, never an argument, which
+  # every local account can read in /proc.
+  tls="$(python3 -I - "${VM_MEDIA_HOST}" "${pair_dir}" <<'TLS'
+import base64, os, socket, ssl, sys, tempfile
+host, folder = sys.argv[1:3]
+cert, key = os.environ.get("DOZZLE_AGENT_CERT", ""), os.environ.get("DOZZLE_AGENT_KEY", "")
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value)).decode()
+    return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+try:
+    files = [open(os.path.join(folder, n)).read() for n in ("cert.pem", "key.pem")]
+except OSError:
+    files = None
+print("files", "same" if files == [pem(cert, "CERTIFICATE"), pem(key, "PRIVATE KEY")] else "differ")
+with tempfile.TemporaryDirectory() as tmp:
+    cpath, kpath = os.path.join(tmp, "c.pem"), os.path.join(tmp, "k.pem")
+    open(cpath, "w").write(pem(cert, "CERTIFICATE"))
+    with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(pem(key, "PRIVATE KEY"))
+    for who in ("bare", "paired"):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.load_verify_locations(cpath)
+        ctx.set_alpn_protocols(["h2"])
+        if who == "paired":
+            ctx.load_cert_chain(cpath, kpath)
+        try:
+            with socket.create_connection((host, 7007), timeout=10) as raw, ctx.wrap_socket(raw) as s:
+                s.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+                s.settimeout(5)
+                print(who, "answered" if s.recv(9) else "closed")
+        except ssl.SSLCertVerificationError as e:
+            print(who, "foreign", e.verify_message)
+        except ssl.SSLError as e:
+            print(who, "refused", e.reason)
+        except OSError as e:
+            print(who, "unreachable", e)
+TLS
+)"
+  if [[ "${tls}" != *"files same"* ]]; then
+    bad "the agent's pair in ${pair_dir} is not .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: sudo make reload"
+  fi
+  case "${tls}" in
+    *"bare refused"*"paired answered"*) pass "the Dozzle agent on ${VM_MEDIA_HOST}:7007 serves .env's pair, answers a client holding it, and refuses one holding none" ;;
+    *"bare answered"*) bad "the Dozzle agent on ${VM_MEDIA_HOST}:7007 answered a client holding no certificate" ;;
+    *foreign*) bad "the Dozzle agent on ${VM_MEDIA_HOST}:7007 serves another pair than .env's - it started before the pair changed, or without its files: sudo make reload" ;;
+    *) bad "the Dozzle agent on ${VM_MEDIA_HOST}:7007 did not answer as it should: $(tr '\n' ';' <<<"${tls}")" ;;
+  esac
+fi
+
 # Daily, because a kernel or driver update can take the card from under
 # Jellyfin, and it would then fail every transcode it was told to give it.
 if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then

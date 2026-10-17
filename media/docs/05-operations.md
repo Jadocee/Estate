@@ -26,6 +26,11 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data) and Profilarr (V2 is a
 closed beta).
 
+Dozzle's agent moves with the gateway's Dozzle, never alone: an agent
+answers its own release's hub, and the gateway's `make validate` fails the
+two apart. Move the gateway's first, then this one, then `make reload`
+here.
+
 Two pins are not images: Jellyfin's SSO plugin and Intro Skipper, each with
 its version and two hashes together, in `scripts/jellyfin-sso.sh` and
 `scripts/jellyfin-plugins.sh`; Intro Skipper's also carry `INTRO_SKIPPER_ABI`,
@@ -251,6 +256,9 @@ while Docker fails to start, and every twenty while it hangs.
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6); the VM's **Firewall > Log** names what was dropped |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (selfhost-gateway's AGENTS.md section 8) |
+| `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/dozzle-pair/..." | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
+| The gateway's Dozzle lists no container of this VM, or shows it gone | The agent refuses its pair: the two `.env` files differ, or one side has not run `make reload` since the pair changed. The gateway's `make validate` compares them, and its `make smoke` asks the agent; `make smoke` here says whether the agent serves this `.env`'s pair. Or `logs` is off here and on in the gateway's `MEDIA_PROFILES` |
+| The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
 | `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it: in Settings, General, Security, set Authentication to Form, with a username and password |
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |

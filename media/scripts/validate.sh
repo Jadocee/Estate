@@ -320,6 +320,78 @@ if "homarr" in profiles:
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
+# The Dozzle agent's pair is the gateway's, copied: its scripts/dozzle-pair.sh
+# makes it, and the agent answers no hub without it. Each end presents the
+# pair and trusts its certificate alone, so it is held here to what both ends
+# ask of it: a certificate and its key, each authenticating itself to the
+# other over TLS, as agent and as hub, and not expired.
+if "logs" in profiles:
+    lacking = [k for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY") if not env.get(k)]
+    if lacking:
+        fail("the logs profile needs " + " and ".join(lacking) + " - the gateway's pair, copied from its .env,"
+             " where its scripts/dozzle-pair.sh made it")
+if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
+    import base64, binascii, socket, ssl, tempfile, threading, time
+    problem = None
+    try:
+        der = [base64.b64decode(env.get(k, ""), validate=True) for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY")]
+    except (binascii.Error, ValueError):
+        der, problem = None, "is not the base64 of two DER files, each on one line"
+    if der and not all(der):
+        der, problem = None, "is half a pair"
+    if der:
+        def pem(data, kind):
+            body = base64.b64encode(data).decode()
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (
+                kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+        with tempfile.TemporaryDirectory() as tmp:
+            cpath, kpath = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+            with open(cpath, "w") as fh:
+                fh.write(pem(der[0], "CERTIFICATE"))
+            with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+                fh.write(pem(der[1], "PRIVATE KEY"))
+            try:
+                until = ssl.cert_time_to_seconds(ssl._ssl._test_decode_cert(cpath)["notAfter"])
+                server, client = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                client.check_hostname = False
+                for ctx in (server, client):
+                    ctx.load_cert_chain(cpath, kpath)
+                    ctx.load_verify_locations(cpath)
+                server.verify_mode = ssl.CERT_REQUIRED
+            except (ssl.SSLError, ValueError, KeyError) as exc:
+                problem = "is not a certificate and its key (%s)" % (getattr(exc, "reason", None) or exc)
+            if not problem:
+                ends, got, why = socket.socketpair(), [], []
+                for end in ends:
+                    end.settimeout(10)
+                def agent_end():
+                    try:
+                        with server.wrap_socket(ends[0], server_side=True) as s:
+                            got.append(s.recv(1))
+                    except (OSError, ssl.SSLError) as exc:
+                        why.append("as the agent: %s" % (getattr(exc, "reason", None) or exc))
+                t = threading.Thread(target=agent_end)
+                t.start()
+                try:
+                    with client.wrap_socket(ends[1]) as c:
+                        c.sendall(b"x")
+                        c.recv(1)
+                except ssl.SSLError as exc:
+                    why.append("as the hub: %s" % (exc.reason or exc))
+                except OSError:
+                    pass
+                t.join()
+                if got != [b"x"]:
+                    problem = "does not authenticate itself both ways, as Dozzle's hub and agent each require it to (%s)" % (
+                        "; ".join(why) or "no answer")
+                elif until < time.time():
+                    problem = "expired on %s: the gateway's scripts/dozzle-pair.sh --renew makes a new one" % time.strftime(
+                        "%Y-%m-%d", time.gmtime(until))
+                elif until < time.time() + 60 * 86400:
+                    note("the Dozzle pair expires on %s: the gateway's scripts/dozzle-pair.sh --renew makes a new one,"
+                         " to copy here before then" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+    if problem:
+        fail("DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: the pair " + problem)
 
 files = env.get("COMPOSE_FILE", "").split(":")
 if not files or files[0] != "compose.yaml":
@@ -1306,9 +1378,6 @@ for name, s in sorted(services.items()):
         if (name, c) != ("gluetun", "NET_ADMIN"):
             fail(f"{where} adds {c} - a compromised container could reach past itself, into the network or the host;"
                  " gluetun's NET_ADMIN, for its firewall, is the one such grant")
-    for v in s.get("volumes") or []:
-        if "docker.sock" in (v.get("source") or ""):
-            fail(f"{where} mounts the Docker socket")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, and for Jellyfin from 12, whose releases have
     # two parts. A shorter tag (alpine:3.24, gluetun:v3) is an alias that moves
@@ -1522,6 +1591,147 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
         fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")
+
+# The Dozzle agent (the logs profile) does whatever a hub holding the pair
+# asks, writes included, and checks nothing itself, so Docker reaches it
+# through dozzle-socket-proxy alone: no network, read-only with no
+# capability, and the policy below, line for line, comments aside, which
+# allows the reads the agent makes and refuses the rest. The socket the proxy
+# answers on is a volume the two alone mount. The agent's pair comes from the
+# files host-prep.sh writes, never from its environment, where every reader of
+# container inspect would see it, and never from its image's own, which anyone
+# holds: Compose refuses to create it while either file is missing.
+agent, sproxy = services.get("dozzle-agent"), services.get("dozzle-socket-proxy")
+SOCKET_DIRS = ("/", "/var", "/var/run", "/run", "/var/run/docker.sock", "/run/docker.sock")
+for name, s in sorted(services.items()):
+    for v in s.get("volumes") or []:
+        source = os.path.normpath(v.get("source") or "/") if v.get("type") == "bind" else ""
+        if name != "dozzle-socket-proxy" and (source in SOCKET_DIRS or "docker.sock" in source):
+            fail(f"service {name} mounts the Docker socket, or a directory above it - dozzle-socket-proxy alone may,"
+                 " under the policy validate.sh holds: whoever reaches it can start a container as root")
+    held = {"dozzle-agent", "dozzle-socket-proxy", "media-dozzle-agent", "media-dozzle-socket-proxy"}
+    taken = [ref for ref in s.get("volumes_from") or []
+             if (ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in held]
+    if taken:
+        fail(f"service {name} takes the mounts of {', '.join(taken)} by volumes_from, and with them Docker's socket"
+             " or the agent's pair")
+if (agent is None) != (sproxy is None):
+    fail("dozzle-agent and dozzle-socket-proxy are not declared together: the agent reaches Docker through the proxy alone")
+SOCKET_POLICY = [
+    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 64",
+    "defaults", "mode http", "log global", "option httplog", "option dontlognull", "timeout connect 5s",
+    "timeout client 10m", "timeout server 10m", "timeout http-request 10s",
+    "frontend agent", "bind {socket} mode 600",
+    "acl get method GET", "acl ping method HEAD GET",
+    r"acl ping_path path -m reg ^(/v[0-9]+\.[0-9]+)?/_ping$",
+    r"acl daemon path -m reg ^(/v[0-9]+\.[0-9]+)?/(version|info)$",
+    r"acl events path -m reg ^(/v[0-9]+\.[0-9]+)?/events$",
+    r"acl list path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/json$",
+    r"acl one path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs|stats)$",
+    "http-request allow if ping ping_path", "http-request allow if get daemon", "http-request allow if get events",
+    "http-request allow if get list", "http-request allow if get one", "http-request deny",
+    "use_backend events if events", "default_backend docker",
+    "backend docker", "server docker /var/run/docker.sock",
+    "backend events", "timeout server 1d", "server docker /var/run/docker.sock",
+]
+socket_key = socket_dir = None
+if sproxy is not None:
+    where = "service dozzle-socket-proxy"
+    if not re.fullmatch(r"ghcr\.io/tecnativa/docker-socket-proxy:v[0-9]+\.[0-9]+\.[0-9]+", sproxy.get("image", "")):
+        fail(f"{where} runs {sproxy.get('image')}, not docker-socket-proxy's image, whose HAProxy the policy was read against")
+    if sproxy.get("network_mode") != "none" or sproxy.get("networks") or sproxy.get("ports"):
+        fail(f"{where} has a network or a port: network_mode none leaves it its socket alone")
+    if sproxy.get("read_only") is not True or "ALL" not in [str(c).upper() for c in sproxy.get("cap_drop") or []] \
+            or sproxy.get("cap_add") or sproxy.get("privileged"):
+        fail(f"{where} is not read-only with every capability dropped")
+    if sproxy.get("profiles") != ["logs"]:
+        fail(f"{where} runs under {sproxy.get('profiles')}, not the logs profile alone, the agent's")
+    mounts = sproxy.get("volumes") or []
+    by_target = {v.get("target"): v for v in mounts}
+    sock, cfg = by_target.get("/var/run/docker.sock") or {}, by_target.get("/usr/local/etc/haproxy/haproxy.cfg.template") or {}
+    vols = [v for v in mounts if v.get("type") == "volume"]
+    if sock.get("type") != "bind" or sock.get("source") != "/var/run/docker.sock" or not sock.get("read_only"):
+        fail(f"{where} does not mount /var/run/docker.sock read-only")
+    if cfg.get("type") != "bind" or os.path.realpath(cfg.get("source") or "") != os.path.realpath(
+            "config/static/socket-proxy/dozzle-agent.cfg") or not cfg.get("read_only"):
+        fail(f"{where} does not mount config/static/socket-proxy/dozzle-agent.cfg read-only as its template,"
+             " so it runs upstream's, which serves every container's files and environment")
+    if len(vols) != 1 or vols[0].get("read_only") or len(mounts) != 3:
+        fail(f"{where} mounts {', '.join(str(v.get('target')) for v in mounts)}: Docker's socket, its policy and its"
+             " own socket's volume are all it needs")
+    else:
+        socket_key, socket_dir = vols[0]["source"], vols[0]["target"]
+        sharers = sorted(n for n, s in services.items() for v in s.get("volumes") or []
+                         if v.get("type") == "volume" and v.get("source") == socket_key)
+        if sharers != ["dozzle-agent", "dozzle-socket-proxy"]:
+            fail(f"{', '.join(sharers)} mount the agent's socket volume, which dozzle-agent and dozzle-socket-proxy"
+                 " alone may: whoever mounts it reads Docker")
+    # Read as HAProxy reads it: split at \n alone, and a line ended at a \r as
+    # at a #, so `#\r http-request deny` would be a comment to HAProxy, which
+    # would then serve everything, and a rule to a check splitting lines as
+    # Python does (the gateway's AGENTS.md section 5, dashboard-socket-proxy).
+    try:
+        raw = open("config/static/socket-proxy/dozzle-agent.cfg", "rb").read().split(b"\n")
+    except OSError as exc:
+        raw = []
+        fail(f"config/static/socket-proxy/dozzle-agent.cfg cannot be read: {exc}")
+    stray = [n for n, l in enumerate(raw, 1) if re.search(rb"[^\t -~]", l)]
+    if stray:
+        fail("config/static/socket-proxy/dozzle-agent.cfg holds a byte other than printable ASCII, a tab or a newline"
+             f" on line {', '.join(map(str, stray[:5]))}, which HAProxy may read otherwise than this check")
+    lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw) if l.strip() and not l.strip().startswith("#")]
+    want = [l.replace("{socket}", (socket_dir or "/socket").rstrip("/") + "/docker.sock") for l in SOCKET_POLICY]
+    if raw and lines != want:
+        n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
+        fail("config/static/socket-proxy/dozzle-agent.cfg is not the policy validate.sh holds: line %d of its"
+             " directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing", want[n] if n < len(want) else "nothing"))
+if agent is not None:
+    where, aenv = "service dozzle-agent", agent.get("environment") or {}
+    if not re.fullmatch(r"docker\.io/amir20/dozzle:v[0-9]+\.[0-9]+\.[0-9]+", agent.get("image", "")):
+        fail(f"{where} runs {agent.get('image')}, not Dozzle's image at an exact release")
+    if agent.get("command") != ["agent"]:
+        fail(f"{where} runs {agent.get('command')}, not Dozzle's agent alone")
+    if agent.get("profiles") != ["logs"]:
+        fail(f"{where} runs under {agent.get('profiles')}, not the logs profile alone")
+    if agent.get("read_only") is not True or "ALL" not in [str(c).upper() for c in agent.get("cap_drop") or []] \
+            or agent.get("cap_add") or agent.get("privileged") or agent.get("user") not in (None, "", "0", "0:0", "root"):
+        fail(f"{where} is not root in its image, read-only with every capability dropped - root for Docker's socket and"
+             " the pair's files, nothing more")
+    want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
+                "DOZZLE_KEY": "/run/dozzle-pair/key.pem"}
+    amounts = agent.get("volumes") or []
+    asock = [v for v in amounts if v.get("type") == "volume" and v.get("source") == socket_key]
+    if socket_key and (len(asock) != 1 or not asock[0].get("read_only")):
+        fail(f"{where} does not mount the proxy's socket volume read-only")
+    elif asock:
+        want_env["DOCKER_HOST"] = "unix://%s/docker.sock" % asock[0]["target"].rstrip("/")
+    for k, v in want_env.items():
+        if str(aenv.get(k)) != v:
+            fail(f"{where}'s {k} is {aenv.get(k)!r}, not {v!r}")
+    for k in ("DOZZLE_CERT_PEM", "DOZZLE_KEY_PEM", "DOZZLE_CERT_PEM_FILE", "DOZZLE_KEY_PEM_FILE"):
+        if k in aenv:
+            fail(f"{where} sets {k}: the pair goes in as root's files, never through the environment, which every"
+                 " reader of container inspect sees")
+    for half in ("cert", "key"):
+        b = [v for v in amounts if v.get("target") == f"/run/dozzle-pair/{half}.pem"]
+        if len(b) != 1 or b[0].get("type") != "bind" or b[0].get("source") != f"/etc/selfhost-media/dozzle-pair/{half}.pem" \
+                or not b[0].get("read_only") or (b[0].get("bind") or {}).get("create_host_path") is not False:
+            fail(f"{where} does not bind /etc/selfhost-media/dozzle-pair/{half}.pem read-only at /run/dozzle-pair/{half}.pem"
+                 " with create_host_path false: without the file Dozzle presents the pair built into its image")
+    if len(amounts) != 3:
+        fail(f"{where} mounts {', '.join(str(v.get('target')) for v in amounts)}: the proxy's socket and the pair are all it needs")
+    ports = agent.get("ports") or []
+    if [(str(p.get("published")), str(p.get("target")), p.get("protocol") or "tcp") for p in ports] != [("7007", "7007", "tcp")]:
+        fail(f"{where} publishes {ports}, not 7007/tcp alone, the port the gateway's DOZZLE_REMOTE_AGENTS names")
+    nets = sorted(model["networks"][n].get("name") for n in agent.get("networks") or {})
+    if nets != ["media_ingress"]:
+        fail(f"{where} is on {', '.join(nets) or 'no network'}, not media_ingress alone, from which it answers the Pi"
+             " and starts nothing")
+    if str((agent.get("labels") or {}).get("selfhost.dozzle-pair", "")) != os.environ.get("DOZZLE_AGENT_CERT", ""):
+        fail(f"{where}'s selfhost.dozzle-pair label is not DOZZLE_AGENT_CERT: it is what recreates the agent on a new pair")
+    test = (agent.get("healthcheck") or {}).get("test") or []
+    if test != ["CMD", "/dozzle", "healthcheck"]:
+        fail(f"{where}'s healthcheck is {test}, not /dozzle healthcheck, its RPC to itself over the pair")
 
 print("\n".join(out))
 INVARIANTS

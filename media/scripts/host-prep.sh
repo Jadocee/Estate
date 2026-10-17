@@ -214,3 +214,55 @@ for entry in "${MEDIA_NETWORKS[@]}"; do
     echo "Created network ${name} on ${bridge}."
   fi
 done
+
+# --- the Dozzle agent's pair --------------------------------------------------
+# The gateway's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY, copied into .env, each
+# the base64 of its DER, written out as PEM where stacks/logs.yaml binds them:
+# root's, the key 0600 in a directory 0700, under /etc rather than CONFIG_ROOT,
+# which the stack's account owns and the backup carries in plaintext. Each
+# file is replaced by a rename, and only when it differs. Without the logs
+# profile, or without a pair, both files go, and Compose then refuses to
+# create the agent rather than let it present the pair built into its image.
+pair_dir=/etc/selfhost-media/dozzle-pair
+install -d -o root -g root -m 0755 "$(dirname "${pair_dir}")"
+install -d -o root -g root -m 0700 "${pair_dir}"
+pair_on=0
+profile_on logs && pair_on=1
+# From the environment load_env exported, which only root can read in /proc,
+# never an argument, which every local account can.
+PAIR_ON="${pair_on}" python3 -I - "${pair_dir}" <<'PAIR'
+import base64, os, sys
+folder = sys.argv[1]
+on = os.environ.get("PAIR_ON") == "1"
+cert = os.environ.get("DOZZLE_AGENT_CERT", "") if on else ""
+key = os.environ.get("DOZZLE_AGENT_KEY", "") if on else ""
+modes = {"cert.pem": 0o644, "key.pem": 0o600}
+if not (cert and key):
+    for name in modes:
+        path = os.path.join(folder, name)
+        if os.path.lexists(path):
+            os.unlink(path)
+            print(f"Removed {path}: the logs profile is off, or .env holds no pair.")
+    sys.exit(0)
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value, validate=True)).decode()
+    lines = "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+    return f"-----BEGIN {kind}-----\n{lines}\n-----END {kind}-----\n".encode()
+want = {"cert.pem": pem(cert, "CERTIFICATE"), "key.pem": pem(key, "PRIVATE KEY")}
+for name, mode in modes.items():
+    path = os.path.join(folder, name)
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == want[name] and os.lstat(path).st_mode & 0o7777 == mode:
+                continue
+    except OSError:
+        pass
+    staged = path + ".writing"
+    if os.path.lexists(staged):
+        os.unlink(staged)
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as fh:
+        fh.write(want[name])
+    os.chmod(staged, mode)
+    os.replace(staged, path)
+    print(f"Wrote {path}.")
+PAIR

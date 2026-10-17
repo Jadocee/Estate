@@ -31,6 +31,8 @@ it. This repository does.
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's 443 to the Pi from its fixed address; smoke test, one probe per network; on `media_ingress`, the Pi's 443 refused to any address but Homarr's |
 | `media_vpn`: the tunnel alone | a container beside gluetun, or gluetun itself, sending anything but the tunnel | `validate.sh` reads the drop of all it sends, with nothing ahead of it but UDP to a public address on `VPN_ENDPOINT_PORT`; smoke test, the second kill switch's probe |
 | Homarr signs in through Authentik alone | a password sign-in around the second factor, an invitation or a registration, an onboarding page left for anyone to claim, a permission granted in Homarr's UI | `validate.sh`: `AUTH_PROVIDERS=oidc`, `ENABLE_DOCKER=false`, `NO_EXTERNAL_CONNECTION=true`, and no `_FILE` variable to replace them; `homarr.sh --check` in the smoke test: the providers, the one local account, every group's and board's permissions |
+| The Dozzle agent answers a hub holding the gateway's pair alone, from `/etc/selfhost-media/dozzle-pair/`, root's | anyone else on the Pi reading this VM's containers through 7007, with the pair built into every copy of Dozzle's image or one of their own | `validate.sh`: the pair a certificate and its key that authenticate each other both ways, not expired, bound from root's files with `create_host_path: false`, never from the environment; the gateway's `validate.sh` compares it with its own; smoke test: the files' owner and modes, the agent serving `.env`'s pair, and refusing a client that holds none |
+| The agent reaches Docker through `dozzle-socket-proxy` alone, whose policy refuses every write | a hub holding the pair starting, stopping, removing, updating or opening a shell in a container here, which the agent does as asked; any file in any container, through archive or export | `validate.sh`: no other service mounts Docker's socket or a directory above it, the proxy has no network and no capability, and its policy is held line for line; smoke test: each read the agent makes answers, and stop, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes are refused |
 | Homarr's Redis in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `docker0` anything new but the Pi's |
 | The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it; a `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace; a jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
@@ -216,6 +218,48 @@ groups allow and so has to know who they are.
   (`integration.request`), which needs full access, held by
   `homarr-converge` alone.
 
+## Dozzle's agent
+
+With the `logs` profile, the gateway's Dozzle shows this VM's containers
+through Dozzle's own agent, `media-dozzle-agent`, which serves it their list,
+logs, stats, events and inspect on 7007. Three things keep that a window and
+not a door.
+
+**The pair.** The agent and the gateway's Dozzle authenticate each other with
+one certificate pair: each presents it and trusts its certificate alone. The
+gateway's `scripts/dozzle-pair.sh` makes it; `.env` holds a copy as
+`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`; `host-prep.sh` writes it out as
+root's files in `/etc/selfhost-media/dozzle-pair/`, the key 0600, which the
+agent binds read-only. Without both files Compose refuses to create the
+agent, because Dozzle would otherwise present the pair built into every copy
+of its image, which anyone holds. A client without a certificate is refused
+with "certificate required", and one with another pair with "unknown ca".
+
+**The proxy.** The agent does whatever a hub holding the pair asks of it -
+start, stop, remove, update, exec, attach, prune - and checks nothing itself:
+Dozzle's switches for actions and the shell live in the hub. So the agent
+never sees Docker's socket. `dozzle-socket-proxy`, with no network and no
+capability, answers it on a Unix socket only the two of them mount, under
+`config/static/socket-proxy/dozzle-agent.cfg`: the container list, a
+container's json, logs and stats, the event stream, and the daemon's ping,
+version and info, and 403 for everything else. A hub with actions and the
+shell turned on, holding the pair, was refused a stop, a restart, a remove
+and an update here, and the container kept running.
+
+**The network.** The agent is on `media_ingress`, whose traffic out of the
+VM the firewall drops, and 7007, like every published port, admits the Pi
+alone. A hub sends its agents its notification rules and its Dozzle Cloud
+link; from here, neither reaches anything.
+
+What it costs: inspect carries each container's environment, so every value
+`.env` gives a container here - the VPN's private key, the \*arrs' keys,
+qBittorrent's password - travels to the gateway's Dozzle and sits in its
+memory. Dozzle shows the names of those variables and never their values
+while its shell is off, which the gateway's `validate.sh` holds; whoever runs
+code as that Dozzle, or as root on the Pi, could read them. Refusing inspect
+instead left the agent logging an error on every container event and showing
+no health, ports or mounts.
+
 ## Checking it from the LAN
 
 The VM cannot test its own forward chain: it is the destination, and its own
@@ -225,12 +269,13 @@ connections are never forwarded. From any LAN machine that is not the Pi:
 nc -vz -w3 192.168.0.22 8096    # Jellyfin: must time out
 nc -vz -w3 192.168.0.22 8989    # Sonarr: must time out
 nc -vz -w3 192.168.0.22 7575    # Homarr: must time out
+nc -vz -w3 192.168.0.22 7007    # Dozzle's agent, with logs on: must time out
 nc -vz -w3 192.168.0.22 22      # SSH: times out unless this machine is in ADMIN_SUBNET
 ping -c2 -W2 192.168.0.22       # times out unless this machine is in ADMIN_SUBNET: Proxmox's firewall
 curl -sI https://media.${DOMAIN} # through the Pi: 200 or 302
 ```
 
-From a WireGuard peer all five must time out, SSH and ping included, and
+From a WireGuard peer all six must time out, SSH and ping included, and
 `https://sonarr.${DOMAIN}` must answer 403, or, from a peer inside the
 gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
 
@@ -241,6 +286,10 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   FlareSolverr's unauthenticated browser, qBittorrent's API. Splitting them
   means one gluetun per trust group, at the cost of a tunnel each. Recorded,
   not taken.
+- **The gateway's Dozzle holds this VM's environment.** With `logs` on, the
+  agent sends every container's environment to it, values included, as
+  inspect returns them (section "Dozzle's agent" above). Recorded, not
+  taken: refusing inspect breaks the agent's view of every container.
 - **The namespace is only as trustworthy as gluetun.** gluetun holds
   `NET_ADMIN`; the VM's second kill switch is what keeps a compromised gluetun
   from leaking, and it cannot stop one from misrouting the tunnel itself.

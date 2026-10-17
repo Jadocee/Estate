@@ -21,11 +21,13 @@
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | – |
 | Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | – |
+| Dozzle's agent | `media-dozzle-agent` | 7007 | none | – |
 | Unpackerr | `media-unpackerr` | – | none | `torrents/` |
 | Decluttarr | `media-decluttarr` | – | none | – |
 | Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | – | none, `media_db` only | – |
 | config-render | `media-config-render` | – | no network at all | – |
+| the agent's socket proxy | `media-dozzle-socket-proxy` | – | no network at all | – |
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
 anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
@@ -35,11 +37,13 @@ sign-in, from its fixed address to the Pi's 443.
 ## Reaching one service from another
 
 Every service answers to its own name on `media_apps`, including the ones
-inside gluetun's namespace, which gluetun carries as aliases, but three:
+inside gluetun's namespace, which gluetun carries as aliases, but five:
 Tdarr, on `media_direct` alone, which nothing in the stack calls; Jellystat's
-Postgres, on `media_db`, which only Jellystat reaches; and config-render,
-which has no network. So `http://<service>:<port>` works from anywhere in the
-stack, and is what every setting below uses unless noted. Never
+Postgres, on `media_db`, which only Jellystat reaches; Dozzle's agent, on
+`media_ingress` alone, which only the Pi calls; and config-render and the
+agent's socket proxy, which have no network. So `http://<service>:<port>`
+works from anywhere in the stack, and is what every setting below uses unless
+noted. Never
 `VM_MEDIA_HOST` and a published port: those are the Pi's way in, and the VM's
 firewall drops a container's connection to one, which would otherwise reach
 the app round the gateway's forward authentication (docs/04-security.md).
@@ -349,6 +353,20 @@ not converge; `make validate` runs it.
 - **What it reaches.** Each service it reads, by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
   no Docker socket. Each browser fetches the icons from jsDelivr.
+
+**Dozzle's agent**, with the `logs` profile, is how the gateway's Dozzle, at
+`logs.${DOMAIN}`, shows this VM's containers beside the Pi's: their logs,
+live and back through what Docker keeps of them, their stats and their
+health, and the name of each environment variable, never its value. It
+answers the gateway on 7007, over mutual TLS with the pair the gateway's
+`scripts/dozzle-pair.sh` made, copied into `.env` as `DOZZLE_AGENT_CERT` and
+`DOZZLE_AGENT_KEY`, and reads Docker through `dozzle-socket-proxy` alone,
+which refuses every write. So the gateway's Dozzle can neither start, stop
+nor open a shell in anything here, whatever its own switches say
+(docs/04-security.md). To turn it on: add `logs` to `COMPOSE_PROFILES` here
+and to the gateway's `MEDIA_PROFILES`, copy the pair, set the gateway's
+`DOZZLE_REMOTE_AGENTS` to `VM_MEDIA_HOST:7007|media`, the address written
+out, and run `make reload` on both, this VM first.
 
 **The LDAP outpost** is gone. Its binds used the bare username, while single
 sign-on's accounts are `sso-<username>`, so each person had two Jellyfin
