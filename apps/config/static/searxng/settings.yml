@@ -5,7 +5,7 @@
 # relies on, the latter spelled out so that an upstream change of default
 # cannot quietly undo it.
 # Option names are the pinned release's (searx/settings_defaults.py and
-# searx/settings.yml at 2026.10.7-6671d89be).
+# searx/settings.yml at 2026.10.16-8252c0bf6).
 #
 # No secret lives here. server.secret_key comes from SEARXNG_SECRET and
 # server.base_url from SEARXNG_BASE_URL, which Compose sets from .env and
