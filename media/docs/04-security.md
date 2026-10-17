@@ -264,13 +264,15 @@ inspect instead left the agent logging an error on every container event and
 showing no health, ports or mounts.
 
 It also widens who reads this VM's logs: whoever reaches the gateway's
-Dozzle, which is every container beside it on the Pi's `gw_edge` and
-`gw_socket` as well as the administrators, reads every container's logs here
-as it reads the Pi's, can push a notification rule the agent runs, and can
-link a Dozzle Cloud account whose tools read them from outside. And one pair
-serves every agent the gateway dials, so the `.env` of any VM running one,
-or root there, reads this VM's containers as well. The gateway's AGENTS.md,
-section 7, records both.
+Dozzle reads every container's logs here as it reads the Pi's, and can push a
+notification rule the agent runs. The gateway keeps Dozzle on a network only
+Traefik and its Uptime Kuma share, and its own bridge reaches the VMs' 7007
+and 2375 and no internet, so that is the gateway's administrators past
+`chain-admin` and Kuma, and no Dozzle Cloud (the gateway's
+docs/03-security.md, "Dozzle's network"). And one pair serves every agent
+the gateway dials, so the `.env` of any VM running one, or root there, reads
+this VM's containers as well. The gateway's AGENTS.md, section 7, records
+both.
 
 ## Checking it from the LAN
 

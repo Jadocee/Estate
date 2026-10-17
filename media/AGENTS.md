@@ -867,12 +867,13 @@ make smoke
     qBittorrent's password. The hub shows the names alone while its shell is
     off, which the gateway's `validate.sh` holds, so the values are readable
     by code running as the gateway's Dozzle, or as root on the Pi. Whoever
-    reaches that Dozzle, every container on the Pi's `gw_edge` and
-    `gw_socket` included, reads every container's logs here, pushes
-    notification rules the agent runs, and can link a Dozzle Cloud account
-    that reads them from outside; and the one pair every agent shares lets
-    any agent VM's `.env` read this VM's containers (the gateway's AGENTS.md
-    section 7, items 40 and 41). Refusing
+    reaches that Dozzle reads every container's logs here and pushes
+    notification rules the agent runs: since 2026-10-17 the gateway keeps
+    it on a network only Traefik and its Uptime Kuma share, with no way to
+    the internet, so the administrators past `chain-admin` and Kuma alone,
+    and no Dozzle Cloud. And the one pair every agent shares lets any agent
+    VM's `.env` read this VM's containers (the gateway's AGENTS.md section
+    7, items 40 and 41, and section 5's row on Dozzle's networks). Refusing
     inspect at the proxy broke the agent's view instead (section 5). A
     secret passed as a file rather than a variable would not travel:
     gluetun, for one, reads its key from `WIREGUARD_PRIVATE_KEY_SECRETFILE`
