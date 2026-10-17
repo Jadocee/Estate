@@ -20,7 +20,9 @@ docker inspect "${CONTAINER}" >/dev/null 2>&1 ||
 
 log="$(mktemp)"
 raw="$(mktemp)"
-trap 'rm -f "${log}" "${raw}"' EXIT
+served="$(mktemp)"
+refused="$(mktemp)"
+trap 'rm -f "${log}" "${raw}" "${served}" "${refused}"' EXIT
 
 # The file, not `docker logs`. The image's entrypoint tails it into Pebble,
 # which reaches `docker logs` only with PEBBLE_VERBOSE set and prefixes every
@@ -58,7 +60,18 @@ fi
 echo "Squid activity over the last ${total} logged requests"
 echo
 
-awk '
+# A refusal (TCP_DENIED: a source or destination Squid's rules turn away) and
+# a connection Squid never handled as a request (NONE_NONE/000, closed before
+# its headers, as a port probe is; or NONE_NONE/400, malformed) fetched and
+# tunnelled nothing, so they are counted apart and kept out of the clients and
+# origins below: a VM every request of which is refused is not using the proxy.
+awk -v served="${served}" -v refused="${refused}" '
+  $4 ~ /DENIED/        { print > refused; next }
+  $4 ~ /^(TAG_)?NONE/  { next }
+                       { print > served }
+' "${log}"
+
+awk -v total="${total}" -v refused="$(wc -l < "${refused}")" '
   { code = $4; sub("/.*", "", code); bytes = $5 + 0; method = $6
     if (method == "CONNECT") { tunnel++; tunnel_bytes += bytes; next }
     plain++; plain_bytes += bytes
@@ -75,20 +88,31 @@ awk '
              (plain_bytes > 0 ? 100 * hit_bytes / plain_bytes : 0)
       printf "    fetched from upstream   %8d requests\n", plain - hit
     }
+    printf "  Refused by Squid (DENIED) %8d requests — nothing fetched\n", refused
+    printf "  Never a request (NONE)    %8d connections — closed early or malformed\n",
+           total - refused - tunnel - plain
   }
-' "${log}"
+' "${served}"
 
 echo
 echo "Clients using the proxy:"
 awk '{ req[$3]++; bytes[$3] += $5 }
      END { for (c in req) printf "  %-18s %7d requests, %8.1f MB\n", c, req[c], bytes[c] / 1048576 }' \
-  "${log}" | sort -k2 -rn
+  "${served}" | sort -k2 -rn
+
+if [[ -s "${refused}" ]]; then
+  echo
+  echo "Sources Squid refused (a VM here is pointed at the proxy and turned away):"
+  awk '{ req[$3]++; split($7, u, "/"); dest[$3] = ($6 == "CONNECT" ? $7 : u[3]) }
+       END { for (c in req) printf "  %-18s %7d requests, the last to %s\n", c, req[c], dest[c] }' \
+    "${refused}" | sort -k2 -rn
+fi
 
 echo
 echo "Most-requested plain-HTTP origins (the only traffic a cache can help):"
 awk '$6 != "CONNECT" { split($7, u, "/"); host = u[3]; req[host]++; bytes[host] += $5 }
      END { for (h in req) printf "  %-44s %6d requests, %8.1f MB\n", h, req[h], bytes[h] / 1048576 }' \
-  "${log}" | sort -k2 -rn | head -n 12
+  "${served}" | sort -k2 -rn | head -n 12
 
 echo
 echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
@@ -106,5 +130,6 @@ Reading this: a low hit rate with mostly CONNECT traffic is the expected
 result, not a fault. HTTPS cannot be cached without intercepting TLS, which
 this deployment deliberately does not do. The cache earns its place on plain
 HTTP — Debian, Ubuntu and Proxmox repositories — so the number that matters is
-the plain-HTTP hit rate, and whether your VMs appear in the client list at all.
+the plain-HTTP hit rate, and whether your VMs appear in the client list at all,
+not among the sources Squid refused.
 NOTE

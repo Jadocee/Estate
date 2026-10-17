@@ -53,6 +53,13 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       AUTHENTIK_LOG_LEVEL: info
+      # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
+      # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
+      # 2026.8.3), which bind nothing on a kernel booted without IPv6: the
+      # server then answers nothing, and the worker stops as it starts.
+      AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
+      AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
+      AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
     # The image links /data/media to /media, outside this volume, and keeps
     # uploads below /data/media. Copied onto a fresh volume, that link would
     # leave every upload in the container's own layer, lost at a recreate and
@@ -105,6 +112,10 @@ services:
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      # IPv4 listeners, as for the server: the worker binds them too.
+      AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
+      AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
+      AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
       # Read by the blueprints, which only the worker applies, so the server
       # is never given them. The bootstrap pair is Authentik's own: the worker
       # makes akadmin with them as it starts on a database Authentik has not

@@ -94,8 +94,12 @@ else:
             place[1] = place[1][:15].rstrip() + "\u2026"
         return " \u00b7 ".join([value] + place)
 
-    def label(a):
-        return short(a.get("scenario")) + (" (simulated)" if a.get("simulated") else "")
+    # A scenario in simulation marked so, cut with its mark to room characters.
+    def label(a, room=None):
+        name, mark = short(a.get("scenario")), " (sim.)" if a.get("simulated") else ""
+        if room and len(name + mark) > room + 1:
+            name = name[:room - len(mark)].rstrip() + "\u2026"
+        return name + mark
 
     def top(counter):
         return [{"name": k, "count": count(v)} for k, v in counter.most_common(5)]
@@ -110,8 +114,10 @@ else:
         "community": count(decided["community"]),
         "scenarios": top(collections.Counter(label(a) for a in seen)),
         "sources": top(collections.Counter(source(a) for a in detections)),
-        "latest": [{"name": "%s \u00b7 %s" % (label(a), source(a).split(" \u00b7 ")[0]), "at": a.get("created_at")}
-                   for a in newest],
+        # The newest alerts by scenario, cut to fit one line beside their age in
+        # a tile four to a row at 1280 pixels, which leaves no room for the
+        # source as well: the Sources tile names those.
+        "latest": [{"name": label(a, 23), "at": a.get("created_at")} for a in newest],
     }
 
 tmp = os.path.join(os.path.dirname(path), ".crowdsec.json.tmp")

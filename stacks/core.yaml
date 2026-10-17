@@ -149,8 +149,9 @@ services:
       traefik.http.routers.dashboard.tls.domains[0].main: ${DOMAIN}
       traefik.http.routers.dashboard.tls.domains[0].sans: "*.${DOMAIN}"
 
-  # RFC 9116's security.txt, at /.well-known/security.txt on ${DOMAIN} and
-  # www.${DOMAIN}, where a reader asks, and on no other host: validate.sh
+  # RFC 9116's security.txt. Its router takes /.well-known/security.txt on
+  # ${DOMAIN} and www.${DOMAIN}, where a reader asks, though only www has an
+  # address here (docs/03-security.md), and on no other host: validate.sh
   # refuses the path on an admin route's host from a looser chain. Rendered
   # from SECURITY_CONTACT and SECURITY_EXPIRES (docs/03-security.md), and
   # served by busybox's httpd as nobody, on a read-only root with no

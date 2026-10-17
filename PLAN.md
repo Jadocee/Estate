@@ -133,7 +133,7 @@ In this order. Each step names where its detail lives.
    Jellyfin's LDAP plugin. Then `make sso` (M2: seals single-sign-on
    accounts, signing their devices out once; its docs/04-security.md); with
    autobrr on, set `AUTOBRR_API_KEY` and run `make seeding` (M6; its
-   docs/02-install.md step 9); then `make validate` and `make smoke`.
+   docs/02-install.md step 10); then `make validate` and `make smoke`.
 9. **B2, only once a second admin path is proven** (a console on the Pi: no
    WireGuard peer reaches sshd): set `TRUSTED_ADMIN_NARROW=1`, apply with
    `dmz-setup.sh`, and log in afresh from `ADMIN_SUBNET` before typing `keep`
@@ -291,8 +291,10 @@ On the VM, at its first run (its AGENTS.md §7):
 - [ ] `jellyfin-sso.sh --check` against `https://auth.${DOMAIN}` over TLS
       (§7.6).
 - [ ] Check Intro Skipper's markers after the first library scan (§7.7).
-- [ ] Decide whether to install `yq` on the VM, so the rendered YAML is parsed
-      there too, or accept its §7 entry.
+- [x] ~~Decide whether to install `yq` on the VM, so the rendered YAML is parsed
+      there too, or accept its §7 entry.~~ Closed there (its §7.11):
+      `validate.sh` parses the rendered YAML with PyYAML (`python3-yaml`),
+      which its install installs, and `yq` is only a fallback.
 
 ---
 
