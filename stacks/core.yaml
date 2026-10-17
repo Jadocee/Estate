@@ -69,15 +69,18 @@ services:
       # see which call a client was refused.
       LOG_LEVEL: warning
       # gw_socket is IPv4-only. Without this the listener is [::]:2375 v4v6,
-      # which fails to bind on a kernel booted without IPv6 and leaves Traefik,
-      # Dozzle and Vector with no Docker API at all.
+      # which fails to bind on a kernel booted without IPv6 and leaves Traefik
+      # and Vector with no Docker API at all.
       DISABLE_IPV6: 1
       EVENTS: 1
       PING: 1
       VERSION: 1
       CONTAINERS: 1
-      NETWORKS: 1
-      INFO: 1
+      # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
+      # a proxy of its own now, and only Traefik's Swarm provider, not run
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.15).
+      NETWORKS: 0
+      INFO: 0
       IMAGES: 0
       VOLUMES: 0
       EXEC: 0
@@ -104,7 +107,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.14
+    image: traefik:v3.7.15
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:
@@ -130,6 +133,8 @@ services:
       - edge
       - socket
       - security
+      # Dozzle's, internal: Traefik and Uptime Kuma are all that reach it.
+      - logs
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 30s
@@ -205,6 +210,9 @@ networks:
   security:
     external: true
     name: gw_security
+  logs:
+    external: true
+    name: gw_logs
 
 volumes:
   traefik-conf:

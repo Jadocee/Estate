@@ -250,15 +250,22 @@ p.write_text(s)
   for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$ac" "$gf" "$wl" "$ld" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
+  # And the pair Dozzle and its agents authenticate each other with, by the
+  # script that makes one for an older .env too.
+  if [[ ${written} -eq 1 ]] && ! ./scripts/dozzle-pair.sh >/dev/null; then
+    written=0
+  fi
   if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
-     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env; then
+     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env ||
+     ! grep -qE '^DOZZLE_AGENT_KEY=.' .env; then
     rm -f .env
     echo "    the secrets were not all generated and written, so .env was removed; run this step again" >&2
     return 1
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the thirteen generated secrets filled in.
+    .env created at mode 600, with the thirteen generated secrets and Dozzle's
+    certificate pair filled in.
     Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
     UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. Two more go into
@@ -266,7 +273,10 @@ p.write_text(s)
     as JELLYFIN_SSO_CLIENT_SECRET, and HOMARR_OIDC_CLIENT_SECRET as
     HOMARR_SSO_CLIENT_SECRET. Four go into selfhost-personal's .env when you
     install that, each <APP>_OIDC_CLIENT_SECRET as <APP>_SSO_CLIENT_SECRET for
-    ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. Each VM's COMPOSE_PROFILES comes
+    ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. DOZZLE_AGENT_CERT and
+    DOZZLE_AGENT_KEY go into selfhost-media's .env as they are, for its logs
+    profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
+    (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes
     back here: selfhost-media's as MEDIA_PROFILES, selfhost-apps' as
     APPS_PROFILES and selfhost-personal's as PERSONAL_PROFILES.
 
@@ -498,6 +508,7 @@ STATIC_READS=(
   "crowdsec|crowdsec/acquis.yaml"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
   "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
+  "dozzle-socket-proxy|socket-proxy/dozzle.cfg"
   "dozzle|dozzle/dozzle.yml"
   "homepage|homepage/purplecoral-header.jpg"
   "unbound|unbound/unbound.conf"
@@ -559,11 +570,30 @@ reader_state() {
   done
 }
 
+# The bridges host-prep.sh declares that the loaded table inet gateway does
+# not name, one per line; nothing when it names them all or is not loaded.
+# forward drops every bridge it does not name, the traffic between containers
+# on one bridge included, so containers moved onto a new network by the stack
+# step would be cut off until the firewall step, four steps on, loaded rules
+# that name it, and for good if those rules were then reverted.
+bridges_unknown() {
+  local loaded bridge
+  loaded="$(as_root nft list table inet gateway 2>/dev/null)" || return 0
+  while IFS= read -r bridge; do
+    grep -qF "\"${bridge}\"" <<<"${loaded}" || echo "${bridge}"
+  done < <(sed -n 's/^  "[^|]*|[^|]*|[^|]*|\([^"]*\)"$/\1/p' scripts/host-prep.sh)
+}
+
 step_stack() {
-  local before after state_before state_after line svc seen start_ns active stale=() why=()
+  local before after state_before state_after line svc seen start_ns active stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: docker compose up -d, then recreate any of %s still running on older files\n' "${TRACKED[*]}"
+    printf '    would run: docker compose up -d, then recreate any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
+  fi
+  unknown="$(bridges_unknown | xargs)"
+  if [[ -n "${unknown}" ]]; then
+    echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of the containers moved there: the firewall step comes first"
+    step_firewall || return
   fi
   before="$(rendered_state)"
   state_before="$(reader_state)"

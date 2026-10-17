@@ -148,7 +148,7 @@ def load(name):
     # Authentik resolves a !KeyOf only to an entry it has already applied,
     # walking the file in order, and refuses the whole file otherwise
     # (KeyOf.resolve in blueprints/v1/common.py, _apply_models in importer.py at
-    # 2026.8.3).
+    # 2026.8.4).
     applied = set()
     for e in entries:
         for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
@@ -192,7 +192,7 @@ def label(value, by_id):
 # negated, and none when disabled or deleted. One whose effect cannot be told
 # from the file is refused, not guessed at. Bindings cannot be made to expire
 # from a blueprint: expiring and expires are read-only in PolicyBindingSerializer
-# at 2026.8.3. An application's bindings are kept in access.yaml beside it, the
+# at 2026.8.4. An application's bindings are kept in access.yaml beside it, the
 # file the comparison applies when one differs; one in another blueprint is
 # refused rather than missed.
 def application(target, ids):
@@ -248,7 +248,7 @@ def others(blueprint):
 
 
 # Each group a blueprint declares, and those it inherits from. A group binding
-# admits the members of every descendant (User.all_groups at 2026.8.3), so a
+# admits the members of every descendant (User.all_groups at 2026.8.4), so a
 # household group under gateway-admins passes every chain-admin binding. The
 # relation is read only as the child's parents, the field Authentik reads back:
 # a group's children are refused, since whether a blueprint can set them was
@@ -323,7 +323,7 @@ def shown(lines):
 # (AGENTS.md §5). Judged as well as compared: an access.yaml that hands Jellyfin
 # the bare username would otherwise apply, and then compare clean. Authentik
 # merges every profile scope a client lists, ordered by scope name alone
-# (2026.8.3 providers/oauth2/views/userinfo.py), so a second one may decide the
+# (2026.8.4 providers/oauth2/views/userinfo.py), so a second one may decide the
 # claim. With check, the copy is held to upstream's too: an upgrade that
 # changes upstream's leaves the copy as it was, still matching what was applied
 # from it.
@@ -368,7 +368,7 @@ def profile_drift(oidc, upstream, check):
 
 
 # Instances that apply Authentik's bootstrap blueprint: itself, and the events
-# blueprint, whose first entry applies it by path (2026.8.3
+# blueprint, whose first entry applies it by path (2026.8.4
 # blueprints/default/events-default.yaml).
 BOOTSTRAPS = {("name", "authentik Bootstrap"), ("path", "system/bootstrap.yaml"),
               ("name", "Default - Events Transport & Rules"), ("path", "default/events-default.yaml")}
@@ -672,7 +672,7 @@ def compare(want, have, check=False):
             out.append(("require-mfa.yaml", "the MFA stage says %r, not %r: a login with no second factor "
                         "gets through" % (hm["not_configured_action"], wm["not_configured_action"])))
         # Judged too: above zero, a browser that presented a factor within the
-        # threshold skips the stage on a cookie (stage.py:368-414 at 2026.8.3).
+        # threshold skips the stage on a cookie (stage.py:368-414 at 2026.8.4).
         if wm["last_auth_threshold"] != "seconds=0":
             out.append(("require-mfa.yaml", "require-mfa.yaml sets the MFA stage's last_auth_threshold to %r, not "
                         "'seconds=0': a browser that presented a second factor within it signs in without one"
@@ -967,8 +967,8 @@ PY
 # the worker applies it whenever an upgrade changes it unless it is disabled.
 # Disabled, Authentik's events blueprint still applies it by path whenever an
 # upgrade changes that one: the meta entry never asks whether an instance is
-# enabled (apply_blueprint.py at 2026.8.3; observed). The account it makes is
-# what compare() then names.
+# enabled (apply_blueprint.py at 2026.8.4; observed at 2026.8.3). The account
+# it makes is what compare() then names.
 # A blueprint cannot disable it: an entry for the instance must name its path,
 # and the serializer then waits on a worker task the open transaction hides
 # (ResultTimeout, observed). One row, outside any apply: inside access.yaml's,

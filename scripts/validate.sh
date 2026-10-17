@@ -1639,7 +1639,7 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.3.0). The
+# window never opens (FreshDataDir in internal/config/file.go at v11.3.2). The
 # five locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up; the
 # lock is the point.
@@ -1661,7 +1661,19 @@ missing = [k for k in want if k not in env]
 if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
-# Anything else stops it at start (internal/cli/config_file.go at v11.3.0).
+# The none provider gives every caller every role (userRoles in
+# internal/web/cloud_chat.go at v11.3.2), so each switch is everyone's: with
+# the shell on, inspect shows every variable's value (internal/web/inspect.go
+# L43), the Pi's secrets and each agent VM's, to Uptime Kuma on gw_logs and
+# every administrator Traefik admits; with actions on, any of them stops and
+# starts what the proxies allow.
+for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, the Pi's secrets and each agent "
+                                        "VM's"),
+                ("DOZZLE_ENABLE_ACTIONS", "it stops, starts and restarts what the socket proxies allow")):
+    if k in env and env[k] != "false":
+        problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, Uptime "
+                        "Kuma and every administrator among them, and with it on %s" % (k, env[k], then))
+# Anything else stops it at start (internal/cli/config_file.go at v11.3.2).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
@@ -1690,11 +1702,33 @@ else:
         problems.append("config/static/dozzle/dozzle.yml holds more than comments, at line%s %s: Dozzle applies "
                         "every setting there the environment does not lock, and dials every agent it lists"
                         % ("s" if len(settings) > 1 else "", ", ".join(settings)))
+# Its agents' pair, as host-prep.sh writes it from .env: root's files in a
+# directory bound read-only, never the environment, where every reader of
+# container inspect would see the key. A new pair changes the label, so the
+# next up recreates Dozzle to read it, and DOZZLE_REMOTE_AGENT is the agent
+# list .env holds.
+for k, v in (("DOZZLE_CERT", "/run/dozzle-pair/cert.pem"), ("DOZZLE_KEY", "/run/dozzle-pair/key.pem")):
+    if env.get(k) != v:
+        problems.append("its %s is %r, not %r, where the pair host-prep.sh writes is bound" % (k, env.get(k), v))
+for k in ("DOZZLE_CERT_PEM", "DOZZLE_KEY_PEM", "DOZZLE_CERT_PEM_FILE", "DOZZLE_KEY_PEM_FILE"):
+    if k in env:
+        problems.append("it sets %s: the pair goes in as root's files, never through the environment, which "
+                        "Traefik, Vector and Dozzle read through container inspect" % k)
+pair = [v for v in svc.get("volumes") or [] if v.get("target") == "/run/dozzle-pair"]
+if len(pair) != 1 or pair[0].get("type") != "bind" or pair[0].get("source") != "/etc/selfhost-gateway/dozzle-pair" \
+        or not pair[0].get("read_only") or (pair[0].get("bind") or {}).get("create_host_path") is not False:
+    problems.append("it does not bind /etc/selfhost-gateway/dozzle-pair read-only at /run/dozzle-pair with "
+                    "create_host_path false, where host-prep.sh writes the pair its agents accept")
+if str((svc.get("labels") or {}).get("selfhost.dozzle-pair", "")) != os.environ.get("DOZZLE_AGENT_CERT", ""):
+    problems.append("its selfhost.dozzle-pair label is not DOZZLE_AGENT_CERT, which is what recreates it on a "
+                    "new pair")
+if str(env.get("DOZZLE_REMOTE_AGENT", "")) != os.environ.get("DOZZLE_REMOTE_AGENTS", ""):
+    problems.append("its DOZZLE_REMOTE_AGENT is not .env's DOZZLE_REMOTE_AGENTS")
 print("\n".join("FAIL " + p for p in problems) or "CLEAN")
 DOZZLEPY
   )"
   case "${dozzle_setup}" in
-    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too" ;;
+    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too, the shell and actions off; its agents' pair is bound from root's files, never its environment" ;;
     UNREADABLE|"") bad "could not read the dozzle service from 'docker compose config' — its setup window is unverified" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -1707,10 +1741,148 @@ else
   note "python3 absent — Dozzle's setup window was not checked"
 fi
 
+# Dozzle's agents and the pair it and they authenticate each other with
+# (scripts/dozzle-pair.sh). Each end presents the pair and trusts its
+# certificate alone, so the pair is held to what both ends ask of it: a
+# certificate and its key, each authenticating itself to the other over TLS,
+# as agent and as hub, and valid by this host's clock, which is tested first,
+# since a pair outside its dates fails the handshake for that alone.
+# DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
+# a name and a group after each '|' (agent.ParseEndpoint,
+# internal/container/agent/client.go at v11.3.2). Dozzle reads the variable as
+# one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
+# Python's csv takes and smoke.sh splits on bare commas, so a name or group is
+# held to characters all three read alike, and no quote at all. Dozzle's own
+# bridge reaches the VMs alone, an agent on 7007 and a remote Docker API on
+# 2375 (gateway.nft), so each agent and each DOZZLE_REMOTE_HOSTS entry is held
+# to a VM's address, as .env writes it, on that port.
+# The pair from the environment load_env exported, which only this user can
+# read in /proc, never an argument, which every local user can.
+if command -v python3 >/dev/null; then
+  dozzle_pair="$(DOZZLE_REMOTE_AGENTS="${DOZZLE_REMOTE_AGENTS:-}" DOZZLE_AGENT_CERT="${DOZZLE_AGENT_CERT:-}" \
+    DOZZLE_AGENT_KEY="${DOZZLE_AGENT_KEY:-}" DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" \
+    env "${vm_env[@]}" VMS="${vms[*]}" python3 -I - 2>&1 <<'PAIRPY'
+import base64, binascii, csv, os, re, socket, ssl, sys, tempfile, threading, time
+
+cert, key = os.environ["DOZZLE_AGENT_CERT"], os.environ["DOZZLE_AGENT_KEY"]
+out = []
+agents = [e.strip() for e in next(csv.reader([os.environ["DOZZLE_REMOTE_AGENTS"]]), []) if e.strip()]
+if '"' in os.environ["DOZZLE_REMOTE_AGENTS"]:
+    out.append("FAIL DOZZLE_REMOTE_AGENTS holds a double quote, which Dozzle's CSV reading, this check's and smoke.sh's "
+               "each take otherwise: name agents with letters, digits, spaces, dots, hyphens and underscores alone")
+for entry in agents:
+    parts = entry.split("|")
+    m = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]{1,5})", parts[0])
+    if len(parts) > 3 or not m or not 0 < int(m.group(2)) < 65536 or \
+            not all(re.fullmatch(r"[A-Za-z0-9 ._-]+", part) for part in parts[1:]):
+        out.append("FAIL DOZZLE_REMOTE_AGENTS entry %r is not host:port, then an optional |name and |group, each of "
+                   "letters, digits, spaces, dots, hyphens and underscores" % entry)
+if len({e.split("|")[0] for e in agents}) != len(agents):
+    out.append("FAIL DOZZLE_REMOTE_AGENTS names an agent twice")
+vms = {os.environ.get(v, ""): v for v in os.environ["VMS"].split() if os.environ.get(v)}
+for entry in agents:
+    host, _, port = entry.split("|")[0].rpartition(":")
+    if host not in vms or port != "7007":
+        out.append("FAIL DOZZLE_REMOTE_AGENTS names %s, and gateway.nft lets Dozzle's bridge reach an agent at a VM's "
+                   "address on 7007 alone (%s)" % (entry.split("|")[0], ", ".join("%s:7007" % a for a in sorted(vms))))
+for entry in (e.strip() for e in next(csv.reader([os.environ["DOZZLE_REMOTE_HOSTS"]]), []) if e.strip()):
+    m = re.fullmatch(r"tcp://([^/:|]+):([0-9]+)", entry.split("|")[0])
+    if not m or m.group(1) not in vms or m.group(2) != "2375":
+        out.append("FAIL DOZZLE_REMOTE_HOSTS names %s, and gateway.nft lets Dozzle's bridge reach a remote host at a "
+                   "VM's address on 2375 alone, as tcp://address:2375" % entry.split("|")[0])
+if agents and not (cert and key):
+    out.append("FAIL DOZZLE_REMOTE_AGENTS names agents, and .env holds no pair to present to them: "
+               "./scripts/dozzle-pair.sh (make dozzle-pair) makes one, to copy into each agent VM's .env")
+problem, until, start = None, None, None
+if bool(cert) != bool(key):
+    problem = "is half a pair"
+elif cert:
+    try:
+        der = [base64.b64decode(v, validate=True) for v in (cert, key)]
+    except (binascii.Error, ValueError):
+        der, problem = None, "is not the base64 of two DER files, each on one line"
+    if der:
+        def pem(data, kind):
+            body = base64.b64encode(data).decode()
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (
+                kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+        with tempfile.TemporaryDirectory() as tmp:
+            cpath, kpath = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+            with open(cpath, "w") as fh:
+                fh.write(pem(der[0], "CERTIFICATE"))
+            with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+                fh.write(pem(der[1], "PRIVATE KEY"))
+            try:
+                dates = ssl._ssl._test_decode_cert(cpath)
+                until, start = (ssl.cert_time_to_seconds(dates[k]) for k in ("notAfter", "notBefore"))
+                server, client = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                client.check_hostname = False
+                for ctx in (server, client):
+                    ctx.load_cert_chain(cpath, kpath)
+                    ctx.load_verify_locations(cpath)
+                server.verify_mode = ssl.CERT_REQUIRED
+            except (ssl.SSLError, ValueError, KeyError) as exc:
+                problem = "is not a certificate and its key (%s)" % (getattr(exc, "reason", None) or exc)
+            if not problem and start <= time.time() <= until:
+                ends, got, why = socket.socketpair(), [], []
+                for end in ends:
+                    end.settimeout(10)
+                def agent_end():
+                    try:
+                        with server.wrap_socket(ends[0], server_side=True) as s:
+                            got.append(s.recv(1))
+                    except (OSError, ssl.SSLError) as exc:
+                        why.append("as the agent: %s" % (getattr(exc, "reason", None) or exc))
+                t = threading.Thread(target=agent_end)
+                t.start()
+                try:
+                    with client.wrap_socket(ends[1]) as c:
+                        c.sendall(b"x")
+                        c.recv(1)
+                except ssl.SSLError as exc:
+                    why.append("as the hub: %s" % (exc.reason or exc))
+                except OSError:
+                    pass
+                t.join()
+                if got != [b"x"]:
+                    problem = "does not authenticate itself both ways, as Dozzle's hub and agent each require it to (%s)" % (
+                        "; ".join(why) or "no answer")
+if problem:
+    out.append("FAIL DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: the pair %s - ./scripts/dozzle-pair.sh --renew makes a new one" % problem)
+elif until is not None and until < time.time():
+    out.append("FAIL the Dozzle pair expired on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
+               "agent VM's .env" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+elif start is not None and start > time.time():
+    out.append("FAIL the Dozzle pair is valid only from %s UTC, and this host's clock reads %s UTC: until then each end "
+               "refuses it - timedatectl shows whether this clock or the one that made the pair is wrong" % (
+                   time.strftime("%Y-%m-%d %H:%M", time.gmtime(start)), time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
+elif until is not None and until < time.time() + 60 * 86400:
+    out.append("NOTE the Dozzle pair expires on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
+               "agent VM's .env before then" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+if not [l for l in out if l.startswith("FAIL")]:
+    out.append("OK   %s" % ("the Dozzle pair authenticates itself both ways, as hub and as agent, until %s, and "
+                            "DOZZLE_REMOTE_AGENTS names %d agent%s" % (
+                                time.strftime("%Y-%m-%d", time.gmtime(until)), len(agents), "" if len(agents) == 1 else "s")
+                            if until else "no Dozzle pair and no agents"))
+print("\n".join(out))
+PAIRPY
+  )"
+  while IFS= read -r line; do
+    case "${line}" in
+      "OK   "*) pass "${line#OK   }" ;;
+      "FAIL "*) bad "${line#FAIL }" ;;
+      "NOTE "*) note "${line#NOTE }" ;;
+      *) bad "the Dozzle pair check itself failed: ${line}" ;;
+    esac
+  done <<<"${dozzle_pair}"
+else
+  note "python3 absent — the Dozzle pair and DOZZLE_REMOTE_AGENTS were not checked"
+fi
+
 # CONTAINERS=1 on the socket proxy also serves archive, export and attach/ws:
 # any file in any container, volumes included, and a stdin into one. The
-# mounted template refuses every container path but the list, json, logs and
-# stats, and is otherwise upstream's own, byte for byte, at the pinned tag. A
+# mounted template refuses every container path but the list, json and logs,
+# and is otherwise upstream's own, byte for byte, at the pinned tag. A
 # bump copies haproxy.cfg from the new tag, puts the marked block back, and
 # records both values here.
 SOCKET_PROXY_TAG=v0.5.0
@@ -1840,25 +2012,27 @@ else:
                        "/containers/%s/export" % cid, "/containers/gw-wg-easy/changes",
                        "/containers/gw-wg-easy/top", "/containers/gw-wg-easy/attach/ws",
                        "/CONTAINERS/gw-wg-easy/ARCHIVE", "/containers/gw-wg-easy/json/../archive",
-                       "/containers/gw-wg-easy/logs/x", "/containers/gw-wg-easy"]
+                       "/containers/gw-wg-easy/logs/x", "/containers/gw-wg-easy",
+                       "/v1.55/containers/gw-traefik/stats"]
         must_pass = ["/containers/json", "/v1.55/containers/json", "/containers/gw-traefik/json",
                      "/v1.54/containers/%s/json" % cid, "/containers/gw-traefik/logs",
-                     "/v1.55/containers/gw-traefik/stats", "/_ping", "/version", "/v1.55/info",
-                     "/events", "/networks"]
+                     "/_ping", "/version", "/events"]
         refused = lambda p: bool(scope.search(p)) and not keep.search(p)
         let_through = [p for p in must_refuse if not refused(p)]
         broken = [p for p in must_pass if refused(p)]
         if let_through:
             problems.append("the marked rule lets through: %s" % " ".join(let_through))
         if broken:
-            problems.append("the marked rule refuses what Traefik, Dozzle or Vector call: %s" % " ".join(broken))
+            problems.append("the marked rule refuses what Traefik or Vector call: %s" % " ".join(broken))
 # Each env() the template reads opens part of Docker's API to every member of
 # gw_socket, and POST opens every method on it: with POST=1 one created a
-# network and joined a container to it (observed on v0.5.0). Only what Traefik,
-# Dozzle and Vector call may be on, and the image sets the rest to 0. HAProxy
+# network and joined a container to it (observed on v0.5.0). Only what Traefik
+# and Vector call may be on, and the image sets the rest to 0; INFO was
+# Dozzle's, which has a proxy of its own, and NETWORKS only Traefik's Swarm
+# provider calls. HAProxy
 # reads a value as true when it starts with a nonzero integer, so "true" is
 # off and "1 " is on (3.4.0 src/sample.c c_str2int; observed on 3.4.2).
-CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS", "NETWORKS", "INFO"}
+CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS"}
 env = svc.get("environment") or {}
 for name in sorted(set(re.findall(r"\benv\(([A-Za-z0-9_]+)\)", raw.decode("ascii", "replace"))) - CALLED):
     value = env.get(name)
@@ -1870,7 +2044,7 @@ for name in sorted(set(re.findall(r"\benv\(([A-Za-z0-9_]+)\)", raw.decode("ascii
                         "a container to it, among the rest" % value)
     else:
         problems.append("docker-socket-proxy sets %s to %r, which HAProxy reads as true, so every member of "
-                        "gw_socket is served what it opens, which Traefik, Dozzle and Vector never call"
+                        "gw_socket is served what it opens, which Traefik and Vector never call"
                         % (name, value))
 print("\n".join(problems) if problems else "CLEAN")
 PROXYPY
@@ -1878,7 +2052,7 @@ PROXYPY
   proxy_image="$(sed -n 's/^image //p' <<<"${proxycheck}")"
   proxycheck="$(sed '/^image /d' <<<"${proxycheck}")"
   if [[ "${proxycheck}" == CLEAN ]]; then
-    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json, logs and stats left under /containers, and opens only what its readers call, for GET alone"
+    pass "the socket proxy runs upstream's ${SOCKET_PROXY_TAG} template with only the container list, json and logs left under /containers, and opens only what its readers call, for GET alone"
   elif [[ "${proxycheck}" == UNREADABLE ]]; then
     bad "could not read docker-socket-proxy from 'docker compose config' — what CONTAINERS=1 serves is unverified"
   else
@@ -2357,7 +2531,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.7.14): a running Traefik logs it and keeps its old routes, and
+# directory (v3.7.15): a running Traefik logs it and keeps its old routes, and
 # at its next start - a power cut, an image bump - every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -3663,11 +3837,12 @@ if not updater:
     egress.append("host-prep.sh creates no gw-ddns bridge, so the DDNS updater's egress is unverified")
 
 
-def every(daddr, oif=None, tcp=("1-65535",), udp=("1-65535",)):
+def every(daddr, oif=None, tcp=("1-65535",), udp=("1-65535",), senders=None):
     # tcp and udp on these ports, icmp, and every other protocol number, any of
-    # which a rule may name.
-    return packets(updater, daddr, "tcp", list(tcp), oif) + packets(updater, daddr, "udp", list(udp), oif) + \
-        [dict(p, proto=n) for n in range(256) if n not in (6, 17) for p in packets(updater, daddr, "icmp", [], oif)]
+    # which a rule may name; from the DDNS updater unless told otherwise.
+    senders = updater if senders is None else senders
+    return packets(senders, daddr, "tcp", list(tcp), oif) + packets(senders, daddr, "udp", list(udp), oif) + \
+        [dict(p, proto=n) for n in range(256) if n not in (6, 17) for p in packets(senders, daddr, "icmp", [], oif)]
 
 
 for pkts in [every([lan], env["LAN_IF"]), every(dmz_net, env["DMZ_IF"]), every([wg], "wg0"),
@@ -3684,6 +3859,43 @@ for pkt in packets(updater, routable, "tcp", [443], dnat=False) + \
             {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
             to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
 print("\n".join("DDNS " + e for e in egress))
+
+# gw-dozzle holds Dozzle alone, which asks no one to sign in: its agents and
+# remote hosts on the VMs, on 7007 and 2375, and nothing else, read as the
+# chain walks, the DDNS updater's way. What it must reach it addresses itself;
+# what it must not, DNAT'd or not.
+dozzled = []
+dozzle = [b for b in bridges if b[0] == "gw-dozzle"]
+vm_hosts = [ipaddress.ip_network(env[v] + "/32") for v in env["VMS"].split() if env.get(v)]
+others = [lan]
+for vm_net in vm_hosts:
+    others = [piece for h in others for piece in addr_cut(h, vm_net)]
+if not dozzle:
+    dozzled.append("host-prep.sh creates no gw-dozzle bridge, so Dozzle's egress is unverified")
+else:
+    for pkts in [every(others, env["LAN_IF"], senders=dozzle),
+                 every(vm_hosts, env["LAN_IF"], tcp=("1-2374", "2376-7006", "7008-65535"), senders=dozzle),
+                 every(dmz_net, env["DMZ_IF"], senders=dozzle), every([wg], "wg0", senders=dozzle),
+                 every(internet, env["LAN_IF"], senders=dozzle), every(private, "docker0", senders=dozzle),
+                 [p for b, _ in bridges for p in every(docker, b, senders=dozzle)]]:
+        must_drop(dozzled, "forward", fwd, pkts, lambda p: "Dozzle to %s via %s" % (to(p), p["oif"]))
+    for pkt in packets(dozzle, vm_hosts, "tcp", [7007], dnat=False) + packets(dozzle, vm_hosts, "tcp", [2375], dnat=False):
+        verdict, at = walk(fwd, pkt, grant=True)
+        if verdict != "accept":
+            dozzled.append("forward %s Dozzle's %s to the VMs%s" % (
+                {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+                to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+# Nor does this host open Dozzle's port, at its address on either bridge: its
+# own processes take output, which Docker's isolation does not cover.
+dozzle_nets = [(b, n) for b, n in bridges if b in ("gw-logs", "gw-dozzle")]
+if len(dozzle_nets) != 2:
+    dozzled.append("host-prep.sh does not create both gw-logs and gw-dozzle, so who on this host reaches Dozzle is "
+                   "unverified")
+outp = chain("output")
+for name, net in dozzle_nets:
+    must_drop(dozzled, "output", outp, packets([("lo", host(env["PI_LAN_IP"]))], net, "tcp", [8080], name),
+              lambda p: "this host to Dozzle's port on %s, %s" % (p["oif"], to(p)))
+print("\n".join("DOZZLE " + e for e in dozzled))
 # And nothing else, on any bridge: Squid's 3128 among them, so a DMZ host
 # cannot use the proxy even when configured to.
 closed = []
@@ -3788,11 +4000,13 @@ ORDERPY
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
     order+=$'\nORDER the VRRP, standby and router-drop rule order is unverified'
     order+=$'\nDDNS the DDNS updater\'s egress is unverified'
+    order+=$'\nDOZZLE Dozzle\'s egress is unverified'
     [[ -n "${IOT_SUBNET:-}" ]] && order+=$'\nIOT what the IoT network reaches on this Pi is unverified'
     [[ -n "${GEO_ALLOW:-}" ]] && order+=$'\nGEO which countries reach WireGuard\'s port is unverified'
   fi
   dmz="$(sed -n 's/^DMZ //p' <<<"${order}")"
   ddns="$(sed -n 's/^DDNS //p' <<<"${order}")"
+  dozzle_egress="$(sed -n 's/^DOZZLE //p' <<<"${order}")"
   media="$(sed -n 's/^MEDIA //p' <<<"${order}")"
   public="$(sed -n 's/^PUBLIC //p' <<<"${order}")"
   services="$(sed -n 's/^HOST //p' <<<"${order}")"
@@ -3932,6 +4146,19 @@ ORDERPY
     done <<<"${ddns}"
   else
     pass "gw-ddns reaches public addresses on HTTPS and DNS alone, and no private address by any protocol"
+  fi
+
+  # Dozzle asks no one to sign in, so its own bridge reaches its agents and
+  # remote hosts on the VMs, on 7007 and 2375, and nothing else: not the
+  # internet, where it would link Dozzle Cloud for whoever reached it, nor
+  # another LAN host, port or container. Nor does this host's own traffic,
+  # wg-easy's among it, reach Dozzle's port.
+  if [[ -n "${dozzle_egress}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line}"
+    done <<<"${dozzle_egress}"
+  else
+    pass "forward passes gw-dozzle to the VMs on 7007 and 2375 alone, and nothing else by any protocol, and this host opens Dozzle's port on neither of its bridges"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
@@ -4196,7 +4423,7 @@ fi
 # container with none; and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from Compose's own merged model, every profile on; files walked as
-# collectFileConfigs walks them at v3.7.14, the first definition of a name
+# collectFileConfigs walks them at v3.7.15, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it; field names folded as
 # paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -4272,7 +4499,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.7.14. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.7.15. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -4800,7 +5027,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.7.14: without regard to case, `*` as every host, a leading *
+# reads it at v3.7.15: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 def host_matches(expr, host):
     def domain(want):
@@ -4958,7 +5185,7 @@ for name in sorted(to_personal):
 
 # The outpost signs in an Authorization header, Bearer or Basic with an app
 # password, with no second factor and whatever intercept_header_auth says
-# (2026.8.3: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
+# (2026.8.4: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
 # none, and no router may hand a client the endpoints that read one.
 for name, m in sorted(middlewares.items()):
     fa = m.get("forwardauth")
@@ -4973,7 +5200,7 @@ for name, m in sorted(middlewares.items()):
         problems.append("middleware %s sends the outpost %s, and an app password there signs in with no second "
                         "factor" % (name, "Authorization" if sent else "every request header, Authorization among them"))
 # The four endpoints, two of the suffixes auth/envoy{*rest} takes
-# (src/outpost/proxy/application/mod.rs:142-162), and any other path: the
+# (src/outpost/proxy/application/mod.rs:143-163), and any other path: the
 # whole subtree stays out of reach.
 OUTPOST_AUTH = ["/outpost.goauthentik.io/auth/" + p for p in ("traefik", "nginx", "caddy", "envoy", "envoy/x",
                                                               "envoyx", "x")]
@@ -5005,7 +5232,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
                     % (outpost.get("authentik_host"), domain))
 
 # sign_out and the outpost's other paths are served by its own handlers
-# (src/outpost/proxy/application/mod.rs at 2026.8.3), which only router
+# (src/outpost/proxy/application/mod.rs at 2026.8.4), which only router
 # authentik-outpost reaches. Forward auth handles the sign-in callback and a
 # signed logout itself (handlers/forward.rs:98-108) and lets the rest through
 # to the protected route, so that router must answer every path under
@@ -5013,7 +5240,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.7.14) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.7.15) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -5113,12 +5340,12 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
-# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.4.0), and a key outlives the
-# session and the groups it was made with. Each request below must be taken on
-# mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
-# none, as Traefik v3.7.14 chooses: the highest priority, a rule's length
-# unless set (pkg/server/router/router.go L245-247), and of equals none for
-# certain.
+# them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
+# v2.6.0), and a key outlives the session and the groups it was made with. Each
+# request below must be taken on mediahub.${DOMAIN} by a router on
+# noop@internal, and Homarr's own pages by none, as Traefik v3.7.15 chooses:
+# the highest priority, a rule's length unless set (pkg/server/router/router.go
+# L246-248), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
 # its name in any case, and ClientIP by the connection's own address
 # (L40-59), one IPv4 address or network here; any other matcher this does not
@@ -5203,6 +5430,7 @@ def taken(req):
 
 for method, path, header, refused in (
         ("POST", "/api/mcp/oauth/register", None, True), ("GET", "/api/mcp/oauth/authorize", None, True),
+        ("POST", "/api/mcp/oauth/authorize", None, True),
         ("POST", "/api/mcp/oauth/token", None, True), ("POST", "/api/mcp", None, True),
         ("POST", "/api/mcp/mcp", None, True), ("GET", "/.well-known/oauth-authorization-server", None, True),
         ("GET", "/.WELL-KNOWN/oauth-protected-resource/api/mcp", None, True),
@@ -5376,8 +5604,33 @@ def origin(url):
         return None
 
 
+# The networks each service is on, by their names: a status Homepage asks a
+# container for by name answers only on a network the two share, and a tile
+# whose backend shares none with it shows no status, its container's health
+# showing in Containers instead.
+nets, cnames = {}, {}
+for path in sys.argv[5:]:
+    doc = yaml.safe_load(open(path)) or {}
+    top = {k: (v or {}).get("name") or k for k, v in (doc.get("networks") or {}).items()}
+    for cname, c in (doc.get("services") or {}).items():
+        keys = c.get("networks") or {}
+        nets[cname] = {top.get(k, k) for k in (keys if isinstance(keys, (list, dict)) else [])}
+        cnames[str(c.get("container_name") or cname)] = cname
+
+
+def apart(url):
+    # The service a URL asks for by name, when Homepage shares no network with it.
+    host = str(urlsplit(url).hostname or "").lower()
+    svc = host if host in nets else cnames.get(host)
+    return svc if svc and not nets[svc] & nets.get("homepage", set()) else None
+
+
 for name, tile in tiles if admin_addr else []:
     href, status = tile.get("href"), str(tile.get("siteMonitor") or "")
+    if status and apart(status):
+        problems.append("homepage tile %s's status asks %s, and Homepage shares no network with %s: it never answers"
+                        % (name, status, apart(status)))
+        continue
     url = urlsplit(str(href or ""))
     try:
         port = url.port
@@ -5394,7 +5647,7 @@ for name, tile in tiles if admin_addr else []:
         problems.append("homepage tile %s links to %s, which router %s refuses %s"
                         % (name, href, winner[0], admin_addr))
     elif winner[0] in watching:
-        if status != watching[winner[0]]:
+        if status != watching[winner[0]] and not (not status and apart(watching[winner[0]])):
             problems.append("homepage tile %s's status asks %s, and Uptime Kuma watches router %s at %s"
                             % (name, status or "nothing", winner[0], watching[winner[0]]))
     else:
@@ -5407,7 +5660,7 @@ for name, tile in tiles if admin_addr else []:
                             "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
 
 # A group binding admits the members of every group below the bound one
-# (User.all_groups at 2026.8.3), so where the household lands must not be
+# (User.all_groups at 2026.8.4), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
 def ancestors(group, seen=()):
     found = set()
@@ -5594,12 +5847,22 @@ for key, r in http["routers"].items():
     svc = str(r.get("service") or "")
     routers[name] = svc if "@" in svc else "%s@%s" % (svc, provider)
 pinned = {}
+# And the networks each service is on, by their names, to tell whether Kuma
+# can reach a container it asks for by name at all.
+nets, cnames = {}, {}
 for path in stacks:
-    for cname, c in ((yaml.safe_load(open(path)) or {}).get("services") or {}).items():
+    doc = yaml.safe_load(open(path)) or {}
+    top = {k: (v or {}).get("name") or k for k, v in (doc.get("networks") or {}).items()}
+    for cname, c in (doc.get("services") or {}).items():
         if cname == "uptime-kuma":
             for entry in c.get("extra_hosts") or []:
                 host, _, address = str(entry).replace("${DOMAIN}", domain).replace("${PI_LAN_IP}", pi).partition(":")
                 pinned[host.lower()] = address
+        keys = c.get("networks") or {}
+        nets[cname] = {top.get(k, k) for k in (keys if isinstance(keys, (list, dict)) else [])}
+        if c.get("network_mode"):
+            nets[cname] = {"network_mode " + str(c["network_mode"])}
+        cnames[str(c.get("container_name") or cname)] = cname
 
 watched = dict(declared["monitors"])
 watched.update(declared["skipped"])
@@ -5628,6 +5891,16 @@ for key, m in sorted(watched.items()):
         elif origin(m["url"]) not in {origin(b) for b in backends}:
             problems.append("monitor %s asks %s, and router %s forwards to %s: it watches something other than the route"
                             % (key, origin(m["url"]), r, ", ".join(backends)))
+    # A container asked by name answers only on a network Kuma shares with it:
+    # one on none of Kuma's is down for good, whatever it serves.
+    asks = {"http": lambda: urlsplit(m.get("url") or "").hostname, "port": lambda: m.get("hostname"),
+            "dns": lambda: m.get("server")}.get(m["type"], lambda: None)()
+    target = str(asks or "").lower()
+    target = target if target in nets else cnames.get(target)
+    if target and not nets[target] & nets.get("uptime-kuma", set()):
+        problems.append("monitor %s asks %s, which is on %s, and Uptime Kuma on %s: it can never reach it"
+                        % (key, asks, ", ".join(sorted(nets[target])) or "no network",
+                           ", ".join(sorted(nets.get("uptime-kuma", set()))) or "no network"))
     if m["type"] == "http":
         host = (urlsplit(m["url"]).hostname or "").lower()
         if (host == domain or host.endswith("." + domain)) and pinned.get(host) != pi:
@@ -5719,9 +5992,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Docker's own socket, and the admin dashboard's view of it. Only the two
+# Docker's own socket, and the admin dashboard's view of it. Only the three
 # socket proxies mount the socket, or a directory above it (AGENTS.md
-# invariant 1). Homepage asks dashboard-socket-proxy and nothing else, over a
+# invariant 1); Dozzle's is held by the block after this one. Homepage asks dashboard-socket-proxy and nothing else, over a
 # Unix socket on a volume the two of them alone mount. The
 # proxy has no network, and its configuration is the policy below, line for
 # line, comments aside: GET /containers/json and one-shot stats, and 403 for
@@ -5737,7 +6010,8 @@ import json, os, re, sys, yaml
 
 compose, root, tree = sys.argv[1:4]
 try:
-    services = json.load(open(compose))["services"]
+    model = json.load(open(compose))
+    services = model["services"]
 except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
 problems = []
@@ -5760,21 +6034,22 @@ home_dir = None
 mounting = sorted(name for name, s in services.items() for v in s.get("volumes") or []
                   if v.get("type") == "bind" and str(v.get("source") or "").rstrip("/") in
                   ("", "/var", "/var/run", "/run", "/var/run/docker.sock", "/run/docker.sock"))
-if mounting != ["dashboard-socket-proxy", "docker-socket-proxy"]:
-    problems.append("%s mount Docker's own socket or a directory above it, which the two socket proxies alone may "
+if mounting != ["dashboard-socket-proxy", "docker-socket-proxy", "dozzle-socket-proxy"]:
+    problems.append("%s mount Docker's own socket or a directory above it, which the three socket proxies alone may "
                     "(AGENTS.md invariant 1): whoever reaches it can start a container as root"
                     % (", ".join(mounting) or "nothing"))
 # volumes_from hands a service every mount of the one it names, by service or
-# container name, and the proxies' and Homepage's mounts are Docker's socket
-# or the dashboard's.
-holders = {"docker-socket-proxy", "dashboard-socket-proxy", "homepage"}
+# container name, and the proxies', Homepage's and Dozzle's mounts are
+# Docker's socket, the dashboard's or Dozzle's.
+holders = {"docker-socket-proxy", "dashboard-socket-proxy", "homepage", "dozzle-socket-proxy", "dozzle"}
 held = holders | {services[n].get("container_name") for n in holders if n in services} - {None}
 for name, s in sorted(services.items()):
     taken = [ref for ref in s.get("volumes_from") or []
              if (ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in held]
     if taken:
-        problems.append("%s takes the mounts of %s by volumes_from, and with them Docker's socket or the dashboard's, "
-                        "which the two socket proxies and homepage alone may hold (AGENTS.md invariant 1)"
+        problems.append("%s takes the mounts of %s by volumes_from, and with them Docker's socket, the dashboard's "
+                        "or Dozzle's, which the socket proxies, homepage and dozzle alone may hold (AGENTS.md "
+                        "invariant 1)"
                         % (name, ", ".join(taken)))
 if proxy is None:
     problems.append("no dashboard-socket-proxy serves the admin dashboard's container list")
@@ -5803,12 +6078,16 @@ else:
                         "volume are all it needs" % ", ".join(str(v.get("target")) for v in mounts))
     else:
         key, socket_dir = vols[0]["source"], vols[0]["target"]
+        # By the volume's name, not its key: another key can name the same one.
+        volname = {k: (v or {}).get("name") or k for k, v in (model.get("volumes") or {}).items()}
         sharers = sorted(name for name, s in services.items() for v in s.get("volumes") or []
-                         if v.get("type") == "volume" and v.get("source") == key)
+                         if v.get("type") == "volume" and volname.get(v.get("source"), v.get("source")) ==
+                         volname.get(key, key))
         if sharers != ["dashboard-socket-proxy", "homepage"]:
             problems.append("%s mount the dashboard's socket volume, which homepage and dashboard-socket-proxy alone "
                             "may: whoever mounts it reads Docker" % ", ".join(sharers))
-        hm = [v for v in home.get("volumes") or [] if v.get("type") == "volume" and v.get("source") == key]
+        hm = [v for v in home.get("volumes") or [] if v.get("type") == "volume" and
+              volname.get(v.get("source"), v.get("source")) == volname.get(key, key)]
         if len(hm) == 1 and hm[0].get("read_only"):
             home_dir = hm[0]["target"]
         else:
@@ -5831,7 +6110,7 @@ else:
         lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
                  if l.strip() and not l.strip().startswith("#")]
         want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
-        if lines and lines != want:
+        if raw and lines != want:
             n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
             problems.append("config/static/socket-proxy/dashboard.cfg is not the policy validate.sh holds: line %d "
                             "of its directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing",
@@ -5915,7 +6194,7 @@ DASHBOARDPY
   case "${dashboard_rc}:${dashboard}" in
     0:OK*)
       read -r _ shown_count labelled_count <<<"${dashboard}"
-      pass "only the two socket proxies mount Docker's socket; the admin dashboard reads Docker through dashboard-socket-proxy alone, with no network, on the policy held here: the container list and one-shot stats; and each of the ${shown_count} containers the stacks keep running has its tile, ${labelled_count} more by its own labels while its profile is on" ;;
+      pass "only the three socket proxies mount Docker's socket; the admin dashboard reads Docker through dashboard-socket-proxy alone, with no network, on the policy held here: the container list and one-shot stats; and each of the ${shown_count} containers the stacks keep running has its tile, ${labelled_count} more by its own labels while its profile is on" ;;
     0:UNREADABLE*) bad "could not read every service from Compose's model - the dashboard's Docker view is unverified, not passed" ;;
     0:*FAIL*)
       while IFS= read -r line; do
@@ -5926,6 +6205,168 @@ DASHBOARDPY
   esac
 else
   note "PyYAML absent — the admin dashboard's Docker view and container list NOT checked"
+fi
+
+# ---------------------------------------------------------------------------
+# Dozzle, kept apart. It asks no one to sign in, so whoever reaches its port
+# reads every container's logs here and through its agents, and pushes rules
+# its agents run. So it is on gw_logs, internal, with Traefik, whose route
+# reaches it, and Uptime Kuma, whose monitor does, and on gw_dozzle alone,
+# whose traffic gateway.nft narrows to the VMs on 7007 and 2375; and it reads
+# Docker through dozzle-socket-proxy alone, over a Unix socket on a volume the
+# two of them alone mount, on the policy below, line for line, comments aside,
+# read as the dashboard's is. Every profile is read, or a profiled service
+# could join either network unseen. Compose's model is JSON, so PyYAML is not
+# needed.
+# ---------------------------------------------------------------------------
+if command -v python3 >/dev/null; then
+  dozzlenet_rc=0
+  dozzlenet="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" 2>&1 <<'DOZZLENETPY'
+import json, os, re, sys
+
+compose, root = sys.argv[1:3]
+try:
+    model = json.load(open(compose))
+    services = model["services"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+problems = []
+named = {k: (v or {}).get("name") or k for k, v in (model.get("networks") or {}).items()}
+volname = {k: (v or {}).get("name") or k for k, v in (model.get("volumes") or {}).items()}
+members = {}
+for name, svc in services.items():
+    for key in svc.get("networks") or {}:
+        members.setdefault(named.get(key, key), set()).add(name)
+# A service in another's network namespace is on that one's networks as well.
+joined = {"dozzle", "traefik", "uptime-kuma"}
+joined |= {(services.get(n) or {}).get("container_name") for n in list(joined)} - {None}
+for name, svc in sorted(services.items()):
+    kind, _, target = str(svc.get("network_mode") or "").partition(":")
+    if kind in ("service", "container") and target in joined:
+        problems.append("%s takes %s's network namespace (network_mode %s:%s), and with it every network %s is on, "
+                        "gw_logs among them" % (name, target, kind, target, target))
+for net, want, why in (
+        ("gw_logs", {"traefik", "uptime-kuma", "dozzle"}, "whoever else is on it reaches Dozzle, which asks no one to "
+                                                         "sign in"),
+        ("gw_dozzle", {"dozzle"}, "gateway.nft lets it reach the VMs on 7007 and 2375, and whoever shares it reaches "
+                                  "Dozzle")):
+    have = members.get(net, set())
+    if have != want:
+        problems.append("%s holds %s, not %s alone: %s" % (net, ", ".join(sorted(have)) or "nothing",
+                                                           ", ".join(sorted(want)), why))
+prep = open(os.path.join(root, "scripts/host-prep.sh")).read()
+block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
+rows = {r[0]: r for r in (l.strip().strip('"').split("|") for l in (block.group(1).splitlines() if block else []))
+        if len(r) == 4}
+for net, internal, why in (("gw_logs", "true", "internal, so it is no one's way out and no default route"),
+                           ("gw_dozzle", "false", "not internal, or Dozzle dials no agent")):
+    if net not in rows:
+        problems.append("host-prep.sh creates no %s" % net)
+    elif rows[net][2] != internal:
+        problems.append("host-prep.sh makes %s with internal %s: it must be %s" % (net, rows[net][2], why))
+dozzle, proxy = services.get("dozzle") or {}, services.get("dozzle-socket-proxy")
+main = services.get("docker-socket-proxy") or {}
+others = sorted(named.get(k, k) for k in dozzle.get("networks") or {} if named.get(k, k) not in ("gw_logs", "gw_dozzle"))
+if others or dozzle.get("network_mode"):
+    problems.append("dozzle is on %s as well: every container there reaches it"
+                    % ", ".join(others or [str(dozzle.get("network_mode"))]))
+if (dozzle.get("labels") or {}).get("traefik.docker.network") != "gw_logs":
+    problems.append("dozzle's traefik.docker.network is %r, not gw_logs, the one network Traefik shares with it"
+                    % (dozzle.get("labels") or {}).get("traefik.docker.network"))
+if (dozzle.get("environment") or {}).get("DOCKER_HOST") != "unix:///run/dozzle/docker.sock":
+    problems.append("dozzle's DOCKER_HOST is %r, not unix:///run/dozzle/docker.sock, dozzle-socket-proxy's socket"
+                    % (dozzle.get("environment") or {}).get("DOCKER_HOST"))
+POLICY = [
+    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 4000",
+    "defaults", "mode http", "log global", "option httplog", "option dontlognull", "timeout connect 5s",
+    "timeout client 10m", "timeout server 10m", "timeout http-request 10s",
+    "frontend dozzle", "bind {socket} mode 600",
+    "acl get method GET", "acl ping method HEAD GET",
+    r"acl ping_path path -m reg ^(/v[0-9]+\.[0-9]+)?/_ping$",
+    r"acl daemon path -m reg ^(/v[0-9]+\.[0-9]+)?/(version|info)$",
+    r"acl events path -m reg ^(/v[0-9]+\.[0-9]+)?/events$",
+    r"acl list path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/json$",
+    r"acl one path -m reg ^(/v[0-9]+\.[0-9]+)?/containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs|stats)$",
+    "http-request allow if ping ping_path", "http-request allow if get daemon", "http-request allow if get events",
+    "http-request allow if get list", "http-request allow if get one", "http-request deny",
+    "use_backend events if events", "default_backend docker",
+    "backend docker", "server docker /var/run/docker.sock",
+    "backend events", "timeout server 1d", "server docker /var/run/docker.sock",
+]
+cfg_path = os.path.realpath(os.path.join(root, "config/static/socket-proxy/dozzle.cfg"))
+if proxy is None:
+    problems.append("no dozzle-socket-proxy serves Dozzle's view of Docker")
+else:
+    if proxy.get("image") != main.get("image"):
+        problems.append("dozzle-socket-proxy runs %s, not docker-socket-proxy's %s, whose HAProxy the policy was read "
+                        "against" % (proxy.get("image"), main.get("image")))
+    if proxy.get("network_mode") != "none" or proxy.get("networks") or proxy.get("ports"):
+        problems.append("dozzle-socket-proxy has a network or a port; network_mode none leaves it its socket alone")
+    if proxy.get("read_only") is not True or "ALL" not in [str(c).upper() for c in proxy.get("cap_drop") or []] \
+            or proxy.get("cap_add") or proxy.get("privileged") \
+            or "no-new-privileges:true" not in (proxy.get("security_opt") or []):
+        problems.append("dozzle-socket-proxy is not read-only with every capability dropped and no-new-privileges")
+    mounts = proxy.get("volumes") or []
+    by_target = {v.get("target"): v for v in mounts}
+    sock = by_target.get("/var/run/docker.sock") or {}
+    cfg = by_target.get("/usr/local/etc/haproxy/haproxy.cfg.template") or {}
+    vols = [v for v in mounts if v.get("type") == "volume"]
+    if sock.get("type") != "bind" or sock.get("source") != "/var/run/docker.sock" or not sock.get("read_only"):
+        problems.append("dozzle-socket-proxy does not mount /var/run/docker.sock read-only")
+    if cfg.get("type") != "bind" or os.path.realpath(cfg.get("source") or "") != cfg_path or not cfg.get("read_only"):
+        problems.append("dozzle-socket-proxy does not mount config/static/socket-proxy/dozzle.cfg read-only as its "
+                        "template, so it runs upstream's, which serves Dozzle every write")
+    if len(vols) != 1 or vols[0].get("read_only") or len(mounts) != 3:
+        problems.append("dozzle-socket-proxy mounts %s: Docker's socket, its configuration and its own socket's "
+                        "volume are all it needs" % ", ".join(str(v.get("target")) for v in mounts))
+    else:
+        key, socket_dir = vols[0]["source"], vols[0]["target"]
+        # By the volume's name, not its key: another key can name the same one.
+        sharers = sorted(name for name, svc in services.items() for v in svc.get("volumes") or []
+                         if v.get("type") == "volume" and volname.get(v.get("source"), v.get("source")) ==
+                         volname.get(key, key))
+        if sharers != ["dozzle", "dozzle-socket-proxy"]:
+            problems.append("%s mount Dozzle's socket volume, which dozzle and dozzle-socket-proxy alone may: "
+                            "whoever mounts it reads Docker" % ", ".join(sharers))
+        dm = [v for v in dozzle.get("volumes") or [] if v.get("type") == "volume" and
+              volname.get(v.get("source"), v.get("source")) == volname.get(key, key)]
+        if len(dm) != 1 or not dm[0].get("read_only") or dm[0].get("target") != "/run/dozzle":
+            problems.append("dozzle does not mount Dozzle's socket volume read-only at /run/dozzle, where its "
+                            "DOCKER_HOST looks")
+        try:
+            raw = open(cfg_path, "rb").read().split(b"\n")
+        except OSError as exc:
+            raw = []
+            problems.append("config/static/socket-proxy/dozzle.cfg cannot be read: %s" % exc)
+        stray = [n for n, l in enumerate(raw, 1) if re.search(rb"[^\t -~]", l)]
+        if stray:
+            problems.append("config/static/socket-proxy/dozzle.cfg holds a byte other than printable ASCII, a tab or "
+                            "a newline on line %s%s, which HAProxy may read otherwise than this check, so what it "
+                            "serves is unverified" % (", ".join(map(str, stray[:5])),
+                                                      " and %d more" % (len(stray) - 5) if len(stray) > 5 else ""))
+        lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
+                 if l.strip() and not l.strip().startswith("#")]
+        want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
+        if raw and lines != want:
+            n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
+            problems.append("config/static/socket-proxy/dozzle.cfg is not the policy validate.sh holds: line %d of "
+                            "its directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing",
+                                                              want[n] if n < len(want) else "nothing"))
+print("\n".join("FAIL " + p for p in problems) if problems else "OK")
+DOZZLENETPY
+)" || dozzlenet_rc=$?
+  case "${dozzlenet_rc}:${dozzlenet}" in
+    0:OK) pass "Dozzle is on gw_logs, internal, with Traefik and Uptime Kuma alone, and on gw_dozzle alone, and reads Docker through dozzle-socket-proxy alone, with no network, on the policy held here: the list, a container's json, logs and stats, events, ping, version and info" ;;
+    0:UNREADABLE*) bad "could not read every service from Compose's model - Dozzle's networks and Docker view are unverified, not passed" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "Dozzle: ${line#FAIL }"
+      done <<<"${dozzlenet}" ;;
+    *) bad "the Dozzle network check did not run to completion - unverified, not passed:"
+       printf '%s\n' "${dozzlenet}" | sed 's/^/      /' ;;
+  esac
+else
+  note "python3 absent — Dozzle's networks and Docker view NOT checked"
 fi
 
 # ---------------------------------------------------------------------------
@@ -6110,7 +6551,7 @@ fi
 # forward drops everything the gw-* bridges send to 100.64.0.0/10, the router's
 # WAN side under CGNAT and a tailnet's addresses alike, and the drop stands
 # (AGENTS.md §5). Uptime Kuma sends ALERT_URL's notifications, Vector ships to
-# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS, adguardhome-sync and Kuma
+# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS and DOZZLE_REMOTE_AGENTS, adguardhome-sync and Kuma
 # reach the standby and DNS_VIP, and Traefik and Kuma reach the VMs, Proxmox
 # and the DMZ hosts, all from those bridges: an address there fails only when
 # it is first needed, and a LAN there takes every LAN host but this Pi.
@@ -6124,7 +6565,8 @@ fi
 # not.
 # ---------------------------------------------------------------------------
 if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
-               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" DOZZLE_REMOTE_AGENTS="${DOZZLE_REMOTE_AGENTS:-}" \
+               PROXMOX_HOST="${PROXMOX_HOST:-}" \
                DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
                STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
                env "${vm_env[@]}" VMS="${vms[*]}" python3 - 2>&1 <<'CGNATPY'
@@ -6134,11 +6576,15 @@ env = os.environ
 out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
-# go-arg reads the variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.3.0 takes the URL before the first '|' of each (container/host.go).
+# go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
+# v11.3.2 takes the URL, or an agent's host and port, before the first '|' of
+# each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
         called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))
+for entry in next(csv.reader([env.get("DOZZLE_REMOTE_AGENTS", "")]), []):
+    if entry.strip():
+        called.append(("DOZZLE_REMOTE_AGENTS", "Dozzle", "//" + entry.strip().split("|")[0]))
 for name in ["PROXMOX_HOST"] + env["VMS"].split() + ["DMZ_WEB_HOST", "DMZ_API_HOST"]:
     if env.get(name):
         called.append((name, "Traefik's route and Kuma's monitor", "//" + env[name]))
@@ -6531,7 +6977,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.7.14's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.7.15's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------
@@ -6695,13 +7141,13 @@ fi
 
 # ---------------------------------------------------------------------------
 # gateway.nft accepts container traffic by interface NAME now, not by the
-# `br-*` wildcard, so the six bridge names have to be identical in two files
+# `br-*` wildcard, so the bridge names have to be identical in two files
 # that nothing else connects. A name in one and not the other is not a syntax
 # error and `nft -c` cannot see it: the ruleset loads, and the containers on
 # the missing bridge lose every forwarded packet.
 #
-# Rule by rule, not as one pool of names. A set that names any bridge names all
-# six: one short of them, in an accept, cuts that network off; in a drop, such
+# Rule by rule, not as one pool of names. A set that names any bridge names
+# them all: one short, in an accept, cuts that network off; in a drop, such
 # as the one keeping containers off the router, it exempts that network. And no
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.
@@ -7231,7 +7677,7 @@ sibling_parity() {
 # argv: the checkout, this repository's template of the VM's routes, Traefik's
 # model, and the declared Authentik state and monitors. The secrets the
 # clients' comparison reads are this .env's, which load_env has exported.
-import json, os, pathlib, re, sys
+import csv, json, os, pathlib, re, sys
 from urllib.parse import urljoin, urlsplit
 
 repo, template = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -7263,19 +7709,6 @@ for stack in sorted(repo.glob("stacks/*.yaml")):
     for host, inner in re.findall(r"(?m)^\s*-\s*[\"']?\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, stack.read_text()):
         published[int(host)] = (int(inner), stack.name)
 
-if not routed:
-    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
-elif not published:
-    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
-else:
-    unrouted, dangling = sorted(set(published) - routed), sorted(routed - set(published))
-    if unrouted:
-        print("FAIL %s publishes %s with no route here"
-              % (name, ", ".join("%d (%s)" % (p, published[p][1]) for p in unrouted)))
-    if dangling:
-        print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
-    if not unrouted and not dangling:
-        print("OK   the %d routed ports are the %d %s publishes" % (len(routed), len(published), name))
 
 # Its services, as Compose reads them: anchors merged, an environment written
 # as a list read as the mapping it is.
@@ -7309,6 +7742,35 @@ for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
 if unreadable:
     print("FAIL %s: %s, which the route check cannot read - publish each port as ${%s:?...}:HOST:CONTAINER, a "
           "short-syntax list item" % (name, "; ".join(unreadable), hostvar))
+
+# A port Dozzle's agent publishes is no route: Dozzle dials it, and the block
+# on agents below holds it to DOZZLE_REMOTE_AGENTS instead. Without PyYAML no
+# service is read, so a port published from a stack that runs Dozzle's image
+# is left out of the comparison, and said so.
+agent_ports = {p for p, who in owner.items()
+               if re.sub(r"^docker\.io/", "", str(theirs[who].get("image") or "")).split(":")[0] == "amir20/dozzle"
+               and theirs[who].get("command") in (["agent"], "agent")}
+if yaml is None:
+    agent_ports = {p for p, (_, stack) in published.items() if "amir20/dozzle" in (repo / "stacks" / stack).read_text()}
+    if agent_ports:
+        print("NOTE %s's port%s %s NOT compared with the routes - PyYAML is missing, so a Dozzle agent's publish "
+              "cannot be told from a service's" % (name, "s" if len(agent_ports) > 1 else "",
+                                                     ", ".join(map(str, sorted(agent_ports)))))
+if not routed:
+    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
+elif not published:
+    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
+else:
+    unrouted, dangling = sorted(set(published) - routed - agent_ports), sorted(routed - set(published))
+    if unrouted:
+        print("FAIL %s publishes %s with no route here"
+              % (name, ", ".join("%d (%s)" % (p, published[p][1]) for p in unrouted)))
+    if dangling:
+        print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
+    if not unrouted and not dangling:
+        print("OK   the %d routed ports are the %d %s publishes%s" % (
+            len(routed), len(published) - len(agent_ports), name,
+            ", beside its Dozzle agent's" if agent_ports else ""))
 
 # A monitor of this VM is keyed by its service's name there. It waits for the
 # profile that service runs under, asks a port that service publishes, or the
@@ -7583,6 +8045,14 @@ if os.environ["CLIENTS"] == "1":
                                if served else "no OpenID client returns to %s's routes, and none of its services "
                                "signs in through one" % name))
 
+# The Dozzle agents this VM runs: a service on Dozzle's image whose command is
+# its agent.
+agents = {}
+for key, svc in sorted(theirs.items()):
+    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
+    if image.split(":")[0] == "amir20/dozzle" and svc.get("command") in (["agent"], "agent"):
+        agents[key] = svc
+
 # The values both .env files hold, compared as each repository's own scripts
 # read them, KEY=value alone.
 if envfile.is_file():
@@ -7604,8 +8074,67 @@ if envfile.is_file():
     else:
         print("OK   %s is %s's COMPOSE_PROFILES" % (profvar, name))
 else:
-    unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else [])
+    unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else []) + \
+        (["the Dozzle agent's pair"] if agents else [])
     print("NOTE %s and %s NOT compared - %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
+
+# The agents' ports are no route but addresses Dozzle dials, so each is held
+# to DOZZLE_REMOTE_AGENTS instead: named there exactly while its profile runs,
+# with a port monitor keyed by its service that waits for that profile, and,
+# while it runs, on this hub's own Dozzle release and holding this .env's
+# pair. The releases move together: Dozzle only marks an agent on another
+# release outdated (HostCard.vue at v11.3.2), and an RPC either adds is one
+# the other answers Unimplemented. Dozzle reads the variable as one CSV
+# record (go-arg v1.6.1), each entry an address, then a name and a group after
+# each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
+# v11.3.2). Without PyYAML no service is read, so none of this is compared.
+dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
+           if e.strip()}
+hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
+                pathlib.Path("stacks/observability.yaml").read_text())
+wrong = []
+if yaml is None and any(a.rsplit(":", 1)[0] == vm for a in dialled):
+    print("NOTE %s's Dozzle agents NOT compared with DOZZLE_REMOTE_AGENTS - PyYAML is missing" % name)
+for key, svc in sorted(agents.items()):
+    ports = [p for p, who in owner.items() if who == key]
+    runs = (svc.get("profiles") or [None])[0]
+    on = runs is None or runs in mine
+    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
+    if on and (hub is None or image != hub.group(1)):
+        wrong.append("%s's %s runs %s, and Dozzle here runs %s: the two move together, as Dozzle shows an agent on "
+                     "another release only as outdated, and an RPC either adds the other lacks" % (
+                         name, key, image, hub.group(1) if hub else "no amir20/dozzle image this can read"))
+    for port in ports:
+        address = "%s:%d" % (vm, port)
+        if on and address not in dialled:
+            wrong.append("DOZZLE_REMOTE_AGENTS does not name %s, %s's %s, which runs while %s %s" % (
+                address, name, key, profvar, "names " + runs if runs else "names anything"))
+        if not on and address in dialled:
+            wrong.append("DOZZLE_REMOTE_AGENTS names %s, and %s's %s is off while %s does not name %s: Dozzle "
+                         "would dial it and warn every few seconds" % (address, name, key, profvar, runs))
+        kuma = [(k, m) for k, m in (declared or {}).get("monitors", {}).items()] + \
+               [(k, m) for k, m in (declared or {}).get("skipped", {}).items()]
+        found = [(k, m) for k, m in kuma if m.get("type") == "port" and str(m.get("hostname")) == vm
+                 and int(m.get("port") or 0) == port]
+        if declared and (len(found) != 1 or found[0][0] != key or found[0][1].get("profile") != runs):
+            wrong.append("no port monitor asks %s:%d as %s, waiting for %s, as one Uptime Kuma monitor keyed by "
+                         "%s's service must" % (hostvar, port, key, "profile " + runs if runs else "no profile",
+                                                name))
+    if on and envfile.is_file():
+        for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY"):
+            if values.get(k, "") != os.environ.get(k, ""):
+                wrong.append("%s's %s is not this .env's: its %s answers no hub holding this pair" % (name, k, key))
+mine_ports = {"%s:%d" % (vm, p) for k in agents for p, who in owner.items() if who == k}
+for address in sorted(a for a in dialled if a.rsplit(":", 1)[0] == vm and a not in mine_ports and yaml):
+    wrong.append("DOZZLE_REMOTE_AGENTS names %s, where %s publishes no Dozzle agent" % (address, name))
+for w in wrong:
+    print("FAIL " + w)
+if agents and not wrong:
+    print("OK   %s runs Dozzle's agent as %s, %s" % (
+        name, ", ".join(sorted(agents)), "on this hub's release, named in DOZZLE_REMOTE_AGENTS with its monitor" +
+        (" and this .env's pair" if envfile.is_file() else ", its pair NOT compared - %s has no .env" % name)
+        if any((s.get("profiles") or [None])[0] in mine or not s.get("profiles") for s in agents.values())
+        else "off, and named nowhere"))
 print("DONE")
 SIBLINGPY
 )"

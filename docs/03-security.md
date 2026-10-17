@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.14 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.7.15 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -526,7 +526,7 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.3). Once `akadmin` is deactivated, name your own administrator
+  2026.8.4). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
   administrator of its own for the same reason (selfhost-media's
   docs/04-security.md).
@@ -589,7 +589,7 @@ to the whole LAN; it carries no forward auth and needs no binding. There a
 forward-auth provider answers its sign-in, callback and sign-out endpoints,
 the forward-auth ones being left to the host's own router, and 404 for
 anything else: it passes nothing on to the application
-(`src/outpost/proxy/application/mod.rs:127-165` at 2026.8.3). A session it
+(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.4). A session it
 issues is used only through the host's own route, behind `admin-only`.
 `make validate` also fails a household group placed under `gateway-admins`:
 a group binding admits the members of every group below the
@@ -607,13 +607,13 @@ Jellyfin.
 
 Every provider also has `intercept_header_auth` off, as upstream advises where
 the application reads `Authorization` itself, which the \*arrs' and Proxmox's
-own logins do. That setting does not decide who signs in: the 2026.8.3 outpost
+own logins do. That setting does not decide who signs in: the 2026.8.4 outpost
 takes an `Authorization` header as credentials either way, and a Basic app
 password there signs in with no second factor
-(`src/outpost/proxy/auth.rs:226-269`; run, with the setting off). So Traefik
-never sends the outpost one. The `authentik` middleware passes it the session
-cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers alone, and the
-outpost's router leaves the forward-auth endpoints under
+(`src/outpost/proxy/auth.rs:226-269`; run on 2026.8.3, with the setting off).
+So Traefik never sends the outpost one. The `authentik` middleware passes it
+the session cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers
+alone, and the outpost's router leaves the forward-auth endpoints under
 `/outpost.goauthentik.io/auth/` to each host's own router, where a client's
 header would otherwise reach them directly. The application still receives the
 header. `make validate` fails either undone. And every provider states no
@@ -638,7 +638,8 @@ the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
 2026.8.3 with these blueprints: all seventeen hosts were sent to sign in all
 three ways, the altered cookie given a new session and the issued one keeping
 its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
-out of the outpost, failed the check.
+out of the outpost, failed the check. Against 2026.8.4 the same check sent all
+thirty hosts to sign in all three ways.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
@@ -665,7 +666,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:285` at v3.7.15). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application; anything else gets a redirect to sign in, a 401 or an error. The
@@ -801,9 +802,11 @@ range or an administrator's peer, *and* an Authentik session. Logs contain reque
 and occasionally tokens; the panel is treated as an admin surface, not a
 convenience.
 
-It reads through `docker-socket-proxy` like Traefik does, with
-`DOZZLE_ENABLE_ACTIONS: "false"` and `POST=0` on the proxy, so the viewer cannot
-start, stop or restart anything. The container itself runs `read_only`, with a
+It reads Docker through a proxy of its own, `dozzle-socket-proxy`, which
+serves the reads it makes and refuses every write, with
+`DOZZLE_ENABLE_ACTIONS: "false"` as well, so the viewer cannot start, stop or
+restart anything; and it sits on a network only Traefik and Uptime Kuma share
+("Dozzle's network", below). The container itself runs `read_only`, with a
 tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
 without it every settings change failed with EROFS at ERROR level, which Vector
 then archived. From v11 that directory can also hold a session secret and a
@@ -820,9 +823,12 @@ is empty opens a 15-minute window in which anyone who reaches Dozzle may write
 the auth provider, turn on the shell — and ask Dozzle to restart itself. v11.3
 adds two steps that no variable locks: attaching a remote agent, which has
 Dozzle dial whatever address it is given and keep it, and minting an agent
-certificate with its private key. Anyone who reaches Dozzle is every container
-on `gw_edge` and `gw_socket`, which connect to it directly, as well as the
-administrators past `chain-admin`. Upstream's guarantee that "a reboot or an
+certificate with its private key. Anyone who reaches Dozzle is Traefik's
+callers past `chain-admin` and Uptime Kuma, the one other container on
+`gw_logs`, and no process on the Pi but root's, through Docker, since
+`gateway.nft` drops this host's own traffic to its port; until 2026-10-17 it
+was every container on `gw_edge` and `gw_socket`, and every local account,
+as well. Upstream's guarantee that "a reboot or an
 image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
 so every start would be a fresh install.
 
@@ -833,7 +839,10 @@ write to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Run
 against v11.3.0 without the file, an anonymous request attached an agent (201),
 minted a certificate (200) and wrote the auto-update policy (204); on this
 stack's own definition, with the file, `/api/setup` reports the window shut and
-every setup route answers 403. The five settings the wizard writes —
+every setup route answers 403, at v11.3.0 and again at v11.3.2. v11.3.2 leaves
+the auto-update schedule writable after the window closes, with no login,
+while actions are on; they are off here, and the schedule and its time
+answered 403 as well. The five settings the wizard writes —
 `DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`, `DOZZLE_ENABLE_SHELL`,
 `DOZZLE_AUTO_UPDATE` and, from v11.3, `DOZZLE_UPDATE_CONTAINERS` — stay set by
 environment as well, which locks each and has the wizard answer 409 for it.
@@ -845,25 +854,26 @@ an account (201), written the shell setting (204) and had its restart accepted
 the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
 not set: it hides the wizard's page and locks nothing. What the `none` provider
 still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
-v11.0 did.
+v11.0 did, and Dozzle's own bridge reaches no internet to link through.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
-`GET /images/{id}/json`, which the proxy denies (`IMAGES=0`), so at its default
-it fails on every container view. `DOZZLE_IMAGE_CHECK_MODE: "off"` removes the
-endpoint and the UI affordances; the repair is not `IMAGES=1`, which would
-widen the proxy and have an admin container send HEAD requests to public
-registries. v11 added a second call the proxy denies — `ServiceList`, reached
-from the container list — and that one needs nothing done: it returns early
-unless the host is a swarm manager, and logs at Debug rather than ERROR, so it
-never fires here and never reaches the archive. `SERVICES=1` would be the same
-mistake as `IMAGES=1`, for a feature this host cannot use at all. v11.1 adds a
+`GET /images/{id}/json`, which its proxy refuses (`dozzle.cfg` allows no image
+path), so at its default it fails on every container view.
+`DOZZLE_IMAGE_CHECK_MODE: "off"` removes the endpoint and the UI affordances;
+the repair is not allowing images in `dozzle.cfg`, which would widen the proxy
+and have an admin container send HEAD requests to public registries. v11 added
+a second call the proxy refuses — `ServiceList`, reached from the container
+list — and that one needs nothing done: it returns early unless the host is a
+swarm manager, and logs at Debug rather than ERROR, so it never fires here and
+never reaches the archive. Allowing services would be the same mistake as
+allowing images, for a feature this host cannot use at all. v11.1 adds a
 third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
 inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
-denial without logging it. Nothing needs doing. v11.3 adds a fourth,
+refusal without logging it. Nothing needs doing. v11.3 adds a fourth,
 `GET /system/df` for volume sizes, at most every 20 minutes while a page is
-open; Dozzle logs the denial at Debug and shows no reclaimable space, and
-`SYSTEM=1` would be the same mistake again.
+open; Dozzle logs the refusal at Debug and shows no reclaimable space, and
+allowing it would be the same mistake again.
 
 v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
 a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
@@ -883,23 +893,134 @@ Dozzle's `main.go` exits fatally on anything but `automatic` or `manual`, which
 would have turned a disabled feature into a crash loop. `manual` fetches only
 when someone clicks the announcements button.
 
-Adding Dozzle required setting `INFO=1` on the socket proxy, which it uses to
-label the host. That endpoint returns Docker version, storage driver and plugin
-details. It is read-only and reachable only from the `internal` socket network,
-which is an acceptable trade for having log access that does not involve
-`docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
-recorded here rather than buried.
+Adding Dozzle once required `INFO=1` on the shared socket proxy, which it uses
+to label the host, and its stats a place in the proxy's container paths. Its
+own proxy serves both now, and the shared one opens neither, nor the network
+list, which only Traefik's Swarm provider asks for: Traefik and Vector call
+`_ping`, `version`, `events`, the container list and a container's `json` and
+`logs`, read from source and observed through the proxy at `info` (AGENTS.md
+§7h).
 
 `CONTAINERS=1` is the larger one, and it used to be recorded as less than it
 was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
 `archive` and `export` there — any file in any container, volumes and bind
 mounts included — and `attach/ws`, a stdin into one. The proxy runs upstream's
 own template with one block added, refusing everything under `/containers` but
-the list and a container's `json`, `logs` and `stats`, which is all Traefik,
-Dozzle and Vector call. `make validate` holds the rest of the template to
-upstream's, and `make smoke` asks the running proxy (AGENTS.md §5). Inspect
-still returns each container's environment, so a secret passed as an
-environment variable is readable by all three.
+the list and a container's `json` and `logs`, which is all Traefik and Vector
+call. `make validate` holds the rest of the template to upstream's, and
+`make smoke` asks the running proxy (AGENTS.md §5). Inspect still returns each
+container's environment, so a secret passed as an environment variable is
+readable by both, and by Dozzle through its own proxy.
+
+### Dozzle's network
+
+Dozzle asks no one to sign in (`none`): Traefik's `chain-admin` is its whole
+authentication, and anyone who reaches its port directly passes it. Whoever
+does reads every container's logs, here and through its agents, pushes
+notification rules its agents run, and could link a Dozzle Cloud account. So
+it shares a network with nothing but what must reach it:
+
+- **`gw_logs`**, `internal`, holds Traefik, whose route reaches it, Uptime
+  Kuma, whose monitor does, and Dozzle. An internal network is nobody's way
+  out and nobody's default route, so Traefik's and Kuma's traffic leaves by
+  `gw_edge` as before.
+- **`gw_dozzle`** holds Dozzle alone, for dialling its agents and remote hosts.
+  `gateway.nft` lets it reach the VMs' addresses on 7007, an agent's port, and
+  2375, a remote Docker API's, and nothing else: no internet, so no Dozzle
+  Cloud and no notification leaving the house, no other LAN host, and no DNS,
+  since every address it dials is a VM's, written out. `make validate` fails
+  an agent or remote host anywhere else.
+- **`dozzle-socket-proxy`**, with no network, answers it on a Unix socket on
+  `gw_dozzle_socket`, which the two of them alone mount: the container list, a
+  container's `json`, `logs` and `stats`, the event stream, and the daemon's
+  ping, version and info, and 403 for everything else
+  (`config/static/socket-proxy/dozzle.cfg`). So Dozzle is off `gw_socket`,
+  where Traefik, Vector and the shared proxy are, and that proxy serves it
+  nothing. It holds 4000 connections, upstream's number: Dozzle keeps one per
+  running container for six hours after a page asked for stats, and one per
+  container for each host or stack page open, and at 64 three pages filled
+  it and failed Dozzle's health check (observed).
+- **This host's own traffic** to Dozzle's port on either bridge is dropped in
+  `gateway.nft`'s output chain. wg-easy, in the host's namespace, and any local
+  account would otherwise open it at Dozzle's address: Docker's isolation
+  covers forwarded traffic alone. Root still reaches it through Docker.
+
+Until 2026-10-17 Dozzle sat on `gw_edge` and `gw_socket`, where Squid,
+AdGuard, Authentik's server, Vector, Homepage, security.txt and the shared
+proxy reached it directly. `make validate` fails any other service on either
+network, Dozzle on any other, `gw_logs` made without `internal`, and every
+departure from the proxy's shape and policy; it walks `gateway.nft` for
+`gw-dozzle` as it does for `gw-ddns`; and it fails an Uptime Kuma monitor or a
+Homepage status that asks a container on no network it shares, which is why
+Homepage's Dozzle tile shows no status and its tile in Containers shows its
+health. `make smoke` asks the running bridges: throwaway containers on
+`gw_edge` and `gw_socket` must reach Dozzle neither by name nor at its address,
+and the proxy's socket must answer each read and refuse each write.
+
+### Dozzle's agents
+
+Dozzle shows another host's containers through an agent there: Dozzle's own
+binary, run as `agent`, serving the container list, each container's logs,
+stats, events and inspect over gRPC on 7007. The media VM runs one, with its
+`logs` profile on (selfhost-media's docs/04-security.md). Two things make
+that safe, and neither is the agent's doing.
+
+**A pair nobody else holds.** Hub and agent authenticate each other with one
+certificate pair: each presents it and trusts its certificate alone, so the
+pair is the credential. Without one configured, Dozzle presents the pair built
+into every copy of its image, which anyone holds. `scripts/dozzle-pair.sh`
+makes this deployment's own, an Ed25519 key and a self-signed certificate for
+five years, as Dozzle's `generate-certs` does but starting the moment it is
+made, where Dozzle's starts an hour back, into `.env` as `DOZZLE_AGENT_CERT`
+and `DOZZLE_AGENT_KEY`; setup's env step runs it, and `make dozzle-pair` does
+for an older `.env`. The same two lines go into each agent VM's `.env`: one
+pair serves every agent, so whoever holds one agent VM's `.env`, or is root
+there, reads every other agent's containers as well. `host-prep.sh` writes them
+out as root's files in `/etc/selfhost-gateway/dozzle-pair/`, the key 0600,
+which Dozzle binds read-only: never its environment, where Traefik and Vector
+would read the key through container inspect. A new pair changes Dozzle's
+`selfhost.dozzle-pair` label, so the next `make reload` recreates it on the new
+files; `make dozzle-pair RENEW=1` makes one, and every agent refuses this Pi
+until its VM's `.env` has the new pair and its `make reload` has run.
+
+**An agent that can only read.** The agent does whatever a hub holding the
+pair asks: start, stop, remove, update, exec, attach and prune are each one
+call, carried out as asked, and Dozzle's actions and shell switches live in
+the hub. So the agent reaches Docker through a socket proxy whose own policy
+allows the reads it makes and refuses everything else; a hub with actions
+on, holding the pair, was refused a stop, a restart, a remove and an update on
+the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007 and drops
+what the agent's network sends out of the VM, so the Cloud link a hub hands its
+agents reaches nothing from there, and a notification webhook, which Dozzle
+sends to any private address, reaches only Homarr and Jellystat on that
+network, whose ports the Pi's containers reach already.
+
+`DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
+`|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
+media checkout beside this one, `make validate` fails an agent that runs there
+and is not named here, one named here that does not run, a pair that differs
+between the two `.env` files, an agent running on another Dozzle release than
+this one, and an agent port with no Uptime Kuma monitor; `make smoke` holds the
+pair's files to `.env` and Dozzle's label to both, and asks each named agent,
+with Dozzle's own `agent-test` from inside `gw-dozzle`, whether it accepts this
+pair and which release it runs.
+
+What it costs: inspect carries each container's environment, so every secret
+the media VM passes as an environment variable, the \*arrs' keys and its
+databases' passwords among them, sits in Dozzle's memory here, beside the Pi's
+own. Its VPN key does not: gluetun reads it from a file only root reads there,
+and inspect shows the path (selfhost-media AGENTS.md section 5). Dozzle shows
+the names of those variables and never their values while its shell is off,
+which `make validate` holds, since the `none` provider gives every caller the
+shell's role; the values are reachable by whoever runs code as Dozzle or as
+root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle reads the media
+VM's containers' logs as it reads the Pi's, and pushes notification rules its
+agent runs: the administrators past `chain-admin` and Uptime Kuma, no other
+container, and no process on the Pi but root's ("Dozzle's network", above;
+AGENTS.md §7.41).
+`DOZZLE_REMOTE_HOSTS`, a remote Docker API, stays for a host that cannot run
+an agent, and offers none of this: no credential, and every call Docker
+serves.
 
 ## Vector — the archive Dozzle is not
 
@@ -916,6 +1037,15 @@ until the disk objects. Vector fills both gaps and does nothing else:
   sink is a guarded template: it is not rendered unless both are present, and
   it is deleted from the config volume if they are cleared, so a disabled sink
   cannot linger as stale configuration.
+
+Grafana and Loki are not here either, on the Pi or on a VM, and nothing
+here needs them: Dozzle is the live view of the Pi's containers and, through
+its agent, the media VM's, Vector the Pi's archive, Uptime Kuma and the
+heartbeat the alerting. Measured on
+2026-10-17, Loki, Grafana and Alloy took about 355 MiB at a test host's
+light load, before any retention, and 3.1 GB of images, which neither the
+Pi beside Authentik nor the Proxmox host's 16 GB has to give (AGENTS.md §5,
+which says what would change that, and how they would go in).
 
 Rotation of the live access log is a host job, installed by
 `scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
@@ -946,10 +1076,15 @@ Do not change the access log's path or format without updating
 `config/static/crowdsec/acquis.yaml` and the Vector source — CrowdSec's
 detection depends on both.
 
-To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
+To see a Proxmox VM's containers in Dozzle, run Dozzle's agent there
+("Dozzle's agents", above): the media VM has one, its `logs` profile. A
+remote Docker API remains for a host that cannot run an agent, with none of
+the agent's credential or limits. For that, run a socket proxy on the VM,
+listening on 2375, the one port besides an agent's 7007 that Dozzle's bridge
+reaches on a VM ("Dozzle's network", above), and set:
 
 ```
-DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media,tcp://192.168.0.23:2375|personal
+DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.23:2375|personal
 ```
 
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
@@ -961,7 +1096,10 @@ VM. The Pi's copy, `config/static/socket-proxy/haproxy.cfg.template`, fits only
 a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
 `bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
 `DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
-tag, with the marked block added.
+tag, with the marked block added; either way its block must keep a
+container's `stats`, which Dozzle reads and the Pi's copy no longer serves,
+and its environment `INFO=1`, which Dozzle asks every remote host for at
+start, logging an error without it.
 
 ## Uptime Kuma — what watches between the checks
 
@@ -1057,7 +1195,9 @@ stopped recording its checks
 ## Homepage — the admin dashboard
 
 `admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
-tool, with its link and a live status, Uptime Kuma's tally of monitors up and
+tool, with its link and, for each Homepage can reach, a live status (Dozzle,
+on `gw_logs`, shows its health in Containers instead), Uptime Kuma's tally of
+monitors up and
 down, a Security group summarising CrowdSec, a tile for every container the
 gateway runs with its state, and above them the Pi's own CPU, memory, disk,
 temperature and uptime. It is Homepage,
@@ -1119,8 +1259,9 @@ minutes old.
 container the stacks keep running, with its state, and its CPU, memory and
 traffic when the state is selected. Homepage asks Docker for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
-`GET /containers/{id}/json` to Traefik, Dozzle and Vector, and its `Config.Env`
-is every container's environment, secrets included. Homepage v2.4.0 needs only
+`GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
+which serves it to Dozzle, and its `Config.Env`
+is every container's environment, secrets included. Homepage v2.5.0 needs only
 the container list, whose health filters give each state, and one-shot stats. So
 the dashboard's proxy answers `GET /containers/json` and
 `GET /containers/{id}/stats?stream=false` and 403 to everything else
@@ -1151,12 +1292,13 @@ and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
 at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges`, and `gw_edge` alone with no published port. It answers
 `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
-gives any other `Host` 400 on every path (observed at v2.4.0), which is what
-keeps a name some site rebinds to the Pi from reaching it from a browser at
-home. Its update check is off, since on, page loads ask `api.github.com` for its
-releases, at most every five minutes; `make check-tags` does that on demand. Its
-MCP endpoint stays off, as it is by default. `make smoke` asks for the tiles as
-Traefik does, a foreign `Host` and the MCP endpoint.
+gives any other `Host` 400 on every path (observed at v2.4.0 and v2.5.0), which
+is what keeps a name some site rebinds to the Pi from reaching it from a
+browser at home. Its update check is off, since on, page loads ask
+`api.github.com` for its releases, at most every five minutes;
+`make check-tags` does that on demand. Its MCP endpoint stays off, as it is by
+default. `make smoke` asks for the tiles as Traefik does, a foreign `Host` and
+the MCP endpoint.
 
 **One warning per start.** The page the image ships was built with no settings,
 and a browser's first visit only records the configuration's hash: it rebuilds
@@ -1168,7 +1310,9 @@ healthy, whoever started it: Compose, Docker's restart policy after a crash or
 a dockerd restart, or a reboot. A marker in `/tmp`, a tmpfs every start begins
 without, says the rebuild is done. The rebuild cannot be written back to the
 read-only root, so it is served from memory and logs one
-`EROFS ... /app/.next/server/pages/en.html` warning; that warning is expected.
+`Failed to update prerender cache for /en` warning, at v2.5.0
+`ENOENT ... mkdir '/app/.next/server/route-cache'` (at v2.4.0
+`EROFS ... /app/.next/server/pages/en.html`); that warning is expected.
 After `make reload` changes a setting, a browser that has visited before
 rebuilds the page and reloads once by itself; a changed tile shows at the next
 request.

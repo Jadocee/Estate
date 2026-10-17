@@ -16,8 +16,10 @@
 # none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only apart from one cached fetch through Squid, one throwaway container
-# on gw_socket, which asks the socket proxy what it serves, a two-minute
+# Read-only apart from one cached fetch through Squid, throwaway containers:
+# one on gw_socket, which asks the socket proxy what it serves, one on
+# gw_logs, which asks Dozzle whether its setup window is shut, and a few on
+# gw_edge and gw_socket, which must not reach Dozzle at all; a two-minute
 # CrowdSec decision for a documentation address, deleted before the run ends
 # though its alert stays in CrowdSec's history, two datagrams forged onto
 # loopback, and, under --strict as root, the time it listed the containers;
@@ -886,20 +888,21 @@ if need curl; then
 fi
 
 # ---------------------------------------------------------------------------
-# The socket proxy, as Traefik, Dozzle and Vector see it. CONTAINERS=1 alone
-# also serves archive, export and attach/ws: any file in any container,
-# volumes included, and a stdin into one. The mounted template refuses them,
-# but a container started before it was mounted, or a template that lost its
-# block, still answers. So a throwaway container on gw_socket asks for each,
-# and for the four reads its readers need, which a deny that went too far
-# would break. Unconfined, Docker answered the first five 200 and attach/ws
+# The socket proxy, as Traefik and Vector see it. CONTAINERS=1 alone also
+# serves archive, export and attach/ws: any file in any container, volumes
+# included, and a stdin into one, and stats, which only Dozzle read and which
+# its own proxy serves it now. The mounted template refuses them, but a
+# container started before it was mounted, or a template that lost its block,
+# still answers. So a throwaway container on gw_socket asks for each, and for
+# the three reads its readers need, which a deny that went too far would
+# break. Unconfined, Docker answered the first five 200 and attach/ws
 # 400 (observed), so a 403 is the template's. It also POSTs to /_ping, which
 # only POST=0 refuses: with POST=1 Docker answered it 404, and a member of
 # gw_socket created a network and joined a container to it (observed).
 # ---------------------------------------------------------------------------
 proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
 if [[ -z "${proxy_image}" ]]; then
-  bad "gw-docker-socket-proxy does not exist — Traefik, Dozzle and Vector have no Docker API"
+  bad "gw-docker-socket-proxy does not exist — Traefik and Vector have no Docker API"
 else
   # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
   # so a block tightened since, by a pull or an edit no 'make reload' has
@@ -929,7 +932,7 @@ else
              "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
              "/containers/${c}/attach/ws?stream=1&stdin=1" \
              /containers/json "/containers/${c}/json" "/containers/${c}/logs?stdout=1&tail=1" \
-             "/containers/${c}/stats?stream=0&one-shot=1"; do
+             "/containers/${c}/stats?stream=0&one-shot=1" /info /networks; do
       code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
@@ -947,8 +950,8 @@ else
     while read -r code path; do
       case "${code} ${path}" in
         "000 "*) unreached+="${path} " ;;
-        "403 "*/json|"403 "*/logs|"403 "*/stats) refused+="${path} " ;;
-        *" "*/json|*" "*/logs|*" "*/stats) [[ "${code}" == 200 ]] || refused+="${path}(${code}) " ;;
+        "403 "*/json|"403 "*/logs) refused+="${path} " ;;
+        *" "*/json|*" "*/logs) [[ "${code}" == 200 ]] || refused+="${path}(${code}) " ;;
         "403 "*) ;;
         *) served+="${path}(${code}) " ;;
       esac
@@ -964,9 +967,9 @@ else
       bad "the socket proxy answered a POST to /_ping ${post}, not 403, so it passes writes to Docker: every gw_socket member may create a network and join a container to it"
       printf '      make validate names a variable that turns it on; docker compose up -d --force-recreate docker-socket-proxy applies stacks/core.yaml\n'
     elif [[ -n "${refused}" ]]; then
-      bad "the socket proxy refuses what Traefik, Dozzle or Vector need: ${refused% }"
+      bad "the socket proxy refuses what Traefik or Vector need: ${refused% }"
     else
-      pass "the socket proxy refuses a POST, container archive, export, changes, top and attach, and serves the list, json, logs and stats"
+      pass "the socket proxy refuses a POST, container archive, export, changes, top, attach and stats, info and networks, and serves the list, json and logs"
     fi
   fi
 fi
@@ -978,14 +981,14 @@ fi
 # locks. The read-only dozzle.yml in /data is what keeps it shut, and a
 # container recreated without the mount opens it at once, with every probe
 # above still passing. GET /api/setup reports the window without a login; a
-# throwaway container on gw_socket, from the proxy's image, asks.
+# throwaway container on gw_logs, from the proxy's image, asks.
 # ---------------------------------------------------------------------------
 if [[ -z "${proxy_image}" ]]; then
   skip "whether Dozzle's setup window is shut — the socket proxy's image, which the probe runs in, is not here"
 elif ! docker inspect gw-dozzle >/dev/null 2>&1; then
   skip "whether Dozzle's setup window is shut — gw-dozzle does not exist"
 else
-  dz_setup="$(timeout 60 docker run --rm --pull never --network gw_socket --read-only --cap-drop ALL \
+  dz_setup="$(timeout 60 docker run --rm --pull never --network gw_logs --read-only --cap-drop ALL \
       --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
       -q -T 10 -O - http://dozzle:8080/api/setup </dev/null 2>&1)"
   if [[ "${dz_setup}" == *'"windowOpen":false'* && "${dz_setup}" == *'"canWrite":false'* ]]; then
@@ -994,6 +997,199 @@ else
     bad "Dozzle's setup wizard is open to anyone who reaches it — gw-dozzle runs without /data/dozzle.yml: docker compose up -d --force-recreate dozzle"
   else
     skip "whether Dozzle's setup window is shut — /api/setup answered nothing readable: $(tail -n 1 <<<"${dz_setup}")"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Dozzle, kept apart. It asks no one to sign in, so a container that reaches
+# its port reads every container's logs here and through its agents. Its
+# networks say who may (validate.sh), and this asks the running container and
+# bridges: gw-dozzle must be on gw_logs and gw_dozzle alone, and throwaway
+# containers on gw_edge and gw_socket, its old neighbours, must reach it
+# neither by either name nor at any address it holds, a network joined by
+# hand included.
+# ---------------------------------------------------------------------------
+dz_nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gw-dozzle 2>/dev/null)"
+dz_addrs="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' gw-dozzle 2>/dev/null)"
+if [[ -z "${dz_nets}" ]]; then
+  skip "whether Dozzle is kept from its old neighbours — gw-dozzle does not exist"
+elif [[ "$(tr ' ' '\n' <<<"${dz_nets}" | sed '/^$/d' | sort | xargs)" != "gw_dozzle gw_logs" ]]; then
+  bad "gw-dozzle is on ${dz_nets% }, not gw_logs and gw_dozzle alone, and every container on the others reads every log through it: make up recreates it as stacks/observability.yaml says"
+elif [[ -z "${proxy_image}" ]]; then
+  skip "whether Dozzle is kept from its old neighbours — the socket proxy's image, which the probe runs in, is not here"
+else
+  dz_reached=""; dz_unprobed=""
+  for net in gw_edge gw_socket; do
+    for target in dozzle gw-dozzle ${dz_addrs}; do
+      # Any answer is a reach: /healthcheck answers 500 while Dozzle's proxy is
+      # down or full, which wget reports as a failure.
+      if reply="$(timeout 30 docker run --rm --pull never --network "${net}" --read-only --cap-drop ALL \
+          --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
+          -q -S -T 5 -O - "http://${target}:8080/healthcheck" </dev/null 2>&1)" || [[ "${reply}" == *"HTTP/"* ]]; then
+        dz_reached+="${net} to ${target}, "
+      elif [[ "${reply}" == *"Error response from daemon"* || "${reply}" == *"Unable to find image"* ]]; then
+        dz_unprobed+="${net} "
+      fi
+    done
+  done
+  if [[ -n "${dz_reached}" ]]; then
+    bad "Dozzle answers containers it should not, which read every log through it: ${dz_reached%, }"
+  elif [[ -n "${dz_unprobed}" ]]; then
+    skip "whether Dozzle is kept from its old neighbours — no probe container ran on $(tr ' ' '\n' <<<"${dz_unprobed}" | sort -u | xargs)"
+  else
+    pass "gw-dozzle is on gw_logs and gw_dozzle alone, and neither gw_edge nor gw_socket reaches it, by name or at ${dz_addrs% }"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Dozzle's own socket proxy. Dozzle does what its switches allow and its
+# agents whatever a hub asks, so what keeps it a reader is this policy: each
+# read it makes answers, and every write and every other read is refused,
+# asked here through the proxy's own socket, which only root reaches on the
+# host. The proxy renders its policy into /tmp/haproxy.cfg at each start, so
+# one changed since passes every probe while it sits unread.
+# ---------------------------------------------------------------------------
+if ! docker inspect gw-dozzle-socket-proxy >/dev/null 2>&1; then
+  bad "gw-dozzle-socket-proxy does not exist — Dozzle has no Docker API"
+else
+  dz_cfg="$(timeout 20 docker exec gw-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  if [[ -z "${dz_cfg}" ]]; then
+    skip "whether Dozzle's socket proxy runs this checkout's policy — /tmp/haproxy.cfg could not be read in gw-dozzle-socket-proxy"
+  elif [[ "${dz_cfg}" != "$(cat config/static/socket-proxy/dozzle.cfg)" ]]; then
+    bad "gw-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle.cfg: docker compose up -d --force-recreate dozzle-socket-proxy"
+  else
+    pass "gw-dozzle-socket-proxy runs config/static/socket-proxy/dozzle.cfg as it stands"
+  fi
+  dz_sock="$(docker volume inspect -f '{{.Mountpoint}}' gw_dozzle_socket 2>/dev/null)/docker.sock"
+  if [[ ${EUID} -eq 0 ]]; then testq=(test); pyq=(python3); else testq=(sudo -n test); pyq=(sudo -n python3); fi
+  if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+    skip "what Dozzle's socket proxy serves — its socket is root's alone; re-run with sudo"
+  elif ! "${testq[@]}" -S "${dz_sock}"; then
+    bad "Dozzle's socket proxy was not probed — no socket at ${dz_sock}"
+  else
+    # Each request through the socket, its status printed; 000 when none came.
+    dz_policy="$("${pyq[@]}" -I - "${dz_sock}" gw-dozzle <<'DZPOLICY'
+import http.client, socket, sys
+path, cid = sys.argv[1:3]
+class Unix(http.client.HTTPConnection):
+    def __init__(self): super().__init__("docker", timeout=10)
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(10); self.sock.connect(path)
+allowed = ["HEAD /_ping", "GET /v1.44/version", "GET /v1.44/info", "GET /v1.44/containers/json",
+           "GET /v1.44/containers/%s/json" % cid, "GET /v1.44/containers/%s/logs?stdout=1&tail=1" % cid,
+           "GET /v1.44/containers/%s/stats?stream=0" % cid, "GET /v1.44/events?since=0&until=1"]
+refused = ["POST /v1.44/containers/%s/stop" % cid, "POST /v1.44/containers/%s/restart" % cid,
+           "POST /v1.44/containers/%s/exec" % cid, "POST /v1.44/containers/%s/attach" % cid,
+           "DELETE /v1.44/containers/%s" % cid, "GET /v1.44/containers/%s/archive?path=/etc/hostname" % cid,
+           "GET /v1.44/containers/%s/export" % cid, "POST /v1.44/images/create?fromImage=alpine",
+           "POST /v1.44/containers/prune", "GET /v1.44/images/json", "GET /v1.44/system/df",
+           "GET /v1.44/networks", "GET /v1.44/volumes", "GET /v1.44/containers/%s%%2fjson" % cid]
+for want, lines in (("allowed", allowed), ("refused", refused)):
+    for line in lines:
+        method, target = line.split(" ", 1)
+        c = Unix()
+        try:
+            c.putrequest(method, target, skip_host=True, skip_accept_encoding=True)
+            c.putheader("Host", "docker")
+            c.endheaders()
+            status = c.getresponse().status
+        except OSError:
+            status = 0
+        finally:
+            c.close()
+        print(want, status, line.replace(cid, "{dozzle}"))
+DZPOLICY
+)"
+    dz_wrong="$(awk '($1 == "allowed" && $2 != 200) || ($1 == "refused" && $2 != 403)' <<<"${dz_policy}")"
+    if [[ -z "${dz_policy}" ]]; then
+      bad "Dozzle's socket proxy was not probed — python3 printed nothing"
+    elif [[ -n "${dz_wrong}" ]]; then
+      bad "Dozzle's socket proxy answers otherwise than its policy:"
+      printf '%s\n' "${dz_wrong}" | sed 's/^/      /'
+    else
+      pass "Dozzle's socket proxy serves the list, a container's json, logs and stats, events, ping, version and info, and refuses stop, restart, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Dozzle's agents. Each one DOZZLE_REMOTE_AGENTS names is asked by Dozzle's own
+# agent-test, run inside gw-dozzle: an agent that refuses this pair, runs
+# another release or does not answer shows here, where Dozzle itself shows only
+# a host that is gone. agent-test reads the pair's files as they are now, and
+# Dozzle read them when it started, so first the files are held to .env, and
+# Dozzle's selfhost.dozzle-pair label, the certificate it was created with, to
+# both: host-prep.sh rewriting the files without a recreate leaves Dozzle on
+# the old pair while agent-test passes on the new. agent-test reports success
+# at Info, so it runs at Info whatever DOZZLE_LEVEL says.
+# ---------------------------------------------------------------------------
+if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
+  if ! docker inspect gw-dozzle >/dev/null 2>&1; then
+    skip "whether Dozzle's agents accept its pair — gw-dozzle does not exist"
+  else
+    pair_dir=/etc/selfhost-gateway/dozzle-pair
+    # The files are root's alone: root reports their owners, modes and hashes,
+    # and the hashes of .env's pair are taken here, from the environment
+    # load_env exported, so the key reaches no argument, which every local
+    # account can read in /proc.
+    if [[ ${EUID} -eq 0 ]]; then statq=(stat); sumq=(sha256sum); else statq=(sudo -n stat); sumq=(sudo -n sha256sum); fi
+    if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+      skip "whether ${pair_dir} holds .env's pair, root's with the key 0600 — its files are root's alone; re-run with sudo"
+    else
+      pair_state="$("${statq[@]}" -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
+      pair_sums="$("${sumq[@]}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | awk '{print $1}' | xargs)"
+      pair_want="$(python3 -I - <<'PAIRFILES'
+import base64, hashlib, os
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value)).decode()
+    return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+try:
+    print(" ".join(hashlib.sha256(pem(os.environ.get(k, ""), kind).encode()).hexdigest()
+                   for k, kind in (("DOZZLE_AGENT_CERT", "CERTIFICATE"), ("DOZZLE_AGENT_KEY", "PRIVATE KEY"))))
+except ValueError:
+    print("unreadable")
+PAIRFILES
+)"
+      if [[ "${pair_state}" != "root 700 root 644 root 600 " ]]; then
+        bad "Dozzle's pair in ${pair_dir} is not root's, 0700 with the key 0600 (${pair_state:-missing}): sudo ./scripts/host-prep.sh writes it"
+      elif [[ -z "${pair_sums}" || "${pair_sums}" != "${pair_want}" ]]; then
+        bad "Dozzle's pair in ${pair_dir} is not .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: make reload writes it and recreates Dozzle on it"
+      else
+        pass "${pair_dir} holds .env's pair, root's, with the key 0600"
+      fi
+    fi
+    if [[ "$(docker inspect -f '{{index .Config.Labels "selfhost.dozzle-pair"}}' gw-dozzle 2>/dev/null)" != "${DOZZLE_AGENT_CERT:-}" ]]; then
+      bad "gw-dozzle was created on another pair than .env's, and presents it to every agent: make reload recreates it on the new one"
+    fi
+    hub_release="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' gw-dozzle 2>/dev/null)"
+    IFS=, read -ra agent_entries <<<"${DOZZLE_REMOTE_AGENTS}"
+    for entry in "${agent_entries[@]}"; do
+      address="${entry%%|*}"
+      address="${address//[[:space:]]/}"
+      [[ -n "${address}" ]] || continue
+      # Its last line, a JSON record: zerolog writes the process's version
+      # first and the agent's after it, and the last of two keys is the one
+      # json.loads keeps.
+      reply="$(timeout 60 docker exec -e DOZZLE_LEVEL=info gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
+      read -r verdict agent_release agent_name < <(python3 -I -c '
+import json, sys
+try:
+    r = json.loads(sys.argv[1])
+except ValueError:
+    r = {}
+ok = r.get("message") == "Successfully connected to agent"
+print("ok" if ok else "no", r.get("version", "-") if ok else "-", r.get("name", "-") if ok else "-")
+' "${reply}")
+      if [[ "${verdict}" != ok ]]; then
+        bad "Dozzle's agent at ${address} did not accept this pair, or did not answer: $(python3 -I -c 'import json,sys
+try: print(json.loads(sys.argv[1]).get("error") or sys.argv[1])
+except ValueError: print(sys.argv[1])' "${reply}" | cut -c1-200)"
+      elif [[ "${agent_release}" != "${hub_release}" ]]; then
+        bad "Dozzle's agent at ${address} (${agent_name}) runs ${agent_release}, and Dozzle here ${hub_release:-an unknown release}: the two move together, as Dozzle shows another release only as outdated, and an RPC either adds the other lacks"
+      else
+        pass "Dozzle's agent at ${address} (${agent_name}) accepts this pair, on ${agent_release}"
+      fi
+    done
   fi
 fi
 
@@ -1862,7 +2058,7 @@ esac
 # Authentik holds; this asks whether it refuses. The authentik middleware sends
 # each request on a forward-auth route to authentik-server:9000 on gw_edge, and
 # the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
-# (2026.8.3 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
+# (2026.8.4 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
 # Pi a request through Traefik meets lan-only or admin-only first, as the chain
 # split above does, so the outpost is asked directly, for every forward-auth
 # host the blueprints declare: with no session, then with the session cookie it
@@ -1876,7 +2072,7 @@ esac
 # src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
-# request let through, and Traefik passes it on (v3.7.14
+# request let through, and Traefik passes it on (v3.7.15
 # pkg/middlewares/auth/forward.go L285); a 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes

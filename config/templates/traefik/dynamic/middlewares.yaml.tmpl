@@ -63,7 +63,7 @@ http:
         maxResponseBodySize: 65536
         # The outpost is sent the session cookie and, with trustForwardHeader,
         # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
-        # 2026.8.3 outpost signs in an app password with no second factor,
+        # 2026.8.4 outpost signs in an app password with no second factor,
         # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
         # 226-269). Empty, the list sends every header. The application still
         # receives Authorization: Traefik forwards the request, not this list.

@@ -111,7 +111,7 @@ In this order. Each step names where its detail lives.
    on the same page, change the password (Password, Update Password) to a new
    one kept in your password manager, never in `.env`. Leave
    `WG_ADMIN_PASSWORD` as it is: the copy in the container's environment,
-   which Dozzle and Vector can read through the socket proxy, is then a dead
+   which Dozzle and Vector can read through their socket proxies, is then a dead
    password, and with TOTP on nothing here logs in with it; a new value in
    `.env` would put the live one back there at the next reload. TOTP alone
    only slows a holder of the password, since 15.4.0 limits no code guesses
@@ -284,7 +284,7 @@ in the commit that names the ID.
 
 On the VM, at its first run (its AGENTS.md §7):
 
-- [ ] Sign in to Tdarr as `admin`, with the media `.env`'s `TDARR_API_KEY` as the password: Tdarr 2.95.01 makes that account at its first start and takes no registration (§7.2, closed).
+- [ ] Sign in to Tdarr as `admin`, with the media `.env`'s `TDARR_API_KEY` as the password: Tdarr 3.01.00 makes that account at its first start and takes no registration (§7.2, closed).
 - [ ] `make smoke` after enabling each of autobrr, Decluttarr, Bookshelf and
       Janitorr, which were never pulled in testing (§7.4).
 - [ ] `make transcode` against the real GPU (§7.5).

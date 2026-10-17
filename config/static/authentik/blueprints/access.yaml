@@ -31,7 +31,7 @@ context:
     mode: forward_single
     # Off, as upstream advises where the application reads Authorization
     # itself, as the *arrs and Proxmox do. It does not stop an app password
-    # signing in without the second factor: the 2026.8.3 outpost takes the
+    # signing in without the second factor: the 2026.8.4 outpost takes the
     # header either way, and this picks only a 401 over the sign-in redirect.
     # What stops it is Traefik sending the outpost no Authorization at all
     # (authRequestHeaders, and the outpost router leaving out /auth/).
@@ -584,7 +584,7 @@ entries:
     # them: this claim is the same for both, so each partner's own Authentik
     # identity signs in to that one account. Only for members of personal,
     # counted through inherited groups as a binding counts them
-    # (ak_is_group_member reads User.all_groups at 2026.8.3), so the claim
+    # (ak_is_group_member reads User.all_groups at 2026.8.4), so the claim
     # stays the couple's whatever else Wallos's client is ever bound to.
     - model: authentik_providers_oauth2.scopemapping
       id: scope-wallos

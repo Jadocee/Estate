@@ -23,6 +23,8 @@ NETWORKS=(
   "gw_socket|172.28.3.0/24|true|gw-socket"
   "gw_security|172.28.4.0/24|false|gw-security"
   "gw_ddns|172.28.5.0/24|false|gw-ddns"
+  "gw_logs|172.28.6.0/24|true|gw-logs"
+  "gw_dozzle|172.28.7.0/24|false|gw-dozzle"
 )
 
 VOLUMES=(
@@ -46,6 +48,7 @@ VOLUMES=(
   gw_uptime_kuma
   gw_dashboard_socket
   gw_dashboard_security
+  gw_dozzle_socket
 )
 
 # Restarting Docker takes the whole gateway down, so it happens only when the
@@ -304,6 +307,14 @@ for entry in "${NETWORKS[@]}"; do
       echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
       exit 1
     fi
+    # So is internal: gw_identity, gw_socket and gw_logs keep their members off
+    # any way out, and a gw_dozzle made internal could dial no agent.
+    if [[ "$(docker network inspect -f '{{.Internal}}' "$name" 2>/dev/null)" != "$internal" ]]; then
+      echo "Network ${name} has internal $(docker network inspect -f '{{.Internal}}' "$name" 2>/dev/null), not ${internal}." >&2
+      echo "Recreate the network:" >&2
+      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+      exit 1
+    fi
   else
     # An explicit --ipv6=false discards a default-network-opts enabling IPv6,
     # whether in daemon.json or in a daemon not restarted since it was removed
@@ -326,7 +337,7 @@ done
 chmod 0700 "$(volume_path gw_adguard_work)"
 
 # Authentik keeps uploads below /data/media, and its image links that to /media
-# (2026.8.3's Dockerfile), outside the volume. stacks/identity.yaml mounts
+# (2026.8.4's Dockerfile), outside the volume. stacks/identity.yaml mounts
 # gw_authentik_media nocopy so the link is never copied in, which also leaves
 # the volume's root to root: it is given to the image's user, 1000, which
 # creates /data/media itself. A link an earlier copy left is removed, or
@@ -341,6 +352,54 @@ chown 1000:1000 "${authentik_media}"
 # later, so a placeholder is there before the stack step starts it, until
 # gateway-crowdsec-summary.timer writes the first real summary.
 "${ROOT}/scripts/crowdsec-summary.sh" --seed
+
+# The pair Dozzle and its agents authenticate each other with
+# (scripts/dozzle-pair.sh), from .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY,
+# each the base64 of its DER, written out as PEM where stacks/observability.yaml
+# binds it: root's, the key 0600 in a directory 0700, never Dozzle's
+# environment, which Traefik and Vector read through container inspect. Each
+# file is replaced by a rename, and only when it differs; with no pair in .env
+# both go, and Dozzle presents its image's own pair, which no agent accepts.
+# The directory is made either way: Dozzle binds it with create_host_path off.
+pair_dir=/etc/selfhost-gateway/dozzle-pair
+install -d -o root -g root -m 0755 "$(dirname "${pair_dir}")"
+install -d -o root -g root -m 0700 "${pair_dir}"
+# From the environment load_env exported, which only root can read in /proc,
+# never an argument, which every local user can.
+python3 -I - "${pair_dir}" <<'PAIR'
+import base64, os, sys
+folder = sys.argv[1]
+cert, key = os.environ.get("DOZZLE_AGENT_CERT", ""), os.environ.get("DOZZLE_AGENT_KEY", "")
+modes = {"cert.pem": 0o644, "key.pem": 0o600}
+if not (cert and key):
+    for name in modes:
+        path = os.path.join(folder, name)
+        if os.path.lexists(path):
+            os.unlink(path)
+            print("Removed %s: .env holds no pair." % path)
+    sys.exit(0)
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value, validate=True)).decode()
+    lines = "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+    return ("-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, lines, kind)).encode()
+want = {"cert.pem": pem(cert, "CERTIFICATE"), "key.pem": pem(key, "PRIVATE KEY")}
+for name, mode in modes.items():
+    path = os.path.join(folder, name)
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == want[name] and os.lstat(path).st_mode & 0o7777 == mode:
+                continue
+    except OSError:
+        pass
+    staged = path + ".writing"
+    if os.path.lexists(staged):
+        os.unlink(staged)
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as fh:
+        fh.write(want[name])
+    os.chmod(staged, mode)
+    os.replace(staged, path)
+    print("Wrote %s." % path)
+PAIR
 
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
 # to exist before anything creates that container — 'docker compose create'
