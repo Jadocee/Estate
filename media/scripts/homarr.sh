@@ -5,8 +5,8 @@
 #                      key on a one-off that publishes nothing, before Homarr
 #                      first serves anyone; its password is never kept
 #   settings         - the server's, its custom CSS from its own file, its
-#                      background jobs, its search engine, and no invite or
-#                      other key
+#                      background jobs, its search engine, its assistant off,
+#                      and no invite or other key
 #   header           - the banner image atop the boards, uploaded as a media
 #                      named for its content, and the rule naming it that
 #                      ends the custom CSS
@@ -97,7 +97,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.4.0: the
+# What this script can converge, from Homarr's own definitions at v2.6.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -432,7 +432,7 @@ def load():
         where = "integrations.%s" % key
         i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
         if "interact" in i:
-            bad("%s sets interact: Homarr v2.4.0 lets anyone who names an integration act through a grant any group"
+            bad("%s sets interact: Homarr v2.6.0 lets anyone who names an integration act through a grant any group"
                 " holds on it (packages/auth/permissions/integration-permissions.ts); give the group interact: true" % where)
         p = profile(where, i)
         names.setdefault(i.get("name"), []).append(key)
@@ -1059,6 +1059,23 @@ def jobs_part(api):
         else:
             say("SET", "the background jobs %s, on and at Homarr's own schedules" % listed(off))
 
+# Homarr seeds its assistant at every start that finds none, on and asking
+# Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
+# says (packages/db/migrations/seed.ts at v2.6.0), and every signed-in user is
+# then offered a chat that would send what they can read there. Nothing here
+# declares one. clearCredentials turns it off without asking the provider
+# anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
+def assistant_part(api):
+    have = api.q("assistant.getAdminConfiguration") or {}
+    if not have.get("enabled"):
+        say("OK", "the assistant is off, so Homarr offers no chat with a model provider")
+    elif drift("the assistant is on, asking the provider %s at %s" % (have.get("provider"), have.get("baseUrl"))):
+        api.m("assistant.clearCredentials")
+        if (api.q("assistant.getAdminConfiguration") or {}).get("enabled"):
+            fail("Homarr did not keep its assistant off")
+        else:
+            say("SET", "the assistant off, which Homarr seeds on")
+
 def search_part(api, want):
     fields = ("short", "urlTemplate", "iconUrl", "description")
     def read():
@@ -1576,6 +1593,7 @@ def converge(want):
     settings_part(api, settings, unknown)
     header_prune(api, stale)
     jobs_part(api)
+    assistant_part(api)
     search_part(api, want["search_engines"])
     app_ids, extra_apps = apps_part(api, want["apps"])
     for text in want["waiting"]:

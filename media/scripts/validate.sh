@@ -1508,17 +1508,17 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                                                         " weather service on its own")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
-# Its board playground, /debug/board, stays off: the preview it frames is
-# served from a root of its own, outside the app's session guard (apps/nextjs/
-# src/app/debug/board/preview/layout.tsx at v2.4.0), and nothing here uses it.
-# Homarr reads the switch as off unset or as 0, no, f or false in any case,
-# and as on for 1, yes, t or true (packages/core/src/infrastructure/env/
-# schemas.ts).
+# v2.4.0's board playground, /debug/board, framed a preview served from a
+# root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
+# was on. v2.4.1 removed both (#7130), and v2.6.0 reads no such switch; it
+# stays refused should a release bring it back. Homarr reads a switch as off
+# unset or as 0, no, f or false in any case, and as on for 1, yes, t or true
+# (packages/core/src/infrastructure/env/schemas.ts).
 if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower() not in ("0", "no", "f", "false"):
-    fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it serves Homarr's"
-         " board playground, whose preview sits outside Homarr's session guard")
+    fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
+         " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.4.0), around the four values above.
+# v2.6.0), around the four values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
         fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")

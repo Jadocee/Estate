@@ -36,7 +36,7 @@ it. This repository does.
 | The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it; a `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace; a jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
 | `userland-proxy: false` in `daemon.json`, merged | a connection arriving from a bridge's address instead of the Pi's; the owner's other Docker settings lost | `host-prep.sh` sets its five keys and keeps every other, refusing a file it cannot read as one JSON object; smoke test: no `docker-proxy` runs |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
-| Tdarr's `auth` on, node key from `.env` | an open Tdarr, which ships with authentication off | smoke test: its data API refuses anonymous calls |
+| Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
@@ -155,15 +155,21 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.4.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.6.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
-- **No board playground.** Since v2.4.0 Homarr can serve `/debug/board`, a
-  page that replays a board snapshot, and its preview sits outside Homarr's
-  session guard. It is off unless `ENABLE_BOARD_DEBUG` turns it on, and
-  `validate.sh` fails the stack if it does. Any viewer can still take a
-  snapshot of a board from Homarr's search: a redacted JSON file of what
-  their browser already holds, made with no new request to the server.
+- **No board playground.** v2.4.0 could serve `/debug/board`, a page that
+  replayed a board snapshot, its preview outside Homarr's session guard,
+  while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
+  switch and the snapshot download from Homarr's search, and v2.6.0 has none
+  of them; `validate.sh` still fails the switch set on, should a release
+  bring it back.
+- **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
+  that finds none, on and asking Homarr's own hosted model provider at
+  `homarr.dev`, whatever `NO_EXTERNAL_CONNECTION` says, and offers every
+  signed-in user a chat that would send it what they can read. Homarr has no
+  way out to it from this VM, but the chat would be offered all the same.
+  `homarr.sh` turns it off, and `make smoke` fails it on.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
   Homarr with `credentials` on, before the service starts on a database
   without it, as `homarr.sh` reads the database itself. The one-off
@@ -182,13 +188,13 @@ groups allow and so has to know who they are.
   integration (`integration-interact-all`). A member removed from a group
   keeps its boards until their next sign-in, within the 12-hour session.
   An API key would outlast that, and Homarr's MCP endpoints make one from
-  any session, so the gateway refuses them, and any request carrying a key,
-  at `mediahub.${DOMAIN}`.
+  any session that consents on Homarr's page, so the gateway refuses them,
+  and any request carrying a key, at `mediahub.${DOMAIN}`.
 - **Homarr talks to Authentik directly** to exchange the sign-in's code, as
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **No grant on an integration.** Homarr v2.4.0 counts a permission granted to
+- **No grant on an integration.** Homarr v2.6.0 counts a permission granted to
   any group on an integration as granted to whoever asks: the integration
   middleware loads every group's grants
   (`packages/api/src/middlewares/integration.ts`), and

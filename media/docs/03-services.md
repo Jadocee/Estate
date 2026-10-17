@@ -162,11 +162,11 @@ Jellyseerr configuration directory migrates in place.
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it a
 closed beta not ready for production.
 
-**Tdarr** runs with its own authentication on (`auth`), which it ships
-without; its internal node presents `TDARR_API_KEY`, which the server is seeded
-with, or the server refuses it. Its administrator is `admin`, which it makes at
-its first start with that key as the password, and it takes no registration.
-It uses the FFmpeg 7 its image carries. The old stack's
+**Tdarr** runs with its own authentication on (`auth`), which it shipped
+without until 3.00.00; its internal node presents `TDARR_API_KEY`, which the
+server is seeded with, or the server refuses it. Its administrator is `admin`,
+which it makes at its first start with that key as the password, and it takes
+no registration. It uses the FFmpeg 7 its image carries. The old stack's
 `ffmpegVersion=6` made the container download and apt-install another FFmpeg
 from GitHub on every start.
 
@@ -245,12 +245,13 @@ otherwise.
 through Homarr's own API: the groups, the apps and their links, the
 integrations and their keys, the two boards,
 who may view each and whose home it is, the search engine, every server
-setting, held to Homarr's default where the file says nothing, and its
-background jobs, held on and at Homarr's own schedules.
+setting, held to Homarr's default where the file says nothing, its
+background jobs, held on and at Homarr's own schedules, and its assistant,
+held off, which Homarr seeds on, asking its own hosted model provider.
 `make dashboard` applies the file, as the `dashboard` step of `make setup` and
 `make reload` does; `make smoke` runs `homarr.sh --check`, which names every
 difference in all of that and changes nothing. Trusted certificates, custom
-widgets, the assistant's configuration and uploaded images other than the
+widgets, the assistant's other settings and uploaded images other than the
 header image are not read. A
 change made in Homarr's own UI is undone by the next reload: to change a
 board, edit the file and run `make dashboard`. Positions are cells on a
