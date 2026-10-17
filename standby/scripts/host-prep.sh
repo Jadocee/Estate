@@ -83,24 +83,66 @@ esac
 echo "Compose: $(docker compose version --short 2>/dev/null || docker compose version)"
 
 # Restarting Docker takes the standby's DNS down, so it happens only when the
-# configuration actually changes. Identical to the gateway's, byte for byte.
+# configuration actually changes. These four keys are this script's, at the
+# gateway's values, each set whole: log-opts belongs to the log driver, and an
+# option of another driver's would stop Docker starting. Every other key in
+# daemon.json is the owner's - a data-root on a USB disk, say - and is kept as
+# it is: writing the file whole would drop it, and Docker would restart on an
+# empty /var/lib/docker. A file that does not read as one JSON object, or
+# names a key twice, is refused rather than replaced: what it holds would be
+# lost.
 mkdir -p /etc/docker
 candidate="$(mktemp)"
-cat >"${candidate}" <<'DAEMON'
-{
-  "userland-proxy": false,
-  "live-restore": true,
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "10m",
-    "max-file": "3"
-  }
+merged="$(python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
+import json, sys
+ours = {
+    "userland-proxy": False,
+    "live-restore": True,
+    "log-driver": "json-file",
+    "log-opts": {"max-size": "10m", "max-file": "3"},
 }
+# Written back, a key given twice keeps one of its two values, and which one
+# Docker read is not for this script to guess.
+def once(pairs):
+    keys = [k for k, _ in pairs]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise ValueError("it names " + ", ".join(twice) + " twice")
+    return dict(pairs)
+try:
+    # Docker decodes the file by its byte order mark, if it has one, as UTF-8
+    # or as UTF-16 either way round (moby docker-v29.8.1 daemon/config/
+    # config.go:528-553); a mark it reads is no reason to refuse the file.
+    # Without one, the file is UTF-8. It is written back as UTF-8.
+    with open(sys.argv[1], "rb") as fh:
+        raw = fh.read()
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
+    if not isinstance(have, dict):
+        raise ValueError("it is not a JSON object")
+except FileNotFoundError:
+    have = {}
+except (OSError, ValueError) as e:
+    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys in it", file=sys.stderr)
+    print("that are not this script's cannot be kept. Nothing was changed. Correct it, or move", file=sys.stderr)
+    print("it aside if nothing in it is wanted, then run this again.", file=sys.stderr)
+    sys.exit(1)
+config = {**have, **ours}
+with open(sys.argv[2], "w") as fh:
+    json.dump(config, fh, indent=2)
+    fh.write("\n")
+# Compared as JSON, where false and 0 differ, and not as text: a file that
+# says the same in another layout is left alone, and Docker not restarted.
+same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
+print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
 DAEMON
-if cmp -s "${candidate}" /etc/docker/daemon.json; then
+)" || { rm -f "${candidate}"; exit 1; }
+kept="${merged#*|}"
+if [[ "${merged%%|*}" == same ]]; then
   echo "Docker daemon configuration already correct — not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
+  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
   echo "Docker daemon configuration updated; restarting docker."
   systemctl restart docker
 fi
@@ -337,6 +379,13 @@ done
 for vol in "${VOLUMES[@]}"; do
   docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
 done
+
+# AdGuard checks its work directory at every start and warns unless it is 0700
+# (v0.107.79 internal/permcheck), but never tightens it on a fresh install.
+# compose.yaml mounts the volume with nocopy so that this survives the first
+# start; on a volume made before that, this is the repair. The gateway's
+# host-prep.sh does the same for gw_adguard_work.
+chmod 0700 "$(volume_path sb_adguard_work)"
 
 echo "Host preparation complete."
 

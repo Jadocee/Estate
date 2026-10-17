@@ -4,9 +4,9 @@
 # host's, and gives it back when the gateway recovers. The gateway's
 # docs/07-standby.md has the mechanism, the weights and the acceptance drills.
 #
-# keepalived 2.3.3 drops a track script that is missing or fails its ownership
-# checks and carries on with no health check at all: running, bidding for the
-# VIP, and wrong. So a configuration that does not test clean is never
+# keepalived 2.3.3 drops a track script that is missing, or that its script
+# user cannot run, and carries on with no health check at all: running, bidding
+# for the VIP, and wrong. So a configuration that does not test clean is never
 # installed, and the journal is read afterwards for the complaints that do not
 # stop it.
 #
@@ -106,7 +106,9 @@ render_trees "${ROOT}" "${STAGE}" keepalived >/dev/null
 
 # Copies, root-owned all the way down, never symlinks into the checkout: the
 # script runs as keepalived_script, and a path it could write would let it
-# rewrite the probe that decides who answers the LAN's DNS.
+# rewrite the probe that decides who answers the LAN's DNS. keepalived 2.3.3
+# checks a script's permissions only when it would run it as root
+# (lib/notify.c), so these modes, set again at every run, are the only check.
 mkdir -p "${CONF_DIR}"
 chown root:root "${CONF_DIR}"
 chmod 0755 "${CONF_DIR}"

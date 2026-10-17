@@ -109,7 +109,24 @@ down they resolve and then fail to connect — only DNS and ad-blocking carry on
 
 ## Installing
 
-Before starting, on the router: reserve `STANDBY_LAN_IP` to the USB adapter's
+**The gateway first**, as its docs/07-standby.md
+[§8, step 1](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md#8-building-the-standby)
+has it. With `DNS_VIP` and `STANDBY_LAN_IP` set in the gateway's `.env`, run
+there, in this order:
+
+```bash
+make validate                  # both addresses, or neither
+make up                        # AdGuard publishes DNS_VIP beside PI_LAN_IP
+make dmz                       # loads the standby's rules, standby.nft; type keep
+make failover                  # keepalived; the Pi takes DNS_VIP
+```
+
+`make failover` there refuses without the VRRP accept that `make dmz` loads.
+Built the other way round, this host takes `DNS_VIP` at its own `failover`
+step, and its watch fails, and pages where `ALERT_URL` is set, until the Pi
+joins.
+
+Then, on the router: reserve `STANDBY_LAN_IP` to the USB adapter's
 MAC address, and keep `STANDBY_LAN_IP` and `DNS_VIP` out of the DHCP pool
 (the gateway's [docs/05-router.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/05-router.md)).
 Leave the advertised DNS server alone until the end.
@@ -202,10 +219,9 @@ Wi-Fi radio possibly still holding a `LAN_SUBNET` address; `make smoke` reports
    It stays readable by all: the sync's container reads it as uid 1001.
    `adguard-setup.sh` printed its SHA-256 fingerprint, and the gateway's
    `make validate` prints the one it holds: they must match.
-3. On the Pi 4:
+3. On the Pi 4, where keepalived already runs from the gateway's part above:
 
    ```bash
-   make failover                 # if keepalived is not installed there yet
    sudo ./scripts/schedule.sh    # installs gateway-standby-sync.timer, :07/:22/:37/:52
    make standby-sync             # the first push, verified on both sides
    ```

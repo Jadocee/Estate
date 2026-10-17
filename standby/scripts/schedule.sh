@@ -78,10 +78,10 @@ systemctl enable --now standby-watch.timer
 # quietly while nobody is looking. Persistent=false: a catch-up run at boot would
 # fire into a half-started stack and report the operator's own reboot. 07:40 plus
 # up to ten minutes keeps it clear of the gateway's :52 sync, whose user-rule
-# changes rebuild this AdGuard's filters. Wants=, not Requires=, docker: with
-# Requires a Docker that fails to start fails this job as a dependency, the unit
-# never enters the failed state, and OnFailure= reports nothing - on the one
-# day it matters.
+# changes rebuild this AdGuard's filters. Wants=, not Requires=, docker: smoke.sh
+# then runs even when Docker failed to start, and fails saying what is down.
+# Requires= would fail the job as a dependency instead, which systemd 257 still
+# reports through OnFailure= (src/core/job.c), but with no smoke run behind it.
 cat >/etc/systemd/system/standby-smoke.service <<SMOKE
 [Unit]
 Description=Prove the standby resolver still works and can take over

@@ -7,14 +7,16 @@
 # and a list disabled in the UI stays disabled.
 #
 # Deliberately not the gateway's set, and not mirrored from it: the standby owns
-# its blocklists. The gateway's fourteen lists are well over 2.3 million rules,
-# 2.29 million of them HaGeZi's full Threat Intelligence Feeds, and AdGuard v0.107.79 builds
-# a second filter engine beside the first at every refresh - roughly 930 MiB at
-# that peak, on a board with 512 MB. These three are HaGeZi's own low-memory
-# recipe (Pro mini with TIF mini) plus the bypass list, which is in no HaGeZi
-# tier: about 276,000 rules, estimated at 70 MiB steady and under 120 MiB at a
-# rebuild with compose.yaml's GOGC=20. make smoke fails above 320,000 rules,
-# because each list's size changes with every build.
+# its blocklists. The gateway's fourteen lists were well over 2.3 million rules
+# on 25 September 2026, 2.29 million of them HaGeZi's full Threat Intelligence
+# Feeds, and AdGuard v0.107.79 builds a second filter engine beside the first at
+# every refresh - roughly 930 MiB at that peak, on a board with 512 MB. These
+# three are HaGeZi's own low-memory recipe (Pro mini with TIF mini) plus the
+# bypass list, which is in no HaGeZi tier: 318,975 rules on 16 October 2026,
+# and anywhere from 271,000 to 324,000 in the three weeks before, estimated at
+# 80 MiB steady and 133 MiB at a rebuild with compose.yaml's GOGC=20. make
+# smoke fails above 380,000 rules, because each list's size changes with every
+# build (AGENTS.md §5).
 #
 # AdGuard's own default list, the AdGuard DNS filter (about 183,000 rules), is
 # switched off by adguard-setup.sh for the same budget.
