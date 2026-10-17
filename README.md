@@ -63,9 +63,9 @@ flowchart TB
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
-  GW -->|"forward — oifname { the six }<br/>ct status dnat"| TFK
-  GW -->|"forward — oifname { the six }<br/>ct status dnat"| AG
-  GW -->|"forward — oifname { the six }<br/>ct status dnat"| SQ
+  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| TFK
+  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| AG
+  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| SQ
   GW -->|"input — udp ${WG_PORT}"| WGE
   GW -->|"input — VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
   KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
@@ -111,9 +111,11 @@ rules for one; nothing covers DNS while the Pi's AdGuard is down.
 | `gw_edge` | Traefik to any routed service | no |
 | `gw_dns` | AdGuard to Unbound (at `172.28.1.53`), and the standby sync's run container | no |
 | `gw_identity` | Authentik to Postgres | yes |
-| `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
+| `gw_socket` | Traefik/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
 | `gw_ddns` | the DDNS updater alone; `gateway.nft` lets it reach public addresses on 443 and 53 and nothing else | no |
+| `gw_logs` | Traefik and Uptime Kuma to Dozzle, which asks no one to sign in, so nothing else is on it | yes |
+| `gw_dozzle` | Dozzle alone; `gateway.nft` lets it reach its agents and remote hosts on the VMs, on 7007 and 2375, and nothing else | no |
 
 The table gives membership. Three things it cannot show are worth a picture,
 and drawing the full membership graph on top of them only produces crossings:
@@ -122,16 +124,21 @@ and drawing the full membership graph on top of them only produces crossings:
 flowchart LR
   SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>POST=0"]
   DSP --- NS{{"gw_socket — internal"}}
-  NS --- USERS["traefik, dozzle, vector<br/>read Docker's API and cannot create a container"]
+  NS --- USERS["traefik, vector<br/>read Docker's API and cannot create a container"]
   SOCK --> DASH["dashboard-socket-proxy<br/>no network; the container list and stats alone"]
   DASH --- VOL[("gw_dashboard_socket<br/>a Unix socket")]
   VOL --- HP["homepage<br/>never sees an environment"]
+  SOCK --> DZP["dozzle-socket-proxy<br/>no network; reads alone, every write refused"]
+  DZP --- DZV[("gw_dozzle_socket<br/>a Unix socket")]
+  DZV --- DZ["dozzle<br/>asks no one to sign in"]
+  DZ --- NLOGS{{"gw_logs — internal"}}
+  NLOGS --- READERS["traefik, uptime-kuma<br/>the only containers that reach it"]
 
   CS["crowdsec"] --- NSEC{{"gw_security — NOT internal"}}
   NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
 
   SQ["squid"] --- NEDGE{{"gw_edge"}}
-  NEDGE -.->|"so Squid can reach every other container<br/>by address — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
+  NEDGE -.->|"so Squid can reach every other container<br/>by address — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server,<br/>everything else on it"])
 ```
 
 `gw_security` is deliberately not `internal`: sealing it would break detection
@@ -149,7 +156,10 @@ matches the resolved address.
    with `POST=0`, so a Traefik compromise cannot create containers. The admin
    dashboard has a proxy of its own, with no network, that serves the
    container list and one-shot stats and refuses inspect, so the dashboard
-   never sees a container's environment.
+   never sees a container's environment. So does Dozzle, whose proxy serves
+   the reads it makes and refuses every write, and Dozzle itself sits on a
+   network only Traefik and Uptime Kuma share, since it asks no one to sign
+   in.
 2. **Templated configuration.** Traefik static/dynamic config and Squid config
    cannot interpolate environment variables natively, so a throwaway
    `config-render` init container renders `config/templates/**/*.tmpl` into

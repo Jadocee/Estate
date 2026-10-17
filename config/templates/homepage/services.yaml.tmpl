@@ -43,10 +43,11 @@
           type: uptimekuma
           url: http://uptime-kuma:3001
           slug: gateway
+    # No status: Dozzle is on gw_logs, which Homepage is not; its tile in
+    # Containers shows its health, and Uptime Kuma watches it.
     - Dozzle:
         href: https://logs.${DOMAIN}/
         description: Live container logs
-        siteMonitor: http://dozzle:8080/
 
 - Security:
     - CrowdSec:
@@ -136,7 +137,7 @@
         server: gateway
         container: gw-traefik
     - docker-socket-proxy:
-        description: Docker's API for Traefik, Dozzle and Vector
+        description: Docker's API for Traefik and Vector
         server: gateway
         container: gw-docker-socket-proxy
     - security-txt:
@@ -195,3 +196,7 @@
         description: Docker's list and stats for this dashboard
         server: gateway
         container: gw-dashboard-socket-proxy
+    - dozzle-socket-proxy:
+        description: Docker's reads for Dozzle alone
+        server: gateway
+        container: gw-dozzle-socket-proxy

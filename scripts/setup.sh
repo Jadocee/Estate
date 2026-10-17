@@ -508,6 +508,7 @@ STATIC_READS=(
   "crowdsec|crowdsec/acquis.yaml"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
   "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
+  "dozzle-socket-proxy|socket-proxy/dozzle.cfg"
   "dozzle|dozzle/dozzle.yml"
   "homepage|homepage/purplecoral-header.jpg"
   "unbound|unbound/unbound.conf"

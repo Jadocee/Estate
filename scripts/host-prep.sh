@@ -23,6 +23,8 @@ NETWORKS=(
   "gw_socket|172.28.3.0/24|true|gw-socket"
   "gw_security|172.28.4.0/24|false|gw-security"
   "gw_ddns|172.28.5.0/24|false|gw-ddns"
+  "gw_logs|172.28.6.0/24|true|gw-logs"
+  "gw_dozzle|172.28.7.0/24|false|gw-dozzle"
 )
 
 VOLUMES=(
@@ -46,6 +48,7 @@ VOLUMES=(
   gw_uptime_kuma
   gw_dashboard_socket
   gw_dashboard_security
+  gw_dozzle_socket
 )
 
 # Restarting Docker takes the whole gateway down, so it happens only when the

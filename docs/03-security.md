@@ -802,9 +802,11 @@ range or an administrator's peer, *and* an Authentik session. Logs contain reque
 and occasionally tokens; the panel is treated as an admin surface, not a
 convenience.
 
-It reads through `docker-socket-proxy` like Traefik does, with
-`DOZZLE_ENABLE_ACTIONS: "false"` and `POST=0` on the proxy, so the viewer cannot
-start, stop or restart anything. The container itself runs `read_only`, with a
+It reads Docker through a proxy of its own, `dozzle-socket-proxy`, which
+serves the reads it makes and refuses every write, with
+`DOZZLE_ENABLE_ACTIONS: "false"` as well, so the viewer cannot start, stop or
+restart anything; and it sits on a network only Traefik and Uptime Kuma share
+("Dozzle's network", below). The container itself runs `read_only`, with a
 tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
 without it every settings change failed with EROFS at ERROR level, which Vector
 then archived. From v11 that directory can also hold a session secret and a
@@ -821,9 +823,10 @@ is empty opens a 15-minute window in which anyone who reaches Dozzle may write
 the auth provider, turn on the shell — and ask Dozzle to restart itself. v11.3
 adds two steps that no variable locks: attaching a remote agent, which has
 Dozzle dial whatever address it is given and keep it, and minting an agent
-certificate with its private key. Anyone who reaches Dozzle is every container
-on `gw_edge` and `gw_socket`, which connect to it directly, as well as the
-administrators past `chain-admin`. Upstream's guarantee that "a reboot or an
+certificate with its private key. Anyone who reaches Dozzle is Traefik's
+callers past `chain-admin` and Uptime Kuma, the one other container on
+`gw_logs`; until 2026-10-17 it was every container on `gw_edge` and
+`gw_socket` as well. Upstream's guarantee that "a reboot or an
 image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
 so every start would be a fresh install.
 
@@ -849,7 +852,7 @@ an account (201), written the shell setting (204) and had its restart accepted
 the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
 not set: it hides the wizard's page and locks nothing. What the `none` provider
 still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
-v11.0 did.
+v11.0 did, and Dozzle's own bridge reaches no internet to link through.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
@@ -887,23 +890,61 @@ Dozzle's `main.go` exits fatally on anything but `automatic` or `manual`, which
 would have turned a disabled feature into a crash loop. `manual` fetches only
 when someone clicks the announcements button.
 
-Adding Dozzle required setting `INFO=1` on the socket proxy, which it uses to
-label the host. That endpoint returns Docker version, storage driver and plugin
-details. It is read-only and reachable only from the `internal` socket network,
-which is an acceptable trade for having log access that does not involve
-`docker logs` over SSH — but it is a genuine widening of what the proxy exposes,
-recorded here rather than buried.
+Adding Dozzle once required `INFO=1` on the shared socket proxy, which it uses
+to label the host, and its stats a place in the proxy's container paths. Its
+own proxy serves both now, and the shared one opens neither: Traefik and
+Vector call `_ping`, `version`, `events`, the container list and a container's
+`json` and `logs`, read from source and observed through the proxy at `info`
+(AGENTS.md §7h).
 
 `CONTAINERS=1` is the larger one, and it used to be recorded as less than it
 was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
 `archive` and `export` there — any file in any container, volumes and bind
 mounts included — and `attach/ws`, a stdin into one. The proxy runs upstream's
 own template with one block added, refusing everything under `/containers` but
-the list and a container's `json`, `logs` and `stats`, which is all Traefik,
-Dozzle and Vector call. `make validate` holds the rest of the template to
-upstream's, and `make smoke` asks the running proxy (AGENTS.md §5). Inspect
-still returns each container's environment, so a secret passed as an
-environment variable is readable by all three.
+the list and a container's `json` and `logs`, which is all Traefik and Vector
+call. `make validate` holds the rest of the template to upstream's, and
+`make smoke` asks the running proxy (AGENTS.md §5). Inspect still returns each
+container's environment, so a secret passed as an environment variable is
+readable by both, and by Dozzle through its own proxy.
+
+### Dozzle's network
+
+Dozzle asks no one to sign in (`none`): Traefik's `chain-admin` is its whole
+authentication, and anyone who reaches its port directly passes it. Whoever
+does reads every container's logs, here and through its agents, pushes
+notification rules its agents run, and could link a Dozzle Cloud account. So
+it shares a network with nothing but what must reach it:
+
+- **`gw_logs`**, `internal`, holds Traefik, whose route reaches it, Uptime
+  Kuma, whose monitor does, and Dozzle. An internal network is nobody's way
+  out and nobody's default route, so Traefik's and Kuma's traffic leaves by
+  `gw_edge` as before.
+- **`gw_dozzle`** holds Dozzle alone, for dialling its agents and remote hosts.
+  `gateway.nft` lets it reach the VMs' addresses on 7007, an agent's port, and
+  2375, a remote Docker API's, and nothing else: no internet, so no Dozzle
+  Cloud and no notification leaving the house, no other LAN host, and no DNS,
+  since every address it dials is a VM's, written out. `make validate` fails
+  an agent or remote host anywhere else.
+- **`dozzle-socket-proxy`**, with no network, answers it on a Unix socket on
+  `gw_dozzle_socket`, which the two of them alone mount: the container list, a
+  container's `json`, `logs` and `stats`, the event stream, and the daemon's
+  ping, version and info, and 403 for everything else
+  (`config/static/socket-proxy/dozzle.cfg`). So Dozzle is off `gw_socket`,
+  where Traefik, Vector and the shared proxy are, and that proxy serves it
+  nothing.
+
+Until 2026-10-17 Dozzle sat on `gw_edge` and `gw_socket`, where Squid,
+AdGuard, Authentik's server, Vector, Homepage, security.txt and the shared
+proxy reached it directly. `make validate` fails any other service on either
+network, Dozzle on any other, `gw_logs` made without `internal`, and every
+departure from the proxy's shape and policy; it walks `gateway.nft` for
+`gw-dozzle` as it does for `gw-ddns`; and it fails an Uptime Kuma monitor or a
+Homepage status that asks a container on no network it shares, which is why
+Homepage's Dozzle tile shows no status and its tile in Containers shows its
+health. `make smoke` asks the running bridges: throwaway containers on
+`gw_edge` and `gw_socket` must reach Dozzle neither by name nor at its address,
+and the proxy's socket must answer each read and refuse each write.
 
 ### Dozzle's agents
 
@@ -959,13 +1000,13 @@ them, sits in Dozzle's memory here, beside the Pi's own. Dozzle shows the
 names of those variables and never their values while its shell is off,
 which `make validate` holds, since the `none` provider gives every caller the
 shell's role; the values are reachable by whoever runs code as Dozzle or as
-root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle, every container
-on `gw_edge` and `gw_socket` as well as the administrators (above), now reads
-the media VM's containers' logs as it reads the Pi's, pushes notification
-rules its agent runs, and can link a Dozzle Cloud account whose tools read
-every host's logs through Dozzle (AGENTS.md §7.41). `DOZZLE_REMOTE_HOSTS`, a
-remote Docker API, stays for a host that cannot run an agent, and offers none
-of this: no credential, and every call Docker serves.
+root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle reads the media
+VM's containers' logs as it reads the Pi's, and pushes notification rules its
+agent runs: the administrators past `chain-admin` and Uptime Kuma, and no
+other container ("Dozzle's network", above; AGENTS.md §7.41).
+`DOZZLE_REMOTE_HOSTS`, a remote Docker API, stays for a host that cannot run
+an agent, and offers none of this: no credential, and every call Docker
+serves.
 
 ## Vector — the archive Dozzle is not
 
@@ -1024,8 +1065,9 @@ detection depends on both.
 To see a Proxmox VM's containers in Dozzle, run Dozzle's agent there
 ("Dozzle's agents", above): the media VM has one, its `logs` profile. A
 remote Docker API remains for a host that cannot run an agent, with none of
-the agent's credential or limits. For that, run a socket proxy on the VM and
-set:
+the agent's credential or limits. For that, run a socket proxy on the VM,
+listening on 2375, the one port besides an agent's 7007 that Dozzle's bridge
+reaches on a VM ("Dozzle's network", above), and set:
 
 ```
 DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.23:2375|personal
@@ -1040,7 +1082,8 @@ VM. The Pi's copy, `config/static/socket-proxy/haproxy.cfg.template`, fits only
 a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
 `bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
 `DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
-tag, with the marked block added.
+tag, with the marked block added; either way its block must keep a
+container's `stats`, which Dozzle reads and the Pi's copy no longer serves.
 
 ## Uptime Kuma — what watches between the checks
 

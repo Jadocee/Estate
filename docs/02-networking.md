@@ -542,10 +542,16 @@ Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the standby could not
 tell a VPN peer from the Pi (AGENTS.md §5), were a peer not already dropped to
 every private address. Anything not listed is dropped and rate-limit logged.
 
-One bridge is narrower than the rest: `gw-ddns`, which holds the optional DDNS
-updater and its token, reaches public addresses on 443 and 53 and nothing
-else, by drops of its own above the VPN and bridge accepts. From outside the
-bridges only what Docker DNAT'd enters it, and the updater publishes nothing.
+Two bridges are narrower than the rest, each by drops of its own above the
+VPN and bridge accepts. `gw-ddns`, which holds the optional DDNS updater and
+its token, reaches public addresses on 443 and 53 and nothing else.
+`gw-dozzle`, which holds Dozzle alone, reaches the VMs' addresses on 7007, an
+agent's port, and 2375, a remote Docker API's, and nothing else: no internet,
+no other LAN host, not even DNS, since every address Dozzle dials is written
+out in `.env`. From outside the bridges only what Docker DNAT'd enters either,
+and neither publishes anything. Traefik and Uptime Kuma reach Dozzle on a
+third, `gw-logs`, internal, which nothing else is on (docs/03-security.md,
+"Dozzle's network").
 
 ### Interaction with Docker
 
