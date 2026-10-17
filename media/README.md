@@ -199,7 +199,9 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 The gateway's routes, chains and DNS rewrite are in
 selfhost-gateway's `config/templates/traefik/dynamic/media.yaml.tmpl`; its
 `make validate` compares the ports those routes use with the ones this stack
-publishes whenever this repository is checked out beside it. The two share
-three values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
-`PI_LAN_IP` and `ADMIN_SUBNET`, and one name: `DOMAIN`, the gateway's private
-zone, under which Jellyfin and Authentik are found.
+publishes whenever this repository is checked out beside it, and its
+monitors' health paths and profiles with this stack's services. The two share
+four values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
+`PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
+which Jellyfin and Authentik are found; and the gateway's `MEDIA_PROFILES` is
+this `.env`'s `COMPOSE_PROFILES`.

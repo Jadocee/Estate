@@ -192,6 +192,37 @@ def image_type(data):
         return "image/svg+xml"
     return None
 
+# What Homarr's sanitiser keeps of an SVG as it serves it: DOMPurify's svg and
+# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts;
+# dompurify 3.4.11, src/tags.ts). Every other element goes, <use> among them,
+# which Illustrator's symbols, Figma's image fills and cairo's glyphs draw
+# through, and a banner drawn so comes out an empty box.
+SVG_NS = "{http://www.w3.org/2000/svg}"
+SVG_KEPT = {n.lower() for n in (
+    "svg a altglyph altglyphdef altglyphitem animatecolor animatemotion animatetransform circle clippath defs desc ellipse"
+    " enterkeyhint exportparts filter font g glyph glyphref hkern image inputmode line lineargradient marker mask metadata"
+    " mpath part path pattern polygon polyline radialgradient rect stop style switch symbol text textpath title tref tspan"
+    " view vkern feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting"
+    " feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur feImage feMerge"
+    " feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence").split()}
+
+def svg_elements(data):
+    """An SVG's elements in the SVG namespace, counted by name as the file spells it, so that a refusal names what a
+    search of the file finds, or why no browser draws it. DOMPurify matches the names in lower case, and so do callers."""
+    import xml.etree.ElementTree as ElementTree
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError as exc:
+        return None, "does not parse as XML (%s)" % exc
+    if root.tag != SVG_NS + "svg":
+        return None, 'has no <svg> root in the SVG namespace, xmlns="http://www.w3.org/2000/svg"'
+    counted, spelt = {}, {}
+    for e in root.iter():
+        if isinstance(e.tag, str) and e.tag.startswith(SVG_NS):
+            name = spelt.setdefault(e.tag[len(SVG_NS):].lower(), e.tag[len(SVG_NS):])
+            counted[name] = counted.get(name, 0) + 1
+    return counted, None
+
 # The header image is a media of homarr-converge's, named for its content, and
 # the custom CSS ends with this rule, naming it by the ID Homarr gives it at
 # upload (createId), which custom.css's banner rule draws. Only the account's
@@ -337,9 +368,20 @@ def load():
                 elif MEDIA_TYPES[kind] != ext:
                     bad("header's %s is, by its first bytes, %s, which its name does not say" % (name, kind))
                 else:
-                    digest = hashlib.sha256(data).hexdigest()
-                    header = {"file": name, "media": "header-%s.%s" % (digest[:12], ext), "type": kind, "bytes": len(data),
-                              "sha256": digest, "rule": HEADER_RULE % "<id>"}
+                    elements, why = svg_elements(data) if kind == "image/svg+xml" else (None, None)
+                    gone = ["<%s>" % n for n in sorted(elements or (), key=str.lower) if n.lower() not in SVG_KEPT]
+                    if why:
+                        bad("header's %s %s, so no browser draws it" % (name, why))
+                    elif gone:
+                        bad("header's %s holds %s, which Homarr's sanitiser removes as it serves an SVG, so the banner would"
+                            " not draw what the file does: flatten the drawing in the editor that made it, or name a PNG,"
+                            " JPEG or WebP" % (name, " and ".join(filter(None, (", ".join(gone[:-1]), gone[-1])))))
+                    else:
+                        digest = hashlib.sha256(data).hexdigest()
+                        header = {"file": name, "media": "header-%s.%s" % (digest[:12], ext), "type": kind, "bytes": len(data),
+                                  "sha256": digest, "rule": HEADER_RULE % "<id>"}
+                        if elements is not None:
+                            header["elements"] = elements
         if css is None or not all(re.search(r"var\(\s*%s\b" % v, css) for v in ("--header-image", "--header-content")):
             bad("header names %r, which no stylesheet draws: css's file must use var(--header-image) and var(--header-content),"
                 " as custom.css's banner rule does" % (name,))
@@ -879,8 +921,8 @@ def settings_part(api, want, unknown=()):
 # The header image comes before the settings, since the custom CSS names it
 # by the ID Homarr gives it at upload. It is judged by what a browser is given
 # at that address: the bytes themselves, but for an SVG, which Homarr rewrites
-# as it serves it (DOMPurify). Those it replaces are removed only once the CSS
-# has moved off them, by header_prune.
+# as it serves it (DOMPurify), every element the file draws with. Those it
+# replaces are removed only once the CSS has moved off them, by header_prune.
 def header_medias(api):
     found, page = [], 1
     while True:
@@ -900,8 +942,16 @@ def header_part(api, want):
             return "its address answers HTTP %d" % status
         if (kind or "").split(";")[0].strip() != want["type"]:
             return "its address serves %s" % kind
-        if want["type"] != "image/svg+xml" and hashlib.sha256(body).hexdigest() != want["sha256"]:
-            return "its address serves other bytes"
+        if want["type"] != "image/svg+xml":
+            return "its address serves other bytes" if hashlib.sha256(body).hexdigest() != want["sha256"] else None
+        served, why = svg_elements(body)
+        if why:
+            return "its address serves an SVG that %s, so no browser draws it" % why
+        served = {n.lower(): count for n, count in served.items()}
+        lost = [n for n, count in want["elements"].items() if served.get(n.lower(), 0) < count]
+        if lost:
+            return "its address serves it without %s, which Homarr's sanitiser removed" % listed(
+                "<%s> (%d of %d)" % (n, want["elements"][n] - served.get(n.lower(), 0), want["elements"][n]) for n in lost)
         return None
     have = header_medias(api)
     css = ((api.q("serverSettings.getAll") or {}).get("branding") or {}).get("customCss") or ""
@@ -918,14 +968,20 @@ def header_part(api, want):
     stale = [m for m in have if good is None or m["id"] != good["id"]]
     if good and not stale:
         say("OK", "the header image %s is in Homarr as %s, served at /api/user-medias/%s%s"
-            % (want["file"], want["media"], good["id"], "" if want["type"] == "image/svg+xml" else " byte for byte"))
+            % (want["file"], want["media"], good["id"],
+               ", every element it draws with kept" if want["type"] == "image/svg+xml" else " byte for byte"))
     if want and not good:
         drift("the header image %s is not in Homarr as %s%s%s" % (
             want["file"], want["media"], " (%s)" % "; ".join(why) if why else "",
             ", so the custom CSS, which names it by the ID Homarr gives it, is compared once it is" if mode == "check" else ""))
     if stale:
-        drift("header images %s: %s" % ("besides %s (%s), which the custom CSS names" % (good["name"], good["id"]) if good
-                                         else "nothing declares", listed("%s (%s)" % (m["name"], m["id"]) for m in stale)))
+        # The CSS still names an old one after a save that failed, so it is
+        # read, not assumed.
+        named = [m for m in ([good] if good else []) + stale if m["id"] in css]
+        drift("header images %s: %s; the custom CSS names %s" % (
+            "besides %s (%s), which the declaration names" % (good["name"], good["id"]) if good else "nothing declares",
+            listed("%s (%s)" % (m["name"], m["id"]) for m in stale),
+            listed("%s (%s)" % (m["name"], m["id"]) for m in named) if named else "none of them"))
     if mode == "check":
         return (good or {}).get("id"), []
     if not want or good:
@@ -952,6 +1008,16 @@ def header_part(api, want):
 def header_prune(api, stale):
     if not stale:
         return
+    # Read back, not taken from the save: one Homarr acknowledged and did not
+    # keep leaves the CSS naming the image it replaced.
+    css = ((api.q("serverSettings.getAll") or {}).get("branding") or {}).get("customCss") or ""
+    held = [m for m in stale if m["id"] in css]
+    if held:
+        fail("Homarr's custom CSS still names the header images %s, so they stay: make dashboard again"
+             % listed("%s (%s)" % (m["name"], m["id"]) for m in held))
+        stale = [m for m in stale if m not in held]
+        if not stale:
+            return
     for m in stale:
         api.m("media.deleteMedia", {"id": m["id"]})
     left = {m["id"] for m in header_medias(api)}

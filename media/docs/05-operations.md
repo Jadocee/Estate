@@ -204,6 +204,9 @@ at all. They fail closed; they also stay broken. `media-heal.timer` runs
 gluetun's by inode, and recreates only the stranded ones. Compose's own
 `depends_on: restart: true` covers the case where Compose recreates gluetun.
 A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
+An orphan, a member whose service no stack file declares any more, has
+nothing for Compose to recreate it from: heal leaves it, rejoins the rest,
+and then fails naming it.
 
 ## Alerts
 
@@ -234,6 +237,7 @@ while Docker fails to start, and every twenty while it hangs.
 | Symptom | Likely cause |
 |---|---|
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
+| `media-heal` fails with "no stack file declares its service" | An orphan, the container of a service since retired or renamed, which `make down`, `make restore` and a plain `docker compose up -d` leave running, was stranded when gluetun restarted. The other members have rejoined. `docker rm -f` the container it names, or `make up`, which removes orphans |
 | `media-drill` fails with "docker could not run pg_restore" | Docker could not pull `postgres:18.6-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls; or it could not reach its daemon. The line before says which. The archive was not judged: `make drill` once Docker answers |
 | gluetun never becomes healthy; its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider; gluetun's log names it |

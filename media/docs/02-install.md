@@ -33,11 +33,13 @@ not running answers 502. `DOMAIN` is the gateway's private zone: none of these
 names resolve off the LAN or the tunnel, and none is published. From outside
 the house, connect WireGuard first.
 
-Check that the three shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP` and
-`ADMIN_SUBNET` are spelled the same, and must hold the same values, in both
-repositories' `.env`. With this repository checked out beside the gateway's,
-the gateway's `make validate` also compares the ports, and Jellyfin's and
-Homarr's client IDs, secrets and groups.
+Check that the shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP`,
+`ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
+values, in both repositories' `.env`; and `COMPOSE_PROFILES` here must equal
+`MEDIA_PROFILES` there. With this repository checked out beside the
+gateway's, the gateway's `make validate` compares all of them, and fails on a
+difference; it also compares the ports, each monitor's service, profile and
+health path, and Jellyfin's and Homarr's client IDs, secrets and groups.
 
 Jellyfin's side of Authentik is already there as well. The gateway's
 blueprints declare its OpenID client, `jellyfin`, and the groups
