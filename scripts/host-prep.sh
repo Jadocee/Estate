@@ -342,6 +342,54 @@ chown 1000:1000 "${authentik_media}"
 # gateway-crowdsec-summary.timer writes the first real summary.
 "${ROOT}/scripts/crowdsec-summary.sh" --seed
 
+# The pair Dozzle and its agents authenticate each other with
+# (scripts/dozzle-pair.sh), from .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY,
+# each the base64 of its DER, written out as PEM where stacks/observability.yaml
+# binds it: root's, the key 0600 in a directory 0700, never Dozzle's
+# environment, which Traefik and Vector read through container inspect. Each
+# file is replaced by a rename, and only when it differs; with no pair in .env
+# both go, and Dozzle presents its image's own pair, which no agent accepts.
+# The directory is made either way: Dozzle binds it with create_host_path off.
+pair_dir=/etc/selfhost-gateway/dozzle-pair
+install -d -o root -g root -m 0755 "$(dirname "${pair_dir}")"
+install -d -o root -g root -m 0700 "${pair_dir}"
+# From the environment load_env exported, which only root can read in /proc,
+# never an argument, which every local user can.
+python3 -I - "${pair_dir}" <<'PAIR'
+import base64, os, sys
+folder = sys.argv[1]
+cert, key = os.environ.get("DOZZLE_AGENT_CERT", ""), os.environ.get("DOZZLE_AGENT_KEY", "")
+modes = {"cert.pem": 0o644, "key.pem": 0o600}
+if not (cert and key):
+    for name in modes:
+        path = os.path.join(folder, name)
+        if os.path.lexists(path):
+            os.unlink(path)
+            print("Removed %s: .env holds no pair." % path)
+    sys.exit(0)
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value, validate=True)).decode()
+    lines = "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+    return ("-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, lines, kind)).encode()
+want = {"cert.pem": pem(cert, "CERTIFICATE"), "key.pem": pem(key, "PRIVATE KEY")}
+for name, mode in modes.items():
+    path = os.path.join(folder, name)
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == want[name] and os.lstat(path).st_mode & 0o7777 == mode:
+                continue
+    except OSError:
+        pass
+    staged = path + ".writing"
+    if os.path.lexists(staged):
+        os.unlink(staged)
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as fh:
+        fh.write(want[name])
+    os.chmod(staged, mode)
+    os.replace(staged, path)
+    print("Wrote %s." % path)
+PAIR
+
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
 # to exist before anything creates that container — 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render

@@ -213,6 +213,15 @@ monitors:
     profile: profilarr
     url: http://${VM_MEDIA_HOST}:6868/
     routers: [profilarr]
+  # Dozzle's agent answers only a client holding the pair, so this asks that
+  # it accepts connections, as Squid's does; make smoke asks it with the pair.
+  dozzle-agent:
+    name: Dozzle agent
+    group: media
+    profile: logs
+    type: port
+    hostname: ${VM_MEDIA_HOST}
+    port: 7007
 
   searxng:
     name: SearXNG

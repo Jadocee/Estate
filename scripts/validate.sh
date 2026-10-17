@@ -1639,7 +1639,7 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.3.0). The
+# window never opens (FreshDataDir in internal/config/file.go at v11.3.2). The
 # five locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up; the
 # lock is the point.
@@ -1661,7 +1661,7 @@ missing = [k for k in want if k not in env]
 if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
-# Anything else stops it at start (internal/cli/config_file.go at v11.3.0).
+# Anything else stops it at start (internal/cli/config_file.go at v11.3.2).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
@@ -1690,11 +1690,33 @@ else:
         problems.append("config/static/dozzle/dozzle.yml holds more than comments, at line%s %s: Dozzle applies "
                         "every setting there the environment does not lock, and dials every agent it lists"
                         % ("s" if len(settings) > 1 else "", ", ".join(settings)))
+# Its agents' pair, as host-prep.sh writes it from .env: root's files in a
+# directory bound read-only, never the environment, where every reader of
+# container inspect would see the key. A new pair changes the label, so the
+# next up recreates Dozzle to read it, and DOZZLE_REMOTE_AGENT is the agent
+# list .env holds.
+for k, v in (("DOZZLE_CERT", "/run/dozzle-pair/cert.pem"), ("DOZZLE_KEY", "/run/dozzle-pair/key.pem")):
+    if env.get(k) != v:
+        problems.append("its %s is %r, not %r, where the pair host-prep.sh writes is bound" % (k, env.get(k), v))
+for k in ("DOZZLE_CERT_PEM", "DOZZLE_KEY_PEM", "DOZZLE_CERT_PEM_FILE", "DOZZLE_KEY_PEM_FILE"):
+    if k in env:
+        problems.append("it sets %s: the pair goes in as root's files, never through the environment, which "
+                        "Traefik, Vector and Dozzle read through container inspect" % k)
+pair = [v for v in svc.get("volumes") or [] if v.get("target") == "/run/dozzle-pair"]
+if len(pair) != 1 or pair[0].get("type") != "bind" or pair[0].get("source") != "/etc/selfhost-gateway/dozzle-pair" \
+        or not pair[0].get("read_only") or (pair[0].get("bind") or {}).get("create_host_path") is not False:
+    problems.append("it does not bind /etc/selfhost-gateway/dozzle-pair read-only at /run/dozzle-pair with "
+                    "create_host_path false, where host-prep.sh writes the pair its agents accept")
+if str((svc.get("labels") or {}).get("selfhost.dozzle-pair", "")) != os.environ.get("DOZZLE_AGENT_CERT", ""):
+    problems.append("its selfhost.dozzle-pair label is not DOZZLE_AGENT_CERT, which is what recreates it on a "
+                    "new pair")
+if str(env.get("DOZZLE_REMOTE_AGENT", "")) != os.environ.get("DOZZLE_REMOTE_AGENTS", ""):
+    problems.append("its DOZZLE_REMOTE_AGENT is not .env's DOZZLE_REMOTE_AGENTS")
 print("\n".join("FAIL " + p for p in problems) or "CLEAN")
 DOZZLEPY
   )"
   case "${dozzle_setup}" in
-    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too" ;;
+    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too; its agents' pair is bound from root's files, never its environment" ;;
     UNREADABLE|"") bad "could not read the dozzle service from 'docker compose config' — its setup window is unverified" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -1705,6 +1727,114 @@ DOZZLEPY
   esac
 else
   note "python3 absent — Dozzle's setup window was not checked"
+fi
+
+# Dozzle's agents and the pair it and they authenticate each other with
+# (scripts/dozzle-pair.sh). Each end presents the pair and trusts its
+# certificate alone, so the pair is held to what both ends ask of it: a
+# certificate and its key, each authenticating itself to the other over TLS,
+# as agent and as hub, and not expired. DOZZLE_REMOTE_AGENTS needs it, and
+# each entry is an address and a port, then a name and a group after each '|'
+# (agent.ParseEndpoint, internal/container/agent/client.go at v11.3.2).
+# The pair from the environment load_env exported, which only this user can
+# read in /proc, never an argument, which every local user can.
+if command -v python3 >/dev/null; then
+  dozzle_pair="$(DOZZLE_REMOTE_AGENTS="${DOZZLE_REMOTE_AGENTS:-}" DOZZLE_AGENT_CERT="${DOZZLE_AGENT_CERT:-}" \
+    DOZZLE_AGENT_KEY="${DOZZLE_AGENT_KEY:-}" python3 -I - 2>&1 <<'PAIRPY'
+import base64, binascii, csv, os, re, socket, ssl, sys, tempfile, threading, time
+
+cert, key = os.environ["DOZZLE_AGENT_CERT"], os.environ["DOZZLE_AGENT_KEY"]
+out = []
+agents = [e.strip() for e in next(csv.reader([os.environ["DOZZLE_REMOTE_AGENTS"]]), []) if e.strip()]
+for entry in agents:
+    parts = entry.split("|")
+    m = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]{1,5})", parts[0])
+    if len(parts) > 3 or not m or not 0 < int(m.group(2)) < 65536:
+        out.append("FAIL DOZZLE_REMOTE_AGENTS entry %r is not host:port, then an optional |name and |group" % entry)
+if len({e.split("|")[0] for e in agents}) != len(agents):
+    out.append("FAIL DOZZLE_REMOTE_AGENTS names an agent twice")
+if agents and not (cert and key):
+    out.append("FAIL DOZZLE_REMOTE_AGENTS names agents, and .env holds no pair to present to them: "
+               "./scripts/dozzle-pair.sh (make dozzle-pair) makes one, to copy into each agent VM's .env")
+problem, until = None, None
+if bool(cert) != bool(key):
+    problem = "is half a pair"
+elif cert:
+    try:
+        der = [base64.b64decode(v, validate=True) for v in (cert, key)]
+    except (binascii.Error, ValueError):
+        der, problem = None, "is not the base64 of two DER files, each on one line"
+    if der:
+        def pem(data, kind):
+            body = base64.b64encode(data).decode()
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (
+                kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+        with tempfile.TemporaryDirectory() as tmp:
+            cpath, kpath = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+            with open(cpath, "w") as fh:
+                fh.write(pem(der[0], "CERTIFICATE"))
+            with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+                fh.write(pem(der[1], "PRIVATE KEY"))
+            try:
+                until = ssl.cert_time_to_seconds(ssl._ssl._test_decode_cert(cpath)["notAfter"])
+                server, client = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                client.check_hostname = False
+                for ctx in (server, client):
+                    ctx.load_cert_chain(cpath, kpath)
+                    ctx.load_verify_locations(cpath)
+                server.verify_mode = ssl.CERT_REQUIRED
+            except (ssl.SSLError, ValueError, KeyError) as exc:
+                problem = "is not a certificate and its key (%s)" % (getattr(exc, "reason", None) or exc)
+            if not problem:
+                ends, got, why = socket.socketpair(), [], []
+                for end in ends:
+                    end.settimeout(10)
+                def agent_end():
+                    try:
+                        with server.wrap_socket(ends[0], server_side=True) as s:
+                            got.append(s.recv(1))
+                    except (OSError, ssl.SSLError) as exc:
+                        why.append("as the agent: %s" % (getattr(exc, "reason", None) or exc))
+                t = threading.Thread(target=agent_end)
+                t.start()
+                try:
+                    with client.wrap_socket(ends[1]) as c:
+                        c.sendall(b"x")
+                        c.recv(1)
+                except ssl.SSLError as exc:
+                    why.append("as the hub: %s" % (exc.reason or exc))
+                except OSError:
+                    pass
+                t.join()
+                if got != [b"x"]:
+                    problem = "does not authenticate itself both ways, as Dozzle's hub and agent each require it to (%s)" % (
+                        "; ".join(why) or "no answer")
+if problem:
+    out.append("FAIL DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: the pair %s - ./scripts/dozzle-pair.sh --renew makes a new one" % problem)
+elif until is not None and until < time.time():
+    out.append("FAIL the Dozzle pair expired on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
+               "agent VM's .env" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+elif until is not None and until < time.time() + 60 * 86400:
+    out.append("NOTE the Dozzle pair expires on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
+               "agent VM's .env before then" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+if not [l for l in out if l.startswith("FAIL")]:
+    out.append("OK   %s" % ("the Dozzle pair authenticates itself both ways, as hub and as agent, until %s, and "
+                            "DOZZLE_REMOTE_AGENTS names %d agent%s" % (
+                                time.strftime("%Y-%m-%d", time.gmtime(until)), len(agents), "" if len(agents) == 1 else "s")
+                            if until else "no Dozzle pair and no agents"))
+print("\n".join(out))
+PAIRPY
+  )"
+  while IFS= read -r line; do
+    case "${line}" in
+      "OK   "*) pass "${line#OK   }" ;;
+      "FAIL "*) bad "${line#FAIL }" ;;
+      "NOTE "*) note "${line#NOTE }" ;;
+      *) bad "the Dozzle pair check itself failed: ${line}" ;;
+    esac
+  done <<<"${dozzle_pair}"
+else
+  note "python3 absent — the Dozzle pair and DOZZLE_REMOTE_AGENTS were not checked"
 fi
 
 # CONTAINERS=1 on the socket proxy also serves archive, export and attach/ws:
@@ -6110,7 +6240,7 @@ fi
 # forward drops everything the gw-* bridges send to 100.64.0.0/10, the router's
 # WAN side under CGNAT and a tailnet's addresses alike, and the drop stands
 # (AGENTS.md §5). Uptime Kuma sends ALERT_URL's notifications, Vector ships to
-# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS, adguardhome-sync and Kuma
+# LOG_REMOTE_URL, Dozzle dials DOZZLE_REMOTE_HOSTS and DOZZLE_REMOTE_AGENTS, adguardhome-sync and Kuma
 # reach the standby and DNS_VIP, and Traefik and Kuma reach the VMs, Proxmox
 # and the DMZ hosts, all from those bridges: an address there fails only when
 # it is first needed, and a LAN there takes every LAN host but this Pi.
@@ -6124,7 +6254,8 @@ fi
 # not.
 # ---------------------------------------------------------------------------
 if ! cgnat="$(ALERT_URL="${ALERT_URL:-}" LOG_REMOTE_URL="${LOG_REMOTE_URL:-}" \
-               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+               DOZZLE_REMOTE_HOSTS="${DOZZLE_REMOTE_HOSTS:-}" DOZZLE_REMOTE_AGENTS="${DOZZLE_REMOTE_AGENTS:-}" \
+               PROXMOX_HOST="${PROXMOX_HOST:-}" \
                DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
                STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" LAN_SUBNET="${LAN_SUBNET:-}" \
                env "${vm_env[@]}" VMS="${vms[*]}" python3 - 2>&1 <<'CGNATPY'
@@ -6134,11 +6265,15 @@ env = os.environ
 out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
-# go-arg reads the variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.3.0 takes the URL before the first '|' of each (container/host.go).
+# go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
+# v11.3.2 takes the URL, or an agent's host and port, before the first '|' of
+# each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
         called.append(("DOZZLE_REMOTE_HOSTS", "Dozzle", entry.strip().split("|")[0]))
+for entry in next(csv.reader([env.get("DOZZLE_REMOTE_AGENTS", "")]), []):
+    if entry.strip():
+        called.append(("DOZZLE_REMOTE_AGENTS", "Dozzle", "//" + entry.strip().split("|")[0]))
 for name in ["PROXMOX_HOST"] + env["VMS"].split() + ["DMZ_WEB_HOST", "DMZ_API_HOST"]:
     if env.get(name):
         called.append((name, "Traefik's route and Kuma's monitor", "//" + env[name]))
@@ -7231,7 +7366,7 @@ sibling_parity() {
 # argv: the checkout, this repository's template of the VM's routes, Traefik's
 # model, and the declared Authentik state and monitors. The secrets the
 # clients' comparison reads are this .env's, which load_env has exported.
-import json, os, pathlib, re, sys
+import csv, json, os, pathlib, re, sys
 from urllib.parse import urljoin, urlsplit
 
 repo, template = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -7263,19 +7398,6 @@ for stack in sorted(repo.glob("stacks/*.yaml")):
     for host, inner in re.findall(r"(?m)^\s*-\s*[\"']?\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, stack.read_text()):
         published[int(host)] = (int(inner), stack.name)
 
-if not routed:
-    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
-elif not published:
-    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
-else:
-    unrouted, dangling = sorted(set(published) - routed), sorted(routed - set(published))
-    if unrouted:
-        print("FAIL %s publishes %s with no route here"
-              % (name, ", ".join("%d (%s)" % (p, published[p][1]) for p in unrouted)))
-    if dangling:
-        print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
-    if not unrouted and not dangling:
-        print("OK   the %d routed ports are the %d %s publishes" % (len(routed), len(published), name))
 
 # Its services, as Compose reads them: anchors merged, an environment written
 # as a list read as the mapping it is.
@@ -7309,6 +7431,27 @@ for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
 if unreadable:
     print("FAIL %s: %s, which the route check cannot read - publish each port as ${%s:?...}:HOST:CONTAINER, a "
           "short-syntax list item" % (name, "; ".join(unreadable), hostvar))
+
+# A port Dozzle's agent publishes is no route: Dozzle dials it, and the block
+# on agents below holds it to DOZZLE_REMOTE_AGENTS instead.
+agent_ports = {p for p, who in owner.items()
+               if re.sub(r"^docker\.io/", "", str(theirs[who].get("image") or "")).split(":")[0] == "amir20/dozzle"
+               and theirs[who].get("command") in (["agent"], "agent")}
+if not routed:
+    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
+elif not published:
+    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
+else:
+    unrouted, dangling = sorted(set(published) - routed - agent_ports), sorted(routed - set(published))
+    if unrouted:
+        print("FAIL %s publishes %s with no route here"
+              % (name, ", ".join("%d (%s)" % (p, published[p][1]) for p in unrouted)))
+    if dangling:
+        print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
+    if not unrouted and not dangling:
+        print("OK   the %d routed ports are the %d %s publishes%s" % (
+            len(routed), len(published) - len(agent_ports), name,
+            ", beside its Dozzle agent's" if agent_ports else ""))
 
 # A monitor of this VM is keyed by its service's name there. It waits for the
 # profile that service runs under, asks a port that service publishes, or the
@@ -7606,6 +7749,62 @@ if envfile.is_file():
 else:
     unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else [])
     print("NOTE %s and %s NOT compared - %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
+
+# The Dozzle agents this VM runs: a service on Dozzle's image whose command is
+# its agent. The port it publishes is no route but an address Dozzle dials,
+# so it is held to DOZZLE_REMOTE_AGENTS instead: named there exactly while
+# its profile runs, with a port monitor keyed by its service that waits for
+# that profile, on this hub's own Dozzle release, holding this .env's pair.
+# Dozzle reads the variable as one CSV record (go-arg v1.6.1), each entry an
+# address, then a name and a group after each '|' (agent.ParseEndpoint,
+# internal/container/agent/client.go at v11.3.2).
+dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
+           if e.strip()}
+hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
+                pathlib.Path("stacks/observability.yaml").read_text())
+wrong, agents = [], {}
+for key, svc in sorted(theirs.items()):
+    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
+    if image.split(":")[0] == "amir20/dozzle" and svc.get("command") in (["agent"], "agent"):
+        agents[key] = svc
+for key, svc in sorted(agents.items()):
+    ports = [p for p, who in owner.items() if who == key]
+    runs = (svc.get("profiles") or [None])[0]
+    on = runs is None or runs in mine
+    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
+    if hub is None or image != hub.group(1):
+        wrong.append("%s's %s runs %s, and Dozzle here runs %s: an agent answers its own release's hub" % (
+            name, key, image, hub.group(1) if hub else "no amir20/dozzle image this can read"))
+    for port in ports:
+        address = "%s:%d" % (vm, port)
+        if on and address not in dialled:
+            wrong.append("DOZZLE_REMOTE_AGENTS does not name %s, %s's %s, which runs while %s %s" % (
+                address, name, key, profvar, "names " + runs if runs else "names anything"))
+        if not on and address in dialled:
+            wrong.append("DOZZLE_REMOTE_AGENTS names %s, and %s's %s is off while %s does not name %s: Dozzle "
+                         "would dial it and warn every few seconds" % (address, name, key, profvar, runs))
+        kuma = [(k, m) for k, m in (declared or {}).get("monitors", {}).items()] + \
+               [(k, m) for k, m in (declared or {}).get("skipped", {}).items()]
+        found = [(k, m) for k, m in kuma if m.get("type") == "port" and str(m.get("hostname")) == vm
+                 and int(m.get("port") or 0) == port]
+        if declared and (len(found) != 1 or found[0][0] != key or found[0][1].get("profile") != runs):
+            wrong.append("no port monitor asks %s:%d as %s, waiting for %s, as one Uptime Kuma monitor keyed by "
+                         "%s's service must" % (hostvar, port, key, "profile " + runs if runs else "no profile",
+                                                name))
+    if on and envfile.is_file():
+        for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY"):
+            if values.get(k, "") != os.environ.get(k, ""):
+                wrong.append("%s's %s is not this .env's: its %s answers no hub holding this pair" % (name, k, key))
+mine_ports = {"%s:%d" % (vm, p) for k in agents for p, who in owner.items() if who == k}
+for address in sorted(a for a in dialled if a.rsplit(":", 1)[0] == vm and a not in mine_ports):
+    wrong.append("DOZZLE_REMOTE_AGENTS names %s, where %s publishes no Dozzle agent" % (address, name))
+for w in wrong:
+    print("FAIL " + w)
+if agents and not wrong:
+    print("OK   %s runs Dozzle's agent as %s, on this hub's release, %s" % (
+        name, ", ".join(sorted(agents)), "named in DOZZLE_REMOTE_AGENTS with its monitor and this .env's pair"
+        if any((s.get("profiles") or [None])[0] in mine or not s.get("profiles") for s in agents.values())
+        else "off, and named nowhere"))
 print("DONE")
 SIBLINGPY
 )"

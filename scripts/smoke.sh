@@ -998,6 +998,48 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Dozzle's agents. Each one DOZZLE_REMOTE_AGENTS names is asked by Dozzle's own
+# agent-test, run inside gw-dozzle with the pair Dozzle holds: an agent that
+# refuses this pair, runs another release or does not answer shows here, where
+# Dozzle itself shows only a host that is gone.
+# ---------------------------------------------------------------------------
+if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
+  if ! docker inspect gw-dozzle >/dev/null 2>&1; then
+    skip "whether Dozzle's agents accept its pair — gw-dozzle does not exist"
+  else
+    hub_release="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' gw-dozzle 2>/dev/null)"
+    IFS=, read -ra agent_entries <<<"${DOZZLE_REMOTE_AGENTS}"
+    for entry in "${agent_entries[@]}"; do
+      address="${entry%%|*}"
+      address="${address//[[:space:]]/}"
+      [[ -n "${address}" ]] || continue
+      # Its last line, a JSON record: zerolog writes the process's version
+      # first and the agent's after it, and the last of two keys is the one
+      # json.loads keeps.
+      reply="$(timeout 60 docker exec gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
+      read -r verdict agent_release agent_name < <(python3 -I -c '
+import json, sys
+try:
+    r = json.loads(sys.argv[1])
+except ValueError:
+    r = {}
+ok = r.get("message") == "Successfully connected to agent"
+print("ok" if ok else "no", r.get("version", "-") if ok else "-", r.get("name", "-") if ok else "-")
+' "${reply}")
+      if [[ "${verdict}" != ok ]]; then
+        bad "Dozzle's agent at ${address} did not accept this pair, or did not answer: $(python3 -I -c 'import json,sys
+try: print(json.loads(sys.argv[1]).get("error") or sys.argv[1])
+except ValueError: print(sys.argv[1])' "${reply}" | cut -c1-200)"
+      elif [[ "${agent_release}" != "${hub_release}" ]]; then
+        bad "Dozzle's agent at ${address} (${agent_name}) runs ${agent_release}, and Dozzle here ${hub_release:-an unknown release}: an agent answers its own release's hub"
+      else
+        pass "Dozzle's agent at ${address} (${agent_name}) accepts this pair, on ${agent_release}"
+      fi
+    done
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # The admin dashboard, asked as Traefik asks: at homepage:3000 on gw_edge, by
 # the name Traefik sends, it must serve the tiles config-render wrote. A Host
 # it does not name must get 400, which is what keeps a name rebound to the Pi

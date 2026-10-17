@@ -834,7 +834,10 @@ write to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Run
 against v11.3.0 without the file, an anonymous request attached an agent (201),
 minted a certificate (200) and wrote the auto-update policy (204); on this
 stack's own definition, with the file, `/api/setup` reports the window shut and
-every setup route answers 403. The five settings the wizard writes —
+every setup route answers 403, at v11.3.0 and again at v11.3.2. v11.3.2 leaves
+the auto-update schedule writable after the window closes, with no login,
+while actions are on; they are off here, and the schedule and its time
+answered 403 as well. The five settings the wizard writes —
 `DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`, `DOZZLE_ENABLE_SHELL`,
 `DOZZLE_AUTO_UPDATE` and, from v11.3, `DOZZLE_UPDATE_CONTAINERS` — stay set by
 environment as well, which locks each and has the wizard answer 409 for it.
@@ -902,6 +905,58 @@ upstream's, and `make smoke` asks the running proxy (AGENTS.md §5). Inspect
 still returns each container's environment, so a secret passed as an
 environment variable is readable by all three.
 
+### Dozzle's agents
+
+Dozzle shows another host's containers through an agent there: Dozzle's own
+binary, run as `agent`, serving the container list, each container's logs,
+stats, events and inspect over gRPC on 7007. The media VM runs one, with its
+`logs` profile on (selfhost-media's docs/04-security.md). Two things make
+that safe, and neither is the agent's doing.
+
+**A pair nobody else holds.** Hub and agent authenticate each other with one
+certificate pair: each presents it and trusts its certificate alone, so the
+pair is the credential. Without one configured, Dozzle presents the pair built
+into every copy of its image, which anyone holds. `scripts/dozzle-pair.sh`
+makes this deployment's own, an Ed25519 key and a self-signed certificate for
+five years, as Dozzle's `generate-certs` does, into `.env` as
+`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`; setup's env step runs it, and
+`make dozzle-pair` does for an older `.env`. The same two lines go into each
+agent VM's `.env`. `host-prep.sh` writes them out as root's files in
+`/etc/selfhost-gateway/dozzle-pair/`, the key 0600, which Dozzle binds
+read-only: never its environment, where Traefik and Vector would read the key
+through container inspect. A new pair changes Dozzle's `selfhost.dozzle-pair`
+label, so the next `make reload` recreates it on the new files; `make
+dozzle-pair RENEW=1` makes one, and every agent refuses this Pi until its
+VM's `.env` has the new pair and its `make reload` has run.
+
+**An agent that can only read.** The agent does whatever a hub holding the
+pair asks: start, stop, remove, update, exec, attach and prune are each one
+call, carried out as asked, and Dozzle's actions and shell switches live in
+the hub. So the agent reaches Docker through a socket proxy whose own policy
+allows the reads it makes and refuses everything else; a hub with actions
+on, holding the pair, was refused a stop, a restart, a remove and an update on
+the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007, and the
+agent's network starts nothing, so the notification webhooks and Cloud link a
+hub hands its agents go nowhere from there.
+
+`DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
+`|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
+media checkout beside this one, `make validate` fails an agent that runs
+there and is not named here, one named here that does not run, a pair that
+differs between the two `.env` files, an agent on another Dozzle release than
+this one, and an agent port with no Uptime Kuma monitor; `make smoke` asks
+each named agent, with Dozzle's own `agent-test` from inside `gw-dozzle`,
+whether it accepts this pair and which release it runs.
+
+What it costs: inspect carries each container's environment, so every
+secret the media VM passes as an environment variable, its VPN key among
+them, sits in Dozzle's memory here, beside the Pi's own. Dozzle shows the
+names of those variables and never their values while its shell is off,
+which `make validate` holds; the values are reachable by whoever runs code as
+Dozzle or as root on the Pi (AGENTS.md §7). `DOZZLE_REMOTE_HOSTS`, a remote
+Docker API, stays for a host that cannot run an agent, and offers none of
+this: no credential, and every call Docker serves.
+
 ## Vector — the archive Dozzle is not
 
 Dozzle is a live view over the Docker API. It stores nothing, so a container
@@ -947,10 +1002,14 @@ Do not change the access log's path or format without updating
 `config/static/crowdsec/acquis.yaml` and the Vector source — CrowdSec's
 detection depends on both.
 
-To aggregate logs from the Proxmox VMs, run a socket proxy on each VM and set:
+To see a Proxmox VM's containers in Dozzle, run Dozzle's agent there
+("Dozzle's agents", above): the media VM has one, its `logs` profile. A
+remote Docker API remains for a host that cannot run an agent, with none of
+the agent's credential or limits. For that, run a socket proxy on the VM and
+set:
 
 ```
-DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.22:2375|media,tcp://192.168.0.23:2375|personal
+DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.23:2375|personal
 ```
 
 Only do this over a trusted segment. An unauthenticated Docker API on the LAN is

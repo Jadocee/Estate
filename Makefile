@@ -75,6 +75,9 @@ inventory: ## Who is on the LAN, what it grants them, and what has appeared sinc
 inventory-baseline: ## Record the current LAN membership as the baseline (FORCE=1 records it with a source down)
 	@sudo ./scripts/lan-inventory.sh --baseline $(if $(filter 1,$(FORCE)),--force)
 
+dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .env holds none (RENEW=1 replaces it)
+	@./scripts/dozzle-pair.sh $(if $(filter 1,$(RENEW)),--renew)
+
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh
 

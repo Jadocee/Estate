@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.3.0
+    image: amir20/dozzle:v11.3.2
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -54,6 +54,15 @@ services:
       # and SYSTEM=1 (v11.3 asks GET /system/df for volume sizes, which the
       # proxy denies; Dozzle logs that at Debug and shows no reclaimable space).
       DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
+      # Its agents, the media VM's with its logs profile on, and the pair it
+      # and they authenticate each other with, as host-prep.sh writes it from
+      # .env: root's files, never this environment, which Traefik and Vector
+      # read through container inspect. Without the files Dozzle presents the
+      # pair built into every copy of its image, which no agent here accepts
+      # (docs/03-security.md, "Dozzle's agents").
+      DOZZLE_REMOTE_AGENT: ${DOZZLE_REMOTE_AGENTS:-}
+      DOZZLE_CERT: /run/dozzle-pair/cert.pem
+      DOZZLE_KEY: /run/dozzle-pair/key.pem
     networks:
       - edge
       - socket
@@ -78,9 +87,18 @@ services:
     volumes:
       # Comments only, and read-only. Every write to dozzle.yml is a setup
       # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.3.0).
+      # setup_agents.go at v11.3.2).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
+      - type: bind
+        source: /etc/selfhost-gateway/dozzle-pair
+        target: /run/dozzle-pair
+        read_only: true
+        bind:
+          create_host_path: false
     labels:
+      # The pair's public half. A new pair changes the container's
+      # configuration, so the next up recreates it, to read the new files.
+      selfhost.dozzle-pair: ${DOZZLE_AGENT_CERT:-}
       traefik.enable: "true"
       traefik.docker.network: gw_edge
       traefik.http.routers.dozzle.rule: Host(`logs.${DOMAIN}`)

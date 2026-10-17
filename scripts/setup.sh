@@ -250,15 +250,22 @@ p.write_text(s)
   for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$ac" "$gf" "$wl" "$ld" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
+  # And the pair Dozzle and its agents authenticate each other with, by the
+  # script that makes one for an older .env too.
+  if [[ ${written} -eq 1 ]] && ! ./scripts/dozzle-pair.sh >/dev/null; then
+    written=0
+  fi
   if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
-     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env; then
+     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env ||
+     ! grep -qE '^DOZZLE_AGENT_KEY=.' .env; then
     rm -f .env
     echo "    the secrets were not all generated and written, so .env was removed; run this step again" >&2
     return 1
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the thirteen generated secrets filled in.
+    .env created at mode 600, with the thirteen generated secrets and Dozzle's
+    certificate pair filled in.
     Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
     UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. Two more go into
@@ -266,7 +273,10 @@ p.write_text(s)
     as JELLYFIN_SSO_CLIENT_SECRET, and HOMARR_OIDC_CLIENT_SECRET as
     HOMARR_SSO_CLIENT_SECRET. Four go into selfhost-personal's .env when you
     install that, each <APP>_OIDC_CLIENT_SECRET as <APP>_SSO_CLIENT_SECRET for
-    ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. Each VM's COMPOSE_PROFILES comes
+    ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. DOZZLE_AGENT_CERT and
+    DOZZLE_AGENT_KEY go into selfhost-media's .env as they are, for its logs
+    profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
+    (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes
     back here: selfhost-media's as MEDIA_PROFILES, selfhost-apps' as
     APPS_PROFILES and selfhost-personal's as PERSONAL_PROFILES.
 
