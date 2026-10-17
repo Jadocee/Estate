@@ -4,7 +4,7 @@
 
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. SearXNG tags every merge, as
-`2026.10.7-6671d89be`, and IT-Tools releases by date, as `2026.9.27`: such a
+`2026.10.16-8252c0bf6`, and IT-Tools releases by date, as `2026.9.27`: such a
 tag is ordered by its date, and a later day's is reported as newer. SearXNG's
 engines break as the search sites change, so expect to move its pin about
 monthly. A pin moves by editing its stack file, reading the release notes
@@ -18,10 +18,8 @@ make update        # validate, pull, recreate what changed
 make smoke
 ```
 
-One pin is held on purpose, SearXNG's, over the builds of 2026-10-09, which
-bring nothing this stack uses (AGENTS.md section 5): `make check-tags` shows
-it held, and reports a build of any later day as newer. A hold in `HELD` in
-`scripts/check-tags.sh` names the newest tag it covers, so it never hides a
+Nothing is held on purpose today (`HELD` in `scripts/check-tags.sh` is
+empty). A hold there names the newest tag it covers, so it never hides a
 release made after it. One pin is not in a stack file: the smoke test's probe,
 `docker.io/library/alpine:3.24.2`, on the `PROBE=` line of
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
@@ -33,7 +31,11 @@ relies on, but neither reads the new release's defaults: a setting upstream
 renamed is passed over by SearXNG's merge without a word. Its own
 `/config`, from a signed-in browser, shows what it runs with. After a
 BentoPDF move, a browser may show the old version once, from its service
-worker, until it reloads.
+worker, until it reloads. After a changedetection.io move, send a test
+notification from its Settings, Notifications: a release of apprise, which
+sends them, can refuse a notification URL the one before took, as 2.0 does
+a setting it does not know (AGENTS.md section 5), and changedetection.io
+counts any warning apprise logs as a failed notification.
 
 An image a pin moved away from stays on the disk, and ConvertX's alone is
 5.6 GB. Once `make smoke` passes, `docker image prune -a` removes every

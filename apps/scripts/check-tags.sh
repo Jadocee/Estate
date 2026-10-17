@@ -54,9 +54,8 @@ TIMEOUT = 25
 # candidate newer than the tag a hold names is reported as any other, so a
 # hold made over one release does not hide the next; a dated tag is compared
 # by its day, so a hold over a day of SearXNG builds ends with that day.
-HELD = {
-    "docker.io/searxng/searxng": ("2026.10.9", "the builds of 2026-10-09 bring nothing this stack uses"),
-}
+# None today.
+HELD = {}
 
 
 def held(name, newest):
