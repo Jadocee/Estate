@@ -283,6 +283,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | Symptom | Likely cause |
 |---|---|
 | `make smoke` says Actual is not bootstrapped, or its account database holds no sign-in method | Actual's first start could not reach Authentik, and whoever reaches it first could set a password and own it. docs/02-install.md, section 4, step 1 |
+| `make smoke` says Actual's account database has no tables | `account.sqlite` was removed and `CONFIG_ROOT/actual/.migrate` kept, so Actual ran no migration to make them again: every sign-in fails while its health check passes. Start it afresh with both removed, docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database holds `password` | Actual ran with a password once, and sessions it made still sign in: docs/02-install.md, section 4, step 1, with the budgets exported first |
 | `make smoke` says a client cannot sign anyone in: its discovery document did not answer | The line names the client and how it failed: a name that does not resolve is a missing `extra_hosts` pin; a timeout is this VM's exception for that fixed address not loaded (`make firewall-check`) or Proxmox's file lacking the Pi's 443; a certificate not trusted, or the gateway down; 404 is no application of that slug in the gateway's blueprints, or the gateway not yet reloaded since they gained it |
 | An app asks for Authentik, then refuses the account | It is not in `personal`: add it under **Directory > Groups > personal** in Authentik (docs/02-install.md, section 2) |

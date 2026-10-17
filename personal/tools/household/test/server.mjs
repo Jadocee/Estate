@@ -15,6 +15,41 @@ export const IMAGE = process.env.HOUSEHOLD_TEST_SERVER_IMAGE || `docker.io/actua
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
 
+// Every server started and not yet removed, named before it is waited for,
+// so that stopServers() reaches one whose startServer() never returned.
+const started = new Set();
+
+function remove(name) {
+  started.delete(name);
+  try {
+    docker('rm', '-f', '-v', name);
+  } catch {
+    // Already gone.
+  }
+}
+
+/** Removes every server this process started and has not removed. */
+export function stopServers() {
+  for (const name of started) remove(name);
+}
+
+/**
+ * fetch, aborted after ten seconds, its JSON body. The abort's timer is an
+ * ordinary one, as AbortSignal.timeout()'s is not: while a request is
+ * pending it holds the event loop open, so a request that never settles is
+ * aborted and tried again rather than letting the loop drain under the hook,
+ * which node:test reports by cancelling every test.
+ */
+async function json(url, init = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new Error(`${url} did not answer within ten seconds`)), 10_000);
+  try {
+    return await (await fetch(url, { ...init, signal: abort.signal })).json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Starts the server and signs in.
  * @param {string} prefix the container's name starts with this
@@ -22,36 +57,30 @@ const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).t
  */
 export async function startServer(prefix) {
   const name = `${prefix}-${process.pid}-${Date.now().toString(36)}`;
-  docker('run', '-d', '--name', name, '--user', '1001:1001', '--read-only',
-    '--tmpfs', '/data:rw,uid=1001,gid=1001,mode=0700', '--cap-drop', 'ALL',
-    '--security-opt', 'no-new-privileges:true', '-e', 'ACTUAL_HOSTNAME=0.0.0.0',
-    '-p', '127.0.0.1::5006', IMAGE);
-  const stop = () => {
-    try {
-      docker('rm', '-f', '-v', name);
-    } catch {
-      // Already gone.
-    }
-  };
+  const stop = () => remove(name);
+  started.add(name);
   try {
+    docker('run', '-d', '--name', name, '--user', '1001:1001', '--read-only',
+      '--tmpfs', '/data:rw,uid=1001,gid=1001,mode=0700', '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges:true', '-e', 'ACTUAL_HOSTNAME=0.0.0.0',
+      '-p', '127.0.0.1::5006', IMAGE);
     const port = docker('port', name, '5006/tcp').split('\n')[0].split(':').pop();
     const url = `http://127.0.0.1:${port}`;
     const deadline = Date.now() + 60_000;
     for (;;) {
       try {
-        if ((await (await fetch(`${url}/health`)).json()).status === 'UP') break;
+        if ((await json(`${url}/health`)).status === 'UP') break;
       } catch {
         // Not listening yet.
       }
       if (Date.now() > deadline) throw new Error(`${name} did not report UP within a minute`);
       await sleep(500);
     }
-    const response = await fetch(`${url}/account/bootstrap`, {
+    const body = await json(`${url}/account/bootstrap`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password: randomBytes(18).toString('base64url') }),
     });
-    const body = await response.json();
     if (body.status !== 'ok') throw new Error(`bootstrap refused: ${JSON.stringify(body)}`);
     return { name, url, token: body.data.token, stop };
   } catch (e) {
