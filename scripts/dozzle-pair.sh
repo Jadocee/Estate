@@ -13,9 +13,12 @@
 #                           hub until its VM's .env holds the new one and its
 #                           make reload has run
 #
-# The pair is what Dozzle's own generate-certs makes: an Ed25519 key and a
+# The pair is what Dozzle's own generate-certs makes, an Ed25519 key and a
 # certificate for it, self-signed, a CA valid for TLS server and client alike,
-# for five years. Run as the user who owns the checkout, as setup.sh is.
+# for five years, but for its start: Dozzle's is an hour back, and openssl
+# req, before OpenSSL 3.4, starts it now, so a host whose clock is behind
+# refuses it until NTP sets the clock (make validate names the start). Run as
+# the user who owns the checkout, as setup.sh is.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,21 +64,33 @@ key="$(openssl pkey -in "${work}/key.pem" -outform DER | base64 | tr -d '\n')"
 fingerprint="$(openssl x509 -in "${work}/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)"
 
 # On stdin, by printf, a builtin: in an argument the key would be readable
-# from /proc by every local user while python ran. Written beside .env and
-# renamed over it, at 600 from the start.
+# from /proc by every local user while python ran. Written to a file of its
+# own beside .env, or beside what a symlinked .env leads to, at 600 from the
+# start and given .env's owner, then renamed over it, so an interrupted run
+# leaves .env as it was.
 printf '%s\n' "${cert}" "${key}" | python3 -I -c '
-import os, re, sys
+import os, re, sys, tempfile
 cert, key = sys.stdin.read().split("\n")[:2]
-text = open(".env").read()
+path = os.path.realpath(".env")
+was = os.stat(path)
+text = open(path).read()
 for name, value in (("DOZZLE_AGENT_CERT", cert), ("DOZZLE_AGENT_KEY", key)):
     line = "%s=%s" % (name, value)
     text, n = re.subn(r"(?m)^%s=.*$" % name, lambda _: line, text)
     if n == 0:
         text = text + ("" if text.endswith("\n") or not text else "\n") + line + "\n"
-fd = os.open(".env.dozzle-pair", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w") as f:
-    f.write(text)
-os.replace(".env.dozzle-pair", ".env")
+fd, staged = tempfile.mkstemp(prefix=".env.dozzle-pair.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    if os.geteuid() == 0:
+        os.chown(staged, was.st_uid, was.st_gid)
+    os.replace(staged, path)
+except BaseException:
+    os.unlink(staged)
+    raise
 '
 
 cat <<DONE

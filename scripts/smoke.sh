@@ -999,14 +999,50 @@ fi
 
 # ---------------------------------------------------------------------------
 # Dozzle's agents. Each one DOZZLE_REMOTE_AGENTS names is asked by Dozzle's own
-# agent-test, run inside gw-dozzle with the pair Dozzle holds: an agent that
-# refuses this pair, runs another release or does not answer shows here, where
-# Dozzle itself shows only a host that is gone.
+# agent-test, run inside gw-dozzle: an agent that refuses this pair, runs
+# another release or does not answer shows here, where Dozzle itself shows only
+# a host that is gone. agent-test reads the pair's files as they are now, and
+# Dozzle read them when it started, so first the files are held to .env, and
+# Dozzle's selfhost.dozzle-pair label, the certificate it was created with, to
+# both: host-prep.sh rewriting the files without a recreate leaves Dozzle on
+# the old pair while agent-test passes on the new. agent-test reports success
+# at Info, so it runs at Info whatever DOZZLE_LEVEL says.
 # ---------------------------------------------------------------------------
 if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
   if ! docker inspect gw-dozzle >/dev/null 2>&1; then
     skip "whether Dozzle's agents accept its pair — gw-dozzle does not exist"
   else
+    pair_dir=/etc/selfhost-gateway/dozzle-pair
+    if [[ ${EUID} -ne 0 ]]; then
+      skip "whether ${pair_dir} holds .env's pair, root's with the key 0600 — its files are root's alone; re-run with sudo"
+    else
+      pair_state="$(stat -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
+      # From the environment load_env exported, never an argument, which every
+      # local account can read in /proc.
+      pair_files="$(python3 -I - "${pair_dir}" <<'PAIRFILES'
+import base64, os, sys
+def pem(value, kind):
+    body = base64.b64encode(base64.b64decode(value)).decode()
+    return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
+try:
+    files = [open(os.path.join(sys.argv[1], n)).read() for n in ("cert.pem", "key.pem")]
+    want = [pem(os.environ.get(k, ""), kind) for k, kind in (("DOZZLE_AGENT_CERT", "CERTIFICATE"), ("DOZZLE_AGENT_KEY", "PRIVATE KEY"))]
+except (OSError, ValueError):
+    files, want = None, []
+print("same" if files == want else "differ")
+PAIRFILES
+)"
+      if [[ "${pair_state}" != "root 700 root 644 root 600 " ]]; then
+        bad "Dozzle's pair in ${pair_dir} is not root's, 0700 with the key 0600 (${pair_state:-missing}): sudo ./scripts/host-prep.sh writes it"
+      elif [[ "${pair_files}" != same ]]; then
+        bad "Dozzle's pair in ${pair_dir} is not .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: make reload writes it and recreates Dozzle on it"
+      else
+        pass "${pair_dir} holds .env's pair, root's, with the key 0600"
+      fi
+    fi
+    if [[ "$(docker inspect -f '{{index .Config.Labels "selfhost.dozzle-pair"}}' gw-dozzle 2>/dev/null)" != "${DOZZLE_AGENT_CERT:-}" ]]; then
+      bad "gw-dozzle was created on another pair than .env's, and presents it to every agent: make reload recreates it on the new one"
+    fi
     hub_release="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' gw-dozzle 2>/dev/null)"
     IFS=, read -ra agent_entries <<<"${DOZZLE_REMOTE_AGENTS}"
     for entry in "${agent_entries[@]}"; do
@@ -1016,7 +1052,7 @@ if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
       # Its last line, a JSON record: zerolog writes the process's version
       # first and the agent's after it, and the last of two keys is the one
       # json.loads keeps.
-      reply="$(timeout 60 docker exec gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
+      reply="$(timeout 60 docker exec -e DOZZLE_LEVEL=info gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
       read -r verdict agent_release agent_name < <(python3 -I -c '
 import json, sys
 try:
@@ -1031,7 +1067,7 @@ print("ok" if ok else "no", r.get("version", "-") if ok else "-", r.get("name", 
 try: print(json.loads(sys.argv[1]).get("error") or sys.argv[1])
 except ValueError: print(sys.argv[1])' "${reply}" | cut -c1-200)"
       elif [[ "${agent_release}" != "${hub_release}" ]]; then
-        bad "Dozzle's agent at ${address} (${agent_name}) runs ${agent_release}, and Dozzle here ${hub_release:-an unknown release}: an agent answers its own release's hub"
+        bad "Dozzle's agent at ${address} (${agent_name}) runs ${agent_release}, and Dozzle here ${hub_release:-an unknown release}: the two move together, as Dozzle shows another release only as outdated, and an RPC either adds the other lacks"
       else
         pass "Dozzle's agent at ${address} (${agent_name}) accepts this pair, on ${agent_release}"
       fi

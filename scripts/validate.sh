@@ -1661,6 +1661,18 @@ missing = [k for k in want if k not in env]
 if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
+# The none provider gives every caller every role (userRoles in
+# internal/web/cloud_chat.go at v11.3.2), so each switch is everyone's: with
+# the shell on, inspect shows every variable's value (internal/web/inspect.go
+# L43), the Pi's secrets and each agent VM's, to every container on gw_edge
+# and gw_socket; with actions on, any of them stops and starts what the
+# proxies allow.
+for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, the Pi's secrets and each agent "
+                                        "VM's"),
+                ("DOZZLE_ENABLE_ACTIONS", "it stops, starts and restarts what the socket proxies allow")):
+    if k in env and env[k] != "false":
+        problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, every "
+                        "container on gw_edge and gw_socket among them, and with it on %s" % (k, env[k], then))
 # Anything else stops it at start (internal/cli/config_file.go at v11.3.2).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
@@ -1716,7 +1728,7 @@ print("\n".join("FAIL " + p for p in problems) or "CLEAN")
 DOZZLEPY
   )"
   case "${dozzle_setup}" in
-    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too; its agents' pair is bound from root's files, never its environment" ;;
+    CLEAN) pass "Dozzle's setup wizard never opens: /data/dozzle.yml is mounted read-only, comments alone, and every setting it could write is locked by environment too, the shell and actions off; its agents' pair is bound from root's files, never its environment" ;;
     UNREADABLE|"") bad "could not read the dozzle service from 'docker compose config' — its setup window is unverified" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -1733,9 +1745,14 @@ fi
 # (scripts/dozzle-pair.sh). Each end presents the pair and trusts its
 # certificate alone, so the pair is held to what both ends ask of it: a
 # certificate and its key, each authenticating itself to the other over TLS,
-# as agent and as hub, and not expired. DOZZLE_REMOTE_AGENTS needs it, and
-# each entry is an address and a port, then a name and a group after each '|'
-# (agent.ParseEndpoint, internal/container/agent/client.go at v11.3.2).
+# as agent and as hub, and valid by this host's clock, which is tested first,
+# since a pair outside its dates fails the handshake for that alone.
+# DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
+# a name and a group after each '|' (agent.ParseEndpoint,
+# internal/container/agent/client.go at v11.3.2). Dozzle reads the variable as
+# one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
+# Python's csv takes and smoke.sh splits on bare commas, so a name or group is
+# held to characters all three read alike, and no quote at all.
 # The pair from the environment load_env exported, which only this user can
 # read in /proc, never an argument, which every local user can.
 if command -v python3 >/dev/null; then
@@ -1746,17 +1763,22 @@ import base64, binascii, csv, os, re, socket, ssl, sys, tempfile, threading, tim
 cert, key = os.environ["DOZZLE_AGENT_CERT"], os.environ["DOZZLE_AGENT_KEY"]
 out = []
 agents = [e.strip() for e in next(csv.reader([os.environ["DOZZLE_REMOTE_AGENTS"]]), []) if e.strip()]
+if '"' in os.environ["DOZZLE_REMOTE_AGENTS"]:
+    out.append("FAIL DOZZLE_REMOTE_AGENTS holds a double quote, which Dozzle's CSV reading, this check's and smoke.sh's "
+               "each take otherwise: name agents with letters, digits, spaces, dots, hyphens and underscores alone")
 for entry in agents:
     parts = entry.split("|")
     m = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]{1,5})", parts[0])
-    if len(parts) > 3 or not m or not 0 < int(m.group(2)) < 65536:
-        out.append("FAIL DOZZLE_REMOTE_AGENTS entry %r is not host:port, then an optional |name and |group" % entry)
+    if len(parts) > 3 or not m or not 0 < int(m.group(2)) < 65536 or \
+            not all(re.fullmatch(r"[A-Za-z0-9 ._-]+", part) for part in parts[1:]):
+        out.append("FAIL DOZZLE_REMOTE_AGENTS entry %r is not host:port, then an optional |name and |group, each of "
+                   "letters, digits, spaces, dots, hyphens and underscores" % entry)
 if len({e.split("|")[0] for e in agents}) != len(agents):
     out.append("FAIL DOZZLE_REMOTE_AGENTS names an agent twice")
 if agents and not (cert and key):
     out.append("FAIL DOZZLE_REMOTE_AGENTS names agents, and .env holds no pair to present to them: "
                "./scripts/dozzle-pair.sh (make dozzle-pair) makes one, to copy into each agent VM's .env")
-problem, until = None, None
+problem, until, start = None, None, None
 if bool(cert) != bool(key):
     problem = "is half a pair"
 elif cert:
@@ -1776,7 +1798,8 @@ elif cert:
             with os.fdopen(os.open(kpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
                 fh.write(pem(der[1], "PRIVATE KEY"))
             try:
-                until = ssl.cert_time_to_seconds(ssl._ssl._test_decode_cert(cpath)["notAfter"])
+                dates = ssl._ssl._test_decode_cert(cpath)
+                until, start = (ssl.cert_time_to_seconds(dates[k]) for k in ("notAfter", "notBefore"))
                 server, client = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 client.check_hostname = False
                 for ctx in (server, client):
@@ -1785,7 +1808,7 @@ elif cert:
                 server.verify_mode = ssl.CERT_REQUIRED
             except (ssl.SSLError, ValueError, KeyError) as exc:
                 problem = "is not a certificate and its key (%s)" % (getattr(exc, "reason", None) or exc)
-            if not problem:
+            if not problem and start <= time.time() <= until:
                 ends, got, why = socket.socketpair(), [], []
                 for end in ends:
                     end.settimeout(10)
@@ -1814,6 +1837,10 @@ if problem:
 elif until is not None and until < time.time():
     out.append("FAIL the Dozzle pair expired on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
                "agent VM's .env" % time.strftime("%Y-%m-%d", time.gmtime(until)))
+elif start is not None and start > time.time():
+    out.append("FAIL the Dozzle pair is valid only from %s UTC, and this host's clock reads %s UTC: until then each end "
+               "refuses it - timedatectl shows whether this clock or the one that made the pair is wrong" % (
+                   time.strftime("%Y-%m-%d %H:%M", time.gmtime(start)), time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
 elif until is not None and until < time.time() + 60 * 86400:
     out.append("NOTE the Dozzle pair expires on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
                "agent VM's .env before then" % time.strftime("%Y-%m-%d", time.gmtime(until)))
@@ -7434,10 +7461,18 @@ if unreadable:
           "short-syntax list item" % (name, "; ".join(unreadable), hostvar))
 
 # A port Dozzle's agent publishes is no route: Dozzle dials it, and the block
-# on agents below holds it to DOZZLE_REMOTE_AGENTS instead.
+# on agents below holds it to DOZZLE_REMOTE_AGENTS instead. Without PyYAML no
+# service is read, so a port published from a stack that runs Dozzle's image
+# is left out of the comparison, and said so.
 agent_ports = {p for p, who in owner.items()
                if re.sub(r"^docker\.io/", "", str(theirs[who].get("image") or "")).split(":")[0] == "amir20/dozzle"
                and theirs[who].get("command") in (["agent"], "agent")}
+if yaml is None:
+    agent_ports = {p for p, (_, stack) in published.items() if "amir20/dozzle" in (repo / "stacks" / stack).read_text()}
+    if agent_ports:
+        print("NOTE %s's port%s %s NOT compared with the routes - PyYAML is missing, so a Dozzle agent's publish "
+              "cannot be told from a service's" % (name, "s" if len(agent_ports) > 1 else "",
+                                                     ", ".join(map(str, sorted(agent_ports)))))
 if not routed:
     print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
 elif not published:
@@ -7727,6 +7762,14 @@ if os.environ["CLIENTS"] == "1":
                                if served else "no OpenID client returns to %s's routes, and none of its services "
                                "signs in through one" % name))
 
+# The Dozzle agents this VM runs: a service on Dozzle's image whose command is
+# its agent.
+agents = {}
+for key, svc in sorted(theirs.items()):
+    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
+    if image.split(":")[0] == "amir20/dozzle" and svc.get("command") in (["agent"], "agent"):
+        agents[key] = svc
+
 # The values both .env files hold, compared as each repository's own scripts
 # read them, KEY=value alone.
 if envfile.is_file():
@@ -7748,34 +7791,36 @@ if envfile.is_file():
     else:
         print("OK   %s is %s's COMPOSE_PROFILES" % (profvar, name))
 else:
-    unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else [])
+    unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else []) + \
+        (["the Dozzle agent's pair"] if agents else [])
     print("NOTE %s and %s NOT compared - %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
 
-# The Dozzle agents this VM runs: a service on Dozzle's image whose command is
-# its agent. The port it publishes is no route but an address Dozzle dials,
-# so it is held to DOZZLE_REMOTE_AGENTS instead: named there exactly while
-# its profile runs, with a port monitor keyed by its service that waits for
-# that profile, on this hub's own Dozzle release, holding this .env's pair.
-# Dozzle reads the variable as one CSV record (go-arg v1.6.1), each entry an
-# address, then a name and a group after each '|' (agent.ParseEndpoint,
-# internal/container/agent/client.go at v11.3.2).
+# The agents' ports are no route but addresses Dozzle dials, so each is held
+# to DOZZLE_REMOTE_AGENTS instead: named there exactly while its profile runs,
+# with a port monitor keyed by its service that waits for that profile, and,
+# while it runs, on this hub's own Dozzle release and holding this .env's
+# pair. The releases move together: Dozzle only marks an agent on another
+# release outdated (HostCard.vue at v11.3.2), and an RPC either adds is one
+# the other answers Unimplemented. Dozzle reads the variable as one CSV
+# record (go-arg v1.6.1), each entry an address, then a name and a group after
+# each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
+# v11.3.2). Without PyYAML no service is read, so none of this is compared.
 dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
            if e.strip()}
 hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
                 pathlib.Path("stacks/observability.yaml").read_text())
-wrong, agents = [], {}
-for key, svc in sorted(theirs.items()):
-    image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
-    if image.split(":")[0] == "amir20/dozzle" and svc.get("command") in (["agent"], "agent"):
-        agents[key] = svc
+wrong = []
+if yaml is None and any(a.rsplit(":", 1)[0] == vm for a in dialled):
+    print("NOTE %s's Dozzle agents NOT compared with DOZZLE_REMOTE_AGENTS - PyYAML is missing" % name)
 for key, svc in sorted(agents.items()):
     ports = [p for p, who in owner.items() if who == key]
     runs = (svc.get("profiles") or [None])[0]
     on = runs is None or runs in mine
     image = re.sub(r"^docker\.io/", "", str(svc.get("image") or ""))
-    if hub is None or image != hub.group(1):
-        wrong.append("%s's %s runs %s, and Dozzle here runs %s: an agent answers its own release's hub" % (
-            name, key, image, hub.group(1) if hub else "no amir20/dozzle image this can read"))
+    if on and (hub is None or image != hub.group(1)):
+        wrong.append("%s's %s runs %s, and Dozzle here runs %s: the two move together, as Dozzle shows an agent on "
+                     "another release only as outdated, and an RPC either adds the other lacks" % (
+                         name, key, image, hub.group(1) if hub else "no amir20/dozzle image this can read"))
     for port in ports:
         address = "%s:%d" % (vm, port)
         if on and address not in dialled:
@@ -7797,13 +7842,14 @@ for key, svc in sorted(agents.items()):
             if values.get(k, "") != os.environ.get(k, ""):
                 wrong.append("%s's %s is not this .env's: its %s answers no hub holding this pair" % (name, k, key))
 mine_ports = {"%s:%d" % (vm, p) for k in agents for p, who in owner.items() if who == k}
-for address in sorted(a for a in dialled if a.rsplit(":", 1)[0] == vm and a not in mine_ports):
+for address in sorted(a for a in dialled if a.rsplit(":", 1)[0] == vm and a not in mine_ports and yaml):
     wrong.append("DOZZLE_REMOTE_AGENTS names %s, where %s publishes no Dozzle agent" % (address, name))
 for w in wrong:
     print("FAIL " + w)
 if agents and not wrong:
-    print("OK   %s runs Dozzle's agent as %s, on this hub's release, %s" % (
-        name, ", ".join(sorted(agents)), "named in DOZZLE_REMOTE_AGENTS with its monitor and this .env's pair"
+    print("OK   %s runs Dozzle's agent as %s, %s" % (
+        name, ", ".join(sorted(agents)), "on this hub's release, named in DOZZLE_REMOTE_AGENTS with its monitor" +
+        (" and this .env's pair" if envfile.is_file() else ", its pair NOT compared - %s has no .env" % name)
         if any((s.get("profiles") or [None])[0] in mine or not s.get("profiles") for s in agents.values())
         else "off, and named nowhere"))
 print("DONE")

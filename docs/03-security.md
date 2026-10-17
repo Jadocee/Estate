@@ -918,16 +918,18 @@ certificate pair: each presents it and trusts its certificate alone, so the
 pair is the credential. Without one configured, Dozzle presents the pair built
 into every copy of its image, which anyone holds. `scripts/dozzle-pair.sh`
 makes this deployment's own, an Ed25519 key and a self-signed certificate for
-five years, as Dozzle's `generate-certs` does, into `.env` as
-`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`; setup's env step runs it, and
-`make dozzle-pair` does for an older `.env`. The same two lines go into each
-agent VM's `.env`. `host-prep.sh` writes them out as root's files in
-`/etc/selfhost-gateway/dozzle-pair/`, the key 0600, which Dozzle binds
-read-only: never its environment, where Traefik and Vector would read the key
-through container inspect. A new pair changes Dozzle's `selfhost.dozzle-pair`
-label, so the next `make reload` recreates it on the new files; `make
-dozzle-pair RENEW=1` makes one, and every agent refuses this Pi until its
-VM's `.env` has the new pair and its `make reload` has run.
+five years, as Dozzle's `generate-certs` does but starting the moment it is
+made, where Dozzle's starts an hour back, into `.env` as `DOZZLE_AGENT_CERT`
+and `DOZZLE_AGENT_KEY`; setup's env step runs it, and `make dozzle-pair` does
+for an older `.env`. The same two lines go into each agent VM's `.env`: one
+pair serves every agent, so whoever holds one agent VM's `.env`, or is root
+there, reads every other agent's containers as well. `host-prep.sh` writes them
+out as root's files in `/etc/selfhost-gateway/dozzle-pair/`, the key 0600,
+which Dozzle binds read-only: never its environment, where Traefik and Vector
+would read the key through container inspect. A new pair changes Dozzle's
+`selfhost.dozzle-pair` label, so the next `make reload` recreates it on the new
+files; `make dozzle-pair RENEW=1` makes one, and every agent refuses this Pi
+until its VM's `.env` has the new pair and its `make reload` has run.
 
 **An agent that can only read.** The agent does whatever a hub holding the
 pair asks: start, stop, remove, update, exec, attach and prune are each one
@@ -935,27 +937,35 @@ call, carried out as asked, and Dozzle's actions and shell switches live in
 the hub. So the agent reaches Docker through a socket proxy whose own policy
 allows the reads it makes and refuses everything else; a hub with actions
 on, holding the pair, was refused a stop, a restart, a remove and an update on
-the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007, and the
-agent's network starts nothing, so the notification webhooks and Cloud link a
-hub hands its agents go nowhere from there.
+the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007 and drops
+what the agent's network sends out of the VM, so the Cloud link a hub hands its
+agents reaches nothing from there, and a notification webhook, which Dozzle
+sends to any private address, reaches only Homarr and Jellystat on that
+network, whose ports the Pi's containers reach already.
 
 `DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
 `|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
-media checkout beside this one, `make validate` fails an agent that runs
-there and is not named here, one named here that does not run, a pair that
-differs between the two `.env` files, an agent on another Dozzle release than
-this one, and an agent port with no Uptime Kuma monitor; `make smoke` asks
-each named agent, with Dozzle's own `agent-test` from inside `gw-dozzle`,
-whether it accepts this pair and which release it runs.
+media checkout beside this one, `make validate` fails an agent that runs there
+and is not named here, one named here that does not run, a pair that differs
+between the two `.env` files, an agent running on another Dozzle release than
+this one, and an agent port with no Uptime Kuma monitor; `make smoke` holds the
+pair's files to `.env` and Dozzle's label to both, and asks each named agent,
+with Dozzle's own `agent-test` from inside `gw-dozzle`, whether it accepts this
+pair and which release it runs.
 
 What it costs: inspect carries each container's environment, so every
 secret the media VM passes as an environment variable, its VPN key among
 them, sits in Dozzle's memory here, beside the Pi's own. Dozzle shows the
 names of those variables and never their values while its shell is off,
-which `make validate` holds; the values are reachable by whoever runs code as
-Dozzle or as root on the Pi (AGENTS.md §7). `DOZZLE_REMOTE_HOSTS`, a remote
-Docker API, stays for a host that cannot run an agent, and offers none of
-this: no credential, and every call Docker serves.
+which `make validate` holds, since the `none` provider gives every caller the
+shell's role; the values are reachable by whoever runs code as Dozzle or as
+root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle, every container
+on `gw_edge` and `gw_socket` as well as the administrators (above), now reads
+the media VM's containers' logs as it reads the Pi's, pushes notification
+rules its agent runs, and can link a Dozzle Cloud account whose tools read
+every host's logs through Dozzle (AGENTS.md §7.41). `DOZZLE_REMOTE_HOSTS`, a
+remote Docker API, stays for a host that cannot run an agent, and offers none
+of this: no credential, and every call Docker serves.
 
 ## Vector — the archive Dozzle is not
 
