@@ -217,19 +217,20 @@ services:
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-Y", "off", "http://127.0.0.1:3000/api/healthcheck"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
     # The page the image ships was built with no settings, and a browser's
     # first visit only records the configuration's hash, so a start's first
-    # view drew the defaults. Rebuilt here, it holds them. The rebuild cannot
-    # be written back on a read-only root, so each logs one EROFS warning and
-    # is served from memory.
-    post_start:
-      - command: ["sh", "-c", "for i in $$(seq 30); do wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/revalidate && exit 0; sleep 2; done; exit 0"]
+    # view drew the defaults. The health check rebuilds it once per start, by
+    # Compose, by Docker's restart policy or at boot alike, before the first
+    # healthy result: /tmp is a tmpfs, empty at every start, so a marker there
+    # says this start's page is rebuilt. A failed rebuild is tried again at the
+    # next check and fails nothing. The rebuild cannot be written back on a
+    # read-only root, so each logs one EROFS warning and is served from memory.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1; [ -e /tmp/revalidated ] || ! wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/revalidate || touch /tmp/revalidated"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     security_opt:
       - no-new-privileges:true
     cap_drop:

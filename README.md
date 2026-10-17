@@ -267,6 +267,8 @@ matches the resolved address.
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's and Homarr's clients, invitations, the second factor
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard proxy's policy
 │   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
+│   │   ├── dozzle/           dozzle.yml, empty on purpose, so Dozzle never opens its setup wizard
+│   │   ├── nftables/         nftables.service's stop: the gateway's own tables, not flush ruleset
 │   │   └── crowdsec/         acquisition
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
@@ -300,6 +302,7 @@ matches the resolved address.
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
 ├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
+├── PLAN.md                   outstanding work, in order, each item with its owner
 └── docs/                     detailed reference, see index below
 ```
 

@@ -24,14 +24,18 @@ The Traefik access log is switched from stdout to
 `/var/log/traefik/access.log` in JSON format on a shared volume, with header
 capture reduced to `User-Agent` only — enough for the parsers, without logging
 cookies or authorisation headers. Query strings are kept, because CrowdSec's
-scenarios read them. One router writes no line at all: `searxng`, whose every
-search is in its URL, carries `observability.accessLogs: false`. CrowdSec
-loses little by it: every caller the route admits is inside `lan-only`, which
-CrowdSec's whitelist holds, and a DMZ host refused there is still logged on
-every other route it tries. Two sign-ins end at a URL holding a session
-token, Actual's `/openid-cb?token=` and Ghostfolio's `/<language>/auth/<JWT>`:
-the off-box copy blanks both, and the log and its archive keep them, as they
-keep every credential in a URL (AGENTS.md §7.34).
+scenarios read them. What Traefik answers itself is logged too
+(`addInternals`): the 418s of `homarr-refused` and `recovery-refused`, the
+dashboard, and the redirects to HTTPS. Two things write no line at all. The
+`ping` entry point, which Traefik's own health check, Homepage's status and
+Uptime Kuma's monitor ask, carries `observability.accessLogs: false`. And so
+does `searxng`, whose every search
+is in its URL; CrowdSec loses little by that: every caller the route admits is
+inside `lan-only`, which CrowdSec's whitelist holds, and a DMZ host refused
+there is still logged on every other route it tries. Two sign-ins end at a URL
+holding a session token, Actual's `/openid-cb?token=` and Ghostfolio's
+`/<language>/auth/<JWT>`: the off-box copy blanks both, and the log and its
+archive keep them, as they keep every credential in a URL (AGENTS.md §7.34).
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated` and
@@ -412,9 +416,13 @@ The list is IP geolocation by DB-IP (<https://db-ip.com>), used under
 
 ## security.txt
 
-`https://${DOMAIN}/.well-known/security.txt` and the same path on
-`www.${DOMAIN}` answer with an [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)
-file: where to report a vulnerability, and until when that holds.
+`https://www.${DOMAIN}/.well-known/security.txt` answers with an
+[RFC 9116](https://www.rfc-editor.org/rfc/rfc9116) file: where to report a
+vulnerability, and until when that holds. The router takes the same path on
+`${DOMAIN}` itself, but nothing gives that name an address: the private zone
+is AdGuard's `*.<domain>` rewrite, which does not match the apex, and the
+public zone has no address records. So from the LAN and from a peer, `www` is
+where it answers.
 
 ```
 Contact: ${SECURITY_CONTACT}
@@ -436,7 +444,10 @@ does, and takes that one path on those two names and nothing else.
 **The apex and `www` alone**, because they are where a reader asks, and
 because a path on every host would also answer on the admin routes' hosts
 from a looser chain, an exemption `make validate` refuses (AGENTS.md §5): only
-Authentik's own outpost prefix answers every host.
+Authentik's own outpost prefix answers every host. The apex answers only once
+something gives it an address, a rewrite of `<domain>` itself beside the
+wildcard; none is set here, since the standby seeds and checks the wildcard
+alone.
 
 **No `Canonical`, and no signature.** RFC 9116 tells a reader to distrust a
 file fetched from anywhere its `Canonical` lines do not name, so naming this
@@ -1089,18 +1100,20 @@ read it at `homepage:3000`, so they hold nothing and the browser asks
 - what the scenarios in simulation saw, which no bouncer acted on;
 - the bans in force from here, the detections' and those made by hand, and the
   community blocklist's size, as the LAPI counts them;
-- the five scenarios seen most and the five newest alerts, each from a
-  scenario in simulation marked so, and the five sources detected most, each
-  with its country and network.
+- the five scenarios seen most and the five newest alerts, named by scenario,
+  each from a scenario in simulation marked *(sim.)*, and the five sources
+  detected most, each with its country and network.
 
 Each summary replaces the last by a rename, so Homepage serves one or the
 other, never half; a run that cannot read CrowdSec leaves the last one, and
 *Updated* shows its age. Homepage serves only the files its public directory
 held at its start, so `host-prep.sh` seeds a placeholder before the stack
 step starts it. `make validate` fails a widget there that asks another address
-or carries anything but how to show the summary, and a mount there other than
-that volume, read-only; `make smoke` reads the summary through Homepage's own
-proxy, as a browser's request does, and fails one more than ten minutes old.
+or carries anything but how to show the summary, a mapping with a `target`,
+which would make each row a link, a status on a tile there, and a mount there
+other than that volume, read-only; `make smoke` reads the summary through
+Homepage's own proxy, as a browser's request does, and fails one more than ten
+minutes old.
 
 **Containers, read narrowly.** The Containers group has a tile for every
 container the stacks keep running, with its state, and its CPU, memory and
@@ -1149,9 +1162,12 @@ Traefik does, a foreign `Host` and the MCP endpoint.
 and a browser's first visit only records the configuration's hash: it rebuilds
 the page on a later visit that finds the hash changed. Without help a start's
 first visitors drew Homepage's defaults (observed: its title, "Homepage", in
-place of "Gateway"), so Compose's `post_start` rebuilds the page as soon as
-Homepage answers. The rebuild cannot be written back to the read-only root, so
-it is served from memory and logs one
+place of "Gateway"), and a reload did not mend it. So the health check rebuilds
+the page once per start, at its first pass, before the container reads
+healthy, whoever started it: Compose, Docker's restart policy after a crash or
+a dockerd restart, or a reboot. A marker in `/tmp`, a tmpfs every start begins
+without, says the rebuild is done. The rebuild cannot be written back to the
+read-only root, so it is served from memory and logs one
 `EROFS ... /app/.next/server/pages/en.html` warning; that warning is expected.
 After `make reload` changes a setting, a browser that has visited before
 rebuilds the page and reloads once by itself; a changed tile shows at the next
@@ -1161,6 +1177,7 @@ request.
 `config/static/homepage/purplecoral-header.jpg`, mounted read-only as one file
 where Homepage serves images, and drawn by `custom.css`. The browser asks
 `admin.${DOMAIN}` for it, and for nothing elsewhere: `make validate` fails a
-stylesheet that names any other address, or an image it names that Homepage
-is not given, read-only, from that directory. A changed image reaches Homepage
-at `make reload`.
+stylesheet that names any other address, in `url()`, `image-set()` or
+`@import` in any case, or holds a backslash escape, which could spell one; and
+one that names an image Homepage is not given, read-only, from that
+directory. A changed image reaches Homepage at `make reload`.

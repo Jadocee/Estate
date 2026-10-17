@@ -8,9 +8,10 @@
 
 global_defs {
     vrrp_version 2
-    # A script that fails keepalived's ownership checks is dropped silently and
-    # the instance runs on without it. failover-setup.sh installs root-owned
-    # copies and treats any complaint in the journal as a failed install.
+    # A script that is missing, or that keepalived_script cannot run, is
+    # dropped silently and the instance runs on without it. failover-setup.sh
+    # installs root-owned copies and treats any complaint in the journal as a
+    # failed install.
     enable_script_security
     script_user keepalived_script
     # Adverts must keep their one-second cadence while AdGuard rebuilds filters.

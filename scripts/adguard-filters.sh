@@ -53,10 +53,19 @@ if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
   cat <<'ASK'
 AdGuard's admin credentials are not in .env (ADGUARD_USER, ADGUARD_PASSWORD).
 They are the ones you set in the setup wizard. Enter them for this run, or add
-them to .env so the schedule and setup can apply lists unattended.
+them to .env so setup.sh's filters step can apply lists unattended.
 ASK
-  read -r -p "AdGuard username: " ADGUARD_USER
-  read -r -s -p "AdGuard password: " ADGUARD_PASSWORD; echo
+  # With no terminal the reads meet end of input; logging in with nothing would
+  # spend one of the five failed logins AdGuard allows this host, which
+  # smoke.sh and standby-sync.sh share, and blame the wizard's account.
+  if ! read -r -p "AdGuard username: " ADGUARD_USER || [[ -z "${ADGUARD_USER}" ]] ||
+     ! read -r -s -p "AdGuard password: " ADGUARD_PASSWORD || [[ -z "${ADGUARD_PASSWORD}" ]]; then
+    echo
+    echo "No AdGuard credentials given, so nothing was asked of AdGuard. Set ADGUARD_USER and" >&2
+    echo "ADGUARD_PASSWORD in .env, or run 'make adguard-filters' at a terminal." >&2
+    exit 1
+  fi
+  echo
 fi
 
 COOKIES="$(mktemp)"

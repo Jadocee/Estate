@@ -8,10 +8,11 @@
 # the router advertises PI_LAN_IP, and this removes whatever an earlier run
 # installed, so no keepalived is left holding an address nothing advertises.
 #
-# keepalived drops a track script that is missing or fails its ownership
-# checks and carries on with no health check at all: running, holding the VIP,
-# and wrong. So a configuration that does not test clean is never installed,
-# and the journal is read afterwards for the complaints that do not stop it.
+# keepalived drops a track script that is missing, or that its script user
+# cannot run, and carries on with no health check at all: running, holding the
+# VIP, and wrong. So a configuration that does not test clean is never
+# installed, and the journal is read afterwards for the complaints that do not
+# stop it.
 #
 # Idempotent: safe to re-run after changing .env or the template.
 set -euo pipefail
@@ -176,7 +177,9 @@ render_trees "${ROOT}" "${STAGE}" keepalived >/dev/null
 
 # Copies, root-owned all the way down, never symlinks into the checkout: the
 # script runs as keepalived_script, and a path it could write would let it
-# rewrite the probe that decides who answers the LAN's DNS.
+# rewrite the probe that decides who answers the LAN's DNS. keepalived 2.3.3
+# checks a script's permissions only when it would run it as root
+# (lib/notify.c), so these modes, set again at every run, are the only check.
 mkdir -p "${CONF_DIR}"
 chown root:root "${CONF_DIR}"
 chmod 0755 "${CONF_DIR}"

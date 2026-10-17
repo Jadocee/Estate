@@ -1250,12 +1250,26 @@ for f, doc in sorted(docs.items()):
 
 # custom.css asks the browser for nothing but those images: any other address
 # it names is fetched by every administrator's browser at each visit, and one
-# Homepage does not serve leaves the header empty.
+# Homepage does not serve leaves the header empty. CSS reads function and
+# at-rule names in any case, needs no space between @import and its string,
+# takes bare strings in image-set() (a type() there names a format, not an
+# address), and decodes a backslash escape anywhere, so u\72l( is url(: an
+# escape is refused outright.
 if "custom.css" not in missing:
     css = re.sub(r"/\*.*?\*/", "", open(os.path.join(tree, "custom.css"), encoding="utf-8", errors="replace").read(),
                  flags=re.S)
-    refs = ["".join(m) for m in re.findall(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)""", css)]
-    refs += re.findall(r"""@import\s+["']([^"']*)["']""", css)
+    if "\\" in css:
+        problems.append("homepage/custom.css carries a backslash escape, which can spell url( or an address this check "
+                        "cannot read: write it out")
+    refs = ["".join(m) for m in re.findall(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)""", css, re.I)]
+    refs += ["".join(m) for m in re.findall(r"""@import\s*(?:"([^"]*)"|'([^']*)')""", css, re.I)]
+    for m in re.finditer(r"image-set\(", css, re.I):
+        depth, end = 1, m.end()
+        while end < len(css) and depth:
+            depth += {"(": 1, ")": -1}.get(css[end], 0)
+            end += 1
+        refs += ["".join(q) for q in re.findall(r""""([^"]*)"|'([^']*)'""", re.sub(r"(?i)(?:url|type)\([^)]*\)", "",
+                                                                                css[m.end():end]))]
     for ref in refs:
         if ref.startswith(("data:", "#")):
             continue
@@ -1283,6 +1297,14 @@ def origin(url):
         return None
 
 
+# Homepage makes each row of a customapi mapping with a target a link to that
+# address, the row's fields put in it.
+def targets(node):
+    if isinstance(node, dict):
+        return "target" in node or any(targets(v) for v in node.values())
+    return isinstance(node, list) and any(targets(v) for v in node)
+
+
 tiles = summaries = 0
 groups = docs.get("services.yaml") or []
 for group in groups if isinstance(groups, list) else [groups]:
@@ -1292,6 +1314,16 @@ for group in groups if isinstance(groups, list) else [groups]:
                 tile = tile if isinstance(tile, dict) else {}
                 tiles += 1
                 widgets = ([tile["widget"]] if "widget" in tile else []) + list(tile.get("widgets") or [])
+                # A tile of the summary alone links nowhere, so the route check
+                # leaves it out, and a status there would ask what nothing
+                # holds: it carries none.
+                if not tile.get("href") and widgets and all(
+                        isinstance(w, dict) and w.get("type") == "customapi" for w in widgets):
+                    for k in ("siteMonitor", "ping"):
+                        if k in tile:
+                            problems.append("homepage tile %s shows the summary of CrowdSec alone, links nowhere, and "
+                                            "its %s asks %s: a tile that links nowhere carries no status"
+                                            % (name, k, tile[k]))
                 for w in widgets:
                     w = w if isinstance(w, dict) else {}
                     if w.get("type") == "customapi":
@@ -1302,6 +1334,10 @@ for group in groups if isinstance(groups, list) else [groups]:
                                             "type, url, refreshInterval, display and mappings alone, and holds "
                                             "nothing" % (name, w.get("url") or "nothing", ", ".join(sorted(w)),
                                                          SUMMARY_URL))
+                        elif targets(w.get("mappings")):
+                            problems.append("homepage tile %s's customapi widget gives its mappings a target, which "
+                                            "makes each row a link to that address, the row's fields in it: the "
+                                            "Security group's tiles link nowhere" % name)
                         else:
                             summaries += 1
                         continue
@@ -1327,13 +1363,21 @@ if summaries:
     if not summary:
         problems.append("the Security group's %d widgets read %s, and homepage mounts no gw_dashboard_security at "
                         "%s, so each answers 404" % (summaries, SUMMARY_URL, SUMMARY_DIR))
-    prep = open(os.path.join(root, "scripts/host-prep.sh")).read()
-    if not re.search(r"(?m)^\s+gw_dashboard_security$", prep) or "scripts/crowdsec-summary.sh\" --seed" not in prep:
+    # A line commented out is not there. bash ends a line at a # that starts a
+    # word; systemd reads only a whole line as a comment, and hands a later #
+    # and what follows to the command, so a unit's line must match whole.
+    def lines(path):
+        return [l.strip() for l in open(os.path.join(root, path)).read().splitlines()]
+
+    def bash(path):
+        return [re.sub(r"(?:^|[ \t])#.*", "", l).strip() for l in lines(path)]
+    prep = bash("scripts/host-prep.sh")
+    if "gw_dashboard_security" not in prep \
+            or not any('scripts/crowdsec-summary.sh" --seed' in l for l in prep):
         problems.append("host-prep.sh does not make gw_dashboard_security and seed it with crowdsec-summary.sh "
                         "--seed, so Homepage starts with no summary to serve, and answers 404 until it restarts")
-    sched = open(os.path.join(root, "scripts/schedule.sh")).read()
-    if "ExecStart=${ROOT}/scripts/crowdsec-summary.sh\n" not in sched \
-            or "enable --now gateway-crowdsec-summary.timer" not in sched:
+    if "ExecStart=${ROOT}/scripts/crowdsec-summary.sh" not in lines("scripts/schedule.sh") \
+            or not any("enable --now gateway-crowdsec-summary.timer" in l for l in bash("scripts/schedule.sh")):
         problems.append("schedule.sh installs no gateway-crowdsec-summary.timer running crowdsec-summary.sh, so "
                         "the Security group shows the placeholder for ever")
 print("\n".join("FAIL " + p for p in problems) or "OK %d %s %d" % (tiles, ",".join(sorted(served)) or "-", summaries))
@@ -5483,8 +5527,9 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "Homarr's client returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
       "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; at "
       "%s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
-      "security.txt answers on %s alone; and the admin dashboard on admin.%s alone, its %d links each reaching a "
-      "route from %s, and each status asking what that route's monitor asks, or with none its backend"
+      "security.txt's router takes its path on %s alone; and the admin dashboard on admin.%s alone, its %d links "
+      "each reaching a route from %s, and each status asking what that route's monitor asks, or with none its "
+      "backend"
       % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_host,
          ", ".join(recovery_hosts),
          " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr))
@@ -6938,7 +6983,7 @@ def keepalived(path):
         return None
     lines = []
     for line in raw.decode(errors="replace").splitlines():
-        line = re.split(r"[#!]", line, 1)[0].strip()
+        line = re.split(r"[#!]", line, maxsplit=1)[0].strip()
         if line:
             lines.append(re.sub(r"\s+", " ", re.sub(r"\$\{(\w+)\}", r"<\1>", line)))
     text = "\n".join(lines)
@@ -7187,7 +7232,7 @@ sibling_parity() {
 # model, and the declared Authentik state and monitors. The secrets the
 # clients' comparison reads are this .env's, which load_env has exported.
 import json, os, pathlib, re, sys
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 repo, template = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 label, hostvar, profvar = os.environ["LABEL"], os.environ["HOSTVAR"], os.environ["PROFVAR"]
@@ -7420,7 +7465,35 @@ if os.environ["CLIENTS"] == "1":
             if ids or secrets:
                 signs_in[key] = (ids, secrets)
         GENERIC = {"authorize", "token", "userinfo", "introspect", "revoke", "device"}
-        wrong, notes = [], []
+
+        # The return address an app sends when no *_REDIRECT_URL or
+        # *_CALLBACK_URL names it, derived as the app derives it: Actual's
+        # new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME),
+        # Ghostfolio's ROOT_URL + "/api/auth/oidc/callback" unless its
+        # OIDC_CALLBACK_URL names one, and linkding's (mozilla-django-oidc) the
+        # host it was asked at + LD_CONTEXT_PATH + "oidc/callback/". Each is a
+        # list of (address, or None for a base not given, how it is built);
+        # None for an app this does not know.
+        def built_returns(svc, names):
+            m = re.fullmatch(r"(?:docker\.io/)?([^@:]+(?::\d+/[^@:]+)?)(?::[\w.-]+)?(?:@\S+)?",
+                             str(svc.get("image") or ""))
+            image = m.group(1) if m else ""
+            env = {k: re.sub(DOMAIN_REF, domain, v) for k, v in svc["environment"].items()}
+            if image == "actualbudget/actual-server":
+                base = env.get("ACTUAL_OPENID_SERVER_HOSTNAME")
+                return [(urljoin(base, "/openid/callback") if base else None,
+                         "/openid/callback on ACTUAL_OPENID_SERVER_HOSTNAME")]
+            if image == "ghostfolio/ghostfolio":
+                if env.get("OIDC_CALLBACK_URL"):
+                    return []
+                base = env.get("ROOT_URL")
+                return [(base + "/api/auth/oidc/callback" if base else None, "ROOT_URL + /api/auth/oidc/callback")]
+            if image == "sissbruecker/linkding":
+                return [("https://%s/%soidc/callback/" % (h, env.get("LD_CONTEXT_PATH", "")),
+                         "the host it is asked at + LD_CONTEXT_PATH + oidc/callback/") for h in sorted(names)]
+            return None
+
+        wrong, notes, unreturned = [], [], []
         for cname, c in sorted(clients.items()):
             returns = {entry.partition(" ")[2] for entry in c.get("redirect_uris") or []}
             targets = sorted({(behind.get(router), router) for router, names in hosts.items()
@@ -7448,6 +7521,7 @@ if os.environ["CLIENTS"] == "1":
                     if slug != c["app"]:
                         wrong.append("%s's %s asks Authentik's application %s, and client %s is application %s"
                                      % (name, key, slug, cname, c["app"]))
+                named = False
                 for k, v in sorted(environment.items()):
                     if k.upper().endswith("ISSUER") and not re.fullmatch(
                             r"https://auth\.%s/application/o/%s/" % (DOMAIN_REF, re.escape(str(c["app"]))), v):
@@ -7455,6 +7529,7 @@ if os.environ["CLIENTS"] == "1":
                                      "Authentik names in every token of client %s, trailing slash included"
                                      % (name, key, k, v, c["app"], cname))
                     if re.search(r"(?:^|_)(?:REDIRECT|CALLBACK)_UR[IL]$", k.upper()) and "LOGOUT" not in k.upper():
+                        named = True
                         url = re.sub(DOMAIN_REF, domain, v)
                         if url not in returns:
                             wrong.append("%s's %s returns to %s (%s), which client %s does not allow: it allows %s"
@@ -7466,6 +7541,16 @@ if os.environ["CLIENTS"] == "1":
                             wrong.append("%s's %s asks for %s (%s), which client %s maps no claim to: Authentik "
                                          "answers nothing for a scope its provider has no mapping for"
                                          % (name, key, ", ".join(missing), k, cname))
+                built = built_returns(theirs[key], hosts.get(router, set()))
+                if built is None and not named:
+                    unreturned.append(key)
+                for url, how in built or []:
+                    if url is None:
+                        wrong.append("%s's %s builds its return address as %s, and its environment gives it no base"
+                                     % (name, key, how))
+                    elif url not in returns:
+                        wrong.append("%s's %s returns to %s (%s), which client %s does not allow: it allows %s"
+                                     % (name, key, url, how, cname, ", ".join(sorted(returns))))
                 if values.get("%s_SSO_CLIENT_ID" % app) != c["client_id"]:
                     wrong.append("%s's %s gives %s_SSO_CLIENT_ID %r, not %r, client %s's ID" % (
                         name, source.name, app, values.get("%s_SSO_CLIENT_ID" % app), c["client_id"], cname))
@@ -7484,12 +7569,16 @@ if os.environ["CLIENTS"] == "1":
             print("FAIL " + w)
         for n in notes:
             print("NOTE " + n)
+        if unreturned:
+            print("NOTE the return addresses of %s's %s NOT compared - no *_REDIRECT_URL or *_CALLBACK_URL names one, "
+                  "and this check does not know how the image builds it" % (name, ", ".join(sorted(set(unreturned)))))
         if not wrong:
             print("OK   %s" % ("the %d OpenID clients returning to %s's routes (%s) are the ones its services sign in "
                                "with: each ID, as its %s has it, each issuer and endpoint under the client's own "
-                               "application, each return address and scope the client allows%s"
+                               "application, each %sscope the client allows%s"
                                % (len(served), name, ", ".join(sorted(served.values())),
                                   ".env" if envfile.is_file() else ".env.example",
+                                  "" if unreturned else "return address, named or as the app builds it, and ",
                                   ", and each secret this .env's" if envfile.is_file() and not notes else "")
                                if served else "no OpenID client returns to %s's routes, and none of its services "
                                "signs in through one" % name))

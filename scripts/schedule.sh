@@ -126,11 +126,12 @@ systemctl enable --now gateway-log-prune.timer
 # The admin dashboard's Security group: CrowdSec's last day and its active
 # decisions, as the file Homepage serves from gw_dashboard_security
 # (scripts/crowdsec-summary.sh). Every two minutes, at half past, clear of the
-# jobs that start on the minute. No OnFailure= and no push monitor: it is a
-# view, a run that fails leaves the last summary in place, and the dashboard
-# shows how old that is. CrowdSec's own outage is the smoke test's and the
-# heartbeat's to raise. One run now, so the dashboard need not wait for the
-# first tick.
+# jobs that start on the minute: AccuracySec=1s holds it there, since with the
+# default of a minute systemd may fire it with them. No OnFailure= and no push
+# monitor: it is a view, a run that fails leaves the last summary in place, and
+# the dashboard shows how old that is. CrowdSec's own outage is the smoke
+# test's and the heartbeat's to raise. One run now, so the dashboard need not
+# wait for the first tick.
 cat >/etc/systemd/system/gateway-crowdsec-summary.service <<CSSUMMARY
 [Unit]
 Description=Summarise CrowdSec for the admin dashboard's Security group
@@ -150,6 +151,7 @@ Description=Two-minute summary of CrowdSec for the admin dashboard
 
 [Timer]
 OnCalendar=*:0/2:30
+AccuracySec=1s
 Persistent=false
 
 [Install]

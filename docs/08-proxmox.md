@@ -316,8 +316,9 @@ unless an alias named `local_network` says otherwise. So:
    - The input policy stays DROP.
    - The node's own Firewall option is already Yes.
    - The VMs are unaffected: each VM's firewall is a separate switch, off
-     until its guest asks for one. The media VM's does, once it runs
-     (selfhost-media's docs/01-proxmox.md, section 6).
+     until its guest asks for one. Each of the three asks, once it runs:
+     `make proxmox-firewall` there prints it (docs/01-proxmox.md, section 6,
+     in selfhost-media, selfhost-apps and selfhost-personal).
 5. **Prove it:**
    - in the Shell, `pve-firewall localnet` reports `local_network` as user
      defined;
@@ -329,6 +330,11 @@ unless an alias named `local_network` says otherwise. So:
 
 If the UI stops answering you, recover at the host's own console:
 `pve-firewall stop`, correct the alias or the set, then `pve-firewall start`.
+Once the media VM holds the GTX 1070 Ti, that screen is dark from the moment
+the kernel starts (section 2), so a mistake made then, at a re-check after an
+upgrade (section 11) say, has no console: bring the screen back for one boot
+with selfhost-media's GRUB edit (its docs/01-proxmox.md, section 3), and
+correct the firewall there.
 
 ## 9. Notifications, optional
 

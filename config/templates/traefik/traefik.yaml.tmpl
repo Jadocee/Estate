@@ -9,6 +9,11 @@ accessLog:
   filePath: /var/log/traefik/access.log
   format: json
   bufferingSize: 0
+  # What Traefik answers itself is logged too: the 418s of homarr-refused and
+  # recovery-refused, the dashboard and the redirects to HTTPS, which without
+  # this reach neither CrowdSec nor the archive. The ping entry point below
+  # logs nothing, or every health check would be a line (AGENTS.md §5).
+  addInternals: true
   fields:
     headers:
       defaultMode: drop
@@ -44,6 +49,11 @@ ping:
 entryPoints:
   ping:
     address: ":8081"
+    # Asked by Traefik's own health check every 30 seconds, and by Homepage's
+    # status and Uptime Kuma's monitor besides; addInternals above would log
+    # each of them.
+    observability:
+      accessLogs: false
     http:
       aliasHeadersStrategy: delete
   web:

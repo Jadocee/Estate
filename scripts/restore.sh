@@ -640,6 +640,11 @@ restore_exit() {
   fi
 }
 trap restore_exit EXIT
+# Killed by a signal, bash runs that trap with $? 0 and so says nothing; exiting
+# with the signal's own code says it (Ctrl-C, a lost session, a stop).
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Stopping the stack takes AdGuard with it. Handed over, the standby answers the
 # LAN throughout; if anything below fails, it keeps answering, and the exit
@@ -771,7 +776,7 @@ fi
 
 cat <<'DONE'
 
-Restored. Two things are not in the backup and may need attention:
+Restored. Three things are not in the backup and may need attention:
 
   - .env, unless BACKUP_AGE_RECIPIENT was set when the backup was taken
     (decrypt with: (umask 077; age -d -i <key> -o .env env.age), which
