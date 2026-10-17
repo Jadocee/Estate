@@ -12,11 +12,11 @@ Dozzle and Vector (live logs, the media VM's through Dozzle's agent there, and a
 durable archive), Uptime Kuma (every route,
 service and scheduled job watched, with its monitors declared in the
 repository), Homepage (the admin dashboard: every admin tool's link and live
-status, Uptime Kuma's tally, a Security group summarising CrowdSec, every
+status, Dozzle's in its container tile, Uptime Kuma's tally, a Security group summarising CrowdSec, every
 container's state, and the Pi's own figures, holding no credential), and
 docker-socket-proxy (no raw socket
-exposure), with a narrower one for the dashboard: the container list and its
-stats, and nothing else.
+exposure), with narrower ones for the dashboard, the container list and its
+stats and nothing else, and for Dozzle, its reads and no write.
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN under `${DOMAIN}`, a private

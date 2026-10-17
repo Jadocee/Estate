@@ -307,6 +307,14 @@ for entry in "${NETWORKS[@]}"; do
       echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
       exit 1
     fi
+    # So is internal: gw_identity, gw_socket and gw_logs keep their members off
+    # any way out, and a gw_dozzle made internal could dial no agent.
+    if [[ "$(docker network inspect -f '{{.Internal}}' "$name" 2>/dev/null)" != "$internal" ]]; then
+      echo "Network ${name} has internal $(docker network inspect -f '{{.Internal}}' "$name" 2>/dev/null), not ${internal}." >&2
+      echo "Recreate the network:" >&2
+      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+      exit 1
+    fi
   else
     # An explicit --ipv6=false discards a default-network-opts enabling IPv6,
     # whether in daemon.json or in a daemon not restarted since it was removed

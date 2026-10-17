@@ -16,8 +16,10 @@
 # none.
 # AGENTS.md §7.9 records why this exists — every other check here is static.
 #
-# Read-only apart from one cached fetch through Squid, one throwaway container
-# on gw_socket, which asks the socket proxy what it serves, a two-minute
+# Read-only apart from one cached fetch through Squid, throwaway containers:
+# one on gw_socket, which asks the socket proxy what it serves, one on
+# gw_logs, which asks Dozzle whether its setup window is shut, and a few on
+# gw_edge and gw_socket, which must not reach Dozzle at all; a two-minute
 # CrowdSec decision for a documentation address, deleted before the run ends
 # though its alert stays in CrowdSec's history, two datagrams forged onto
 # loopback, and, under --strict as root, the time it listed the containers;
@@ -1019,9 +1021,11 @@ else
   dz_reached=""; dz_unprobed=""
   for net in gw_edge gw_socket; do
     for target in dozzle gw-dozzle ${dz_addrs}; do
+      # Any answer is a reach: /healthcheck answers 500 while Dozzle's proxy is
+      # down or full, which wget reports as a failure.
       if reply="$(timeout 30 docker run --rm --pull never --network "${net}" --read-only --cap-drop ALL \
           --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
-          -q -T 5 -O - "http://${target}:8080/healthcheck" </dev/null 2>&1)"; then
+          -q -S -T 5 -O - "http://${target}:8080/healthcheck" </dev/null 2>&1)" || [[ "${reply}" == *"HTTP/"* ]]; then
         dz_reached+="${net} to ${target}, "
       elif [[ "${reply}" == *"Error response from daemon"* || "${reply}" == *"Unable to find image"* ]]; then
         dz_unprobed+="${net} "
@@ -1057,13 +1061,14 @@ else
     pass "gw-dozzle-socket-proxy runs config/static/socket-proxy/dozzle.cfg as it stands"
   fi
   dz_sock="$(docker volume inspect -f '{{.Mountpoint}}' gw_dozzle_socket 2>/dev/null)/docker.sock"
-  if [[ ${EUID} -ne 0 ]]; then
+  if [[ ${EUID} -eq 0 ]]; then testq=(test); pyq=(python3); else testq=(sudo -n test); pyq=(sudo -n python3); fi
+  if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
     skip "what Dozzle's socket proxy serves — its socket is root's alone; re-run with sudo"
-  elif [[ ! -S "${dz_sock}" ]]; then
+  elif ! "${testq[@]}" -S "${dz_sock}"; then
     bad "Dozzle's socket proxy was not probed — no socket at ${dz_sock}"
   else
     # Each request through the socket, its status printed; 000 when none came.
-    dz_policy="$(python3 -I - "${dz_sock}" gw-dozzle <<'DZPOLICY'
+    dz_policy="$("${pyq[@]}" -I - "${dz_sock}" gw-dozzle <<'DZPOLICY'
 import http.client, socket, sys
 path, cid = sys.argv[1:3]
 class Unix(http.client.HTTPConnection):
@@ -1123,28 +1128,31 @@ if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
     skip "whether Dozzle's agents accept its pair — gw-dozzle does not exist"
   else
     pair_dir=/etc/selfhost-gateway/dozzle-pair
-    if [[ ${EUID} -ne 0 ]]; then
+    # The files are root's alone: root reports their owners, modes and hashes,
+    # and the hashes of .env's pair are taken here, from the environment
+    # load_env exported, so the key reaches no argument, which every local
+    # account can read in /proc.
+    if [[ ${EUID} -eq 0 ]]; then statq=(stat); sumq=(sha256sum); else statq=(sudo -n stat); sumq=(sudo -n sha256sum); fi
+    if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
       skip "whether ${pair_dir} holds .env's pair, root's with the key 0600 — its files are root's alone; re-run with sudo"
     else
-      pair_state="$(stat -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
-      # From the environment load_env exported, never an argument, which every
-      # local account can read in /proc.
-      pair_files="$(python3 -I - "${pair_dir}" <<'PAIRFILES'
-import base64, os, sys
+      pair_state="$("${statq[@]}" -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
+      pair_sums="$("${sumq[@]}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | awk '{print $1}' | xargs)"
+      pair_want="$(python3 -I - <<'PAIRFILES'
+import base64, hashlib, os
 def pem(value, kind):
     body = base64.b64encode(base64.b64decode(value)).decode()
     return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(body[i:i + 64] for i in range(0, len(body), 64)), kind)
 try:
-    files = [open(os.path.join(sys.argv[1], n)).read() for n in ("cert.pem", "key.pem")]
-    want = [pem(os.environ.get(k, ""), kind) for k, kind in (("DOZZLE_AGENT_CERT", "CERTIFICATE"), ("DOZZLE_AGENT_KEY", "PRIVATE KEY"))]
-except (OSError, ValueError):
-    files, want = None, []
-print("same" if files == want else "differ")
+    print(" ".join(hashlib.sha256(pem(os.environ.get(k, ""), kind).encode()).hexdigest()
+                   for k, kind in (("DOZZLE_AGENT_CERT", "CERTIFICATE"), ("DOZZLE_AGENT_KEY", "PRIVATE KEY"))))
+except ValueError:
+    print("unreadable")
 PAIRFILES
 )"
       if [[ "${pair_state}" != "root 700 root 644 root 600 " ]]; then
         bad "Dozzle's pair in ${pair_dir} is not root's, 0700 with the key 0600 (${pair_state:-missing}): sudo ./scripts/host-prep.sh writes it"
-      elif [[ "${pair_files}" != same ]]; then
+      elif [[ -z "${pair_sums}" || "${pair_sums}" != "${pair_want}" ]]; then
         bad "Dozzle's pair in ${pair_dir} is not .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY: make reload writes it and recreates Dozzle on it"
       else
         pass "${pair_dir} holds .env's pair, root's, with the key 0600"

@@ -825,8 +825,10 @@ adds two steps that no variable locks: attaching a remote agent, which has
 Dozzle dial whatever address it is given and keep it, and minting an agent
 certificate with its private key. Anyone who reaches Dozzle is Traefik's
 callers past `chain-admin` and Uptime Kuma, the one other container on
-`gw_logs`; until 2026-10-17 it was every container on `gw_edge` and
-`gw_socket` as well. Upstream's guarantee that "a reboot or an
+`gw_logs`, and no process on the Pi but root's, through Docker, since
+`gateway.nft` drops this host's own traffic to its port; until 2026-10-17 it
+was every container on `gw_edge` and `gw_socket`, and every local account,
+as well. Upstream's guarantee that "a reboot or an
 image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
 so every start would be a fresh install.
 
@@ -856,21 +858,22 @@ v11.0 did, and Dozzle's own bridge reaches no internet to link through.
 
 Two things it would do on its own are off. The image-update check that arrived
 in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
-`GET /images/{id}/json`, which the proxy denies (`IMAGES=0`), so at its default
-it fails on every container view. `DOZZLE_IMAGE_CHECK_MODE: "off"` removes the
-endpoint and the UI affordances; the repair is not `IMAGES=1`, which would
-widen the proxy and have an admin container send HEAD requests to public
-registries. v11 added a second call the proxy denies — `ServiceList`, reached
-from the container list — and that one needs nothing done: it returns early
-unless the host is a swarm manager, and logs at Debug rather than ERROR, so it
-never fires here and never reaches the archive. `SERVICES=1` would be the same
-mistake as `IMAGES=1`, for a feature this host cannot use at all. v11.1 adds a
+`GET /images/{id}/json`, which its proxy refuses (`dozzle.cfg` allows no image
+path), so at its default it fails on every container view.
+`DOZZLE_IMAGE_CHECK_MODE: "off"` removes the endpoint and the UI affordances;
+the repair is not allowing images in `dozzle.cfg`, which would widen the proxy
+and have an admin container send HEAD requests to public registries. v11 added
+a second call the proxy refuses — `ServiceList`, reached from the container
+list — and that one needs nothing done: it returns early unless the host is a
+swarm manager, and logs at Debug rather than ERROR, so it never fires here and
+never reaches the archive. Allowing services would be the same mistake as
+allowing images, for a feature this host cannot use at all. v11.1 adds a
 third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
 inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
-denial without logging it. Nothing needs doing. v11.3 adds a fourth,
+refusal without logging it. Nothing needs doing. v11.3 adds a fourth,
 `GET /system/df` for volume sizes, at most every 20 minutes while a page is
-open; Dozzle logs the denial at Debug and shows no reclaimable space, and
-`SYSTEM=1` would be the same mistake again.
+open; Dozzle logs the refusal at Debug and shows no reclaimable space, and
+allowing it would be the same mistake again.
 
 v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
 a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
@@ -933,7 +936,14 @@ it shares a network with nothing but what must reach it:
   ping, version and info, and 403 for everything else
   (`config/static/socket-proxy/dozzle.cfg`). So Dozzle is off `gw_socket`,
   where Traefik, Vector and the shared proxy are, and that proxy serves it
-  nothing.
+  nothing. It holds 4000 connections, upstream's number: Dozzle keeps one per
+  running container for six hours after a page asked for stats, and one per
+  container for each host or stack page open, and at 64 three pages filled
+  it and failed Dozzle's health check (observed).
+- **This host's own traffic** to Dozzle's port on either bridge is dropped in
+  `gateway.nft`'s output chain. wg-easy, in the host's namespace, and any local
+  account would otherwise open it at Dozzle's address: Docker's isolation
+  covers forwarded traffic alone. Root still reaches it through Docker.
 
 Until 2026-10-17 Dozzle sat on `gw_edge` and `gw_socket`, where Squid,
 AdGuard, Authentik's server, Vector, Homepage, security.txt and the shared
@@ -1003,8 +1013,9 @@ which `make validate` holds, since the `none` provider gives every caller the
 shell's role; the values are reachable by whoever runs code as Dozzle or as
 root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle reads the media
 VM's containers' logs as it reads the Pi's, and pushes notification rules its
-agent runs: the administrators past `chain-admin` and Uptime Kuma, and no
-other container ("Dozzle's network", above; AGENTS.md §7.41).
+agent runs: the administrators past `chain-admin` and Uptime Kuma, no other
+container, and no process on the Pi but root's ("Dozzle's network", above;
+AGENTS.md §7.41).
 `DOZZLE_REMOTE_HOSTS`, a remote Docker API, stays for a host that cannot run
 an agent, and offers none of this: no credential, and every call Docker
 serves.
@@ -1084,7 +1095,9 @@ a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
 `bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
 `DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
 tag, with the marked block added; either way its block must keep a
-container's `stats`, which Dozzle reads and the Pi's copy no longer serves.
+container's `stats`, which Dozzle reads and the Pi's copy no longer serves,
+and its environment `INFO=1`, which Dozzle asks every remote host for at
+start, logging an error without it.
 
 ## Uptime Kuma — what watches between the checks
 
@@ -1180,7 +1193,9 @@ stopped recording its checks
 ## Homepage — the admin dashboard
 
 `admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
-tool, with its link and a live status, Uptime Kuma's tally of monitors up and
+tool, with its link and, for each Homepage can reach, a live status (Dozzle,
+on `gw_logs`, shows its health in Containers instead), Uptime Kuma's tally of
+monitors up and
 down, a Security group summarising CrowdSec, a tile for every container the
 gateway runs with its state, and above them the Pi's own CPU, memory, disk,
 temperature and uptime. It is Homepage,
@@ -1242,7 +1257,8 @@ minutes old.
 container the stacks keep running, with its state, and its CPU, memory and
 traffic when the state is selected. Homepage asks Docker for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
-`GET /containers/{id}/json` to Traefik, Dozzle and Vector, and its `Config.Env`
+`GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
+which serves it to Dozzle, and its `Config.Env`
 is every container's environment, secrets included. Homepage v2.5.0 needs only
 the container list, whose health filters give each state, and one-shot stats. So
 the dashboard's proxy answers `GET /containers/json` and

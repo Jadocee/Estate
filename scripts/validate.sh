@@ -3885,6 +3885,16 @@ else:
             dozzled.append("forward %s Dozzle's %s to the VMs%s" % (
                 {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
                 to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+# Nor does this host open Dozzle's port, at its address on either bridge: its
+# own processes take output, which Docker's isolation does not cover.
+dozzle_nets = [(b, n) for b, n in bridges if b in ("gw-logs", "gw-dozzle")]
+if len(dozzle_nets) != 2:
+    dozzled.append("host-prep.sh does not create both gw-logs and gw-dozzle, so who on this host reaches Dozzle is "
+                   "unverified")
+outp = chain("output")
+for name, net in dozzle_nets:
+    must_drop(dozzled, "output", outp, packets([("lo", host(env["PI_LAN_IP"]))], net, "tcp", [8080], name),
+              lambda p: "this host to Dozzle's port on %s, %s" % (p["oif"], to(p)))
 print("\n".join("DOZZLE " + e for e in dozzled))
 # And nothing else, on any bridge: Squid's 3128 among them, so a DMZ host
 # cannot use the proxy even when configured to.
@@ -4141,13 +4151,14 @@ ORDERPY
   # Dozzle asks no one to sign in, so its own bridge reaches its agents and
   # remote hosts on the VMs, on 7007 and 2375, and nothing else: not the
   # internet, where it would link Dozzle Cloud for whoever reached it, nor
-  # another LAN host, port or container.
+  # another LAN host, port or container. Nor does this host's own traffic,
+  # wg-easy's among it, reach Dozzle's port.
   if [[ -n "${dozzle_egress}" ]]; then
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${dozzle_egress}"
   else
-    pass "gw-dozzle reaches the VMs on 7007 and 2375 alone, and nothing else by any protocol"
+    pass "forward passes gw-dozzle to the VMs on 7007 and 2375 alone, and nothing else by any protocol, and this host opens Dozzle's port on neither of its bridges"
   fi
 
   # Sources the Pi can vouch for. Nothing checks a source on its way in, so a
@@ -5999,7 +6010,8 @@ import json, os, re, sys, yaml
 
 compose, root, tree = sys.argv[1:4]
 try:
-    services = json.load(open(compose))["services"]
+    model = json.load(open(compose))
+    services = model["services"]
 except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
 problems = []
@@ -6066,12 +6078,16 @@ else:
                         "volume are all it needs" % ", ".join(str(v.get("target")) for v in mounts))
     else:
         key, socket_dir = vols[0]["source"], vols[0]["target"]
+        # By the volume's name, not its key: another key can name the same one.
+        volname = {k: (v or {}).get("name") or k for k, v in (model.get("volumes") or {}).items()}
         sharers = sorted(name for name, s in services.items() for v in s.get("volumes") or []
-                         if v.get("type") == "volume" and v.get("source") == key)
+                         if v.get("type") == "volume" and volname.get(v.get("source"), v.get("source")) ==
+                         volname.get(key, key))
         if sharers != ["dashboard-socket-proxy", "homepage"]:
             problems.append("%s mount the dashboard's socket volume, which homepage and dashboard-socket-proxy alone "
                             "may: whoever mounts it reads Docker" % ", ".join(sharers))
-        hm = [v for v in home.get("volumes") or [] if v.get("type") == "volume" and v.get("source") == key]
+        hm = [v for v in home.get("volumes") or [] if v.get("type") == "volume" and
+              volname.get(v.get("source"), v.get("source")) == volname.get(key, key)]
         if len(hm) == 1 and hm[0].get("read_only"):
             home_dir = hm[0]["target"]
         else:
@@ -6094,7 +6110,7 @@ else:
         lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
                  if l.strip() and not l.strip().startswith("#")]
         want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
-        if lines and lines != want:
+        if raw and lines != want:
             n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
             problems.append("config/static/socket-proxy/dashboard.cfg is not the policy validate.sh holds: line %d "
                             "of its directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing",
@@ -6200,9 +6216,10 @@ fi
 # Docker through dozzle-socket-proxy alone, over a Unix socket on a volume the
 # two of them alone mount, on the policy below, line for line, comments aside,
 # read as the dashboard's is. Every profile is read, or a profiled service
-# could join either network unseen.
+# could join either network unseen. Compose's model is JSON, so PyYAML is not
+# needed.
 # ---------------------------------------------------------------------------
-if python3 -c 'import yaml' 2>/dev/null; then
+if command -v python3 >/dev/null; then
   dozzlenet_rc=0
   dozzlenet="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" 2>&1 <<'DOZZLENETPY'
 import json, os, re, sys
@@ -6215,10 +6232,19 @@ except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
 problems = []
 named = {k: (v or {}).get("name") or k for k, v in (model.get("networks") or {}).items()}
+volname = {k: (v or {}).get("name") or k for k, v in (model.get("volumes") or {}).items()}
 members = {}
 for name, svc in services.items():
     for key in svc.get("networks") or {}:
         members.setdefault(named.get(key, key), set()).add(name)
+# A service in another's network namespace is on that one's networks as well.
+joined = {"dozzle", "traefik", "uptime-kuma"}
+joined |= {(services.get(n) or {}).get("container_name") for n in list(joined)} - {None}
+for name, svc in sorted(services.items()):
+    kind, _, target = str(svc.get("network_mode") or "").partition(":")
+    if kind in ("service", "container") and target in joined:
+        problems.append("%s takes %s's network namespace (network_mode %s:%s), and with it every network %s is on, "
+                        "gw_logs among them" % (name, target, kind, target, target))
 for net, want, why in (
         ("gw_logs", {"traefik", "uptime-kuma", "dozzle"}, "whoever else is on it reaches Dozzle, which asks no one to "
                                                          "sign in"),
@@ -6251,7 +6277,7 @@ if (dozzle.get("environment") or {}).get("DOCKER_HOST") != "unix:///run/dozzle/d
     problems.append("dozzle's DOCKER_HOST is %r, not unix:///run/dozzle/docker.sock, dozzle-socket-proxy's socket"
                     % (dozzle.get("environment") or {}).get("DOCKER_HOST"))
 POLICY = [
-    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 64",
+    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 4000",
     "defaults", "mode http", "log global", "option httplog", "option dontlognull", "timeout connect 5s",
     "timeout client 10m", "timeout server 10m", "timeout http-request 10s",
     "frontend dozzle", "bind {socket} mode 600",
@@ -6295,12 +6321,15 @@ else:
                         "volume are all it needs" % ", ".join(str(v.get("target")) for v in mounts))
     else:
         key, socket_dir = vols[0]["source"], vols[0]["target"]
+        # By the volume's name, not its key: another key can name the same one.
         sharers = sorted(name for name, svc in services.items() for v in svc.get("volumes") or []
-                         if v.get("type") == "volume" and v.get("source") == key)
+                         if v.get("type") == "volume" and volname.get(v.get("source"), v.get("source")) ==
+                         volname.get(key, key))
         if sharers != ["dozzle", "dozzle-socket-proxy"]:
             problems.append("%s mount Dozzle's socket volume, which dozzle and dozzle-socket-proxy alone may: "
                             "whoever mounts it reads Docker" % ", ".join(sharers))
-        dm = [v for v in dozzle.get("volumes") or [] if v.get("type") == "volume" and v.get("source") == key]
+        dm = [v for v in dozzle.get("volumes") or [] if v.get("type") == "volume" and
+              volname.get(v.get("source"), v.get("source")) == volname.get(key, key)]
         if len(dm) != 1 or not dm[0].get("read_only") or dm[0].get("target") != "/run/dozzle":
             problems.append("dozzle does not mount Dozzle's socket volume read-only at /run/dozzle, where its "
                             "DOCKER_HOST looks")
@@ -6318,7 +6347,7 @@ else:
         lines = [l.strip() for l in (r.decode("ascii", "replace") for r in raw)
                  if l.strip() and not l.strip().startswith("#")]
         want = [l.replace("{socket}", socket_dir.rstrip("/") + "/docker.sock") for l in POLICY]
-        if lines and lines != want:
+        if raw and lines != want:
             n = next((i for i, (a, b) in enumerate(zip(lines, want)) if a != b), min(len(lines), len(want)))
             problems.append("config/static/socket-proxy/dozzle.cfg is not the policy validate.sh holds: line %d of "
                             "its directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing",
@@ -6337,7 +6366,7 @@ DOZZLENETPY
        printf '%s\n' "${dozzlenet}" | sed 's/^/      /' ;;
   esac
 else
-  note "PyYAML absent — Dozzle's networks and Docker view NOT checked"
+  note "python3 absent — Dozzle's networks and Docker view NOT checked"
 fi
 
 # ---------------------------------------------------------------------------
@@ -7112,13 +7141,13 @@ fi
 
 # ---------------------------------------------------------------------------
 # gateway.nft accepts container traffic by interface NAME now, not by the
-# `br-*` wildcard, so the six bridge names have to be identical in two files
+# `br-*` wildcard, so the bridge names have to be identical in two files
 # that nothing else connects. A name in one and not the other is not a syntax
 # error and `nft -c` cannot see it: the ruleset loads, and the containers on
 # the missing bridge lose every forwarded packet.
 #
-# Rule by rule, not as one pool of names. A set that names any bridge names all
-# six: one short of them, in an accept, cuts that network off; in a drop, such
+# Rule by rule, not as one pool of names. A set that names any bridge names
+# them all: one short, in an accept, cuts that network off; in a drop, such
 # as the one keeping containers off the router, it exempts that network. And no
 # accept may name an interface by wildcard, by exclusion or by a name nothing
 # here creates, or it re-opens what naming the bridges closed.

@@ -570,11 +570,30 @@ reader_state() {
   done
 }
 
+# The bridges host-prep.sh declares that the loaded table inet gateway does
+# not name, one per line; nothing when it names them all or is not loaded.
+# forward drops every bridge it does not name, the traffic between containers
+# on one bridge included, so containers moved onto a new network by the stack
+# step would be cut off until the firewall step, four steps on, loaded rules
+# that name it, and for good if those rules were then reverted.
+bridges_unknown() {
+  local loaded bridge
+  loaded="$(as_root nft list table inet gateway 2>/dev/null)" || return 0
+  while IFS= read -r bridge; do
+    grep -qF "\"${bridge}\"" <<<"${loaded}" || echo "${bridge}"
+  done < <(sed -n 's/^  "[^|]*|[^|]*|[^|]*|\([^"]*\)"$/\1/p' scripts/host-prep.sh)
+}
+
 step_stack() {
-  local before after state_before state_after line svc seen start_ns active stale=() why=()
+  local before after state_before state_after line svc seen start_ns active stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: docker compose up -d, then recreate any of %s still running on older files\n' "${TRACKED[*]}"
+    printf '    would run: docker compose up -d, then recreate any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
+  fi
+  unknown="$(bridges_unknown | xargs)"
+  if [[ -n "${unknown}" ]]; then
+    echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of the containers moved there: the firewall step comes first"
+    step_firewall || return
   fi
   before="$(rendered_state)"
   state_before="$(reader_state)"

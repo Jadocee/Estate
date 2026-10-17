@@ -35,12 +35,12 @@ services:
       # stops Dozzle at start.
       DOZZLE_UPDATE_CONTAINERS: "off"
       # The image-update check added in v10.9 begins with GET /images/{id}/json,
-      # which the
-      # socket proxy denies (IMAGES=0): at its default it fails on every
-      # container view and logs at ERROR, into the archive. "off" is the only
-      # value that removes the endpoint and the UI affordances. IMAGES=1 would
-      # make it work by widening the proxy and adding registry HEADs from an
-      # admin container - the wrong repair.
+      # which its socket proxy refuses (dozzle.cfg allows no image path): at
+      # its default it fails on every container view and logs at ERROR, into
+      # the archive. "off" is the only value that removes the endpoint and the
+      # UI affordances. Allowing images in dozzle.cfg would make it work by
+      # widening the proxy and adding registry HEADs from an admin container -
+      # the wrong repair.
       DOZZLE_IMAGE_CHECK_MODE: "off"
       # The release check fetched api.github.com hourly from the Pi; make
       # check-tags does that on demand. "manual" is the only non-automatic
@@ -50,11 +50,11 @@ services:
       DOZZLE_RELEASE_CHECK_MODE: "manual"
       # Deliberately NOT set, at v11: DOZZLE_HOST_ID (the derived id is already
       # correct for a non-swarm Docker host, so pinning it would freeze a value
-      # that needs no freezing), SERVICES=1 on the socket proxy (v11 calls
-      # ServiceList, which the proxy denies - but it returns early unless the
-      # host is a swarm manager, and logs at Debug, so it never fires here),
-      # and SYSTEM=1 (v11.3 asks GET /system/df for volume sizes, which the
-      # proxy denies; Dozzle logs that at Debug and shows no reclaimable space).
+      # that needs no freezing). Nor does dozzle.cfg allow services (v11 calls
+      # ServiceList, which its proxy refuses - but it returns early unless the
+      # host is a swarm manager, and logs at Debug, so it never fires here) or
+      # /system/df (v11.3 asks it for volume sizes; Dozzle logs the refusal at
+      # Debug and shows no reclaimable space).
       DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
       # Its agents, the media VM's with its logs profile on, and the pair it
       # and they authenticate each other with, as host-prep.sh writes it from
@@ -190,8 +190,9 @@ services:
       traefik.http.routers.status.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.status.loadbalancer.server.port: "3001"
 
-  # The admin dashboard at admin.${DOMAIN}: a tile, a live status and a link
-  # for each admin tool, Uptime Kuma's tally from its status page, a Security
+  # The admin dashboard at admin.${DOMAIN}: a tile and a link for each admin
+  # tool, with a live status for each it can reach, Dozzle not among them,
+  # Uptime Kuma's tally from its status page, a Security
   # group summarising CrowdSec, every container's state, and the Pi's own CPU,
   # memory, disk, temperature and uptime. It reads config/rendered/homepage,
   # which config-render writes from config/templates/homepage, read-only, as

@@ -186,7 +186,7 @@ WGPY
 
 # Whether a password Dozzle and Vector can read still opens admin's account:
 # the copy in gw-wg-easy's environment, which container inspect hands them
-# through the socket proxy, and WG_ADMIN_PASSWORD, which the next reload that
+# through their socket proxies, and WG_ADMIN_PASSWORD, which the next reload that
 # recreates the container puts there. Once TOTP is on, the install changes the
 # password in the UI and leaves .env alone (docs/01-install.md, Post-install
 # step 3), so neither should. Each is put to the password login, never to
@@ -237,7 +237,7 @@ password_check() {
            "where Dozzle and Vector can read it - change the password in wg-easy's UI once more, or set the line back to the value" \
            "gw-wg-easy holds, and keep admin's password out of .env (docs/01-install.md, Post-install, step 3)"
     else
-      echo "${labels[i]}, which Dozzle and Vector can read through the socket proxy, opens admin's account ${how} - change the password" \
+      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how} - change the password" \
            "in wg-easy's UI under Account > Password, and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
     fi
   done

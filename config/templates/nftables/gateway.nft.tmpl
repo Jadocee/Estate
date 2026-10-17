@@ -111,11 +111,11 @@ table inet gateway {
     # addresses they publish on.
     #
     # Traefik's route to vpn.${DOMAIN} and Uptime Kuma's monitor ask wg-easy at
-    # ${PI_LAN_IP} from gw_edge, the one network both are on and the one their
-    # default route leaves by; no other bridge has a reason to. The rest of
-    # gw_edge - Squid, AdGuard, Authentik's server, Vector - is not told apart
-    # here: that needs pinned addresses (AGENTS.md §5, the wg-easy admin
-    # account row).
+    # ${PI_LAN_IP} from gw_edge, the network their default route leaves by;
+    # gw_logs, the other they share, is internal, and no other bridge has a
+    # reason to. The rest of gw_edge - Squid, AdGuard, Authentik's server,
+    # Vector - is not told apart here: that needs pinned addresses (AGENTS.md
+    # §5, the wg-easy admin account row).
     iifname "gw-edge" ip daddr ${PI_LAN_IP} tcp dport 51821 accept comment "Traefik's route and Kuma's monitor reach the wg-easy API"
 
     # The standby sits inside trusted_admin by address while that is the whole
@@ -291,6 +291,13 @@ table inet gateway {
 
   chain output {
     type filter hook output priority filter; policy accept;
+    # Dozzle asks no one to sign in, and this host's own processes, wg-easy in
+    # its namespace among them, would otherwise open its port at either of its
+    # addresses: Traefik and Uptime Kuma reach it forwarded, from gw_logs, and
+    # its health check asks itself. So nothing on the host opens it
+    # (docs/03-security.md, "Dozzle's network").
+    oifname "gw-logs" tcp dport 8080 drop comment "this host does not open Dozzle"
+    oifname "gw-dozzle" tcp dport 8080 drop comment "at either of its addresses"
   }
 }
 
