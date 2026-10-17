@@ -930,7 +930,7 @@ else
              "/containers/${c}/export" "/containers/${c}/changes" "/containers/${c}/top" \
              "/containers/${c}/attach/ws?stream=1&stdin=1" \
              /containers/json "/containers/${c}/json" "/containers/${c}/logs?stdout=1&tail=1" \
-             "/containers/${c}/stats?stream=0&one-shot=1"; do
+             "/containers/${c}/stats?stream=0&one-shot=1" /info /networks; do
       code="$(wget -q -S -T 10 -O /dev/null "http://docker-socket-proxy:2375${p}" 2>&1 |
               sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" | tail -n 1)"
       echo "${code:-000} ${p%%\?*}"
@@ -967,7 +967,7 @@ else
     elif [[ -n "${refused}" ]]; then
       bad "the socket proxy refuses what Traefik or Vector need: ${refused% }"
     else
-      pass "the socket proxy refuses a POST, container archive, export, changes, top, attach and stats, and serves the list, json and logs"
+      pass "the socket proxy refuses a POST, container archive, export, changes, top, attach and stats, info and networks, and serves the list, json and logs"
     fi
   fi
 fi

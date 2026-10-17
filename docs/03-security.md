@@ -892,10 +892,11 @@ when someone clicks the announcements button.
 
 Adding Dozzle once required `INFO=1` on the shared socket proxy, which it uses
 to label the host, and its stats a place in the proxy's container paths. Its
-own proxy serves both now, and the shared one opens neither: Traefik and
-Vector call `_ping`, `version`, `events`, the container list and a container's
-`json` and `logs`, read from source and observed through the proxy at `info`
-(AGENTS.md §7h).
+own proxy serves both now, and the shared one opens neither, nor the network
+list, which only Traefik's Swarm provider asks for: Traefik and Vector call
+`_ping`, `version`, `events`, the container list and a container's `json` and
+`logs`, read from source and observed through the proxy at `info` (AGENTS.md
+§7h).
 
 `CONTAINERS=1` is the larger one, and it used to be recorded as less than it
 was. Upstream's rule allows every `GET` under `/containers`, and Docker serves

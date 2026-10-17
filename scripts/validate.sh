@@ -2016,7 +2016,7 @@ else:
                        "/v1.55/containers/gw-traefik/stats"]
         must_pass = ["/containers/json", "/v1.55/containers/json", "/containers/gw-traefik/json",
                      "/v1.54/containers/%s/json" % cid, "/containers/gw-traefik/logs",
-                     "/_ping", "/version", "/events", "/networks"]
+                     "/_ping", "/version", "/events"]
         refused = lambda p: bool(scope.search(p)) and not keep.search(p)
         let_through = [p for p in must_refuse if not refused(p)]
         broken = [p for p in must_pass if refused(p)]
@@ -2028,10 +2028,11 @@ else:
 # gw_socket, and POST opens every method on it: with POST=1 one created a
 # network and joined a container to it (observed on v0.5.0). Only what Traefik
 # and Vector call may be on, and the image sets the rest to 0; INFO was
-# Dozzle's, which has a proxy of its own. HAProxy
+# Dozzle's, which has a proxy of its own, and NETWORKS only Traefik's Swarm
+# provider calls. HAProxy
 # reads a value as true when it starts with a nonzero integer, so "true" is
 # off and "1 " is on (3.4.0 src/sample.c c_str2int; observed on 3.4.2).
-CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS", "NETWORKS"}
+CALLED = {"EVENTS", "PING", "VERSION", "CONTAINERS"}
 env = svc.get("environment") or {}
 for name in sorted(set(re.findall(r"\benv\(([A-Za-z0-9_]+)\)", raw.decode("ascii", "replace"))) - CALLED):
     value = env.get(name)

@@ -76,9 +76,10 @@ services:
       PING: 1
       VERSION: 1
       CONTAINERS: 1
-      NETWORKS: 1
-      # Dozzle's, which has a proxy of its own now; Traefik and Vector never
-      # ask for it.
+      # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
+      # a proxy of its own now, and only Traefik's Swarm provider, not run
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.15).
+      NETWORKS: 0
       INFO: 0
       IMAGES: 0
       VOLUMES: 0
