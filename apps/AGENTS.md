@@ -562,10 +562,12 @@ make smoke
     IPv6, in the stand-in house as before it, so only the branch for an
     interface with no IPv6 address ran;
     the ping of `ff02::1` that runs on the VM, and both its failures, `ping`
-    missing and a LAN host answering, were read, not run. Until the input
-    chain accepted echo replies on `LAN_IF` (section 5), it could not have
-    failed on a VM with table inet apps loaded. docs/01-proxmox.md, section
-    6, step 5 has an install see it fail once.
+    missing and a LAN host answering, were read, not run; on 2026-10-16 the
+    script's side of them ran against stand-ins for `ip` and `ping`
+    (section 8), and a `LAN_IF` that does not exist fails from that day.
+    Until the input chain accepted echo replies on `LAN_IF` (section 5), it
+    could not have failed on a VM with table inet apps loaded.
+    docs/01-proxmox.md, section 6, step 5 has an install see it fail once.
 26. **changedetection.io does not check an HTTPS page's certificate.** At
     0.60.8, as at 0.60.7, every fetch passes `verify=False`
     (`content_fetchers/requests.py`, lines 103 and 123), and no setting
@@ -1281,6 +1283,30 @@ of the stack's own names ran but in the host scripts' test, under project
     ShellCheck: exit 0, 16 OK lines and one note, `BACKUP_OFFBOX_REMOTE`
     empty. `check-tags.sh` against the registries: every pin current but
     SearXNG, held, exit 0. The two images replaced were removed after.
+- **The verification's fixes of 2026-10-16**, the `smoke.sh` defect shown
+  on a copy of the tree before the change, then gone after it, and the
+  `.env.example` one read, not run:
+  - `smoke.sh`'s IPv6 check, cut from the script and run alone with
+    `LAN_IF` ens18 and lan0, which the test host lacks: before, "ens18 has
+    no IPv6 address, so this VM sends nothing over IPv6", a pass; now a
+    failure naming the missing interface as `LAN_IF` in `.env`. eth0 and
+    lo, which it has, pass as before, with no IPv6 address on a kernel
+    booted without it. With stand-ins for `ip`, giving eth0 a link-local
+    address, and for `ping`, printing a reply from that address and, in one
+    run, from another, the same before and after: no other host answering
+    passed, the other host failed by its address, and `ping` missing
+    failed;
+  - `.env.example`'s comment on `PI_LAN_IP` said every WireGuard peer
+    reaches the stack from that address, as wg-easy masquerades peers to
+    it; it now says a peer reaches the stack through Traefik alone, as
+    section 4 does, since the gateway's forward chain drops `wg0` to every
+    private address (its `config/templates/nftables/gateway.nft.tmpl`):
+    read, not run;
+  - `validate.sh` on a copy of the tree with the contract's `apps.env` and
+    ShellCheck, before and after the change: exit 0, 16 OK lines and one
+    note, `BACKUP_OFFBOX_REMOTE` empty, each time. ShellCheck 0.11.0 found
+    nothing at warning level in `smoke.sh`, and at every level the same
+    note as before; `bash -n` passed.
 
 Read, not run:
 
@@ -1296,13 +1322,15 @@ Read, not run:
   and the stack step's handling of profiles, which `make reload` runs, ran
   apart. `backup-push.sh`, `alert.sh` and `check-tags.sh` were not run in
   the house.
-- `smoke.sh`'s IPv6 check as the VM runs it: only its branch for an
-  interface with no IPv6 address ran, here and in the stand-in house, so its
-  ping of `ff02::1`, and both its failures, `ping` not installed and a LAN
-  host answering, were never run (section 7, item 25). Also never
-  exercised: a container running unhealthy, SearXNG answering 200 without
-  its results page, and `/config` reporting the limiter on as JSON (with the
-  limiter on, `curl` got 429 first).
+- `smoke.sh`'s IPv6 check as the VM runs it: here and in the stand-in
+  house, only its branch for an interface with no IPv6 address ran. Its
+  failure for a `LAN_IF` that does not exist, from 2026-10-16, ran only
+  here, cut from the script and run alone (section 8); its ping of
+  `ff02::1`, and both its failures, `ping` not installed and a LAN host
+  answering, ran only against stand-ins for `ip` and `ping` (section 7,
+  item 25). Also never exercised: a container running unhealthy, SearXNG
+  answering 200 without its results page, and `/config` reporting the
+  limiter on as JSON (with the limiter on, `curl` got 429 first).
 - `smoke.sh`'s default trace, `https://1.1.1.1/cdn-cgi/trace`, and its
   canary at 1.1.1.1's 53, from the VM itself: the host's own traffic was
   never routed into the house, so a trace over HTTP stood in for the first,
