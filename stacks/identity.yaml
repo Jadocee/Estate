@@ -55,7 +55,7 @@ services:
       AUTHENTIK_LOG_LEVEL: info
       # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
       # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
-      # 2026.8.3), which bind nothing on a kernel booted without IPv6: the
+      # 2026.8.4), which bind nothing on a kernel booted without IPv6: the
       # server then answers nothing, and the worker stops as it starts.
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443

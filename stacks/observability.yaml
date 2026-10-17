@@ -174,7 +174,7 @@ services:
   # container's environment. Docker reaches it through dashboard-socket-proxy
   # below instead (AGENTS.md §5).
   homepage:
-    image: gethomepage/homepage:v2.4.0
+    image: gethomepage/homepage:v2.5.0
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:
@@ -224,7 +224,8 @@ services:
     # healthy result: /tmp is a tmpfs, empty at every start, so a marker there
     # says this start's page is rebuilt. A failed rebuild is tried again at the
     # next check and fails nothing. The rebuild cannot be written back on a
-    # read-only root, so each logs one EROFS warning and is served from memory.
+    # read-only root, so each logs one "Failed to update prerender cache"
+    # warning (ENOENT at v2.5.0, EROFS before) and is served from memory.
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1; [ -e /tmp/revalidated ] || ! wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/revalidate || touch /tmp/revalidated"]
       interval: 30s

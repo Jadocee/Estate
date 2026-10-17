@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.14 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.7.15 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -526,7 +526,7 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.3). Once `akadmin` is deactivated, name your own administrator
+  2026.8.4). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
   administrator of its own for the same reason (selfhost-media's
   docs/04-security.md).
@@ -589,7 +589,7 @@ to the whole LAN; it carries no forward auth and needs no binding. There a
 forward-auth provider answers its sign-in, callback and sign-out endpoints,
 the forward-auth ones being left to the host's own router, and 404 for
 anything else: it passes nothing on to the application
-(`src/outpost/proxy/application/mod.rs:127-165` at 2026.8.3). A session it
+(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.4). A session it
 issues is used only through the host's own route, behind `admin-only`.
 `make validate` also fails a household group placed under `gateway-admins`:
 a group binding admits the members of every group below the
@@ -607,13 +607,13 @@ Jellyfin.
 
 Every provider also has `intercept_header_auth` off, as upstream advises where
 the application reads `Authorization` itself, which the \*arrs' and Proxmox's
-own logins do. That setting does not decide who signs in: the 2026.8.3 outpost
+own logins do. That setting does not decide who signs in: the 2026.8.4 outpost
 takes an `Authorization` header as credentials either way, and a Basic app
 password there signs in with no second factor
-(`src/outpost/proxy/auth.rs:226-269`; run, with the setting off). So Traefik
-never sends the outpost one. The `authentik` middleware passes it the session
-cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers alone, and the
-outpost's router leaves the forward-auth endpoints under
+(`src/outpost/proxy/auth.rs:226-269`; run on 2026.8.3, with the setting off).
+So Traefik never sends the outpost one. The `authentik` middleware passes it
+the session cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers
+alone, and the outpost's router leaves the forward-auth endpoints under
 `/outpost.goauthentik.io/auth/` to each host's own router, where a client's
 header would otherwise reach them directly. The application still receives the
 header. `make validate` fails either undone. And every provider states no
@@ -638,7 +638,8 @@ the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
 2026.8.3 with these blueprints: all seventeen hosts were sent to sign in all
 three ways, the altered cookie given a new session and the issued one keeping
 its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
-out of the outpost, failed the check.
+out of the outpost, failed the check. Against 2026.8.4 the same check sent all
+thirty hosts to sign in all three ways.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
@@ -665,7 +666,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:285` at v3.7.14). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:285` at v3.7.15). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application; anything else gets a redirect to sign in, a 401 or an error. The
@@ -1120,7 +1121,7 @@ container the stacks keep running, with its state, and its CPU, memory and
 traffic when the state is selected. Homepage asks Docker for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
 `GET /containers/{id}/json` to Traefik, Dozzle and Vector, and its `Config.Env`
-is every container's environment, secrets included. Homepage v2.4.0 needs only
+is every container's environment, secrets included. Homepage v2.5.0 needs only
 the container list, whose health filters give each state, and one-shot stats. So
 the dashboard's proxy answers `GET /containers/json` and
 `GET /containers/{id}/stats?stream=false` and 403 to everything else
@@ -1151,12 +1152,13 @@ and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
 at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges`, and `gw_edge` alone with no published port. It answers
 `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
-gives any other `Host` 400 on every path (observed at v2.4.0), which is what
-keeps a name some site rebinds to the Pi from reaching it from a browser at
-home. Its update check is off, since on, page loads ask `api.github.com` for its
-releases, at most every five minutes; `make check-tags` does that on demand. Its
-MCP endpoint stays off, as it is by default. `make smoke` asks for the tiles as
-Traefik does, a foreign `Host` and the MCP endpoint.
+gives any other `Host` 400 on every path (observed at v2.4.0 and v2.5.0), which
+is what keeps a name some site rebinds to the Pi from reaching it from a
+browser at home. Its update check is off, since on, page loads ask
+`api.github.com` for its releases, at most every five minutes;
+`make check-tags` does that on demand. Its MCP endpoint stays off, as it is by
+default. `make smoke` asks for the tiles as Traefik does, a foreign `Host` and
+the MCP endpoint.
 
 **One warning per start.** The page the image ships was built with no settings,
 and a browser's first visit only records the configuration's hash: it rebuilds
@@ -1168,7 +1170,9 @@ healthy, whoever started it: Compose, Docker's restart policy after a crash or
 a dockerd restart, or a reboot. A marker in `/tmp`, a tmpfs every start begins
 without, says the rebuild is done. The rebuild cannot be written back to the
 read-only root, so it is served from memory and logs one
-`EROFS ... /app/.next/server/pages/en.html` warning; that warning is expected.
+`Failed to update prerender cache for /en` warning, at v2.5.0
+`ENOENT ... mkdir '/app/.next/server/route-cache'` (at v2.4.0
+`EROFS ... /app/.next/server/pages/en.html`); that warning is expected.
 After `make reload` changes a setting, a browser that has visited before
 rebuilds the page and reloads once by itself; a changed tile shows at the next
 request.

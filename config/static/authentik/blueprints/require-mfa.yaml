@@ -36,7 +36,7 @@ entries:
       not_configured_action: configure
       # Zero, stated so that an apply puts it back. Above zero, a browser that
       # presented a factor within it skips the stage on a cookie
-      # (stages/authenticator_validate/stage.py:368-414 at 2026.8.3).
+      # (stages/authenticator_validate/stage.py:368-414 at 2026.8.4).
       last_auth_threshold: seconds=0
       # Static tokens are the recovery codes a user adds from their own
       # settings; they answer the stage but are never offered as the only one.

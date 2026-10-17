@@ -104,7 +104,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.14
+    image: traefik:v3.7.15
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:
