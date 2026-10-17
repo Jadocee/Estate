@@ -21,7 +21,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import api from '@actual-app/api';
 import { quietConsole } from '../src/log.js';
-import { startServer } from './server.mjs';
+import { startServer, stopServers } from './server.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = path.join(here, '..', 'src', 'main.js');
@@ -44,6 +44,24 @@ let lib;
 const syncId = {};
 const password = {};
 let env;
+
+// Ctrl-C reaches every process of the run, and this file's own, unlike
+// node --test's, has no handler for it: it would end where it stood, after()
+// never run and its server left running. On SIGINT or SIGTERM the server and
+// the work directory go first, and the process then ends by that signal. Set
+// before before(), whose server starts while this file is still loading, and
+// kept until then: node --test answers the same signal by sending this
+// process SIGTERM, which would otherwise end it halfway through. node --test
+// also exits at once, and the next report this process writes it fails on a
+// pipe no one reads; unheeded, that failure ends the process first.
+function onSignal(signal) {
+  stopServers();
+  if (work) fs.rmSync(work, { recursive: true, force: true });
+  process.off('SIGINT', onSignal).off('SIGTERM', onSignal);
+  process.kill(process.pid, signal);
+}
+process.on('SIGINT', onSignal).on('SIGTERM', onSignal);
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
 
 before(async () => {
   quietConsole(false);
@@ -83,10 +101,15 @@ before(async () => {
 });
 
 after(async () => {
+  // The server goes whatever became of before() and of the API: a shutdown
+  // that never settles is given up after a minute, and stopServers() also
+  // reaches a server whose startServer() never returned.
+  let timer;
   try {
-    await api.shutdown();
+    await Promise.race([api.shutdown(), new Promise((resolve) => { timer = setTimeout(resolve, 60_000); })]);
   } finally {
-    server?.stop();
+    clearTimeout(timer);
+    stopServers();
     if (work) fs.rmSync(work, { recursive: true, force: true });
   }
 });

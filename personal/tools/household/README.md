@@ -44,9 +44,10 @@ purchases categorised or tagged after their import, which no rule splits,
 split by the job exactly as rule S or G split a twin given the same at
 import (a dry run, a run, a rerun), and a split made by hand at another
 ratio, copied as a rule's is. The lock is tested in-process. It needs
-Node 22 and Docker, and removes its container when done; `.npmrc` keeps
-`npm ci` from running node-gyp over better-sqlite3, whose prebuilt binary
-needs no build, so no Python or compiler is needed either:
+Node 22 and Docker, and removes its container when done, or when Ctrl-C or
+SIGTERM ends the run; `.npmrc` keeps `npm ci` from running node-gyp over
+better-sqlite3, whose prebuilt binary needs no build, so no Python or
+compiler is needed either:
 
 ```bash
 cd tools/household && npm ci && npm test

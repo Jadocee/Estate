@@ -373,6 +373,10 @@ for svc in actual linkding wallos ghostfolio; do
       case "${body}" in *"$2"*) echo reached ;; *) echo "answered without its issuer" ;; esac
     ' _ "${issuer}.well-known/openid-configuration" "${issuer}" 2>/dev/null)"
   fi
+  # curl follows a certificate failure with several lines of advice; its
+  # first line says what failed, and keeping that line alone keeps the
+  # result to one tagged line.
+  got="${got%%$'\n'*}"
   case "${got}" in
     reached)
       pass "${svc} reaches Authentik's discovery for its own client from its fixed address"
@@ -451,7 +455,10 @@ if url="$(app_url personal-actual 5006)"; then
   # ACTUAL_OPENID_ENFORCE on, the answer lists OpenID alone even beside a
   # password, so the database is read as well, through the server's own
   # library, as its own account: a password row means the server ran with
-  # one once, and a session that password made outlives the switch.
+  # one once, and a session that password made outlives the switch. A
+  # database with no tables at all is account.sqlite removed and .migrate
+  # kept: Actual made an empty one and ran no migration on it, so every
+  # account request fails while /health answers.
   boot="$(curl -s -m 10 "${url}/account/needs-bootstrap")"
   verdict="$(python3 -c '
 import json, sys
@@ -468,23 +475,31 @@ elif methods != ["openid"] or first != "openid" or multiuser is not True:
 else:
     print("openid")
 ' "${boot}")"
-  case "${verdict}" in
-    openid) pass "Actual is bootstrapped, with OpenID its only sign-in and every user its own" ;;
-    "not bootstrapped") bad "Actual is not bootstrapped: whoever reaches /account/bootstrap first sets a password and becomes its administrator - it could not reach Authentik at its first start (docs/02-install.md)" ;;
-    *) bad "Actual's /account/needs-bootstrap reports ${verdict}, not OpenID alone" ;;
-  esac
   methods="$(docker exec -w /app personal-actual node -e '
     const Database = require("better-sqlite3");
     const dir = process.env.ACTUAL_SERVER_FILES || "/data/server-files";
     const db = new Database(`${dir}/account.sqlite`, { readonly: true, fileMustExist: true });
-    console.log("methods:" + db.prepare("SELECT method FROM auth ORDER BY method").all().map(r => r.method).join(","));
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?").get("table", "auth")) {
+      console.log("no tables");
+    } else {
+      console.log("methods:" + db.prepare("SELECT method FROM auth ORDER BY method").all().map(r => r.method).join(","));
+    }
   ' 2>/dev/null)"
-  case "${methods}" in
-    methods:openid) pass "Actual's account database holds OpenID alone, and no password" ;;
-    methods:) bad "Actual's account database holds no sign-in method: it is not bootstrapped (docs/02-install.md)" ;;
-    methods:*) bad "Actual's account database holds ${methods#methods:}: a password beside OpenID means it ran with one, and sessions that password made still sign in (docs/02-install.md)" ;;
-    *) bad "Actual's account database could not be read, so whether it holds a password is unverified" ;;
-  esac
+  if [[ "${methods}" == "no tables" ]]; then
+    bad "Actual's account database has no tables, so its /account/needs-bootstrap and every sign-in fail while /health answers: account.sqlite was removed and CONFIG_ROOT/actual/.migrate kept - start it afresh with both removed (docs/02-install.md, section 4, step 1)"
+  else
+    case "${verdict}" in
+      openid) pass "Actual is bootstrapped, with OpenID its only sign-in and every user its own" ;;
+      "not bootstrapped") bad "Actual is not bootstrapped: whoever reaches /account/bootstrap first sets a password and becomes its administrator - it could not reach Authentik at its first start (docs/02-install.md)" ;;
+      *) bad "Actual's /account/needs-bootstrap reports ${verdict}, not OpenID alone" ;;
+    esac
+    case "${methods}" in
+      methods:openid) pass "Actual's account database holds OpenID alone, and no password" ;;
+      methods:) bad "Actual's account database holds no sign-in method: it is not bootstrapped (docs/02-install.md)" ;;
+      methods:*) bad "Actual's account database holds ${methods#methods:}: a password beside OpenID means it ran with one, and sessions that password made still sign in (docs/02-install.md)" ;;
+      *) bad "Actual's account database could not be read, so whether it holds a password is unverified" ;;
+    esac
+  fi
   # The household job's token: refused without it, an ordinary user's with
   # it. The job is no administrator, and a partner's own token in its place
   # would make it one, able to see every budget on the server.
@@ -643,7 +658,10 @@ else
   bad "${PI_LAN_IP}:80 answered this VM, and only Proxmox refuses it that: Proxmox's firewall for this VM is not in force (docs/01-proxmox.md, section 6)"
 fi
 own6="$(ip -6 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
-if [[ -z "${own6}" ]]; then
+# An interface that is not there has no address either, and proves nothing.
+if ! ip link show dev "${LAN_IF}" >/dev/null 2>&1; then
+  bad "this VM has no interface ${LAN_IF}, LAN_IF in .env, so whether IPv6 reaches the LAN from it is unverified"
+elif [[ -z "${own6}" ]]; then
   pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
 elif ! command -v ping >/dev/null; then
   bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"

@@ -209,20 +209,27 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    coming up, a name that did not resolve - it has no sign-in method, and
    whoever reaches it first could set a password and own it. `make smoke`
    fails that: "Actual is not bootstrapped", or "holds no sign-in method".
-   Before anyone has made a budget, start it afresh once Authentik answers:
+   Before anyone has made a budget, start it afresh once Authentik answers,
+   from the repository, removing its account database and `.migrate`, its
+   record of the migrations that made that database's tables, both under
+   `CONFIG_ROOT/actual`:
 
    ```bash
    docker compose stop actual
-   sudo rm /srv/personal/config/actual/server-files/account.sqlite
+   root="$(sed -n 's/^CONFIG_ROOT=//p' .env)"
+   sudo rm "${root}/actual/server-files/account.sqlite" "${root}/actual/.migrate"
    docker compose up -d actual
    sudo make smoke
    ```
 
    It then bootstraps OpenID as a first start does, and no password exists.
+   With `.migrate` kept, Actual makes an empty account database, runs no
+   migration on it, and answers every sign-in with an error while its health
+   check passes; `make smoke` says its account database has no tables.
    If budgets were made meanwhile, or `make smoke` finds a `password` row,
    export each budget from Actual's **Settings** first, start afresh as
-   above, and import them as their owners. Neither was run here (AGENTS.md
-   section 7).
+   above, and import them as their owners. That export and import was not
+   run here (AGENTS.md section 7).
 2. **Ghostfolio** - `https://wealth.${DOMAIN}`, signing in through
    Authentik, its only sign-in offered. The first account is Ghostfolio's
    administrator: the partner meant to be signs in first. To count in
