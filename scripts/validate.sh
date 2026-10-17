@@ -5243,12 +5243,12 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
-# them (apps/nextjs/src/app/api/mcp/oauth/ at v2.4.0), and a key outlives the
-# session and the groups it was made with. Each request below must be taken on
-# mediahub.${DOMAIN} by a router on noop@internal, and Homarr's own pages by
-# none, as Traefik v3.7.15 chooses: the highest priority, a rule's length
-# unless set (pkg/server/router/router.go L246-248), and of equals none for
-# certain.
+# them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
+# v2.6.0), and a key outlives the session and the groups it was made with. Each
+# request below must be taken on mediahub.${DOMAIN} by a router on
+# noop@internal, and Homarr's own pages by none, as Traefik v3.7.15 chooses:
+# the highest priority, a rule's length unless set (pkg/server/router/router.go
+# L246-248), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
 # its name in any case, and ClientIP by the connection's own address
 # (L40-59), one IPv4 address or network here; any other matcher this does not
@@ -5333,6 +5333,7 @@ def taken(req):
 
 for method, path, header, refused in (
         ("POST", "/api/mcp/oauth/register", None, True), ("GET", "/api/mcp/oauth/authorize", None, True),
+        ("POST", "/api/mcp/oauth/authorize", None, True),
         ("POST", "/api/mcp/oauth/token", None, True), ("POST", "/api/mcp", None, True),
         ("POST", "/api/mcp/mcp", None, True), ("GET", "/.well-known/oauth-authorization-server", None, True),
         ("GET", "/.WELL-KNOWN/oauth-protected-resource/api/mcp", None, True),
