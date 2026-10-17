@@ -57,6 +57,7 @@ rather than in memory; that is reckoned, not yet measured on the VM
 Tdarr, Dispatcharr and transcoding on the CPU, which a 16 GB host cannot give
 beside the other guests: turn on the `tdarr` or `iptv` profile only once the
 host has more memory. The core alone, with no profile on, runs in 4 GiB.
+The `logs` profile's agent and its socket proxy took 16 and 18 MiB, measured.
 
 The cheapest change in the whole system is the host's memory. 32 GB of
 DDR4, two 16 GB modules or two more 8 GB ones where the board has free slots,

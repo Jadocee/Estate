@@ -36,6 +36,7 @@ that the download side has no path to the internet but the tunnel.
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
+| Dozzle's agent, and its socket proxy | `logs` | none | none: the gateway's Dozzle dials it, at `logs.${DOMAIN}` |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
@@ -59,8 +60,8 @@ flowchart LR
     end
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
-    INGRESS["media_ingress<br/>jellystat, homarr"]
-    APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render"]
+    INGRESS["media_ingress<br/>jellystat, homarr,<br/>dozzle-agent"]
+    APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render,<br/>dozzle-agent and its proxy"]
 
     FW --> GLU
     FW --> DIRECT

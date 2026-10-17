@@ -31,12 +31,14 @@ it. This repository does.
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's 443 to the Pi from its fixed address; smoke test, one probe per network; on `media_ingress`, the Pi's 443 refused to any address but Homarr's |
 | `media_vpn`: the tunnel alone | a container beside gluetun, or gluetun itself, sending anything but the tunnel | `validate.sh` reads the drop of all it sends, with nothing ahead of it but UDP to a public address on `VPN_ENDPOINT_PORT`; smoke test, the second kill switch's probe |
 | Homarr signs in through Authentik alone | a password sign-in around the second factor, an invitation or a registration, an onboarding page left for anyone to claim, a permission granted in Homarr's UI | `validate.sh`: `AUTH_PROVIDERS=oidc`, `ENABLE_DOCKER=false`, `NO_EXTERNAL_CONNECTION=true`, and no `_FILE` variable to replace them; `homarr.sh --check` in the smoke test: the providers, the one local account, every group's and board's permissions |
+| The Dozzle agent answers a hub holding the gateway's pair alone, from `/etc/selfhost-media/dozzle-pair/`, root's | anyone else on the Pi reading this VM's containers through 7007, with the pair built into every copy of Dozzle's image or one of their own | `validate.sh`: the pair a certificate and its key that authenticate each other both ways, not expired, bound from root's files with `create_host_path: false`, never from the environment; the gateway's `validate.sh` compares it with its own; smoke test: the files' owner and modes, the agent serving `.env`'s pair, and refusing a client that holds none |
+| The agent reaches Docker through `dozzle-socket-proxy` alone, whose policy refuses every write | a hub holding the pair starting, stopping, removing, updating or opening a shell in a container here, which the agent does as asked; any file in any container, through archive or export | `validate.sh`: no other service mounts Docker's socket or a directory above it, the proxy has no network and no capability, and its policy is held line for line; smoke test: each read the agent makes answers, and stop, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes are refused |
 | Homarr's Redis in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `docker0` anything new but the Pi's |
 | The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it; a `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace; a jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
 | `userland-proxy: false` in `daemon.json`, merged | a connection arriving from a bridge's address instead of the Pi's; the owner's other Docker settings lost | `host-prep.sh` sets its five keys and keeps every other, refusing a file it cannot read as one JSON object; smoke test: no `docker-proxy` runs |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
-| Tdarr's `auth` on, node key from `.env` | an open Tdarr, which ships with authentication off | smoke test: its data API refuses anonymous calls |
+| Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
@@ -155,15 +157,21 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.4.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.6.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
-- **No board playground.** Since v2.4.0 Homarr can serve `/debug/board`, a
-  page that replays a board snapshot, and its preview sits outside Homarr's
-  session guard. It is off unless `ENABLE_BOARD_DEBUG` turns it on, and
-  `validate.sh` fails the stack if it does. Any viewer can still take a
-  snapshot of a board from Homarr's search: a redacted JSON file of what
-  their browser already holds, made with no new request to the server.
+- **No board playground.** v2.4.0 could serve `/debug/board`, a page that
+  replayed a board snapshot, its preview outside Homarr's session guard,
+  while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
+  switch and the snapshot download from Homarr's search, and v2.6.0 has none
+  of them; `validate.sh` still fails the switch set on, should a release
+  bring it back.
+- **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
+  that finds none, on and asking Homarr's own hosted model provider at
+  `homarr.dev`, whatever `NO_EXTERNAL_CONNECTION` says, and offers every
+  signed-in user a chat that would send it what they can read. Homarr has no
+  way out to it from this VM, but the chat would be offered all the same.
+  `homarr.sh` turns it off, and `make smoke` fails it on.
 - **One local account, the script's.** `homarr-converge` is made on a one-off
   Homarr with `credentials` on, before the service starts on a database
   without it, as `homarr.sh` reads the database itself. The one-off
@@ -182,13 +190,13 @@ groups allow and so has to know who they are.
   integration (`integration-interact-all`). A member removed from a group
   keeps its boards until their next sign-in, within the 12-hour session.
   An API key would outlast that, and Homarr's MCP endpoints make one from
-  any session, so the gateway refuses them, and any request carrying a key,
-  at `mediahub.${DOMAIN}`.
+  any session that consents on Homarr's page, so the gateway refuses them,
+  and any request carrying a key, at `mediahub.${DOMAIN}`.
 - **Homarr talks to Authentik directly** to exchange the sign-in's code, as
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
-- **No grant on an integration.** Homarr v2.4.0 counts a permission granted to
+- **No grant on an integration.** Homarr v2.6.0 counts a permission granted to
   any group on an integration as granted to whoever asks: the integration
   middleware loads every group's grants
   (`packages/api/src/middlewares/integration.ts`), and
@@ -210,6 +218,67 @@ groups allow and so has to know who they are.
   (`integration.request`), which needs full access, held by
   `homarr-converge` alone.
 
+## Dozzle's agent
+
+With the `logs` profile, the gateway's Dozzle shows this VM's containers
+through Dozzle's own agent, `media-dozzle-agent`, which serves it their list,
+logs, stats, events and inspect on 7007. Three things keep that a window and
+not a door.
+
+**The pair.** The agent and the gateway's Dozzle authenticate each other with
+one certificate pair: each presents it and trusts its certificate alone. The
+gateway's `scripts/dozzle-pair.sh` makes it; `.env` holds a copy as
+`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`; `host-prep.sh` writes it out as
+root's files in `/etc/selfhost-media/dozzle-pair/`, the key 0600, which the
+agent binds read-only. Without both files Compose refuses to create the
+agent, because Dozzle would otherwise present the pair built into every copy
+of its image, which anyone holds. A client without a certificate is refused
+with "certificate required", and one with another pair with "unknown ca".
+
+**The proxy.** The agent does whatever a hub holding the pair asks of it -
+start, stop, remove, update, exec, attach, prune - and checks nothing itself:
+Dozzle's switches for actions and the shell live in the hub. So the agent
+never sees Docker's socket. `dozzle-socket-proxy`, with no network and no
+capability, answers it on a Unix socket only the two of them mount, under
+`config/static/socket-proxy/dozzle-agent.cfg`: the container list, a
+container's json, logs and stats, the event stream, and the daemon's ping,
+version and info, and 403 for everything else. A hub with actions and the
+shell turned on, holding the pair, was refused a stop, a restart, a remove
+and an update here, and the container kept running.
+
+**The network.** The agent is on `media_ingress`, whose traffic out of the
+VM the firewall drops, and 7007, like every published port, admits the Pi
+alone. A hub sends its agents its notification rules and its Dozzle Cloud
+link. From here the link reaches nothing, and a webhook, which Dozzle sends
+to any private address, reaches only Homarr and Jellystat beside it on
+`media_ingress`, whose ports the Pi reaches already.
+
+What it costs: inspect carries each container's environment, so every value
+`.env` gives a container through it - the \*arrs' keys, qBittorrent's
+password, the databases' passwords - travels to the gateway's Dozzle and sits
+in its memory. Dozzle shows the names of those variables and never their
+values while its shell is off, which the gateway's `validate.sh` holds, since
+it asks no one to sign in and so gives every caller the shell's role; whoever
+runs code as that Dozzle, or as root on the Pi, could read them. Refusing
+inspect instead left the agent logging an error on every container event and
+showing no health, ports or mounts. The VPN's private key does not travel:
+`host-prep.sh` writes it to `/etc/selfhost-media/wireguard_private_key`,
+root's and 0600, which gluetun reads before its environment, so inspect shows
+only that path. `validate.sh` fails the key in any container's environment,
+and `make smoke` checks the file against `.env` and the running gluetun
+against the file.
+
+It also widens who reads this VM's logs: whoever reaches the gateway's
+Dozzle reads every container's logs here as it reads the Pi's, and can push a
+notification rule the agent runs. The gateway keeps Dozzle on a network only
+Traefik and its Uptime Kuma share, drops the Pi's own traffic to it, and
+lets its own bridge reach the VMs' 7007 and 2375 and no internet, so that is
+the gateway's administrators past `chain-admin`, its Kuma and root on the Pi,
+and no Dozzle Cloud (the gateway's docs/03-security.md, "Dozzle's network").
+And one pair serves every agent the gateway dials, so the `.env` of any VM
+running one, or root there, reads this VM's containers as well. The gateway's
+AGENTS.md, section 7, records both.
+
 ## Checking it from the LAN
 
 The VM cannot test its own forward chain: it is the destination, and its own
@@ -219,12 +288,13 @@ connections are never forwarded. From any LAN machine that is not the Pi:
 nc -vz -w3 192.168.0.22 8096    # Jellyfin: must time out
 nc -vz -w3 192.168.0.22 8989    # Sonarr: must time out
 nc -vz -w3 192.168.0.22 7575    # Homarr: must time out
+nc -vz -w3 192.168.0.22 7007    # Dozzle's agent, with logs on: must time out
 nc -vz -w3 192.168.0.22 22      # SSH: times out unless this machine is in ADMIN_SUBNET
 ping -c2 -W2 192.168.0.22       # times out unless this machine is in ADMIN_SUBNET: Proxmox's firewall
 curl -sI https://media.${DOMAIN} # through the Pi: 200 or 302
 ```
 
-From a WireGuard peer all five must time out, SSH and ping included, and
+From a WireGuard peer all six must time out, SSH and ping included, and
 `https://sonarr.${DOMAIN}` must answer 403, or, from a peer inside the
 gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
 
@@ -235,6 +305,10 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   FlareSolverr's unauthenticated browser, qBittorrent's API. Splitting them
   means one gluetun per trust group, at the cost of a tunnel each. Recorded,
   not taken.
+- **The gateway's Dozzle holds this VM's environment.** With `logs` on, the
+  agent sends every container's environment to it, values included, as
+  inspect returns them (section "Dozzle's agent" above). Recorded, not
+  taken: refusing inspect breaks the agent's view of every container.
 - **The namespace is only as trustworthy as gluetun.** gluetun holds
   `NET_ADMIN`; the VM's second kill switch is what keeps a compromised gluetun
   from leaking, and it cannot stop one from misrouting the tunnel itself.

@@ -24,7 +24,7 @@ declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
   [validate]="scripts/validate.sh"
-  [host]="the account, the trees, Docker's daemon.json and the networks (root)"
+  [host]="the account, the trees, Docker's daemon.json, the networks and the secret files (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
   [stack]="pull the images and start everything COMPOSE_PROFILES enables"
@@ -318,6 +318,16 @@ step_stack() {
   if (( ${#stale[@]} )); then
     echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
     recreate=(--force-recreate)
+  fi
+  # Nor can it see gluetun's key, a file gluetun reads as it starts, which
+  # host-prep.sh rewrites only when .env's differs: a gluetun started before
+  # the file's date holds the old key. Recreated alone, its members follow in
+  # the up below, which finds the namespace they joined gone.
+  started="$(docker inspect -f '{{.State.StartedAt}}' media-gluetun 2>/dev/null)"
+  if (( ! ${#recreate[@]} )) && [[ -n "${started}" ]] &&
+     (( $(date -d "${started}" +%s) < $(stat -c %Y /etc/selfhost-media/wireguard_private_key 2>/dev/null || echo 0) )); then
+    echo "Started before its WireGuard key last changed, so recreated: media-gluetun"
+    docker compose up -d --no-deps --force-recreate gluetun || return 1
   fi
   docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
 }

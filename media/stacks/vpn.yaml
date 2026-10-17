@@ -54,7 +54,12 @@ services:
       TZ: ${TZ:?TZ must be set in .env}
       VPN_SERVICE_PROVIDER: ${VPN_SERVICE_PROVIDER:?VPN_SERVICE_PROVIDER must be set in .env}
       VPN_TYPE: wireguard
-      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY:?WIREGUARD_PRIVATE_KEY must be set in .env}
+      # .env's WIREGUARD_PRIVATE_KEY, from the file host-prep.sh writes, never
+      # this environment, which container inspect hands to whoever reads
+      # Docker, the gateway's Dozzle through the agent among them. gluetun
+      # reads secret files before its environment (sources/secrets/reader.go
+      # at v3.41.3).
+      WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
       WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:?WIREGUARD_ADDRESSES must be set in .env}
       WIREGUARD_PUBLIC_KEY: ${WIREGUARD_PUBLIC_KEY:-}
       WIREGUARD_ENDPOINT_IP: ${WIREGUARD_ENDPOINT_IP:-}
@@ -83,6 +88,14 @@ services:
       - ../config/static/gluetun/auth.toml:/gluetun-auth/config.toml:ro
       - ../config/static/gluetun/qbittorrent-port.sh:/gluetun-hooks/qbittorrent-port.sh:ro
       - ../config/static/gluetun/post-rules.txt:/iptables/post-rules.txt:ro
+      # Root's, 0600. Missing, Compose refuses to create gluetun rather than
+      # let Docker make an empty directory in its place.
+      - type: bind
+        source: /etc/selfhost-media/wireguard_private_key
+        target: /run/secrets/wireguard_private_key
+        read_only: true
+        bind:
+          create_host_path: false
     # The namespace's ports are published by the container that owns it. Every
     # one binds to VM_MEDIA_HOST, and the VM firewall admits only the Pi to any
     # of them. A port whose profile is off answers nothing.

@@ -107,7 +107,7 @@ lines = ["[OPTIONS]", "enable: 1", "dhcp: 0", "ipfilter: 1", "macfilter: 1", "nd
          "policy_in: DROP", "policy_out: DROP", "log_level_in: nolog", "log_level_out: info",
          "", "[IPSET ipfilter-net0]", str(vm),
          "", "[RULES]",
-         f"IN ACCEPT -source {pi} # the Pi: Traefik, Uptime Kuma and SSH",
+         f"IN ACCEPT -source {pi} # the Pi: Traefik, Uptime Kuma, Dozzle and SSH",
          f"IN ACCEPT -source {admin} -p tcp -dport 22 # SSH from the admin range",
          f"IN ACCEPT -source {admin} -p icmp # ping from the admin range",
          f"OUT ACCEPT -dest {dns} -p udp -dport 53 # DNS",
@@ -194,7 +194,7 @@ MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshel
 # the invariants to the model with all of these on. homarr.sh refuses a
 # declared entry whose profile is not here.
 # shellcheck disable=SC2034  # read by validate.sh and homarr.sh
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr"
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
