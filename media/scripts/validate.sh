@@ -1626,7 +1626,7 @@ for name, s in sorted(services.items()):
 if (agent is None) != (sproxy is None):
     fail("dozzle-agent and dozzle-socket-proxy are not declared together: the agent reaches Docker through the proxy alone")
 SOCKET_POLICY = [
-    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 64",
+    "global", "uid 0", "log stdout format raw daemon warning", "maxconn 4000",
     "defaults", "mode http", "log global", "option httplog", "option dontlognull", "timeout connect 5s",
     "timeout client 10m", "timeout server 10m", "timeout http-request 10s",
     "frontend agent", "bind {socket} mode 600",

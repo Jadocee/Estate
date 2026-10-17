@@ -266,10 +266,10 @@ showing no health, ports or mounts.
 It also widens who reads this VM's logs: whoever reaches the gateway's
 Dozzle reads every container's logs here as it reads the Pi's, and can push a
 notification rule the agent runs. The gateway keeps Dozzle on a network only
-Traefik and its Uptime Kuma share, and its own bridge reaches the VMs' 7007
-and 2375 and no internet, so that is the gateway's administrators past
-`chain-admin` and Kuma, and no Dozzle Cloud (the gateway's
-docs/03-security.md, "Dozzle's network"). And one pair serves every agent
+Traefik and its Uptime Kuma share, drops the Pi's own traffic to it, and
+lets its own bridge reach the VMs' 7007 and 2375 and no internet, so that is
+the gateway's administrators past `chain-admin`, its Kuma and root on the Pi,
+and no Dozzle Cloud (the gateway's docs/03-security.md, "Dozzle's network"). And one pair serves every agent
 the gateway dials, so the `.env` of any VM running one, or root there, reads
 this VM's containers as well. The gateway's AGENTS.md, section 7, records
 both.

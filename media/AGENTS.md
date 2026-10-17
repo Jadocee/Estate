@@ -870,8 +870,9 @@ make smoke
     reaches that Dozzle reads every container's logs here and pushes
     notification rules the agent runs: since 2026-10-17 the gateway keeps
     it on a network only Traefik and its Uptime Kuma share, with no way to
-    the internet, so the administrators past `chain-admin` and Kuma alone,
-    and no Dozzle Cloud. And the one pair every agent shares lets any agent
+    the internet, and drops the Pi's own traffic to it, so the
+    administrators past `chain-admin`, Kuma and root on the Pi alone, and no
+    Dozzle Cloud. And the one pair every agent shares lets any agent
     VM's `.env` read this VM's containers (the gateway's AGENTS.md section
     7, items 40 and 41, and section 5's row on Dozzle's networks). Refusing
     inspect at the proxy broke the agent's view instead (section 5). A
@@ -3845,5 +3846,17 @@ model `COMPOSE_FILE` starts.
     and docs/04-security.md now say each. `validate.sh` with `logs` on: a
     pair expired ten days failed "expired on", one valid from tomorrow
     "valid only from", and the test pair passed, 17 OK and no FAIL.
+  - The gateway's second review found its Dozzle's proxy, like the
+    agent's, at `maxconn 64`. Dozzle holds a stats stream for each running
+    container for six hours after a page asks, and a log stream for each
+    container of every host or stack page open. With 27 containers running,
+    the gateway's proxy was full at the second host page, a new ping timing
+    out and Dozzle's health check failing; at upstream's 4000, six pages,
+    about 190 connections, left the ping answering in a millisecond. The
+    agent uses the same client, so its proxy takes 4000 as well.
+    `validate.sh` with 64 failed "line 4 of its directives is
+    'maxconn 64'", and the tree passed, 17 OK and no FAIL, `logs` off and
+    on. Item 41 and docs/04-security.md now count root on the Pi among who
+    reaches the gateway's Dozzle, the Pi's own traffic to its port dropped.
   - Not run: the agent on the VM, Proxmox's firewall around 7007, the
     gateway's Dozzle on the Pi dialling it, and its `make smoke`.
