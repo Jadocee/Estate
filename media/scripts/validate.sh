@@ -1493,6 +1493,37 @@ mounts = {v.get("target") for v in gluetun.get("volumes") or []}
 for target in ("/gluetun-auth/config.toml", "/iptables/post-rules.txt"):
     if target not in mounts:
         fail(f"gluetun does not mount {target}")
+# The tunnel's key reaches gluetun as the file host-prep.sh writes, root's, and
+# no service through its environment, which container inspect hands to whoever
+# reads Docker, the gateway's Dozzle through the agent among them. Nor does any
+# other service mount the file, a directory above it, or gluetun's mounts.
+KEY_FILE, KEY_TARGET = "/etc/selfhost-media/wireguard_private_key", "/run/secrets/wireguard_private_key"
+if str(genv.get("WIREGUARD_PRIVATE_KEY") or "").strip():
+    fail("gluetun's environment carries WIREGUARD_PRIVATE_KEY, which inspect hands to whoever reads Docker, the"
+         f" gateway's Dozzle among them - gluetun reads its key from {KEY_TARGET}")
+if genv.get("WIREGUARD_PRIVATE_KEY_SECRETFILE") != KEY_TARGET:
+    fail(f"gluetun's WIREGUARD_PRIVATE_KEY_SECRETFILE is {genv.get('WIREGUARD_PRIVATE_KEY_SECRETFILE')!r},"
+         f" not {KEY_TARGET!r}, where its key is bound")
+kb = [v for v in gluetun.get("volumes") or [] if v.get("target") == KEY_TARGET]
+if len(kb) != 1 or kb[0].get("type") != "bind" or kb[0].get("source") != KEY_FILE or not kb[0].get("read_only") \
+        or (kb[0].get("bind") or {}).get("create_host_path") is not False:
+    fail(f"gluetun does not bind {KEY_FILE} read-only at {KEY_TARGET} with create_host_path: false - host-prep.sh"
+         " writes its key there, and by default Docker would make an empty directory in its place")
+key_value = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
+for name, s in sorted(services.items()):
+    if name != "gluetun":
+        for v in s.get("volumes") or []:
+            source = os.path.normpath(v.get("source") or "") if v.get("type") == "bind" else ""
+            if source and (source == KEY_FILE or KEY_FILE.startswith(source.rstrip("/") + "/")):
+                fail(f"service {name} mounts gluetun's key, or a directory above it - gluetun alone may")
+        if any((ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in ("gluetun", "media-gluetun")
+               for ref in s.get("volumes_from") or []):
+            fail(f"service {name} takes gluetun's mounts by volumes_from, and with them its key")
+    carried = sorted(k for k, v in (s.get("environment") or {}).items()
+                     if key_value and str(v or "").strip() == key_value and (name, k) != ("gluetun", "WIREGUARD_PRIVATE_KEY"))
+    if carried:
+        fail(f"service {name} carries the tunnel's key in its environment, as {', '.join(carried)}, which inspect hands"
+             " to whoever reads Docker")
 # With no role in its file, or no file, gluetun v3.41.3 gives its controls,
 # PUT /v1/vpn/status among them, to anyone; a default role takes every route
 # the file leaves out (middlewares/auth/settings.go, SetDefaults and

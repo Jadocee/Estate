@@ -369,6 +369,7 @@ The contract, all of it:
 | **The gateway's Dozzle reads this VM's containers through Dozzle's agent** (`logs`), `media-dozzle-agent` on `media_ingress`, publishing 7007 on `VM_MEDIA_HOST`, at the hub's release, v11.3.2 | Asked for by the owner on 2026-10-17. The agent serves a hub the container list, each container's logs, stats, events and inspect, over gRPC with mutual TLS: each end presents one pair and trusts its certificate alone (`internal/agentcerts/certs.go`, `internal/container/agent/server.go` and `client.go` at v11.3.2), so the pair is the credential. The gateway's `DOZZLE_REMOTE_HOST`, a Docker API on the LAN, was the other way: a socket proxy here would answer anyone who reached it, with no credential at all, where the agent refuses a client without the pair (no certificate: alert "certificate required"; another pair: "unknown ca"; run) and the hub refuses an agent without it. On `media_ingress` it answers the Pi, and what the hub sends it reaches little: its Cloud link would go out from here, which the firewall drops, and its webhooks, which Dozzle sends to any private address (`internal/notification/dispatcher/webhook.go` at v11.3.2), reach only Homarr and Jellystat on the same network, whose ports the Pi reaches already. The hub's version, because the hub only marks an agent on another release outdated (`HostCard.vue` at v11.3.2) and an RPC either adds is one the other lacks: the gateway's `validate.sh` holds the two tags equal while `logs` is on. The profile is off by default, as `homarr` is, since it needs the gateway's pair; 16 MiB for the agent and 18 MiB for its proxy, measured, beside the VM's 6 GiB | Without the profile the gateway's Dozzle shows the Pi alone, and this VM's logs are read over SSH. On another network than `media_ingress` the agent could post the hub's webhooks to the internet or the rest of the house |
 | **The agent reaches Docker through `dozzle-socket-proxy` alone**, docker-socket-proxy's image running this repository's whole policy (`config/static/socket-proxy/dozzle-agent.cfg`), **no network**, answering on a Unix socket in `media_dozzle_socket`, which the agent alone mounts beside it; **no other service mounts Docker's socket** | The agent checks nothing a hub holding the pair asks: start, stop, restart, remove, update, rollback, exec, attach and prune are each one RPC, carried out as asked (`internal/container/agent/server.go` at v11.3.2), and a hub's actions and shell switches live in the hub. So Docker's socket is the boundary: the policy allows `HEAD` and `GET /_ping`, `GET /version`, `/info`, `/events`, `/containers/json` and a container's `json`, `logs` and `stats`, which is everything the agent called while a hub listed, streamed, inspected and charted (observed, through a proxy that logged each request), and refuses the rest, matched on the raw path. `GET /system/df`, which it asks for disk usage, is refused, as on the Pi; it logs that at Debug. Inspect stays allowed: refused, the agent logged an error on every container event and showed no health, ports or mounts (run). Run: every allowed read answered 200; a stop, restart, exec, attach, delete, archive, export, pull, prune, image list, disk usage, network and volume list, an escaped path and a dot-dot path answered 403; and a hub with actions and the shell on, holding the pair, was refused a stop, a restart, a remove and an update of a container here, which kept running. Before this no service mounted Docker's socket at all; `validate.sh` now fails any other that mounts it or a directory above it, takes it by `volumes_from`, or mounts the agent's socket volume, holds the proxy to no network, read-only with no capability, and the policy line for line, read as HAProxy reads it; `smoke.sh` compares the policy the proxy started from with the checkout's and asks it each allowed and refused request | The agent on Docker's socket, read-only or not, starts, stops, execs into and pulls for any hub holding the pair. The proxy on upstream's template serves archive and export, every file in every container. A policy changed in the checkout reaches the proxy only when it restarts |
 | **The agent's pair is the gateway's, copied into `.env`** as `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`, the base64 of each DER on one line, **and reaches the agent as root's files**, which `host-prep.sh` writes to `/etc/selfhost-media/dozzle-pair/` and the agent binds read-only with `create_host_path: false`, never through its environment | `.env` is where every secret here lives, and the backup carries it encrypted. In the agent's environment, the key would be read by whatever reads container inspect, and the agent sends every container's environment to the hub; a file under `CONFIG_ROOT` would sit in a directory the stack's account owns, and in the plaintext archive. Dozzle reads a pair from `DOZZLE_CERT_PEM`, then from its files, then from the pair built into every copy of its image (`internal/cli/certs.go` at v11.3.2), which anyone holds: so without both files Compose refuses to create the container, rather than the agent falling back to that. A new pair changes the agent's `selfhost.dozzle-pair` label, its certificate, so the next up recreates it to read the new files. `host-prep.sh` writes the files only with `logs` on and the pair set, each by a rename and only when it differs, and removes them otherwise; `validate.sh` holds the pair to what Dozzle asks of it, a certificate and its key authenticating each other both ways, as hub and as agent, and not expired, and the gateway's compares it with its own; `smoke.sh` checks the files' owner, modes and content against `.env` and that the running agent serves that pair and refuses a client holding none | A pair in the environment is every inspect reader's. Files missing with the bind's default would leave Docker to make empty directories, and Dozzle to present its image's pair. Without the label, a new pair reaches the agent only when something else recreates it |
+| **gluetun's WireGuard key reaches it as root's file**, which `host-prep.sh` writes from `.env` to `/etc/selfhost-media/wireguard_private_key`, 0600, and gluetun binds read-only at `/run/secrets/wireguard_private_key` with `create_host_path: false`, **never through an environment** | In gluetun's environment the key was every inspect reader's, the gateway's Dozzle through the agent among them (item 41), and it is the one secret here that is an account elsewhere, the provider's. gluetun v3.41.3 reads each setting from its secret files, then its config files, then its environment, the first holding a value winning (`cmd/gluetun/main.go` and `sources/secrets/reader.go`; gosettings v0.4.4's `internal/parse/get.go`), and `WIREGUARD_PRIVATE_KEY_SECRETFILE`, set to the image's own default, names the file. Run on its image: it read the key from the file, the file won over another key in its environment, inspect showed the path and no key, and with neither it stopped, "private key is not set". The image declares `WIREGUARD_PRIVATE_KEY` empty, so inspect always lists the name; a value is what travels. Compose sees no change in a file, nor in a secret it injects from its environment (run, Compose v5.6.0), so `host-prep.sh` rewrites the file only when the key differs, by a rename, and the stack step recreates gluetun when it started before the file's date; a recreate of gluetun alone leaves its members in the namespace that went with it, and the up after it recreates them into the new one (run). `validate.sh` fails a key in any service's environment, under any name, a bind of it other than gluetun's read-only one, and another service mounting it, a directory above it or gluetun's mounts; `smoke.sh` checks the file's owner, mode and content against `.env`, every container's environment, and that gluetun started after the file last changed | The key back in an environment is every inspect reader's, the gateway's Dozzle's included. With the bind's default, a missing file becomes an empty directory and gluetun starts with no key. Without the recreate, a changed key reaches gluetun only when something else recreates it. `make up`, `make update` and `make restart` skip the host step, so they refuse while the file is missing, rather than let Compose remove gluetun and fail to create the next |
 
 ---
 
@@ -863,8 +864,8 @@ make smoke
     moved with the pin.
 41. **The gateway's Dozzle holds this VM's environment.** With `logs` on,
     the agent sends every container's environment to the hub as inspect
-    returns it, values and all: the VPN's private key, the \*arrs' keys,
-    qBittorrent's password. The hub shows the names alone while its shell is
+    returns it, values and all: the \*arrs' keys, qBittorrent's password,
+    the databases' passwords. The hub shows the names alone while its shell is
     off, which the gateway's `validate.sh` holds, so the values are readable
     by code running as the gateway's Dozzle, or as root on the Pi. Whoever
     reaches that Dozzle reads every container's logs here and pushes
@@ -876,9 +877,10 @@ make smoke
     VM's `.env` read this VM's containers (the gateway's AGENTS.md section
     7, items 40 and 41, and section 5's row on Dozzle's networks). Refusing
     inspect at the proxy broke the agent's view instead (section 5). A
-    secret passed as a file rather than a variable would not travel:
-    gluetun, for one, reads its key from `WIREGUARD_PRIVATE_KEY_SECRETFILE`
-    (its Dockerfile at v3.41.3). Not done here.
+    secret passed as a file rather than a variable does not travel: since
+    2026-10-17 the VPN's private key, the one secret here that is an
+    account elsewhere, reaches gluetun so (section 5). The rest could follow
+    where their images read a file; not done for them.
 
 ---
 
@@ -3860,3 +3862,42 @@ model `COMPOSE_FILE` starts.
     reaches the gateway's Dozzle, the Pi's own traffic to its port dropped.
   - Not run: the agent on the VM, Proxmox's firewall around 7007, the
     gateway's Dozzle on the Pi dialling it, and its `make smoke`.
+- gluetun's key as a file, 2026-10-17 (section 5's row on it), each part run
+  on the test host from this tree's own files, Compose v5.6.0, and gluetun
+  v3.41.3 from Docker Hub, whose index digest,
+  `sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027`,
+  is GHCR's, whose blob host refused the pull here:
+  - gluetun, on `VPN_SERVICE_PROVIDER=custom` and a test endpoint: with the
+    key in the bound file alone, its settings showed that key's ends, the
+    rest masked; with another key in its environment as well, still the
+    file's; with neither, it stopped, "private key is not set". Inspect
+    showed the bound path, read-only, and the key in no variable; the
+    image's own `WIREGUARD_PRIVATE_KEY`, empty, is always listed.
+  - Compose: a secret it injects from its environment stayed out of
+    inspect, but a changed value left the container as it was, as a changed
+    file does. A recreate of gluetun alone left its member in the old
+    namespace; the plain up after it recreated the member into the new one.
+  - `host-prep.sh`'s writer: the key and a newline, root's, 0600; a second
+    run wrote nothing; a mode put back kept the date; a new key, a link in
+    its place and a file of another owner were each replaced; spaces round
+    the key changed nothing; no key removed the file.
+  - The stack step's lines, against a stand-in gluetun and member: nothing
+    while the key was older than gluetun; with a newer key, gluetun was
+    recreated and read it, and the member followed into its namespace;
+    nothing on a second pass, and nothing of their own while daemon.json's
+    recreate was due. Without the file, Compose refused: "bind source path
+    does not exist", and `make up` stopped before Compose, naming
+    `make reload`.
+  - `smoke.sh`'s new block: passed as meant, gluetun's empty variable beside
+    it; failed a key at 0644, another key in the file, the key in another
+    container's environment, a key under its name, a key newer than gluetun,
+    and no file.
+  - `validate.sh` with the contract's `media.env`, `logs` off and on: 17 OK
+    and no FAIL. Nine crafted breakages each failed with its own message:
+    the key back in gluetun's environment, `WIREGUARD_PRIVATE_KEY_SECRETFILE`
+    gone, the bind writable, without `create_host_path: false`, or gone,
+    Jellystat binding `/etc/selfhost-media` or `/etc`, or taking gluetun's
+    mounts, and Homarr given the key as another variable. ShellCheck 0.11.0
+    found what it found before in the four scripts changed.
+  - Not run: a tunnel up on the key, which needs the provider's account, and
+    any of it on the VM.

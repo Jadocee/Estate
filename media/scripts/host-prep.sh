@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, Docker's
-# daemon settings and the declared networks. Safe to re-run; it changes only
-# what differs, and restarts Docker only when daemon.json does.
+# daemon settings, the declared networks, and the secrets containers read as
+# root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run; it
+# changes only what differs, and restarts Docker only when daemon.json does.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -266,3 +267,46 @@ for name, mode in modes.items():
     os.replace(staged, path)
     print(f"Wrote {path}.")
 PAIR
+
+# --- gluetun's WireGuard key --------------------------------------------------
+# .env's WIREGUARD_PRIVATE_KEY, written out where stacks/vpn.yaml binds it, for
+# gluetun to read from /run/secrets before its environment: root's, 0600, never
+# gluetun's environment, which container inspect hands to whoever reads Docker,
+# the gateway's Dozzle through the agent among them. Replaced by a rename, and
+# only when it differs, so its date tells setup.sh's stack step when gluetun
+# has to be recreated to read it; without a key it goes, and Compose refuses to
+# create gluetun rather than start a tunnel with none.
+key_file=/etc/selfhost-media/wireguard_private_key
+install -d -o root -g root -m 0755 "$(dirname "${key_file}")"
+# From the environment load_env exported, never an argument.
+python3 -I - "${key_file}" <<'WGKEY'
+import os, sys
+path = sys.argv[1]
+key = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
+if not key:
+    if os.path.lexists(path):
+        os.unlink(path)
+        print(f"Removed {path}: .env holds no WIREGUARD_PRIVATE_KEY.")
+    sys.exit(0)
+want = (key + "\n").encode()
+try:
+    st = os.lstat(path)
+    with open(path, "rb") as fh:
+        same = not os.path.islink(path) and st.st_uid == 0 and fh.read() == want
+except OSError:
+    same = False
+if same:
+    # A mode put back is no new key, so the date stays.
+    if st.st_mode & 0o7777 != 0o600:
+        os.chmod(path, 0o600)
+        print(f"Put {path} back to 0600.")
+    sys.exit(0)
+staged = path + ".writing"
+if os.path.lexists(staged):
+    os.unlink(staged)
+with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh:
+    fh.write(want)
+os.chmod(staged, 0o600)
+os.replace(staged, path)
+print(f"Wrote {path}.")
+WGKEY

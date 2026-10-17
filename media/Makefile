@@ -2,7 +2,8 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
-        backup drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode
+        backup drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
+        tunnel-key
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -16,7 +17,7 @@ reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
 	@./scripts/validate.sh
 
-up: validate ## Start everything COMPOSE_PROFILES enables
+up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables
 	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --remove-orphans
 
@@ -25,16 +26,22 @@ down: ## Stop the stack, keeping all state
 
 # Recreating gluetun recreates its namespace members through depends_on
 # restart: true, so the whole namespace moves together.
-restart: ## Recreate every container
+restart: tunnel-key ## Recreate every container
 	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --force-recreate --remove-orphans
 
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-update: validate pull ## Pull, then recreate whatever changed
+update: validate tunnel-key pull ## Pull, then recreate whatever changed
 	@./scripts/homarr.sh --bootstrap
 	$(COMPOSE) up -d --remove-orphans
+
+# gluetun reads its key from the file host-prep.sh writes, which the host step
+# of make setup and make reload writes and these targets skip. Missing, Compose
+# would remove gluetun and fail to create the next, the tunnel down until then.
+tunnel-key:
+	@test -f /etc/selfhost-media/wireguard_private_key || { echo "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing: make reload writes it from .env" >&2; exit 1; }
 
 logs: ## Follow every container's logs
 	$(COMPOSE) logs -f --tail=100

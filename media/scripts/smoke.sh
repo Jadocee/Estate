@@ -113,6 +113,41 @@ else
   bad "media-gluetun is not running - the namespace checks did not run"
 fi
 
+# --- the tunnel's key ---------------------------------------------------------
+# Root's file, as host-prep.sh writes it, read by the gluetun running now, and
+# in no container's environment, which inspect hands to whoever reads Docker,
+# the gateway's Dozzle through the agent among them.
+key_file=/etc/selfhost-media/wireguard_private_key
+key_state="$(stat -c '%U %a' "${key_file}" 2>/dev/null)"
+if [[ "${key_state}" != "root 600" ]]; then
+  bad "gluetun's key in ${key_file} is not root's, 0600 (${key_state:-missing}): sudo make reload, whose host step writes it"
+else
+  # .env's key from the environment load_env exported, never an argument.
+  # gluetun's image declares WIREGUARD_PRIVATE_KEY empty (its Dockerfile at
+  # v3.41.3), so inspect always lists the name: a value is what travels.
+  key_seen="$(docker ps -aq --filter label=com.docker.compose.project=media | xargs -r docker inspect |
+    python3 -I -c '
+import json, os, sys
+key = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
+print("same" if key and open(sys.argv[1]).read() == key + "\n" else "differ")
+data = sys.stdin.read()
+print(", ".join("%s as %s" % (c["Name"].lstrip("/"), name)
+                for c in (json.loads(data) if data.strip() else [])
+                for name, _, value in (pair.partition("=") for pair in c["Config"]["Env"] or [])
+                if (name == "WIREGUARD_PRIVATE_KEY" and value.strip()) or (key and value.strip() == key)))
+' "${key_file}")"
+  key_started="$(docker inspect -f '{{.State.StartedAt}}' media-gluetun 2>/dev/null)"
+  if [[ "$(head -n1 <<<"${key_seen}")" != same ]]; then
+    bad "${key_file} is not .env's WIREGUARD_PRIVATE_KEY: sudo make reload writes it, and recreates gluetun on it"
+  elif [[ -n "$(sed -n 2p <<<"${key_seen}")" ]]; then
+    bad "the tunnel's key is in a container's environment, which inspect hands to whoever reads Docker: $(sed -n 2p <<<"${key_seen}")"
+  elif [[ -n "${key_started}" ]] && (( $(date -d "${key_started}" +%s) < $(stat -c %Y "${key_file}") )); then
+    bad "media-gluetun started before its key last changed, so it holds the old one: sudo make reload recreates it"
+  else
+    pass "gluetun reads .env's key from ${key_file}, root's and 0600, and no container's environment carries it"
+  fi
+fi
+
 # --- egress, bridge by bridge -------------------------------------------------
 direct_ip="$(probe_out media_direct "wget -q -T 10 -O - ${TRACE}" | trace_ip)"
 tunnel_ip="$(docker exec media-sonarr curl -fsS -m 15 "${TRACE}" 2>/dev/null | trace_ip)"

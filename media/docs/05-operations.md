@@ -67,6 +67,13 @@ every service whatever the profiles. Homarr's arrival is one, with
 such a pull run `make reload` first, whose `env` step generates the key, or
 `./scripts/setup.sh --only env` for that step alone.
 
+A pull that moves a secret into a file the host step writes is the same.
+Since 2026-10-17 gluetun reads its key from
+`/etc/selfhost-media/wireguard_private_key`, and `make up`, `make update` and
+`make restart` refuse while the file is missing, rather than let Compose
+remove gluetun and fail to create the next. Run `make reload` after that
+pull, and after changing `WIREGUARD_PRIVATE_KEY`.
+
 ### A VM on Jellyfin 10.11
 
 Jellyfin 12 migrates its database as it first starts, and never back:
@@ -258,6 +265,7 @@ while Docker fails to start, and every twenty while it hangs.
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (selfhost-gateway's AGENTS.md section 8) |
 | `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/dozzle-pair/..." | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
+| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing"; or `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/wireguard_private_key" | The host step has not run since this checkout moved gluetun's key into a file, or `.env`'s `WIREGUARD_PRIVATE_KEY` is empty, which `make validate` names. `make reload` writes it and recreates gluetun on it |
 | The gateway's Dozzle lists no container of this VM, or shows it gone | The agent refuses its pair: the two `.env` files differ, or one side has not run `make reload` since the pair changed. The gateway's `make validate` compares them, and its `make smoke` asks the agent; `make smoke` here says whether the agent serves this `.env`'s pair. Or `logs` is off here and on in the gateway's `MEDIA_PROFILES` |
 | The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |

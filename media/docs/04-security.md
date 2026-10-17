@@ -254,14 +254,19 @@ to any private address, reaches only Homarr and Jellystat beside it on
 `media_ingress`, whose ports the Pi reaches already.
 
 What it costs: inspect carries each container's environment, so every value
-`.env` gives a container here - the VPN's private key, the \*arrs' keys,
-qBittorrent's password - travels to the gateway's Dozzle and sits in its
-memory. Dozzle shows the names of those variables and never their values
-while its shell is off, which the gateway's `validate.sh` holds, since it
-asks no one to sign in and so gives every caller the shell's role; whoever
+`.env` gives a container through it - the \*arrs' keys, qBittorrent's
+password, the databases' passwords - travels to the gateway's Dozzle and sits
+in its memory. Dozzle shows the names of those variables and never their
+values while its shell is off, which the gateway's `validate.sh` holds, since
+it asks no one to sign in and so gives every caller the shell's role; whoever
 runs code as that Dozzle, or as root on the Pi, could read them. Refusing
 inspect instead left the agent logging an error on every container event and
-showing no health, ports or mounts.
+showing no health, ports or mounts. The VPN's private key does not travel:
+`host-prep.sh` writes it to `/etc/selfhost-media/wireguard_private_key`,
+root's and 0600, which gluetun reads before its environment, so inspect shows
+only that path. `validate.sh` fails the key in any container's environment,
+and `make smoke` checks the file against `.env` and the running gluetun
+against the file.
 
 It also widens who reads this VM's logs: whoever reaches the gateway's
 Dozzle reads every container's logs here as it reads the Pi's, and can push a
@@ -269,10 +274,10 @@ notification rule the agent runs. The gateway keeps Dozzle on a network only
 Traefik and its Uptime Kuma share, drops the Pi's own traffic to it, and
 lets its own bridge reach the VMs' 7007 and 2375 and no internet, so that is
 the gateway's administrators past `chain-admin`, its Kuma and root on the Pi,
-and no Dozzle Cloud (the gateway's docs/03-security.md, "Dozzle's network"). And one pair serves every agent
-the gateway dials, so the `.env` of any VM running one, or root there, reads
-this VM's containers as well. The gateway's AGENTS.md, section 7, records
-both.
+and no Dozzle Cloud (the gateway's docs/03-security.md, "Dozzle's network").
+And one pair serves every agent the gateway dials, so the `.env` of any VM
+running one, or root there, reads this VM's containers as well. The gateway's
+AGENTS.md, section 7, records both.
 
 ## Checking it from the LAN
 
