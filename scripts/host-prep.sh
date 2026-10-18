@@ -322,12 +322,16 @@ for entry in "${NETWORKS[@]}"; do
     args=(network create --driver bridge --subnet "$subnet" --ipv6=false
           -o "com.docker.network.bridge.name=${bridge}")
     [[ "$internal" == "true" ]] && args+=(--internal)
-    docker "${args[@]}" "$name"
+    docker "${args[@]}" "$name" >/dev/null
+    echo "Created network ${name} on ${bridge}$([[ "$internal" == "true" ]] && echo ", internal")."
   fi
 done
 
 for vol in "${VOLUMES[@]}"; do
-  docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
+  if ! docker volume inspect "$vol" >/dev/null 2>&1; then
+    docker volume create "$vol" >/dev/null
+    echo "Created volume ${vol}."
+  fi
 done
 
 # AdGuard checks its work directory at every start and warns unless it is 0700

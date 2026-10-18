@@ -592,7 +592,7 @@ step_stack() {
   fi
   unknown="$(bridges_unknown | xargs)"
   if [[ -n "${unknown}" ]]; then
-    echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of the containers moved there: the firewall step comes first"
+    echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of their containers: the firewall step comes first"
     step_firewall || return
   fi
   before="$(rendered_state)"
@@ -644,11 +644,12 @@ step_stack() {
   fi
 }
 
-# In a reload the firewall step runs only when what it would install differs
-# from what is installed, or the ruleset is not loaded. Applying it asks for
-# 'keep' within 120 seconds and reloads every rule, a cost worth paying for a
-# change and not for a re-run. 'make dmz' applies it regardless. A subshell, so
-# .env never reaches the environment later steps inherit.
+# In a reload, and in an install once the stack step has run it already, the
+# firewall step runs only when what it would install differs from what is
+# installed, or the ruleset is not loaded. Applying it asks for 'keep' within
+# 120 seconds and reloads every rule, a cost worth paying for a change and not
+# for a re-run. 'make dmz' applies it regardless. A subshell, so .env never
+# reaches the environment later steps inherit.
 firewall_current() {
   (
     load_env "${ROOT}/.env"
@@ -699,16 +700,23 @@ firewall_current() {
   )
 }
 
+# Set once dmz-setup.sh has run here. The stack step runs the firewall step
+# ahead of itself when the loaded ruleset leaves out a bridge, and an install's
+# own firewall step, four steps on, would otherwise apply the same rules again
+# and ask for 'keep' a second time.
+FIREWALL_RAN=0
+
 step_firewall() {
   if [[ ${RELOAD} -eq 1 && ${DRY_RUN} -eq 1 ]]; then
     printf '    would run, if what it installs differs from what is loaded: as_root ./scripts/dmz-setup.sh\n'
     return 0
   fi
-  if [[ ${RELOAD} -eq 1 ]] && firewall_current; then
+  if [[ ${RELOAD} -eq 1 || ${FIREWALL_RAN} -eq 1 ]] && firewall_current; then
     skip "the ruleset and the network units already match .env, and the ruleset is loaded"
     return 0
   fi
   run as_root ./scripts/dmz-setup.sh || return
+  [[ ${DRY_RUN} -eq 1 ]] || FIREWALL_RAN=1
   # The DDNS updater's last cycle ran under the ruleset this one replaced - on
   # the reload that first loads gw-ddns's rules, a first cycle that reached
   # nothing - and its next is five minutes away, after the smoke step reads it.
@@ -732,7 +740,7 @@ step_filters() {
     return 0
   fi
   ./scripts/adguard-filters.sh ||
-    echo "    blocklists not applied — run 'make adguard-filters' once AdGuard's wizard is done"
+    echo "    blocklists not applied, for the reason above — make adguard-filters applies them once it is put right"
   return 0
 }
 

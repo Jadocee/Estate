@@ -33,7 +33,7 @@ later command as you could not read it.
 | `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run; stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
-| `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)) |
+| `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables; registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is, and the WireGuard geoblock's list once `GEO_ALLOW` is, loading the first now ([03-security.md](03-security.md#geoblocking-wireguard)) |
@@ -1189,6 +1189,25 @@ ahead of the code.
    sudo ./scripts/failover-setup.sh    # with failover on: keeps keepalived's probe names out of the query log and statistics
    make smoke                          # its DNS lines should pass now
    ```
+
+   If AdGuard refuses that account — `make adguard-filters` says it is not the
+   account the wizard created, and `make smoke` reads 401 — `.env` holds
+   another than AdGuard does: a typo, or the account of an earlier install
+   whose `gw_adguard_conf` volume this one kept. Correct `.env` rather than
+   retrying, since AdGuard refuses this Pi for 15 minutes after five failed
+   logins. A forgotten password is set anew in AdGuard's own file, which keeps
+   each account as a name and a bcrypt hash (`users` in `AdGuardHome.yaml`;
+   `internal/home/auth.go` at v0.107.79):
+
+   ```bash
+   sudo apt install apache2-utils      # for htpasswd
+   htpasswd -nBC 10 <user>             # asks for the password, prints <user>:<hash>
+   docker compose stop adguardhome     # the LAN has no DNS until the start below
+   sudo nano /var/lib/docker/volumes/gw_adguard_conf/_data/AdGuardHome.yaml   # under users: that name, and the hash as its password
+   docker compose start adguardhome
+   ```
+
+   Then put the same account in `.env` and run the three commands above.
 
    Only then point the router at the Pi (step 2). A device that takes the Pi
    as its resolver before the wizard is done has no DNS at all.

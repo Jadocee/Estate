@@ -66,7 +66,9 @@ BLUEPRINT_DIR="${ROOT}/config/static/authentik/blueprints"
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
 STALL_TIMEOUT="${STALL_TIMEOUT:-600}"
 SETTLE_TIMEOUT="${SETTLE_TIMEOUT:-300}"
-APPLY_TIMEOUT="${APPLY_TIMEOUT:-1800}"
+# A Pi applied the three in 27 minutes on its first install, with the
+# worker's own first pass still running (AGENTS.md §7i), so an hour.
+APPLY_TIMEOUT="${APPLY_TIMEOUT:-3600}"
 
 MODE=converge
 case "${1:-}" in

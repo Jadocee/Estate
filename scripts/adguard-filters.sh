@@ -186,7 +186,9 @@ ERR
   403) cat >&2 <<'ERR'
 AdGuard refused ADGUARD_USER and ADGUARD_PASSWORD: they are not the account the
 setup wizard created. The name is case-sensitive. make validate names any .env
-line that the scripts read differently from what was typed.
+line that the scripts read differently from what was typed. A forgotten
+password is set anew in AdGuard's own file (docs/01-install.md, Post-install,
+step 1).
 ERR
        exit 1 ;;
   429) echo "AdGuard is refusing logins from this host after five failures, for 15 minutes by default. Correct the values, wait, then run this again." >&2
