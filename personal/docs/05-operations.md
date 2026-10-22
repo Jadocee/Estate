@@ -39,9 +39,13 @@ apart, and docs/06-household.md, section 9, gives the steps, the job's own
 tests at the new version among them.
 
 Several apps migrate their databases forward as they start, and never back:
-Ghostfolio through Prisma at every start, Monica's entrypoint, and MariaDB's
-system tables at the first start of a newer major or minor. So `make backup`
-before the move: the archive is the way back, with the previous pin. Actual
+Ghostfolio through Prisma at every start, Wallos's start script at every
+start, Monica's entrypoint, and MariaDB's system tables at the first start of
+a newer major or minor. So `make backup` before the move: the archive is the
+way back, with the previous pin. An older Wallos does start over a newer
+one's database, but never fills the tables the newer one added, so what it
+saves meanwhile is missing from them once the newer one is back: 5.10.1's
+filters by category and payer then miss it (run on 2026-10-22). Actual
 migrates each budget in the copy every client keeps, the household job's
 included, and an older release refuses a copy a newer one migrated: going
 back, the job's copies go (docs/06-household.md, section 9). Wallos stays at
