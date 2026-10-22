@@ -24,6 +24,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
+# The smoke test's probe is named in no stack file, so its pin is read from
+# the line scripts/smoke.sh keeps it on, as selfhost-apps reads its own.
+# Without that line, the probe is reported as unverified rather than left out
+# unseen.
+probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
+# shellcheck disable=SC2016  # the name itself, printed as a pin it cannot check
+[[ -n "${probe}" ]] || probe='${PROBE}, no longer in scripts/smoke.sh'
 {
   grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//'
@@ -31,6 +38,7 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
   # stood; --platform and the like are not the image.
   cat tools/*/Dockerfile 2>/dev/null |
     sed -nE 's/^FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*([^[:space:]]+).*/FROM \2/p'
+  printf '%s\n' "${probe}"
 } | sort -u |
 python3 -c '
 import json, re, sys, urllib.error, urllib.request
