@@ -1,14 +1,15 @@
 # The household ledger's job, built on the VM by `make household` and run by
 # Compose (stacks/budget.yaml) as the stack's account, with a read-only root.
 #
-# Node 22 on Alpine, held there (scripts/check-tags.sh, HELD): the job is
-# built and tested on it, and @actual-app/api 26.10.0 and better-sqlite3 13
-# beneath it ask for 22 or later. better-sqlite3, the one native module,
-# carries its prebuilt binary for musl in the package npm fetches, so the
-# build reaches npm's registry alone and the image carries no compiler. The
-# tag is pinned to a release, as every image in the stack is (AGENTS.md
-# section 6).
-FROM docker.io/library/node:22.23.3-alpine
+# Node 24 on Alpine, an LTS line, held there (scripts/check-tags.sh, HELD):
+# the job is built and tested on it, and @actual-app/api 26.10.0 and
+# better-sqlite3 13 beneath it ask for 22 or later. better-sqlite3, the one
+# native module, carries its prebuilt binary for musl in the package npm
+# fetches, built against Node-API 10 and so loaded by any Node that offers
+# it: the build reaches npm's registry alone and the image carries no
+# compiler. The tag is pinned to a release, as every image in the stack is
+# (AGENTS.md section 6).
+FROM docker.io/library/node:24.22.1-alpine
 
 WORKDIR /app
 ENV NODE_ENV=production

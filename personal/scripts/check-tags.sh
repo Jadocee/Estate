@@ -24,6 +24,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
+# The smoke test's probe is named in no stack file, so its pin is read from
+# the line scripts/smoke.sh keeps it on, as selfhost-apps reads its own.
+# Without that line, the probe is reported as unverified rather than left out
+# unseen.
+probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
+# shellcheck disable=SC2016  # the name itself, printed as a pin it cannot check
+[[ -n "${probe}" ]] || probe='${PROBE}, no longer in scripts/smoke.sh'
 {
   grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//'
@@ -31,6 +38,7 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
   # stood; --platform and the like are not the image.
   cat tools/*/Dockerfile 2>/dev/null |
     sed -nE 's/^FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*([^[:space:]]+).*/FROM \2/p'
+  printf '%s\n' "${probe}"
 } | sort -u |
 python3 -c '
 import json, re, sys, urllib.error, urllib.request
@@ -43,7 +51,8 @@ TIMEOUT = 25
 HELD = {
     "docker.io/library/postgres": ("18.", "a major is a pg_upgrade once there is data, not a tag"),
     "docker.io/library/mariadb": ("12.3.", "12.3 is the long-term line, and 13 a rolling release"),
-    "docker.io/library/node": ("22.", "the household job is built and tested on Node 22"),
+    "docker.io/library/node": ("24.", "the household job is built and tested on Node 24, an LTS line;"
+                                      " 26 is LTS from 2026-10-28"),
     "docker.io/library/monica": ("4.", "5.0 is the 5.0.0 beta upstream abandoned, sign-up bypass and all"),
 }
 
