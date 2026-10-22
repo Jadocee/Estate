@@ -17,7 +17,7 @@ services:
   # fails on a one-shot that has exited unless an enabled service waits for it
   # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
   config-render:
-    image: docker.io/library/alpine:3.24.2
+    image: docker.io/library/alpine:3.24.3
     container_name: media-config-render
     profiles: [unpack, declutter, janitorr]
     restart: "no"

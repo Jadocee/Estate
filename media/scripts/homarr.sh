@@ -97,7 +97,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.6.0: the
+# What this script can converge, from Homarr's own definitions at v2.7.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -432,8 +432,8 @@ def load():
         where = "integrations.%s" % key
         i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
         if "interact" in i:
-            bad("%s sets interact: Homarr v2.6.0 lets anyone who names an integration act through a grant any group"
-                " holds on it (packages/auth/permissions/integration-permissions.ts); give the group interact: true" % where)
+            bad("%s sets interact: give the group interact: true - homarr.sh grants nothing on an integration, which"
+                " up to v2.6.0 Homarr counted for anyone who named it (packages/api/src/middlewares/integration.ts)" % where)
         p = profile(where, i)
         names.setdefault(i.get("name"), []).append(key)
         if i.get("kind") not in KINDS:
@@ -1061,7 +1061,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.6.0), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.7.0), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).

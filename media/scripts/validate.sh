@@ -236,7 +236,7 @@ if len(keys) != len(set(keys)):
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
-    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.2.4 refuses any other shape")
+    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.3.0 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
@@ -1607,27 +1607,33 @@ for source, target, ro in sorted(binds("jellyfin")):
     if not within(source, data_root + "/media"):
         fail(f"jellyfin mounts {named(source)} at {target} - beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
 
-# Homarr signs in through Authentik alone, and reaches out for nothing itself.
+# Homarr signs in through Authentik alone, reaches out for nothing itself, and
+# resolves names as the system does.
 henv = services.get("homarr", {}).get("environment") or {}
 for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a password sign-in that never meets"
                                              " Authentik"),
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
-                                                        " weather service on its own")):
+                                                        " weather service on its own"),
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.7.0 then caches what DNS answers before /etc/hosts,"
+                                                     " so before extra_hosts, and keeps an address five minutes at"
+                                                     " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.6.0 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.7.0 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
-# unset or as 0, no, f or false in any case, and as on for 1, yes, t or true
+# for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
+# as its default, which was off for this one
 # (packages/core/src/infrastructure/env/schemas.ts).
 if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower() not in ("0", "no", "f", "false"):
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.6.0), around the four values above.
-for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_BOARD_DEBUG_FILE"):
+# v2.7.0), around the five values above.
+for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
+          "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
         fail(f"homarr sets {k}, whose file would replace {k[:-5]} as Homarr starts")
 
