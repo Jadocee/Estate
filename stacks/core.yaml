@@ -78,7 +78,7 @@ services:
       CONTAINERS: 1
       # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
       # a proxy of its own now, and only Traefik's Swarm provider, not run
-      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.15).
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.16).
       NETWORKS: 0
       INFO: 0
       IMAGES: 0
@@ -107,7 +107,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.15
+    image: traefik:v3.7.16
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:

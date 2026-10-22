@@ -1490,7 +1490,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
   esac
 
   # The README switches AppSec off with crowdsecAppsecEnabled "false", the
-  # plugin's default when unset (configuration.go:137 at v1.7.1); the plugin
+  # plugin's default when unset (configuration.go:137 at v1.8.1); the plugin
   # then asks nothing on 7422, and silence there is no fault. Traefik matches
   # the key in any case and reads the value with strconv.ParseBool, so the key
   # spelt any way with a value ParseBool takes for true means it asks.
@@ -1558,7 +1558,7 @@ fi
 # works; the plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
 # The plugin starts its decision stream once per process, with the key it read
-# then (bouncer.go at v1.7.1); a route rebuild hands AppSec a new key, never the
+# then (bouncer.go at v1.8.1); a route rebuild hands AppSec a new key, never the
 # stream. So when the LAPI accepts the key in .env and Traefik still is not
 # pulling, it is pulling with an older one, and only recreating it helps.
 stale_stream_hint() {
@@ -2058,7 +2058,7 @@ esac
 # Authentik holds; this asks whether it refuses. The authentik middleware sends
 # each request on a forward-auth route to authentik-server:9000 on gw_edge, and
 # the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
-# (2026.8.4 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
+# (2026.8.5 src/outpost/proxy/application/handlers/forward.rs L20-25). From the
 # Pi a request through Traefik meets lan-only or admin-only first, as the chain
 # split above does, so the outpost is asked directly, for every forward-auth
 # host the blueprints declare: with no session, then with the session cookie it
@@ -2072,8 +2072,8 @@ esac
 # src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
-# request let through, and Traefik passes it on (v3.7.15
-# pkg/middlewares/auth/forward.go L285); a 404 is a host the outpost has no
+# request let through, and Traefik passes it on (v3.7.16
+# pkg/middlewares/auth/forward.go L300); a 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes
 # nothing.

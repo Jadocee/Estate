@@ -485,7 +485,7 @@ step_vpn() {
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
 # Traefik with its static file and, for its decision stream, the LAPI key - its
 # routes it watches, and each rebuild of them re-reads the key for AppSec alone
-# (bouncer.go at v1.7.1 starts the stream once per process). So a
+# (bouncer.go at plugin v1.8.1 starts the stream once per process). So a
 # changed .env or template reached the routes and nothing else, and after a
 # plain 'make up' it still does. The stack step recreates each reader whose
 # files now differ from what it started with. That is recorded in READ_RECORD

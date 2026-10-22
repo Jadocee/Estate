@@ -2,12 +2,12 @@ http:
   routers:
     # Takes /outpost.goauthentik.io/ on every protected host, ahead of that
     # host's own router. sign_out reaches Authentik only this way
-    # (src/outpost/proxy/application/mod.rs at 2026.8.4); without this router it
+    # (src/outpost/proxy/application/mod.rs at 2026.8.5); without this router it
     # reaches the protected route instead. The sign-in callback lands here too,
     # so every device that can reach a protected route must reach this one, and
     # it carries chain-identity for the same reason the Authentik UI does — see
     # middlewares.yaml. The wildcard is one label, as every host routed here
-    # is (Traefik v3.7.15, pkg/muxer/muxer.go); validate.sh fails a
+    # is (Traefik v3.7.16, pkg/muxer/muxer.go); validate.sh fails a
     # forward-auth host on which it does not cover the prefix but /auth/, and a
     # rule that may answer a path outside the prefix: at this priority it would
     # take that path from the router it belongs to. The outpost's forward-auth

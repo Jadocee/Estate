@@ -112,13 +112,13 @@ http:
 
     # Refused to everyone: Homarr's MCP endpoints, which turn any session that
     # reaches them, one click on Homarr's consent page later, into a lasting
-    # API key (apps/nextjs/src/app/api/mcp/oauth/ at v2.6.0); the discovery
+    # API key (apps/nextjs/src/app/api/mcp/oauth/ at v2.7.0); the discovery
     # documents describing them, which Next.js rewrites whatever their case;
     # and any request carrying an API key or an Authorization header, since a
     # key outlives the session and the groups it was made with. No page of
     # Homarr's asks for these, and homarr.sh asks the VM's own port.
     # noop@internal answers 418 (pkg/server/service/internalhandler.go at
-    # v3.7.15), and on chain-internal a LAN client sees that without a session.
+    # v3.7.16), and on chain-internal a LAN client sees that without a session.
     # Above Homarr's own router, whose priority is its rule's length, and below
     # the outpost's 1000, whose prefix leads to Authentik.
     homarr-refused:
