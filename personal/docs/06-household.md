@@ -440,11 +440,11 @@ migrations. Three pins therefore move together: the server's image in
 
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
-   which rewrites both files; on a machine without Node 22, run it in
-   `node:22.23.3-alpine` with the directory mounted. Then read
-   `git diff package-lock.json`: only what the API's own dependencies ask
-   for should move. npm may also lift a package they share past what any of
-   them asks (uuid, at 26.10.0), which goes back to its old entry.
+   which rewrites both files; on a machine without Node 24, run it in
+   `node:24.22.1-alpine` with the directory mounted. Then `npm update`,
+   which moves each package beneath the API only as far as the range
+   declared for it allows, and read `git diff package-lock.json`: nothing
+   else should move. The lock is kept once step 4 passes.
 3. Set both tags in `stacks/budget.yaml`.
 4. `cd tools/household && npm ci && npm test`, which starts a throwaway
    server at the new version and runs every step of this document against
@@ -466,9 +466,13 @@ of its own, which may need the same, closed and opened again from the server
 (not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
 as it was.
 
-The base image, `node:22.23.3-alpine`, is held at Node 22 in
-`scripts/check-tags.sh`: the API at 26.10.0, and better-sqlite3 13 beneath
-it, need 22 or later, and the job is tested on 22.
+The base image, `node:24.22.1-alpine`, is held at Node 24 in
+`scripts/check-tags.sh`: the job is built and tested on it, an LTS line, and
+the API at 26.10.0, and better-sqlite3 13 beneath it, need 22 or later. Node
+26 becomes an LTS line on 2026-10-28; a move to it is the image built on it
+and step 4's tests run from source and through that image
+(`tools/household/README.md`) first, as the move from 22 to 24 was
+(AGENTS.md section 8).
 
 ## 10. Other ways to do it
 

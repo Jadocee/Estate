@@ -43,7 +43,8 @@ TIMEOUT = 25
 HELD = {
     "docker.io/library/postgres": ("18.", "a major is a pg_upgrade once there is data, not a tag"),
     "docker.io/library/mariadb": ("12.3.", "12.3 is the long-term line, and 13 a rolling release"),
-    "docker.io/library/node": ("22.", "the household job is built and tested on Node 22"),
+    "docker.io/library/node": ("24.", "the household job is built and tested on Node 24, an LTS line;"
+                                      " 26 is LTS from 2026-10-28"),
     "docker.io/library/monica": ("4.", "5.0 is the 5.0.0 beta upstream abandoned, sign-up bypass and all"),
 }
 
