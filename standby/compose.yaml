@@ -8,7 +8,7 @@ services:
   unbound:
     # Multi-arch, arm64 included. FROM scratch: no shell, and no zoneinfo, so
     # TZ would do nothing here.
-    image: klutchell/unbound:1.26.1
+    image: klutchell/unbound:1.26.2
     container_name: sb-unbound
     restart: unless-stopped
     volumes:
