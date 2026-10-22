@@ -6,11 +6,11 @@ x-hardening: &hardening
 services:
   homarr:
     <<: *hardening
-    image: ghcr.io/homarr-labs/homarr:v2.6.0
+    image: ghcr.io/homarr-labs/homarr:v2.7.0
     container_name: media-homarr
     profiles: [homarr]
     # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
-    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.6.0).
+    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.7.0).
     cap_drop:
       - ALL
     cap_add:
@@ -40,6 +40,12 @@ services:
       AUTH_LOGOUT_REDIRECT_URL: https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out
       NO_EXTERNAL_CONNECTION: "true"
       ENABLE_DOCKER: "false"
+      # Names resolved as the system resolves them, /etc/hosts first. From
+      # v2.7.0 Homarr's own cache is on unless this is false: it asks DNS
+      # before /etc/hosts, so before extra_hosts below, and keeps an address
+      # five minutes at least, past a recreated service's new one
+      # (packages/core/src/infrastructure/dns at v2.7.0).
+      ENABLE_DNS_CACHING: "false"
       LOG_LEVEL: info
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/homarr:/appdata

@@ -65,7 +65,7 @@ if re.search(os.environ["QBT_USER_REFUSED"], user):
     sys.exit("FAIL     qBittorrent.conf would not keep QBITTORRENT_USER as written: use no comma, semicolon, "
              "equals sign, quote, backslash or control character, no leading @, and no space at either end")
 
-# qBittorrent 5.2.4, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
+# qBittorrent 5.3.0, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
 # iterations, a 16-byte salt and a 64-byte key, stored as base64(salt):base64(key).
 ITERATIONS, KEY_LEN = 100000, 64
 
@@ -134,6 +134,11 @@ def write(path, text, mode_bits):
 problems = []
 
 # ---------------------------------------------------------------- qBittorrent
+# qBittorrent 5.3.0 keeps its WebUI settings in a [WebUI] section of their own.
+# Up to 5.2.4 they were [Preferences]' WebUI\ keys, and 5.3.0 moves those into
+# [WebUI] over what is there as it starts on a file whose Meta\MigrationVersion
+# is below 11, then reads [WebUI] alone (src/app/upgrade.cpp,
+# migrateWebUISettings). UPnP is [Network]'s PortForwardingEnabled.
 SEEDED_QBT = f"""[BitTorrent]
 Session\\DefaultSavePath=/data/torrents
 Session\\TempPathEnabled=false
@@ -147,19 +152,21 @@ Session\\QueueingSystemEnabled=true
 [LegalNotice]
 Accepted=true
 
-[Preferences]
-Connection\\UPnP=false
-WebUI\\Address=*
-WebUI\\ServerDomains=*
-WebUI\\Username={user}
-WebUI\\Password_PBKDF2={{hash}}
-WebUI\\APIKey={api_key}
-WebUI\\LocalHostAuth=true
-WebUI\\AuthSubnetWhitelistEnabled=false
-WebUI\\CSRFProtection=true
-WebUI\\ClickjackingProtection=true
-WebUI\\ReverseProxySupportEnabled=true
-WebUI\\TrustedReverseProxiesList={pi}
+[Network]
+PortForwardingEnabled=false
+
+[WebUI]
+Address=*
+ServerDomains=*
+Username={user}
+Password_PBKDF2={{hash}}
+APIKey={api_key}
+LocalHostAuth=true
+AuthSubnetWhitelistEnabled=false
+CSRFProtection=true
+ClickjackingProtection=true
+ReverseProxySupportEnabled=true
+TrustedReverseProxiesList={pi}
 """
 
 qbt_text = read(qbt_conf)
@@ -175,39 +182,43 @@ else:
     for i, line in enumerate(lines):
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
-        elif section in ("Preferences", "BitTorrent") and "=" in line:
+        elif "=" in line:
             k, v = line.split("=", 1)
-            found[k] = (i, v)
+            found[(section, k)] = (i, v)
+    try:
+        moved = int(found.get(("Meta", "MigrationVersion"), (0, "0"))[1]) >= 11
+    except ValueError:
+        moved = False
+    # Each WebUI key where qBittorrent reads it at its next start: [WebUI] once
+    # the file has moved; until then, [Preferences]' where there is one, which
+    # the move carries over [WebUI]'s.
+    def webui(name):
+        old = ("Preferences", "WebUI\\" + name)
+        return old if not moved and old in found else ("WebUI", name)
     want = {
-        "WebUI\\Username": lambda v: v == user,
-        "WebUI\\Password_PBKDF2": verifies,
-        "WebUI\\APIKey": lambda v: v == api_key,
-        "WebUI\\LocalHostAuth": lambda v: v == "true",
-        "WebUI\\AuthSubnetWhitelistEnabled": lambda v: v == "false",
+        webui("Username"): (lambda v: v == user, user),
+        webui("Password_PBKDF2"): (verifies, None),
+        webui("APIKey"): (lambda v: v == api_key, api_key),
+        webui("LocalHostAuth"): (lambda v: v == "true", "true"),
+        webui("AuthSubnetWhitelistEnabled"): (lambda v: v == "false", "false"),
     }
     # A dynamic port is gluetun's hook's to set, and TORRENT_PORT is then empty.
     static = bool(os.environ.get("TORRENT_PORT")) and os.environ.get("VPN_PORT_FORWARDING") != "on"
     if static:
-        want["Session\\Port"] = lambda v: v == port
-    wrong = [k for k, ok in want.items() if k not in found or not ok(found[k][1])]
+        want[("BitTorrent", "Session\\Port")] = (lambda v: v == port, port)
+    wrong = [k for k, (ok, _) in want.items() if k not in found or not ok(found[k][1])]
+    label = lambda k: k[1].rpartition("\\")[2]
     if wrong and mode != "converge":
-        problems.append("qBittorrent's " + ", ".join(k.split("\\")[1] for k in wrong) +
+        problems.append("qBittorrent's " + ", ".join(map(label, wrong)) +
                         " differ from .env - stop it and run 'sudo ./scripts/seed.sh --converge'")
     elif wrong:
-        fresh = {
-            "WebUI\\Username": user,
-            "WebUI\\Password_PBKDF2": hash_line(),
-            "WebUI\\APIKey": api_key,
-            "WebUI\\LocalHostAuth": "true",
-            "WebUI\\AuthSubnetWhitelistEnabled": "false",
-            "Session\\Port": port,
-        }
         missing = {}
         for k in wrong:
+            entry = f"{k[1]}={want[k][1] or hash_line()}"
             if k in found:
-                lines[found[k][0]] = f"{k}={fresh[k]}"
+                lines[found[k][0]] = entry
             else:
-                missing.setdefault("BitTorrent" if k.startswith("Session\\") else "Preferences", []).append(f"{k}={fresh[k]}")
+                missing.setdefault(k[0], []).append(entry)
         for name, entries in missing.items():
             try:
                 at = lines.index(f"[{name}]") + 1
@@ -216,7 +227,7 @@ else:
                 at = len(lines)
             lines[at:at] = entries
         write(qbt_conf, "\n".join(lines) + "\n", 0o600)
-        print("converged qBittorrent: " + ", ".join(k.split("\\")[1] for k in wrong))
+        print("converged qBittorrent: " + ", ".join(map(label, wrong)))
     else:
         print("ok       qBittorrent's " + ("account, API key and port" if static else "account and API key") + " match .env")
 

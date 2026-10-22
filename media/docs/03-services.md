@@ -90,30 +90,37 @@ provider with a dynamic one (ProtonVPN, PIA): set `VPN_PORT_FORWARDING=on`,
 and gluetun hands each new port to qBittorrent through `qbittorrent-port.sh`
 and qBittorrent's API key.
 
-**qBittorrent 5.2.** Answers a login with 204 and no body where earlier
-releases said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API key
-(`QBITTORRENT_API_KEY`) opens the API but not the web UI.
+**qBittorrent 5.3.** Answers a login with 204 and no body where releases
+before 5.2 said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API
+key (`QBITTORRENT_API_KEY`) opens the API but not the web UI. It keeps its
+web UI's settings, the account and key among them, in a `[WebUI]` section of
+their own, and moves an older configuration's there as it first starts on
+it: 5.2 then starts without the account, so going back is to the archive
+from before the move. It keeps fifteen web sessions and drops the least
+recently used, which the \*arrs and Decluttarr sign in again for.
 
 **Seeding.** None, by default. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent
-one share limit, a ratio of 0, with the action Stop, so each torrent stops the
-moment it completes. Sonarr and Radarr then find it complete and past its
-limit: they import it by moving the file, a rename on the one filesystem, and,
-with Remove Completed on as it is by default, remove the torrent and whatever
-is left of it. A ratio of 1 would seed each torrent until it had uploaded its
-own size; empty seeds without limit. `make seeding` applies a change and
-`make smoke` compares it daily. On a running install, whatever was seeding
-stops within ten seconds, and the \*arrs then remove the torrents they
-grabbed; the library keeps its hardlinked copies.
+one share limit, a ratio of 0, with the action Stop, matched as any, its
+default, so each torrent stops the moment it completes. Sonarr and Radarr
+then find it complete and past its limit: they import it by moving the file,
+a rename on the one filesystem, and, with Remove Completed on as it is by
+default, remove the torrent and whatever is left of it. A ratio of 1 would
+seed each torrent until it had uploaded its own size; empty seeds without
+limit. `make seeding` applies a change and `make smoke` compares it daily. On
+a running install, whatever was seeding stops within ten seconds, and the
+\*arrs then remove the torrents they grabbed; the library keeps its
+hardlinked copies.
 
 - **A public torrent never seeds.** Anyone can join its swarm, so with the
   ratio at 0 the check fails while a torrent not marked private seeds on: by
   a ratio limit of its own or its category's, such as the Seed Ratio an
-  indexer hands it or an autobrr action's Ratio limit, or by a share limit
+  indexer hands it or an autobrr action's Ratio limit, by a share limit
   action of Enable super seeding, which keeps a torrent seeding once it
-  reaches a limit. `make seeding` fails too while an enabled public indexer
-  in Prowlarr has a Seed Ratio, which the \*arrs would hand each of its
-  torrents; a semi-private indexer's is noted, and so is a private
-  tracker's torrent that seeds on.
+  reaches a limit, or by a time limit matched as all, which keeps it seeding
+  until that time too. `make seeding` holds the global matching at any, and
+  fails too while an enabled public indexer in Prowlarr has a Seed Ratio,
+  which the \*arrs would hand each of its torrents; a semi-private indexer's
+  is noted, and so is a private tracker's torrent that seeds on.
 - **Private trackers** count seeding against the account, and a torrent that
   stops as it completes is a hit-and-run. Give each private indexer a Seed
   Ratio in Prowlarr (Indexers, edit), and a Seed Time too to stop at whichever
@@ -352,7 +359,12 @@ not converge; `make validate` runs it.
   later.
 - **What it reaches.** Each service it reads, by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
-  no Docker socket. Each browser fetches the icons from jsDelivr.
+  no Docker socket. Each browser fetches the icons from jsDelivr. It looks
+  each name up as the system does, `/etc/hosts` first, for each new
+  connection: from v2.7.0 Homarr's own DNS cache, on unless
+  `ENABLE_DNS_CACHING` is false, would ask DNS before `extra_hosts` and keep
+  a service's old address for five minutes at least after a recreate, so
+  the stack sets it false and `make validate` holds it there.
 
 **Dozzle's agent**, with the `logs` profile, is how the gateway's Dozzle, at
 `logs.${DOMAIN}`, shows this VM's containers beside the Pi's: their logs,

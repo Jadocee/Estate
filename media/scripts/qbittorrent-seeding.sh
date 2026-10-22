@@ -12,7 +12,10 @@
 # does not set to these globals, the inactive limit always, so a global time
 # limit would cut a private tracker's seeding short however its indexer is
 # set. Stop, never Remove: a torrent removed as it completes is gone before an
-# *arr can import it.
+# *arr can import it. And the limits match as any, qBittorrent's default: a
+# torrent stops at the first it reaches. Matched as all, which qBittorrent
+# 5.3.0 offers, a torrent seeds on until it has reached every limit it has,
+# so a Seed Time alone would seed it past the ratio's 0.
 #
 # Then what the limit cannot see. A force-started torrent, which no share
 # limit stops, fails while it seeds. With the limit at 0, so does a torrent not
@@ -74,7 +77,7 @@ def names(found):
 
 # What .env declares, in qBittorrent's own names. 0 is Stop.
 want = {"max_ratio_enabled": ratio is not None, "max_seeding_time_enabled": False,
-        "max_inactive_seeding_time_enabled": False, "max_ratio_act": 0}
+        "max_inactive_seeding_time_enabled": False, "max_ratio_act": 0, "share_limits_mode": "MatchAny"}
 off_ratio = lambda value: ratio is not None and abs(float(value) - ratio) > 1e-9
 differs = lambda have: sorted([k for k, v in want.items() if have.get(k) != v] +
                               (["max_ratio"] if off_ratio(have.get("max_ratio", -1)) else []))
@@ -103,13 +106,25 @@ def share_limits():
     seeding = [t for t in qbt("/torrents/info") if t.get("state") in ("uploading", "stalledUP", "queuedUP", "forcedUP")]
     forced = [t.get("name") for t in seeding if t.get("force_start")]
     # A torrent seeds on by share limits of its own or its category's: a ratio
-    # limit other than .env's, or an action of Enable super seeding, which
-    # keeps it seeding once a limit is reached (sessionimpl.cpp,
-    # processTorrentShareLimits). Under a ratio limit of 0 a time limit changes
-    # nothing, as the ratio stops the torrent first.
+    # limit other than .env's, an action of Enable super seeding, which keeps
+    # it seeding once a limit is reached, or a time limit where the limits
+    # match as all, by the torrent's own mode or else its category's, its
+    # parents' and the global one (sessionimpl.cpp, processTorrentShareLimits
+    # and categoryShareLimits; torrentimpl.cpp, effectiveShareLimits).
+    # Matched as any, a ratio limit of 0 stops the torrent first.
+    categories = qbt("/torrents/categories") or {}
+
+    def matched(t):
+        mode, category = t.get("share_limits_mode", "Default"), t.get("category") or ""
+        while mode == "Default" and category:
+            mode = categories.get(category, {}).get("share_limits_mode", "Default")
+            category = category.rpartition("/")[0]
+        return want["share_limits_mode"] if mode == "Default" else mode
+
+    timed = lambda t: t.get("max_seeding_time", -1) >= 0 or t.get("max_inactive_seeding_time", -1) >= 0
     own = [t for t in seeding if not t.get("force_start") and (
-           off_ratio(t.get("max_ratio", -1)) or t.get("super_seeding") or ratio > 0 and (
-           t.get("max_seeding_time", -1) >= 0 or t.get("max_inactive_seeding_time", -1) >= 0))]
+           off_ratio(t.get("max_ratio", -1)) or t.get("super_seeding")
+           or timed(t) and (ratio > 0 or matched(t) == "MatchAll"))]
     # With nothing to seed, only a private tracker's torrent may seed on, and
     # only to that tracker's peers; a public one's swarm is anyone's to join.
     # qBittorrent reads the private flag from the torrent's metadata, which
@@ -124,7 +139,8 @@ def share_limits():
         print("FAIL  %d public torrent(s) seed on by share limits of their own or their category's, though"
               " QBITTORRENT_SEED_RATIO is 0: %s. Stop them, then clear where the limits came from: their indexer's Seed"
               " Ratio in Prowlarr, their autobrr action's Ratio limit, or the torrent's or category's share limits in"
-              " qBittorrent, an action of Enable super seeding among them" % (len(public), names(public)))
+              " qBittorrent, an action of Enable super seeding or a time limit matched as all among them"
+              % (len(public), names(public)))
     if rest:
         print("note  %d %storrent(s) seed to share limits of their own or their category's, an indexer's Seed Ratio"
               " among them: %s" % (len(rest), "private " if ratio == 0 else "", names(rest)))
@@ -157,9 +173,10 @@ def private_indexers(indexers):
 # And no other torrent seeds to one. An *arr hands each torrent its indexer's
 # Seed Ratio as a ratio limit of the torrent's own, over the global 0, so any
 # but 0 seeds it, a negative one without limit (torrentimpl.cpp,
-# setRatioLimit); a Seed Time alone seeds nothing, as the ratio stops the
-# torrent first. A semi-private tracker may ask for a ratio, so its indexer's
-# is noted, and any of its torrents not marked private fails as it seeds.
+# setShareLimits); a Seed Time alone seeds nothing, as the ratio stops the
+# torrent first, the limits matching as any. A semi-private tracker may ask
+# for a ratio, so its indexer's is noted, and any of its torrents not marked
+# private fails as it seeds.
 def public_indexers(indexers):
     given = lambda i: isinstance(setting(i, "seedRatio"), (int, float)) and setting(i, "seedRatio") != 0
     privacy = lambda i: str(i.get("privacy")).lower()
@@ -199,15 +216,16 @@ def autobrr_pushes():
     return (pushes, {d.get("id"): d for d in autobrr("/indexer")},
             {f.get("indexer", {}).get("id"): f.get("url") or "" for f in autobrr("/feeds")})
 
-# autobrr v1.88.0 adds a torrent to qBittorrent with its action's limits, and
+# autobrr v1.89.0 adds a torrent to qBittorrent with its action's limits, and
 # sends a ratio or a seeding time only above 0, the ratio to two places
 # (internal/action/run_qbittorrent.go; go-qbittorrent v1.19.0, domain.go). A
 # limit sent none, and the inactive one always, comes from the torrent's
-# category, then its parents, then the global one (qBittorrent 5.2.4,
-# torrentimpl.cpp, effectiveRatioLimit and its siblings), so the 0 autobrr's
-# form calls no limit is, under the default 0, a stop at completion. The
-# torrent stops at whichever limit it reaches first (sessionimpl.cpp,
-# processTorrentShareLimits), so every limit is held to what the tracker's
+# category, then its parents, then the global one (qBittorrent 5.3.0,
+# torrentimpl.cpp, effectiveShareLimits), so the 0 autobrr's form calls no
+# limit is, under the default 0, a stop at completion. The torrent stops at
+# whichever limit it reaches first, matched as any (sessionimpl.cpp,
+# processTorrentShareLimits); a category matched as all only holds it longer.
+# So every limit is held to what the tracker's
 # indexer in Prowlarr gives the *arrs: a ratio no lower than its Seed Ratio,
 # and a time no shorter than its Seed Time, or a longer Pack Seed Time, which
 # Prowlarr syncs to Sonarr for season packs and Lidarr for discographies, not

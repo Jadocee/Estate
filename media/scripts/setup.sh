@@ -222,7 +222,21 @@ PUT
     held="$(state '[ -e "$1" ]' "${file}")" || return 1
     existing=""
     if [[ "${held}" == yes ]]; then
-      existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"^WebUI\\APIKey=(qbt_[A-Za-z0-9]{28})$", sys.stdin.read(), re.M); print(m.group(1) if m else "")')" || return 1
+      # Where qBittorrent reads it, as seed.sh does: [WebUI]'s APIKey, or in a
+      # file 5.3.0 has not yet moved, [Preferences]' WebUI\APIKey if present.
+      existing="$(as_root cat "${file}" | python3 -c '
+import re, sys
+section, keys = None, {}
+for line in sys.stdin.read().splitlines():
+    if line.startswith("[") and line.endswith("]"):
+        section = line[1:-1]
+    elif "=" in line:
+        name, value = line.split("=", 1)
+        keys[(section, name)] = value
+version = keys.get(("Meta", "MigrationVersion"), "0")
+moved = version.isdigit() and int(version) >= 11
+key = keys.get(("WebUI", "APIKey"), "") if moved else keys.get(("Preferences", "WebUI\\APIKey"), keys.get(("WebUI", "APIKey"), ""))
+print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     fi
     if [[ -n "${existing}" ]]; then
       put QBITTORRENT_API_KEY "${existing}"
