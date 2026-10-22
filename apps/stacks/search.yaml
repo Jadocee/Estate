@@ -9,7 +9,7 @@ services:
     # A rolling release: every merge upstream is a tag, and there is no
     # stable branch. Engines break as search sites change their markup, so
     # this pin goes stale faster than the others; make check-tags says when.
-    image: docker.io/searxng/searxng:2026.10.16-8252c0bf6
+    image: docker.io/searxng/searxng:2026.10.19-81371861f
     container_name: apps-searxng
     # Root in its image, with Docker's default capabilities, and its
     # entrypoint drops neither. 977 is the searxng account the image makes.

@@ -41,11 +41,19 @@ the Pi blocking any of these hosts breaks the feature that needs it:
 |---|---|---|
 | BentoPDF | `cdn.jsdelivr.net` | the WebAssembly modules for PDF/A, compression, OCR, conversions from EPUB and XPS, and its PDF engine, loaded as a tool first needs one |
 | BentoPDF | `fonts.googleapis.com`, `fonts.gstatic.com`, `rawcdn.githack.com` | web fonts, and the Noto fonts OCR writes its text layer in |
-| BentoPDF | `bentopdf-cors-proxy.bentopdf.workers.dev` | certificate chains, for its digital signature tools alone |
-| BentoPDF | a timestamping authority you choose | the PDF's hash, for its timestamp tool alone |
 | IT-Tools | `ipinfo.io`, ipify | its IP address tools, when used |
 | IT-Tools | `cors.outils-libre.org` | its URL tools that fetch a page, when used |
 | CyberChef | whatever an operation names | only the operations that make a request, such as HTTP request, when run |
+
+BentoPDF's digital signature tools fetch a certificate's issuers, and its
+timestamp tool sends a PDF's hash to a timestamping authority, through a CORS
+proxy, and the image is built with none: upstream's own,
+`bentopdf-cors-proxy.bentopdf.workers.dev`, is used on bentopdf.com alone,
+since 2.8.9, and before that nowhere. Fetched directly instead, neither an
+issuer's host nor an authority is one the page's own Content-Security-Policy
+allows, so here a signature whose certificate chain must be fetched fails,
+as does every timestamp, and neither request leaves the browser. Read in
+the image's code at 2.8.8 and 2.8.10, not tried in a browser.
 
 ## Notes, service by service
 

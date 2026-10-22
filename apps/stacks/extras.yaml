@@ -12,12 +12,12 @@ x-hardening: &hardening
 services:
   privatebin:
     <<: *hardening
-    image: docker.io/privatebin/nginx-fpm-alpine:2.0.6
+    image: docker.io/privatebin/nginx-fpm-alpine:2.1.0
     container_name: apps-privatebin
     profiles: [paste]
     # The image runs as nobody:www-data, 65534:82. nginx, php-fpm and the s6
     # that supervises them run as any account, and as this one the pastes
-    # belong to the stack's account like every other tree (tested at 2.0.6:
+    # belong to the stack's account like every other tree (tested at 2.1.0:
     # a paste created, its file written, the next from the same client
     # refused for ten seconds).
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
@@ -39,7 +39,7 @@ services:
       # Readable by every account, as git checks it out: PrivateBin passes
       # over a file it cannot read without a word and runs on its defaults,
       # one limit between pastes for the whole household, on the Pi's address
-      # (lib/Configuration.php at 2.0.6).
+      # (lib/Configuration.php at 2.1.0).
       - ../config/static/privatebin/conf.php:/srv/cfg/conf.php:ro
     # Its nginx listens on [::]:8080 as well, and stops at start on a kernel
     # without IPv6, as BentoPDF's and IT-Tools' do (stacks/tools.yaml).

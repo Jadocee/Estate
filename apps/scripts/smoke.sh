@@ -39,7 +39,7 @@ bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 # Named in no stack file, so check-tags.sh reads its pin from this line. A
 # probe joins the stack's own bridges, so it holds no more than the stack's
 # containers do: no capability, NET_RAW included.
-PROBE=docker.io/library/alpine:3.24.2
+PROBE=docker.io/library/alpine:3.24.3
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
 # resolver, answering DNS over UDP and TCP to anyone, which makes it the
@@ -462,7 +462,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.10.16-8252c0bf6), whatever settings.yml or
+  # webapp.py at 2026.10.19-81371861f), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses; what it does refuse is anything
@@ -482,7 +482,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (webapp.py L1380 at 2026.10.16-8252c0bf6), and a container not recreated
+  # (webapp.py L1380 at 2026.10.19-81371861f), and a container not recreated
   # since .env changed keeps the key it started with. Its settings loader,
   # run beside granian in the same virtual environment (entrypoint.sh at the
   # same tag), and python here each sign a fresh nonce: equal signatures are
@@ -509,7 +509,7 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
 fi
 
 # PrivateBin passes over a configuration file it cannot read without a word
-# and runs on its defaults (lib/Configuration.php at 2.0.6, is_readable),
+# and runs on its defaults (lib/Configuration.php at 2.1.0, is_readable),
 # which key the ten-second limit between pastes on the connection's address,
 # the Pi's: one limit for the whole household. Its page answers either way.
 if [[ -n "${ctr[privatebin]:-}" ]]; then

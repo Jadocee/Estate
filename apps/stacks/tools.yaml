@@ -43,7 +43,7 @@ services:
     # bentopdfteam is the Docker Hub account upstream publishes to, with the
     # same digests as ghcr.io/alam00000/bentopdf-simple; the older
     # bentopdf/bentopdf-simple there stopped at 1.x.
-    image: docker.io/bentopdfteam/bentopdf-simple:2.8.8
+    image: docker.io/bentopdfteam/bentopdf-simple:2.8.10
     container_name: apps-bentopdf
     # Its own nginx.conf keeps the pid under /etc/nginx/tmp and nginx's
     # temporary files under /var/cache/nginx, not /tmp. Its PORT,
