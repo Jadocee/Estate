@@ -7,7 +7,7 @@
 # Credentials in query strings are blanked on the way out, and only here: the
 # access log and the local archive keep them, because CrowdSec's scenarios read
 # query arguments. Traefik keeps every query parameter in RequestPath unless told
-# otherwise: at v3.7.15 queryParameters defaults to keep
+# otherwise: at v3.7.16 queryParameters defaults to keep
 # (pkg/observability/types/logs.go L113-L115 and L145-L151), and
 # pkg/middlewares/accesslog/logger.go L245-L260 copies RawQuery into
 # RequestPath when it is kept.

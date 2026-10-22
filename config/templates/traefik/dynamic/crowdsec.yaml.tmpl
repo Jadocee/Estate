@@ -21,16 +21,19 @@ http:
           crowdsecAppsecFailureBlock: "true"
           crowdsecAppsecUnreachableBlock: "false"
           # Default is true, and stated because it is a posture rather than a
-          # tuning knob. An h2/h3 POST/PUT/PATCH/DELETE whose body carries no
+          # tuning knob. An h2/h3 POST/PUT/PATCH whose body carries no
           # Content-Length cannot be buffered for AppSec, so it is refused
-          # rather than passed uninspected. That method list is v1.7.1's: at
-          # this tag a bodyless DELETE over HTTP/3 is refused too (quic-go
-          # reports no Content-Length for every request, AGENTS.md §8), which
-          # upstream #386 narrows to POST/PUT/PATCH - carried, as of 2026-09-25,
-          # only by the v1.8.0-alpha pre-release. Re-read the list at the next
-          # plugin bump before touching this value. Only callers outside
-          # clientTrustedIPs reach this check, and lan-only refuses them on
-          # every chain carrying this middleware, so it is not seen here.
+          # rather than passed uninspected. That method list is plugin v1.8.1's
+          # (upstream #386): up to v1.7.1 it named DELETE too, and since quic-go
+          # reports no Content-Length for every request, a bodyless DELETE over
+          # HTTP/3 was refused (AGENTS.md §8). Now a DELETE goes to AppSec with
+          # its headers alone, so any body it carries passes uninspected (run
+          # over h2 without a Content-Length: v1.7.1 403, v1.8.1 passed on).
+          # Upstream #405, open at v1.8.1, refuses such a POST/PUT/PATCH even
+          # when its body is empty. Re-read the list at the next plugin bump
+          # before touching this value. Only callers outside clientTrustedIPs
+          # reach this check, and lan-only refuses them on every chain carrying
+          # this middleware, so it is not seen here.
           crowdsecAppsecUnreadableBodyBlock: "true"
           updateIntervalSeconds: "15"
           # -1 is the plugin's documented "never block" sentinel. The default,
@@ -54,9 +57,9 @@ http:
           # A body's first 64 KiB, not the plugin's 10485760. Every caller this
           # middleware inspects is one lan-only refuses two middlewares later,
           # so a body's tail protects nothing, and the plugin holds what it reads
-          # twice in Traefik's memory before asking AppSec (bouncer.go:762-772
-          # at v1.7.1). At the default, 50 parallel 10 MiB uploads from one DMZ
-          # address took Traefik to 2.2 GB and CrowdSec to 1.1 GB before
+          # twice in Traefik's memory before asking AppSec (bouncer.go:852-862
+          # at plugin v1.8.1). At the default, 50 parallel 10 MiB uploads from
+          # one DMZ address took Traefik to 2.2 GB and CrowdSec to 1.1 GB before
           # lan-only refused them. The rest of a body goes on uninspected; the
           # engine drops only a body longer than its own 10485760, so it never
           # did at the default either. 0 sends AppSec the headers alone.
@@ -69,10 +72,10 @@ http:
           # forwardedHeadersTrustedIPs is deliberately absent. No entry point
           # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
           # caller before any middleware runs (forwarded_header.go:117-120 at
-          # v3.7.15) and the plugin judges the TCP peer, as lan-only does. The
+          # v3.7.16) and the plugin judges the TCP peer, as lan-only does. The
           # option names X-Forwarded-For entries to skip, not callers allowed
-          # to send one (pkg/ip/ip.go:96-116 at v1.7.1): were the header ever
-          # let through, any caller could name a WG_SUBNET address and pass
+          # to send one (pkg/ip/ip.go:96-116 at plugin v1.8.1): were the header
+          # ever let through, any caller could name a WG_SUBNET address and pass
           # both the bouncer and the WAF. forwardedHeadersCustomName would do
           # the same through a header Traefik leaves alone: with no trusted
           # IPs the plugin takes its rightmost value whoever sent it
@@ -81,7 +84,7 @@ http:
           # A trusted client is not inspected AT ALL, not merely exempt from
           # bans: ServeHTTP returns at `if isTrusted` before the AppSec branch,
           # so the WAF never sees these ranges on any chain carrying this
-          # middleware. Verified in the plugin's bouncer.go at v1.7.1.
+          # middleware. Verified in the plugin's bouncer.go at v1.8.1.
           clientTrustedIPs:
             - "${LAN_SUBNET}"
             - "${WG_SUBNET}"

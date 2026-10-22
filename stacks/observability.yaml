@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.3.2
+    image: amir20/dozzle:v11.3.4
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -94,7 +94,7 @@ services:
     volumes:
       # Comments only, and read-only. Every write to dozzle.yml is a setup
       # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.3.2).
+      # setup_agents.go at v11.3.4).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -118,7 +118,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: timberio/vector:0.59.0-alpine
+    image: timberio/vector:0.60.0-alpine
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]
@@ -203,7 +203,7 @@ services:
   # container's environment. Docker reaches it through dashboard-socket-proxy
   # below instead (AGENTS.md §5).
   homepage:
-    image: gethomepage/homepage:v2.5.0
+    image: gethomepage/homepage:v2.6.0
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:
@@ -246,19 +246,14 @@ services:
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge
-    # The page the image ships was built with no settings, and a browser's
-    # first visit only records the configuration's hash, so a start's first
-    # view drew the defaults. The health check rebuilds it once per start, by
-    # Compose, by Docker's restart policy or at boot alike, before the first
-    # healthy result: /tmp is a tmpfs, empty at every start, so a marker there
-    # says this start's page is rebuilt. A failed rebuild is tried again at the
-    # next check and fails nothing. The rebuild cannot be written back on a
-    # read-only root, so each logs one "Failed to update prerender cache"
-    # warning (ENOENT at v2.5.0, EROFS before) and is served from memory.
+    # From v2.6.0 the page is rendered per request from the configuration a
+    # start reads into memory, so a start's first view is the configured one
+    # and the health check no longer rebuilds it, as it did up to v2.5.0
+    # (docs/03-security.md, "The first view").
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1; [ -e /tmp/revalidated ] || ! wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/revalidate || touch /tmp/revalidated"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
       start_period: 20s
     security_opt:

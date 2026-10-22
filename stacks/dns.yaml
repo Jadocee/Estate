@@ -3,7 +3,7 @@ services:
     # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
     # ever published amd64, so it could not run on the Pi at all. FROM scratch:
     # no shell, and no zoneinfo, so TZ would do nothing here.
-    image: klutchell/unbound:1.26.1
+    image: klutchell/unbound:1.26.2
     container_name: gw-unbound
     restart: unless-stopped
     volumes:
