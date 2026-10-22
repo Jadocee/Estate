@@ -4,7 +4,7 @@
 
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. SearXNG tags every merge, as
-`2026.10.16-8252c0bf6`, and IT-Tools releases by date, as `2026.9.27`: such a
+`2026.10.19-81371861f`, and IT-Tools releases by date, as `2026.9.27`: such a
 tag is ordered by its date, and a later day's is reported as newer. SearXNG's
 engines break as the search sites change, so expect to move its pin about
 monthly. A pin moves by editing its stack file, reading the release notes
@@ -21,7 +21,7 @@ make smoke
 Nothing is held on purpose today (`HELD` in `scripts/check-tags.sh` is
 empty). A hold there names the newest tag it covers, so it never hides a
 release made after it. One pin is not in a stack file: the smoke test's probe,
-`docker.io/library/alpine:3.24.2`, on the `PROBE=` line of
+`docker.io/library/alpine:3.24.3`, on the `PROBE=` line of
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest; move it there.
 

@@ -2,7 +2,7 @@
 ; PrivateBin's configuration, mounted read-only at /srv/cfg/conf.php
 ; (stacks/extras.yaml). The first line stops PHP serving this file should it
 ; ever be reached as a page. Only what differs from the pinned release's
-; defaults is set (lib/Configuration.php at 2.0.6); with a file present,
+; defaults is set (lib/Configuration.php at 2.1.0); with a file present,
 ; PrivateBin answers every request with an error unless [main], [model] and
 ; [model_options] are in it, so those three are here whatever they hold.
 
