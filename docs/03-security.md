@@ -1038,6 +1038,10 @@ until the disk objects. Vector fills both gaps and does nothing else:
 - it tails the same `/var/log/traefik/access.log` CrowdSec parses, read-only,
   and collects container logs through the socket proxy (all `GET`, so `POST=0`
   still holds);
+- it passes each container line once: `docker_logs` sends a followed
+  container's last line again and again as it exits, and `container_once`
+  drops a line it has already passed from the same container, stream and
+  Docker stamp;
 - it writes compressed, day-partitioned NDJSON to `gw_logs_archive`, one file
   per stream;
 - with `LOG_REMOTE_URL` and `LOG_REMOTE_TOKEN` set it also ships off-box. That
@@ -1307,11 +1311,13 @@ copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
 under a foreign `Host` read the page, an API route and a public file. v2.6.0
 repeats the check in each page and API handler, so the same request got 404
 and 400 there, and only the public files, the banner and the CrowdSec summary
-among them, still answered it. Its update check is off, since on, page loads
-ask `api.github.com` for its releases, at most every five minutes;
-`make check-tags` does that on demand. Its MCP endpoint stays off, as it is by
-default. `make smoke` asks for the tiles as Traefik does, a foreign `Host` and
-the MCP endpoint.
+among them, still answered it. Traefik takes `X-Prerender-Revalidate` off
+every request as well (`security-headers`), so such a request reaches no
+Next.js application behind it, Homarr's and Seerr's included. Its update
+check is off, since on, page loads ask `api.github.com` for its releases, at
+most every five minutes; `make check-tags` does that on demand. Its MCP
+endpoint stays off, as it is by default. `make smoke` asks for the tiles as
+Traefik does, a foreign `Host` and the MCP endpoint.
 
 **The first view.** Up to v2.5.0 the page the image shipped was built with no
 settings, and a start's first visitors drew Homepage's defaults (observed: its

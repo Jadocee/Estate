@@ -11,6 +11,14 @@ http:
         stsPreload: true
         customRequestHeaders:
           X-Forwarded-Proto: https
+          # Next.js skips its middleware for a request whose
+          # X-Prerender-Revalidate holds the preview key the image was built
+          # with, which every copy of a tag shares; up to v2.5.0 that skipped
+          # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
+          # browser sends it, and Homarr and Seerr are Next.js too, so it is
+          # taken off every request here: an empty value deletes the header
+          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.16).
+          X-Prerender-Revalidate: ""
         customResponseHeaders:
           Server: ""
           X-Powered-By: ""
