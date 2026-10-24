@@ -133,6 +133,8 @@ section 7, item 30). Decide on each now, while no app holds data: read its
 release notes and move its tag in the stack file, or leave it on purpose.
 Actual's pin moves only together with the household job's API and image
 tag, as docs/06-household.md, section 9, gives, now or later.
+`./scripts/check-tags.sh --min-age 3` counts only releases at least three
+days old, as the gateway's dashboard does (docs/05-operations.md).
 
 ```bash
 $EDITOR .env

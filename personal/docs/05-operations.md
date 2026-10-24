@@ -26,7 +26,8 @@ any other, and one beyond it is shown and not counted.
 - **Postgres at 18**: a major is a `pg_upgrade` once there is data, not a
   tag.
 - **MariaDB at 12.3**, the long-term line; 13 is a rolling release.
-- **Node at 22**, which the household job is built and tested on.
+- **Node at 24**, an LTS line, which the household job is built and tested
+  on; 26 is an LTS line only from 2026-10-28.
 - **Monica at 4**: Docker Hub's `5.0-apache` is the 5.0 beta upstream
   abandoned, with its sign-up bypass (AGENTS.md section 5).
 
@@ -37,6 +38,20 @@ The job runs Actual's budget engine itself, and a release apart it can refuse
 the server's migrations. `make check-tags` and `make validate` both fail them
 apart, and docs/06-household.md, section 9, gives the steps, the job's own
 tests at the new version among them.
+
+The gateway's admin dashboard reads the same check: a timer on the Pi runs
+this repository's `scripts/check-tags.sh --json --min-age 3` and shows which
+pins have an update at least three days old. `--min-age DAYS` counts a newer
+release only once it was published that many days before, and reports a pin
+whose newer releases are all younger as waiting, not behind; `--json` prints
+one JSON document, an entry per pin with its status, candidate and the
+candidate's date, and exits 0 whatever it found (AGENTS.md section 5,
+2026-10-23). Without either, `make check-tags` reports as it always has.
+
+```bash
+./scripts/check-tags.sh --min-age 3          # updates at least three days old
+./scripts/check-tags.sh --json --min-age 3   # what the dashboard reads
+```
 
 Several apps migrate their databases forward as they start, and never back:
 Ghostfolio through Prisma at every start, Wallos's start script at every
