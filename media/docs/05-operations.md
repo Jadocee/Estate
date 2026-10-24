@@ -200,6 +200,15 @@ once its container has settled (Dispatcharr's after its own migrations), and
 starts everything again. The drill runs first; a restore of an archive that
 fails it does not begin.
 
+An archive restores under the pins it was taken with. A Dispatcharr dump
+from before a move may not load under the new release: 0.33.0 adds a table
+that refers to the accounts, which a 0.32.0 dump cannot drop and make
+again, so its load stops, commits nothing and fails the restore, naming the
+dump (AGENTS.md section 7). Check out the commit the archive was taken
+under, which `git log --oneline -- stacks/vpn.yaml` lists, restore, then
+check the branch out again and `make update`, which migrates it
+(2026-10-24).
+
 Dispatcharr's recordings are in no archive, so a restore leaves them in the
 tree moved aside, and Dispatcharr starts with none. Before removing that tree,
 move them back with Dispatcharr stopped (the moved tree's name is in the

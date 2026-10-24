@@ -288,7 +288,7 @@ The contract, all of it:
 | gluetun's **control server on loopback, with a role file** | With no role file, v3.41.3 applies a built-in role with `auth = "none"` to sixteen routes, `PUT /v1/vpn/status` among them, on `:8000` - every container on `media_apps` could stop the tunnel or read its exit address (`middlewares/auth/settings.go`). Defining any role removes that default. `HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE`, `{}` unless set, would give a role of its own every route the file leaves out (`SetDefaultRole`). `validate.sh` requires the address, `HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH` naming `/gluetun-auth/config.toml`, that path mounted read-only from `config/static/gluetun/auth.toml`, the file to define one role, `auth = "none"` for `GET /v1/version` alone, and no default role but `{}` | Deleting `auth.toml` "because nothing uses the control server" restores the anonymous role; binding `:8000` again exposes it. So does unsetting the file's path: gluetun then reads `/gluetun/auth/config.toml`, in its own writable tree, and finding no file there applies the anonymous role (`server.go`, `setupAuthMiddleware`); and a default role opens every route the file does not name |
 | **gluetun post-rules** refuse 5432, 5656, 6379, 8001 and 8191 except on loopback | gluetun admits its Docker networks on every port. Dispatcharr's all-in-one Postgres listens on every interface with `md5` (`docker/init/02-postgres.sh`) and a default password of `secret` (`docker/entrypoint.sh`), its Redis and backends likewise, and FlareSolverr is an unauthenticated browser. Their only clients are on loopback | Without them, any container on `media_apps` could try Dispatcharr's database or borrow FlareSolverr to fetch through the tunnel |
 | `DISPATCHARR_DB_PASSWORD` **generated** | The same Postgres takes its password once, at initdb, and the image's default is public: `POSTGRES_PASSWORD:-secret` in `docker/entrypoint.sh`. Observed with it set: `secret` refused over TCP from `media_apps`, the generated one accepted | Leaving it unset keeps `secret` for a database every member of the namespace can reach on loopback |
-| **Dispatcharr 0.32.0**, pinned by tag; its digest when chosen was `sha256:b7d695c5cc98b9abd64c74a94539c1ebffc23d965021613c820c67e25dea41a3`, GHCR's and Docker Hub's `0.32.0` alike, not the dated builds Docker Hub carries beside it | Its newest release, a day old when chosen, read at its tag, commit c52bf87a. It is 0.31.0's base layers with the application above them, so the same Postgres 17, Redis and Python, and the bundled database needs no upgrade; its five migrations each have a reverse. What this stack relies on holds at that tag: the password default and the migration under `set -e` (`docker/entrypoint.sh`), md5 on every interface (`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and `/data/recordings` (`apps/channels/tasks.py`). Run under the stack's definition without `NET_RAW`, fresh and over 0.31.0's database, with `backup.sh`'s dump and `restore.sh`'s load (section 8) | Turning on its Reverse Proxy Auth, new in 0.32.0 and off by default: with `DISPATCHARR_TRUSTED_PROXIES` naming the Pi, it signs in whoever the configured header names on any request from the Pi (`dispatcharr/utils.py`, `proxy_auth_identity`), so anything on the Pi, or anyone whose copy of the header the gateway passes on, is any user. Going back to 0.31.0 needs 0.32.0 to reverse its migrations first, or `make backup` from before the move; read, not run |
+| **Dispatcharr 0.33.0**, pinned by tag; its digest when chosen was `sha256:96bc548978c68e684677da7895692eeeefb7f0b2edfa38311dac2b702c61d236`, GHCR's and Docker Hub's `0.33.0` alike, not the dated builds Docker Hub carries beside it | Its newest release, a day old when chosen, read at its tag, commit c52bf87a. It is 0.31.0's base layers with the application above them, so the same Postgres 17, Redis and Python, and the bundled database needs no upgrade; its five migrations each have a reverse. What this stack relies on holds at that tag: the password default and the migration under `set -e` (`docker/entrypoint.sh`), md5 on every interface (`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and `/data/recordings` (`apps/channels/tasks.py`). Run under the stack's definition without `NET_RAW`, fresh and over 0.31.0's database, with `backup.sh`'s dump and `restore.sh`'s load (section 8). 0.33.0, released on 2026-10-24, replaced it that day, read at its tag, commit 2fa13a6: 122 commits, Django 6.0.9 and Django REST framework 3.18.3 for their security fixes, failed API-key and XC sign-ins limited per client address, and every view without a permission of its own held to administrators; seven migrations, each with a reverse. Its entrypoint only passes two more optional keys on, and `docker/init`, `uwsgi.ini`, the client-address code that reads `DISPATCHARR_TRUSTED_PROXIES` (`dispatcharr/utils.py`) and `/data/recordings` are as they were. Run the same way, over 0.32.0's database and fresh; a 0.32.0 dump does not load over it (section 7, item 42; section 8) | Turning on its Reverse Proxy Auth, new in 0.32.0 and off by default: with `DISPATCHARR_TRUSTED_PROXIES` naming the Pi, it signs in whoever the configured header names on any request from the Pi (`dispatcharr/utils.py`, `proxy_auth_identity`), so anything on the Pi, or anyone whose copy of the header the gateway passes on, is any user. Going back to 0.32.0 needs 0.33.0 to reverse its migrations first, or `make backup` from before the move, restored under 0.32.0's pin (section 7, item 42); read, not run |
 | Published ports admitted by **`ct status dnat` from `@pi`**, not by a port list, **and every other DNAT'd connection dropped** after the LAN's | Every published port is covered, including one added later; there is nothing to keep in step. The gateway's old template listed five ports. A container that opens a port at `VM_MEDIA_HOST` is DNAT'd too, and forwarded from its own bridge to the app's, where Docker accepts it from any bridge: on Docker 29.8.2 a container on one user-defined bridge opened a port another published, Docker's `DOCKER` chain accepting it from every interface but the app's own bridge, and in scratch namespaces with the rendered template and Docker's NAT written by hand, Jellyfin's address opened Homarr's 7575, Homarr's opened Jellyfin's 8096 and Sonarr's 8989 through gluetun, and `docker0` both, round the gateway's forward authentication (section 8). selfhost-personal measured the same on its own VM's design and closed it on 2026-10-09. So once the Pi's connections are accepted and the rest of the LAN's dropped, `ct status dnat counter drop` takes what is left, `docker0`'s included. Nothing here needs a published port from inside: every service is given another's name on `media_apps`, or loopback in gluetun's namespace, which the stack files, the templates, `dashboard.yaml` and docs/02-install.md use throughout and docs/03-services.md now lists whole, Profilarr and autobrr included; the VM's own connections - `smoke.sh`, `homarr.sh`, `jellyfin-sso.sh`, the healthchecks - never cross the forward chain. `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept, unconditional, with nothing but its counter before the verdict; `validate.sh` fails it missing, narrowed by an interface, a connection state or a source, ahead of the Pi's accept, where it would take the Pi's connections too, or behind any accept but one of replies and the LAN's; `smoke.sh` probes every published port from each network with a way out, and from `docker0`. Decided on 2026-10-10 | A port list drifts, and the drift is a port open to the LAN; without the drop, a compromised container reaches every other app without Authentik; a service given `VM_MEDIA_HOST` and a port for another meets the drop, and is to be given the name |
 | The \*arrs' **API keys and Forms authentication from `.env`** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, whoever it proxies for, and every container's on the Pi after Docker's masquerade. `DisabledForLocalAddresses` would exempt all of them. The keys in `.env` also let Unpackerr, Decluttarr, Janitorr and Prowlarr be configured without copying them out of four UIs. Verified at Sonarr v4.0.20: `Sonarr:Auth` binds `ApiKey`, `Method` and `Required` (`Bootstrap.cs`, `ConfigFileProvider.cs`); the environment wins over the UI. `validate.sh` fails an \*arr that lacks any of the three, Bookshelf's under `READARR__` | Removing the variables hands the choice back to a UI setting that every peer satisfies |
 | **The gateway drops WireGuard peers to `VM_MEDIA_HOST`**, SSH included | The VM cannot tell a peer from Traefik, so only the Pi can make peers go through `chain-admin`. Bazarr ships with no login, and Tdarr shipped with its own off until 3.00.00. `ssh_from` admits `PI_LAN_IP`, so a peer masqueraded to it would reach sshd with a key on a phone and no second factor; since 2026-10-06 the gateway drops peers to every private address and SSH with them (the gateway's AGENTS.md §5) | Without it, a peer reaches anything whose login is off, around Authentik, and this VM's sshd as the Pi |
@@ -466,7 +466,7 @@ make smoke
    the pulls with 429. Dropping `NET_RAW` takes away raw and packet sockets
    alone, which none of them is known to open, and a process run as `PUID`
    holds no capability to lose; `make smoke` after enabling each is the
-   proof. Dispatcharr 0.31.0 and 0.32.0, and Tdarr 2.95.01 and 3.01.00,
+   proof. Dispatcharr 0.31.0 to 0.33.0, and Tdarr 2.95.01 and 3.01.00,
    have since run without it, from Docker Hub's copies under GHCR's digests
    (section 8).
 5. **No GPU in the test environment.** The Intel file was resolved by
@@ -549,7 +549,7 @@ make smoke
     was not read. Nor was Debian 13's `python3-yaml` run: PyYAML 6.0.2,
     the version it is understood to package, ran from PyPI.
 12. **Dispatcharr's recordings are on the SSD, and in no backup.**
-    Dispatcharr v0.32.0 records to `/data/recordings`, fixed
+    Dispatcharr v0.33.0 records to `/data/recordings`, fixed
     (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
     on the 64 GiB OS disk. `backup.sh` leaves them out as media, too large to
     copy nightly and growing while a recording runs, so a lost SSD loses
@@ -901,6 +901,19 @@ make smoke
     2026-10-17 the VPN's private key, the one secret here that is an
     account elsewhere, reaches gluetun so (section 5). The rest could follow
     where their images read a file; not done for them.
+42. **A Dispatcharr dump from before its pin's release may not restore
+    under it.** `restore.sh` loads each dump with `pg_restore --clean
+    --if-exists` into the database the pinned image has just made, which
+    drops only what the dump names. 0.33.0's `accounts_userappdata`
+    (migration 0008) refers to `accounts_user`, which a 0.32.0 dump cannot
+    drop and make again, so its load failed on `accounts_user_pkey`; in
+    one transaction, it committed nothing, and Dispatcharr kept the empty
+    database it had made, the old tree moved aside. An archive from before
+    a Dispatcharr move restores under the pin it was taken with
+    (docs/05-operations.md). The same dump loaded into an emptied schema,
+    and 0.33.0 migrated it at its next start with the account and channel
+    intact (section 8, 2026-10-24), so `restore_pg` could empty the schema
+    first; not done.
 
 ---
 
@@ -4353,3 +4366,53 @@ model `COMPOSE_FILE` starts.
     what it found before, the script's one SC2016, at info.
   - Not run: GHCR's dating against its real blob host and GitHub's API,
     both refused here, and the Pi's timer and merge.
+- Dispatcharr 0.33.0, on 2026-10-24 (section 5's row for its pin; section
+  7, items 4, 12 and 42; docs/05-operations.md):
+  - Read: GHCR's `0.33.0` and `latest` at one index,
+    `sha256:96bc548978c6...`, amd64 and arm64, Docker Hub's the same, pushed
+    at 00:46 UTC on 2026-10-24; its release commit, 2fa13a6 of 00:44,
+    against 0.32.0's: 122 commits and 247 files. Django 6.0.9 and Django
+    REST framework 3.18.3 for their security fixes; failed API-key and XC
+    sign-ins limited to ten a minute per client address; every view and
+    action without a permission of its own held to administrators, and a
+    channel's access rules applied on every path; XC stream URLs judged by
+    the XC API network rule, not the streams one; and features: native HLS
+    output, guide history kept, a per-user app-data API. Seven migrations,
+    each with a reverse. Under `docker/` only `entrypoint.sh` changed,
+    passing `TMDB_API_KEY` and `OMDB_API_KEY` on to Celery; `docker/init`,
+    `uwsgi.ini`, `nginx.conf` and the Dockerfile are the same, and so are
+    the client-address code that reads `DISPATCHARR_TRUSTED_PROXIES`
+    (`dispatcharr/utils.py`) and `/data/recordings`
+    (`apps/channels/tasks.py`).
+  - Run under `stacks/vpn.yaml`'s definition as it stands but for the names
+    of its image, container and network, with gluetun replaced by a
+    container that only holds the namespace, on Docker Hub's copies at
+    GHCR's index digests: 0.32.0 started, made its database with the
+    generated password and took a superuser, a group and a channel through
+    the API; 0.33.0 over it applied its seven migrations, 177 to 184, and
+    served all three back within 7 seconds, the channel's UUID the same; a
+    fresh 0.33.0 on an empty `/data` answered in 14 seconds. Neither
+    restarted on its own. On both, the root processes held Docker's
+    defaults less `NET_RAW` (`CapEff` `a80405fb`) and `NoNewPrivs`; a
+    packet socket and a raw ICMP socket were refused; Postgres 17.11,
+    Redis (8.10.1, then 8.10.2), uWSGI, Daphne and nginx listened on 5432,
+    6379, 5656, 8001 and 9191 on every interface; `secret` was refused over
+    TCP and the generated password taken; the account was 2000; and
+    `backup.sh`'s `pg_dump` ran.
+  - `restore.sh`'s load, `pg_restore --clean --if-exists
+    --single-transaction` once `pgrep -f bin/uwsgi` answered, into a fresh
+    0.33.0: its own dump loaded, and after the restart the account and
+    channel were back; 0.32.0's failed (`cannot drop constraint
+    accounts_user_pkey on table public.accounts_user because other objects
+    depend on it`, `accounts_userappdata`) and committed nothing. Loaded
+    into an emptied schema instead, 0.32.0's dump came back at 177
+    migrations, and the restart migrated it to 184 with the account and
+    channel intact (section 7, item 42).
+  - Not run: the namespace behind a tunnel, `post-rules.txt` on a real
+    gluetun, a client tuning a channel, and going back to 0.32.0.
+- The checks of 2026-10-24, on the tree with Dispatcharr's move:
+  `validate.sh` with the contract's `media.env`, 17 OK and no FAIL, and
+  with `iptv` on, 17 OK and no FAIL. ShellCheck 0.11.0, run with `-x` on
+  every script, found nothing at warning level, and HEAD's 32 findings.
+  `check-tags.sh`: Dispatcharr's `0.33.0` current, and every other pin as
+  on 2026-10-23, qBittorrent's `?` included.
