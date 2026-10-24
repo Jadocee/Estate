@@ -39,12 +39,12 @@ load_env "${ROOT}/.env"
 # references as well as its manifest's targetAbi, and keep the later: the
 # archive carries no meta.json, and Jellyfin writes its own version as the
 # targetAbi of the one it makes, so only those references stop the build
-# loading on an older release. 12.0.5.0's manifest says 12.0.0.0, and it
-# references Jellyfin 12.1.0.0's assemblies (AGENTS.md section 8).
-INTRO_SKIPPER_VERSION=12.0.5.0
-INTRO_SKIPPER_SHA256=5a3ce9686f79ef064bef69fa18708171acc2106707fca8beaed03a22b12d9f24
-INTRO_SKIPPER_ASSEMBLIES=2fc805631f3e2ddfdc9f906b0a45ef2e9acaeea3b24952e3c400481e170b52e0
-INTRO_SKIPPER_ABI=12.1.0.0
+# loading on an older release. 12.0.6.0's manifest says 12.0.0.0, and it
+# references Jellyfin 12.2.0.0's assemblies (AGENTS.md section 8).
+INTRO_SKIPPER_VERSION=12.0.6.0
+INTRO_SKIPPER_SHA256=28cb2b92ed51f0e6029c46295cd201be02fd50cba98d18f14defe6d52aa36352
+INTRO_SKIPPER_ASSEMBLIES=12aabc8a69004ea74dad95ef22e04b6076a80fdf79f60ed70cd67c4db832a8b9
+INTRO_SKIPPER_ABI=12.2.0.0
 INTRO_SKIPPER_GUID=c83d86bb-a1e0-4c35-a113-e2101cf4ee6b
 INTRO_SKIPPER_URL="https://github.com/intro-skipper/intro-skipper/releases/download/12.0/v${INTRO_SKIPPER_VERSION}/intro-skipper-v${INTRO_SKIPPER_VERSION}.zip"
 

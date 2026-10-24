@@ -5,8 +5,8 @@
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. A release published only in
 another tag shape is reported as newer in another tag shape, as Jellyfin 12
-was: linuxserver publishes it with no plain `12.2`, as build tags such as
-`12.2ubu2604-ls53` and as `version-12.2ubu2604`, which follows that
+was: linuxserver publishes it with no plain `12.3`, as build tags such as
+`12.3ubu2604-ls56` and as `version-12.3ubu2604`, which follows that
 release's newest build as the other linuxserver pins' plain tags do. That
 is Jellyfin's pin, and the next release in its shape reads as newer
 (AGENTS.md section 5). A tag that names only a line, with fewer parts than
@@ -44,13 +44,13 @@ naming their hash. Set `SSO_ASSEMBLIES` to that and run `make sso` again: it
 installs the new version, removes the old one and restarts Jellyfin once. A
 Jellyfin major needs a plugin built for it first, which is why `check-tags`
 compares only releases the pinned Jellyfin loads: built for its release line,
-and for no later release than it. Jellyfin 12.2 loads the SSO plugin's
+and for no later release than it. Jellyfin 12.3 loads the SSO plugin's
 4.0.0.4, built for 10.11, and none is built for 12 yet, so `check-tags`
 compares builds for 10.11 until one is. Intro Skipper moves the same way, with
 `make plugins` in place of `make sso`, and `INTRO_SKIPPER_ABI` set to the later
 of the release its manifest names and the Jellyfin release whose assemblies it
-references: 12.0.5.0's manifest names 12.0, and it references 12.1's. A build
-may migrate the plugin's own databases as it loads, as 12.0.5.0 does, and the
+references: 12.0.6.0's manifest names 12.0, and it references 12.2's. A build
+may migrate the plugin's own databases as it loads, as 12.0.6.0 does, and the
 older build does not undo that, so `make backup` first: the archive holds them.
 
 Homarr moves like any image, with two cautions. It migrates its database
@@ -86,11 +86,11 @@ back. On a VM that runs 10.11:
    v3.4.1 signs a person's Jellyfin device out with a header Jellyfin 12
    refuses, so every sign-out from Seerr would leave that device, and its
    token, in Jellyfin.
-3. `make reload`. Its `stack` step pulls 12.2 and recreates Jellyfin, which
-   migrates as it starts; its `sso` step converges the SSO plugin on 12.2;
-   its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 does
-   not load, with 12.0.5.0 and restarts Jellyfin; and its `transcode` step
-   proves the card on 12.2. Then `make smoke`.
+3. `make reload`. Its `stack` step pulls 12.3 and recreates Jellyfin, which
+   migrates as it starts; its `sso` step converges the SSO plugin on 12.3;
+   its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 did
+   not load, with 12.0.6.0 and restarts Jellyfin; and its `transcode` step
+   proves the card on 12.3. Then `make smoke`.
 
 Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
 takes a key or token only as `Authorization: MediaBrowser ...` or

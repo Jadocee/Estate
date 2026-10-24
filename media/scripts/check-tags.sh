@@ -226,7 +226,7 @@ for image in (l.strip() for l in sys.stdin):
     # which is why these are not capped at ten. As in the gateway, the
     # leading version orders them, so the digits of a suffix (ubu2604) never
     # outrank a third component; the build breaks a tie. A pin of two
-    # components (jellyfin version-12.2ubu2604) still sees a third, 12.2.1, as
+    # components (jellyfin version-12.3ubu2604) still sees a third, 12.3.1, as
     # newer. A tag naming only a line, fewer components than the pin, counts
     # once that line holds a release, since until then it can be a release
     # candidate under another name; sonarr 5.14-2.0.0.5344-ls15, a build of
@@ -255,7 +255,7 @@ for image in (l.strip() for l in sys.stdin):
         newest, how = cross[0], "newer in another tag shape"
     # Each candidate above was judged newer already, one in another shape by
     # its leading version, which every run of digits would misjudge against a
-    # pin whose suffix has them: 12.2.1ubu2604-ls61 against version-12.2ubu2604.
+    # pin whose suffix has them: 12.3.1ubu2604-ls61 against version-12.3ubu2604.
     if newest == tag:
         print("  ok %-52s current" % image)
     elif name in HELD:
@@ -268,10 +268,10 @@ for image in (l.strip() for l in sys.stdin):
 # The one pin that is not an image: the SSO plugin for Jellyfin, whose version
 # and hash sit in scripts/jellyfin-sso.sh. Jellyfin loads a plugin whose
 # targetAbi is no newer than its own version, compared in all four components,
-# 12.2.0.0 for 12.2 (PluginManager.cs L755 at v12.2, LoadManifest). Only a
+# 12.3.0.0 for 12.3 (PluginManager.cs L755 at v12.3, LoadManifest). Only a
 # release it can load is a candidate: one built for its release line, or,
 # while none is, for the line the pinned build targets, as 4.0.0.4 for 10.11
-# runs on 12.2 (AGENTS.md section 8).
+# runs on 12.3 (AGENTS.md section 8).
 def jellyfin():
     """The pinned Jellyfin release in four components, and its release line:
     major.minor for 10.x, the major alone from 12, whose plugins target x.0."""
