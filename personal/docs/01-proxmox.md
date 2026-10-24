@@ -63,10 +63,10 @@ admits DNS to those addresses and to no other at home. Reboot to apply
 both; `ip addr show ens18` then lists the address without the `dynamic`
 that marks a lease.
 
-Leave IPv6 on in the kernel: no `ipv6.disable=1` on its command line. Wallos's
-nginx listens on `[::]:80` alone, and on a kernel without IPv6 it serves
-nothing while its container runs on; `setup.sh`'s preflight refuses such a
-kernel. No network here carries IPv6, and Proxmox's firewall passes none.
+The kernel may keep IPv6 or be booted without it: no network here carries
+IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
+for both families where the kernel has IPv6, and from 5.10.2 its start
+script moves it to IPv4 alone where it has none (`startup.sh` at 5.10.2).
 
 ## 2. Storage
 

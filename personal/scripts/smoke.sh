@@ -559,7 +559,7 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way; from 5.8.2, and
-# at 5.10.1, the setting that drops the field is the one that refuses a posted
+# at 5.10.2, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof.
 if url="$(app_url personal-wallos 80)"; then

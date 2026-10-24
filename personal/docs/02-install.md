@@ -31,8 +31,7 @@ up, and docs/06-household.md, section 3, describes it.
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding
-`VM_PERSONAL_HOST` on `LAN_IF`, with its kernel's IPv6 left on. Then, as
-root:
+`VM_PERSONAL_HOST` on `LAN_IF`. Then, as root:
 
 ```bash
 apt install nftables python3 curl sudo qemu-guest-agent iputils-ping age git make
@@ -155,7 +154,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; that `LAN_IF` really holds `VM_PERSONAL_HOST`; and a kernel with IPv6, without which Wallos serves nothing |
+| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks |

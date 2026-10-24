@@ -111,9 +111,10 @@ shows as managed and cannot change; a posted password is refused, from
 5.8.2. Its guard against server-side requests to private addresses lets
 `auth.${DOMAIN}`, the Pi, alone through. php-fpm listens on 9000 inside the
 container and is never published; nothing beside Wallos on `personal_direct`
-can reach it. Its nginx listens on `[::]:80` alone, so the VM's kernel keeps
-IPv6. Exchange rates and logo searches come from the internet. Its iCal feed
-and its API, which take a key in the URL, are refused by forward auth.
+can reach it. Its nginx listens on `[::]:80` for both families, or, from
+5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
+logo searches come from the internet. Its iCal feed and its API, which take
+a key in the URL, are refused by forward auth.
 Never switch on **Disable Login** in its admin page: it signs every visitor
 in as the shared account.
 
