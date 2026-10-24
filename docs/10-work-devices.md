@@ -16,8 +16,9 @@ The short answers:
   agent may inventory the household's devices for the employer.
 - **Shape.** A fourth network, VLAN 40, routed by the ER7206 like the IoT
   network of [09-iot.md](09-iot.md), but closed in both directions: the
-  internet, and nothing at home. Wi-Fi from an access point that bridges it;
-  Ethernet from the home office's wall port, made an access port for it.
+  internet, and nothing at home. Ethernet from an 802.1Q switch put in place
+  of the unmanaged one where the work docks are, the wall port feeding it
+  made a trunk (§6); Wi-Fi from an access point that bridges it.
 - **DNS from public resolvers, not AdGuard.** The segment needs no name in
   `${DOMAIN}`, the household keeps no log of an employer's lookups, and work
   goes on while the Pi is stopped, reinstalled or failing (§7).
@@ -27,7 +28,8 @@ The short answers:
 - **Until it exists**, the IoT network, once built, is a better place for a
   work laptop than the LAN (§3).
 - **Then rotate the household passphrase.** Every work device that joined
-  the LAN knows it.
+  the LAN knows it, and a docked laptop whose Wi-Fi still joins the
+  household's network is on both at once (§6).
 
 ---
 
@@ -88,7 +90,7 @@ flowchart TB
   subgraph WORK["192.168.40.0/24, VLAN 40"]
     direction LR
     AP["an access point, 192.168.40.2:<br/>no DHCP, no DNS relay, clients isolated"]
-    DESK["the home office's wall port,<br/>untagged VLAN 40"]
+    DESK["work docks on an 802.1Q switch,<br/>untagged VLAN 40, behind a wall port's trunk"]
     LAP(["work laptops and phones"])
   end
 
@@ -166,12 +168,12 @@ achieve.
    `192.168.40.1`, mask `255.255.255.0`, DHCP server on, the pool from §2,
    Primary DNS `9.9.9.9`, Secondary DNS `149.112.112.112`, IPv6 off.
 2. **Network > VLAN > VLAN**, edit VLAN 40. A new LAN entry's VLAN joins
-   every LAN port in standalone mode (FAQ 4279), so prune it: the managed
-   switch's uplink, egress **TAG**, and nothing else. Take it off the Pi's,
-   the Proxmox host's, the standby's and the household access point's ports.
-   Where the access point or the office's wall port is on the router itself,
-   that port is a member too, egress **UNTAG**, with PVID 40 under **Network
-   > VLAN > Port** and out of VLAN 1.
+   every LAN port in standalone mode (FAQ 4279), so prune it to one member:
+   the port feeding the wall port of §6's 802.1Q switch, egress **TAG**,
+   which stays in VLAN 1, untagged, with PVID 1. Take it off the Pi's, the
+   Proxmox host's and the other wall port's. For a wall port given to work
+   alone instead (§6), its router port is the member, egress **UNTAG**, with
+   PVID 40 under **Network > VLAN > Port** and out of VLAN 1.
 3. **Preferences > IP Group**: entries and groups for `WORK`
    (`192.168.40.0/24`), `WORK_AP` (`192.168.40.2`), `ADMIN`
    (`${ADMIN_SUBNET}`), `LAN` (`${LAN_SUBNET}`), `IOT` (the IoT network,
@@ -205,9 +207,12 @@ limit to `${ADMIN_SUBNET}`, where the firmware has one, is the only control.
 1. **Settings > Wired Networks > LAN**, *Create New LAN*: name `Work`,
    purpose *Interface*, VLAN 40, gateway `192.168.40.1/24`, DHCP on with the
    pool from §2, DNS Server *Manual* with the two resolvers, IPv6 off. Give it
-   the gateway LAN port of the managed switch's uplink alone. The default LAN
-   stays untagged on every gateway port (FAQ 4073), so the access point and
-   the desk port hang off the switch, never off the gateway itself.
+   one gateway LAN port, the one toward §6's switch. The default LAN stays
+   untagged on every gateway port (FAQ 4073), so the work ports hang off a
+   switch, never off the gateway itself, and no wall port can be work's
+   alone. A controller also needs the switch beside the router that
+   05-router.md §4, step 1, asks for VLAN `${DMZ_VLAN_ID}`, holding both wall
+   ports, before any of this.
 2. **Settings > Profiles > Groups**: IP groups `WORK_AP`, `ADMIN` and
    `PRIVATE`, as in §4.1.
 3. **Settings > Network Security > ACL > Gateway ACL**, direction LAN→LAN,
@@ -230,11 +235,13 @@ limit to `${ADMIN_SUBNET}`, where the firmware has one, is the only control.
 
 ## 5. Wi-Fi: the access point
 
-Two ways to bridge VLAN 40 onto a radio, both on the managed switch:
+Two ways to bridge VLAN 40 onto a radio, both on §6's 802.1Q switch:
 
 - **A third access point**, a router in access-point mode like the IoT
   network's, on a switch port that is an access port for VLAN 40: PVID 40,
   untagged, out of VLAN 1. The cheapest, and the pattern already proved.
+  Behind a wall port given to work alone, it can hang off that wall port's
+  unmanaged switch instead.
 - **One access point for every network**, an EAP or anything else meeting
   06-segments.md §3.7's list, with an SSID per VLAN, household, IoT and work,
   on a trunk port. Fewer boxes and better roaming, at the price of a mapping
@@ -254,30 +261,63 @@ Two ways to bridge VLAN 40 onto a radio, both on the managed switch:
 | WPS, guest network, UPnP, VPN, cloud management | off | as for the IoT access point (09-iot.md §5) |
 | Admin account, firmware | a long random password; current firmware | its UI is reachable from inside the segment, where no router rule sees the traffic |
 
-## 6. Ethernet: the home office
+## 6. Ethernet: the work docks
 
-**The wall ports are home runs** (09-iot.md §6), so the office's port joins
-VLAN 40 at the cupboard end: on the managed switch, the port feeding it gets
-PVID 40, VLAN 40 untagged, and comes out of VLAN 1. Label both ends, `WORK`.
+**The cabling** (05-router.md §4). The router's four LAN-capable ports hold
+the Pi, the Proxmox host and the two wall ports. Each wall port feeds an
+unmanaged switch, one of which feeds a third, and personal and work computers
+share them. An unmanaged switch has no VLANs: everything behind it is on the
+one network its wall port carries, and the computers' traffic to one another
+never reaches the router to be ruled on. So the work docks need one of two
+things.
 
-**If the desk also holds household devices**, a personal computer or a
-printer, put a small managed switch on the desk:
+**An 802.1Q switch where the work docks are (proposed)**, in place of that
+room's unmanaged switch:
 
 | Port | VLAN 1 | VLAN 40 | PVID |
 |---|---|---|---|
 | to the wall | untagged | tagged | 1 |
-| the work dock | not a member | untagged | 40 |
-| a household device | untagged | not a member | 1 |
+| each work dock | not a member | untagged | 40 |
+| each household device | untagged | not a member | 1 |
+| the old unmanaged switch, carrying household devices alone | untagged | not a member | 1 |
 | any spare | untagged, or disabled | not a member | 1 |
 
-The cupboard-end port then becomes a trunk to match: VLAN 1 untagged with
-PVID 1, VLAN 40 tagged.
+The router port feeding that wall port becomes a trunk to match (§4.1,
+step 2): VLAN 1 untagged with PVID 1, VLAN 40 tagged, and never VLAN
+`${DMZ_VLAN_ID}`. The other wall port stays VLAN 1 alone. The IoT network's
+access point can take a port on the same switch, VLAN 30 untagged with
+PVID 30, the uplink then carrying VLAN 30 tagged as well (09-iot.md §6): one
+switch for both networks. Eight ports hold the uplink, two docks, two access
+points and three household devices. The switch's own address belongs in
+VLAN 1, reserved on the router, behind a password of its own, and no work
+port reaches it (§10). Where work docks sit behind both wall ports, gather
+them behind one, or give each room a switch.
+
+**A wall port for work alone**, at no cost, if every work dock can move
+behind one wall port and every household device behind the other. That wall
+port's router port becomes VLAN 40 untagged, PVID 40, out of VLAN 1, and its
+unmanaged switches carry the work network alone. A household device left
+behind it lands on the work network, and the IoT access point still needs an
+802.1Q switch behind the other. Standalone mode only: a controller keeps the
+LAN on every gateway port (§4.2).
+
+**Never send VLAN 40 tagged into an unmanaged switch.** It hands the tagged
+frames to every port, so each device behind it can join the work network
+with one command, and a work dock plugged into it, untagged, stays on the
+LAN.
 
 **Docks follow the port, not the laptop.** A personal laptop in the work
 dock lands on the work network, which costs it the household's services and
 nothing more. A work laptop in a household port lands on the LAN with every
-grant of §1, which is the failure this page exists to prevent. The labels
-are the only control over that, so keep the work dock on its own port.
+grant of §1, which is the failure this page exists to prevent. Label the
+work ports `WORK`, on the switch and at the docks: the labels are the only
+control over that.
+
+**A docked laptop is on every network it knows.** Ethernet puts it on
+VLAN 40, and its Wi-Fi still joins any network it remembers. If that is the
+household's, the laptop is a LAN member as well, and §1 applies in full.
+Forget the household network on each work laptop before it moves, and rotate
+the passphrase once all have (§9). On the work SSID, both links are VLAN 40.
 
 ## 7. DNS
 
@@ -317,7 +357,7 @@ the peers. What it does not stop is AdGuard answering a query and Squid
 completing a handshake, through the container-bridge accept for published
 ports, as it did for the IoT network before `IOT_SUBNET` (AGENTS.md §5).
 
-**Proposed, as a decision of its own** (§11, decision 6): one rule in
+**Proposed, as a decision of its own** (§11, decision 7): one rule in
 `gateway.nft`'s `forward` chain, straight after `jump iot_forward`:
 
 ```
@@ -339,7 +379,7 @@ port terminates on the host, and the router forwards nothing else.
 | Practice | Why |
 |---|---|
 | Work devices join the work network alone, by Wi-Fi or the `WORK` port | every other place is the LAN |
-| Rotate the household passphrase once the last work device has moved | each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
+| Forget the household network on each work laptop, and rotate the passphrase once the last has moved | a docked laptop still joins any network it remembers (§6); and each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
 | No household WireGuard peer on a work device | a peer's key is a household credential with no second factor (AGENTS.md §5), on a device whose files the employer can read |
 | No household account on a work device: Authentik, Jellyfin, the personal VM's apps | the employer's tools may record the browser, and a session there outlives the visit |
 | No work device in `${ADMIN_SUBNET}`, and no household administration from one | the range is the household's administrative reach (05-router.md §1) |
@@ -374,6 +414,8 @@ nc -vz -w3 ${DMZ_WEB_HOST} 80
 nc -vz -w3 ${STANDBY_LAN_IP} 53               # with failover on
 nc -vz -w3 <a LAN laptop> 8080                # while `python3 -m http.server 8080` runs on it
 nc -vz -w3 192.168.30.2 80                    # the IoT access point's UI, once that network exists
+curl -skI -m5 http://<the 802.1Q switch>/     # its UI, from a work port
+curl -skI -m5 https://<the 802.1Q switch>/    #   on whichever scheme it serves
 curl -skI -m5 https://${ROUTER_IP}/           # no login page, on either of the router's
 curl -skI -m5 https://192.168.40.1/           #   addresses, unless the firmware cannot hold its UI (§4.1)
 ```
@@ -397,37 +439,41 @@ rules (§2's table), then enable them and run everything once more.
 1. **Where work devices go**: a network of their own (proposed); the IoT
    network as an interim, once it is built; or the LAN, with
    `TRUSTED_ADMIN_NARROW=1` as a mitigation.
-2. **Wi-Fi**: a third access point (proposed for now), or one VLAN-capable
+2. **Ethernet**: an 802.1Q switch in place of the unmanaged one where the
+   work docks are (proposed), which the IoT access point can share; or a
+   wall port for work alone, if every work dock can move behind one wall
+   port and every household device behind the other (§6).
+3. **Wi-Fi**: a third access point (proposed for now), or one VLAN-capable
    access point for every network when the access points are next replaced.
-3. **DNS**: public resolvers (proposed), or AdGuard, which needs the Pi and
+4. **DNS**: public resolvers (proposed), or AdGuard, which needs the Pi and
    the standby to name a second segment first (§7).
-4. **Visitors**: whether the work network may also carry visitors' devices.
+5. **Visitors**: whether the work network may also carry visitors' devices.
    It is internet-only with client isolation, so a visitor on it gains
    nothing at home, and §10 can show it: the doubt behind the decision
    against guest access (AGENTS.md §5) was that no guest network here could
    be shown to isolate. That decision is reopened only if the answer is yes.
-5. **The LAN's reach into it**: closed both ways (proposed), or open from the
+6. **The LAN's reach into it**: closed both ways (proposed), or open from the
    LAN as the IoT network is. Nothing in the house needs to start a
    connection to a work device.
-6. **The Pi's second layer**: the drop of unnamed routed networks in §8
+7. **The Pi's second layer**: the drop of unnamed routed networks in §8
    (proposed), which makes `IOT_SUBNET` required for the IoT network's DNS; a
    variable for the work network alone; or nothing beyond the Pi's present
    rules.
-7. **Printing**: no exception (proposed), or one allow rule for the
+8. **Printing**: no exception (proposed), or one allow rule for the
    printer's address on 631 above rule 2.
-8. **The household passphrase**: rotated once the work devices have moved
+9. **The household passphrase**: rotated once the work devices have moved
    (proposed).
 
 ## 12. Keeping it true
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| VLAN 40 on the switch's uplink alone, tagged, and on the access point's and the office's ports untagged with PVID 40, out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
+| On the router, VLAN 40 on one port alone: tagged on the one feeding §6's switch, which keeps VLAN 1 untagged with PVID 1, or, for a wall port for work alone, untagged with PVID 40 and out of VLAN 1. On the switch, the docks' and the access point's ports untagged with PVID 40, out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
 | The four rules, five under a controller, enabled and in order | the router's access control | a firmware update or a re-adoption |
 | The segment's DHCP hands out the public resolvers | the Work network's DHCP | an adoption: controllers default to the gateway |
 | IPv6 off on the segment | the Work network | as for the LAN, 05-router.md §10 |
 | The access point bridges, with DHCP, relay, WPS and remote management off, and client isolation on | the access point | each firmware update or reset of it: §10's first block |
-| The `WORK` labels match the ports | both ends of the office's cable, the desk switch | any recabling |
+| The `WORK` labels match the ports | the switch, the docks, and both ends of that wall port's cable | any recabling |
 | The household passphrase has changed since the last work device left the LAN | the household access point | once, and again if a work device ever goes back |
 
 Export the router's configuration, encrypted, after the change

@@ -322,10 +322,10 @@ separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 `http://${DMZ_API_HOST}:8080` directly — no Traefik, no TLS, no rate limit, no
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
 It would also make the TV bannable in CrowdSec, as every DMZ host is, and run
-VLAN 20 untagged to a living-room wall port, moving the DMZ's physical
-perimeter out of the cupboard. `validate.sh` cannot see any of this: invariant
-3 checks that no route answers the internet, never who else shares the DMZ's
-VLAN.
+VLAN 20 untagged to a living-room wall port and every device on its switch,
+moving the DMZ's physical perimeter out of the cupboard. `validate.sh` cannot
+see any of this: invariant 3 checks that no route answers the internet, never
+who else shares the DMZ's VLAN.
 
 That leaves a genuine trade, and it is a trade rather than a rule. The fork is
 not "segment or not" — that question is settled above, and the answer is not yet
@@ -467,10 +467,11 @@ ip -4 addr        # an address inside ${LAN_SUBNET} -> already bridged
 ip route          # default via the Wi-Fi box, on a foreign subnet -> router/NAT mode
 ```
 
-Also record what nobody has written down: its make and model, which port on the
-ER7206 or the managed switch it hangs off, and whether it is a mesh kit or the
-ISP's own box. The ER7206 has four LAN-capable ports; the Pi, Proxmox, this AP
-and the TV exhaust them before the managed switch that VLAN 20 requires.
+Also record what nobody has written down: its make and model, which wall
+port's switch it hangs off, and whether it is a mesh kit or the ISP's own box.
+The ER7206's four LAN-capable ports hold the Pi, Proxmox and the two wall
+ports, each feeding an unmanaged switch, so the access point takes whatever
+VLAN its wall port carries (05-router.md §4).
 
 ### 3.2 The decision
 
@@ -738,9 +739,10 @@ translating or still relaying DNS.
   forgetting the network — so a reservation holds once made. It breaks on a
   factory reset, on "reset network settings", and on open or weak SSIDs, where
   Apple rotates the address every two weeks.
-- On the router — and on the managed switch if the AP hangs off it — read the
-  uplink port's VLAN membership: untagged VLAN 1, not a member of VLAN
-  `${DMZ_VLAN_ID}`. This is the one failure with no software mitigation.
+- On the router, read the VLAN membership of the port feeding the AP's wall
+  port, and on an 802.1Q switch, if the AP hangs off one, of its own port:
+  untagged VLAN 1, not a member of VLAN `${DMZ_VLAN_ID}`. This is the one
+  failure with no software mitigation.
 - **These will succeed, and that is the honest documentation of what LAN
   membership grants — not a check that must fail, unless
   `TRUSTED_ADMIN_NARROW=1` (§2.1):**

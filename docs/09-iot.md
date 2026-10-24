@@ -27,9 +27,11 @@ The short answers:
 - **The vacuum** joins a visible 2.4 GHz WPA2 SSID with band steering off. Its
   control path is the vendor's cloud, so nothing it needs crosses the
   boundary.
-- **The TV stays on the LAN, on its wall port.** If the access point has to
-  share that port, a small managed switch behind the TV keeps the two apart;
-  an unmanaged one cannot.
+- **The access point shares a wall port through an 802.1Q switch.** The
+  router's four LAN-capable ports are full, and both wall ports feed
+  unmanaged switches, which cannot keep it apart from the LAN devices beside
+  it. The 802.1Q switch takes the place of one of them (§6). The TV stays on
+  the LAN.
 - **Then rotate the household passphrase.** The vacuum knew it, and until it
   changes a hostile appliance can simply rejoin the LAN.
 
@@ -59,10 +61,10 @@ flowchart TB
   subgraph LAN["${LAN_SUBNET}, untagged VLAN 1"]
     direction LR
     PI["the Pi: AdGuard"]
-    REST["the TV on its wall port, Proxmox and its VMs,<br/>the household access point and its phones"]
+    REST["the TV and the computers behind the wall ports,<br/>Proxmox and its VMs, the household access point and its phones"]
   end
 
-  subgraph SEG["192.168.30.0/24, VLAN 30, untagged on one port alone"]
+  subgraph SEG["192.168.30.0/24, VLAN 30, untagged on the access point's port alone"]
     direction LR
     AP["the new router as an access point,<br/>192.168.30.2: no DHCP, no DNS relay"]
     VAC(["the vacuum: 2.4 GHz, WPA2"])
@@ -130,10 +132,12 @@ hardware version and firmware, whether its mode change factory-resets it,
 which router or switch port it will hang off, and which wall port that is.
 Label both ends of that cable.
 
-The ER7206 has four LAN-capable ports. With the Pi, the Proxmox host, the
-household access point and the TV's wall port on the router they are full, so
-the new access point, a fifth device, hangs off the managed switch
-(05-router.md §4, step 1), or shares a wall port through one (§6).
+The ER7206 has four LAN-capable ports, and the Pi, the Proxmox host and the
+two wall ports fill them. Each wall port feeds an unmanaged switch, and every
+other wired device hangs off those (05-router.md §4). So the new access point
+shares a wall port through an 802.1Q switch put in place of that room's
+unmanaged one, which the work network of
+[10-work-devices.md](10-work-devices.md) can share (§6).
 
 The order of work, each step proved before the next:
 
@@ -164,14 +168,15 @@ this unit. What each step must achieve is stated beside it, and §10 proves it.
    `${DNS_VIP}`, Secondary DNS empty. IPv6 for it stays off, as for the LAN
    (05-router.md §1).
 2. **Network > VLAN > VLAN**, edit VLAN 30. TP-Link tags a new LAN entry's
-   VLAN on every LAN port, so prune it to one member: the access point's port,
-   egress **UNTAG** — or, where the access point hangs off the managed switch,
-   the switch's uplink, egress **TAG**. Take it off the Pi's, the Proxmox
-   host's, the standby's, the household access point's and the TV's ports.
-   Then edit VLAN 1 and take the access point's port out of it.
-3. **Network > VLAN > Port**: the access point's port gets PVID 30. Its
-   untagged frames are the segment's, and with VLAN 1 gone from it no LAN
-   broadcast leaves through it.
+   VLAN on every LAN port, so prune it to one member: the port feeding the
+   wall port of §6's 802.1Q switch, egress **TAG**. Take it off the Pi's, the
+   Proxmox host's and the other wall port's. The member stays in VLAN 1,
+   untagged, for the LAN devices on the switch's other ports.
+3. **Network > VLAN > Port**: that port keeps PVID 1, since its untagged
+   frames are the LAN's; the switch gives the access point's port PVID 30
+   (§6). Only an access point on a router port of its own would take VLAN 30
+   untagged there, PVID 30 and out of VLAN 1, so that no LAN broadcast
+   leaves through it.
 4. **Preferences > IP Group**: an entry and a group for each of `IOT`
    (`192.168.30.0/24`), `LAN` (`${LAN_SUBNET}`), `DMZ` (`${DMZ_SUBNET}`) and
    `RESOLVERS` (`${DNS_VIP}` and `${PI_LAN_IP}`).
@@ -219,10 +224,13 @@ Stateful gateway rules need Omada Controller 5.9 or later.
    FAQs 3157, 4073 and 4279). A gateway port with PVID 30 would still send
    the LAN's broadcasts, untagged, to the access point and every appliance
    behind it, so no gateway port can be an access port for the segment alone.
-   So the access point hangs off the managed switch, on a port whose profile
-   has the IoT network as its native network and nothing tagged, and the
-   gateway's LAN ports carry nothing but the switch's uplink, as 05-router.md
-   §4, step 5, already asks for VLAN `${DMZ_VLAN_ID}`.
+   So the access point hangs off an 802.1Q switch, on a port whose profile
+   has the IoT network as its native network and nothing tagged. And since a
+   controller cannot hold VLAN `${DMZ_VLAN_ID}` to two gateway ports either,
+   the gateway's LAN ports carry nothing but a managed switch's uplink
+   (05-router.md §4, steps 1 and 5): here, a switch beside the router holding
+   the Pi, the Proxmox host and both wall ports, before §6's switch in the
+   room.
 3. **Settings > Profiles > Groups**: an IP group `DMZ` holding
    `${DMZ_SUBNET}`, and an IP-port group `RESOLVERS-53` holding
    `${DNS_VIP}/32` and `${PI_LAN_IP}/32` on port 53.
@@ -286,32 +294,41 @@ SSID and passphrase after it rather than before.
 
 ## 6. Where it plugs in — and the television
 
-**The wall ports are home runs.** The TV's cable runs from its wall port to a
-port on the router, so a wall port's VLAN is decided at the cupboard end, not
-in the room. Any free wall port becomes the access point's by making its
-cupboard-end port an access port for VLAN 30 (§4.1, steps 2 and 3, or the
-switch profile of §4.2). Label both ends.
-
-**If the access point has to share the TV's wall port**, put a small managed
-switch behind the TV — any 802.1Q switch will do — set like this:
+**The wall ports are home runs, and neither is free.** Each cable runs from
+its wall port to a port on the router, so a wall port's VLAN is decided at the
+router end, not in the room. Both feed unmanaged switches, one of which feeds
+a third, with the TV, the computers and every other wired device behind them
+(05-router.md §4). So the access point shares a wall port, and the unmanaged
+switch in its room gives way to an 802.1Q switch — any will do — set like
+this:
 
 | Port | VLAN 1 | VLAN 30 | PVID |
 |---|---|---|---|
 | to the wall | untagged | tagged | 1 |
-| the TV | untagged | not a member | 1 |
 | the access point | not a member | untagged | 30 |
+| each LAN device: the TV, a computer, the household access point | untagged | not a member | 1 |
+| the old unmanaged switch, carrying LAN devices alone | untagged | not a member | 1 |
 | any spare | untagged, or disabled | not a member | 1 |
 
-At the cupboard end, the port feeding that wall port becomes a trunk to
-match: VLAN 1 untagged with PVID 1, VLAN 30 tagged. The switch's own address
-belongs in VLAN 1, reserved on the router, behind a password of its own; it is
-one more device holding configuration nothing here backs up (§12).
+At the router end, the port feeding that wall port becomes a trunk to match
+(§4.1, steps 2 and 3): VLAN 1 untagged with PVID 1, VLAN 30 tagged. The other
+wall port stays VLAN 1 alone. The switch's own address belongs in VLAN 1,
+reserved on the router, behind a password of its own; it is one more device
+holding configuration nothing here backs up (§12). If the work network of
+10-work-devices.md is built, the same switch carries VLAN 40 too (its §6), so
+put it where the work docks are, if the access point reaches the appliances
+from there. Label both ends of the cable, and the access point's port.
 
-Three arrangements look equivalent and are not:
+Four arrangements look equivalent and are not:
 
-- **An unmanaged switch behind the TV** puts both devices on one VLAN. If that
-  is VLAN 1, the access point's appliances are LAN members and the segment
-  isolates nothing; if it is VLAN 30, the TV is in the segment.
+- **The access point on an unmanaged switch** takes that wall port's one VLAN.
+  If that is VLAN 1, its appliances are LAN members and the segment isolates
+  nothing; if it is VLAN 30, every other device on that switch, perhaps the
+  TV, is in the segment.
+- **VLAN 30 tagged into an unmanaged switch** looks like a trunk and is not.
+  The switch hands the tagged frames to every port, so any device behind it
+  can join the segment with one command, while the access point, which sends
+  untagged, stays on the LAN.
 - **The TV in one of the access point's LAN ports** is the TV in the segment.
 - **The TV on the IoT SSID** is the same, by radio.
 
@@ -543,8 +560,8 @@ network only to pair one, and forgets it afterwards.
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| VLAN 30's one member is the access point's port, untagged, with PVID 30 and out of VLAN 1 — or the switch's uplink, tagged | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry, which tags its VLAN on every port again |
-| VLAN 30 is on none of the Pi's, Proxmox's, the standby's, the household access point's or the TV's ports | the same | the same |
+| VLAN 30's one member on the router is the port feeding §6's switch, tagged, which keeps VLAN 1 untagged with PVID 1; on the switch, the uplink, tagged, and the access point's port alone, untagged, with PVID 30 and out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry, which tags its VLAN on every port again |
+| VLAN 30 is on none of the Pi's, Proxmox's or the other wall port's router ports, and on no switch port but the uplink and the access point's | the same | the same |
 | The three rules exist, are enabled, and are in order | the router's access control | a firmware update or a re-adoption, either of which can re-push a configuration without them |
 | The segment's DHCP still hands out `${DNS_VIP}` alone | the IoT network's DHCP | an adoption: controllers default to the gateway |
 | IPv6 still off on the segment | the IoT network | as for the LAN, 05-router.md §10 |

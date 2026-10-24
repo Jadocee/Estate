@@ -1827,7 +1827,9 @@ runs is worse than no step.
     logs the employer's lookups. docs/10-work-devices.md proposes a network
     of their own, VLAN 40, routed by the ER7206 and closed in both
     directions, with public resolvers and nothing asked of the Pi, and lists
-    the eight decisions it waits on (§7n). Nothing is built.
+    the nine decisions it waits on (§7n, §7o). Both wall ports feed
+    unmanaged switches, so its Ethernet needs an 802.1Q switch where the work
+    docks are, or a wall port for work alone. Nothing is built.
 
 ---
 
@@ -3569,6 +3571,48 @@ step 8 on the router itself.
 - **Work devices**: docs/10-work-devices.md, proposed and not built (§7
   item 42).
 
+## 7o. The pages set to the house's cabling — what was found, 2026-10-24
+
+The owner described the cabling on 2026-10-24: the Pi and the Proxmox host
+on two of the ER7206's ports, and on the other two the house's two wall
+ports, whose cables run straight back to it. Each wall port feeds an
+unmanaged switch, one of which feeds a third, and personal and work
+computers share them. The work laptops dock on Ethernet and have Wi-Fi too.
+No router or switch was at hand; what follows reads the pages against that
+description.
+
+- **The DMZ holds as cabled, in standalone mode only.** VLAN 20's members are
+  the Pi's and Proxmox's ports, tagged, and both wall ports' are VLAN 1
+  alone, which docs/05-router.md §4's table now names. An unmanaged switch
+  forwards a tagged frame like any other, so a wall port carrying VLAN 20
+  would put every device behind it one `ip link add` from the DMZ hosts,
+  past the Pi; §4 step 8 gains that check, from a laptop behind each wall
+  port while the Pi captures. Under an Omada controller a network of purpose
+  *VLAN* is tagged on every gateway LAN port (FAQ 3157, §7n), the wall
+  ports' included, so adoption now waits for a managed switch beside the
+  router holding the Pi, Proxmox and both wall ports (§4 step 1, §8).
+- **The pages assumed ports the house does not have.** docs/09-iot.md §3 put
+  the household access point and the TV's wall port on router ports and the
+  IoT access point on a managed switch beside the router, and its §6 offered
+  "any free wall port"; docs/10-work-devices.md §6 gave the office a wall
+  port of its own; docs/06-segments.md §3.1 called a managed switch
+  something VLAN 20 requires; docs/05-router.md §10 and docs/07-standby.md
+  step 2 gave the household access point and the standby router ports. Each
+  now follows the cabling: the IoT access point and the work docks share a
+  wall port through an 802.1Q switch put in place of that room's unmanaged
+  one, the router port feeding it a trunk (VLAN 1 untagged with PVID 1,
+  VLAN 30 and 40 tagged, never 20), one switch serving both; or, for work, a
+  wall port given to it alone, in standalone mode only, since a controller
+  keeps the default LAN on every gateway port (FAQ 4073).
+- **Added to the work-device proposal**: a docked laptop is on every network
+  its Wi-Fi remembers, so it forgets the household's before it moves
+  (docs/10-work-devices.md §6 and §9); the switch's UI must not answer from a
+  work port (§10); and Ethernet as a decision of its own, making nine (§11).
+- **Not confirmed**: whether the ER7206 drops, on ingress, a frame tagged for
+  a VLAN its port is not a member of. docs/05-router.md §4 step 8's capture
+  on the Pi answers that either way; the ping alone would not, were only the
+  replies dropped on the way out.
+
 ## 8. Failure modes worth knowing
 
 | Symptom | Likely cause |
@@ -3935,12 +3979,17 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   DHCP and DNS settings and its uplink VLAN membership are all outside this
   repository, and none of them is backed up. docs/06-segments.md §3 is the
   procedure and the re-verification block.
-- **The IoT access point**, and a managed switch behind the TV if one shares
-  its wall port, are two more: the access point's mode and radio settings,
+- **The IoT access point**, and the 802.1Q switch it shares a wall port
+  through, are two more: the access point's mode and radio settings,
   the switch's VLANs, and on the router the IoT network, its port membership
   and its three rules. docs/09-iot.md is the procedure, §10 the proof and
   §12 the re-checks.
 
 Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
 and the Proxmox host. Without it the DMZ is not a boundary — any host can
-assign itself a DMZ address. There is no software substitute.
+assign itself a DMZ address. There is no software substitute. Here the ER7206
+is that switch, in standalone mode: the Pi and the Proxmox host hold two of
+its four LAN-capable ports, and the two wall ports the others, VLAN 1 alone,
+since each feeds an unmanaged switch (docs/05-router.md §4). A controller
+cannot hold VLAN 20 to two ports, so adopting the router waits for a managed
+switch beside it.

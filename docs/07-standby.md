@@ -557,7 +557,9 @@ through it. What surrounds it:
    adapter's MAC. The router's client list shows the MAC once the Zero has
    booted; reboot it afterwards so it takes the reserved address before its
    firewall step makes that address static. Keep it, and `${DNS_VIP}`, outside
-   the DHCP pool. Put its switch port on untagged VLAN 1 and not in VLAN 20
+   the DHCP pool. Its port is untagged VLAN 1 and not in VLAN 20. The router's
+   ports are full, so it hangs off a wall port's switch: that wall port's
+   router port decides, and on an 802.1Q switch its own port as well
    (docs/05-router.md §1 and §4).
 3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
    the Compose plugin **by hand, from Docker's Debian repository**. The
