@@ -26,7 +26,45 @@
 # pin. Those are not drop-in: read the upstream release notes first. A dated
 # tag's leading component is a year, so it is never marked; SearXNG's and
 # IT-Tools' release notes are worth reading at every bump all the same.
+#
+#   check-tags.sh                 every pin, as above; exit 1 when one is
+#                                 behind, missing, not amd64 or unverified
+#   check-tags.sh --min-age DAYS  a newer release counts only once it was
+#                                 published DAYS days ago or more, by its
+#                                 registry's date: Docker Hub's last push of
+#                                 the tag, GHCR's created annotation or image
+#                                 config. A pin whose newer releases are all
+#                                 younger is waiting (~), and not counted
+#   check-tags.sh --json          one JSON document on stdout and nothing
+#                                 else, exit 0 whatever it reports: the admin
+#                                 dashboard on the Pi runs --json --min-age 3
+#                                 from a checkout beside the gateway's
+#
+# With --min-age, a pin's newer releases are dated newest first until one is
+# old enough. Docker Hub's tag list carries every date; anything else is a
+# lookup, ten at most for a pin, so a pin whose eleventh newer release is the
+# first old enough reads as waiting. A release that cannot be dated is never
+# taken for an update: the pin is unverified instead.
 set -uo pipefail
+
+usage() {
+  echo "Usage: $0 [--json] [--min-age DAYS]" >&2
+  exit 2
+}
+json=0
+min_age=0
+while (($#)); do
+  case "$1" in
+    --json) json=1 ;;
+    --min-age)
+      [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
+      min_age="$2"
+      shift
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
@@ -44,10 +82,25 @@ probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
   printf '%s\n' "${probe}"
 } |
   sort -u |
-python3 -c '
-import datetime, json, re, sys, urllib.error, urllib.request
+CT_JSON="${json}" CT_MIN_AGE="${min_age}" python3 -c '
+import datetime, json, os, re, sys, urllib.error, urllib.request
 
 TIMEOUT = 25
+JSON = os.environ.get("CT_JSON") == "1"
+MIN_AGE = int(os.environ.get("CT_MIN_AGE") or 0)
+NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+# Dates looked up for one pin with --min-age, newest first, at most.
+LOOKUPS = 10
+ACCEPT = ", ".join(("application/vnd.oci.image.index.v1+json",
+                    "application/vnd.docker.distribution.manifest.list.v2+json",
+                    "application/vnd.oci.image.manifest.v1+json",
+                    "application/vnd.docker.distribution.manifest.v2+json"))
+# What a tag list or a lookup made for another reason already says of a date:
+# Docker Hub lists each tag with its last push, and GHCR candidates are dated
+# by their image config whenever the pin has a newer version.
+HUB_DATES = {}
+CREATED = {}
+PINS = []
 
 # Pins held on purpose: the newest tag each hold covers, and why. The reason
 # is also beside the pin in its stack file and in AGENTS.md section 5. A
@@ -106,6 +159,8 @@ def hub_tags(repo, needle):
             if exc.code != 404:
                 raise
             break
+        HUB_DATES.update(((repo, r["name"]), r.get("tag_last_pushed") or r.get("last_updated"))
+                         for r in data.get("results", []))
         out += [r["name"] for r in data.get("results", [])]
         if not data.get("next"):
             break
@@ -152,7 +207,8 @@ def ghcr_created(repo, tag):
         if not amd64:
             return ""
         man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, amd64[0]["digest"]), dict(auth, Accept=accept))
-    return fetch("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["config"]["digest"]), auth).get("created", "")
+    CREATED[(repo, tag)] = fetch("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["config"]["digest"]), auth).get("created", "")
+    return CREATED[(repo, tag)]
 
 
 def shape(tag):
@@ -227,12 +283,148 @@ def newest_built(repo, tag, newer):
     return tag
 
 
+def say(line):
+    """The text report. With --json, stdout carries the document alone."""
+    if not JSON:
+        print(line)
+
+
+def stamp(text):
+    """A registry date as an aware UTC datetime, or None."""
+    m = re.match(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$", str(text or "").strip())
+    if not m:
+        return None
+    zone = m.group(3) or "Z"
+    zone = "+00:00" if zone == "Z" else zone if ":" in zone else zone[:3] + ":" + zone[3:]
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + "T" + m.group(2) + zone).astimezone(datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
+def iso(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+
+
+def age(when):
+    hours = int((NOW - when).total_seconds() // 3600)
+    return "%d h" % hours if hours < 48 else "%d days" % (hours // 24)
+
+
+def old_enough(when):
+    return (NOW - when).total_seconds() >= MIN_AGE * 86400
+
+
+def parts(image):
+    """The short name and the pinned tag of a reference as written: the last
+    part of its path, or for an unresolved one the variable it names."""
+    m = re.fullmatch(r"(?:[^/\s]+/)*([^/:@\s]+)(?::([^@\s]+))?(?:@(\S+))?", image)
+    if not m:
+        var = re.search(r"\$\{(\w+)", image)
+        return (var.group(1) if var else image), ""
+    return m.group(1), m.group(2) or m.group(3) or ""
+
+
+def record(name, ref, pin, status, candidate=None, published=None, major=False, note=""):
+    PINS.append({"name": name, "ref": ref, "pin": pin, "status": status, "candidate": candidate,
+                 "published": iso(published), "major": bool(major), "note": note})
+
+
+def known(registry, repo, tag):
+    """The date of a tag that was read already, asking nothing."""
+    return stamp((HUB_DATES if registry == "docker.io" else CREATED).get((repo, tag)))
+
+
+def ghcr_published(repo, tag):
+    """When the linux/amd64 image of a tag was built: the OCI created
+    annotation on the index, on its entry there or on the image manifest,
+    else the image config, as ghcr_created reads it."""
+    auth = {"Authorization": "Bearer " + ghcr_token(repo)}
+    key = "org.opencontainers.image.created"
+    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), dict(auth, Accept=ACCEPT))
+    when = (man.get("annotations") or {}).get(key)
+    if not when and "manifests" in man:
+        amd64 = [m for m in man["manifests"]
+                 if m.get("platform", {}).get("architecture") == "amd64" and m.get("platform", {}).get("os") == "linux"]
+        if not amd64:
+            return ""
+        when = (amd64[0].get("annotations") or {}).get(key)
+        if not when:
+            man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (repo, amd64[0]["digest"]), dict(auth, Accept=ACCEPT))
+            when = (man.get("annotations") or {}).get(key)
+    return when or fetch("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["config"]["digest"]), auth).get("created", "")
+
+
+class Spent(Exception):
+    """A pin has used every lookup it may."""
+
+
+def by_age(registry, repo, name, tag, groups):
+    """With --min-age, which of the newer releases is the update: each group
+    of candidates walked newest first, the first published MIN_AGE days ago or
+    more. On GHCR a candidate counts only once its image is dated after the
+    pin, as newest_built has it, and the next group is walked only when none
+    of the first is. Returns status, candidate, date, how, note."""
+    budget = [LOOKUPS]
+
+    def date_of(t):
+        if registry == "docker.io" and stamp(HUB_DATES.get((repo, t))):
+            return stamp(HUB_DATES[(repo, t)])
+        if budget[0] < 1:
+            raise Spent()
+        budget[0] -= 1
+        if registry == "docker.io":
+            info = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, t))
+            return stamp(info.get("tag_last_pushed") or info.get("last_updated"))
+        return stamp(ghcr_published(repo, t))
+
+    pinned_at, first, spent = None, None, False
+    if registry == "ghcr.io":
+        try:
+            pinned_at = date_of(tag)
+        except Exception as exc:
+            return "unverified", None, None, "newer", "could not date the pin %s: %s" % (tag, exc)
+        if pinned_at is None:
+            return "unverified", None, None, "newer", "could not date the pin %s" % tag
+    for group, how in groups:
+        for c in group:
+            try:
+                when = date_of(c)
+            except Spent:
+                spent = True
+                break
+            except Exception as exc:
+                return "unverified", c, None, how, "could not date %s: %s" % (c, exc)
+            if when is None:
+                return "unverified", c, None, how, "could not date %s" % c
+            if pinned_at and when <= pinned_at:
+                continue
+            if held(name, c):
+                if first is None:
+                    return "held", c, when, how, held(name, c)
+                spent = True
+                break
+            first = first or (c, when, how)
+            if old_enough(when):
+                return "update", c, when, how, ""
+        if first or spent:
+            break
+    if first:
+        return "waiting", first[0], first[1], first[2], "%s is %s old, under %d days" % (first[0], age(first[1]), MIN_AGE)
+    if spent:
+        return "unverified", None, None, "newer", "no newer release dated after the pin within %d lookups" % LOOKUPS
+    return "current", None, None, "newer", ""
+
+
 behind = 0
+waiting = 0
 for image in (l.strip() for l in sys.stdin):
     if not image:
         continue
+    short, pinned = parts(image)
     if "${" in image or "@" in image:
-        print("  ?  %-52s not a plain tag - not checked" % image)
+        say("  ?  %-52s not a plain tag - not checked" % image)
+        record(short, image, pinned, "unverified", note="not a plain tag - not checked")
         behind += 1
         continue
     registry, _, rest = image.partition("/")
@@ -244,15 +436,19 @@ for image in (l.strip() for l in sys.stdin):
         present = tag in tags or (registry == "docker.io" and hub_has(repo, tag))
         archs = platforms(registry, repo, tag) if present else set()
     except Exception as exc:
-        print("  ?  %-52s could not query: %s" % (image, exc))
+        say("  ?  %-52s could not query: %s" % (image, exc))
+        record(short, image, pinned, "unverified", note="could not query: %s" % exc)
         behind += 1
         continue
     if not present:
-        print("  !! %-52s pinned tag does not exist upstream" % image)
+        say("  !! %-52s pinned tag does not exist upstream" % image)
+        record(short, image, pinned, "unverified", note="pinned tag does not exist upstream")
         behind += 1
         continue
     if "amd64" not in archs:
-        print("  !! %-52s publishes no linux/amd64 image (%s)" % (image, ",".join(sorted(archs)) or "none"))
+        say("  !! %-52s publishes no linux/amd64 image (%s)" % (image, ",".join(sorted(archs)) or "none"))
+        record(short, image, pinned, "unverified",
+               note="publishes no linux/amd64 image (%s)" % (",".join(sorted(archs)) or "none"))
         behind += 1
         continue
     if when:
@@ -291,6 +487,31 @@ for image in (l.strip() for l in sys.stdin):
                         and released(t, tags, pin)
                         and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                        key=lambda t: (lead(t), version(t)), reverse=True)
+
+    def major(c):
+        return not when and version(c)[:1] != version(tag)[:1]
+
+    if MIN_AGE and (newer or cross):
+        if registry == "ghcr.io":
+            groups = [(newer[:10], "newer"), (cross, "newer in another tag shape")]
+        else:
+            groups = [(newer, "newer")] if newer else [(cross, "newer in another tag shape")]
+        status, cand, at, how, note = by_age(registry, repo, name, tag, groups)
+        if status == "current":
+            say("  ok %-52s current" % image)
+        elif status == "held":
+            say("  -- %-52s held: %s (newest %s)" % (image, note, cand))
+        elif status == "waiting":
+            say("  ~  %-52s %s: %s, %s old - under %d days, not counted" % (image, how, cand, age(at), MIN_AGE))
+            waiting += 1
+        elif status == "unverified":
+            say("  ?  %-52s %s" % (image, ("%s: %s, but %s" % (how, cand, note)) if cand else note))
+            behind += 1
+        else:
+            say(" %s-> %-52s %s: %s" % ("!" if major(cand) else " ", image, how, cand))
+            behind += 1
+        record(short, image, pinned, status, cand, at, cand and major(cand), note)
+        continue
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
@@ -300,7 +521,8 @@ for image in (l.strip() for l in sys.stdin):
             if newest == tag and cross:
                 newest, how = newest_built(repo, tag, cross), "newer in another tag shape"
         except Exception as exc:
-            print("  ?  %-52s could not date the candidates: %s" % (image, exc))
+            say("  ?  %-52s could not date the candidates: %s" % (image, exc))
+            record(short, image, pinned, "unverified", note="could not date the candidates: %s" % exc)
             behind += 1
             continue
     elif newer:
@@ -311,17 +533,27 @@ for image in (l.strip() for l in sys.stdin):
     # its leading version, which every run of digits would misjudge against a
     # pin whose suffix has them.
     if newest == tag:
-        print("  ok %-52s current" % image)
+        say("  ok %-52s current" % image)
+        record(short, image, pinned, "current")
     elif held(name, newest):
-        print("  -- %-52s held: %s (newest %s)" % (image, held(name, newest), newest))
+        say("  -- %-52s held: %s (newest %s)" % (image, held(name, newest), newest))
+        record(short, image, pinned, "held", newest, known(registry, repo, newest), major(newest), held(name, newest))
     else:
-        major = "!" if not when and version(newest)[:1] != version(tag)[:1] else " "
-        print(" %s-> %-52s %s: %s" % (major, image, how, newest))
+        say(" %s-> %-52s %s: %s" % ("!" if major(newest) else " ", image, how, newest))
+        record(short, image, pinned, "update", newest, known(registry, repo, newest), major(newest))
         behind += 1
 
+if JSON:
+    print(json.dumps({"repo": "selfhost-apps", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
+                     ensure_ascii=False, indent=1))
+    sys.exit(0)
 print()
 if behind:
     print("%d pin(s) behind, missing, not amd64 or unverified." % behind)
     sys.exit(1)
+if waiting:
+    print("Every pin is current, deliberately held or waiting: %d newer only by releases under %d days old."
+          % (waiting, MIN_AGE))
+    sys.exit(0)
 print("Every pin is current or deliberately held.")
 '

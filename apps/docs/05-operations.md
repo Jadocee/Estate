@@ -25,6 +25,20 @@ release made after it. One pin is not in a stack file: the smoke test's probe,
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest; move it there.
 
+Since 2026-10-23 `scripts/check-tags.sh` takes two options. With
+`--min-age DAYS` a newer release counts only once it was published that
+many days ago, by its registry's date: Docker Hub's last push of the tag,
+or GHCR's created date of the image. A pin whose newer releases are all
+younger is reported as waiting, marked `~`, and not counted; one whose
+release cannot be dated is unverified. With `--json` it prints one JSON
+document instead, each pin's status (`update`, `waiting`, `current`,
+`held` or `unverified`), the release it names and that release's date,
+and exits 0 whatever it reports. The admin dashboard on the Pi runs
+`scripts/check-tags.sh --json --min-age 3` from a checkout beside the
+gateway's, so a release shows there three days after it was published;
+`make check-tags` still reports it at once. A tag pushed again, as a
+rebuild or with another architecture added, is dated by its last push.
+
 After a SearXNG move, `make smoke` runs a search and reads its page, and
 `make validate` holds `config/static/searxng/settings.yml` to what the stack
 relies on, but neither reads the new release's defaults: a setting upstream

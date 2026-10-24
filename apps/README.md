@@ -150,7 +150,8 @@ make backup          # CONFIG_ROOT now; nightly on a timer
 make backup-push     # each new archive off the VM, encrypted; nightly once configured
 make drill           # prove the newest backup restores, touching nothing
 make firewall-check  # the firewall loaded, and at the next boot, against .env
-make check-tags      # report pins that have moved upstream
+make check-tags      # report pins that have moved upstream; the Pi's dashboard runs
+                     # scripts/check-tags.sh --json --min-age 3 (docs/05-operations.md)
 ```
 
 ## Repository layout
