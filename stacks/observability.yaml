@@ -193,7 +193,8 @@ services:
   # The admin dashboard at admin.${DOMAIN}: a tile and a link for each admin
   # tool, with a live status for each it can reach, Dozzle not among them,
   # Uptime Kuma's tally from its status page, a Security
-  # group summarising CrowdSec, every container's state, and the Pi's own CPU,
+  # group summarising CrowdSec, an Updates group naming the pins with a
+  # release three days old, every container's state, and the Pi's own CPU,
   # memory, disk, temperature and uptime. It reads config/rendered/homepage,
   # which config-render writes from config/templates/homepage, read-only, as
   # nobody, with no capabilities and no port of its own. It holds no

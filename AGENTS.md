@@ -348,30 +348,34 @@ repositories.
     and `config-render`'s environment by the render, which fails a template
     variable missing from either (invariant 4); and, from the array,
     `gateway.nft`'s drop from sshd and wg-easy's API by the walk of `input`,
-    and `recovery-refused`'s `ClientIP` list by the access check's probe. Each VM
+    its accept of Dozzle's bridge to their 7007 and 2375 by the walk of
+    `forward`, and `recovery-refused`'s `ClientIP` list by the access check's
+    probe. Each VM
     must also be a host on `LAN_SUBNET` at an address of its own, since
     `gateway.nft`, `recovery-refused` and `lan-only` meet it there alone, and
     the parity below finds a VM's monitors by its address.
-16. **Each VM's routes, monitors, shared values and sign-ins agree with its
-    own repository.** The sibling's side of the contract: every port it
-    publishes is a short-syntax list item,
-    `${VM_X_HOST}` or `${VM_X_HOST:?msg}` then `:HOST:CONTAINER`, and the set
-    of host ports is exactly the set this tree routes; each monitor's key is a
-    Compose service there, which runs under at most one profile, the monitor's;
-    the monitor asks a port that service publishes, or the one whose network
-    it shares, and the path its healthcheck asks on the container port that
-    host port maps to, and so does Traefik's health check of the route, where
-    it has one; every `https://<label>.${DOMAIN}` in a routed service's
-    environment, Authentik's apart, is a host its router serves; `DOMAIN`,
-    `PI_LAN_IP`, the VM's address and `ADMIN_SUBNET` hold the same values in
-    both `.env` files, and its `COMPOSE_PROFILES` equals the copy here; and
-    for the apps and personal VMs, each OpenID client that returns to one of
-    its routes is the one the service there names by `<APP>_SSO_CLIENT_ID`
-    and `_SECRET`, with the client's ID and this `.env`'s secret, endpoints
-    and issuer under the client's own application, a return address and
-    scopes the client allows. `validate.sh` compares all of it against
-    `../selfhost-media`, `../selfhost-apps` and `../selfhost-personal`, or
-    `MEDIA_REPO`, `APPS_REPO` and `PERSONAL_REPO`; a checkout that is absent,
+16. **Each VM's routes, monitors, shared values and sign-ins agree with its own
+    repository.** The sibling's side of the contract: every port it publishes is
+    a short-syntax list item, `${VM_X_HOST}` or `${VM_X_HOST:?msg}` then
+    `:HOST:CONTAINER`, and the set of host ports is exactly the set this tree
+    routes, a Dozzle agent's apart: that one is named in `DOZZLE_REMOTE_AGENTS`
+    exactly while its profile runs, with a port monitor that waits for the same
+    profile, on Dozzle's release here and holding this `.env`'s pair; each
+    monitor's key is a Compose service there, which runs under at most one
+    profile, the monitor's; the monitor asks a port that service publishes, or
+    the one whose network it shares, and the path its healthcheck asks on the
+    container port that host port maps to, and so does Traefik's health check of
+    the route, where it has one; every `https://<label>.${DOMAIN}` in a routed
+    service's environment, Authentik's apart, is a host its router serves;
+    `DOMAIN`, `PI_LAN_IP`, the VM's address and `ADMIN_SUBNET` hold the same
+    values in both `.env` files, and its `COMPOSE_PROFILES` equals the copy
+    here; and for the apps and personal VMs, each OpenID client that returns to
+    one of its routes is the one the service there names by
+    `<APP>_SSO_CLIENT_ID` and `_SECRET`, with the client's ID and this `.env`'s
+    secret, endpoints and issuer under the client's own application, a return
+    address and scopes the client allows. `validate.sh` compares all of it
+    against `../selfhost-media`, `../selfhost-apps` and `../selfhost-personal`,
+    or `MEDIA_REPO`, `APPS_REPO` and `PERSONAL_REPO`; a checkout that is absent,
     or has no `.env`, is a note saying what was not compared, never a pass.
 
 ---
@@ -398,9 +402,9 @@ flowchart LR
 
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
-  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused"| CINT
+  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, security-txt"| CINT
   R -->|"dashboard, adguard, wireguard,<br/>recovery-refused"| CREC
-  R -->|"pve, dozzle, status,<br/>every other media route"| CADM
+  R -->|"pve, dozzle, status, homepage,<br/>every other media route"| CADM
   R -->|"homarr, searxng, bentopdf,<br/>it-tools, cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"actual, ghostfolio, wallos,<br/>linkding, monica"| CPER
 

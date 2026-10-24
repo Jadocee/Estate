@@ -262,7 +262,7 @@ matches the resolved address.
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
-│   │   ├── nftables/         host firewall policy; standby.nft only with failover on
+│   │   ├── nftables/         host firewall policy; standby.nft, iot.nft and geo.nft only while failover, IOT_SUBNET and GEO_ALLOW are set
 │   │   ├── network/          systemd-networkd VLAN units
 │   │   ├── keepalived/       the floating DNS address, with failover on: VRRP, probes, weights
 │   │   ├── squid/            forward proxy policy
@@ -300,7 +300,7 @@ matches the resolved address.
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, the dashboard's summaries, standby sync, heartbeat, geoblock list
+│   ├── schedule.sh           rotation, pruning, nightly backup and its off-box copy, weekly drill, daily smoke, the dashboard's summaries, standby sync, heartbeat, geoblock list
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
@@ -393,7 +393,9 @@ make invite FOR=x # a one-use, expiring link that adds someone to the household:
 make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start
+make start        # bring all of it back after make stop: make reload, then make reclaim
 make reinstall    # back up, drill it, remove the install and install again; RESTORE=1 puts the data back
+make purge        # remove what the install made, keeping .env, the backups and the certificate
 make render       # re-render config after editing a template
 make logs         # follow all logs
 make failover-status  # who holds DNS_VIP, the handover flag, and whether the standby answers

@@ -48,7 +48,7 @@ STEPS=(
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
-  "schedule|yes|Log rotation, pruning, backup, drill, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
+  "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )

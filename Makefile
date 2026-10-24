@@ -150,7 +150,7 @@ standby-sync: ## Push AdGuard settings to the standby now and verify (FORCE=1 ov
 	    { echo "Failed, or not installed. See: journalctl -u gateway-standby-sync.service -n 60" >&2; exit 1; }; \
 	fi
 
-schedule: ## Install log rotation, pruning, the nightly backup, weekly drill, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat and geoblock list
+schedule: ## Install log rotation, pruning, the nightly backup and its off-box copy, weekly drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat and geoblock list
 	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans

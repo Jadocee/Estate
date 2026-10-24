@@ -500,8 +500,9 @@ completes, and every login after presents one. Recovery codes count as a
 device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
-`chain-admin`, `chain-authenticated` and `chain-household`, and the OpenID
-clients, Jellyfin's SSO plugin and Homarr, and the invitation flow, which runs
+`chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
+and the OpenID clients, Jellyfin's SSO plugin, Homarr and the personal VM's
+four, and the invitation flow, which runs
 the same stage before a new account's first session begins. Tested against
 2026.8.3: a first login was stopped at the stage, offered WebAuthn or TOTP,
 enrolled TOTP, and completed; an edit to the stage was caught by the smoke

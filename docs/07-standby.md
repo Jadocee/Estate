@@ -690,6 +690,13 @@ standby. That is expected, and it is the same alert a real outage sends.
   run, and then the command says to run `make reclaim`. A refused handover is
   printed, and the command carries on with the old gap: the LAN has no DNS
   while AdGuard is recreated.
+- **`make stop` hands over too, and then stops keepalived** with the rest of
+  the gateway, once the standby holds the address. It refuses before
+  stopping anything when the standby does not take it, unless `FORCE=1`
+  (docs/01-install.md, Stopping everything). `make start` brings keepalived
+  back through the failover step, whose start resets the flag, then
+  reclaims. `make reinstall` stops the same way, and the standby answers the
+  LAN until the reinstalled AdGuard answers again.
 - **`restore.sh` hands over before `docker compose down`, and refuses** if the
   standby does not take the address. `--no-standby` accepts the outage instead:
 
