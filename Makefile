@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup reload validate up down restart render logs ps pull update backup restore drill \
+.PHONY: help setup reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
@@ -29,8 +29,24 @@ up: validate ## Start the full stack
 # from .env, so each passes the same gate as up.
 render restart update schedule: validate
 
-down: ## Stop the stack, leaving volumes intact
+down: ## Stop the containers alone, leaving volumes intact; make stop stops everything
 	$(COMPOSE) down
+
+# scripts/gateway-ctl.sh calls sudo for each part that needs root, as setup.sh
+# does, and refuses a WireGuard session, which ends with wg-easy, unless FORCE=1.
+stop: ## Stop everything, through reboots, until make start: DNS_VIP to the standby first (FORCE=1 overrides a refusal)
+	@./scripts/gateway-ctl.sh stop $(if $(filter 1,$(FORCE)),--force)
+
+start: ## Bring everything back after make stop: make reload, then make reclaim
+	@./scripts/gateway-ctl.sh start
+
+purge: ## Stop, then remove what the install made, keeping .env, the backups and the certificate (ACME=1, YES=1, FORCE=1)
+	@./scripts/gateway-ctl.sh purge $(if $(filter 1,$(ACME)),--acme) $(if $(filter 1,$(YES)),--yes) $(if $(filter 1,$(FORCE)),--force)
+
+reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data back (FROM=dir, NO_BACKUP=1, ACME=1, YES=1, FORCE=1)
+	@./scripts/gateway-ctl.sh reinstall $(if $(filter 1,$(RESTORE)),--restore) $(if $(FROM),--from $(FROM)) \
+	  $(if $(filter 1,$(NO_BACKUP)),--no-backup) $(if $(filter 1,$(ACME)),--acme) \
+	  $(if $(filter 1,$(YES)),--yes) $(if $(filter 1,$(FORCE)),--force)
 
 # DNS_VIP moves to the standby first when it answers, so recreating AdGuard
 # costs the LAN nothing. A refused handover is printed and the restart goes on.

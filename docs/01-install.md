@@ -671,7 +671,125 @@ The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
 without disarming the other.
 
+## Stopping everything
+
+`make down` stops the containers and nothing else: the timers go on, each
+failing in turn, the host bouncer and keepalived keep running, and Uptime
+Kuma, stopped with the rest, cannot say so. `make stop` stops all of it, and
+it stays stopped through a reboot until `make start`:
+
+```bash
+make stop     # DNS_VIP to the standby, then every timer, container, the bouncer and keepalived
+make start    # make reload, which starts each again in install order, then make reclaim
+```
+
+In order, `scripts/gateway-ctl.sh stop`:
+
+1. hands `DNS_VIP` to the standby, as `make handover` does, and stops there,
+   having changed nothing, when the standby does not take it. `FORCE=1` goes
+   on, and the LAN's DNS then goes with whatever holds the address. With
+   failover off, nothing answers the LAN's DNS until `make start`;
+2. disables and stops every `gateway-*` timer, then the services they start;
+3. stops the containers of every profile in Compose's order, then removes
+   them, with any a timer or a script ran under a `gw-` name of its own, and
+   the anonymous volumes their images declare. Named volumes stay;
+4. removes a `wg0` that wg-easy left behind, which would otherwise go on
+   admitting every peer it knew;
+5. disables and stops `crowdsec-firewall-bouncer`, and keepalived when
+   failover is on;
+6. checks that none of it still runs, and names what does.
+
+`make start` brings each back through the step that installed it: the stack
+step starts the containers, the bouncer and failover steps enable and start
+their services, keepalived resetting the handover flag as it starts, and the
+schedule step enables every timer. A plain `make reload` does the same.
+
+Run it from the LAN or a console. A session through WireGuard ends when
+wg-easy stops, and the stop with it, part way, so one from `WG_SUBNET` is
+refused; `FORCE=1` is for one inside `tmux`. It refuses as well while a
+backup, a restore or a drill runs.
+
+While it is stopped, the VMs' routes and sign-ins are down with Traefik and
+Authentik, and nothing on the Pi reports it. `HEARTBEAT_URL`'s service does,
+off the device, once its grace period passes: pause the check there for
+planned work.
+
 ## Reinstalling
+
+`make reinstall` installs the gateway again from nothing. It stops and
+removes nothing before the confirmation, and nothing without a backup that
+restores:
+
+1. `make validate`, since the install that follows reads the same checkout;
+2. a backup, with Postgres started alone for its dump when the gateway is
+   stopped, then a drill of that backup;
+3. what it removes, loses and keeps, and `reinstall` typed to go on
+   (`YES=1` does not ask);
+4. `make stop`, then the removal `make purge` makes;
+5. `./scripts/setup.sh`, the whole install. The env step finds `.env` and
+   keeps it; the firewall step asks for `keep`, as on the first install.
+
+[Post-install](#post-install) follows, as on the first install. What a
+backup holds and the blueprints do not is lost: WireGuard's peers, each
+device then needing a new configuration, since wg-easy starts with new keys;
+Authentik's accounts, and with them the identity each app that signs in
+through it knew a person by, since a new Authentik gives every account a new
+OpenID subject (`make invite` brings people back); AdGuard's settings, its
+wizard to be done again, best with the account `.env` already names as
+`ADGUARD_USER` and `ADGUARD_PASSWORD`; and CrowdSec's decisions. Uptime
+Kuma's history and the log archive are in no backup, and start again either
+way.
+
+**`RESTORE=1` keeps them.** After the removal it runs `host-prep.sh`, then
+`restore.sh` with the backup it took, then `make reload`, which installs the
+rest over the restored state, the host steps `restore.sh` leaves to you
+among them. The firewall step then runs only if what it would install
+differs from what is loaded.
+
+```bash
+make reinstall                # from nothing
+make reinstall RESTORE=1      # everything again, its data from the backup taken first
+make reinstall FROM=/srv/backup/gateway/20261024-030000   # that backup, drilled, not a new one
+make reinstall NO_BACKUP=1    # no backup at all, for a gateway that cannot be backed up
+make reinstall ACME=1         # the certificate store as well
+```
+
+What stays, either way:
+
+| Kept | Why |
+|---|---|
+| `.env` | its OpenID client secrets and Dozzle's pair are in the VMs' `.env` files too. A new one is [below](#a-new-env-over-an-old-install) |
+| `BACKUP_DEST` | the backups, the one taken now among them, which is pruned like any other once fifteen are newer |
+| `gw_traefik_acme` | Let's Encrypt issues a certificate for the same names five times a week. `ACME=1` removes it as well |
+| the firewall, the VLAN and the network units | they keep SSH reachable, and the firewall step writes them again |
+| `/var/lib/gateway-standby-sync` | its record of what the standby holds, which a reinstall does not change, so the sync still refuses to push over changes made on the standby |
+| `/var/lib/gateway-inventory` and `/var/lib/gateway-geo` | the LAN's baseline, and the geoblock's last list |
+| the images and the packages | the host bouncer and keepalived disabled until their steps run |
+
+The rest goes: every `gw-` container, `gw_` volume and `gw_` network, the
+`gateway-*` units and the logrotate file `schedule.sh` installed, the
+failure counters, the heartbeat's and the smoke test's state, and the
+rendered configuration.
+
+With failover on, the standby answers the LAN from the stop until this Pi's
+AdGuard answers again with its rewrite. The standby sync pushes nothing
+before then, since it holds a push while this Pi's AdGuard fails its own
+probe, and afterwards it mirrors this AdGuard's settings to the standby: so,
+after a reinstall from nothing, finish AdGuard's wizard and settings first.
+With failover off, the LAN has no DNS from the stop until AdGuard answers.
+
+**A reinstall stopped part way** prints how to run it again, and records it
+in `/var/lib/gateway-reinstall/unfinished` with the backup it took. Run
+again without that, `make reinstall` refuses, since a new backup would hold
+what the first run left rather than what it removed; `FROM=` that backup
+goes on, and so does `NO_BACKUP=1` for a run that took none. Finished by hand
+instead, remove the record.
+
+`make purge` is the removal alone, leaving the gateway uninstalled: for a Pi
+leaving service, or before a new `.env`. It takes no backup, and keeps what
+the table keeps, `ACME=1` aside.
+
+### A new `.env` over an old install
 
 A new `.env` gets new secrets, and four volumes keep state bound to the old
 ones:
@@ -697,7 +815,8 @@ docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma
 ./scripts/setup.sh
 ```
 
-The other volumes can stay. Keep `gw_traefik_acme` in particular: Let's
+`make purge` instead removes those four and everything else the install
+made, as above. The other volumes can stay. Keep `gw_traefik_acme` in particular: Let's
 Encrypt issues a certificate for the same names only five times a week, and
 every install that loses it asks for another. What the scripts installed on
 the host itself, from the firewall to the timers, is rewritten by its own step.

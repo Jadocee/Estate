@@ -284,6 +284,7 @@ matches the resolved address.
 │   └── rendered/             gitignored; output that must be bind-mounted
 ├── scripts/
 │   ├── setup.sh              the install order — start here
+│   ├── gateway-ctl.sh        stop and start all of it; purge, or reinstall from a drilled backup
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
@@ -386,6 +387,8 @@ make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr, and api.<domain>
 make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
 make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
+make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start
+make reinstall    # back up, drill it, remove the install and install again; RESTORE=1 puts the data back
 make render       # re-render config after editing a template
 make logs         # follow all logs
 make failover-status  # who holds DNS_VIP, the handover flag, and whether the standby answers
