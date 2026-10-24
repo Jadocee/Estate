@@ -2353,6 +2353,25 @@ every run.
     report, which says so and counts the pin unverified, as before.
   - ShellCheck 0.11.0: the one note it gave before, SC2016 on the
     program's opening quote, and nothing else.
+- On 2026-10-24, docs/01-proxmox.md and docs/02-install.md, section 1, were
+  read against their sources, not run: no Proxmox host or Debian 13 VM was
+  used. Proxmox VE 9.2 is the newest stable release (pve-manager 9.2.0 of
+  2026-05-20; master at 9.2.24, no 9.3), and Debian 13.7, of 2026-09-12,
+  trixie's newest point release (its `InRelease`).
+  - Read: the Create VM wizard in pve-manager 299fddc2, its tabs, labels and
+    defaults as section 1 gives them; the VLAN tag's bridge commands
+    (pve-common 0b3129a, `Network.pm` L275-298); the VM firewall's defaults
+    and `pve-firewall compile` (pve-firewall 9480dd1); Docker's Debian page
+    in its docs repository; and trixie's archive lists as copied on
+    2026-10-23, every package section 1 installs among them.
+  - Changed in docs/01-proxmox.md: the wizard's EFI Storage, which it
+    leaves empty and requires once BIOS is OVMF (`HDEfi.js` L61,
+    `SystemEdit.js` L135, `DiskStorageSelector.js` L17-19); and Debian 13
+    as what the scripts are written for, no longer tested against, since
+    this section records no run on it: the stand-in's host was Ubuntu
+    24.04, and Debian 13 is among what was not run there.
+  - `validate.sh` with the contract's `personal.env`, before and after: 16
+    OK and no FAIL, its output the same.
 - Read, not run: Actual's interface menus named in docs/06-household.md, and
   its category learning, pitfall P11 there, whose threshold is from the
   26.9.0 and 26.10.0 sources; MariaDB's automatic upgrade of its system
