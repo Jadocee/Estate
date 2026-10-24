@@ -126,7 +126,7 @@ echo "Previous tree kept at ${aside}."
 # settled, which pg_isready does not say. The Postgres image's initdb answers
 # on the socket from a temporary server it then stops (docker-entrypoint.sh,
 # docker_temp_server_start); Dispatcharr's entrypoint starts its server, then
-# makes the database and migrates it under set -e (v0.32.0,
+# makes the database and migrates it under set -e (v0.33.0,
 # docker/entrypoint.sh), and a load that overlaps the migration takes the
 # container down with it. One transaction, so a load that fails commits
 # nothing; then a restart, so Dispatcharr serves nothing it read from the

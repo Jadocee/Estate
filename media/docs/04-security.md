@@ -157,13 +157,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.7.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.8.2). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.7.0 has none
+  switch and the snapshot download from Homarr's search, and v2.8.2 has none
   of them; `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -196,6 +196,11 @@ groups allow and so has to know who they are.
   Jellyfin does. Its fixed `172.30.2.75` may reach the Pi's 443, and no other
   container on `media_ingress` may, which makes Homarr one more LAN client
   through Traefik.
+- **No custom widget.** From v2.8.0 a custom widget's HTTP source may ask
+  any address Homarr can reach (#7120), as an integration's already could.
+  Only Homarr's `admin` permission makes one, which here only
+  `credentials-admin`, the script's account, holds, and the declaration
+  makes none.
 - **No grant on an integration.** Up to v2.6.0 Homarr counted a permission
   granted to any group on an integration as granted to whoever asked: the
   integration middleware loaded every group's grants
@@ -208,10 +213,10 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware loads only the caller's own
-  grants and its groups' (#7243), read in its source and not run here; the
-  stack still grants none, the global permission being all the owner's
-  split needs. It also refuses that permission for any other group,
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.8.2's, loads only the
+  caller's own grants and its groups' (#7243), read in its source and not run
+  here; the stack still grants none, the global permission being all the
+  owner's split needs. It also refuses that permission for any other group,
   and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board anyone
   else views: whoever may view a board may query each integration on it
   through every widget Homarr has for its kind

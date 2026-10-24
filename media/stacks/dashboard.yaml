@@ -6,11 +6,11 @@ x-hardening: &hardening
 services:
   homarr:
     <<: *hardening
-    image: ghcr.io/homarr-labs/homarr:v2.7.0
+    image: ghcr.io/homarr-labs/homarr:v2.8.2
     container_name: media-homarr
     profiles: [homarr]
     # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
-    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.7.0).
+    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.8.2).
     cap_drop:
       - ALL
     cap_add:
@@ -44,7 +44,7 @@ services:
       # v2.7.0 Homarr's own cache is on unless this is false: it asks DNS
       # before /etc/hosts, so before extra_hosts below, and keeps an address
       # five minutes at least, past a recreated service's new one
-      # (packages/core/src/infrastructure/dns at v2.7.0).
+      # (packages/core/src/infrastructure/dns at v2.8.2).
       ENABLE_DNS_CACHING: "false"
       LOG_LEVEL: info
     volumes:
