@@ -3434,7 +3434,11 @@ Run:
   for the test), one that failed, one that printed text and one that ignored
   `--min-age` each came out as §5's row says, and a release under three days
   stayed off. Against the real checkouts, while the VMs' scripts had no
-  `--json` yet, the gateway's check ran and each VM read *no --json option*.
+  `--json` yet, the gateway's check ran and each VM read *no --json option*;
+  once selfhost-media, selfhost-apps and selfhost-personal had committed
+  theirs, the same run read the Pi's 19 pins, the apps VM's 8 and the
+  personal VM's 12 as up to date, and two of the media VM's as not checked,
+  their dates being on GHCR's blob host, which this host's proxy refuses.
   `--seed` wrote its placeholder once and left it the second time; Homepage
   served it, and the tiles read *Not checked yet*.
 - **`make validate`** passed 105 checks, and failed in turn the Updates mount
