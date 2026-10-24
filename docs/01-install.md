@@ -1520,7 +1520,12 @@ ahead of the code.
    simulation, the bans in force and the community blocklist's size, then the
    scenarios and sources seen most and the newest alerts, from a summary
    the schedule step's `gateway-crowdsec-summary.timer` writes every two
-   minutes. Nothing needs setting. Add a tool's tile in
+   minutes. Its Updates group names, for this Pi and each VM, the pins with a
+   newer release at least three days old, from each repository's own
+   `check-tags.sh`, which `gateway-updates-summary.timer` runs every six hours
+   in this checkout and the VMs' checkouts beside it (or where `MEDIA_REPO`,
+   `APPS_REPO` and `PERSONAL_REPO` in `.env` put them); a VM without one
+   reads *Not checked*. Nothing needs setting. Add a tool's tile in
    `config/templates/homepage/services.yaml.tmpl` and `make reload`;
    `make validate` fails one whose link no route takes from the admin range, or
    whose status asks something other than that route's monitor, and a container

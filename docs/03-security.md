@@ -1227,12 +1227,13 @@ in the page, its tiles from its API. So there is no provider key, cluster or
 Proxmox token, no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in,
 and one widget for a tool: Uptime Kuma's tally of monitors up and down, read
 from the status page the monitors step declares, which Kuma serves without a
-login (below). Beside it are the Security group's, which read a summary
-Homepage serves itself (below). `make validate` fails any other widget, and any
-key in the tree named for a credential. The Pi's figures come from the resources widget, which needs
-none: inside the container, `/proc`, the root filesystem and
-`/sys/class/thermal` are the host's, so it shows the Pi's CPU, memory and
-uptime, the disk Docker keeps its data on, and the SoC's temperature.
+login (below). Beside it are the Security and Updates groups', which read
+summaries Homepage serves itself (below). `make validate` fails any other
+widget, and any key in the tree named for a credential. The Pi's figures come
+from the resources widget, which needs none: inside the container, `/proc`, the
+root filesystem and `/sys/class/thermal` are the host's, so it shows the Pi's
+CPU, memory and uptime, the disk Docker keeps its data on, and the SoC's
+temperature.
 
 **The Security group, from a summary.** CrowdSec's own widget signs in to the
 LAPI as a machine, and a machine can add and delete decisions, so Homepage
@@ -1265,6 +1266,47 @@ which would make each row a link, a status on a tile there, and a mount there
 other than that volume, read-only; `make smoke` reads the summary through
 Homepage's own proxy, as a browser's request does, and fails one more than ten
 minutes old.
+
+**The Updates group, from a summary as well.** Five tiles say which pins have a
+newer release at least three days old: one with the count, how many of them
+are a new major version, how many pins could not be checked, and when the
+check ran; then one each for this Pi, the media, apps and personal VMs, naming
+each pin with an update and the release it would move to, a new major version
+marked *(major)*. The standby runs two images, AdGuard Home and Unbound, which
+`make validate` holds to the gateway's own pins, so the Pi's tile covers it.
+`gateway-updates-summary.timer` runs `scripts/updates-summary.sh` every six
+hours, which runs each repository's own
+`scripts/check-tags.sh --json --min-age 3`, from this checkout and the VMs'
+checkouts beside it, and writes what they report into `gw_dashboard_updates`,
+which Homepage mounts read-only and serves at `/updates/updates.json` as it does
+the CrowdSec summary.
+
+- **Three days, by the registry's date.** A release counts from the date its
+  registry gives it: Docker Hub's push time, the image's own creation time on
+  GHCR, and a Go module's publication by its proxy. One younger than three days
+  is left off until it is that old, so a release withdrawn or replaced in its
+  first days, as the occasional broken tag is, never reaches the dashboard, and
+  one that cannot be dated shows as not checked, never as an update.
+  `make check-tags` still shows every release at once.
+- **Each check runs as its checkout's owner.** check-tags.sh asks public
+  registries and parses what they answer, so it runs with no more than the
+  rights of the user who owns that checkout, whose code it is: `setpriv` sets
+  that user and group, drops every supplementary group, Docker's among them,
+  and sets `no_new_privs`, under `env -i` with a bare `PATH`. Root alone writes
+  the summary, from what each check printed. A checkout owned by root is
+  checked as root, as `make check-tags` run there would be.
+- **It asks nothing new.** The same public endpoints `make check-tags` asks,
+  with no credential: Docker Hub's tag listing, GHCR's anonymous token and
+  manifests, the Go module proxy for the Traefik plugin and, for one media pin,
+  GitHub's raw files. Docker Hub's pull limit counts manifest requests to its
+  registry, which none of this makes.
+
+A checkout that is missing, a check that fails or runs past ten minutes, and
+a check-tags.sh that predates `--json` or `--min-age` each show on that
+host's tile as *Not checked*, with why, and the rest are written all the same.
+`make validate` holds the group's widgets, mount, seed and timer as it does the
+Security group's, and `make smoke` fails a summary more than thirteen hours
+old, two runs missed.
 
 **Containers, read narrowly.** The Containers group has a tile for every
 container the stacks keep running, with its state, and its CPU, memory and
@@ -1310,7 +1352,7 @@ middleware, which Next.js skips for a request carrying the preview key every
 copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
 under a foreign `Host` read the page, an API route and a public file. v2.6.0
 repeats the check in each page and API handler, so the same request got 404
-and 400 there, and only the public files, the banner and the CrowdSec summary
+and 400 there, and only the public files, the banner and the two summaries
 among them, still answered it. Traefik takes `X-Prerender-Revalidate` off
 every request as well (`security-headers`), so such a request reaches no
 Next.js application behind it, Homarr's and Seerr's included. Its update

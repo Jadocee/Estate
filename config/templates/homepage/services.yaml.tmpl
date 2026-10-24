@@ -13,6 +13,12 @@
 # (scripts/crowdsec-summary.sh). Its tiles link nowhere, since CrowdSec has no
 # page of its own here, and make validate fails one that asks anything else.
 #
+# After the servers, the Updates group, read the same way: the summary that
+# gateway-updates-summary.timer writes every six hours from each checkout's own
+# check-tags.sh, a release left off until it is three days old by its
+# registry's date (scripts/updates-summary.sh). The standby's two pins are the
+# gateway's, which make validate holds them to, so its tile covers both.
+#
 # Then every container the gateway runs, by its Compose service, with its
 # state from Docker through dashboard-socket-proxy; select a state for its
 # figures. The DDNS updater's tile comes from its own labels instead, since it
@@ -130,6 +136,73 @@
         href: https://budget.${DOMAIN}/
         description: The personal VM's budget, for the personal group alone
         siteMonitor: http://${VM_PERSONAL_HOST}:5006/health
+
+- Updates:
+    - Pins:
+        description: Releases at least three days old
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: list
+          mappings:
+            - field: available
+              label: Updates ready
+            - field: major
+              label: Of them, new major versions
+            - field: unchecked
+              label: Not checked
+            - field: generated
+              label: Checked
+              format: relativeDate
+    - Gateway:
+        description: This Pi, and the standby with it
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: gateway
+            name: name
+            label: label
+            limit: 6
+    - Media VM:
+        description: selfhost-media, from its checkout
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: media
+            name: name
+            label: label
+            limit: 6
+    - Apps VM:
+        description: selfhost-apps, from its checkout
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: apps
+            name: name
+            label: label
+            limit: 6
+    - Personal VM:
+        description: selfhost-personal, from its checkout
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: personal
+            name: name
+            label: label
+            limit: 6
 
 - Containers:
     - traefik:

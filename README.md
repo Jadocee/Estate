@@ -306,6 +306,7 @@ matches the resolved address.
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
 │   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
 │   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
+│   ├── updates-summary.sh    every checkout's pins with a release 3 days old, every 6 hours, for the dashboard's Updates group
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
 │   ├── check-tags.sh         registry drift for every pinned image; --min-age DAYS, --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
@@ -442,7 +443,9 @@ from the archive sink.
 
 Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the
-output stays actionable rather than perpetually noisy. Every image under
+output stays actionable rather than perpetually noisy. The admin dashboard's
+Updates group shows the same for this Pi and each VM, a release only once it is
+three days old. Every image under
 `stacks/` publishes linux/arm64, and `make check-tags` reports any pin that
 does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
 NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
