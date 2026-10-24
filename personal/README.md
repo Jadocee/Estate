@@ -238,6 +238,7 @@ docs/
   04-security.md          the layers, what each stops, how to prove it
   05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
   06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
+  plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
 AGENTS.md                 decisions and invariants: read before changing anything
 ```
 
