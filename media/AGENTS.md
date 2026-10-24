@@ -65,8 +65,9 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
    flaresolverr sonarr radarr lidarr    profilarr tdarr             dozzle-agent
    bookshelf bazarr autobrr dispatcharr
       │                                       │                          │
-      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS    ✗ no egress but Homarr
-   the provider                            (never the LAN)                 to the Pi's 443
+      ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS,   ✗ no egress but Homarr
+   the provider                            Jellyfin to the Pi's 443        to the Pi's 443
+                                           (nothing else at home)
 
  media_apps (internal): every service by name but tdarr, jellystat-db, config-render and the
    Dozzle agent and its socket proxy.
@@ -4457,5 +4458,29 @@ model `COMPOSE_FILE` starts.
     being Pascal's last branch, NVIDIA's CUDA repository for Debian 13
     carrying 590 and later, and the 550 module failing on trixie-backports'
     kernels, for which only secondary sources were found.
+  - `validate.sh` with the contract's `media.env`, before and after the
+    change: 17 OK and no FAIL, its output the same.
+- The README's diagram and the overview around it, and section 2, against
+  the stacks, the firewall template, `scripts/lib.sh` and `.env.example`,
+  and against the gateway's view of this VM, on 2026-10-24: read, not run.
+  - Changed in the README: the diagram gains the dotted edge from
+    `media_direct` to the Pi's 443, Jellyfin's single sign-on, which the
+    firewall accepts from 172.30.1.96 alone (`media.nft.tmpl` L104) and the
+    diagram had left out beside Homarr's; its Pi names Dozzle beside
+    Traefik, since the agent's 7007 is no route and the gateway's Dozzle
+    dials it (`stacks/logs.yaml` L7-12 and L57-58); and the gateway's DNS
+    rewrite, which the README put in its `media.yaml.tmpl`, is its
+    AdGuard's, `*.${DOMAIN}` to the Pi, set at its install (its `setup.sh`
+    L849-851).
+  - Changed in section 2: the drawing gave `media_direct` the internet and
+    `DNS_SERVERS` and never the LAN; it now names Jellyfin's 443 to the Pi,
+    as the table beneath it does.
+  - Unchanged, and as the code has them: every network, member, bridge and
+    fixed address in both drawings and the table; the routes, chains,
+    ports, monitors and health paths against the gateway's
+    `media.yaml.tmpl` and `monitors.yaml.tmpl`; its Jellyfin tile; and its
+    `DOZZLE_REMOTE_AGENTS` and Dozzle release, v11.3.4 on both sides. The
+    gateway's docs/04-services.md draws this VM's direct egress as reaching
+    no LAN address and names no agent, which is the gateway's to correct.
   - `validate.sh` with the contract's `media.env`, before and after the
     change: 17 OK and no FAIL, its output the same.

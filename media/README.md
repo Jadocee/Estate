@@ -45,7 +45,7 @@ there, so a plain `docker compose up -d` and `make up` start the same set.
 
 ```mermaid
 flowchart LR
-  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_MEDIA_HOST"| FW
+  PI(["Traefik and Dozzle<br/>on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_MEDIA_HOST"| FW
   LAN(["any other LAN host,<br/>the TV included"]) -.->|"dropped"| FW
 
   subgraph VM["the media VM"]
@@ -73,6 +73,7 @@ flowchart LR
 
   GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
+  DIRECT -.->|"Jellyfin alone:<br/>the Pi's 443, for Authentik"| PI
   INGRESS -.->|"Homarr alone:<br/>the Pi's 443, for Authentik"| PI
 ```
 
@@ -198,8 +199,9 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 ## Relationship to the gateway
 
-The gateway's routes, chains and DNS rewrite are in
-selfhost-gateway's `config/templates/traefik/dynamic/media.yaml.tmpl`; its
+The gateway's routes and their chains are in selfhost-gateway's
+`config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
+`*.${DOMAIN}` to the Pi, in its AdGuard; its
 `make validate` compares the ports those routes use with the ones this stack
 publishes whenever this repository is checked out beside it, and its
 monitors' health paths and profiles with this stack's services. The two share
