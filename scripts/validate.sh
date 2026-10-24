@@ -144,12 +144,12 @@ fi
 # it holds no address records at all. The WireGuard endpoint is the one name
 # the internet must find, so a WG_HOST inside DOMAIN would need the public
 # record the private zone exists not to have. The DDNS updater publishes the
-# name as UTS #46 maps it (favonia 1.17.1, internal/domain/domain.go;
-# observed): case folded, a full-width letter or dot made ASCII, a final dot
-# or an empty final xn-- label dropped without a word, and leading or further
-# final dots with a notice. So WG_HOST is held to labels of ASCII letters,
-# digits and inner hyphens, a final dot at most, which the mapping changes
-# only in case, and the test reads it folded.
+# name as UTS #46 maps it (favonia 1.18.0, internal/domain/domain.go, as at
+# 1.17.1, where it was observed): case folded, a full-width letter or dot made
+# ASCII, a final dot or an empty final xn-- label dropped without a word, and
+# leading or further final dots with a notice. So WG_HOST is held to labels of
+# ASCII letters, digits and inner hyphens, a final dot at most, which the
+# mapping changes only in case, and the test reads it folded.
 wg_host="${WG_HOST:-}"; zone="${DOMAIN:-}"
 if [[ -n "${wg_host}" ]] &&
    ! LC_ALL=C grep -qxE '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.?' <<<"${wg_host}"; then
@@ -2450,7 +2450,7 @@ else
   note "python3 absent — the standby sync's settings were not checked"
 fi
 
-# The DDNS updater, favonia/cloudflare-ddns 1.17.1, read from Compose's model
+# The DDNS updater, favonia/cloudflare-ddns 1.18.0, read from Compose's model
 # with its profile on, whether or not .env turns it on, so a Pi that turns it
 # on later starts what was checked. PROXIED is a fallback at that tag: a record
 # it creates takes it, while one that exists keeps its own proxy status, so a

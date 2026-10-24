@@ -151,7 +151,7 @@ services:
       - no-new-privileges:true
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.6-slim-rootless
+    image: louislam/uptime-kuma:2.5.7-slim-rootless
     container_name: gw-uptime-kuma
     restart: unless-stopped
     environment:
@@ -203,7 +203,7 @@ services:
   # container's environment. Docker reaches it through dashboard-socket-proxy
   # below instead (AGENTS.md §5).
   homepage:
-    image: gethomepage/homepage:v2.6.0
+    image: gethomepage/homepage:v2.7.0
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:

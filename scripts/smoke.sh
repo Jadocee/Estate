@@ -2393,7 +2393,7 @@ raise SystemExit(1)
 
 # What the DDNS updater last set, from its log, as state|address|line: the
 # address of the last cycle that confirmed WG_HOST's A record, and whether the
-# newest cycle did (ok), is under way (pending) or failed. favonia 1.17.1
+# newest cycle did (ok), is under way (pending) or failed. favonia 1.18.0
 # opens each cycle with its detection and closes it with one of three lines
 # on the record (internal/updater/updater.go, internal/setter/setter.go), read
 # here without its name: it keeps WG_HOST's alone, which make validate

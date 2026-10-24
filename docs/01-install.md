@@ -1456,7 +1456,7 @@ ahead of the code.
    - Create a custom API token with `Zone:DNS:Edit` and `Zone:Zone:Read`,
      its zone resources **the one zone that holds `${WG_HOST}`**, and nothing
      at account level. The updater finds that zone with the same
-     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.17.1
+     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.18.0
      `internal/api/cloudflare_records.go`, `listZoneMeta`, observed against a
      stand-in for the API), and Cloudflare's own API schema accepts only
      `Zone Zone Read` for it (cloudflare/api-schemas `openapi.json`, the

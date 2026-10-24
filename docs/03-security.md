@@ -1175,7 +1175,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.6 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.7 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the
@@ -1314,7 +1314,7 @@ traffic when the state is selected. Homepage asks Docker for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
 `GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
 which serves it to Dozzle, and its `Config.Env`
-is every container's environment, secrets included. Homepage v2.6.0 needs only
+is every container's environment, secrets included. Homepage v2.7.0 needs only
 the container list, whose health filters give each state, and one-shot stats. So
 the dashboard's proxy answers `GET /containers/json` and
 `GET /containers/{id}/stats?stream=false` and 403 to everything else
@@ -1345,15 +1345,17 @@ and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
 at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges`, and `gw_edge` alone with no published port. It answers
 `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
-gives any other `Host` 400 on the page and every API route (observed at v2.4.0,
-v2.5.0 and v2.6.0), which is what keeps a name some site rebinds to the Pi from
+gives any other `Host` 400 on the page and every API route (observed from v2.4.0
+to v2.7.0), which is what keeps a name some site rebinds to the Pi from
 reaching it from a browser at home. Up to v2.5.0 that check lived only in
 middleware, which Next.js skips for a request carrying the preview key every
 copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
 under a foreign `Host` read the page, an API route and a public file. v2.6.0
 repeats the check in each page and API handler, so the same request got 404
 and 400 there, and only the public files, the banner and the two summaries
-among them, still answered it. Traefik takes `X-Prerender-Revalidate` off
+among them, still answered it. v2.7.0 runs that middleware as Next.js's
+proxy, in Node.js rather than the Edge sandbox, with the same check, and
+answered alike. Traefik takes `X-Prerender-Revalidate` off
 every request as well (`security-headers`), so such a request reaches no
 Next.js application behind it, Homarr's and Seerr's included. Its update
 check is off, since on, page loads ask `api.github.com` for its releases, at
@@ -1368,11 +1370,11 @@ page once per start, and each rebuild, which the read-only root would not let
 it write back, logged one `Failed to update prerender cache for /en` warning.
 From v2.6.0 the page is rendered per request from the configuration, which a
 start reads into memory, so the health check asks only `/api/healthcheck`.
-Run at v2.6.0 with that check, the first request after a start, a restart and
-a kill read "Gateway", and no warning was logged. After `make reload` changes a
-setting, a browser that has visited before finds the configuration's hash
-changed, has Homepage drop what it read, and reloads once by itself; a changed
-tile shows at the next request.
+Run at v2.6.0 and v2.7.0 with that check, the first request after a start, a
+restart and a kill read "Gateway", and no warning was logged. After
+`make reload` changes a setting, a browser that has visited before finds the
+configuration's hash changed, has Homepage drop what it read, and reloads once
+by itself; a changed tile shows at the next request.
 
 **The banner.** The household's banner heads the page, above the Pi's figures:
 `config/static/homepage/purplecoral-header.jpg`, mounted read-only as one file

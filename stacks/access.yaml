@@ -92,7 +92,7 @@ services:
   # so a Pi without one parses as before, without a warning. It is its own,
   # never CF_DNS_API_TOKEN.
   #
-  # 1.17.1 exactly: the address detection, the record handling and the
+  # 1.18.0 exactly: the address detection, the record handling and the
   # settings below were read and run against this tag. It reads its address
   # from Cloudflare's own trace endpoints, the party that holds the record, and
   # touches A records named WG_HOST and nothing else. PROXIED is a fallback at
@@ -102,7 +102,7 @@ services:
   # WG_HOST. DELETE_ON_STOP false, or a make down deletes the one public
   # record. EMOJI false keeps its log plain for make smoke and the archive.
   cloudflare-ddns:
-    image: favonia/cloudflare-ddns:1.17.1
+    image: favonia/cloudflare-ddns:1.18.0
     container_name: gw-cloudflare-ddns
     profiles: ["ddns"]
     restart: unless-stopped
