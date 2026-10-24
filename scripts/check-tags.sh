@@ -16,7 +16,35 @@
 # A '!' marks a candidate whose leading version component differs from the pin.
 # Those are not drop-in: wg-easy 14 to 15 replaced its environment
 # configuration, and a Postgres major is a migration once there is data.
+#
+#   check-tags.sh                 every pin, as above
+#   check-tags.sh --min-age DAYS  a newer release counts only once it was
+#                                 published DAYS days ago or more, by its
+#                                 registry's date; a younger one is reported
+#                                 as waiting (~) and not counted
+#   check-tags.sh --json          one JSON document on stdout and nothing else,
+#                                 for the admin dashboard's Updates group
+#                                 (scripts/updates-summary.sh), exit 0
 set -uo pipefail
+
+usage() {
+  echo "Usage: $0 [--json] [--min-age DAYS]" >&2
+  exit 2
+}
+JSON=0
+MIN_AGE=0
+while (($#)); do
+  case "$1" in
+    --json) JSON=1 ;;
+    --min-age)
+      [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
+      MIN_AGE="$2"
+      shift
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
@@ -33,17 +61,98 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
   sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
   sort -u |
-python3 -c '
-import json, os, re, sys, urllib.error, urllib.request
+CT_JSON="${JSON}" CT_MIN_AGE="${MIN_AGE}" python3 -c '
+import datetime, json, os, re, sys, urllib.error, urllib.request
 
 TIMEOUT = 25
 PAGES = 3
+JSON = os.environ.get("CT_JSON") == "1"
+MIN_AGE = int(os.environ.get("CT_MIN_AGE") or 0)
+NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+# A pin whose newer releases are all younger than MIN_AGE days is waiting. To
+# find one old enough they are dated newest first, asking for at most this many
+# dates a pin; one the tag listing already holds costs none.
+LOOKUPS = 10
+PINS = []
+WAITING = []
+ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"))
 
 
 def fetch(url, headers=None):
     req = urllib.request.Request(url, headers=headers or {})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.load(resp)
+
+
+def say(line):
+    """The text report. With --json, stdout carries the document alone."""
+    if not JSON:
+        print(line)
+
+
+def stamp(text):
+    """A registry date as an aware UTC datetime, or None."""
+    m = re.match(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$", str(text or "").strip())
+    if not m:
+        return None
+    zone = m.group(3) or "Z"
+    zone = "+00:00" if zone == "Z" else zone if ":" in zone else zone[:3] + ":" + zone[3:]
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + "T" + m.group(2) + zone).astimezone(datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
+def iso(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+
+
+def age(when):
+    hours = int((NOW - when).total_seconds() // 3600)
+    return "%d h" % hours if hours < 48 else "%d days" % (hours // 24)
+
+
+def short(repo):
+    """The name the dashboard shows: the image, or its publisher where the
+    image name says nothing (goauthentik/server)."""
+    parts = repo.split("/")
+    return parts[-2] if parts[-1] in ("server", "app", "web") and len(parts) > 1 else parts[-1]
+
+
+def record(name, ref, pin, status, candidate=None, published=None, major=False, note=""):
+    PINS.append({"name": name, "ref": ref, "pin": pin, "status": status, "candidate": candidate,
+                 "published": iso(published), "major": major, "note": note})
+
+
+def choose(newer, date_of, known=lambda cand: None):
+    """The update among newer releases, newest first: with --min-age, the
+    newest published long enough ago. A date the tag listing already holds is
+    taken from it; any other is asked for, LOOKUPS times a pin at most. A
+    release that cannot be dated is never taken for one old enough."""
+    if not MIN_AGE:
+        return "update", newer[0], None, ""
+    first, asked = None, 0
+    for cand in newer:
+        when = known(cand)
+        if when is None:
+            if asked == LOOKUPS:
+                return "unverified", cand, None, "%d releases dated, none %d days old, and more to date" % (
+                    asked, MIN_AGE)
+            asked += 1
+            try:
+                when = date_of(cand)
+            except Exception as exc:               # noqa: BLE001 - report, count
+                return "unverified", cand, None, "could not date %s: %s" % (cand, exc)
+            if when is None:
+                return "unverified", cand, None, "could not date %s" % cand
+        first = first or (cand, when)
+        if NOW - when >= datetime.timedelta(days=MIN_AGE):
+            return "update", cand, when, ""
+    return "waiting", first[0], first[1], "%s is %s old, under %d days" % (first[0], age(first[1]), MIN_AGE)
 
 
 def hub_repo(repo):
@@ -63,6 +172,47 @@ def hub_has_tag(repo, tag):
     return hub_tag(repo, tag) is not None
 
 
+# When each listed Docker Hub tag was last pushed, from the same listing.
+HUB_DATES = {}
+
+
+def hub_date(repo, tag):
+    when = HUB_DATES.get((repo, tag))
+    if when is None:
+        info = hub_tag(repo, tag) or {}
+        when = info.get("tag_last_pushed") or info.get("last_updated")
+    return stamp(when)
+
+
+def ghcr_auth(name):
+    return {"Authorization": "Bearer " + fetch("https://ghcr.io/token?scope=repository:%s:pull" % name)["token"]}
+
+
+def ghcr_date(name, tag):
+    """When a GHCR tag was built: the org.opencontainers.image.created
+    annotation of its index or a manifest, else its image config created."""
+    auth = ghcr_auth(name)
+    key = "org.opencontainers.image.created"
+    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (name, tag), dict(auth, Accept=ACCEPT))
+    when = stamp((man.get("annotations") or {}).get(key))
+    if when or "manifests" not in man and "config" not in man:
+        return when
+    if "manifests" in man:
+        subs = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in (None, "unknown")]
+        if not subs:
+            return None
+        pick = next((m for m in subs if m["platform"]["architecture"] == "arm64"), subs[0])
+        when = stamp((pick.get("annotations") or {}).get(key))
+        if when:
+            return when
+        man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (name, pick["digest"]), dict(auth, Accept=ACCEPT))
+        when = stamp((man.get("annotations") or {}).get(key))
+        if when:
+            return when
+    cfg = fetch("https://ghcr.io/v2/%s/blobs/%s" % (name, man["config"]["digest"]), auth)
+    return stamp(cfg.get("created"))
+
+
 def platforms(repo, tag, ghcr):
     """The architectures the pinned tag actually publishes. A tag that exists
     and is current can still be unrunnable on the Pi: mvance/unbound:1.22.0 was
@@ -71,14 +221,8 @@ def platforms(repo, tag, ghcr):
         info = hub_tag(repo, tag) or {}
         return {i.get("architecture") for i in info.get("images", [])} - {None, "unknown"}
     name = repo[len("ghcr.io/"):]
-    token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % name)["token"]
-    accept = ", ".join((
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-        "application/vnd.oci.image.manifest.v1+json",
-        "application/vnd.docker.distribution.manifest.v2+json"))
-    auth = {"Authorization": "Bearer " + token}
-    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (name, tag), dict(auth, Accept=accept))
+    auth = ghcr_auth(name)
+    man = fetch("https://ghcr.io/v2/%s/manifests/%s" % (name, tag), dict(auth, Accept=ACCEPT))
     if "manifests" in man:
         return {m.get("platform", {}).get("architecture") for m in man["manifests"]} - {None, "unknown"}
     cfg = fetch("https://ghcr.io/v2/%s/blobs/%s" % (name, man["config"]["digest"]), auth)
@@ -104,16 +248,16 @@ def hub_tags(repo, needle):
             if exc.code != 404:
                 raise
             break
-        out += [r["name"] for r in data.get("results", [])]
+        for r in data.get("results", []):
+            out.append(r["name"])
+            HUB_DATES[(repo, r["name"])] = r.get("tag_last_pushed") or r.get("last_updated")
         if not data.get("next"):
             break
     return out
 
 
 def ghcr_tags(repo):
-    token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
-    return fetch("https://ghcr.io/v2/%s/tags/list?n=2000" % repo,
-                 {"Authorization": "Bearer " + token}).get("tags", [])
+    return fetch("https://ghcr.io/v2/%s/tags/list?n=2000" % repo, ghcr_auth(repo)).get("tags", [])
 
 
 def shape(tag):
@@ -161,6 +305,22 @@ def released(t, tags, pin):
                and not PRE.search(r[len(lead_str(r)):]) for r in tags)
 
 
+def report(image, name, tag, newer, date_of, known, major, kind):
+    """A pin with newer releases, newest first: an update, waiting, or a
+    release that could not be dated. Returns whether it counts as behind.
+    known gives a date the listing already holds, asking nothing."""
+    status, cand, when, note = choose(newer, date_of, known)
+    if status == "waiting":
+        say("  ~  %-46s %s: %s, %s old - under %d days, not counted" % (image, kind, cand, age(when), MIN_AGE))
+        WAITING.append(image)
+    elif status == "unverified":
+        say("  ?  %-46s %s: %s, but %s" % (image, kind, cand, note))
+    else:
+        say(" %s-> %-46s %s: %s" % ("!" if major(cand) else " ", image, kind, cand))
+    record(name, image, tag, status, cand, when or known(cand), major(cand), note)
+    return status != "waiting"
+
+
 # Tags written as ${VAR} are resolved from .env, falling back to .env.example
 # so the check is useful before the gateway is configured.
 env = {}
@@ -187,15 +347,18 @@ for line in sys.stdin:
     pi = source.startswith("stacks/")
     image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[?+-][^}]*)?\}",
                    lambda m: env.get(m.group(1), m.group(0)), image)
+    name = short(image.rpartition(":")[0] or image)
     if "${" in image:
         # Never skip in silence: an image this cannot resolve is an image whose
         # pin nobody is checking, which is indistinguishable from a current one.
-        print("  ?  %-46s unresolved variable - not checked" % image)
+        say("  ?  %-46s unresolved variable - not checked" % image)
+        record(name, image, None, "unverified", note="unresolved variable")
         behind += 1
         continue
     if "@" in image:
         # The colon inside a digest would be taken for the tag separator below.
-        print("  ?  %-46s pinned by digest - not checked" % image)
+        say("  ?  %-46s pinned by digest - not checked" % image)
+        record(name, image, None, "unverified", note="pinned by digest")
         behind += 1
         continue
     repo, _, tag = image.rpartition(":")
@@ -203,7 +366,8 @@ for line in sys.stdin:
         # No tag floats on :latest, so nothing pins the image and nothing here
         # can say whether it runs on the Pi. A colon before the last slash is a
         # registry port, not a tag.
-        print("  !! %-46s has no explicit tag - not checked" % image)
+        say("  !! %-46s has no explicit tag - not checked" % image)
+        record(short(image), image, None, "unverified", note="no explicit tag")
         behind += 1
         untagged += 1
         continue
@@ -221,12 +385,14 @@ for line in sys.stdin:
     except Exception as exc:                       # noqa: BLE001 - report, count
         # Counted: a 429 or an outage is a pin nobody checked, and reading it
         # as current is how this script ended every run in success regardless.
-        print("  ?  %-46s could not query: %s" % (image, exc))
+        say("  ?  %-46s could not query: %s" % (image, exc))
+        record(name, image, tag, "unverified", note="could not query: %s" % exc)
         behind += 1
         continue
 
     if not present:
-        print("  !! %-46s pinned tag does not exist upstream" % image)
+        say("  !! %-46s pinned tag does not exist upstream" % image)
+        record(name, image, tag, "unverified", note="pinned tag does not exist upstream")
         behind += 1
         continue
 
@@ -234,13 +400,21 @@ for line in sys.stdin:
         try:
             archs = platforms(plain if not ghcr else repo, tag, ghcr)
         except Exception as exc:                   # noqa: BLE001 - report, count
-            print("  ?  %-46s could not read its platforms: %s" % (image, exc))
+            say("  ?  %-46s could not read its platforms: %s" % (image, exc))
+            record(name, image, tag, "unverified", note="could not read its platforms: %s" % exc)
             behind += 1
             continue
         if "arm64" not in archs:
-            print("  !! %-46s publishes no linux/arm64 image (%s)" % (image, ",".join(sorted(archs)) or "none"))
+            say("  !! %-46s publishes no linux/arm64 image (%s)" % (image, ",".join(sorted(archs)) or "none"))
+            record(name, image, tag, "unverified", note="publishes no linux/arm64 image")
             behind += 1
             continue
+
+    def date_of(cand, ghcr=ghcr, repo=repo, plain=plain):
+        return ghcr_date(repo[len("ghcr.io/"):], cand) if ghcr else hub_date(plain, cand)
+
+    def known(cand, ghcr=ghcr, plain=plain):
+        return None if ghcr else stamp(HUB_DATES.get((plain, cand)))
 
     rx = shape(tag)
     candidates = sorted({t for t in tags if rx.fullmatch(t)}, key=version)
@@ -256,17 +430,19 @@ for line in sys.stdin:
         cross = sorted({t for t in tags if pin and lead(t) and not PRE.search(t[len(lead_str(t)):])
                         and lead(t)[:len(pin)] > pin and released(t, tags, pin)}, key=lead) if pin else []
         if cross and repo not in HELD:
-            major = "!" if lead(cross[-1])[:1] != pin[:1] else " "
-            print(" %s-> %-46s newer in another tag shape: %s" % (major, image, cross[-1]))
-            behind += 1
+            if report(image, name, tag, cross[::-1], date_of, known,
+                      lambda c, pin=pin: lead(c)[:1] != pin[:1], "newer in another tag shape"):
+                behind += 1
         else:
-            print("  ok %-46s current" % image)
+            say("  ok %-46s current" % image)
+            record(name, image, tag, "current")
     elif repo in HELD:
-        print("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
+        say("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
+        record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (HELD[repo], newest))
     else:
-        major = "!" if version(newest)[:1] != version(tag)[:1] else " "
-        print(" %s-> %-46s newer: %s" % (major, image, newest))
-        behind += 1
+        newer = [t for t in reversed(candidates) if version(t) > version(tag)]
+        if report(image, name, tag, newer, date_of, known, lambda c, tag=tag: version(c)[:1] != version(tag)[:1], "newer"):
+            behind += 1
 
 # Plugin pins are not images. experimental.plugins.<name>.version in the Traefik
 # static template names a Go module tag that the loop above never sees, so a
@@ -279,28 +455,59 @@ if os.path.exists(template):
     for module, pinned in re.findall(r"moduleName:\s*(\S+)\s*\n\s*version:\s*(\S+)", text):
         escaped = re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), module)
         label = "plugin %s" % module.rsplit("/", 1)[-1]
+        name = module.rsplit("/", 1)[-1]
         try:
             latest = fetch("https://proxy.golang.org/%s/@latest" % escaped)["Version"]
         except Exception as exc:                   # noqa: BLE001 - report, continue
-            print("  ?  %-46s could not query proxy.golang.org: %s" % (label, exc))
+            say("  ?  %-46s could not query proxy.golang.org: %s" % (label, exc))
+            record(name, module, pinned, "unverified", note="could not query proxy.golang.org: %s" % exc)
             behind += 1
             continue
         if version(latest) <= version(pinned):
-            print("  ok %-46s current (%s)" % (label, pinned))
+            say("  ok %-46s current (%s)" % (label, pinned))
+            record(name, module, pinned, "current")
         elif module in HELD:
-            print("  -- %-46s held at %s: %s" % (label, pinned, HELD[module]))
+            say("  -- %-46s held at %s: %s" % (label, pinned, HELD[module]))
+            record(name, module, pinned, "held", note="%s (newest beyond the hold: %s)" % (HELD[module], latest))
         else:
-            major = "!" if version(latest)[:1] != version(pinned)[:1] else " "
-            print(" %s-> %-46s %s, newer: %s" % (major, label, pinned, latest))
-            behind += 1
+            def info(ver, escaped=escaped):
+                return stamp(fetch("https://proxy.golang.org/%s/@v/%s.info" % (escaped, ver)).get("Time"))
+            newer = [latest]
+            if MIN_AGE:
+                try:
+                    listed = urllib.request.urlopen(
+                        "https://proxy.golang.org/%s/@v/list" % escaped, timeout=TIMEOUT).read().decode().split()
+                except Exception:                  # noqa: BLE001 - the latest alone
+                    listed = []
+                newer = sorted({v for v in listed + [latest] if version(v) > version(pinned)
+                                and not PRE.search(v)}, key=version, reverse=True) or [latest]
+            status, cand, when, note = choose(newer, info)
+            major = version(cand)[:1] != version(pinned)[:1]
+            if status == "waiting":
+                say("  ~  %-46s %s, newer: %s, %s old - under %d days, not counted" % (label, pinned, cand, age(when), MIN_AGE))
+                WAITING.append(label)
+            elif status == "unverified":
+                say("  ?  %-46s %s, newer: %s, but %s" % (label, pinned, cand, note))
+                behind += 1
+            else:
+                say(" %s-> %-46s %s, newer: %s" % ("!" if major else " ", label, pinned, cand))
+                behind += 1
+            record(name, module, pinned, status, cand, when, major, note)
+
+if JSON:
+    print(json.dumps({"repo": "selfhost-gateway", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
+                     ensure_ascii=False, indent=1))
+    sys.exit(0)
 
 print()
+if WAITING:
+    print("%d pin(s) with a newer release under %d days old, waiting." % (len(WAITING), MIN_AGE))
 if behind:
     print("%d pin(s) behind, missing, unrunnable on the Pi or unverified. A version-line" % behind)
     print("change is marked with ! - read the upstream release notes before moving it,")
     print("and record it in AGENTS.md.")
 else:
-    print("Every pin is current or deliberately held.")
+    print("Every other pin is current or deliberately held." if WAITING else "Every pin is current or deliberately held.")
 
 # Drift is reported, not failed: moving a pin is a decision. An image with no
 # tag has no pin to drift from, so it fails the run.

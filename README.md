@@ -307,7 +307,7 @@ matches the resolved address.
 │   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
 │   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
-│   ├── check-tags.sh         registry drift for every pinned image
+│   ├── check-tags.sh         registry drift for every pinned image; --min-age DAYS, --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest

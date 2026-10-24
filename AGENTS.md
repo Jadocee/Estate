@@ -812,7 +812,11 @@ without it, 94 requests, none refused, and the form drew each time.
   the check reports "current or deliberately held" rather than a standing list
   of things to ignore. Pinning covers images: CrowdSec's hub content moves
   under a tag `make check-tags` reports as current (§5), and the host bouncer's
-  package is whatever apt serves (docs/03-security.md).
+  package is whatever apt serves (docs/03-security.md). `--min-age DAYS`
+  counts a newer release only once its registry dates it that old, reporting
+  a younger one as waiting (`~`) instead, and `--json` prints the same as one
+  document; the admin dashboard's Updates group asks every repository's
+  check for three days (§5).
   **A `stacks/dns.yaml` bump is incomplete without the standby repository.**
   The AdGuard and Unbound tags live in `selfhost-gateway-failover`'s
   `compose.yaml` too, and move there first, then here, in the same sitting

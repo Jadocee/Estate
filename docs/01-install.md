@@ -1120,6 +1120,19 @@ reported as held, with the reason, so a clean run means "current or decided"
 rather than "nothing to see". It changes nothing on its own — bumping
 a tag is a decision, and the reason belongs in AGENTS.md §5.
 
+```bash
+./scripts/check-tags.sh --min-age 3   # a release counts once its registry dates it 3 days old
+./scripts/check-tags.sh --json        # the same as one JSON document, for the dashboard
+```
+
+With `--min-age DAYS`, a newer release counts only once its registry's date
+for it, Docker Hub's push, the image's creation on GHCR or the Go module
+proxy's, is that many days old; a younger one is reported as waiting (`~`),
+with its age, and a release that cannot be dated as unverified (`?`). The
+admin dashboard's Updates group is this, at three days, for this checkout and
+each VM's checkout beside it, every six hours (below, and
+[03-security.md](03-security.md), "The Updates group, from a summary as well").
+
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
 one, and would have failed at first pull. And it watches the one pin that is
 not an image — the CrowdSec Traefik plugin's `version:` in the static template
