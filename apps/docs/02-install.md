@@ -38,8 +38,8 @@ section 4).
 Docker Engine comes from Docker's own Debian repository, not Debian's
 `docker.io` package, and is installed by hand like the gateway's: follow
 <https://docs.docker.com/engine/install/debian/>. The stack needs Compose
-2.20.3 or later, the first to read `compose.yaml`'s `include:`, which that
-repository's `docker-compose-plugin` provides.
+2.20.3 or later for `compose.yaml`'s `include:`, the release Docker's guide to
+it names, which that repository's `docker-compose-plugin` provides.
 
 The operator - the account that runs `setup.sh` and owns `.env` - needs the
 Docker socket. Membership of the `docker` group is root-equivalent, so nothing

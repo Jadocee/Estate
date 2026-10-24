@@ -70,8 +70,8 @@ step_preflight() {
     echo "docker compose (v2) is missing." >&2; return 1
   fi
   # compose.yaml is made of include: entries, each with its env_file, and
-  # Docker's documentation of the include element names 2.20.3 as the first
-  # Compose to read it.
+  # 2.20.3 is the release Docker's guide to the include element names; its
+  # Compose file reference gives 2.20.0.
   if ! python3 - "${v}" <<'VER'
 import re, sys
 parts = [int(x) for x in re.findall(r"\d+", sys.argv[1])[:3]]

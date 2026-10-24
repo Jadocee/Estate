@@ -353,7 +353,7 @@ owner's design of that day.
 | **`smoke.sh` reads the stack from the resolved Compose model**, holds each declared network to an egress class (`EGRESS` in `smoke.sh`, by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs every "must not" with a control opened from the VM itself, and fails while no backup is younger than 26 hours; `setup.sh` makes the first archive before its own smoke step | Decided on 2026-10-09. Names, ports, health paths and state mounts are what the stack files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its six columns, which `host-prep.sh` reads, so the class lives in `smoke.sh`, and a declared network with none fails. A probe joins the stack's bridges, so it holds no more than its containers. A refusal counts only from a probe whose own `nc` was seen to connect, as BusyBox's `nc` answers an option it does not know as it answers a refused connection, and only once the VM itself has opened the same target: a Pi, a resolver or 1.1.1.1's 53 that is down, or refused upstream, would otherwise pass every canary. A backup that stopped running alerts nothing; this is where it shows. `validate.sh` reads `EGRESS` from its `declare -A` line, which therefore stays one line, and walks the rendered firewall against the same classes (above) | Probing a hard-coded list misses a service renamed or added; a refusal without its control passes a probe that never ran |
 | **Exceptions live in `validate.sh`'s tables**: `EGRESS`, `CAP_ADD`, `WRITABLE`, `AS_ROOT`, `PINS`, `ABSENT` and `CONFIG_FILES` | Decided on 2026-10-09. They are read by nothing else, so they sit beside the checks that hold the stack to them. A change to one is a decision and gets a row here | An exception made by loosening a check silently covers every service |
 | **No `config-render` service**: `render.sh` runs on the host only, and requires `RENDER_SRC` and `RENDER_OUT` | Nothing here mounts a rendered file into a container; the one template is the firewall, rendered by `firewall.sh` and `validate.sh` through `render_trees` | - |
-| **Compose 2.20.3 or later** | `compose.yaml` is made of `include:` entries, each with its `env_file`, and Docker's documentation names 2.20.3 as the first Compose to read them; `setup.sh`'s preflight refuses an older one | An older Compose reads a stack with no services |
+| **Compose 2.20.3 or later** | `compose.yaml` is made of `include:` entries, each with its `env_file`, and 2.20.3 is the release Docker's guide to `include:` names (its Compose file reference gives 2.20.0, so 2.20.3 is the cautious of the two); `setup.sh`'s preflight refuses an older one | An older Compose reads a stack with no services |
 | **No fixed addresses**, and the lower half of each subnet still kept from Docker's own | Nothing here signs in to Authentik or has another exception keyed on its address. `--ip-range` keeps Docker's assignments in the upper half all the same, so an exception added later, keyed on a fixed address, can never fall to a container Docker addressed itself; `validate.sh` ties any fixed address to the firewall both ways, as media's does | - |
 | **`PUID` 2000**, a service account, by default | selfhost-media's: 1000 is usually the admin's own login. `host-prep.sh` creates `apps` with no login and no home | Using the admin's ID makes a container compromise write as the admin |
 
@@ -1562,6 +1562,30 @@ of the stack's own names ran but in the host scripts' test, under project
   - ShellCheck 0.11.0 found what it found before, one note (SC2016) at
     python's opening quote; `validate.sh` on a copy of the tree with the
     contract's `apps.env`: exit 0, 16 OK lines and one note.
+- **docs/01-proxmox.md and docs/02-install.md, section 1, on 2026-10-24**,
+  read against their sources, not run: no Proxmox host or Debian 13 VM was
+  used. Proxmox VE 9.2 is the newest stable release (pve-manager 9.2.0 of
+  2026-05-20; master at 9.2.24, no 9.3), and Debian 13.7, of 2026-09-12,
+  trixie's newest point release (its `InRelease`):
+  - read: the Create VM wizard in pve-manager 299fddc2, its tabs, labels and
+    defaults as section 1 gives them; `x86-64-v2-AES` without AVX or AVX2
+    (qemu-server 71ea0ac7, `CPUConfig.pm` L71-79); the VLAN tag's bridge
+    commands (pve-common 0b3129a, `Network.pm` L275-298); the VM firewall's
+    defaults and `pve-firewall compile` (pve-firewall 9480dd1); Docker's
+    Debian page in its docs repository, Debian 13 among the releases it
+    serves; and trixie's archive lists as copied on 2026-10-23, every
+    package section 1 installs among them;
+  - changed in docs/01-proxmox.md: the wizard's EFI Storage, which it
+    leaves empty and requires once BIOS is OVMF (`HDEfi.js` L61,
+    `SystemEdit.js` L135, `DiskStorageSelector.js` L17-19). In
+    docs/02-install.md: 2.20.3 is the release Docker's guide to `include:`
+    names (its `data/summary.yaml` L114-115), not the first Compose to read
+    it: its reference names 2.20.0 (L150-151), and Compose v2.20.0 bundles
+    compose-go v1.16.0, whose loader reads `include:` with its `env_file`.
+    `setup.sh` still requires 2.20.3; its comment and section 5's row,
+    which called 2.20.3 the first, now say the same as the page;
+  - `validate.sh` on a copy of the tree with the contract's `apps.env`,
+    before and after: exit 0, 16 OK lines and one note.
 
 Read, not run:
 
