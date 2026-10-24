@@ -1586,6 +1586,19 @@ of the stack's own names ran but in the host scripts' test, under project
     which called 2.20.3 the first, now say the same as the page;
   - `validate.sh` on a copy of the tree with the contract's `apps.env`,
     before and after: exit 0, 16 OK lines and one note.
+- **The README's diagram and overview, and section 2, on 2026-10-24**, read
+  against the stacks, the firewall template, `scripts/lib.sh` and
+  `.env.example`, and against the gateway's view of this VM, not run:
+  - every node, edge and label held as the code has them: the two networks
+    with their bridges, ICC and members, ports 8080 to 8086, the web as TCP
+    80 and 443 and UDP 443 to public addresses, DNS to `DNS_SERVERS` and
+    nothing else at home, and the drops within each bridge and between the
+    two; and each route's host, chain and port, each monitor's path and
+    profile and the SearXNG tile, as the gateway's `apps.yaml.tmpl`,
+    `monitors.yaml.tmpl`, `services.yaml.tmpl` and docs/04-services.md
+    have them. Nothing was changed;
+  - `validate.sh` on a copy of the tree with the contract's `apps.env`,
+    before and after this record: exit 0, 16 OK lines and one note.
 
 Read, not run:
 
