@@ -4416,3 +4416,46 @@ model `COMPOSE_FILE` starts.
   every script, found nothing at warning level, and HEAD's 32 findings.
   `check-tags.sh`: Dispatcharr's `0.33.0` current, and every other pin as
   on 2026-10-23, qBittorrent's `?` included.
+- docs/01-proxmox.md and docs/02-install.md, section 1, against their
+  sources, on 2026-10-24: read, not run, as no Proxmox host or Debian 13 VM
+  was used. Proxmox VE 9.2 is the newest stable release (pve-manager 9.2.0,
+  "bump for Proxmox VE 9.2", of 2026-05-20; master at 9.2.24, no 9.3), and
+  Debian 13.7, of 2026-09-12, trixie's newest point release (its
+  `InRelease`):
+  - Read: the Create VM wizard in pve-manager 299fddc2 (`CreateWizard.js`,
+    `SystemEdit.js`, `HDEfi.js`, `HDEdit.js`, `ProcessorEdit.js`,
+    `MemoryEdit.js`, `NetworkEdit.js`), its tabs, labels and defaults as
+    section 1 gives them; `x86-64-v2-AES` without AVX or AVX2 (qemu-server
+    71ea0ac7, `CPUConfig.pm` L71-79); `hostpci`, `pcie` and `balloon`, and
+    no snapshot of a VM that holds a raw disk (`QemuConfig.pm` L75-94,
+    pve-storage `Storage.pm` L502-516); a port on a VLAN-aware bridge given
+    VLANs 2-4094 with no tag, and VLAN 1 alone with tag 1 (pve-common
+    0b3129a, `Network.pm` L275-298); the VM firewall's defaults, `enable` 0
+    and `policy_out` ACCEPT, and `pve-firewall compile` naming an unreadable
+    line while the daemon ignores warnings (pve-firewall 9480dd1); the
+    passthrough, boot and Secure Boot chapters of pve-docs c673ee6; the GTX
+    1070 Ti's IDs in pci.ids 2026.10.24; and, in the archive's own lists as
+    copied on 2026-10-23, trixie's `nvidia-driver`, `nvidia-smi`,
+    `libcuda1`, `libnvcuvid1` and `libnvidia-encode1` at 550.163.01-2 and
+    `firmware-intel-graphics` at 20250410-2.
+  - Changed in docs/01-proxmox.md: the wizard's EFI Storage, which it leaves
+    empty and requires once BIOS is OVMF (`HDEfi.js` L61, `SystemEdit.js`
+    L135, `DiskStorageSelector.js` L17-19); the vfio modules into
+    `/etc/modules-load.d/vfio.conf`, as pve-docs has given since 2026-09-01
+    (1f8454b), `/etc/modules` being obsolete; `intel_iommu=on` dropped, the
+    IOMMU being on by default on Intel from kernel 6.8 as on AMD;
+    systemd-boot for a ZFS root only with Secure Boot off; the i915 firmware
+    from `firmware-intel-graphics`, which trixie split out of
+    `firmware-misc-nonfree`; Primary GPU, which is not under Advanced
+    (`PCIEdit.js` L254-276 and L314-317); the kernel, not the firmware,
+    refusing an unsigned module (pve-docs `system-booting.adoc` L522); and
+    Dozzle among what the Pi carries in, as `proxmox_firewall` prints it.
+  - Not verified, and left as they were: the board's firmware labels;
+    `BAR 1: can't reserve` and the cure for it, beyond `sysfb_init` being a
+    `device_initcall` in Linux's `drivers/firmware/sysfb.c`; the codec
+    table, where Jellyfin's documentation agrees on HEVC and AV1; and 580
+    being Pascal's last branch, NVIDIA's CUDA repository for Debian 13
+    carrying 590 and later, and the 550 module failing on trixie-backports'
+    kernels, for which only secondary sources were found.
+  - `validate.sh` with the contract's `media.env`, before and after the
+    change: 17 OK and no FAIL, its output the same.
