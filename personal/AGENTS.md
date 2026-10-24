@@ -2372,6 +2372,17 @@ every run.
     24.04, and Debian 13 is among what was not run there.
   - `validate.sh` with the contract's `personal.env`, before and after: 16
     OK and no FAIL, its output the same.
+- On 2026-10-24, the README's diagram and overview and section 2 were read
+  against the stacks, the firewall template, `scripts/lib.sh` and
+  `.env.example`, and against the gateway's view of this VM, not run.
+  - Held as the code has them: the five networks with their bridges, ICC
+    and members; the six fixed addresses and the exception each keys; the
+    five published ports; and each route's host, chain and port, each
+    monitor's path and profile and the Actual Budget tile, as the gateway's
+    `personal.yaml.tmpl`, `monitors.yaml.tmpl`, `services.yaml.tmpl` and
+    docs/04-services.md have them. Nothing was changed.
+  - `validate.sh` with the contract's `personal.env`, before and after: 16
+    OK and no FAIL, its output the same.
 - Read, not run: Actual's interface menus named in docs/06-household.md, and
   its category learning, pitfall P11 there, whose threshold is from the
   26.9.0 and 26.10.0 sources; MariaDB's automatic upgrade of its system
