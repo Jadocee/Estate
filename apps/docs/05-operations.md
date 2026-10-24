@@ -4,7 +4,7 @@
 
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. SearXNG tags every merge, as
-`2026.10.19-81371861f`, and IT-Tools releases by date, as `2026.9.27`: such a
+`2026.10.23-629368e40`, and IT-Tools releases by date, as `2026.9.27`: such a
 tag is ordered by its date, and a later day's is reported as newer. SearXNG's
 engines break as the search sites change, so expect to move its pin about
 monthly. A pin moves by editing its stack file, reading the release notes
@@ -179,7 +179,7 @@ next night's push sends what the failed one left.
 | A container run by hand on the VM, or a `docker build`, cannot reach a LAN host, the Pi or a published port here | By design: `docker0` reaches `DNS_SERVERS`' 53 and the internet, and nothing at home (docs/04-security.md). Test the LAN from the VM itself |
 | A route answers 502, then 503 | Its service is not running here: its profile is off in `COMPOSE_PROFILES`, or its container is down (`make ps`, `make logs`) |
 | An optional service is down for good in Uptime Kuma, or one that runs is not watched | The gateway's `APPS_PROFILES` differs from `COMPOSE_PROFILES` here: copy it there and `make reload` on the Pi |
-| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin |
+| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin. An engine listed with "SSL error: certificate validation has failed" sent a certificate chain SearXNG does not trust: since 2026.10.23-629368e40 it trusts the roots Mozilla trusts for TLS and no others (AGENTS.md section 5), and only the site can mend its chain |
 | SearXNG stops at start with `PermissionError` | `config/static/searxng/settings.yml` is unreadable by 977: `chmod 644` it, as git checks it out |
 | `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (AGENTS.md section 5) |
 | `make smoke` says SearXNG signs with a key other than `.env`'s | `SEARXNG_SECRET` changed and the container was not recreated: `docker compose up -d searxng`. A results page already open loses its thumbnails |
