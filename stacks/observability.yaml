@@ -151,7 +151,7 @@ services:
       - no-new-privileges:true
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.6-slim-rootless
+    image: louislam/uptime-kuma:2.5.7-slim-rootless
     container_name: gw-uptime-kuma
     restart: unless-stopped
     environment:
@@ -203,7 +203,7 @@ services:
   # container's environment. Docker reaches it through dashboard-socket-proxy
   # below instead (AGENTS.md §5).
   homepage:
-    image: gethomepage/homepage:v2.6.0
+    image: gethomepage/homepage:v2.7.0
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:
@@ -243,6 +243,10 @@ services:
       # file, since each summary replaces the last by a rename, which a mount
       # of the file alone would never see.
       - dashboard-security:/app/public/security:ro
+      # The Updates group's summary of the pins with a release at least three
+      # days old, which gateway-updates-summary.timer writes and Homepage
+      # serves at /updates/updates.json, as the Security group's above.
+      - dashboard-updates:/app/public/updates:ro
     networks:
       # gw_edge alone, for Traefik and for the addresses its tiles ask.
       - edge
@@ -361,6 +365,9 @@ volumes:
   dashboard-security:
     external: true
     name: gw_dashboard_security
+  dashboard-updates:
+    external: true
+    name: gw_dashboard_updates
   dozzle-socket:
     external: true
     name: gw_dozzle_socket

@@ -144,12 +144,12 @@ fi
 # it holds no address records at all. The WireGuard endpoint is the one name
 # the internet must find, so a WG_HOST inside DOMAIN would need the public
 # record the private zone exists not to have. The DDNS updater publishes the
-# name as UTS #46 maps it (favonia 1.17.1, internal/domain/domain.go;
-# observed): case folded, a full-width letter or dot made ASCII, a final dot
-# or an empty final xn-- label dropped without a word, and leading or further
-# final dots with a notice. So WG_HOST is held to labels of ASCII letters,
-# digits and inner hyphens, a final dot at most, which the mapping changes
-# only in case, and the test reads it folded.
+# name as UTS #46 maps it (favonia 1.18.0, internal/domain/domain.go, as at
+# 1.17.1, where it was observed): case folded, a full-width letter or dot made
+# ASCII, a final dot or an empty final xn-- label dropped without a word, and
+# leading or further final dots with a notice. So WG_HOST is held to labels of
+# ASCII letters, digits and inner hyphens, a final dot at most, which the
+# mapping changes only in case, and the test reads it folded.
 wg_host="${WG_HOST:-}"; zone="${DOMAIN:-}"
 if [[ -n "${wg_host}" ]] &&
    ! LC_ALL=C grep -qxE '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.?' <<<"${wg_host}"; then
@@ -1106,7 +1106,8 @@ fi
 # rebound to the Pi reaching it from a browser elsewhere. Its header is a file
 # of config/static/homepage it serves itself, and its stylesheet asks the
 # browser for nothing else. Its Security group reads a summary of CrowdSec,
-# which the host writes into gw_dashboard_security and Homepage serves itself,
+# and its Updates group a summary of the pins, which the host writes into
+# gw_dashboard_security and gw_dashboard_updates and Homepage serves itself,
 # so those widgets ask Homepage's own address and hold nothing. Where each
 # tile leads is checked with the routes, and its Docker host and container
 # list with the stacks, below.
@@ -1144,24 +1145,34 @@ if len(conf) != 1 or conf[0].get("type") != "bind" or os.path.realpath(conf[0].g
 # the images custom.css draws, each one file of config/static/homepage,
 # read-only, at its own name in /app/public/images, which Homepage serves at
 # /images/, since a directory mounted there would hide the files the image
-# ships in it; and the Security group's summary of CrowdSec, the volume
-# gw_dashboard_security, read-only at /app/public/security, which Homepage
-# serves at /security/ and the host alone writes.
+# ships in it; and the summaries, the Security group's of CrowdSec and the
+# Updates group's of the pins, each a volume, read-only at its directory of
+# /app/public, which Homepage serves and the host alone writes.
 art = os.path.realpath(os.path.join(root, "config/static/homepage")) + os.sep
-SUMMARY_DIR, SUMMARY_URL = "/app/public/security", "http://homepage:3000/security/crowdsec.json"
-served, others, summary = {}, [], []
+# Each summary: where Homepage serves it from, the volume, its address, what it
+# is, and the script and timer that write it.
+SUMMARIES = {
+    "/app/public/security": ("gw_dashboard_security", "http://homepage:3000/security/crowdsec.json",
+                             "the Security group's summary of CrowdSec", "crowdsec-summary.sh",
+                             "gateway-crowdsec-summary.timer"),
+    "/app/public/updates": ("gw_dashboard_updates", "http://homepage:3000/updates/updates.json",
+                            "the Updates group's summary of the pins", "updates-summary.sh",
+                            "gateway-updates-summary.timer"),
+}
+URLS = {url: target for target, (_, url, _, _, _) in SUMMARIES.items()}
+served, others, summary = {}, [], set()
 for v in srv.get("volumes") or []:
     target = str(v.get("target") or "")
     if target == "/app/config":
         continue
-    if target == SUMMARY_DIR:
+    if target in SUMMARIES:
+        vol, _, what, _, _ = SUMMARIES[target]
         name = (volumes.get(str(v.get("source") or "")) or {}).get("name")
-        if v.get("type") != "volume" or not v.get("read_only") or name != "gw_dashboard_security":
-            problems.append("homepage mounts %s at %s: the Security group's summary is the volume "
-                            "gw_dashboard_security, read-only, which the host alone writes"
-                            % (name or v.get("source") or "nothing", target))
+        if v.get("type") != "volume" or not v.get("read_only") or name != vol:
+            problems.append("homepage mounts %s at %s: %s is the volume %s, read-only, which the host alone writes"
+                            % (name or v.get("source") or "nothing", target, what, vol))
         else:
-            summary.append(v)
+            summary.add(target)
         continue
     if os.path.dirname(target) != "/app/public/images":
         others.append(v)
@@ -1174,7 +1185,7 @@ for v in srv.get("volumes") or []:
     else:
         served[os.path.basename(target)] = src
 if len(others) != 1 or others[0].get("type") != "volume" or not others[0].get("read_only"):
-    problems.append("homepage mounts %s beside its configuration, its images and its summary, where "
+    problems.append("homepage mounts %s beside its configuration, its images and its summaries, where "
                     "dashboard-socket-proxy's socket volume, read-only, is all it needs"
                     % (", ".join(str(v.get("target")) for v in others) or "nothing"))
 if srv.get("volumes_from"):
@@ -1281,9 +1292,9 @@ if "custom.css" not in missing:
 
 # The one widget for a tool: Uptime Kuma's tally, which reads the status page
 # the monitors step declares, from no other address than its tile's own status
-# asks, and holds nothing but where to look. Beside it, the Security group's,
-# which read the summary of CrowdSec Homepage serves itself, and hold nothing
-# but how to show it.
+# asks, and holds nothing but where to look. Beside it, the Security and
+# Updates groups', which read the summaries Homepage serves itself, and hold
+# nothing but how to show them.
 page = None
 for path in sorted(glob.glob(os.path.join(rendered, "uptime-kuma", "*.yaml"))):
     page = ((yaml.safe_load(open(path)) or {}).get("status_page") or {}).get("slug") or page
@@ -1305,7 +1316,8 @@ def targets(node):
     return isinstance(node, list) and any(targets(v) for v in node)
 
 
-tiles = summaries = 0
+tiles = 0
+summaries = {target: 0 for target in SUMMARIES}
 groups = docs.get("services.yaml") or []
 for group in groups if isinstance(groups, list) else [groups]:
     for gname, entries in (group or {}).items() if isinstance(group, dict) else []:
@@ -1314,32 +1326,32 @@ for group in groups if isinstance(groups, list) else [groups]:
                 tile = tile if isinstance(tile, dict) else {}
                 tiles += 1
                 widgets = ([tile["widget"]] if "widget" in tile else []) + list(tile.get("widgets") or [])
-                # A tile of the summary alone links nowhere, so the route check
+                # A tile of a summary alone links nowhere, so the route check
                 # leaves it out, and a status there would ask what nothing
                 # holds: it carries none.
                 if not tile.get("href") and widgets and all(
                         isinstance(w, dict) and w.get("type") == "customapi" for w in widgets):
                     for k in ("siteMonitor", "ping"):
                         if k in tile:
-                            problems.append("homepage tile %s shows the summary of CrowdSec alone, links nowhere, and "
-                                            "its %s asks %s: a tile that links nowhere carries no status"
+                            problems.append("homepage tile %s shows a summary alone, links nowhere, and its %s "
+                                            "asks %s: a tile that links nowhere carries no status"
                                             % (name, k, tile[k]))
                 for w in widgets:
                     w = w if isinstance(w, dict) else {}
                     if w.get("type") == "customapi":
-                        if w.get("url") != SUMMARY_URL \
+                        if w.get("url") not in URLS \
                                 or not set(w) <= {"type", "url", "refreshInterval", "display", "mappings"}:
                             problems.append("homepage tile %s carries a customapi widget asking %s, with %s: one "
-                                            "here reads the summary of CrowdSec Homepage serves itself, %s, with "
-                                            "type, url, refreshInterval, display and mappings alone, and holds "
-                                            "nothing" % (name, w.get("url") or "nothing", ", ".join(sorted(w)),
-                                                         SUMMARY_URL))
+                                            "here reads a summary Homepage serves itself, %s, with type, url, "
+                                            "refreshInterval, display and mappings alone, and holds nothing"
+                                            % (name, w.get("url") or "nothing", ", ".join(sorted(w)),
+                                               " or ".join(sorted(URLS))))
                         elif targets(w.get("mappings")):
                             problems.append("homepage tile %s's customapi widget gives its mappings a target, which "
-                                            "makes each row a link to that address, the row's fields in it: the "
-                                            "Security group's tiles link nowhere" % name)
+                                            "makes each row a link to that address, the row's fields in it: a "
+                                            "summary's tiles link nowhere" % name)
                         else:
-                            summaries += 1
+                            summaries[URLS[w["url"]]] += 1
                         continue
                     if w.get("type") != "uptimekuma" or sorted(w) != ["slug", "type", "url"]:
                         problems.append("homepage tile %s carries the widget %s, with %s: the one widget here "
@@ -1355,37 +1367,43 @@ for group in groups if isinstance(groups, list) else [groups]:
                                         "status asks" % (name, w["url"], tile.get("siteMonitor") or "nothing"))
 if not tiles:
     problems.append("homepage/services.yaml holds no tile")
-# The summary exists only where the host writes it: host-prep.sh makes the
+# A summary exists only where the host writes it: host-prep.sh makes its
 # volume and a placeholder before the stack starts, since Homepage serves no
 # file written after its own start, and schedule.sh installs the timer that
-# replaces it every two minutes.
-if summaries:
-    if not summary:
-        problems.append("the Security group's %d widgets read %s, and homepage mounts no gw_dashboard_security at "
-                        "%s, so each answers 404" % (summaries, SUMMARY_URL, SUMMARY_DIR))
-    # A line commented out is not there. bash ends a line at a # that starts a
-    # word; systemd reads only a whole line as a comment, and hands a later #
-    # and what follows to the command, so a unit's line must match whole.
-    def lines(path):
-        return [l.strip() for l in open(os.path.join(root, path)).read().splitlines()]
+# replaces it.
+# A line commented out is not there. bash ends a line at a # that starts a
+# word; systemd reads only a whole line as a comment, and hands a later #
+# and what follows to the command, so a unit's line must match whole.
+def lines(path):
+    return [l.strip() for l in open(os.path.join(root, path)).read().splitlines()]
 
-    def bash(path):
-        return [re.sub(r"(?:^|[ \t])#.*", "", l).strip() for l in lines(path)]
+
+def bash(path):
+    return [re.sub(r"(?:^|[ \t])#.*", "", l).strip() for l in lines(path)]
+
+
+for target, count in summaries.items():
+    if not count:
+        continue
+    vol, url, what, script, timer = SUMMARIES[target]
+    if target not in summary:
+        problems.append("%d widgets read %s, and homepage mounts no %s at %s, so each answers 404"
+                        % (count, url, vol, target))
     prep = bash("scripts/host-prep.sh")
-    if "gw_dashboard_security" not in prep \
-            or not any('scripts/crowdsec-summary.sh" --seed' in l for l in prep):
-        problems.append("host-prep.sh does not make gw_dashboard_security and seed it with crowdsec-summary.sh "
-                        "--seed, so Homepage starts with no summary to serve, and answers 404 until it restarts")
-    if "ExecStart=${ROOT}/scripts/crowdsec-summary.sh" not in lines("scripts/schedule.sh") \
-            or not any("enable --now gateway-crowdsec-summary.timer" in l for l in bash("scripts/schedule.sh")):
-        problems.append("schedule.sh installs no gateway-crowdsec-summary.timer running crowdsec-summary.sh, so "
-                        "the Security group shows the placeholder for ever")
-print("\n".join("FAIL " + p for p in problems) or "OK %d %s %d" % (tiles, ",".join(sorted(served)) or "-", summaries))
+    if vol not in prep or not any('scripts/%s" --seed' % script in l for l in prep):
+        problems.append("host-prep.sh does not make %s and seed it with %s --seed, so Homepage starts with no "
+                        "summary to serve, and answers 404 until it restarts" % (vol, script))
+    if "ExecStart=${ROOT}/scripts/%s" % script not in lines("scripts/schedule.sh") \
+            or not any("enable --now %s" % timer in l for l in bash("scripts/schedule.sh")):
+        problems.append("schedule.sh installs no %s running %s, so %s shows the placeholder for ever"
+                        % (timer, script, what))
+print("\n".join("FAIL " + p for p in problems) or "OK %d %s %d %d" % (
+    tiles, ",".join(sorted(served)) or "-", summaries["/app/public/security"], summaries["/app/public/updates"]))
 HOMEPAGEPY
   )"
   case "${homepage}" in
-    OK*) read -r _ hp_tiles hp_art hp_summary <<<"${homepage}"
-         pass "config-render renders the admin dashboard's ${hp_tiles} tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page and ${hp_summary} reading the summary of CrowdSec it serves itself from gw_dashboard_security, read-only, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone; its stylesheet asks for $([[ "${hp_art}" == - ]] && echo "no image" || echo "${hp_art//,/, } alone, one file of config/static/homepage mounted read-only")" ;;
+    OK*) read -r _ hp_tiles hp_art hp_security hp_updates <<<"${homepage}"
+         pass "config-render renders the admin dashboard's ${hp_tiles} tiles, with no credential among them and no widget but Uptime Kuma's tally from its declared status page, ${hp_security} reading the summary of CrowdSec and ${hp_updates} the summary of the pins, which it serves itself from gw_dashboard_security and gw_dashboard_updates, read-only, into the directory Homepage reads read-only, as nobody, on gw_edge alone, its API answering admin.${DOMAIN} and Uptime Kuma alone; its stylesheet asks for $([[ "${hp_art}" == - ]] && echo "no image" || echo "${hp_art//,/, } alone, one file of config/static/homepage mounted read-only")" ;;
     UNREADABLE|"") bad "could not read homepage from 'docker compose config' - unverified, not passed" ;;
     *) while IFS= read -r line; do
          case "${line}" in
@@ -2432,7 +2450,7 @@ else
   note "python3 absent — the standby sync's settings were not checked"
 fi
 
-# The DDNS updater, favonia/cloudflare-ddns 1.17.1, read from Compose's model
+# The DDNS updater, favonia/cloudflare-ddns 1.18.0, read from Compose's model
 # with its profile on, whether or not .env turns it on, so a Pi that turns it
 # on later starts what was checked. PROXIED is a fallback at that tag: a record
 # it creates takes it, while one that exists keeps its own proxy status, so a
@@ -5341,7 +5359,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 
 # Homarr's MCP endpoints make a lasting API key from any session that reaches
 # them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
-# v2.7.0), and a key outlives the session and the groups it was made with. Each
+# v2.8.2), and a key outlives the session and the groups it was made with. Each
 # request below must be taken on mediahub.${DOMAIN} by a router on
 # noop@internal, and Homarr's own pages by none, as Traefik v3.7.16 chooses:
 # the highest priority, a rule's length unless set (pkg/server/router/router.go
@@ -8356,7 +8374,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

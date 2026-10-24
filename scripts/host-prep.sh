@@ -48,6 +48,7 @@ VOLUMES=(
   gw_uptime_kuma
   gw_dashboard_socket
   gw_dashboard_security
+  gw_dashboard_updates
   gw_dozzle_socket
 )
 
@@ -356,6 +357,9 @@ chown 1000:1000 "${authentik_media}"
 # later, so a placeholder is there before the stack step starts it, until
 # gateway-crowdsec-summary.timer writes the first real summary.
 "${ROOT}/scripts/crowdsec-summary.sh" --seed
+# The same for the Updates group's summary of the pins, in
+# gw_dashboard_updates, until gateway-updates-summary.timer writes it.
+"${ROOT}/scripts/updates-summary.sh" --seed
 
 # The pair Dozzle and its agents authenticate each other with
 # (scripts/dozzle-pair.sh), from .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY,

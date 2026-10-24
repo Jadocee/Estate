@@ -113,7 +113,7 @@ fi
 # Kuma publishes no port and its API is a logged-in socket.io session, so its
 # newest heartbeat is read from its database, which the stack pins to SQLite
 # (stacks/observability.yaml). Every check stores a row stamped in UTC as
-# 'YYYY-MM-DD HH:mm:ss.SSS' (uptime-kuma 2.5.6 server/model/monitor.js
+# 'YYYY-MM-DD HH:mm:ss.SSS' (uptime-kuma 2.5.7 server/model/monitor.js
 # L459-L461 and L1070; redbean-node 0.3.3 isoDateTimeMillis), and its monitors
 # check every minute, so a newest row five minutes old is a Kuma that stopped
 # checking: wedged, stopped, or with every monitor paused.

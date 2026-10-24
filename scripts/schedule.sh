@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the gateway's scheduled host maintenance: log rotation, archive
 # pruning, the nightly backup and the weekly restore drill, the admin
-# dashboard's summary of CrowdSec, the off-box heartbeat when HEARTBEAT_URL is
-# set, and the WireGuard geoblock's weekly list when GEO_ALLOW is.
+# dashboard's summaries of CrowdSec and of the pins with an update, the off-box
+# heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's weekly list
+# when GEO_ALLOW is.
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design
@@ -161,6 +162,58 @@ CSSUMMARYTIMER
 systemctl daemon-reload
 systemctl enable --now gateway-crowdsec-summary.timer
 systemctl start --no-block gateway-crowdsec-summary.service
+
+# The admin dashboard's Updates group: the pins with a release at least three
+# days old, from each checkout's own check-tags.sh, as the file Homepage serves
+# from gw_dashboard_updates (scripts/updates-summary.sh). Every six hours, at a
+# time spread over twenty minutes so the registries are not all asked on the
+# hour, and once at boot for a run the Pi was off for. As for the Security
+# group's, no OnFailure= and no push monitor: a check that fails shows on the
+# dashboard as not checked, a run that cannot write leaves the last summary,
+# whose age the dashboard shows, and make smoke fails one thirteen hours old.
+# A VM's checkout that .env places elsewhere than beside this one, by
+# MEDIA_REPO, APPS_REPO or PERSONAL_REPO as make validate reads them, is
+# carried into the unit, escaped for systemd. One run now.
+UPDATES_ENV=""
+for key in MEDIA_REPO APPS_REPO PERSONAL_REPO; do
+  value="${!key:-}"
+  [[ -n "${value}" ]] || continue
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//%/%%}"
+  UPDATES_ENV+="${UPDATES_ENV:+$'\n'}Environment=\"${key}=${value}\""
+done
+cat >/etc/systemd/system/gateway-updates-summary.service <<UPSUMMARY
+[Unit]
+Description=Summarise the pins with an update at least three days old for the admin dashboard
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+${UPDATES_ENV}
+ExecStart=${ROOT}/scripts/updates-summary.sh
+Nice=10
+TimeoutStartSec=15min
+UPSUMMARY
+
+cat >/etc/systemd/system/gateway-updates-summary.timer <<'UPSUMMARYTIMER'
+[Unit]
+Description=Six-hourly summary of the pins for the admin dashboard
+
+[Timer]
+OnCalendar=00/6:10
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UPSUMMARYTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-updates-summary.timer
+systemctl start --no-block gateway-updates-summary.service
 
 # Nothing scheduled a backup, so the drill below had nothing to verify and
 # exited "No backup found" every Sunday. Nightly, an hour before the drill.
@@ -575,6 +628,7 @@ Installed:
   gateway-smoke.timer                   daily at 07:30, --strict
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
+  gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00
   ${OFFBOX}

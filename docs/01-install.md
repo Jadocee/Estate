@@ -1120,6 +1120,19 @@ reported as held, with the reason, so a clean run means "current or decided"
 rather than "nothing to see". It changes nothing on its own — bumping
 a tag is a decision, and the reason belongs in AGENTS.md §5.
 
+```bash
+./scripts/check-tags.sh --min-age 3   # a release counts once its registry dates it 3 days old
+./scripts/check-tags.sh --json        # the same as one JSON document, for the dashboard
+```
+
+With `--min-age DAYS`, a newer release counts only once its registry's date
+for it, Docker Hub's push, the image's creation on GHCR or the Go module
+proxy's, is that many days old; a younger one is reported as waiting (`~`),
+with its age, and a release that cannot be dated as unverified (`?`). The
+admin dashboard's Updates group is this, at three days, for this checkout and
+each VM's checkout beside it, every six hours (below, and
+[03-security.md](03-security.md), "The Updates group, from a summary as well").
+
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
 one, and would have failed at first pull. And it watches the one pin that is
 not an image — the CrowdSec Traefik plugin's `version:` in the static template
@@ -1443,7 +1456,7 @@ ahead of the code.
    - Create a custom API token with `Zone:DNS:Edit` and `Zone:Zone:Read`,
      its zone resources **the one zone that holds `${WG_HOST}`**, and nothing
      at account level. The updater finds that zone with the same
-     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.17.1
+     `GET /zones?name=` lookup as lego (favonia/cloudflare-ddns 1.18.0
      `internal/api/cloudflare_records.go`, `listZoneMeta`, observed against a
      stand-in for the API), and Cloudflare's own API schema accepts only
      `Zone Zone Read` for it (cloudflare/api-schemas `openapi.json`, the
@@ -1507,7 +1520,12 @@ ahead of the code.
    simulation, the bans in force and the community blocklist's size, then the
    scenarios and sources seen most and the newest alerts, from a summary
    the schedule step's `gateway-crowdsec-summary.timer` writes every two
-   minutes. Nothing needs setting. Add a tool's tile in
+   minutes. Its Updates group names, for this Pi and each VM, the pins with a
+   newer release at least three days old, from each repository's own
+   `check-tags.sh`, which `gateway-updates-summary.timer` runs every six hours
+   in this checkout and the VMs' checkouts beside it (or where `MEDIA_REPO`,
+   `APPS_REPO` and `PERSONAL_REPO` in `.env` put them); a VM without one
+   reads *Not checked*. Nothing needs setting. Add a tool's tile in
    `config/templates/homepage/services.yaml.tmpl` and `make reload`;
    `make validate` fails one whose link no route takes from the admin range, or
    whose status asks something other than that route's monitor, and a container
