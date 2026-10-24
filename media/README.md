@@ -166,6 +166,7 @@ make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now; nightly on a timer
 make drill        # prove the newest backup restores, touching nothing
 make check-tags   # report pins that have moved upstream
+./scripts/check-tags.sh --min-age 3 --json   # the same, as the Pi's dashboard reads it
 ```
 
 ## Repository layout

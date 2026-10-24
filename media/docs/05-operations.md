@@ -20,6 +20,13 @@ make update        # validate, pull, recreate what changed
 make smoke
 ```
 
+`./scripts/check-tags.sh --min-age DAYS` counts a newer release only once it
+was published DAYS days ago or more, and reports a pin whose newer releases
+are all younger as waiting; `--json` prints the same as one JSON document
+and exits 0. The Pi's admin dashboard runs it that way, as
+`--json --min-age 3` from a checkout beside the gateway's, and shows which
+pins have an update at least three days old (2026-10-23).
+
 linuxserver rebuilds a release tag weekly with its base image's security
 fixes, so `make update` also brings those in without a version change. Two
 pins are held on purpose, each with its reason in `scripts/check-tags.sh`:

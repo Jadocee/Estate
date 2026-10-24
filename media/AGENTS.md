@@ -372,6 +372,8 @@ The contract, all of it:
 | **The agent's pair is the gateway's, copied into `.env`** as `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`, the base64 of each DER on one line, **and reaches the agent as root's files**, which `host-prep.sh` writes to `/etc/selfhost-media/dozzle-pair/` and the agent binds read-only with `create_host_path: false`, never through its environment | `.env` is where every secret here lives, and the backup carries it encrypted. In the agent's environment, the key would be read by whatever reads container inspect, and the agent sends every container's environment to the hub; a file under `CONFIG_ROOT` would sit in a directory the stack's account owns, and in the plaintext archive. Dozzle reads a pair from `DOZZLE_CERT_PEM`, then from its files, then from the pair built into every copy of its image (`internal/cli/certs.go` at v11.3.4), which anyone holds, and since v11.3.3 warns at start when it falls back to that one (`internal/cli/agent_command.go`): so without both files Compose refuses to create the container, rather than the agent falling back to that. A new pair changes the agent's `selfhost.dozzle-pair` label, its certificate, so the next up recreates it to read the new files. `host-prep.sh` writes the files only with `logs` on and the pair set, each by a rename and only when it differs, and removes them otherwise; `validate.sh` holds the pair to what Dozzle asks of it, a certificate and its key authenticating each other both ways, as hub and as agent, and not expired, and the gateway's compares it with its own; `smoke.sh` checks the files' owner, modes and content against `.env` and that the running agent serves that pair and refuses a client holding none | A pair in the environment is every inspect reader's. Files missing with the bind's default would leave Docker to make empty directories, and Dozzle to present its image's pair. Without the label, a new pair reaches the agent only when something else recreates it |
 | **gluetun's WireGuard key reaches it as root's file**, which `host-prep.sh` writes from `.env` to `/etc/selfhost-media/wireguard_private_key`, 0600, and gluetun binds read-only at `/run/secrets/wireguard_private_key` with `create_host_path: false`, **never through an environment** | In gluetun's environment the key was every inspect reader's, the gateway's Dozzle through the agent among them (item 41), and it is the one secret here that is an account elsewhere, the provider's. gluetun v3.41.3 reads each setting from its secret files, then its config files, then its environment, the first holding a value winning (`cmd/gluetun/main.go` and `sources/secrets/reader.go`; gosettings v0.4.4's `internal/parse/get.go`), and `WIREGUARD_PRIVATE_KEY_SECRETFILE`, set to the image's own default, names the file. Run on its image: it read the key from the file, the file won over another key in its environment, inspect showed the path and no key, and with neither it stopped, "private key is not set". The image declares `WIREGUARD_PRIVATE_KEY` empty, so inspect always lists the name; a value is what travels. Compose sees no change in a file, nor in a secret it injects from its environment (run, Compose v5.6.0), so `host-prep.sh` rewrites the file only when the key differs, by a rename, and the stack step recreates gluetun when it started before the file's date; a recreate of gluetun alone leaves its members in the namespace that went with it, and the up after it recreates them into the new one (run). `validate.sh` fails a key in any service's environment, under any name, a bind of it other than gluetun's read-only one, and another service mounting it, a directory above it or gluetun's mounts; `smoke.sh` checks the file's owner, mode and content against `.env`, every container's environment, and that gluetun started after the file last changed | The key back in an environment is every inspect reader's, the gateway's Dozzle's included. With the bind's default, a missing file becomes an empty directory and gluetun starts with no key. Without the recreate, a changed key reaches gluetun only when something else recreates it. `make up`, `make update` and `make restart` skip the host step, so they refuse while the file is missing, rather than let Compose remove gluetun and fail to create the next |
 
+| **`check-tags.sh --json` is the Pi's contract** (2026-10-23): one document on stdout, `repo`, `checked`, `min_age_days` and `pins`, each pin's `name`, `ref`, `pin`, `status` (`update`, `waiting`, `current`, `held` or `unverified`), `candidate`, `published`, `major` and `note`, and exit 0 but for a usage error or a failure; `--min-age DAYS` counts a newer release only once it was published DAYS days ago | The gateway's admin dashboard shows which pins have an update at least three days old: a timer on the Pi runs each repository's own script, from checkouts beside the gateway's, as `--json --min-age 3`, and merges the documents. Each status is the text line's: a pin the text calls held is held, whatever is newer, and one with nothing newer is current. Docker Hub dates a tag by its last push, from the listing the script already reads; GHCR by the OCI `org.opencontainers.image.created` annotation on the index or its manifests, else the image config's creation time, the blob the test host's network refuses; a plugin by its GitHub release's `published_at`. A release whose date cannot be read leaves the pin unverified, never an update; the candidate is the newest release old enough, at most ten dated per pin. With no option the script prints and exits as before (section 8) | A renamed field, another status, or anything else on stdout breaks the Pi's merge for every repository; an undated release shown as an update defeats the three days |
+
 ---
 
 ## 6. Conventions
@@ -388,7 +390,11 @@ The contract, all of it:
   version parts or Postgres's two, since a shorter one moves with each
   release. Jellyfin's from 12 have two as well, and its pin is linuxserver's
   `version-12.3ubu2604`, which follows one release's rebuilds as a plain
-  tag does (section 5).
+  tag does (section 5). Since 2026-10-23 `check-tags.sh --min-age DAYS`
+  counts a newer release only once it was published DAYS days ago,
+  reporting a pin whose newer releases are all younger as waiting, and
+  `--json` prints one document, which the Pi's admin dashboard reads as
+  `--json --min-age 3` (section 5).
 - **Option names** are verified against the pinned release's source, not
   memory. Each row above names the file it came from.
 - **Secrets** come from `.env` only, never a stack file or template.
@@ -4316,3 +4322,34 @@ model `COMPOSE_FILE` starts.
   findings. `check-tags.sh`: every pin current but qBittorrent's `?`, as
   GHCR's blob host refuses the configurations that date its candidates,
   14.3.9 and 20.04.1, which Docker Hub dates 2022-01-06 and 2021-11-29.
+- `check-tags.sh --json` and `--min-age`, on 2026-10-23 (section 5's row for
+  its contract; section 6):
+  - With no option, and with `--min-age 0`, it printed what the script
+    before the change printed, byte for byte, and exited as it did, on three
+    trees: this one, HEAD's, and HEAD's with Dozzle, Alpine, Profilarr,
+    Postgres and Seerr pinned back, 1,849, 2,123 and 2,308 bytes.
+  - Against the live registries, `--min-age 3` and `--min-age 100000`, each
+    with and without `--json`: Dozzle v11.3.2's v11.3.4, last pushed 3.2
+    days before, was an update at 3 and waiting at 100000; Alpine 3.24.2's
+    3.24.3 waited at both, Docker Hub dating its last push, 0.8 days before,
+    where the release was 2026-10-21; Profilarr v1.1.4 stayed held, its
+    v1.1.5 dated; Postgres's missing `18.5-alpine` stayed unverified; every
+    GHCR pin with a candidate stayed unverified, as the blob host refuses
+    this session; Intro Skipper 12.0.5.0's 12.0.6.0 was an update at 0 and
+    unverified at 3, as GitHub's API refuses this session too. Each of the
+    twelve documents passed `python3 -m json.tool`, exited 0 and wrote
+    nothing to stderr.
+  - The script's own Python, its HTTP calls answered from canned registry
+    and GitHub replies: an annotation on the index outweighed the config's
+    date, the walk passing v2.8.2 and v2.8.1, 1.5 and 2.5 days old, for
+    v2.8.0, 4; an annotation on the amd64 manifest was read where the index
+    had none; a relic built before the pin was passed over; a refused blob
+    left the pin unverified; GitHub's `published_at` made Intro Skipper an
+    update, waiting or unverified as the release's age and the API's answer
+    had it.
+  - `--min-age` with nothing after it, a negative, a fraction or a word, an
+    unknown option and `-j` each exited 2, the usage on stderr and nothing
+    on stdout. `validate.sh`: 17 OK and no FAIL. ShellCheck 0.11.0 found
+    what it found before, the script's one SC2016, at info.
+  - Not run: GHCR's dating against its real blob host and GitHub's API,
+    both refused here, and the Pi's timer and merge.
