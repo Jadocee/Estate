@@ -12,9 +12,10 @@ Dozzle and Vector (live logs, the media VM's through Dozzle's agent there, and a
 durable archive), Uptime Kuma (every route,
 service and scheduled job watched, with its monitors declared in the
 repository), Homepage (the admin dashboard: every admin tool's link and live
-status, Dozzle's in its container tile, Uptime Kuma's tally, a Security group summarising CrowdSec, every
-container's state, and the Pi's own figures, holding no credential), and
-docker-socket-proxy (no raw socket
+status, Dozzle's in its container tile, Uptime Kuma's tally, a Security group
+summarising CrowdSec, an Updates group naming the pins with a release three
+days old, every container's state, and the Pi's own figures, holding no
+credential), and docker-socket-proxy (no raw socket
 exposure), with narrower ones for the dashboard, the container list and its
 stats and nothing else, and for Dozzle, its reads and no write.
 
@@ -257,7 +258,7 @@ matches the resolved address.
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
-│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard) and its Docker proxy
+│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard), and Dozzle's and Homepage's Docker proxies
 ├── config/
 │   ├── templates/            rendered from .env — never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
@@ -275,8 +276,8 @@ matches the resolved address.
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line
 │   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
-│   │   ├── authentik/        blueprints: every route's access, Jellyfin's and Homarr's clients, invitations, the second factor
-│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard proxy's policy
+│   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor
+│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard's and Dozzle's policies
 │   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
 │   │   ├── dozzle/           dozzle.yml, empty on purpose, so Dozzle never opens its setup wizard
 │   │   ├── nftables/         nftables.service's stop: the gateway's own tables, not flush ruleset
@@ -299,7 +300,7 @@ matches the resolved address.
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, standby sync, heartbeat, geoblock list
+│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill, the dashboard's summaries, standby sync, heartbeat, geoblock list
 │   ├── validate.sh           pre-flight checks — run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
@@ -344,7 +345,10 @@ VM's address and `ADMIN_SUBNET` in both `.env` files, and the VM's
 `PERSONAL_PROFILES`). It compares the OpenID clients as well: Jellyfin's and
 Homarr's with what selfhost-media configures, and the personal VM's four,
 `actual`, `ghostfolio`, `wallos` and `linkding`, with the ID, secret, issuer,
-return address and scopes each app there is given.
+return address and scopes each app there is given. A Dozzle agent a VM runs,
+as the media VM does under its `logs` profile, must be named in
+`DOZZLE_REMOTE_AGENTS` exactly while it runs, with a port monitor, on
+Dozzle's release here and holding this `.env`'s pair.
 
 Bring-up order: the Proxmox host ([docs/08-proxmox.md](docs/08-proxmox.md)),
 then the gateway, then — on a gateway already running — the `.env` lines of

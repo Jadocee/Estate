@@ -228,11 +228,11 @@ flowchart TB
 
   RS["scripts/render.sh<br/>the only substitution point<br/>VARS lists every variable it will expand"]
 
-  RS --> G1{"is the variable in VARS<br/>and set in this caller's environment?"}
-  G1 -->|"no"| FAILR(["render fails — an unsubstituted placeholder is never emitted,<br/>because an empty ipAllowList does not look like a failure"])
-  G1 -->|"yes"| G2{"does the template<br/>open with a # requires: line?"}
-  G2 -->|"named variable unset"| DEL(["previous output is DELETED,<br/>so a disabled feature leaves nothing stale"])
-  G2 -->|"otherwise"| OUT
+  RS --> G1{"does the template<br/>open with a # requires: line?"}
+  G1 -->|"a variable it names is empty"| DEL(["previous output is DELETED,<br/>so a disabled feature leaves nothing stale"])
+  G1 -->|"otherwise"| G2{"is each variable it uses in VARS<br/>and set in this caller's environment?"}
+  G2 -->|"no"| FAILR(["render fails — an unsubstituted placeholder is never emitted,<br/>because an empty ipAllowList does not look like a failure"])
+  G2 -->|"yes"| OUT
 
   OUT["rendered output<br/>0600 for bouncer/, traefik/crowdsec-lapi-key<br/>and vector/remote.yaml; readable otherwise"]
 

@@ -55,7 +55,7 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-recovery,<br/>chain-admin or chain-household —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin<br/>and chain-household"])
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-household<br/>or chain-personal —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin,<br/>chain-household and<br/>chain-personal"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}

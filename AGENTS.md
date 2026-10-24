@@ -45,13 +45,14 @@ change that widens exposure *silently* is not.
       VM's apps for the couple alone, each VM a repository of its own whose
       ports, monitors, shared values and sign-ins `make validate` compares
       with this one's
-- [x] Dozzle log aggregation
+- [x] Dozzle log aggregation, the media VM's through Dozzle's agent there
 - [x] Uptime Kuma, declared rather than clicked: every route watched at its
       backend, the certificate, DNS, and every scheduled job by the success it
       reports
 - [x] An admin dashboard at `admin.${DOMAIN}`: every admin tool's link and live
-      status, Uptime Kuma's tally, a Security group summarising CrowdSec,
-      every container's state, and the Pi's own figures, holding no credential
+      status, Uptime Kuma's tally, a Security group summarising CrowdSec, an
+      Updates group naming the pins with a release three days old, every
+      container's state, and the Pi's own figures, holding no credential
 - [x] The router hardened and checked: nothing on the Pi can administer it or
       open a port through it, and `make smoke` proves it daily
 - [x] Firewall bouncer on the host (nftables), enforcing Ip-scoped decisions in
@@ -99,6 +100,7 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    ├── Squid (egress proxy)
    ├── Dozzle (live logs; Traefik and Uptime ◄── dozzle-socket-proxy
    │   Kuma alone reach it, on gw_logs)            (no network; reads alone)
+   │   └── gw_dozzle ──► its agents (7007) and remote hosts (2375) on the VMs
    ├── Vector (durable log archive, optional remote sink)
    ├── Uptime Kuma (declared monitors, alerts through ALERT_URL)
    ├── Homepage (admin dashboard; no credential) ◄── dashboard-socket-proxy
@@ -125,22 +127,22 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
 | `gw_dozzle` | Dozzle alone, to its agents and remote hosts on the VMs, on 7007 and 2375, and nothing else | no |
 
 **The Pi is not the LAN's default gateway.** LAN clients route to the router;
-the Pi's only NAT rule is DMZ→internet. It therefore sees DMZ traffic, VPN
-traffic, and anything explicitly addressed to it — ingress on 80/443, DNS on
-53, Squid on 3128. Anything premised on the Pi observing ordinary LAN egress —
-a transparent proxy, traffic shaping, per-client accounting — does not work
-without making the Pi the router, which puts every LAN↔WAN packet through one
-1 GbE interface twice. The router's own required configuration is in
-docs/05-router.md; three of this design's properties depend on settings that
-exist only there.
+the Pi masquerades only the DMZ, VPN peers and its own containers. It therefore
+sees DMZ traffic, VPN traffic, and anything explicitly addressed to it — ingress
+on 80/443, DNS on 53, Squid on 3128. Anything premised on the Pi observing
+ordinary LAN egress — a transparent proxy, traffic shaping, per-client
+accounting — does not work without making the Pi the router, which puts every
+LAN↔WAN packet through one 1 GbE interface twice. The router's own required
+configuration is in docs/05-router.md; three of this design's properties depend
+on settings that exist only there.
 
-Four things live outside Docker because they cannot live inside it: the
-nftables policy, the CrowdSec firewall bouncer, the log rotation that has
-to signal Traefik with `USR1` — which the socket proxy refuses by design
-(`POST=0`) — and keepalived, when failover is on. keepalived has to add
-`${DNS_VIP}` to the host's own interface, and it has to keep advertising while
-Docker stops and restarts the very containers it is judging. Each is installed
-by a script in `scripts/`, never by hand.
+Four things live outside Docker because they cannot live inside it: the nftables
+policy, the CrowdSec firewall bouncer, the scheduled jobs, such as the log
+rotation that has to signal Traefik with `USR1` — which the socket proxy refuses
+by design (`POST=0`) — and keepalived, when failover is on. keepalived has to
+add `${DNS_VIP}` to the host's own interface, and it has to keep advertising
+while Docker stops and restarts the very containers it is judging. Each is
+installed by a script in `scripts/`, never by hand.
 
 **Each VM is a repository of its own.** The Proxmox host runs three that this
 Pi fronts: the media VM, `${VM_MEDIA_HOST}`, runs selfhost-media; the apps VM,
@@ -151,12 +153,12 @@ install order, a validator, backups and pins of its own, so this tree holds
 only what the Pi does for it: one routes file under
 `config/templates/traefik/dynamic/` (`media.yaml.tmpl`, `apps.yaml.tmpl`,
 `personal.yaml.tmpl`), its forward-auth providers and any OpenID clients in
-`access.yaml`, its monitors and one dashboard tile, and the drops and
-refusals that name its address. The two halves meet in names: the router,
-the monitor and the sibling's Compose service share one, the VM's address
-and `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` are spelled alike in both
-`.env` files, and its `COMPOSE_PROFILES` comes back here as
-`MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`. `make validate`
+`access.yaml`, its monitors, a dashboard tile under Servers and another under
+Updates, and the firewall rules and refusals that name its address. The two
+halves meet in names: the router, the monitor and the sibling's Compose service
+share one, the VM's address and `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` are
+spelled alike in both `.env` files, and its `COMPOSE_PROFILES` comes back here
+as `MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`. `make validate`
 compares each with a sibling checkout (invariant 16).
 
 **DNS can have a standby.** It is optional, and off while `DNS_VIP` and

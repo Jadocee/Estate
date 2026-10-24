@@ -312,9 +312,10 @@ unless an alias named `local_network` says otherwise. So:
 3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
    Name `management`. Select it and **Add** two entries:
    - `${ADMIN_SUBNET}`;
-   - `${PI_LAN_IP}`, as which Traefik and Uptime Kuma arrive, and with them
-     every request through `pve.${DOMAIN}`; a WireGuard peer is dropped on the
-     Pi before it reaches the host (docs/02-networking.md).
+   - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and the admin dashboard's
+     status arrive, and with them every request through `pve.${DOMAIN}`; a
+     WireGuard peer is dropped on the Pi before it reaches the host
+     (docs/02-networking.md).
 4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
    **Yes**.
    - The input policy stays DROP.
