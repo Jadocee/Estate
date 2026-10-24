@@ -1812,6 +1812,16 @@ runs is worse than no step.
     monitors it there, and root on the Pi, through Docker: the host's own
     traffic to Dozzle's port is dropped. The values in item 40 stay hidden
     from them while the shell is off, which `validate.sh` holds.
+42. **Work-issued devices are LAN members.** On the household passphrase an
+    employer's laptop holds every grant of docs/06-segments.md §1:
+    `trusted_admin`'s login prompts on sshd and wg-easy's API while the
+    narrowing is off, every port of every DMZ host, `lan-only`, the CrowdSec
+    whitelist and `clientTrustedIPs`, and Squid. Its endpoint agent may
+    inventory the household for its employer, and the household's AdGuard
+    logs the employer's lookups. docs/10-work-devices.md proposes a network
+    of their own, VLAN 40, routed by the ER7206 and closed in both
+    directions, with public resolvers and nothing asked of the Pi, and lists
+    the eight decisions it waits on (§7n). Nothing is built.
 
 ---
 

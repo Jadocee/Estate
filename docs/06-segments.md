@@ -19,6 +19,9 @@ The short answers:
   relay, UPnP and VPN features off, and manage it as a radio rather than as a
   network. The phones stay on it; the vacuum and its like go on a network of
   their own, which [09-iot.md](09-iot.md) builds.
+- **Work-issued devices.** Off the LAN as well, on a network that reaches
+  the internet and nothing at home, proposed in
+  [10-work-devices.md](10-work-devices.md).
 
 This page is written with DNS failover on. With it off, `DNS_VIP` and
 `STANDBY_LAN_IP` empty in `.env`, the one advertised resolver is
