@@ -1282,11 +1282,14 @@ which Homepage mounts read-only and serves at `/updates/updates.json` as it does
 the CrowdSec summary.
 
 - **Three days, by the registry's date.** A release counts from the date its
-  registry gives it: Docker Hub's push time, the image's own creation time on
-  GHCR, and a Go module's publication by its proxy. One younger than three days
-  is left off until it is that old, so a release withdrawn or replaced in its
-  first days, as the occasional broken tag is, never reaches the dashboard, and
-  one that cannot be dated shows as not checked, never as an update.
+  registry gives it: Docker Hub's last push of the tag, the image's own
+  creation time on GHCR, and a Go module's publication by its proxy. One
+  younger than three days is left off until it is that old, so a release
+  withdrawn or replaced in its first days, as the occasional broken tag is,
+  never reaches the dashboard, and one that cannot be dated shows as not
+  checked, never as an update. A tag pushed again counts from that push, so an
+  official image rebuilt for a new platform waits three days more: alpine
+  3.24.3, released on 2026-10-21, read 2026-10-23 once it gained two.
   `make check-tags` still shows every release at once.
 - **Each check runs as its checkout's owner.** check-tags.sh asks public
   registries and parses what they answer, so it runs with no more than the
