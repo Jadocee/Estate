@@ -753,6 +753,72 @@ else
   done <<<"${addrs}"
 fi
 
+# ---------------------------------------------------------------------------
+# The DMZ's own values. 10-dmz.netdev tags DMZ_VLAN_ID on LAN_IF as DMZ_IF,
+# 11-dmz.network gives that link DMZ_PI_IP/24, and docs/05-router.md's static
+# route names 255.255.255.0, while the firewall matches DMZ_SUBNET as written.
+# VLAN 1 is the LAN's, untagged on every port of the router and the switch,
+# and a link tagged with it joins the LAN's broadcast domain: DMZ hosts on it
+# would reach the LAN without crossing this Pi, and nothing would fail to say
+# so. 0 and 4095 are reserved in 802.1Q, and the kernel refuses 4095.
+# ---------------------------------------------------------------------------
+if ! dmzvals="$(DMZ_VLAN_ID="${DMZ_VLAN_ID:-}" DMZ_IF="${DMZ_IF:-}" LAN_IF="${LAN_IF:-}" \
+                 DMZ_SUBNET="${DMZ_SUBNET:-}" DMZ_PI_IP="${DMZ_PI_IP:-}" \
+                 DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" python3 - <<'DMZPY'
+import ipaddress, os, re
+
+env = os.environ
+out = []
+vid = env.get("DMZ_VLAN_ID", "")
+if not re.fullmatch(r"[1-9][0-9]{0,3}", vid) or not 2 <= int(vid) <= 4094:
+    out.append("FAIL DMZ_VLAN_ID %r is not a VLAN ID from 2 to 4094 - VLAN 1 is the LAN's, so a DMZ on it shares "
+               "the LAN's broadcast domain and its hosts bypass this Pi, and 0 and 4095 are reserved" % vid)
+name, lan_if = env.get("DMZ_IF", ""), env.get("LAN_IF", "")
+if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name) or name in (".", ".."):
+    out.append("FAIL DMZ_IF %r is not an interface name of at most 15 letters, digits, dots, hyphens and "
+               "underscores - the kernel refuses a longer one, and the DMZ's link never comes up" % name)
+elif name == lan_if:
+    out.append("FAIL DMZ_IF is LAN_IF (%s) - the DMZ is a VLAN link on it, never the link itself" % name)
+try:
+    dmz = ipaddress.ip_network(env.get("DMZ_SUBNET", ""), strict=False)
+except ValueError:
+    dmz = None
+if dmz is None or dmz.version != 4 or dmz.prefixlen != 24:
+    out.append("FAIL DMZ_SUBNET %r is not an IPv4 /24 - 11-dmz.network gives DMZ_PI_IP a /24 and the router's "
+               "static route names 255.255.255.0, so another size leaves this Pi, the router and the firewall "
+               "disagreeing about which hosts are the DMZ's" % env.get("DMZ_SUBNET", ""))
+    dmz = None
+seen = {}
+for key, role in (("DMZ_PI_IP", "the DMZ's gateway, this Pi's address on DMZ_IF"),
+                  ("DMZ_WEB_HOST", "reached by Traefik through DMZ_IF"),
+                  ("DMZ_API_HOST", "reached by Traefik through DMZ_IF")):
+    raw = env.get(key, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address - it is %s" % (key, raw, role))
+        continue
+    if dmz is not None and (addr not in dmz or addr in (dmz.network_address, dmz.broadcast_address)):
+        out.append("FAIL %s %s is not a host on DMZ_SUBNET %s - it is %s, and the firewall admits nothing "
+                   "from DMZ_IF but DMZ_SUBNET" % (key, addr, dmz, role))
+    if addr in seen:
+        out.append("FAIL %s is the same address as %s (%s) - two hosts would answer ARP for it" % (key, seen[addr], addr))
+    seen.setdefault(addr, key)
+print("\n".join(out + ["DONE"]))
+DMZPY
+  )" || [[ "${dmzvals}" != *DONE ]]; then
+  dmzvals="FAIL the DMZ value check did not run to completion - unverified, not passed"
+else
+  dmzvals="${dmzvals%DONE}"
+fi
+if [[ -z "${dmzvals//[[:space:]]/}" ]]; then
+  pass "DMZ_VLAN_ID ${DMZ_VLAN_ID:-} is a VLAN apart from the LAN's, DMZ_IF a valid name on LAN_IF, and DMZ_SUBNET a /24 holding DMZ_PI_IP and both DMZ hosts"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${dmzvals}"
+fi
+
 # ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the standby holds
 # it: Docker binds every published address, and a failed bind stops the whole
 # container - PI_LAN_IP:53 with it. Only this host's kernel can answer that, so

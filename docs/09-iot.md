@@ -68,10 +68,13 @@ flowchart TB
     VAC(["the vacuum: 2.4 GHz, WPA2"])
   end
 
+  DMZ(["${DMZ_SUBNET}, behind the Pi, through the router's static route"])
+
   VAC --- AP --- GW30
   GW30 --> ACL
   ACL -->|"rule 1: DNS"| PI
   ACL -.->|"rule 2: denied"| REST
+  ACL -.->|"rule 3: denied"| DMZ
   ACL -->|"everything else: out to the internet"| NET
   GW1 -->|"the LAN may open connections into the segment,<br/>and their replies come back"| GW30
 ```
@@ -100,7 +103,7 @@ What the segment can reach, and how many layers stand in the way, with
 | the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` but the segment's DNS, and that only once its own `.env` names `IOT_SUBNET` (§7) | two, and one for DNS at `${STANDBY_LAN_IP}` |
 | the DMZ | denied, rule 3 | dropped by `iot_forward`, and only `lan_nets` is let into `${DMZ_IF}` | two |
 | every other LAN device: the TV, phones, laptops, the household access point | denied | — | **one, the router's** |
-| the router's own UI, on either of its addresses | answers `${ADMIN_SUBNET}` alone (05-router.md §11) | — | **one** |
+| the router's own UI, on either of its addresses | not covered by the three rules in standalone mode (§4.1); answers `${ADMIN_SUBNET}` alone only where the firmware limits it (05-router.md §11) | — | **one, where the firmware limits it; otherwise none** |
 | another appliance in the segment | never sees it: switched inside the segment | — | the access point's client isolation, if it has one |
 
 Into the segment, the LAN is permitted and that is all. The DMZ's egress is
@@ -190,6 +193,17 @@ this unit. What each step must achieve is stated beside it, and §10 proves it.
    the router's networks, so a rule naming the LAN never covers it, and the
    Pi's drop should not be the DMZ's only one.
 
+   **The rules may not cover the router itself.** They govern what the router
+   routes. A user of V1 firmware 1.2.3 reports a blocked VLAN still reaching
+   the router's ping and login page at its gateway address, and the reply in
+   TP-Link's community calls it a limitation of standalone access control,
+   pointing to a controller where the page must be blocked. So in standalone
+   mode the UI's own limit to `${ADMIN_SUBNET}` (05-router.md §11), where the
+   firmware has one, is all that stands between an appliance and the login
+   page, and §10.1's two `curl` lines say whether it holds. If either answers,
+   the page is one long password and the firmware's fixes away from every
+   appliance in the segment: keep both current, or move to a controller.
+
 ### 4.2 Under an Omada controller
 
 Stateful gateway rules need Omada Controller 5.9 or later.
@@ -198,12 +212,17 @@ Stateful gateway rules need Omada Controller 5.9 or later.
    *Interface*, VLAN 30, gateway `192.168.30.1/24`, DHCP on with the pool from
    §1, DNS Server *Manual* with `${DNS_VIP}` (*Auto* hands out the gateway
    itself), IPv6 off.
-2. **The port.** TP-Link describes a network as tagged on every LAN port of
-   the gateway, and this repository has seen no way to make a gateway port an
-   access port for one. So the access point hangs off the managed switch, on a
-   port whose profile has the IoT network as its native network and nothing
-   tagged, and the gateway's LAN ports carry nothing but the switch's uplink,
-   as 05-router.md §4, step 5, already asks for VLAN `${DMZ_VLAN_ID}`.
+2. **The port.** Under a controller, a network of purpose *Interface* is
+   tagged only on the gateway LAN ports it is given, and a port's PVID can
+   be changed on the gateway's own **Ports** page. But the default LAN stays
+   untagged on every gateway LAN port and cannot be taken off one (TP-Link's
+   FAQs 3157, 4073 and 4279). A gateway port with PVID 30 would still send
+   the LAN's broadcasts, untagged, to the access point and every appliance
+   behind it, so no gateway port can be an access port for the segment alone.
+   So the access point hangs off the managed switch, on a port whose profile
+   has the IoT network as its native network and nothing tagged, and the
+   gateway's LAN ports carry nothing but the switch's uplink, as 05-router.md
+   §4, step 5, already asks for VLAN `${DMZ_VLAN_ID}`.
 3. **Settings > Profiles > Groups**: an IP group `DMZ` holding
    `${DMZ_SUBNET}`, and an IP-port group `RESOLVERS-53` holding
    `${DNS_VIP}/32` and `${PI_LAN_IP}/32` on port 53.
@@ -549,6 +568,8 @@ manager.
   between an appliance and the TV, a phone or a laptop.
 - **Guard the access point from its own clients.** Traffic inside the segment
   never reaches the router.
+- **Keep the router's login page from the segment** in standalone mode,
+  unless the firmware limits its UI by source (§4.1).
 - **Fail over by itself.** Until the standby's `.env` names `IOT_SUBNET`
   too, the segment has no resolver while the standby holds `${DNS_VIP}`
   (§7).

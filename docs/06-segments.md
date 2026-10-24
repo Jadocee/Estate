@@ -343,7 +343,7 @@ flowchart TB
   PR --> PR2(["the Pi becomes a packet single point of failure<br/>for the household's most-used appliance"])
   PR --> PR3(["internet video crosses one 1 GbE interface twice"])
 
-  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and is accepted by the container-bridge oifname accepr-*"| PR1
+  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and reaches every published port<br/>but Traefik's through the bridges' ct status dnat accept"| PR1
 ```
 
 Neither column is the safe one, which is why the detail below is a table rather

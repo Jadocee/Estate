@@ -3502,6 +3502,57 @@ handover, and a reinstall through a real backup, drill, install and restore.
 The first `make stop` and `make start` there, then `make reinstall
 RESTORE=1`, are the proof of those.
 
+## 7n. The IoT network and the VLANs checked, and work devices weighed — what was run, 2026-10-24
+
+Asked for by the owner on 2026-10-24: verify the IoT router and VLAN setup,
+and consider how work-issued devices should be handled. No ER7206 was at
+hand, and this host's proxy refuses TP-Link's sites, so its FAQs and guides
+were read through search results, a secondary source; what each step must
+achieve is still proved only by docs/09-iot.md §10 and docs/05-router.md §4
+step 8 on the router itself.
+
+- **Confirmed**: the ER7206's ports, 1 SFP WAN, 1 RJ45 WAN, 2 changeable
+  WAN/LAN and 2 LAN (retail specifications), so four LAN-capable ports;
+  FAQ 3309's one-way block, V1 hardware on firmware 1.2, standalone only,
+  Direction ALL; FAQ 3745's controller rule, Omada Controller 5.9,
+  LAN→LAN, Deny, IoT to LAN, States Type Auto; FAQ 4279, a new LAN joining
+  every LAN port in standalone mode and only the chosen ones under a
+  controller; FAQ 3157, a network of purpose *VLAN* added to every gateway
+  LAN port and one of purpose *Interface* to the ports chosen; FAQ 4073, the
+  default LAN untagged on every gateway LAN port, for good; the user guides'
+  **Network > VLAN > VLAN**. The DMZ's controller-mode claims in
+  docs/05-router.md §4 and §8 stand on these.
+- **Changed**: docs/09-iot.md §4.2 gives the managed switch its true reason
+  under a controller, which can hold an *Interface* network to chosen ports
+  but cannot take the default LAN off a gateway port; the router's own UI,
+  which a community report on V1 firmware 1.2.3 says standalone access
+  control does not cover, in §1's table, §4.1 and §13, and in
+  docs/05-router.md §11; the DMZ and rule 3 in §1's diagram. In
+  docs/06-segments.md, an edge label still read "oifname accepr-*", from the
+  `br-*` wildcard the bridges' names replaced; it now names the
+  `ct status dnat` accept, and Traefik's ports as the exception. In
+  docs/02-networking.md the DMZ diagram's Traefik branch now carries HTTP/3's
+  udp 443 as the chain does.
+- **Read against the code**: `iot.nft` admits the segment's DNS DNAT'd on 53
+  and drops the rest, jumped to ahead of the bridge accept, and the
+  standby's `standby.nft` and `dns-clients.sh` grant DNS to `${LAN_SUBNET}`
+  and `IOT_SUBNET` alone, as docs/09-iot.md §7 says.
+- **Found and closed**: `make validate` checked none of the DMZ's own
+  values. `DMZ_VLAN_ID` 1, the LAN's VLAN, passed, which puts the DMZ in the
+  LAN's broadcast domain past every rule here; so did 0, 4095 and `020`, a
+  `DMZ_SUBNET` of any size but the /24 `11-dmz.network` writes, a
+  `DMZ_PI_IP` or DMZ host outside it or on its network or broadcast address,
+  two of them alike, a `DMZ_IF` past the kernel's 15 characters, and
+  `DMZ_IF` equal to `LAN_IF`. A check of its own now refuses each: 16
+  crafted values, each failing alone; the contract `.env` passes, at 105 OK;
+  and with `DMZ_VLAN_ID=1` it was the only check in the run to fail.
+- **Not confirmed**: FAQ 4040, which the pages cite and no search finds;
+  whether Omada's *Gateway Management Page* rule also catches DHCP renewals
+  sent to the gateway, which docs/10-work-devices.md §4.2 has proved after
+  adding it.
+- **Work devices**: docs/10-work-devices.md, proposed and not built (§7
+  item 42).
+
 ## 8. Failure modes worth knowing
 
 | Symptom | Likely cause |
