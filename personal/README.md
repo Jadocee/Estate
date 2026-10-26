@@ -239,6 +239,7 @@ docs/
   05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
   06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
   plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
+  plans/bank-feeds.md     proposed, not built: Up's API into the ledger, and CommBank and ANZ by open banking or file
 AGENTS.md                 decisions and invariants: read before changing anything
 ```
 

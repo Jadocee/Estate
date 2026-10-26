@@ -304,7 +304,9 @@ it by name and moves its copies' import IDs over at the next run, tested.
 
 None of Actual's bank-sync providers serves an Australian bank, so every
 statement is a file each of you downloads from internet banking and imports
-(**Import** in the account's register).
+(**Import** in the account's register). docs/plans/bank-feeds.md proposes
+feeding Up through its own API, and CommBank and ANZ through open banking;
+it is not built.
 
 - **At least weekly**, every account in `HOUSEHOLD_<X>_ACCOUNTS`. A
   settlement one budget holds and the other has not matched for 14 days
