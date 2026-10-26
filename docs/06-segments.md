@@ -456,6 +456,13 @@ changes which parts of §2.5 matter.
 
 ## 3. The downstream Wi-Fi router
 
+On 2026-10-26 the household bought an Omada EAP723 to replace it: run
+standalone, it bridges the household's SSID onto VLAN 1 and the work
+network's onto VLAN 40, and it meets §3.7's list (10-work-devices.md §5).
+The downstream router retires once the EAP723 is shown to cover the house,
+and until then this section applies to it. §3.6's checks and §4 apply to the
+EAP723's household SSID as they did to the router.
+
 ### 3.1 First establish what it is
 
 Everything turns on one fact, and the cable tells you before any command does:
@@ -673,6 +680,11 @@ clients it cannot serve DHCP to.
 The plan decides discovery as well. A reflector for mDNS and SSDP is
 reconsidered with it and never on its own (AGENTS.md §5); without one, casting
 and every other discovered service stop at the new boundary (§2.4).
+
+The household's EAP723 meets the list in standalone mode, and carries the
+household's and the work network's SSIDs. The IoT network keeps a radio of
+its own, an old TP-Link router on an untagged access port (09-iot.md), so
+the segment trusted least never shares a configuration with the household's.
 
 ---
 

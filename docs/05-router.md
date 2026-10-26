@@ -292,10 +292,11 @@ them. What each step has to achieve is stated beside it, and step 8 proves it.
   *Interface* gives the router an address and DHCP in `${DMZ_SUBNET}`.
   Neither holds the VLAN to two ports.
 
-This house has the first shape (the cabling above). Under a controller its
-wall ports would carry VLAN `${DMZ_VLAN_ID}`, tagged, to every device behind
-them, so adoption waits for the second: a managed switch beside the router,
-holding the Pi, the Proxmox host, both wall ports and the router's uplink.
+This house has the first shape (the cabling above), and on 2026-10-25 it
+decided against an Omada controller. Under one its wall ports would carry
+VLAN `${DMZ_VLAN_ID}`, tagged, to every device behind them, so a change of
+mind waits for the second shape: a managed switch beside the router, holding
+the Pi, the Proxmox host, both wall ports and the router's uplink.
 
 Adopting the router into a controller replaces its standalone configuration,
 so settle the mode first.
@@ -476,6 +477,10 @@ Two remote-access paths mean two policies and one of them unaudited. Forward
 `${WG_PORT}/udp` to the Pi and leave the router's VPN section empty.
 
 ## 8. Omada controller mode
+
+Not used: the household decided on 2026-10-25 against an Omada controller,
+for the router and for its switch and access points. This section stays for
+a change of mind.
 
 Everything above holds if the ER7206 is adopted by an Omada controller; only
 the location changes. The settings worth re-checking after adoption, because

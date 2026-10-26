@@ -376,7 +376,7 @@ names what it could not compare when that checkout has no `.env`.
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
 | [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values, and the web UI setup, firewall included |
 | [docs/09-iot.md](docs/09-iot.md) | the IoT network: a second router as an access point for appliances, the router's rules, the vacuum, and the proof that it isolates |
-| [docs/10-work-devices.md](docs/10-work-devices.md) | work-issued laptops and phones: a network of their own, closed both ways, proposed with the decisions it needs |
+| [docs/10-work-devices.md](docs/10-work-devices.md) | work-issued laptops and phones: a network of their own, closed both ways, planned, with the decisions still open |
 
 ## Common operations
 

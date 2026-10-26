@@ -709,6 +709,7 @@ without it, 94 requests, none refused, and the form drew each time.
 | **No mDNS or SSDP reflector**, no Avahi and no IGMP proxy, at any routed boundary | Decided with the user on 2026-10-03 (§7.13). Casting, AirPlay, AirPrint, DLNA, Wake-on-LAN and Jellyfin's UDP 7359 discovery therefore stop at every routed boundary, and that is part of what any segmentation costs (docs/06-segments.md §2.4). A reflector is not a repair for that cost but a policy about what crosses: Avahi's `enable-reflector` repeats mDNS to every interface it runs on, unless its filters narrow it (`avahi-daemon.conf(5)` at v0.8), so each side then browses the other's services, a television's casting receiver and vendor API among them. It is reconsidered only together with a specific segmentation plan that says which services may cross, and in which direction | A reflector added on its own, to bring casting back across a new boundary, hands each side the other's services, which is the lateral reach the segment was built to remove, and nothing here would show it. On the Pi it would also be a host service listening to every segment's multicast, the DMZ's included, which `input`'s `iifname "${DMZ_IF}" drop` refuses every host service today |
 | If the TV is ever segmented, the **ER7206 routes that VLAN**, and never VLAN 20 | VLAN 20 is one flat layer-2 segment: intra-subnet traffic is switched and never enters the `forward` chain, so nothing in `gateway.nft` can keep a TV away from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}` — it would reach them plaintext, behind Traefik, CrowdSec, AppSec and Authentik. A Pi-routed leg is defensible but costs DHCP (nothing here serves it), throughput and availability; the router-routed one costs auditability | A router-routed segment still needs Pi rules: its traffic arrives on `${LAN_IF}`, matches no `iifname "${DMZ_IF}"` rule, and is accepted by the container-bridge `oifname` accept — so it reaches every published container port. It does not reach the DMZ: `iifname "${LAN_IF}" oifname "${DMZ_IF}"` accepts `@lan_nets` alone. Adding its subnet to `lan_nets` to let it in widens the anti-publish drop's notion of the LAN as well, so give it an accept of its own, and keep the router-side deny for `${DMZ_SUBNET}` regardless |
 | A downstream Wi-Fi router runs as an **access point in bridge mode** — DHCP, DNS relay, UPnP and any VPN feature off | In router/NAT mode every device behind it collapses to one source address in AdGuard, Traefik and Vector, and that address is inside `${LAN_SUBNET}` so `lan-only` passes and CrowdSec whitelists it. Nothing fails; attribution simply disappears. Bridging costs nothing and changes no template | Leaving its DNS relay running in bridge mode reproduces the same collapse with no clue in its UI, and leaving its DHCP server on puts two DHCP servers on `${LAN_SUBNET}` answering first-response. Bridging also enlarges the trusted set: every wireless device is then individually inside all seven `${LAN_SUBNET}` enumerations |
+| **No Omada controller.** The household's **Omada EAP723 runs standalone** and carries the household's SSID untagged and the work network's on VLAN 40; the IoT network keeps **its own access point, an old TP-Link router** in bridge mode | Decided on 2026-10-25 and 26 (§7p). A controller would tag VLAN 20 onto both wall ports while they hang off the router (docs/05-router.md §4), and is one more service holding every device's configuration; standalone, each device is set on its own and works with the WAN down (docs/06-segments.md §3.7). The old router's firmware, which may no longer be maintained, is confined to the segment trusted least, where its compromise reaches what the appliances already reach; on the LAN it would hold every grant of docs/06-segments.md §1. The EAP723 holds no address in a client VLAN, and with Layer-3 accessibility off its UI answers the LAN's subnet alone | Adopting any device into a controller puts VLAN 20 on the wall ports until a switch beside the router carries them (docs/05-router.md §4, step 1). Giving the old router a household SSID, or the EAP723 an IoT one, puts the weaker firmware or the segment trusted least beside the household's |
 | `chain-admin` uses **`admin-only`**, a narrower range than `chain-internal`'s | The two chains shared `lan-only`, so every consumer device on the LAN was inside the source range for the Proxmox, Dozzle and \*arr routes, and every WireGuard peer with them. It is one middleware, one substituted line and one variable, it cannot lock anyone out of SSH, and it is recoverable by editing `.env` and re-rendering. Its second range admits no peer outside `WG_ADMIN_SUBNET` (the row above) | Putting `lan-only` back, or widening `${ADMIN_SUBNET}` to the LAN, restores a position-only claim on the administrative surfaces — `validate.sh` fails both, and `${WG_SUBNET}` in it. Applying it to `chain-internal` or `chain-recovery` instead is the opposite error: it puts Jellyfin behind an admin range, or locks the LAN out of the recovery tools |
 | **`chain-household`**: headers, `lan-only`, compress, Authentik forward auth, and **no rate limit and no CrowdSec** | Homarr, and since 2026-10-09 the apps VM's utilities (the row below), need the household's range and a session; `chain-personal` copies the composition for the couple's apps. `chain-admin` refuses the household on the LAN outside `${ADMIN_SUBNET}`; `chain-internal` has no forward auth; and `chain-authenticated`'s rate limit (`average: 100`, `burst: 50`, at most 5 ms of delay, `pkg/middlewares/ratelimiter/rate_limiter.go` L76-88 and L160-186 at v3.7.16) answered 4 to 8 of a board's 64 to 65 first-load requests 429 in each of three runs, so the board's own fetches never ran, and with the limiter removed none of 85 was refused (§4: Traefik v3.7.13 over HTTP/2, a rebuild of Homarr v2.1.2's application). Raising that chain's burst would change the DMZ API's decision for a route that is not the DMZ API. No CrowdSec, as on `chain-admin` and `chain-internal`: `lan-only` refuses every caller it would judge. `validate.sh` fails the chain without `authentik`, without `lan-only`'s range alone, or with `rate-limit`; without `authentik` it also fails Homarr's provider as one with no router | Homarr on `chain-authenticated` loads a broken board from a cold cache; on `chain-internal`, every LAN device reaches whatever Homarr itself leaves open; on `chain-admin`, a television or phone outside the admin range is refused 
 | **The apps VM's utilities are on `chain-household`, their applications unbound** | Decided on 2026-10-09. SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX and changedetection.io are the household's, so anyone who can sign in passes, as at Homarr's edge. Most have no sign-in of their own, ConvertX's local account and changedetection.io's optional password aside, so forward auth is what keeps them from every appliance on the LAN; `chain-internal` would hand them to it. `chain-authenticated`'s rate limit answers part of a single-page app's first load 429 (the row above), and `chain-admin` refuses the household outside `${ADMIN_SUBNET}`. Each slug is its host's first label (`search`, `pdf`, `tools`, `chef`, `paste`, `convert`, `watch`), and `make invite` lists them, since it names every route bound to no group. ConvertX makes its first account at `/setup` whatever its settings say, and changedetection.io asks for no password until one is set, so whichever household member passes forward auth first can claim either: make that account, and set that password, as each comes up (selfhost-apps' `stacks/extras.yaml`). Run: every rendered tree loaded into Traefik v3.7.14 enabled all seven routers on `chain-household`, against the expected backends and health paths, with no warning or error that the tree before them lacked | On `chain-internal`, every LAN device reaches a search engine, a PDF toolkit and a paste service that ask nobody; on `chain-authenticated`, a cold load is cut short by 429s; binding them to a group leaves out every member `make invite` adds |
@@ -1824,12 +1825,13 @@ runs is worse than no step.
     narrowing is off, every port of every DMZ host, `lan-only`, the CrowdSec
     whitelist and `clientTrustedIPs`, and Squid. Its endpoint agent may
     inventory the household for its employer, and the household's AdGuard
-    logs the employer's lookups. docs/10-work-devices.md proposes a network
-    of their own, VLAN 40, routed by the ER7206 and closed in both
-    directions, with public resolvers and nothing asked of the Pi, and lists
-    the nine decisions it waits on (§7n, §7o). Both wall ports feed
-    unmanaged switches, so its Ethernet needs an 802.1Q switch where the work
-    docks are, or a wall port for work alone. Nothing is built.
+    logs the employer's lookups. docs/10-work-devices.md plans a network of
+    their own, VLAN 40, routed by the ER7206 and closed in both directions,
+    with public resolvers and nothing asked of the Pi. Three of its nine
+    decisions were taken on 2026-10-25 and 26 (§7p): that network, one
+    802.1Q switch where the work docks are, its model still to choose, and a
+    work SSID on the household's new Omada EAP723. Six are open, and nothing
+    is built.
 
 ---
 
@@ -3613,6 +3615,39 @@ description.
   on the Pi answers that either way; the ping alone would not, were only the
   replies dropped on the way out.
 
+## 7p. The access points chosen — what was decided, 2026-10-26
+
+The owner bought the Omada EAP723 recommended on 2026-10-24, decided on
+2026-10-25 against an Omada controller and for one 802.1Q switch for now,
+its model still open, and on 2026-10-26 to run the IoT network on an old
+TP-Link dual-band router in access-point mode. Asked which networks each
+access point carries, the owner chose the EAP723 for the household's SSID
+and the work network's, and the old router for the IoT network alone. The
+aim for later is switches that are reliable, preferably open source, and
+from vendors without national-security concerns.
+
+- **docs/10-work-devices.md**: decisions 1 to 3 taken; §5 is now the
+  EAP723's settings, standalone, its address on the LAN, Layer-3
+  accessibility off, Guest Network off, and 802.3at power from the switch
+  or an injector, since none comes in the box. An access point that holds
+  no address in the segment needs no rule letting the administrator in, so
+  the router's first rule, the permit to `192.168.40.2`, and its
+  `WORK_AP` and `ADMIN` groups are gone: three rules standalone, four under
+  a controller, renumbered throughout, the diagram and §10 included. §10
+  runs once per SSID, and checks the EAP723's UI from the work SSID.
+- **docs/09-iot.md**: the old router named as the access point, with a note
+  that unmaintained firmware is acceptable in that segment alone; the
+  EAP723's port, on the same switch, out of VLAN 30; the household
+  passphrase rotated where the household's SSID moves to the EAP723.
+- **docs/06-segments.md §3 and §3.7, docs/05-router.md §4 step 1 and §8**:
+  the EAP723 replaces the downstream router once it covers the house, and
+  every controller section is marked unused.
+- **§5** gains the row on the controller and the access points' roles.
+- **Not confirmed**: the EAP723's standalone menus, its PoE draw (18.6 W in
+  a third-party table, 802.3at in TP-Link's datasheet), and whether its
+  standalone firmware offers any limit on who reaches its UI beyond the
+  subnet. The pages state what each setting must achieve; §10 proves it.
+
 ## 8. Failure modes worth knowing
 
 | Symptom | Likely cause |
@@ -3975,12 +4010,15 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   membership and the static route to the DMZ. It is documented in
   docs/05-router.md and re-verified by hand, particularly after a firmware
   update or an Omada re-adoption, either of which can re-push defaults.
-- **Any downstream access point** becomes the second such device: its mode, its
-  DHCP and DNS settings and its uplink VLAN membership are all outside this
-  repository, and none of them is backed up. docs/06-segments.md §3 is the
-  procedure and the re-verification block.
-- **The IoT access point**, and the 802.1Q switch it shares a wall port
-  through, are two more: the access point's mode and radio settings,
+- **The Omada EAP723**, which takes over from the downstream access point, is
+  the second such device: its SSIDs, their VLANs, SSID isolation and its
+  management settings are all outside this repository, and none of them is
+  backed up. docs/10-work-devices.md §5 holds the settings and §12 the
+  re-checks; docs/06-segments.md §3 covers the downstream router until it
+  retires.
+- **The IoT access point**, the old TP-Link router, and the 802.1Q switch it
+  shares with the EAP723 and the work docks, are two more: the access
+  point's mode and radio settings,
   the switch's VLANs, and on the router the IoT network, its port membership
   and its three rules. docs/09-iot.md is the procedure, §10 the proof and
   §12 the re-checks.

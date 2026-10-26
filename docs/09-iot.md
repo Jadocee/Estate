@@ -2,8 +2,11 @@
 
 On 2026-10-07 the household decided to give its appliances a network of their
 own: a second Wi-Fi router, run as an access point, carrying the Roborock Qrevo
-and anything like it. This page is how to build that so it isolates
-something, and how to prove it does. It is the plan
+and anything like it. On 2026-10-26 it chose the router, an old TP-Link
+dual-band router of its own, while a new Omada EAP723 carries the household's
+and the work network's SSIDs and none of this segment's
+([10-work-devices.md](10-work-devices.md) §5). This page is how to build that
+so it isolates something, and how to prove it does. It is the plan
 [06-segments.md](06-segments.md) §3.7 asked for before any hardware was put to
 the job, and it keeps the decisions recorded there: the ER7206 routes the
 segment, never VLAN `${DMZ_VLAN_ID}`, and the access point bridges.
@@ -11,9 +14,9 @@ segment, never VLAN `${DMZ_VLAN_ID}`, and the access point bridges.
 The short answers:
 
 - **Shape.** A new VLAN with its own subnet, routed by the ER7206, which also
-  serves its DHCP. The new router runs as an access point on one port that
-  carries that VLAN untagged and nothing else, its DHCP server and DNS relay
-  off.
+  serves its DHCP. The old TP-Link router runs as an access point on one
+  switch port that carries that VLAN untagged and nothing else, its DHCP
+  server and DNS relay off.
 - **The boundary is three router rules**, in order: permit DNS to AdGuard,
   deny the LAN, deny the DMZ. They are stateful, so the LAN can still open a
   connection into the segment and get its replies.
@@ -66,7 +69,7 @@ flowchart TB
 
   subgraph SEG["192.168.30.0/24, VLAN 30, untagged on the access point's port alone"]
     direction LR
-    AP["the new router as an access point,<br/>192.168.30.2: no DHCP, no DNS relay"]
+    AP["the old TP-Link router as an access point,<br/>192.168.30.2: no DHCP, no DNS relay"]
     VAC(["the vacuum: 2.4 GHz, WPA2"])
   end
 
@@ -117,24 +120,28 @@ nothing on the router forwards into the segment from outside.
 
 | Option | Verdict | Why |
 |---|---|---|
-| **The ER7206 routes a new VLAN; the new router bridges it as an access point** | **chosen** | each appliance keeps its own address, so AdGuard, the router's client list and `make inventory` can name it; the boundary sits on the one device every packet crosses; nothing changes on the Pi |
-| The new router keeps routing, its WAN on the new VLAN rather than on the LAN | the fallback, for a router with no usable access-point mode | the boundary is the same three rules, since the router's WAN address is inside the segment. The cost is attribution: AdGuard and the router see one client, the router's WAN address, and nothing names an appliance |
-| The new router routing, its WAN on the LAN, its own firewall dropping private destinations | last resort | its WAN address is inside `${LAN_SUBNET}` and inherits every grant 06-segments.md §1 lists. One lost rule on hardware nothing here renders fails open, silently |
-| The new router routing, its WAN on the LAN, nothing more | rejected | the downstream NAT of 06-segments.md §3.4: it filters the direction nobody needed, and the ER7206 cannot filter it, since its WAN address and the Pi share one subnet |
+| **The ER7206 routes a new VLAN; the router bridges it as an access point** | **chosen** | each appliance keeps its own address, so AdGuard, the router's client list and `make inventory` can name it; the boundary sits on the one device every packet crosses; nothing changes on the Pi |
+| The router keeps routing, its WAN on the new VLAN rather than on the LAN | the fallback, for a router with no usable access-point mode | the boundary is the same three rules, since the router's WAN address is inside the segment. The cost is attribution: AdGuard and the router see one client, the router's WAN address, and nothing names an appliance |
+| The router routing, its WAN on the LAN, its own firewall dropping private destinations | last resort | its WAN address is inside `${LAN_SUBNET}` and inherits every grant 06-segments.md §1 lists. One lost rule on hardware nothing here renders fails open, silently |
+| The router routing, its WAN on the LAN, nothing more | rejected | the downstream NAT of 06-segments.md §3.4: it filters the direction nobody needed, and the ER7206 cannot filter it, since its WAN address and the Pi share one subnet |
 | A guest SSID on the household access point | rejected | where it isolates it also blocks `${PI_LAN_IP}:53`, taking AdGuard from the device trusted least; where it does not, it isolates nothing (06-segments.md §3.4) |
 | VLAN `${DMZ_VLAN_ID}` | rejected | one flat segment: an appliance would reach every DMZ host directly, past everything the Pi applies (06-segments.md §2.5) |
 | A fourth leg on the Pi | rejected | nothing on the Pi serves DHCP, and an appliance cannot be addressed by hand from its app (06-segments.md §2.4) |
 
 ## 3. Before you start
 
-Record what nobody has written down yet: the access point's make, model,
-hardware version and firmware, whether its mode change factory-resets it,
-which router or switch port it will hang off, and which wall port that is.
-Label both ends of that cable.
+The access point is the household's old TP-Link dual-band router. Record
+what nobody has written down yet: its model, hardware version and firmware,
+whether TP-Link still publishes firmware for it, whether its mode change
+factory-resets it, which switch port it will hang off, and which wall port
+that is. Label both ends of that cable. An old router that no longer
+receives fixes is acceptable here and nowhere else: in this segment its
+compromise reaches what the appliances already reach, while on the LAN it
+would hold every grant of 06-segments.md §1.
 
 The ER7206 has four LAN-capable ports, and the Pi, the Proxmox host and the
 two wall ports fill them. Each wall port feeds an unmanaged switch, and every
-other wired device hangs off those (05-router.md §4). So the new access point
+other wired device hangs off those (05-router.md §4). So the access point
 shares a wall port through an 802.1Q switch put in place of that room's
 unmanaged one, which the work network of
 [10-work-devices.md](10-work-devices.md) can share (§6).
@@ -211,6 +218,10 @@ this unit. What each step must achieve is stated beside it, and §10 proves it.
 
 ### 4.2 Under an Omada controller
 
+Not used: the household decided on 2026-10-25 against an Omada controller.
+This stays for a change of mind, which needs the switch beside the router of
+05-router.md §4, step 1, first.
+
 Stateful gateway rules need Omada Controller 5.9 or later.
 
 1. **Settings > Wired Networks > LAN**, *Create New LAN*: name `IoT`, purpose
@@ -275,7 +286,7 @@ stays out of reach here as everywhere.
 | Its own address | `192.168.30.2/24`, gateway `192.168.30.1`, DNS `${DNS_VIP}` | static, or reserved on the router; its firmware checks resolve like everything else |
 | SSID | letters, digits and hyphens, such as `home-iot`; broadcast, not hidden; not the household's name | Roborock's pairing fails on unusual characters and hidden networks, and two SSIDs under one name would hand devices between segments |
 | Radios | 2.4 GHz on; 5 GHz off, or under another name | the vacuum joins 2.4 GHz alone, and band steering under one name is the commonest pairing failure |
-| Channel | 1, 6 or 11, fixed, 20 MHz wide, and not the household access point's | 2.4 GHz-only devices cope best with these, and neighbouring access points should not share a channel |
+| Channel | 1, 6 or 11, fixed, 20 MHz wide, and not the EAP723's 2.4 GHz channel | 2.4 GHz-only devices cope best with these, and neighbouring access points should not share a channel |
 | Security | WPA2-Personal, AES | the Qrevo supports WPA2. WPA3-only and some transition modes refuse IoT clients; WEP and open networks are unsupported |
 | Passphrase | long, random, the segment's alone | a device that learns it gains the segment and nothing else |
 | WPS | off | it joins a device with no passphrase |
@@ -306,7 +317,8 @@ this:
 |---|---|---|---|
 | to the wall | untagged | tagged | 1 |
 | the access point | not a member | untagged | 30 |
-| each LAN device: the TV, a computer, the household access point | untagged | not a member | 1 |
+| the EAP723, which carries VLAN 40 as well (10-work-devices.md §6) | untagged | not a member | 1 |
+| each LAN device: the TV, a computer | untagged | not a member | 1 |
 | the old unmanaged switch, carrying LAN devices alone | untagged | not a member | 1 |
 | any spare | untagged, or disabled | not a member | 1 |
 
@@ -314,10 +326,11 @@ At the router end, the port feeding that wall port becomes a trunk to match
 (§4.1, steps 2 and 3): VLAN 1 untagged with PVID 1, VLAN 30 tagged. The other
 wall port stays VLAN 1 alone. The switch's own address belongs in VLAN 1,
 reserved on the router, behind a password of its own; it is one more device
-holding configuration nothing here backs up (§12). If the work network of
-10-work-devices.md is built, the same switch carries VLAN 40 too (its §6), so
-put it where the work docks are, if the access point reaches the appliances
-from there. Label both ends of the cable, and the access point's port.
+holding configuration nothing here backs up (§12). The same switch carries
+the work network's VLAN 40 to its docks and to the EAP723 (10-work-devices.md
+§6), so it goes where the work docks are: check from there that this access
+point reaches the appliances. Label both ends of the cable, and the access
+point's port.
 
 Four arrangements look equivalent and are not:
 
@@ -553,8 +566,10 @@ it — or whoever controls it — chooses. The segment isolates nothing from a
 hostile appliance until the passphrase changes, and changing it is the only
 way to take it back (AGENTS.md §5, the guest-access row). Rotate it once,
 after the last appliance has moved, and enter the new one on every household
-device. The IoT passphrase is the appliances'; a household phone joins that
-network only to pair one, and forgets it afterwards.
+device. The household's SSID moving to the EAP723 is the moment: give it the
+new passphrase there (10-work-devices.md §5). The IoT passphrase is the
+appliances'; a household phone joins that network only to pair one, and
+forgets it afterwards.
 
 ## 12. Keeping it true
 
@@ -566,7 +581,7 @@ network only to pair one, and forgets it afterwards.
 | The segment's DHCP still hands out `${DNS_VIP}` alone | the IoT network's DHCP | an adoption: controllers default to the gateway |
 | IPv6 still off on the segment | the IoT network | as for the LAN, 05-router.md §10 |
 | The access point still bridges, with DHCP, relay, WPS and remote management off | the access point | every firmware update or reset of it: re-run §10.1's first block |
-| The household passphrase has changed since the last appliance left the LAN | the household access point | once, and again if an appliance ever goes back |
+| The household passphrase has changed since the last appliance left the LAN | the EAP723's household SSID | once, and again if an appliance ever goes back |
 | `IOT_SUBNET` is the segment's subnet, the same on the Pi and the standby | both `.env` files; `make validate` on each, then `make dmz` and the standby's `make firewall` | a renumbering of the segment, and a rebuild of either host from `.env.example` |
 
 Export the router's configuration after the change, encrypted, as
