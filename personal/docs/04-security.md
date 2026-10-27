@@ -27,6 +27,7 @@ repository does.
 | linkding: no account with a usable password; no header sign-in | the hidden form's posted password, round Authentik; a username header anything on the Pi could send | smoke test: counts the accounts with a usable password, as uWSGI's account, and fails any; `validate.sh` holds `LD_ENABLE_AUTH_PROXY` off |
 | Monica: links from `APP_URL`, sign-up closed after the first account, PHP hardened, no code in the uploads | a password-reset link written to another host (CVE-2026-26747); a second registration; PHP's environment from a query string (CVE-2024-52301); an upload run as PHP | `validate.sh` pins `APP_FORCE_URL`, `APP_DEBUG` and the rest, and the two read-only mounts; smoke test: with `Host: smoke.invalid` every link still names `https://people.${DOMAIN}`, and `/register` answers 403 |
 | `personal_direct`: internet only | a compromised Wallos, linkding or Ghostfolio reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and the Authentik clients' 443; smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
+| Up's feed in two containers, by what each holds | Up's fetch, which reaches the internet, reaching Actual or holding its token; the household job, which holds it, holding an Up token | `validate.sh`: up-fetch is the job's image, never pulled, on `personal_direct` alone, mounting `household/feeds` alone, and given no `HOUSEHOLD_TOKEN`, Actual URL or budget password; the job is given no Up token; both on read-only roots. Each made to fail on purpose (AGENTS.md section 8) |
 | `personal_ingress` and the internal networks: no way out | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but the fixed addresses' exceptions; smoke test, one probe per network: no internet, no DNS, no Pi |
 | `docker0`, Docker's default bridge: `DNS_SERVERS` and the internet, as `personal_direct` | a container run by hand, or a step of the household job's build, reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads its drop of every private address, and nothing ahead of it but DNS to `DNS_SERVERS` and the internet; run with `docker0` simulated in scratch namespaces, not on the VM (AGENTS.md section 8) |
 | The Pi's 443, from the four Authentik clients' fixed addresses alone | any other container reaching Traefik; the exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall both ways, reading the rules as nft lists them, and the exception to exactly the Authentik clients; smoke test: each client fetches its own discovery document from inside, Actual's address reaches no internet, and a dynamic address is refused the Pi's 443 |
@@ -158,6 +159,12 @@ outside `personal`.
   an account given a security token in its settings could sign in with it
   round Authentik, from anywhere forward auth admits. None is made by
   default; make none.
+- **Up's fetch reaches the internet with the Up tokens.** Taken over, it
+  could send the fed partners' Up transactions anywhere, though never their
+  budgets, which it cannot reach. A token moves no money, but besides reading
+  it can change a transaction's category and tags in Up, and Up's webhooks;
+  the fetch sends GET requests alone. Revoke one in the Up app
+  (docs/06-household.md, section 11).
 - **The household job and Actual's owner read both budgets.** The job
   downloads both whole to copy shares between them, and an administrator can
   open every budget on the server. End-to-end encryption would keep them

@@ -54,13 +54,14 @@ third account Actual's owner, so that neither of you is.
 | Monica and its scheduler | `people` | its mail alone: SMTP submission on 465 and 587, and the DNS to find the server | `people.${DOMAIN}`, chain-personal |
 | Monica's MariaDB | `people` | none | – |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | – |
+| Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | – |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
-`.env.example` ships `people`. `jobs` is never listed there: its one service
-is a one-shot that `make household`, `make mirror` and
-`personal-household.timer` run with `docker compose --profile jobs run`, and
-`make validate` refuses it in `COMPOSE_PROFILES`.
+`.env.example` ships `people`. `jobs` is never listed there: its two
+services are one-shots that `make household`, `make mirror`, `make feeds`
+and `personal-household.timer` run with `docker compose --profile jobs run`,
+and `make validate` refuses it in `COMPOSE_PROFILES`.
 
 Monica runs unless you take `people` out, and whether it stays is yours to
 decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
@@ -79,7 +80,7 @@ flowchart LR
   subgraph VM["the personal VM"]
     direction LR
     FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
@@ -153,8 +154,10 @@ Three more carry what the couple meet:
   import, since Actual runs no rule on an edit and an Australian statement
   arrives uncategorised; it then copies each partner's shares into the
   other's budget and checks that the two accounts agree. Categorising later
-  is enough. `make settle` says who owes whom. docs/06-household.md is the
-  whole of it.
+  is enough. `make settle` says who owes whom. For a partner who banks with
+  Up, its feed brings their settled transactions in first, with no statement
+  to download, through a fetch that holds no way into Actual.
+  docs/06-household.md is the whole of it.
 - **The finances leave the VM only encrypted.** Every night `backup.sh`
   archives the budgets, the portfolio, the address book and the rest, each
   database through its own engine, with `.env` encrypted to an age recipient
@@ -208,6 +211,7 @@ make smoke            # prove it works and does not leak
 make household        # build the household job and give both budgets its model
 make household-check  # report where either budget differs from the model
 make mirror           # copy each partner's shares across once, now; DRY_RUN=1 changes nothing
+make feeds            # fetch and import Up's feed once, now; DRY_RUN=1 imports nothing
 make settle           # who owes whom, from both budgets
 make backup           # CONFIG_ROOT now; nightly on a timer
 make backup-push      # copy the newest archive off the VM, encrypted
@@ -220,7 +224,7 @@ make check-tags       # report pins that have moved upstream
 ```
 compose.yaml              includes stacks/*.yaml
 stacks/
-  budget.yaml             Actual, and the household job
+  budget.yaml             Actual, the household job, and Up's fetch for it
   wealth.yaml             Ghostfolio, its Postgres and its Valkey
   subscriptions.yaml      Wallos
   bookmarks.yaml          linkding
@@ -239,7 +243,7 @@ docs/
   05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
   06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
   plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
-  plans/bank-feeds.md     proposed, not built: Up's API into the ledger, and CommBank and ANZ by open banking or file
+  plans/bank-feeds.md     Up's API into the ledger, built; CommBank and ANZ by open banking or file, proposed
 AGENTS.md                 decisions and invariants: read before changing anything
 ```
 

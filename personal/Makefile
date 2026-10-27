@@ -3,7 +3,7 @@ COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull update logs ps smoke \
         backup backup-push drill restore firewall firewall-check proxmox-firewall check-tags \
-        household household-check settle mirror
+        household household-check settle mirror feeds
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -85,3 +85,9 @@ settle: ## Say who owes whom, from both IOU accounts, and whether they agree
 # nothing.
 mirror: ## Split what the rules left whole, then mirror each partner's shares into the other's IOU account, now
 	@./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)
+
+# Up's feed alone: fetch each fed partner's settled Up transactions, then
+# import them. DRY_RUN=1 fetches, says what the import would add, and imports
+# nothing, leaving the files for the next run.
+feeds: ## Fetch each fed partner's Up transactions and import them into their budget, now
+	@./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)

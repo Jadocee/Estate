@@ -68,21 +68,30 @@ export async function readIou(iouId, { since = null, recentFrom }) {
     };
   });
 
-  // An import matches a new row to an existing one by account, amount and a
-  // week either side, among rows with no imported_id - and a split's lines
-  // never have one (actualbudget/actual#4805). A later purchase of the same
-  // amount as a share then vanishes into the line. A line with an
-  // imported_id is never a candidate; re-importing the purchase itself
-  // still matches its parent by the bank's own ID.
-  const stamps = [];
-  for (const id of parentIds) {
-    const base = parentOf.get(id)?.imported_id || id;
-    linesOf.get(id).forEach((line, n) => {
-      if (!line.imported_id) stamps.push({ id: line.id, imported_id: `${base}#${n + 1}` });
-    });
-  }
+  const stamps = parentIds.flatMap((id) => lineStamps(parentOf.get(id) ?? { id, imported_id: null }, linesOf.get(id)));
 
   return { balance: await api.getAccountBalance(iouId), shares, stamps, settlements };
+}
+
+/**
+ * The import IDs for a split's unstamped lines: line n of a purchase whose
+ * bank ID is X becomes X#n, counted as Actual shows the lines.
+ *
+ * An import matches a new row to an existing one by account, amount and a
+ * week either side, among rows with no imported_id - and a split's lines
+ * never have one (actualbudget/actual#4805). A later purchase of the same
+ * amount as a line then vanishes into it. A line with an imported_id is
+ * never a candidate; re-importing the purchase itself still matches its
+ * parent by the bank's own ID.
+ * @param {{id: string, imported_id: string|null}} parent
+ * @param {{id: string, sort_order: number, imported_id: string|null}[]} lines
+ * @returns {{id: string, imported_id: string}[]}
+ */
+export function lineStamps(parent, lines) {
+  const base = parent.imported_id || parent.id;
+  return [...lines]
+    .sort((x, y) => y.sort_order - x.sort_order)
+    .flatMap((line, n) => (line.imported_id ? [] : [{ id: line.id, imported_id: `${base}#${n + 1}` }]));
 }
 
 /**

@@ -14,6 +14,7 @@
 | Monica's scheduler | `personal-monica-scheduler` | – | its mail alone, from `172.29.2.15`, as Monica's | 33:33 | `monica/`, shared with Monica |
 | Monica's MariaDB | `personal-monica-db` | – | none, `personal_people` only | `PUID:PGID` | `monica-db/` |
 | The household job | `personal-household-run-<id>`, while it runs | – | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
+| Up's fetch | `personal-up-fetch-run-<id>`, while it runs | – | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
 Every port is published on `VM_PERSONAL_HOST`, which the firewall opens to
 the Pi alone; Wallos's and Monica's servers listen on 80 inside their
@@ -40,6 +41,7 @@ on an internal network of its own, and Authentik through the Pi.
 | Ghostfolio | its Valkey | `ghostfolio-cache:6379`, with `GHOSTFOLIO_REDIS_PASSWORD` |
 | Monica, its scheduler | MariaDB | `monica-db:3306`, with `MONICA_DB_PASSWORD` |
 | The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
+| Up's fetch | Up's API | `https://api.up.com.au/api/v1`, with each fed partner's `HOUSEHOLD_<X>_UP_TOKEN`, found through `DNS_SERVERS` |
 | Actual | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/actual/.well-known/openid-configuration`, through the Pi |
 | Ghostfolio | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/token/` and `/userinfo/`; its issuer is `https://auth.${DOMAIN}/application/o/ghostfolio/` |
 | Wallos | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`; signing out, `/application/o/wallos/end-session/` |
@@ -184,3 +186,12 @@ It reads and writes both partners' budgets with the session of its own
 Authentik account, `actual-bot`, an ordinary user both partners have given
 access; `CONFIG_ROOT/household` keeps its copy of each budget, which the
 backup leaves out, and its lock. docs/06-household.md is the whole of it.
+
+**Up's fetch.** The job's own image, run with its second entrypoint,
+`up-fetch.js`, by `scripts/household.sh` before the job, for `make feeds` and
+every mirror run while `HOUSEHOLD_UP=true`. On `personal_direct`, as the
+stack's account, read-only, with no capability, it reads each fed partner's
+settled Up transactions with their own token and writes them to
+`CONFIG_ROOT/household/feeds`, its only mount, which the job imports and
+empties and the backup leaves out. It holds nothing of Actual's, and the job
+no Up token; docs/06-household.md, section 11, is the whole of it.

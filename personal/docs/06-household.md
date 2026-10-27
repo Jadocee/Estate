@@ -25,6 +25,9 @@ purchases.
   and both IOU accounts move.
 - **`IOU <partner>`'s balance**: positive, they owe you; negative, you owe
   them.
+- **Banking with Up?** Its feed can bring your transactions in for you
+  (section 11): then import no statement for the accounts it feeds, and
+  type the settlement reference in an Up payment's message.
 - If the ledger stops, an alert reaches both your phones, and whoever looks
   after the server looks into it (section 8).
 
@@ -40,11 +43,14 @@ make household          # build the job, then give both budgets the model
 make household-check    # report where either budget differs from it
 make mirror             # split what the rules missed, copy each partner's shares across, once, now
 make mirror DRY_RUN=1   # say what that would change, change nothing
+make feeds              # fetch Up's feed and import it, once, now (section 11)
+make feeds DRY_RUN=1    # fetch it, and say what the import would add
 make settle             # who owes whom, from both budgets
 ```
 
 With `HOUSEHOLD_MIRROR=true`, `personal-household.timer` runs the mirror
-every 15 minutes and reports a failure to `ALERT_URL`.
+every 15 minutes, with Up's feed first while `HOUSEHOLD_UP=true`, and
+reports a failure to `ALERT_URL`.
 
 ## 1. The model
 
@@ -304,9 +310,9 @@ it by name and moves its copies' import IDs over at the next run, tested.
 
 None of Actual's bank-sync providers serves an Australian bank, so every
 statement is a file each of you downloads from internet banking and imports
-(**Import** in the account's register). docs/plans/bank-feeds.md proposes
-feeding Up through its own API, and CommBank and ANZ through open banking;
-it is not built.
+(**Import** in the account's register), but for Up, whose own API can feed
+it instead (section 11). docs/plans/bank-feeds.md proposes CommBank and ANZ
+through open banking; that is not built.
 
 - **At least weekly**, every account in `HOUSEHOLD_<X>_ACCOUNTS`. A
   settlement one budget holds and the other has not matched for 14 days
@@ -394,7 +400,7 @@ reference elsewhere stays right; the gaps are deliberate.
 | P2 | `transfer is false` as a condition | never matches a new or imported transaction, whose transfer is unset until it is saved, so the rule never fires | rule S tests the account instead |
 | P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter; leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
 | P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
-| P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
+| P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase, and Up's feed every split line in a fed account before it imports. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
 | P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules and the job match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
 | P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.10.0 source) | section 3, Privacy |
@@ -430,6 +436,8 @@ make settle
 | `another run has held ... household.lock` | a run by hand outlasted the five-minute wait, or one is stuck | `docker ps` for a `personal-household-run-*` container |
 | `personal-actual is exited` (or `starting`, `unhealthy`) | Actual is down; the job never starts it | `make up` |
 | `... shares changed during this run` (note) | someone edited the payer's budget mid-run | nothing: the next run copies it |
+
+What Up's feed says when it fails, and what to do, is in section 11.
 
 ## 9. Upgrading in lockstep
 
@@ -505,3 +513,128 @@ losing anything: the budgets stay the household's either way.
   Australian bank.
 - **IHateMoney** has the one documented API of the three, so a job could
   feed it from Actual, at the cost of a shared-password page.
+
+## 11. Up's feed
+
+For a partner who banks with Up, the job can read their transactions from
+Up's own API instead of a statement they download, and import them into
+their own budget before every mirror run. CommBank and ANZ offer a household
+no such API; docs/plans/bank-feeds.md weighs open banking for them.
+
+**Two containers, by what each holds.** `up-fetch` runs on
+`personal_direct`, which reaches the internet and nothing at home, Actual
+included. It holds each fed partner's Up token and nothing of Actual's, and
+asks `api.up.com.au`, with GET requests alone, for the accounts that partner
+names: their settled transactions from the last 30 days, once a day the last
+90, never before the partner's cut-over date, and every hold, for the
+balance check below. It writes one file per partner to
+`CONFIG_ROOT/household/feeds/<A|B>`, mode 0600, and mounts nothing else.
+Then the job, on `personal_apps`, with Actual's token and no Up token,
+imports what the files hold into each partner's budget and deletes them.
+`scripts/household.sh` runs the two in that order, for `make feeds`, and for
+every mirror run while `HOUSEHOLD_UP=true`: the mirror then splits and copies
+what the feed brought, in the same run.
+
+**What lands in your budget.** A row per settled Up transaction, imported as
+a statement's would be, so your own rules and rules S, G and T run on it:
+
+| Field | From Up |
+|---|---|
+| Date | the day it was paid, where you live (`TZ`), not the day it settled |
+| Amount | in Australian dollars, as Up charged it |
+| Payee | Up's name for the merchant or person, as Up writes it |
+| Import payee, which rule T reads | the merchant's own text, or that name, then a payment's message, where a settlement's reference is |
+| Notes | your note in Up, a payment's message, a foreign purchase's amount in its currency, and Up's category as a tag such as `#up-groceries` (`HOUSEHOLD_UP_TAGS`) |
+| Category | none: yours, or your rules', as for a statement |
+| Cleared | yes |
+
+- **Settled alone.** A hold often settles at another amount, fuel, a hotel
+  or a foreign purchase, and Actual keeps a row's first amount at a later
+  import; split by then, the lines would no longer add up (P3). A purchase
+  appears once Up settles it, usually within a day or two.
+- **Each once.** A row whose Up ID the account holds is never imported
+  again, even deleted: delete one and it stays deleted. Edit an imported row
+  freely; the feed never writes to it again.
+- **Typed first.** A purchase you typed by hand before Up settled it, at the
+  same amount within a week, is taken as Up's: it gains Up's ID and is
+  cleared, keeps what you typed, and is not doubled.
+- **Transfers between your fed accounts**, Round Ups included, are one
+  transfer each in Actual, both sides carrying Up's IDs.
+- **Cashback** is a row of its own, paid in beside the purchase.
+- **Split lines** in a fed account are given an import ID before each
+  import, as the mirror gives those of shares, so that no new purchase
+  vanishes into one (P5).
+- **Settling up from Up**: type the agreed reference in the payment's
+  message. Up keeps it there, and rule T finds it.
+- An account you do not list is never read.
+
+**Setting it up**, for each partner fed:
+
+1. In the Up app, under Data sharing, make a personal access token. It moves
+   no money; besides reading, it can change a transaction's category and tags
+   in Up, and Up's webhooks, which the feed, sending GET requests alone, never
+   asks.
+2. `.env`; `make validate` checks each value, and a partner is fed with all
+   three of theirs or none.
+
+| Variable | Example | What it is |
+|---|---|---|
+| `HOUSEHOLD_UP` | `true` | fetch and import before every mirror run; `make feeds` runs it whatever this says |
+| `HOUSEHOLD_UP_TAGS` | `true` | Up's category as a tag in the notes; it chooses no category of yours |
+| `HOUSEHOLD_A_UP_TOKEN` | `up:yeah:...` | A's token, from step 1 |
+| `HOUSEHOLD_A_UP_ACCOUNTS` | `Spending=Up Everyday,Bills=Up Bills` | `Up name=Actual name`, comma-separated: each Up account by its name in the app, and the account in A's budget it feeds; never an IOU account |
+| `HOUSEHOLD_A_UP_SINCE` | `2026-11-01` | the cut-over: the day after the last Up statement A imported by hand. Nothing dated earlier is read or imported |
+| `HOUSEHOLD_B_UP_...` | | the same three for B |
+
+3. `make household`, which builds the image `up-fetch` runs too.
+4. `make feeds DRY_RUN=1`: it fetches, then says for each account how many
+   transactions it would add and how many it would match to rows already
+   there, imports nothing and leaves the files for the next run. A transfer
+   between two fed accounts counts as two additions here; the run itself
+   matches the second side. Then `make feeds`.
+5. `HOUSEHOLD_UP=true`. The timer's next mirror run fetches first; no
+   `make reload` is needed.
+
+A purchase dated before the cut-over that settled after your last statement
+was downloaded is in neither: type it by hand. The balance check finds it.
+
+**The balance check.** After each import, the job compares every fed
+account's balance in Actual with Up's, less what Up holds, and notes each
+account where they differ, never by how much. A transaction is then
+missing, deleted or from before the cut-over and never typed in; or doubled,
+typed by hand and not matched; or in Actual and not in Up. `make feeds`
+shows it at once.
+
+**When it fails.** Each partner is fetched and imported apart: one failing
+leaves the other's to finish, and the mirror runs all the same on what
+earlier fetches brought. A failure fails the run, which alerts as in section
+8; while the timer runs the feed, `make smoke` fails when a partner's last
+fetch is more than six hours old or a file has waited a day.
+
+| The run says | Meaning | What to do |
+|---|---|---|
+| `Up refused HOUSEHOLD_<X>_UP_TOKEN` | the token was revoked, or mistyped | step 1 again, and the new token in `.env` |
+| `Up did not answer for ...; the next run tries again` (note) | Up was out of reach for one run | nothing |
+| `Up has not answered for ... since ...` | out of reach for two hours or more | Up's own status, and the VM's internet |
+| `...'s Up has no account named ...: its accounts are ...` | an account renamed in the Up app | correct `HOUSEHOLD_<X>_UP_ACCOUNTS` |
+| `...'s Up has two accounts named ...` | two Up accounts share a name | rename one in the app |
+| `the budget "..." has no open account ... for Up's ...` | the Actual account was renamed or closed; the files wait | correct the account or `.env` |
+| `Up's answer differs from its published API at ...` | Up changed a field the feed reads; nothing was written | the job needs changing: tools/household/src/up.js |
+| `... is not a feed this job reads, at ...` | a file in `CONFIG_ROOT/household/feeds` is not one `up-fetch` wrote | delete it; the next fetch reads those days again |
+| `... the balance in Actual differs from Up's without its holds` (note) | the balance check, above | find the transaction |
+| `... no longer in HOUSEHOLD_<X>_UP_ACCOUNTS: left out` (note) | an account taken out of `.env` while its files waited | nothing |
+
+**Revoking and stopping.** Revoke a token in the Up app at any time; the
+next run then fails, naming it. Empty a partner's three values to stop
+feeding them; what was imported stays.
+
+**What it trusts.** `up-fetch` can read the fed partners' Up transactions,
+and reach the internet with them, but holds no way into Actual and mounts the
+feeds folder alone; the job, which holds Actual's token, reaches no
+internet. `make validate` holds the two apart: the images, networks, mounts
+and which secrets each is given. The tokens live in `.env`, mode 0600, with
+the job's own; neither container prints one, nor any amount or payee. Up
+calls its API beta, for personal use: `up-fetch` checks every field it reads
+against the published API, and fails naming the field, never its value, if
+one changes. Tested end to end against a stand-in for Up's API and
+actual-server 26.10.0 (`tools/household/README.md`).

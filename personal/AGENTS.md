@@ -83,6 +83,12 @@ VM only encrypted.
 - [x] `docker0` held to `personal_direct`'s rule, the resolvers and the
       internet; `daemon.json` merged, never replaced; Monica's mail on 465
       by default (section 5)
+- [x] Up's feed: each fed partner's settled Up transactions fetched by
+      `up-fetch` on `personal_direct`, which holds no way into Actual, and
+      imported by the job, which holds no Up token (invariant 18); run end
+      to end against a stand-in for Up's API and actual-server 26.10.0,
+      from source and through the image (section 8); not against Up itself
+      (section 7, item 38)
 
 ---
 
@@ -97,7 +103,7 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
                  ▼                                                          ▼
  personal_direct, icc off                               personal_ingress, icc off
  linkding 172.29.1.11  wallos 172.29.1.12               actual 172.29.2.10
- ghostfolio 172.29.1.13                                 monica 172.29.2.14
+ ghostfolio 172.29.1.13  up-fetch, run only             monica 172.29.2.14
                  │                                      monica-scheduler 172.29.2.15
                  │                                                          │
                  ▼ the internet; DNS_SERVERS;                               ▼ .10: the Pi's 443
@@ -114,7 +120,7 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
 |---|---|---|---|---|---|
-| `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet; DNS to `DNS_SERVERS`; the Pi's 443 from linkding's, Wallos's and Ghostfolio's fixed addresses alone; no other address at home |
+| `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet, up-fetch's Up API among it, from a dynamic address while it runs; DNS to `DNS_SERVERS`; the Pi's 443 from linkding's, Wallos's and Ghostfolio's fixed addresses alone; no other address at home |
 | `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from Actual's fixed address, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Monica's two: it exists so a container can publish a port |
 | `personal_apps` | `pers-apps` | 172.29.3.0/24, .128/25 | yes | on | none: Actual and the household job |
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |
@@ -207,9 +213,11 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
     together**: the `actual-server` pin, `package.json`, `package-lock.json`
     and the `personal-household:<version>` tag are one version.
     `validate.sh` and `check-tags.sh` both fail them apart.
-11. **`jobs` is run-only.** Its service is never started by `up`: never in
-    `COMPOSE_PROFILES`, `restart: "no"`, no ports, internal networks alone.
-    `validate.sh` checks all four.
+11. **`jobs` is run-only.** Its two services, the household job and Up's
+    fetch, are never started by `up`: never in `COMPOSE_PROFILES`,
+    `restart: "no"`, no ports; the job on internal networks alone, the
+    fetch on `personal_direct` alone (invariant 18). `validate.sh` checks
+    all four.
 12. **`.env` is never committed, never archived in plaintext**, and holds
     plain `KEY=value` lines only; `load_env` parses it literally, never by
     sourcing it. Every archive carries it encrypted to
@@ -273,9 +281,26 @@ addresses `PERSONAL_FIXED` there, and the ports each app publishes on
     a `Shared` category without `#theirs` or tagged `#theirs`; never a
     split, a split's line, a transfer, a starting balance, a zero amount,
     or a row in the IOU account. Never the API's
-    `updateTransaction` on a split (actualbudget/actual#9104). The harness
-    in `tools/household/test` holds each against actual-server 26.10.0, the
-    rows it must leave alone among them (section 5).
+    `updateTransaction` on a split (actualbudget/actual#9104). Up's feed
+    imports into the accounts `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, through
+    Actual's own import, which gives a row typed by hand, or a transfer's
+    far side, the matching transaction's ID, and stamps those accounts'
+    split lines (invariant 18). The harness in `tools/household/test` holds
+    each against actual-server 26.10.0, the rows it must leave alone among
+    them (section 5).
+18. **Up's feed is split by what each half holds, and `validate.sh` holds
+    the split.** `up-fetch` is the household job's own image, never
+    pulled, with `node /app/src/up-fetch.js` as its entrypoint, on
+    `personal_direct` alone, mounting `CONFIG_ROOT/household/feeds` at
+    `/feeds` and nothing else, on a read-only root, and given no
+    `HOUSEHOLD_TOKEN`, `ACTUAL_SERVER_URL` or budget password; the job,
+    also read-only, is given no Up token. An `up-fetch` that reached Actual
+    or held its token would put both budgets one hop from the internet; a
+    job holding an Up token would put that token one hop from Actual's
+    compromise. The feed imports settled transactions alone, never one
+    whose Up ID the account already holds, deleted or not, and stamps every
+    split line in a fed account that an import could merge into, first;
+    `tools/household/test/up.test.mjs` holds each.
 
 ---
 
@@ -396,6 +421,7 @@ The contract, all of it:
 | **The mirror's own guards**: it writes only rows whose import ID starts `mirror:`, in the IOU account, on or after `HOUSEHOLD_SINCE`, through the awaited `transactions-batch-update`, and elsewhere only split lines' import IDs and the splits the next row describes (section 3, invariant 17); copies are found again by the share's leg ID alone, and filed in the receiving budget's `Shared` category of the share's category name before any other of that name; a settlement one side holds and the other has not matched is pending for 14 days, matched at the opposite amount within 7, judged until 21 days old and read from 28 days back; rule T also tests the account; converge recognises its rules by what they do, and names a rule that makes whole transactions transfers with the IOU account without being T as the model has it, making no second T beside it | The batch the UI uses is awaited, where the API's `updateTransaction` on a split's lines loses the transfer (actualbudget/actual#9104), and it runs no rules on a copy and never merges one into a hand-typed row, as `importTransactions` would. Encrypting a budget or resetting its sync changes its sync ID, which would otherwise duplicate every copy: run, a re-key reported 0 added and every copy changed. Actual keeps a category's name unique only within its group (26.9.0 and 26.10.0, run), and a share comes from the payer's `Shared` group, so its copy belongs in the receiver's. The design asked for a strict zero; each partner imports their own statement at their own pace, so a strict check would fail every fifteen minutes between the two imports, and any difference no settlement explains still fails at once. The two banks may date one transfer up to a week apart, so settlements are read a week further back than any is judged: read from the first day judged alone, a transfer dated two days apart lost its older side first and failed as unmatched with both accounts at 0. One never matched and older than 21 days is left to the balances, where it still fails as a difference. T's account test keeps a row in the IOU account from becoming a transfer to itself. Actual's rules carry no name, so S, G and T are known by their conditions and actions, and converge refuses to create S or G beside another rule that splits into a transfer (docs/06-household.md, pitfall P1). A T changed past recognising, a condition deleted or its stage moved, is not taken for T, since a household's own second settlement rule looks the same and would be rewritten; it is named instead, as a note beside T and as a failure with none, where a T made beside it would leave the changed one, its text condition gone perhaps, making every transaction on those accounts a settlement. Ten mutations of these guards each made the harness fail, and the three cases added after review each failed on the code before them (section 8) | Writing through `updateTransaction` corrupts splits; keying copies by sync ID duplicates every one at the next encryption; a flat map of names files a copy in whichever group sorts last; a strict zero alerts between every two imports; a read window no wider than the judged one fails a settlement the two banks dated apart; matching rules by ID loses them at the next restore of either budget; a second T beside a changed one hides it |
 | **Each mirror run first splits, as rule S or G would, the shared purchases the rules never saw**, before it reads the shares | Actual runs rules only on a transaction being created or imported, at 26.9.0 and 26.10.0 alike: the web interface's `TransactionsTable` `onSave` asks for `rules-run` for a row with a temporary ID alone, the phone's `TransactionEdit` the same, and the engine's `batchUpdateTransactions` runs none (read in both; 26.10.0's faster batch, actualbudget/actual#8944, reads the accounts only when an edit sets one, and runs no rule either). An Australian bank's OFX or CSV arrives uncategorised, so a purchase categorised or tagged `#theirs` afterwards stayed whole: no share, no copy, and the zero-sum check still agreed. The harness reproduced it against 26.9.0 before the fix: purchases categorised afterwards through the batch and through `updateTransaction`, and one tagged afterwards, stayed whole and uncopied, while the mirror copied their twins categorised at import and printed that the accounts agree. So `split.js` splits every whole purchase on `HOUSEHOLD_<X>_ACCOUNTS`, dated on or after `HOUSEHOLD_SINCE`, whose category is in `Shared` and whose notes lack `#theirs` (S), or whose notes carry the tag `#theirs`, matched as rule G's `hasTags` matches it, in any case (G); never a split, a split's line, a transfer, a starting balance, a zero amount, or a row in the IOU account, which `config.js` refuses in the list and the code filters again. Line 1 is `Math.round(amount * share / 100)`, or 0 for `#theirs`, in the purchase's category; line 2 the rest, with the IOU account's transfer payee and the note `<partner>'s share`, the sort orders 0 and -1 a rule's split carries; each line has the import ID `<the purchase's import ID or ID>#1` or `#2` from the start (actualbudget/actual#4805). The purchase keeps its payee, as one split in the interface does, where a rule's split at import blanks it. It writes through the awaited `transactions-batch-update`, so Actual makes the transfer's other end; `--dry-run` writes nothing, counts the splits, and adds their shares to the copies and the agreement check; a run logs counts alone. `mirror` therefore needs `HOUSEHOLD_SPLIT` and `HOUSEHOLD_<X>_ACCOUNTS` as well (`NEEDS` in `config.js`), and fails naming a listed account or a `Shared` group it cannot find. Tested: the job's splits equal their twins' rule splits line for line, rounding included, and their copies land in both budgets; the rows it must leave alone stayed as they were, and a rerun changed nothing (section 8). Decided on 2026-10-10 | Reverted, nothing categorised or tagged after its import is shared, which with Australian statements is most of it, and nothing alerts: the two IOU accounts still agree over the missing shares |
 | **`actual-bot` leaves `personal`, and is deactivated in Authentik, once its token is read** | The job needs one session in Actual, made by one sign-in through Authentik, and nothing else of the gateway's. In `personal` the bot would get the couple's Wallos account, through the `wallos_account` claim every member gets, a linkding account of its own at a sign-in, and forward authentication into Ghostfolio and Monica: an account no person uses, whose password and second factor are one more way into all of it. Its token keeps working: Actual's `validateSession` checks a token against its own `sessions` joined to `users.enabled` alone (`account-db` at 26.9.0, read, not run against Authentik), and the job reaches Actual over `personal_apps`, past neither Traefik nor Authentik. It is activated and added again only to make a new token, then taken out again. The job's access is taken away in Actual, by disabling the bot under User Directory, which deletes its sessions (read). docs/06-household.md, section 3, is the only place that describes it. Decided on 2026-10-10 | Left in `personal`, the bot's sign-in reaches the couple's Wallos account and linkding, and passes forward auth to Ghostfolio and Monica |
+| **Up's feed: settled transactions alone, each once, in two containers by what each holds**, built on 2026-10-27 from docs/plans/bank-feeds.md with its decisions 1 to 3 as proposed: the day paid in `TZ` as the date, Up's categories as tags (`HOUSEHOLD_UP_TAGS`), choosing none of the household's | Up's personal access token gives each partner their own transactions with no download, which no other Australian bank offers a household. The fetch needs the internet and the Up tokens, the job Actual and its token, and neither needs the other's, so each runs with half: `up-fetch` on `personal_direct`, the job on `personal_apps`, meeting in files the job reads as strictly as `up-fetch` reads Up (invariant 18). Actual's import keeps a matched row's amount and date (`reconcileTransactions` at 26.10.0), so a hold would keep its first amount after settling at another, and a shared purchase's lines would no longer add up (P3): settled transactions alone. Meeting a row already there, it fills in what the row lacks, and a split purchase always lacks a category, as Actual's views show none on a split's parent: in the stand-in run every split purchase was written again at every run, so a row whose Up ID the account holds, deleted or not, is never imported again, read with `splits: 'all'`, as ActualQL's default leaves a split's parent out. Each side of a transfer between fed accounts carries the other's transfer payee, so the first makes the second and Actual's import matches it; split lines are stamped before each import (P5). A fetch that fails fails the run, and the import and the mirror go on with what earlier fetches brought; Up out of reach is a note for two hours. Up calls the API beta: every field the feed uses is checked against the published API, a change failing the run by the field's path. Mapped to budget categories, Up's would choose `Shared` ones too, and with them the splits (section 8) | Importing held transactions leaves a hold's amount after it settles and breaks a shared purchase's split; `up-fetch` given Actual's token, network or the budgets' directory puts both budgets one hop from the internet; re-importing what is there rewrites every split purchase every 15 minutes and refills what the household emptied; dropping the stamps lets a new purchase vanish into a split's line |
 | The household job **runs with `--no-deps`, as `PUID`, on `personal_apps` alone, once Actual is healthy** | Without `--no-deps`, Compose starts Actual for a run, or recreates it whenever `.env` changed since the last `make up`: a timer would then restart the budget server every fifteen minutes. `household.sh` checks instead that `personal-actual` is running and healthy, reading its state before its health, since a stopped container keeps the last health it had, and fails naming the state. A session token is checked against Actual's own database alone, so the job needs neither Traefik nor Authentik, nor any way out of the VM | A run that starts or recreates Actual takes the budgets down under whoever is using them |
 | **No end-to-end encryption on the two budgets by default** | The job downloads both budgets whole to copy shares between them, so with encryption on it needs each budget's password in `.env`, on this VM, which is most of what the encryption protects against here. Actual's owner, an administrator, can open every budget on the server either way. The disk, the encrypted archives and the binding to `personal` do that work instead; `HOUSEHOLD_A_E2E_PASSWORD` and `HOUSEHOLD_B_E2E_PASSWORD` are there for an owner who accepts the trade (docs/06-household.md, section 3). Turning encryption on was run: the job found the budget by name and moved its copies over | Encryption with the passwords in `.env` adds a key to steal beside the data it opens, and without them the mirror stops |
 | **The household job's API is the server's exact version**: `@actual-app/api` pinned in `package.json` and `package-lock.json`, the image tagged `personal-household:<server version>`, built here from Node 24 on Alpine | The API runs Actual's budget engine itself, and one release apart it can refuse the server's migrations or its sync messages. The lock file pins every package beneath it with its integrity hash, and `npm ci` installs exactly that; a package beneath the API moves only within the range the package above it declares, as `npm update` moves it, and only once the harness passes (uuid 14.0.2 to 14.0.3 on 2026-10-22, its published code the same, section 8). `better-sqlite3` 13, beneath the API since 26.10.0, carries its prebuilt binary for musl in its own package, built against Node-API 10, so the image carries no compiler; `tools/household/.npmrc` runs no package's install script, since npm would otherwise run node-gyp over its `binding.gyp`, which needs a Python the image lacks: the first build at 26.10.0 failed so on Node 22, and an `npm ci` without it on Node 24 failed the same way on 2026-10-22. Node is held at 24 in `check-tags.sh`, an LTS line: the API and `better-sqlite3` ask for 22 or later, and the job is built and tested on 24, which it moved to from 22.23.3 on 2026-10-22, the harness passing from source and through the image as the stack runs it (section 8); 26 becomes an LTS line on 2026-10-28, and an odd line never is one. Moved from 26.9.0 to 26.10.0 on 2026-10-10, the only release between them, whose notes name no breaking change: it adds a migration to each budget's own database (`messages_pending`), defers sync messages for a table or column it does not know where 26.9.0 failed the sync, speeds the batch the job writes through and the rules on import, lets split formulas read the parent's fields, and reads `ACTUAL_OPENID_CLIENT_SECRET_FILE` (above); its web interface also fetches a news feed from raw.githubusercontent.com every six hours, from each browser and not the server, beside the newest-release check it already made of api.github.com, each a browser's setting (docs/03-services.md; read in the web bundle, not run). The server's accounts, sessions, OpenID and sync endpoints are 26.9.0's line for line, but for that variable (the images' bundles diffed). Run: the harness, 33 of 33 from source and through the image; the stack's own settings, healthy; 26.9.0's data upgraded in place, its sessions, sign-ins and the bot's access to a budget intact (section 8). `setup.sh`'s stack step builds the image every run, since the tag names the server, not the job's code: a cached build that nothing changed takes seconds | A server pin moved alone leaves the job one release apart; an image built only when missing runs code older than the checkout; without `.npmrc` the build fails on the VM; a pin moved back meets the job's copies of the budgets migrated by the newer release, which the older API refuses until they are removed (docs/06-household.md, section 9) |
@@ -866,6 +892,14 @@ section 9).
     process running on the API's own handles until it is killed, the server
     removed after a minute (section 8). Eleven whole runs against the
     server's image on 2026-10-17 did not do it again either.
+38. **Up's feed was not run against Up.** Its stand-in serves what Up's
+    published API and tim-smart's sync describe: round-ups as transactions
+    of their own, "Round Up", a transfer to the saver; cashback inside the
+    purchase it paid back; a payment's reference in its `message`. Where
+    the app makes a token, under Data sharing, is from search results. The
+    first real month, and a week of dry runs beside the statements imported
+    by hand (docs/plans/bank-feeds.md, section 12), settle each; meanwhile
+    the balance check notes any account where the stand-in was wrong.
 
 ---
 
@@ -2383,6 +2417,43 @@ every run.
     docs/04-services.md have them. Nothing was changed.
   - `validate.sh` with the contract's `personal.env`, before and after: 16
     OK and no FAIL, its output the same.
+- On 2026-10-27, Up's feed was built from docs/plans/bank-feeds.md, its
+  phases 0 and 1 (section 5): `up-fetch`, the job's `feeds` phase and
+  command, `make feeds`, and their checks in `validate.sh` and `smoke.sh`.
+  - `tools/household/test/up.test.mjs`, against a stand-in for Up's API on
+    a loopback port and actual-server 26.10.0: 19 of 19, and the whole
+    suite 52 of 52, from source and again with each step in the built
+    image, read-only with every capability dropped, `up-fetch` on the
+    host's network. The image was built as on 2026-10-22, `npm ci` reading
+    an npm cache filled from the lock on the host, `--offline` (section 7,
+    item 5).
+  - What the first runs found, each fixed and then held by a step: Actual's
+    import counts a split's lines among the rows it adds; re-importing a
+    row already there wrote a split purchase's category again at every
+    run, as Actual's views show none on a split's parent (`CASE WHEN
+    _.isParent = 1 THEN NULL` in `v_transactions_internal`), and counted it
+    matched; and ActualQL's default `inline` splits leave a split's parent
+    out, so the first query for the Up IDs already held missed every split
+    purchase. The feed now skips every row whose Up ID the account holds,
+    read with `splits: 'all'` and the deleted rows, and counts Up's rows.
+  - P5's hazard shown on this version: with a split's lines unstamped, a
+    dry run counted a new purchase of a line's amount as a match; stamped
+    first, the run added it.
+  - `validate.sh` with the contract's `personal.env`: 16 OK, no FAIL, its
+    three notes. 23 changes made to fail on purpose, each failing for its
+    own reason alone: `HOUSEHOLD_UP` true with no partner fed, and
+    `HOUSEHOLD_UP` or `HOUSEHOLD_UP_TAGS` neither true nor false; a token
+    alone, a token with a space; accounts malformed, an Up name twice, two
+    into one, one into the IOU account; a cut-over of 2026-02-30, and one
+    written 1/10/2026; `HOUSEHOLD_TOKEN` and a budget password given to
+    up-fetch, an Up token to the job; up-fetch on `personal_apps`, and on
+    both networks; `pull_policy` gone; a second mount, and the whole
+    `household` mounted; another image; another entrypoint; a writable
+    root; up-fetch removed. `HOUSEHOLD_UP` true with the mirror off is a
+    note. ShellCheck finds nothing at warning level, and the gateway's
+    sibling checks, with this checkout beside it, pass as before.
+  - Not run: Up itself (section 7, item 38); `household.sh`'s fetch and
+    `smoke.sh`'s Up block against a running stack; the build on the VM.
 - Read, not run: Actual's interface menus named in docs/06-household.md, and
   its category learning, pitfall P11 there, whose threshold is from the
   26.9.0 and 26.10.0 sources; MariaDB's automatic upgrade of its system

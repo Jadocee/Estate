@@ -11,13 +11,26 @@
 #                                              differs from it, change nothing
 #   ./scripts/household.sh mirror [--dry-run]  copy each partner's shares into
 #                                              the other's IOU account, then
-#                                              check the two agree
+#                                              check the two agree; while
+#                                              HOUSEHOLD_UP is true, fetch
+#                                              and import Up's feed first
+#   ./scripts/household.sh feeds [--dry-run]   fetch each fed partner's Up
+#                                              transactions and import them,
+#                                              and nothing else
 #   ./scripts/household.sh balance             say who owes whom
 #
-# make household, make household-check, make mirror and make settle run these;
-# personal-household.timer runs mirror every 15 minutes while HOUSEHOLD_MIRROR
-# is true (scripts/schedule.sh), and a failure, the two IOU accounts
-# disagreeing included, reaches ALERT_URL through personal-alert@.service.
+# make household, make household-check, make mirror, make feeds and make
+# settle run these; personal-household.timer runs mirror every 15 minutes
+# while HOUSEHOLD_MIRROR is true (scripts/schedule.sh), and a failure, the two
+# IOU accounts disagreeing included, reaches ALERT_URL through
+# personal-alert@.service.
+#
+# Up's feed is two containers, by what each holds (docs/06-household.md,
+# section 11): up-fetch, on personal_direct with the Up tokens and no Actual
+# token, writes CONFIG_ROOT/household/feeds; then the job, on personal_apps
+# with Actual's token and no Up token, imports what is there. A fetch that
+# fails is reported in the exit status, and the import and the mirror run all
+# the same on what earlier fetches brought.
 #
 # The job runs with --no-deps: Compose would otherwise start Actual for it, or
 # recreate it whenever .env has changed since the last make up, and a timer
@@ -36,14 +49,14 @@ cd "${ROOT}"
 source "${ROOT}/scripts/lib.sh"
 
 usage() {
-  echo "usage: $0 build | converge | check | mirror [--dry-run] | balance" >&2
+  echo "usage: $0 build | converge | check | mirror [--dry-run] | feeds [--dry-run] | balance" >&2
   exit 2
 }
 command="${1:-}"
 (( $# )) && shift
 case "${command}" in
   build|converge|check|balance) (( $# == 0 )) || usage ;;
-  mirror) [[ $# -eq 0 || ( $# -eq 1 && "$1" == --dry-run ) ]] || usage ;;
+  mirror|feeds) [[ $# -eq 0 || ( $# -eq 1 && "$1" == --dry-run ) ]] || usage ;;
   *) usage ;;
 esac
 load_env "${ROOT}/.env"
@@ -79,6 +92,14 @@ if (( ${#missing[@]} )); then
   say FAIL "${command} needs ${missing[*]} in .env: docs/06-household.md, section 3, says where each comes from" >&2
   exit 2
 fi
+fetch=false
+if [[ "${command}" == feeds || ( "${command}" == mirror && "${HOUSEHOLD_UP:-false}" == true ) ]]; then
+  fetch=true
+  if [[ -z "${HOUSEHOLD_A_UP_TOKEN:-}${HOUSEHOLD_B_UP_TOKEN:-}" ]]; then
+    say FAIL "Up's feed needs HOUSEHOLD_A_UP_TOKEN or HOUSEHOLD_B_UP_TOKEN in .env: docs/06-household.md, section 11, says where each comes from" >&2
+    exit 2
+  fi
+fi
 
 # A stopped container keeps the last health it had, so its state is read first.
 state="$(docker inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}{{else}}{{.State.Status}}{{end}}' personal-actual 2>/dev/null || true)"
@@ -87,8 +108,30 @@ if [[ "${state}" != healthy ]]; then
   exit 1
 fi
 
+fetched=0
+if [[ "${fetch}" == true ]]; then
+  # host-prep.sh makes the feeds' tree; this makes it for an install from
+  # before the feed, as the stack's account, which up-fetch writes as.
+  feeds="${CONFIG_ROOT}/household/feeds"
+  if [[ ! -d "${feeds}" ]]; then
+    if (( EUID == 0 )); then
+      install -d -o "${PUID}" -g "${PGID}" -m 0750 "${feeds}"
+    else
+      install -d -m 0750 "${feeds}"
+    fi
+  fi
+  # up-fetch is never pulled: it is the job's own image, which make household
+  # builds.
+  docker compose --profile jobs run --rm --no-deps -T up-fetch || fetched=$?
+fi
+
 args=("${command}" "$@")
 [[ "${command}" == check ]] && args=(converge --check)
 # -T: no terminal, so the output is the same lines under make and under the
 # timer. Compose builds the image first if it is missing.
-exec docker compose --profile jobs run --rm --no-deps -T household "${args[@]}"
+ran=0
+docker compose --profile jobs run --rm --no-deps -T household "${args[@]}" || ran=$?
+# The job's status first, then the fetch's: a fetch that failed fails the
+# run, though the job's own work went on.
+(( ran )) && exit "${ran}"
+exit "${fetched}"

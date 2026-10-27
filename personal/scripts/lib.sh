@@ -263,7 +263,7 @@ PERSONAL_DATABASES=(
 # Prints one absolute path per line, a parent before what it holds.
 personal_dirs() {
   local app
-  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica-db household; do
+  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica-db household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }

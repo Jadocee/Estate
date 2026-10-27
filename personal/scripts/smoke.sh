@@ -822,4 +822,41 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
   esac
 fi
 
+# Up's feed (docs/06-household.md, section 11), which the mirror's timer
+# fetches and imports before every run. Each fed partner's last successful
+# fetch, from the state file up-fetch writes, and no feed file waiting more
+# than a day: the job deletes each one it has imported, so one left behind
+# is an import that keeps failing.
+if [[ "${HOUSEHOLD_UP:-false}" == true && "${HOUSEHOLD_MIRROR:-false}" != true ]]; then
+  note "Up's feed runs by hand alone while HOUSEHOLD_MIRROR is false (make feeds), so how recent it is goes unchecked"
+elif [[ "${HOUSEHOLD_UP:-false}" == true ]]; then
+  feeds="${CONFIG_ROOT}/household/feeds"
+  for p in A B; do
+    token="HOUSEHOLD_${p}_UP_TOKEN" name="HOUSEHOLD_${p}_NAME"
+    [[ -n "${!token:-}" ]] || continue
+    age="$(python3 -c '
+import datetime, json, sys
+try:
+    last = json.load(open(sys.argv[1]))["lastOk"]
+    then = datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))
+    print(int((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds() // 60))
+except Exception:
+    print("")
+' "${feeds}/${p}/.state.json" 2>/dev/null)"
+    if [[ -z "${age}" ]]; then
+      bad "${!name:-partner ${p}}'s Up feed has never fetched - make feeds, and journalctl -u personal-household.service"
+    elif (( age > 360 )); then
+      bad "${!name:-partner ${p}}'s Up feed last fetched $(( age / 60 )) hours ago - journalctl -u personal-household.service"
+    else
+      pass "${!name:-partner ${p}}'s Up feed last fetched ${age} minutes ago"
+    fi
+  done
+  waiting="$(find "${feeds}" -name 'up-*.json' -mmin +1440 2>/dev/null | wc -l)"
+  if (( waiting )); then
+    bad "${waiting} Up feed file(s) have waited more than a day to be imported - journalctl -u personal-household.service"
+  else
+    pass "no Up feed file has waited more than a day to be imported"
+  fi
+fi
+
 exit "${fail}"

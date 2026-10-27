@@ -1,13 +1,18 @@
 # Bank feeds: Up, CommBank and ANZ into Actual
 
-A plan, proposed on 2026-10-26 and not built. It brings each partner's bank
-transactions into their own budget in Actual (docs/06-household.md) with as
-little downloading as each bank allows: Up through its own API, CommBank and ANZ
+A plan, proposed on 2026-10-26. It brings each partner's bank transactions
+into their own budget in Actual (docs/06-household.md) with as little
+downloading as each bank allows: Up through its own API, CommBank and ANZ
 through open banking if you choose to pay for it, and otherwise by file, as now.
 Actual stays the one ledger. Firefly III was weighed on 2026-10-10 and left out
 (AGENTS.md section 5), and on 2026-10-26 you asked for the service already
 running. Section 10 lists what the two of you decide before anything is built;
 section 11 gives the sources, read on 2026-10-26.
+
+**Built on 2026-10-27: the Up feed, phases 0 and 1**, with decisions 1 to 3 as
+proposed and the open ones left to `.env`. docs/06-household.md, section 11,
+is how it works now; section 12 below says where the build departs from this
+plan, and why. CommBank and ANZ stay on files.
 
 ## 1. What it gives you
 
@@ -383,3 +388,52 @@ repositories where one exists, or from search results, marked so.
     https://subtracker.com.au/blog/download-bank-statement and
     https://invoicedataextraction.com/blog/anz-bank-statement-to-excel (search
     results)
+
+## 12. What the build changed
+
+Built on 2026-10-27 and run end to end against a stand-in for Up's API and
+actual-server 26.10.0 (`tools/household/test/up.test.mjs`, from source and
+through the image). Where it departs from sections 6 to 8:
+
+- **A failed fetch no longer stops the run.** The import and the mirror go on
+  with what earlier fetches brought, and the run still fails, and alerts: one
+  partner's revoked token holds neither the other's feed nor the mirror. Up out
+  of reach (no answer, 429 or a 5xx) is a note for two hours after the last
+  good fetch, and a failure after.
+- **The 90-day read is daily**, not weekly: a transaction settling more than 30
+  days after it was made is in Actual by the next day.
+- **Transfers between fed accounts** are imported from both sides, each with the
+  other account's transfer payee: the first side makes the second, and Actual's
+  own import matches the second side to it, which gives it Up's ID. No stamping
+  pass is needed.
+- **Round-ups** are their own transactions, "Round Up", a transfer from Spending
+  to the saver, as tim-smart's sync reads them, so they come in as any
+  transfer; the purchase's `roundUp` is not read. The synthetic month models
+  that; phase 1's dry runs against a real month confirm it.
+- **Cashback** is a row of its own, `up:<id>:cashback`, paid in beside the
+  purchase, as tim-smart's sync makes it.
+- **Notes** carry your Up note and a payment's message too, before the foreign
+  amount and the tag; payees keep Up's spelling, where Actual's import would
+  title-case them.
+- **A row whose Up ID the account holds is never imported again**, deleted or
+  not. Actual's import, meeting one, fills in what the row lacks, and a split
+  purchase always lacks a category, which Actual shows on its lines alone: the
+  stand-in run showed every split purchase written again at every run.
+- **Split lines are stamped by the feed too.** Every unstamped line in a fed
+  account that an import could match is given its import ID first, so a
+  purchase made by hand, or split with the mirror off, cannot swallow a new one
+  (P5).
+- **The balance check is a note after each import**, naming the account, not a
+  part of `make household-check`.
+- **`make smoke`** fails a partner's last good fetch older than six hours, not
+  one, since up-fetch itself fails after two, and a file waiting a day; with
+  the mirror off, the feed runs by hand and smoke only notes it.
+- **up-fetch is the job's own image with a second entrypoint**, never pulled,
+  so `make check-tags` already covers its base, and `make validate` holds the
+  two apart: up-fetch on `personal_direct` alone, mounting the feeds and
+  nothing else, given no Actual token, URL or password; the job given no Up
+  token.
+
+Not yet done: phase 0's real month, which needs a partner's token, and phase
+1's week of dry runs beside the manual imports, which is yours: section 11 of
+docs/06-household.md, steps 4 and 5.
