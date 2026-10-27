@@ -62,6 +62,10 @@ gateway set `DOZZLE_REMOTE_AGENTS` to this VM's address and 7007, for example
 validate` then compares the pair, the agent's release and its monitor, and
 its `make smoke` asks the agent whether it accepts the pair.
 
+And qui's, for the `qui` profile: the route `qui.${DOMAIN}` on
+`chain-admin`, and its application in Authentik, which admits
+`gateway-admins` alone, as every admin route's does.
+
 ## 3. Configure and install
 
 ```bash
@@ -92,7 +96,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |
-| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 10 below) |
+| `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without; with `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 11 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below); says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory but the pinned plugins and Jellyfin's own, another plugin among it, and removes none of it; it follows `sso`, which replaces the SSO plugin's previous version once its pin moves |
 | `dashboard` | you | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below); says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
@@ -215,7 +219,18 @@ Authentik session first and then for the app's own login.
    Tdarr if you like; the key keeps its access to the API, which the internal
    node and `make smoke` use. Libraries under `/data/media`, the transcode
    cache at `/temp`.
-10. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
+10. **qui** (`qui`) - add `qui` to `COMPOSE_PROFILES` and `make reload`: the
+   `env` step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`, and the `stack`
+   step makes qui's one account, `QUI_USER`, on a one-off that publishes
+   nothing, before qui first serves anyone: its setup page would make it for
+   whoever opened it first. Sign in at `https://qui.${DOMAIN}` with the two;
+   a password changed in qui stays, and `.env`'s is then only the first. In
+   Settings, Instances, add qBittorrent at `http://qbittorrent:8080`, with
+   Authentication Type API Key and `QBITTORRENT_API_KEY` from `.env`, and
+   leave Local Filesystem Access off: qui does not see `DATA_ROOT`
+   (docs/03-services.md). On the Pi, add `qui` to the gateway's
+   `MEDIA_PROFILES` and `make reload` there, so Uptime Kuma watches it.
+11. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each
    at their route, each with its own login. docs/03-services.md lists every
    address one app is given for another, always a name and never
@@ -224,7 +239,7 @@ Authentik session first and then for the app's own login.
    keys, put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
    check fails without it, since it reads each action's seeding limits
    (docs/03-services.md, seeding).
-11. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
+12. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
    a local Jellyfin account for it - a program's, the one other local account -
    in `JANITORR_JELLYFIN_USER` and
    `JANITORR_JELLYFIN_PASSWORD`, `SEERR_API_KEY` and `JELLYSTAT_API_KEY` if

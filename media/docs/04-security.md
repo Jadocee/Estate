@@ -40,6 +40,9 @@ it. This repository does.
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
 | Lidarr's plugin folder an empty, read-only tmpfs | anything holding Lidarr's API key, Homarr, Unpackerr and Decluttarr among them, installing a plugin from GitHub that Lidarr would run, with the whole library writable, at its next start | `validate.sh` fails the tmpfs missing or writable |
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
+| qui's account made by `qui-account.sh` before qui first serves anyone, through its own `create-user` on a one-off | its setup page making the one account for whoever opens it first: a container on `media_ingress` or `media_apps`, or anything on the Pi | smoke test: `/api/auth/check-setup` says none is required; run with the page open, the script stopped qui and made the account, and setup was then refused |
+| qui's configuration the repository's, read-only, whose External Programs allow list names only a path under `/dev/null` | anyone signed in to qui, or an automation, starting any program in its container, which runs whatever path its settings name while the list is empty | `validate.sh` reads the file, the mount and the command; run, a program was refused as it was made and as it was started, and ran under the control's empty list |
+| qui asks for nothing outside: no release check, self-update or tracker icons, and a Host allowlist of `qui.${DOMAIN}` and `VM_MEDIA_HOST` | requests to api.autobrr.com, GitHub and each tracker's site; a page served under any other name, as a DNS rebinding needs | `validate.sh`; run, another Host was answered 400 |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
@@ -68,17 +71,18 @@ approved it.
 
 So the forward-auth layer is not the only lock, and the admin apps keep their
 own logins behind it: the gateway's peer drop closes the WireGuard half, but
-every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed at Forms
-authentication, required for every address, by environment variable; the
-setting cannot be relaxed in their UIs. Tdarr's authentication is switched on
-the same way, with its internal node given the API key it then needs.
-qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr and Dispatcharr
-have logins of their own, and Homarr signs its users in through Authentik
-itself. Bazarr ships without one, and with none hands its API key to anyone
-who opens it: turn it on (docs/02-install.md); `make smoke` fails until it
-is. And the gateway closes the gap from its side as well, by refusing
-WireGuard peers everything on `VM_MEDIA_HOST`, SSH included, as on every other
-address at home, so they reach the stack through Traefik and nothing else.
+every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed
+at Forms authentication, required for every address, by environment variable;
+the setting cannot be relaxed in their UIs. Tdarr's authentication is switched
+on the same way, with its internal node given the API key it then needs.
+qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr, Dispatcharr and
+qui have logins of their own, qui's made before it serves anyone, and Homarr
+signs its users in through Authentik itself. Bazarr ships without one, and
+with none hands its API key to anyone who opens it: turn it on
+(docs/02-install.md); `make smoke` fails until it is. And the gateway closes
+the gap from its side as well, by refusing WireGuard peers everything on
+`VM_MEDIA_HOST`, SSH included, as on every other address at home, so they
+reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -258,11 +262,11 @@ and an update here, and the container kept running. Since Dozzle v11.3.3
 the agent's own log names each such request, with the address of the hub
 that made it, and here the proxy's refusal.
 
-**The network.** The agent is on `media_ingress`, whose traffic out of the
-VM the firewall drops, and 7007, like every published port, admits the Pi
-alone. A hub sends its agents its notification rules and its Dozzle Cloud
-link. From here the link reaches nothing, and a webhook, which Dozzle sends
-to any private address, reaches only Homarr and Jellystat beside it on
+**The network.** The agent is on `media_ingress`, whose traffic out of the VM
+the firewall drops, and 7007, like every published port, admits the Pi alone.
+A hub sends its agents its notification rules and its Dozzle Cloud link. From
+here the link reaches nothing, and a webhook, which Dozzle sends to any
+private address, reaches only Homarr, Jellystat and qui beside it on
 `media_ingress`, whose ports the Pi reaches already.
 
 What it costs: inspect carries each container's environment, so every value

@@ -19,6 +19,7 @@ validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
 
 up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables
 	@./scripts/homarr.sh --bootstrap
+	@./scripts/qui-account.sh
 	$(COMPOSE) up -d --remove-orphans
 
 down: ## Stop the stack, keeping all state
@@ -28,6 +29,7 @@ down: ## Stop the stack, keeping all state
 # restart: true, so the whole namespace moves together.
 restart: tunnel-key ## Recreate every container
 	@./scripts/homarr.sh --bootstrap
+	@./scripts/qui-account.sh
 	$(COMPOSE) up -d --force-recreate --remove-orphans
 
 pull: ## Pull the pinned images
@@ -35,6 +37,7 @@ pull: ## Pull the pinned images
 
 update: validate tunnel-key pull ## Pull, then recreate whatever changed
 	@./scripts/homarr.sh --bootstrap
+	@./scripts/qui-account.sh
 	$(COMPOSE) up -d --remove-orphans
 
 # gluetun reads its key from the file host-prep.sh writes, which the host step

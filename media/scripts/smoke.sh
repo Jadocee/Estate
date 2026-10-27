@@ -318,6 +318,17 @@ if profile_on tdarr; then
   fi
 fi
 
+# qui's setup page makes its one account for whoever opens it first
+# (internal/api/handlers/auth.go at v1.33.1); qui-account.sh makes it first.
+if profile_on qui; then
+  qui_setup="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup")" || qui_setup=""
+  case "${qui_setup}" in
+    *'"setupRequired":false'*) pass "qui has its account, so its setup page makes no other" ;;
+    *'"setupRequired":true'*) bad "qui serves its setup page, which makes the account for whoever opens it first: ./scripts/qui-account.sh makes QUI_USER's" ;;
+    *) bad "qui did not answer /api/auth/check-setup at ${VM_MEDIA_HOST}:7476: ${qui_setup:-no answer}" ;;
+  esac
+fi
+
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"
 [[ "${jf}" == "200" ]] && pass "Jellyfin answers /health" || bad "Jellyfin /health answered ${jf}"
 

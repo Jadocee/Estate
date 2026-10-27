@@ -33,6 +33,7 @@ that the download side has no path to the internet but the tunnel.
 | Unpackerr, Decluttarr | `unpack`, `declutter` | none | – |
 | Janitorr | `janitorr` | none | – |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
+| qui, a web interface for qBittorrent | `qui` | none | `qui.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
@@ -60,7 +61,7 @@ flowchart LR
     end
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
-    INGRESS["media_ingress<br/>jellystat, homarr,<br/>dozzle-agent"]
+    INGRESS["media_ingress<br/>jellystat, homarr, qui,<br/>dozzle-agent"]
     APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render,<br/>dozzle-agent and its proxy"]
 
     FW --> GLU
@@ -180,12 +181,13 @@ stacks/
   vpn.yaml                gluetun and its namespace
   library.yaml            Jellyfin
   requests.yaml           Seerr
-  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
+  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, qui, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres
   dashboard.yaml          Homarr
 config/
   static/gluetun/         control-server roles, post-rules, port-forward hook
   static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
+  static/qui/             qui's configuration file, read-only
   templates/              rendered by scripts/render.sh from .env
 scripts/                  setup.sh owns the install order; each script says what it does
 docs/
