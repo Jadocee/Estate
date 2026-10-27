@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Installs the gateway's scheduled host maintenance: log rotation, archive
-# pruning, the nightly backup and the weekly restore drill, the admin
-# dashboard's summaries of CrowdSec and of the pins with an update, the off-box
-# heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's weekly list
-# when GEO_ALLOW is.
+# pruning, the nightly backup, its off-box copy when BACKUP_OFFBOX_REMOTE and
+# BACKUP_AGE_RECIPIENT are set, the weekly restore drill, the daily smoke test,
+# the admin dashboard's summaries of CrowdSec and of the pins with an update,
+# the standby sync once failover is on and both AdGuard accounts are in .env,
+# the off-box heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's
+# weekly list when GEO_ALLOW is.
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design

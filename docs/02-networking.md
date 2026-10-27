@@ -428,8 +428,8 @@ flowchart TB
   RL{"first addressed to 127.0.0.0/8,<br/>before Docker's DNAT?"} -->|"yes"| DL(["drop — loopback is<br/>the host's alone"])
   RL -->|"no"| R1
   R1{"ct status dnat, to @docker_nets<br/>on 53, tcp or udp?"} -->|"yes"| A1(["accept — AdGuard"])
-  R1 -->|"no"| R2{"ct status dnat, to @docker_nets<br/>on 80 or 443?"}
-  R2 -->|"yes"| A2(["accept — Traefik, and nothing else on that network"])
+  R1 -->|"no"| R2{"ct status dnat, to @docker_nets<br/>on tcp 80 or 443, or udp 443?"}
+  R2 -->|"yes"| A2(["accept — Traefik, HTTP/3 included,<br/>and nothing else on that network"])
   R2 -->|"no"| R3{"to @lan_nets, @vpn_nets,<br/>@docker_nets or ${ROUTER_IP}?"}
   R3 -->|"yes"| D1(["drop"])
   R3 -->|"no"| R4{"to 10/8, 100.64/10, 172.16/12,<br/>192.168/16 or 169.254/16?"}

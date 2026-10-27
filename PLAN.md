@@ -114,7 +114,7 @@ In this order. Each step names where its detail lives.
    which Dozzle and Vector can read through their socket proxies, is then a dead
    password, and with TOTP on nothing here logs in with it; a new value in
    `.env` would put the live one back there at the next reload. TOTP alone
-   only slows a holder of the password, since 15.4.0 limits no code guesses
+   only slows a holder of the password, since 15.5.0 limits no code guesses
    (AGENTS.md §5). `sudo make smoke` fails until TOTP is on, and `make smoke`
    while a password Dozzle and Vector can read still opens the account
    (docs/01-install.md, Post-install step 3).

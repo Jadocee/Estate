@@ -284,7 +284,7 @@ Dozzle and Vector through container inspect, which their socket proxies
 serve them. That is the class `PG_PASS` and `WG_ADMIN_PASSWORD` are already in
 (AGENTS.md §5).
 
-**The tool cannot report its own failure.** adguardhome-sync v0.9.4 exits 0
+**The tool cannot report its own failure.** adguardhome-sync v0.9.5 exits 0
 after an origin it could not log in to, a standby that was off, or an action
 abandoned half way. At its default API port it never exits at all. So
 `stacks/dns.yaml` runs it as a profiled service, `standby-sync`, that
@@ -308,7 +308,11 @@ abandoned half way. At its default API port it never exits at all. So
 - every feature switch set globally, as a literal `"false"`. Any
   `REPLICA1_FEATURES_*` variable, even an empty one, turns every feature back
   on for that replica, the Pi's 2.3 million blocklist rules included. The
-  doubled names in the tool's README are never read at all.
+  doubled names in the tool's README are never read at all;
+- a read-only root and no capability. From v0.9.5 the image is Alpine's,
+  with a shell, apk and Go's toolchain beside the binary, where v0.9.4's held
+  the binary alone; the tool writes nothing and needs no capability, and
+  `make validate` fails either missing.
 
 `standby-sync.sh` is what decides whether a run worked. It refuses to start
 without a readable `STANDBY_ADGUARD_CERT`, and its own reads of the standby
@@ -557,7 +561,9 @@ through it. What surrounds it:
    adapter's MAC. The router's client list shows the MAC once the Zero has
    booted; reboot it afterwards so it takes the reserved address before its
    firewall step makes that address static. Keep it, and `${DNS_VIP}`, outside
-   the DHCP pool. Put its switch port on untagged VLAN 1 and not in VLAN 20
+   the DHCP pool. Its port is untagged VLAN 1 and not in VLAN 20. The router's
+   ports are full, so it hangs off a wall port's switch: that wall port's
+   router port decides, and on an 802.1Q switch its own port as well
    (docs/05-router.md §1 and §4).
 3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
    the Compose plugin **by hand, from Docker's Debian repository**. The
@@ -690,6 +696,13 @@ standby. That is expected, and it is the same alert a real outage sends.
   run, and then the command says to run `make reclaim`. A refused handover is
   printed, and the command carries on with the old gap: the LAN has no DNS
   while AdGuard is recreated.
+- **`make stop` hands over too, and then stops keepalived** with the rest of
+  the gateway, once the standby holds the address. It refuses before
+  stopping anything when the standby does not take it, unless `FORCE=1`
+  (docs/01-install.md, Stopping everything). `make start` brings keepalived
+  back through the failover step, whose start resets the flag, then
+  reclaims. `make reinstall` stops the same way, and the standby answers the
+  LAN until the reinstalled AdGuard answers again.
 - **`restore.sh` hands over before `docker compose down`, and refuses** if the
   standby does not take the address. `--no-standby` accepts the outage instead:
 

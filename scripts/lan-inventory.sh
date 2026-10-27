@@ -178,7 +178,7 @@ fi
 # ---------------------------------------------------------------------------
 # wg-easy runs in the host's network namespace, so the wg in its own image reads
 # the same wg0. Nothing here installs wireguard-tools on the host, and wg-easy
-# 15.4.0's image carries it: its Dockerfile adds the package, and its
+# 15.5.0's image carries it: its Dockerfile adds the package, and its
 # healthcheck runs /usr/bin/wg.
 wg_show=()
 if [[ ${EUID} -eq 0 ]] && need wg; then

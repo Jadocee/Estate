@@ -55,7 +55,7 @@ decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-recovery,<br/>chain-admin or chain-household —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin<br/>and chain-household"])
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-household<br/>or chain-personal —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin,<br/>chain-household and<br/>chain-personal"])
   CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
@@ -500,8 +500,9 @@ completes, and every login after presents one. Recovery codes count as a
 device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
-`chain-admin`, `chain-authenticated` and `chain-household`, and the OpenID
-clients, Jellyfin's SSO plugin and Homarr, and the invitation flow, which runs
+`chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
+and the OpenID clients, Jellyfin's SSO plugin, Homarr and the personal VM's
+four, and the invitation flow, which runs
 the same stage before a new account's first session begins. Tested against
 2026.8.3: a first login was stopped at the stage, offered WebAuthn or TOTP,
 enrolled TOTP, and completed; an edit to the stage was caught by the smoke
@@ -844,18 +845,18 @@ From v11.3.2 the auto-update schedule stays writable after the window closes,
 with no login, while actions are on, and v11.3.4's clean-up schedule
 (`autoPrune`: unused images, stopped containers and build cache on every host)
 follows the same rule; actions are off here, and the update schedule, the
-update policy and the clean-up schedule each answered 403 as well. Five of the
+update policy and the clean-up schedule each answered 403 as well. Six of the
 settings the wizard writes — `DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`,
-`DOZZLE_ENABLE_SHELL`, `DOZZLE_AUTO_UPDATE` and, from v11.3,
-`DOZZLE_UPDATE_CONTAINERS` — stay set by environment as well, which locks each
-and has the wizard answer 409 for it. The clean-up schedule, a sixth, has no
-variable, so the shut window and actions off are what hold it; its scheduler
-does not even start while actions are off.
+`DOZZLE_ENABLE_SHELL`, `DOZZLE_AUTO_UPDATE`, from v11.3
+`DOZZLE_UPDATE_CONTAINERS`, and from v11.3.5 `DOZZLE_AUTO_CLEANUP` — stay set
+by environment as well, which locks each and has the wizard answer 409 for it.
+Until v11.3.5 the clean-up schedule had no variable, and only the shut window
+and actions off held it; its scheduler still does not start with actions off.
 Those were the whole defence at v11.1.1, where an anonymous request had created
 an account (201), written the shell setting (204) and had its restart accepted
 (202) before them. Their values restate the defaults, but for
 `UPDATE_CONTAINERS`'s `off`, which changes nothing while actions are off.
-`validate.sh` asserts the mount, the file and all five, and `make smoke` asks
+`validate.sh` asserts the mount, the file and all six, and `make smoke` asks
 the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
 not set: it hides the wizard's page and locks nothing. What the `none` provider
 still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
@@ -1175,7 +1176,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.7 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.8 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the

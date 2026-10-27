@@ -44,7 +44,7 @@ unmonitored:
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
 # every monitor below, by group, in this order. Kuma serves it without a login,
 # naming each monitor, its type and whether it is up, never a URL or a
-# heartbeat's message (Kuma 2.5.7), to anything that reaches Kuma: through
+# heartbeat's message (Kuma 2.5.8), to anything that reaches Kuma: through
 # Traefik only chain-admin's administrators, on gw_edge every container there.
 status_page:
   slug: gateway
@@ -213,6 +213,12 @@ monitors:
     profile: profilarr
     url: http://${VM_MEDIA_HOST}:6868/
     routers: [profilarr]
+  qui:
+    name: qui
+    group: media
+    profile: qui
+    url: http://${VM_MEDIA_HOST}:7476/health
+    routers: [qui]
   # Dozzle's agent answers only a client holding the pair, so this asks that
   # it accepts connections, as Squid's does; make smoke asks it with the pair.
   dozzle-agent:
@@ -288,6 +294,12 @@ monitors:
     profile: people
     url: http://${VM_PERSONAL_HOST}:8181/login
     routers: [monica]
+  opengym:
+    name: openGym
+    group: personal
+    profile: gym
+    url: http://${VM_PERSONAL_HOST}:8383/api/health
+    routers: [opengym]
 
   dmz-web:
     name: DMZ web
@@ -308,8 +320,8 @@ monitors:
   # the first failure of the smoke test and of the off-box push, so theirs is
   # two periods, or one failed run would page here two hours after alert.sh
   # held it. Each margin covers the timer's random delay, the unit's start
-  # timeout and a daylight-saving hour (Kuma 2.5.7 server/model/monitor.js
-  # L746-L783).
+  # timeout and a daylight-saving hour (Kuma 2.5.8 server/model/monitor.js
+  # L745-L782).
   backup:
     name: Nightly backup
     group: jobs

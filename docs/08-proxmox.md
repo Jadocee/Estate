@@ -136,7 +136,7 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Screen | Set | Why |
 |---|---|---|
 | Target Harddisk | the OS SSD. **Options**: `ext4` | the VMs' OS disks live here, thin on `local-lvm`. ZFS's mirror of two identical disks would survive a dead one, but the installer gives its cache up to a tenth of the host's memory, some 1.6 GiB of 16, which section 10 has already given to the guests. With 32 GB, `zfs (RAID1)` on two disks is the better choice |
-| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country picks the package mirror; the time zone stamps every log and backup |
+| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
 | Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
 | Management Network Configuration | the table below | |
 | Summary | tick *Automatically reboot after successful installation*, then *Install* | |
@@ -146,7 +146,7 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Management Interface | the port cabled in section 2 | the bridge, and with it the host's address, is built on it |
 | Pin network interface names | leave it ticked | the port is then `nic0`, tied to its MAC, so a BIOS update or another card cannot rename the port `vmbr0` is built on |
 | Hostname (FQDN) | `pve.home.arpa` | below |
-| IP Address (CIDR) | `${PROXMOX_HOST}/24`, `192.168.0.10/24` | the address that the gateway's `pve` route, Uptime Kuma and the VMs' firewalls all name |
+| IP Address (CIDR) | `${PROXMOX_HOST}/24`, `192.168.0.10/24` | the address that the gateway's `pve` route, Uptime Kuma and Homepage all name |
 | Gateway | `${ROUTER_IP}`, `192.168.0.1` | **the router, never the Pi**. The Pi's forward chain drops LAN-to-LAN traffic, so a default route through the Pi is no route at all (docs/04-services.md) |
 | DNS Server | `${PI_LAN_IP}`, `192.168.0.2`; `${DNS_VIP}` once failover is on | AdGuard. Section 5 adds a fallback |
 
@@ -205,7 +205,9 @@ difference is the reason:
 - **That rule is for DHCP clients.** They pick freely among the resolvers they
   are given, so a secondary takes about half their lookups past AdGuard.
 - **This host asks in order.** Its Debian resolver moves to the second server
-  only when the first does not answer or reports a server failure.
+  only when the first does not answer, or answers with a server failure or a
+  refusal. AdGuard answers a name it blocks with `0.0.0.0` or `::`, its
+  default, not with a refusal.
 - **So:** AdGuard answers everything while it is up. While the Pi is down, the
   hypervisor can still update and download.
 - **It needs no name in `${DOMAIN}`**, which the public resolver would not
@@ -304,13 +306,16 @@ unless an alias named `local_network` says otherwise. So:
    screen and keyboard within reach until step 5 passes.
 2. **Narrow the local network.** **Datacenter > Firewall > Alias > Add**: Name
    `local_network`, IP/CIDR `${PROXMOX_HOST}/32`. This replaces the LAN-wide
-   value Proxmox computes, as its documentation recommends for a single host.
+   value Proxmox computes, as its documentation recommends for a single host
+   on a public network, which is what a LAN shared with the household's
+   devices is to this host.
 3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
    Name `management`. Select it and **Add** two entries:
    - `${ADMIN_SUBNET}`;
-   - `${PI_LAN_IP}`, as which Traefik and Uptime Kuma arrive, and with them
-     every request through `pve.${DOMAIN}`; a WireGuard peer is dropped on the
-     Pi before it reaches the host (docs/02-networking.md).
+   - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and the admin dashboard's
+     status arrive, and with them every request through `pve.${DOMAIN}`; a
+     WireGuard peer is dropped on the Pi before it reaches the host
+     (docs/02-networking.md).
 4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
    **Yes**.
    - The input policy stays DROP.
@@ -382,11 +387,12 @@ add up to a little more than the host has, and that is the design:
 
 - **Ballooning.** A VM with *Ballooning Device* ticked and a *Minimum
   memory* below its *Memory* starts with its most. When the host's memory
-  use passes 80% (the default), Proxmox's balloon daemon takes memory back
-  from such guests, never below each one's minimum, and returns it as use
-  falls.
+  use passes 80% (the default), Proxmox's status daemon, `pvestatd`, takes
+  memory back from such guests, never below each one's minimum, and returns
+  it as use falls.
 - **KSM.** Proxmox merges the guests' identical pages, all running the same
-  Debian, once free memory falls under a fifth.
+  Debian, once free memory falls under a fifth, or the guests' memory comes
+  within a fifth of the host's.
 - **The media VM takes part in neither.** A passed-through card reads and
   writes the guest's memory directly, so every page of it is pinned: its
   6 GiB is taken whole when it starts and never handed back. That is why it
@@ -395,8 +401,9 @@ add up to a little more than the host has, and that is the design:
 
 Cores may add up past the host's twelve threads, since an idle guest leaves
 its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
-may add up past the pool and nothing warns: a full pool fails every guest's
-writes at once. Before creating the apps VM or the personal VM, in the Shell:
+may add up past the pool with no warning but LVM's, in the log of the task
+that made the disk: a full pool fails every guest's writes at once. Before
+creating the apps VM or the personal VM, in the Shell:
 
 ```bash
 free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep; every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
@@ -405,9 +412,9 @@ lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is h
 
 Judge memory by the table, not by `free`'s *available*: a guest's memory is
 taken as it is touched, so a VM that has run only briefly looks small. On the
-250 GB SSD the installer's defaults leave the pool about 150 GiB (worked out
+250 GB SSD the installer's defaults leave the pool about 137 GiB (worked out
 from those defaults, not seen on this host), so the three LAN VMs' 128 GiB
-leaves about 20 GiB for the DMZ's.
+leaves about 9 GiB for the DMZ's.
 
 **The cheaper fix is memory.** 32 GB of DDR4, two 16 GB modules or two more
 8 GB ones where the board has free slots, is the least costly change to the

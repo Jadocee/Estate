@@ -19,6 +19,9 @@ The short answers:
   relay, UPnP and VPN features off, and manage it as a radio rather than as a
   network. The phones stay on it; the vacuum and its like go on a network of
   their own, which [09-iot.md](09-iot.md) builds.
+- **Work-issued devices.** Off the LAN as well, on a network that reaches
+  the internet and nothing at home, proposed in
+  [10-work-devices.md](10-work-devices.md).
 
 This page is written with DNS failover on. With it off, `DNS_VIP` and
 `STANDBY_LAN_IP` empty in `.env`, the one advertised resolver is
@@ -319,10 +322,10 @@ separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 `http://${DMZ_API_HOST}:8080` directly — no Traefik, no TLS, no rate limit, no
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
 It would also make the TV bannable in CrowdSec, as every DMZ host is, and run
-VLAN 20 untagged to a living-room wall port, moving the DMZ's physical
-perimeter out of the cupboard. `validate.sh` cannot see any of this: invariant
-3 checks that no route answers the internet, never who else shares the DMZ's
-VLAN.
+VLAN 20 untagged to a living-room wall port and every device on its switch,
+moving the DMZ's physical perimeter out of the cupboard. `validate.sh` cannot
+see any of this: invariant 3 checks that no route answers the internet, never
+who else shares the DMZ's VLAN.
 
 That leaves a genuine trade, and it is a trade rather than a rule. The fork is
 not "segment or not" — that question is settled above, and the answer is not yet
@@ -343,7 +346,7 @@ flowchart TB
   PR --> PR2(["the Pi becomes a packet single point of failure<br/>for the household's most-used appliance"])
   PR --> PR3(["internet video crosses one 1 GbE interface twice"])
 
-  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and is accepted by the container-bridge oifname accepr-*"| PR1
+  RR -.->|"either way, the Pi still needs rules: traffic from a<br/>router-routed VLAN arrives on ${LAN_IF}, matches no<br/>iifname ${DMZ_IF} rule, and reaches every published port<br/>but Traefik's through the bridges' ct status dnat accept"| PR1
 ```
 
 Neither column is the safe one, which is why the detail below is a table rather
@@ -453,6 +456,13 @@ changes which parts of §2.5 matter.
 
 ## 3. The downstream Wi-Fi router
 
+On 2026-10-26 the household bought an Omada EAP723 to replace it: run
+standalone, it bridges the household's SSID onto VLAN 1 and the work
+network's onto VLAN 40, and it meets §3.7's list (10-work-devices.md §5).
+The downstream router retires once the EAP723 is shown to cover the house,
+and until then this section applies to it. §3.6's checks and §4 apply to the
+EAP723's household SSID as they did to the router.
+
 ### 3.1 First establish what it is
 
 Everything turns on one fact, and the cable tells you before any command does:
@@ -464,10 +474,11 @@ ip -4 addr        # an address inside ${LAN_SUBNET} -> already bridged
 ip route          # default via the Wi-Fi box, on a foreign subnet -> router/NAT mode
 ```
 
-Also record what nobody has written down: its make and model, which port on the
-ER7206 or the managed switch it hangs off, and whether it is a mesh kit or the
-ISP's own box. The ER7206 has four LAN-capable ports; the Pi, Proxmox, this AP
-and the TV exhaust them before the managed switch that VLAN 20 requires.
+Also record what nobody has written down: its make and model, which wall
+port's switch it hangs off, and whether it is a mesh kit or the ISP's own box.
+The ER7206's four LAN-capable ports hold the Pi, Proxmox and the two wall
+ports, each feeding an unmanaged switch, so the access point takes whatever
+VLAN its wall port carries (05-router.md §4).
 
 ### 3.2 The decision
 
@@ -670,6 +681,11 @@ The plan decides discovery as well. A reflector for mDNS and SSDP is
 reconsidered with it and never on its own (AGENTS.md §5); without one, casting
 and every other discovered service stop at the new boundary (§2.4).
 
+The household's EAP723 meets the list in standalone mode, and carries the
+household's and the work network's SSIDs. The IoT network keeps a radio of
+its own, an old TP-Link router on an untagged access port (09-iot.md), so
+the segment trusted least never shares a configuration with the household's.
+
 ---
 
 ## 4. Verification
@@ -735,9 +751,10 @@ translating or still relaying DNS.
   forgetting the network — so a reservation holds once made. It breaks on a
   factory reset, on "reset network settings", and on open or weak SSIDs, where
   Apple rotates the address every two weeks.
-- On the router — and on the managed switch if the AP hangs off it — read the
-  uplink port's VLAN membership: untagged VLAN 1, not a member of VLAN
-  `${DMZ_VLAN_ID}`. This is the one failure with no software mitigation.
+- On the router, read the VLAN membership of the port feeding the AP's wall
+  port, and on an 802.1Q switch, if the AP hangs off one, of its own port:
+  untagged VLAN 1, not a member of VLAN `${DMZ_VLAN_ID}`. This is the one
+  failure with no software mitigation.
 - **These will succeed, and that is the honest documentation of what LAN
   membership grants — not a check that must fail, unless
   `TRUSTED_ADMIN_NARROW=1` (§2.1):**

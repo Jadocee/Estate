@@ -1,6 +1,6 @@
 services:
   wg-easy:
-    # 15.4.0 exactly, not the floating '15': every option below was read and
+    # 15.5.0 exactly, not the floating '15': every option below was read and
     # run against this tag, and a floating tag moves the software under that
     # check. Upstream's 'latest' still points at v14.
     #
@@ -10,7 +10,7 @@ services:
     # through the API, and make smoke reports every value that disagrees. The
     # masquerade device and the default keepalive have no INIT_* variable, and
     # the same script sets them.
-    image: ghcr.io/wg-easy/wg-easy:15.4.0
+    image: ghcr.io/wg-easy/wg-easy:15.5.0
     container_name: gw-wg-easy
     restart: unless-stopped
     network_mode: host
@@ -52,7 +52,7 @@ services:
     cap_add:
       # NET_ADMIN only. SYS_MODULE in the host network namespace is host root by
       # another name - it can load an arbitrary kernel module. host-prep.sh loads
-      # wireguard and pins it in /etc/modules-load.d; 15.4.0 never calls modprobe,
+      # wireguard and pins it in /etc/modules-load.d; 15.5.0 never calls modprobe,
       # which is also why /lib/modules is no longer mounted.
       - NET_ADMIN
     security_opt:

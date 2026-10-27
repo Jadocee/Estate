@@ -337,6 +337,20 @@ entries:
       identifiers: {target: !KeyOf app-profilarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-qui
+      identifiers: {name: qui}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://qui.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-qui
+      identifiers: {slug: qui}
+      attrs: {name: qui, group: Media, provider: !KeyOf provider-qui}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
   dmz:
     # chain-authenticated: anyone who can sign in, so deliberately unbound.
     - model: authentik_providers_proxy.proxyprovider
@@ -790,6 +804,22 @@ entries:
       identifiers: {target: !KeyOf app-people, group: !KeyOf personal}
       attrs: {order: 0}
 
+    # openGym has no OpenID sign-in: forward auth, bound to personal alone,
+    # then each partner's passkey.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-gym
+      identifiers: {name: openGym}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://gym.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-gym
+      identifiers: {slug: gym}
+      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-gym}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
+      attrs: {order: 0}
+
   outpost:
     # authentik_host is where the outpost sends a browser to sign in; empty,
     # the embedded one sends it to http://localhost. Both attributes are
@@ -819,6 +849,7 @@ entries:
           - !KeyOf provider-stats
           - !KeyOf provider-tdarr
           - !KeyOf provider-profilarr
+          - !KeyOf provider-qui
           - !KeyOf provider-mediahub
           - !KeyOf provider-api
           - !KeyOf provider-search
@@ -833,3 +864,4 @@ entries:
           - !KeyOf provider-subs
           - !KeyOf provider-links
           - !KeyOf provider-people
+          - !KeyOf provider-gym

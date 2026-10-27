@@ -367,7 +367,7 @@ fi
 
 # WG_ADMIN_SUBNET, the administrators' WireGuard devices, is admin-only's second
 # range, and an address there is the credential chain-admin takes from a peer
-# (AGENTS.md §5). wg-easy 15.4.0 gives each new peer the lowest free address
+# (AGENTS.md §5). wg-easy 15.5.0 gives each new peer the lowest free address
 # from the second of WG_SUBNET (src/server/utils/ip.ts,
 # nextIPFromUsedAddresses), so a range in its upper half is reached only once
 # the lower half is full; anywhere lower, the next household peer could be
@@ -428,7 +428,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.9.4 Dockerfile L57). Expiry fails every sync, which
+# (adguardhome-sync v0.9.5 Dockerfile L57). Expiry fails every sync, which
 # alerts; here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -751,6 +751,72 @@ else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
   done <<<"${addrs}"
+fi
+
+# ---------------------------------------------------------------------------
+# The DMZ's own values. 10-dmz.netdev tags DMZ_VLAN_ID on LAN_IF as DMZ_IF,
+# 11-dmz.network gives that link DMZ_PI_IP/24, and docs/05-router.md's static
+# route names 255.255.255.0, while the firewall matches DMZ_SUBNET as written.
+# VLAN 1 is the LAN's, untagged on every port of the router and the switch,
+# and a link tagged with it joins the LAN's broadcast domain: DMZ hosts on it
+# would reach the LAN without crossing this Pi, and nothing would fail to say
+# so. 0 and 4095 are reserved in 802.1Q, and the kernel refuses 4095.
+# ---------------------------------------------------------------------------
+if ! dmzvals="$(DMZ_VLAN_ID="${DMZ_VLAN_ID:-}" DMZ_IF="${DMZ_IF:-}" LAN_IF="${LAN_IF:-}" \
+                 DMZ_SUBNET="${DMZ_SUBNET:-}" DMZ_PI_IP="${DMZ_PI_IP:-}" \
+                 DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" python3 - <<'DMZPY'
+import ipaddress, os, re
+
+env = os.environ
+out = []
+vid = env.get("DMZ_VLAN_ID", "")
+if not re.fullmatch(r"[1-9][0-9]{0,3}", vid) or not 2 <= int(vid) <= 4094:
+    out.append("FAIL DMZ_VLAN_ID %r is not a VLAN ID from 2 to 4094 - VLAN 1 is the LAN's, so a DMZ on it shares "
+               "the LAN's broadcast domain and its hosts bypass this Pi, and 0 and 4095 are reserved" % vid)
+name, lan_if = env.get("DMZ_IF", ""), env.get("LAN_IF", "")
+if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name) or name in (".", ".."):
+    out.append("FAIL DMZ_IF %r is not an interface name of at most 15 letters, digits, dots, hyphens and "
+               "underscores - the kernel refuses a longer one, and the DMZ's link never comes up" % name)
+elif name == lan_if:
+    out.append("FAIL DMZ_IF is LAN_IF (%s) - the DMZ is a VLAN link on it, never the link itself" % name)
+try:
+    dmz = ipaddress.ip_network(env.get("DMZ_SUBNET", ""), strict=False)
+except ValueError:
+    dmz = None
+if dmz is None or dmz.version != 4 or dmz.prefixlen != 24:
+    out.append("FAIL DMZ_SUBNET %r is not an IPv4 /24 - 11-dmz.network gives DMZ_PI_IP a /24 and the router's "
+               "static route names 255.255.255.0, so another size leaves this Pi, the router and the firewall "
+               "disagreeing about which hosts are the DMZ's" % env.get("DMZ_SUBNET", ""))
+    dmz = None
+seen = {}
+for key, role in (("DMZ_PI_IP", "the DMZ's gateway, this Pi's address on DMZ_IF"),
+                  ("DMZ_WEB_HOST", "reached by Traefik through DMZ_IF"),
+                  ("DMZ_API_HOST", "reached by Traefik through DMZ_IF")):
+    raw = env.get(key, "")
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        out.append("FAIL %s %r is not an address - it is %s" % (key, raw, role))
+        continue
+    if dmz is not None and (addr not in dmz or addr in (dmz.network_address, dmz.broadcast_address)):
+        out.append("FAIL %s %s is not a host on DMZ_SUBNET %s - it is %s, and the firewall admits nothing "
+                   "from DMZ_IF but DMZ_SUBNET" % (key, addr, dmz, role))
+    if addr in seen:
+        out.append("FAIL %s is the same address as %s (%s) - two hosts would answer ARP for it" % (key, seen[addr], addr))
+    seen.setdefault(addr, key)
+print("\n".join(out + ["DONE"]))
+DMZPY
+  )" || [[ "${dmzvals}" != *DONE ]]; then
+  dmzvals="FAIL the DMZ value check did not run to completion - unverified, not passed"
+else
+  dmzvals="${dmzvals%DONE}"
+fi
+if [[ -z "${dmzvals//[[:space:]]/}" ]]; then
+  pass "DMZ_VLAN_ID ${DMZ_VLAN_ID:-} is a VLAN apart from the LAN's, DMZ_IF a valid name on LAN_IF, and DMZ_SUBNET a /24 holding DMZ_PI_IP and both DMZ hosts"
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${dmzvals}"
 fi
 
 # ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the standby holds
@@ -1657,8 +1723,8 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.3.4). The
-# five locks stay, for a start without the file. Each restates a default but
+# window never opens (FreshDataDir in internal/config/file.go at v11.3.5). The
+# six locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up; the
 # lock is the point.
 if command -v python3 >/dev/null; then
@@ -1674,13 +1740,13 @@ except (OSError, ValueError, KeyError):
 env = svc.get("environment") or {}
 problems = []
 want = ("DOZZLE_AUTH_PROVIDER", "DOZZLE_ENABLE_ACTIONS", "DOZZLE_ENABLE_SHELL", "DOZZLE_AUTO_UPDATE",
-        "DOZZLE_UPDATE_CONTAINERS")
+        "DOZZLE_UPDATE_CONTAINERS", "DOZZLE_AUTO_CLEANUP")
 missing = [k for k in want if k not in env]
 if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
 # The none provider gives every caller every role (userRoles in
-# internal/web/cloud_chat.go at v11.3.4), so each switch is everyone's: with
+# internal/web/cloud_chat.go at v11.3.5), so each switch is everyone's: with
 # the shell on, inspect shows every variable's value (internal/web/inspect.go
 # L43), the Pi's secrets and each agent VM's, to Uptime Kuma on gw_logs and
 # every administrator Traefik admits; with actions on, any of them stops and
@@ -1691,10 +1757,14 @@ for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, t
     if k in env and env[k] != "false":
         problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, Uptime "
                         "Kuma and every administrator among them, and with it on %s" % (k, env[k], then))
-# Anything else stops it at start (internal/cli/config_file.go at v11.3.4).
+# Anything else stops it at start (internal/cli/config_file.go at v11.3.5).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
+                    % mode)
+mode = env.get("DOZZLE_AUTO_CLEANUP")
+if mode is not None and mode not in ("off", "daily", "weekly"):
+    problems.append("DOZZLE_AUTO_CLEANUP is %r, and it exits at start for anything but off, daily or weekly"
                     % mode)
 # Compose runs without PWD, so it resolves a symlinked checkout to its real
 # path: compare where the two lead, not how they are spelt.
@@ -1767,7 +1837,7 @@ fi
 # since a pair outside its dates fails the handshake for that alone.
 # DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
 # a name and a group after each '|' (agent.ParseEndpoint,
-# internal/container/agent/client.go at v11.3.4). Dozzle reads the variable as
+# internal/container/agent/client.go at v11.3.5). Dozzle reads the variable as
 # one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
 # Python's csv takes and smoke.sh splits on bare commas, so a name or group is
 # held to characters all three read alike, and no quote at all. Dozzle's own
@@ -2124,6 +2194,11 @@ if env.get("DISABLE_IPV6") != "true":
     problems.append("DISABLE_IPV6 is not the string true - peers would get IPv6 and a v6 masquerade")
 if env.get("INSECURE") == "true":
     problems.append("INSECURE is true - the session cookie on vpn.DOMAIN loses its Secure flag")
+# From 15.5.0 WG_INTERFACE names the interface, and wg-easy renames its rows to
+# it at every start (renameInterface, src/server/database/sqlite.ts at v15.5.0).
+if env.get("WG_INTERFACE", "wg0") != "wg0":
+    problems.append("WG_INTERFACE is %r, not wg0 - gateway.nft holds peers to their own addresses on wg0, and "
+                    "wg-easy-config.sh reads the rows named wg0" % env["WG_INTERFACE"])
 if env.get("INIT_ENABLED") != "true":
     problems.append("INIT_ENABLED is not the string true - the first start would open the setup wizard")
 missing = [k for k in ("INIT_USERNAME", "INIT_PASSWORD", "INIT_HOST", "INIT_PORT") if not env.get(k)]
@@ -2318,7 +2393,7 @@ else
   note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.9.4 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.9.5 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
 # included. It also reads NAME_FILE, the content of the file named, as NAME for
@@ -2389,7 +2464,7 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.9.4 Dockerfile L52-L53,
+# where nothing above would see it (v0.9.5 Dockerfile L52-L53,
 # internal/config/file.go L12-L25, flags.go L78-L83); Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
@@ -2427,6 +2502,15 @@ for key in sorted(env):
 if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
+# From v0.9.5 the image carries a shell, apk and Go's toolchain (Dockerfile
+# L39 at v0.9.5); the tool writes nothing and needs no capability.
+if svc.get("read_only") is not True:
+    problems.append("read_only is not true - the tool writes nothing, and its image carries a shell and Go's "
+                    "toolchain")
+if "ALL" not in [str(c).upper() for c in svc.get("cap_drop") or []] or svc.get("cap_add") or svc.get("privileged"):
+    problems.append("it keeps a capability - it needs none")
+if "no-new-privileges:true" not in (svc.get("security_opt") or []):
+    problems.append("security_opt lacks no-new-privileges:true")
 if svc.get("depends_on"):
     problems.append("depends_on is set - compose run would start, and could recreate, gw-adguardhome")
 if svc.get("ports"):
@@ -6441,19 +6525,19 @@ else
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
   pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"v0.9.4\"}"
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:187\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:299\",\"msg\":\"Start sync\",${pair}}"
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:320\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"0.9.5\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:229\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:341\",\"msg\":\"Start sync\",${pair}}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:362\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
   )
-  done_line="{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:309\",\"msg\":\"Sync done\",${pair},\"duration\":\"0.79s\"}"
+  done_line="{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:351\",\"msg\":\"Sync done\",${pair},\"duration\":\"0.79s\"}"
   printf '%s\n' "${opening[@]}" "${done_line}" >"${logs}/good.log"
   printf '%s\n' "${opening[@]}" \
-    "{\"level\":\"ERROR\",${at},\"caller\":\"sync/sync.go:351\",\"msg\":\"Error syncing DNS rewrites\",${pair},\"error\":\"401 Unauthorized\"}" \
+    "{\"level\":\"ERROR\",${at},\"caller\":\"sync/sync.go:393\",\"msg\":\"Error syncing DNS rewrites\",${pair},\"error\":\"401 Unauthorized\"}" \
     "${done_line}" >"${logs}/error.log"
   printf '%s\n' "${opening[@]}" >"${logs}/nodone.log"
   printf '%s\n' "${opening[@]}" \
-    "{\"level\":\"WARN\",${at},\"caller\":\"sync/sync.go:331\",\"msg\":\"Versions do not match\",${pair},\"originVersion\":\"v0.107.79\",\"replicaVersion\":\"v0.107.78\"}" \
+    "{\"level\":\"WARN\",${at},\"caller\":\"sync/sync.go:373\",\"msg\":\"Versions do not match\",${pair},\"originVersion\":\"v0.107.79\",\"replicaVersion\":\"v0.107.78\"}" \
     "${done_line}" >"${logs}/version.log"
 
   verdicts=""
@@ -6595,7 +6679,7 @@ out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
 # go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.3.4 takes the URL, or an agent's host and port, before the first '|' of
+# v11.3.5 takes the URL, or an agent's host and port, before the first '|' of
 # each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
@@ -8101,11 +8185,11 @@ else:
 # with a port monitor keyed by its service that waits for that profile, and,
 # while it runs, on this hub's own Dozzle release and holding this .env's
 # pair. The releases move together: Dozzle only marks an agent on another
-# release outdated (HostCard.vue at v11.3.4), and an RPC either adds is one
+# release outdated (HostCard.vue at v11.3.5), and an RPC either adds is one
 # the other answers Unimplemented. Dozzle reads the variable as one CSV
 # record (go-arg v1.6.1), each entry an address, then a name and a group after
 # each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
-# v11.3.4). Without PyYAML no service is read, so none of this is compared.
+# v11.3.5). Without PyYAML no service is read, so none of this is compared.
 dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
            if e.strip()}
 hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
@@ -8374,7 +8458,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

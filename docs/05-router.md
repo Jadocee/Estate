@@ -20,7 +20,7 @@ vocabulary. If a click path has drifted, the verification still holds.
 | LAN interface | `${ROUTER_IP}` on `${LAN_SUBNET}` | the Pi's `12-lan.network` sets this as its gateway |
 | DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}`, the servers' fixed addresses `${PROXMOX_HOST}`, `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}`, **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. A VM's address leased to another device makes that device the VM to the Pi: `recovery-refused` answers it 418 at the recovery tools and `input` drops it from SSH and wg-easy's API. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
 | Address reservation | reserve `${PI_LAN_IP}` to the Pi's MAC | belt and braces, and it documents the address in the router's own UI |
-| Address reservation | reserve `${PROXMOX_HOST}` to the MAC of the host's `vmbr0`, and `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}` to their VMs' | the host is static from its installer; every route, monitor and firewall here names these addresses (docs/08-proxmox.md §1) |
+| Address reservation | reserve `${PROXMOX_HOST}` to the MAC of the host's `vmbr0`, and `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}` to their VMs' | the host is static from its installer; every route and monitor here names these addresses, and the firewall the VMs' (docs/08-proxmox.md §1) |
 | Address reservation | reserve `${STANDBY_LAN_IP}` to the standby's MAC — the Pi Zero 2 W's USB Ethernet adapter | the standby takes its first address from DHCP, before its `firewall-setup.sh` makes that address static, so the reservation is also what keeps an SSH session alive through the switch |
 | `${DNS_VIP}` | excluded from the pool, and **never** reserved or bound to a MAC | it has no MAC of its own. keepalived answers ARP for it with the MAC of whichever node holds it and announces every move with gratuitous ARP (docs/07-standby.md). A reservation or an IP-MAC binding names one node's MAC and refuses the other's |
 
@@ -226,19 +226,31 @@ managed switch the design requires — in standalone mode, and only as a **layer
 server on that VLAN. Under an Omada controller it cannot confine the VLAN to
 two ports, and a managed switch has to carry it (step 1 below).
 
+**This house's cabling.** The router's four LAN-capable ports hold the Pi, the
+Proxmox host and the two wall ports, whose cables run straight back to it.
+Each wall port feeds an unmanaged switch, one of which feeds a third, so every
+other wired device, the household access point, the TV and the standby among
+them, hangs off those. An unmanaged switch has no VLANs: it forwards a tagged
+frame like any other, so whatever VLAN reaches it reaches every device behind
+it, and any of them can send into it. So the router switches the DMZ here, in
+standalone mode, and neither wall port is ever a member: one carrying VLAN
+`${DMZ_VLAN_ID}` would put every device behind it one `ip link add` from the
+DMZ hosts, past the Pi.
+
 | Port | VLAN 1 (LAN) | VLAN `${DMZ_VLAN_ID}` |
 |---|---|---|
 | to the Pi | untagged | **tagged** |
 | to the Proxmox host | untagged | **tagged** |
-| to the standby (Pi Zero 2 W) | untagged | **not a member** |
+| to each wall port, and so to every device behind its switches | untagged | **not a member** |
+| to the standby (Pi Zero 2 W), wherever it is patched in | untagged | **not a member** |
 | to a physical DMZ device | — | untagged |
 | everything else | untagged | not a member |
 
-The standby is named because it is the one LAN host that will be patched in
-next to the Pi, and copying the Pi's port settings is the natural mistake. It
-has no VLAN interface and nothing to do with the DMZ. A tagged membership
-delivers the DMZ's frames to its adapter and leaves it one `ip link add` away
-from joining the segment.
+The standby is named because copying the Pi's port settings for it is the
+natural mistake. It has no VLAN interface and nothing to do with the DMZ. A
+tagged membership delivers the DMZ's frames to its adapter and leaves it one
+`ip link add` away from joining the segment. With the router's ports full, it
+hangs off a wall port's switch here, so that wall port's row is its row.
 
 **If the router holds an address in `${DMZ_SUBNET}`, it will route between the
 DMZ and the LAN itself, and every rule in `gateway.nft` is bypassed.** The Pi
@@ -280,6 +292,12 @@ them. What each step has to achieve is stated beside it, and step 8 proves it.
   *Interface* gives the router an address and DHCP in `${DMZ_SUBNET}`.
   Neither holds the VLAN to two ports.
 
+This house has the first shape (the cabling above), and on 2026-10-25 it
+decided against an Omada controller. Under one its wall ports would carry
+VLAN `${DMZ_VLAN_ID}`, tagged, to every device behind them, so a change of
+mind waits for the second shape: a managed switch beside the router, holding
+the Pi, the Proxmox host, both wall ports and the router's uplink.
+
 Adopting the router into a controller replaces its standalone configuration,
 so settle the mode first.
 
@@ -291,7 +309,7 @@ so settle the mode first.
    - the Proxmox host's port, egress **TAG**;
    - the port of a physical DMZ device, if there is one, egress **UNTAG**.
 
-   Leave every other port out: the standby's, an access point's, and the rest.
+   Leave every other port out: both wall ports' above all, and the rest.
 2. **Network > VLAN > Port**: leave the PVID of the Pi's and the Proxmox
    host's ports at 1, because their untagged frames are LAN traffic. A port
    serving a physical DMZ device alone gets PVID `${DMZ_VLAN_ID}`, and comes
@@ -320,7 +338,7 @@ which shares nothing with this segment but the name.
 | the Proxmox host | untagged | tagged | 1 |
 | a physical DMZ device | not a member | untagged | `${DMZ_VLAN_ID}` |
 | the uplink to the router | untagged | **not a member** | 1 |
-| the standby, an access point, everything else | untagged | not a member | 1 |
+| each wall port, the standby, an access point, everything else | untagged | not a member | 1 |
 
 With an Omada switch under a controller, the Pi's and Proxmox's ports take a
 port profile whose native network is the LAN and whose tagged network is the
@@ -377,6 +395,16 @@ ping -c1 ${ROUTER_IP}                   # no reply: DMZ->router is dropped
 # From a LAN client: the static route, and a transfer that does not stall
 ip route get ${DMZ_WEB_HOST}            # via ${ROUTER_IP}, which forwards to the Pi
 curl -so /dev/null -w '%{size_download} bytes\n' http://${DMZ_WEB_HOST}/<a large file>
+
+# From a personal Linux laptop behind each wall port, on Ethernet alone: the
+# DMZ cannot be joined by tagging. Meanwhile, on the Pi, run
+#   sudo tcpdump -eni ${LAN_IF} vlan ${DMZ_VLAN_ID} and ether src <its MAC>
+# A frame there means that wall port's router port is a member.
+sudo ip link add link <iface> name dmztest type vlan id ${DMZ_VLAN_ID}
+sudo ip addr add <an unused address in ${DMZ_SUBNET}>/24 dev dmztest
+sudo ip link set dmztest up
+ping -c3 -W1 ${DMZ_PI_IP}               # no reply, and nothing in the capture
+sudo ip link del dmztest
 ```
 
 The last line tests something the rest cannot. A LAN client's traffic reaches
@@ -450,13 +478,19 @@ Two remote-access paths mean two policies and one of them unaudited. Forward
 
 ## 8. Omada controller mode
 
+Not used: the household decided on 2026-10-25 against an Omada controller,
+for the router and for its switch and access points. This section stays for
+a change of mind.
+
 Everything above holds if the ER7206 is adopted by an Omada controller; only
 the location changes. The settings worth re-checking after adoption, because
 controller defaults differ from standalone ones:
 
 - the DMZ VLAN is carried by a managed switch and not by the router: a
   network of purpose *Interface* gives the router an address in it, and one of
-  purpose *VLAN* is tagged on every LAN port of the gateway (§4, step 1);
+  purpose *VLAN* is tagged on every LAN port of the gateway (§4, step 1). This
+  house's wall ports are on the router, so that switch, holding them, comes
+  before the adoption;
 - the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, or
   `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
   default to advertising the gateway itself;
@@ -535,7 +569,7 @@ keeps working and stops enforcing.
 
 | Setting | Where | Re-check after |
 |---|---|---|
-| Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV and any access point | DHCP | a firmware update or an Omada re-adoption |
+| Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV, any access point and any 802.1Q switch | DHCP | a firmware update or an Omada re-adoption |
 | The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
 | The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
@@ -543,9 +577,9 @@ keeps working and stops enforcing.
 | IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan — from a client, as §1 says: the Pi cannot see it |
 | No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
-| The household access point's uplink port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` or of the IoT VLAN | port VLAN membership | recabling, and any switch configuration change |
-| The IoT network: its VLAN on the IoT access point's port alone, untagged with that PVID, its DHCP handing out `${DNS_VIP}` alone, and its three rules enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
-| The standby's port: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
+| Each wall port's router port: VLAN 1 untagged with PVID 1, **not** a member of VLAN `${DMZ_VLAN_ID}`, and carrying the IoT or work VLAN only tagged, to an 802.1Q switch. The household access point, the TV, the standby and the computers take their VLAN from these | port VLAN membership | recabling, and any switch configuration change |
+| The IoT network: its VLAN on one router port alone, tagged to the 802.1Q switch the access point hangs off, and on the access point's switch port alone, untagged with that PVID; its DHCP handing out `${DNS_VIP}` alone, and its three rules enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
+| The standby's port, here the wall port its switch hangs off: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
 | VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry — §4 |
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
@@ -609,14 +643,17 @@ TP-Link's ER7206 guide puts the account and remote management under
 **Attack Defense** page; the ALGs sit with its NAT settings. Those labels
 come from the guide's contents, not from this unit. How a given firmware
 limits its own UI to a subnet is not something this repository has seen.
-Where it has no such setting, a rule in the router's access control denying
-TCP 22, 23, 80 and 443 to the router itself from everything but
-`${ADMIN_SUBNET}` does the same, provided the firmware applies such rules to
-traffic for the router itself. Key it on the source, not on `${ROUTER_IP}` as
-the destination: the router also answers on its WAN address, which a LAN host
-reaches through it, and the Pi's own drops name `${ROUTER_IP}` and, for a CGNAT
-WAN, `100.64.0.0/10`, never a public WAN address (AGENTS.md §5). Whichever it
-is, `make smoke` shows whether it holds for `${ROUTER_IP}`.
+Where it has no such setting, a rule in the router's access control denying TCP
+22, 23, 80 and 443 to the router itself from everything but `${ADMIN_SUBNET}`
+does the same, provided the firmware applies such rules to traffic for the
+router itself. One report, for V1 firmware 1.2.3 in standalone mode, says it
+does not: a blocked VLAN still reached the login page, and the answer in
+TP-Link's community was a controller (09-iot.md §4.1). Key it on the source, not
+on `${ROUTER_IP}` as the destination: the router also answers on its WAN
+address, which a LAN host reaches through it, and the Pi's own drops name
+`${ROUTER_IP}` and, for a CGNAT WAN, `100.64.0.0/10`, never a public WAN address
+(AGENTS.md §5). Whichever it is, `make smoke` shows whether it holds for
+`${ROUTER_IP}`.
 
 ### Its configuration, backed up encrypted
 

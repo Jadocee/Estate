@@ -4,6 +4,6 @@
 # 15 minutes in which anyone who reaches it may change its settings, attach a
 # remote agent, which has Dozzle dial whatever address it is given, or mint an
 # agent certificate. A /data holding any file but a dotfile is an earlier
-# install's (FreshDataDir in internal/config/file.go at v11.3.4), so the window
+# install's (FreshDataDir in internal/config/file.go at v11.3.5), so the window
 # never opens. Dozzle applies whatever this file sets, and make validate fails
 # anything in it but comments.
