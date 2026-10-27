@@ -43,6 +43,8 @@ the Pi blocking any of these hosts breaks the feature that needs it:
 | BentoPDF | `fonts.googleapis.com`, `fonts.gstatic.com`, `rawcdn.githack.com` | web fonts, and the Noto fonts OCR writes its text layer in |
 | IT-Tools | `ipinfo.io`, ipify | its IP address tools, when used |
 | IT-Tools | `cors.outils-libre.org` | its URL tools that fetch a page, when used |
+| IT-Tools | `huggingface.co` | the models its translator, background remover and formula OCR run, when used |
+| IT-Tools | `cdn.jsdelivr.net` | its currency converter's rates, and OCR languages other than English and Simplified Chinese, when used |
 | CyberChef | whatever an operation names | only the operations that make a request, such as HTTP request, when run |
 
 BentoPDF's digital signature tools fetch a certificate's issuers, and its

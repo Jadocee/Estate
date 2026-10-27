@@ -4,7 +4,7 @@
 
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. SearXNG tags every merge, as
-`2026.10.23-629368e40`, and IT-Tools releases by date, as `2026.9.27`: such a
+`2026.10.27-cb74e7f81`, and IT-Tools releases by date, as `2026.10.25`: such a
 tag is ordered by its date, and a later day's is reported as newer. SearXNG's
 engines break as the search sites change, so expect to move its pin about
 monthly. A pin moves by editing its stack file, reading the release notes
