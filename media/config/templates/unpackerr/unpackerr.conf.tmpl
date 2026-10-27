@@ -11,6 +11,11 @@ parallel = 1
 # can be hardlinked into the library by the *arr that owns it.
 file_mode = "0664"
 dir_mode = "0775"
+# No history on disk. From 1.0.0 it keeps one beside this file, which the
+# read-only /config refuses, to resume an extract after a restart; 0 keeps
+# none and resumes nothing, as 0.16 did (pkg/unpackerr/historyfile.go at
+# 1.0.0).
+keep_history = 0
 
 [[sonarr]]
 url = "http://sonarr:8989"
@@ -39,3 +44,11 @@ api_key = "${BOOKSHELF_API_KEY}"
 paths = ["/data/torrents"]
 protocols = "torrent,TorrentDownloadProtocol"
 #% end
+
+# No web server. From 1.0.0 one starts unless this is empty, on 0.0.0.0:5656
+# by default, whose API reads and rewrites this configuration, the *arrs' API
+# keys with it. With no password here it makes one at every start and logs it
+# in clear, and the read-only /config refuses the hash
+# (pkg/unpackerr/password.go at 1.0.0). Nothing here asks it anything.
+[webserver]
+listen_addr = ""

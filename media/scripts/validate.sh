@@ -526,14 +526,27 @@ YAML
     esac
   done
   [[ "${tree}" == real && ! -f "${work}/real/unpackerr/unpackerr.conf" ]] && continue
-  python3 - "${work}/${tree}/unpackerr/unpackerr.conf" <<'TOML' || bad "unpackerr.conf is not valid TOML once rendered ${label}"
+  # From 1.0.0 Unpackerr serves a web interface and API unless listen_addr is
+  # empty, and keeps its history beside its configuration unless keep_history
+  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.0.0).
+  toml_out="$(python3 - "${work}/${tree}/unpackerr/unpackerr.conf" 2>&1 <<'TOML'
 import sys
 try:
     import tomllib
 except ImportError:
     sys.exit(0)
-tomllib.load(open(sys.argv[1], "rb"))
+try:
+    conf = tomllib.load(open(sys.argv[1], "rb"))
+except tomllib.TOMLDecodeError as e:
+    sys.exit("is not valid TOML: %s" % e)
+if (conf.get("webserver") or {}).get("listen_addr") != "":
+    sys.exit("has no empty [webserver] listen_addr - Unpackerr would serve its API on 0.0.0.0:5656, its configuration"
+             " and the *arrs' keys behind it, and log a new password at every start")
+if conf.get("keep_history") != 0:
+    sys.exit("keeps history, keep_history not 0 - Unpackerr would write it beside the read-only /config at every"
+             " extract")
 TOML
+)" || bad "unpackerr.conf ${toml_out} once rendered ${label}"
 done
 
 # A template may only use what render.sh substitutes, and a container-side
@@ -1598,6 +1611,16 @@ for dl in ("qbittorrent", "unpackerr"):
                  " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
+# Lidarr loads any plugin under /config/plugins at every start, and installs
+# one from any GitHub repository for whoever holds its key or a session
+# (src/NzbDrone.Host/Bootstrap.cs and src/NzbDrone.Core/Plugins at
+# v3.1.6.5079). A read-only tmpfs there leaves it nothing to load and nowhere
+# to write.
+if "lidarr" in services:
+    plugins = [t for t in services["lidarr"].get("tmpfs") or [] if t.partition(":")[0].rstrip("/") == "/config/plugins"]
+    if len(plugins) != 1 or "ro" not in plugins[0].partition(":")[2].split(","):
+        fail("lidarr has no read-only tmpfs at /config/plugins - it would install a plugin from GitHub for whoever"
+             " holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
 for source, target, ro in sorted(binds("jellyfin")):
     if not (within(source, data_root) or within(data_root, source)) or \
             (source, target) == (data_root + "/media", "/data/media"):
@@ -1615,14 +1638,14 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.8.2 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.9.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.8.2 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.9.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1631,7 +1654,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.8.2), around the five values above.
+# v2.9.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:

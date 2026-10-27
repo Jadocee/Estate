@@ -38,11 +38,13 @@ it. This repository does.
 | The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it; a `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace; a jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
 | `userland-proxy: false` in `daemon.json`, merged | a connection arriving from a bridge's address instead of the Pi's; the owner's other Docker settings lost | `host-prep.sh` sets its five keys and keeps every other, refusing a file it cannot read as one JSON object; smoke test: no `docker-proxy` runs |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`; smoke test: anonymous API calls get 401 |
+| Lidarr's plugin folder an empty, read-only tmpfs | anything holding Lidarr's API key, Homarr, Unpackerr and Decluttarr among them, installing a plugin from GitHub that Lidarr would run, with the whole library writable, at its next start | `validate.sh` fails the tmpfs missing or writable |
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
 | qBittorrent and Unpackerr see `torrents/`; Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
+| Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
@@ -157,13 +159,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.8.2). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.9.1). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.8.2 has none
+  switch and the snapshot download from Homarr's search, and v2.9.1 has none
   of them; `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -213,7 +215,7 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware, as v2.8.2's, loads only the
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.9.1's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
   here; the stack still grants none, the global permission being all the
   owner's split needs. It also refuses that permission for any other group,
