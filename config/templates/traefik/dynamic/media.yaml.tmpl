@@ -248,6 +248,22 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # qBittorrent's web interface by autobrr. It answers only the Hosts it is
+    # given, this one among them, so the Host header passes through.
+    qui:
+      rule: 'Host(`qui.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: qui
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
   services:
     jellyfin:
       loadBalancer:
@@ -344,3 +360,9 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:6868'
+
+    qui:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:7476'

@@ -3751,6 +3751,31 @@ Not run: wg-easy 15.5.0's and adguardhome-sync v0.9.5's own images, which only
 GHCR and quay.io serve, and wg-easy's WireGuard and iptables, stubbed above;
 Kuma's monitors against real targets; Dozzle on the Pi's Docker.
 
+## 7r. qui on the media VM — what was run, 2026-10-27
+
+The owner asked for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
+selfhost-media runs it under the `qui` profile, its account made before it
+serves anyone and its External Programs shut (its AGENTS.md, sections 5 and 8);
+here it gains what every admin route has:
+
+- **The route** `qui.${DOMAIN}` on `chain-admin`, to `${VM_MEDIA_HOST}:7476`
+  with the Host passed through, which qui's allowlist names.
+- **Its application in Authentik**, `qui`, a forward-auth provider in the
+  embedded outpost, bound to `gateway-admins` alone, in `access.yaml`.
+- **Its monitor**, `${VM_MEDIA_HOST}:7476/health` under the `qui` profile, which
+  `.env.example`'s `MEDIA_PROFILES` now lists. selfhost-media declares the
+  image's own healthcheck, so `make validate` compares the two paths.
+- **docs/04-services.md**: qui on `media_ingress` in the diagram.
+
+`make validate` against its siblings with the contract's `.env` files: 105 OK
+and no FAIL, the media VM's 16 routed ports its 16 published, and the 12
+monitors whose services' healthchecks name a URL asking what those ask, qui's
+among them. Each failed alone: the monitor asking `/healthz`, the service sent
+to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
+`gateway-admins` removed, "anyone who can sign in reaches it".
+
+Not run: the route through Traefik and Authentik to a running qui.
+
 ## 8. Failure modes worth knowing
 
 | Symptom | Likely cause |

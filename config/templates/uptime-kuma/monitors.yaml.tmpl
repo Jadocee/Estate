@@ -213,6 +213,12 @@ monitors:
     profile: profilarr
     url: http://${VM_MEDIA_HOST}:6868/
     routers: [profilarr]
+  qui:
+    name: qui
+    group: media
+    profile: qui
+    url: http://${VM_MEDIA_HOST}:7476/health
+    routers: [qui]
   # Dozzle's agent answers only a client holding the pair, so this asks that
   # it accepts connections, as Squid's does; make smoke asks it with the pair.
   dozzle-agent:

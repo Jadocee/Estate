@@ -337,6 +337,20 @@ entries:
       identifiers: {target: !KeyOf app-profilarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-qui
+      identifiers: {name: qui}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://qui.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-qui
+      identifiers: {slug: qui}
+      attrs: {name: qui, group: Media, provider: !KeyOf provider-qui}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
   dmz:
     # chain-authenticated: anyone who can sign in, so deliberately unbound.
     - model: authentik_providers_proxy.proxyprovider
@@ -819,6 +833,7 @@ entries:
           - !KeyOf provider-stats
           - !KeyOf provider-tdarr
           - !KeyOf provider-profilarr
+          - !KeyOf provider-qui
           - !KeyOf provider-mediahub
           - !KeyOf provider-api
           - !KeyOf provider-search
