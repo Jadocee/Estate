@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Converges wg-easy 15.4.0 on .env, through its own API.
+# Converges wg-easy 15.5.0 on .env, through its own API.
 #
 # INIT_* in stacks/access.yaml seeds wg-easy's database on the first start and
 # is ignored after that, so a value changed in .env later reached nothing. This
@@ -70,7 +70,7 @@ KEEPALIVE=25
 # nothing. Under --check, an admin account with a password and no TOTP is a
 # line too.
 #
-# TOTP is read here, never inferred from the API: 15.4.0 answers a TOTP
+# TOTP is read here, never inferred from the API: 15.5.0 answers a TOTP
 # account's Basic login with the same 401 "Session failed" as a wrong password
 # (server/utils/session.ts L102-108), so a refusal cannot tell the two apart.
 db_check() {
@@ -191,7 +191,7 @@ WGPY
 # password in the UI and leaves .env alone (docs/01-install.md, Post-install
 # step 3), so neither should. Each is put to the password login, never to
 # Basic authentication, which answers a TOTP account as it answers a wrong
-# password: 15.4.0's answers 401 to a wrong password and to a disabled
+# password: 15.5.0's answers 401 to a wrong password and to a disabled
 # account, and TOTP_REQUIRED or success to the right one
 # (api/auth/password.post.ts, UserService.login). Its session is a sealed
 # cookie, dropped here, so asking leaves nothing behind. Prints one line per
@@ -225,7 +225,7 @@ password_check() {
     [[ "${code}" == 200 ]] && status="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' <<<"${reply}" 2>/dev/null)"
     case "${code}:${status}" in
       401:*) continue ;;
-      200:TOTP_REQUIRED) how="up to its code, which 15.4.0 lets a caller guess without limit" ;;
+      200:TOTP_REQUIRED) how="up to its code, which 15.5.0 lets a caller guess without limit" ;;
       200:success) how="with no second factor" ;;
       *) echo "wg-easy's password login answered ${code}${status:+ ${status}} for ${labels[i]}, so whether it opens admin's account is unknown"
          unknown=1
@@ -316,7 +316,7 @@ plain() { python3 -c 'import json, sys; print(", ".join(json.loads(sys.argv[1]))
 DNS_JSON="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "${PI_LAN_IP}")"
 
 # Which account refused decides the repair, and the container's log says which:
-# 15.4.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
+# 15.5.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
 # already done" when it starts on a database that already holds one.
 refused() {
   local logs init or_totp=$',\nor TOTP is on, which refuses Basic authentication'

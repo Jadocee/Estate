@@ -1398,7 +1398,7 @@ ahead of the code.
    check. v15's Hooks tab runs arbitrary shell as root in the host network
    namespace, so this account can rewrite the firewall, and every `gw_edge`
    container reaches its login at `${PI_LAN_IP}:51821`. With TOTP on, the
-   password alone no longer opens it, but wg-easy 15.4.0 does not limit how
+   password alone no longer opens it, but wg-easy 15.5.0 does not limit how
    fast codes are tried, so a container that holds the password, as Dozzle and
    Vector can, is slowed rather than stopped (AGENTS.md §5). So, on the same
    page, **change the password** as well: under **Password**, give
