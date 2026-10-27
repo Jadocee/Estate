@@ -64,6 +64,12 @@ services:
     environment:
       TZ: ${TZ:?TZ must be set in .env}
       UN_CONFIG_FILE: /config/unpackerr.conf
+      UMASK: ${UMASK:?UMASK must be set in .env}
+    # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes
+    # the group's write from the template's file_mode and dir_mode
+    # (pkg/unpackerr/start.go at 1.0.0 logs the umask and sets none). The
+    # image's shell sets .env's and hands over to the binary.
+    entrypoint: ["/bin/sh", "-c", "umask \"$$UMASK\" && exec /unpackerr"]
     volumes:
       - ${CONFIG_ROOT}/rendered/unpackerr:/config:ro
       # Extracts beside the archive, where the *arr expects to import from.

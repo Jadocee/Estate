@@ -1321,7 +1321,7 @@ fi
 invariants() {
   NETWORKS="$(printf '%s\n' "${MEDIA_NETWORKS[@]}")" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
     PI_LAN_IP="${PI_LAN_IP:-}" DNS_SERVERS="${DNS_SERVERS:-}" \
-    DATA_ROOT="${DATA_ROOT:-}" TUNNELLED="${MEDIA_TUNNELLED[*]}" \
+    DATA_ROOT="${DATA_ROOT:-}" TUNNELLED="${MEDIA_TUNNELLED[*]}" UMASK="${UMASK:-}" \
     python3 - "$1" config/templates/nftables/media.nft.tmpl \
     "${work}/nft.json" <<'INVARIANTS'
 import ipaddress, json, os, re, sys
@@ -1621,6 +1621,17 @@ if "lidarr" in services:
     if len(plugins) != 1 or "ro" not in plugins[0].partition(":")[2].split(","):
         fail("lidarr has no read-only tmpfs at /config/plugins - it would install a plugin from GitHub for whoever"
              " holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
+# Unpackerr reads no UMASK, and Docker starts it under 0022, which takes the
+# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.0.0).
+# The model keeps the stack file's $$, which Docker is handed as $.
+if "unpackerr" in services:
+    want = ["/bin/sh", "-c", 'umask "$$UMASK" && exec /unpackerr']
+    have = services["unpackerr"].get("entrypoint")
+    umask = (services["unpackerr"].get("environment") or {}).get("UMASK")
+    if have != want or umask != os.environ["UMASK"]:
+        fail(f"unpackerr's entrypoint is {have!r} with UMASK {umask!r}, not {want!r} with .env's"
+             f" {os.environ['UMASK']!r} - under Docker's 0022 its extracts land 0644 and 0755, which no other"
+             " member of PGID can change")
 for source, target, ro in sorted(binds("jellyfin")):
     if not (within(source, data_root) or within(data_root, source)) or \
             (source, target) == (data_root + "/media", "/data/media"):
