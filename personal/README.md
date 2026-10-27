@@ -1,16 +1,17 @@
 # selfhost-personal
 
 The personal stack for the Proxmox VM behind
-[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): the couple's
-own apps - Actual Budget, with a household ledger between two private
-budgets, Ghostfolio, Wallos, linkding and, optionally, Monica - reached
-through the gateway on the Pi, and by the two of them alone. The gateway
-publishes nothing to the internet: from outside the house, the stack is
-reached over WireGuard, under the private `${DOMAIN}`. Every route passes
-Authentik's forward authentication, bound to the gateway's group `personal`,
-with a second factor; Actual, Ghostfolio, Wallos and linkding then sign each
-partner in through Authentik themselves, by OpenID clients the gateway
-declares, and Monica by its own password and second factor.
+[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): the
+couple's own apps - Actual Budget, with a household ledger between two
+private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica and
+openGym - reached through the gateway on the Pi, and by the two of them
+alone. The gateway publishes nothing to the internet: from outside the
+house, the stack is reached over WireGuard, under the private `${DOMAIN}`.
+Every route passes Authentik's forward authentication, bound to the
+gateway's group `personal`, with a second factor; Actual, Ghostfolio, Wallos
+and linkding then sign each partner in through Authentik themselves, by
+OpenID clients the gateway declares, Monica by its own password and second
+factor, and openGym by each partner's passkey.
 
 The gateway authenticates, terminates TLS and routes; this repository runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -53,14 +54,17 @@ third account Actual's owner, so that neither of you is.
 | linkding | core | direct: the internet, and Authentik on the Pi for sign-in | `links.${DOMAIN}`, chain-personal |
 | Monica and its scheduler | `people` | its mail alone: SMTP submission on 465 and 587, and the DNS to find the server | `people.${DOMAIN}`, chain-personal |
 | Monica's MariaDB | `people` | none | – |
+| openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
+| openGym's server | `gym` | direct: its pushes to each browser's push service | – |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | – |
+| Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | – |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
-`.env.example` ships `people`. `jobs` is never listed there: its one service
-is a one-shot that `make household`, `make mirror` and
-`personal-household.timer` run with `docker compose --profile jobs run`, and
-`make validate` refuses it in `COMPOSE_PROFILES`.
+`.env.example` ships `people`. `jobs` is never listed there: its two
+services are one-shots that `make household`, `make mirror`, `make feeds`
+and `personal-household.timer` run with `docker compose --profile jobs run`,
+and `make validate` refuses it in `COMPOSE_PROFILES`.
 
 Monica runs unless you take `people` out, and whether it stays is yours to
 decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
@@ -79,17 +83,20 @@ flowchart LR
   subgraph VM["the personal VM"]
     direction LR
     FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio"]
-    INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>opengym-api, up-fetch, run only"]
+    INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
     PEOPLE["personal_people, internal<br/>monica-db"]
+    GYM["personal_gym, internal<br/>opengym, opengym-api"]
 
     FW --> DIRECT
     FW --> INGRESS
     DIRECT -.-|"ghostfolio"| FOLIO
     INGRESS -.-|"actual"| APPS
     INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
+    INGRESS -.-|"opengym"| GYM
+    DIRECT -.-|"opengym-api"| GYM
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
@@ -114,10 +121,11 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too - every WireGuard
   peer and every container there - so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Five declared
+- **What holds the finances reaches nothing at home.** Six declared
   networks with pinned bridge names give three egress classes: internet
-  only, for the three apps that fetch from it; none, for Actual and Monica;
-  and internal, for the databases and the household job. The exceptions are
+  only, for the three apps that fetch from it and openGym's pushes; none,
+  for Actual, Monica and openGym's web container; and internal, for the
+  databases, the household job and openGym's two containers together. The exceptions are
   keyed to fixed addresses no other container can take: the four apps that
   sign in through Authentik may each open the Pi's 443, and Monica's two
   containers SMTP submission and DNS. A bridge Docker invents for an
@@ -142,9 +150,10 @@ Three more carry what the couple meet:
   stack file and checked daily by `make smoke`: Actual knows OpenID alone
   from its first start, Ghostfolio's sign-up closes once both partners have
   signed in, Wallos refuses a posted password, no linkding account has a
-  usable one, and Monica registers nobody after its first account but by
-  that account's invitation. Wallos keeps one account for the two of you,
-  through a claim the gateway's client gives both partners alike.
+  usable one, Monica registers nobody after its first account but by that
+  account's invitation, and openGym takes no profile once both of yours
+  exist. Wallos keeps one account for the two of you, through a claim the
+  gateway's client gives both partners alike.
 - **One ledger, two private budgets.** Each partner keeps a budget of their
   own in Actual. In each, an `IOU <partner>` account holds what the other
   owes, fed by rules that split every shared purchase and settle every bank
@@ -153,8 +162,10 @@ Three more carry what the couple meet:
   import, since Actual runs no rule on an edit and an Australian statement
   arrives uncategorised; it then copies each partner's shares into the
   other's budget and checks that the two accounts agree. Categorising later
-  is enough. `make settle` says who owes whom. docs/06-household.md is the
-  whole of it.
+  is enough. `make settle` says who owes whom. For a partner who banks with
+  Up, its feed brings their settled transactions in first, with no statement
+  to download, through a fetch that holds no way into Actual.
+  docs/06-household.md is the whole of it.
 - **The finances leave the VM only encrypted.** Every night `backup.sh`
   archives the budgets, the portfolio, the address book and the rest, each
   database through its own engine, with `.env` encrypted to an age recipient
@@ -208,6 +219,7 @@ make smoke            # prove it works and does not leak
 make household        # build the household job and give both budgets its model
 make household-check  # report where either budget differs from the model
 make mirror           # copy each partner's shares across once, now; DRY_RUN=1 changes nothing
+make feeds            # fetch and import Up's feed once, now; DRY_RUN=1 imports nothing
 make settle           # who owes whom, from both budgets
 make backup           # CONFIG_ROOT now; nightly on a timer
 make backup-push      # copy the newest archive off the VM, encrypted
@@ -220,11 +232,12 @@ make check-tags       # report pins that have moved upstream
 ```
 compose.yaml              includes stacks/*.yaml
 stacks/
-  budget.yaml             Actual, and the household job
+  budget.yaml             Actual, the household job, and Up's fetch for it
   wealth.yaml             Ghostfolio, its Postgres and its Valkey
   subscriptions.yaml      Wallos
   bookmarks.yaml          linkding
   people.yaml             Monica, its scheduler and its MariaDB
+  gym.yaml                openGym: its web container and its server
 config/
   static/household/       the Shared group's categories, read by the household job
   static/monica/          Monica's PHP and Apache hardening, and its scheduler's healthcheck
@@ -238,6 +251,8 @@ docs/
   04-security.md          the layers, what each stops, how to prove it
   05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
   06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
+  plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
+  plans/bank-feeds.md     Up's API into the ledger, built; CommBank and ANZ by open banking or file, proposed
 AGENTS.md                 decisions and invariants: read before changing anything
 ```
 

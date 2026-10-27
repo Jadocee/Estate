@@ -20,23 +20,55 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(
 // bot's token; converge also builds the rules, which name the accounts, the
 // split and the settlement text; the mirror needs the day it starts from,
 // and splits what the rules left whole on those accounts by that split.
+// feeds imports what up-fetch wrote, and the mirror does too first while
+// HOUSEHOLD_UP is true.
 const NEEDS = {
   converge: ['SPLIT', 'ACCOUNTS', 'SETTLE_MATCH'],
   mirror: ['SINCE', 'SPLIT', 'ACCOUNTS'],
+  feeds: ['UP'],
   balance: [],
 };
 
+/** Where Up's API is, unless a test points the fetch at its own. */
+export const UP_API = 'https://api.up.com.au/api/v1';
+
+/**
+ * A partner's Up accounts, as HOUSEHOLD_<X>_UP_ACCOUNTS writes them: `Up
+ * name=Actual name`, comma-separated, each Up account by the name its owner
+ * gave it in the Up app.
+ * @param {string} raw
+ * @param {string} name the variable, for the problems it names
+ * @param {string[]} problems
+ * @returns {Map<string, string>} Up name to Actual name
+ */
+export function parseUpAccounts(raw, name, problems) {
+  const accounts = new Map();
+  if (!raw) return accounts;
+  for (const pair of raw.split(',')) {
+    const parts = pair.split('=').map((s) => s.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      problems.push(`${name} has "${pair.trim()}", not "Up name=Actual name"`);
+      continue;
+    }
+    if (accounts.has(parts[0])) problems.push(`${name} names the Up account ${parts[0]} twice`);
+    accounts.set(parts[0], parts[1]);
+  }
+  const into = [...accounts.values()];
+  if (new Set(into).size !== into.length) problems.push(`${name} feeds two Up accounts into one Actual account`);
+  return accounts;
+}
+
 /**
  * Reads and checks the configuration a command needs.
- * @param {'converge'|'mirror'|'balance'} command
+ * @param {'converge'|'mirror'|'feeds'|'balance'} command
  * @param {NodeJS.ProcessEnv} env
- * @returns {{serverURL: string, dataDir: string, configDir: string, token: string,
- *   since: string|null, debug: boolean, partners: Array<Partner>}}
+ * @returns {{serverURL: string, dataDir: string, configDir: string, feedsDir: string, token: string,
+ *   since: string|null, up: boolean, upTags: boolean, debug: boolean, partners: Array<Partner>}}
  * @throws {ConfigError} naming every missing or malformed value
  */
 export function readConfig(command, env = process.env) {
   const problems = [];
-  const needs = NEEDS[command];
+  const needs = [...NEEDS[command]];
   const get = (name) => (env[name] ?? '').trim();
   const need = (name) => {
     const value = get(name);
@@ -48,6 +80,12 @@ export function readConfig(command, env = process.env) {
   if (serverURL && !/^https?:\/\/[^\s/]+/.test(serverURL)) problems.push(`ACTUAL_SERVER_URL=${serverURL} is not an http(s) URL`);
   const token = need('HOUSEHOLD_TOKEN');
   if (/\s/.test(token)) problems.push('HOUSEHOLD_TOKEN holds a space: copy the token alone');
+
+  const up = get('HOUSEHOLD_UP') || 'false';
+  if (!['true', 'false'].includes(up)) problems.push(`HOUSEHOLD_UP=${up} is not true or false`);
+  if (command === 'mirror' && up === 'true') needs.push('UP');
+  const upTags = get('HOUSEHOLD_UP_TAGS') || 'true';
+  if (!['true', 'false'].includes(upTags)) problems.push(`HOUSEHOLD_UP_TAGS=${upTags} is not true or false`);
 
   let since = null;
   if (needs.includes('SINCE')) {
@@ -80,6 +118,18 @@ export function readConfig(command, env = process.env) {
       // would turn ordinary purchases into settlements.
       if (p.settleMatch && p.settleMatch.length < 4) problems.push(`HOUSEHOLD_${key}_SETTLE_MATCH is shorter than 4 characters, which would match ordinary purchases`);
     }
+    // A partner with no Up accounts is not fed; one with them starts at a
+    // cut-over date, so the feed never meets the statements imported before.
+    p.up = null;
+    if (needs.includes('UP')) {
+      const accounts = parseUpAccounts(get(`HOUSEHOLD_${key}_UP_ACCOUNTS`), `HOUSEHOLD_${key}_UP_ACCOUNTS`, problems);
+      if (accounts.size) {
+        const upSince = get(`HOUSEHOLD_${key}_UP_SINCE`);
+        if (!upSince) problems.push(`HOUSEHOLD_${key}_UP_SINCE is empty, and HOUSEHOLD_${key}_UP_ACCOUNTS is set`);
+        else if (!isDate(upSince)) problems.push(`HOUSEHOLD_${key}_UP_SINCE=${upSince} is not a date as YYYY-MM-DD`);
+        p.up = { accounts, since: upSince };
+      }
+    }
     return p;
   });
   const [a, b] = partners;
@@ -91,16 +141,66 @@ export function readConfig(command, env = process.env) {
   if (a.budget && a.budget === b.budget) problems.push('HOUSEHOLD_A_BUDGET and HOUSEHOLD_B_BUDGET name the same budget');
   for (const p of partners) {
     if (p.accounts?.includes(iouName(p))) problems.push(`HOUSEHOLD_${p.key}_ACCOUNTS lists ${iouName(p)}, the IOU account itself: shares would be split into it again`);
+    if (p.up && [...p.up.accounts.values()].includes(iouName(p))) problems.push(`HOUSEHOLD_${p.key}_UP_ACCOUNTS feeds into ${iouName(p)}, the IOU account itself`);
+  }
+  if (needs.includes('UP') && !partners.some((p) => p.up)) {
+    problems.push('HOUSEHOLD_A_UP_ACCOUNTS and HOUSEHOLD_B_UP_ACCOUNTS are both empty, so there is no Up feed to import');
   }
 
   if (problems.length) throw new ConfigError(problems.join('\n'));
+  const dataDir = get('HOUSEHOLD_DATA_DIR') || '/data';
   return {
     serverURL,
     token,
     since,
-    dataDir: get('HOUSEHOLD_DATA_DIR') || '/data',
+    up: up === 'true',
+    upTags: upTags === 'true',
+    dataDir,
     configDir: get('HOUSEHOLD_CONFIG_DIR') || '/config',
+    feedsDir: path.join(dataDir, 'feeds'),
     debug: get('HOUSEHOLD_DEBUG') === '1',
+    partners,
+  };
+}
+
+/**
+ * Reads and checks what up-fetch needs: for each partner fed, a token, the
+ * accounts and the cut-over date. A partner with neither a token nor
+ * accounts is not fed. It never reads HOUSEHOLD_TOKEN, which it is never
+ * given (stacks/budget.yaml).
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {{feedsDir: string, apiURL: string,
+ *   partners: Array<{key: 'A'|'B', name: string, token: string, accounts: Map<string, string>, since: string}>}}
+ * @throws {ConfigError} naming every missing or malformed value
+ */
+export function readFetchConfig(env = process.env) {
+  const problems = [];
+  const get = (name) => (env[name] ?? '').trim();
+  const partners = [];
+  for (const key of ['A', 'B']) {
+    const token = get(`HOUSEHOLD_${key}_UP_TOKEN`);
+    const raw = get(`HOUSEHOLD_${key}_UP_ACCOUNTS`);
+    if (!token && !raw) continue;
+    if (!token) problems.push(`HOUSEHOLD_${key}_UP_TOKEN is empty, and HOUSEHOLD_${key}_UP_ACCOUNTS is set`);
+    if (/\s/.test(token)) problems.push(`HOUSEHOLD_${key}_UP_TOKEN holds a space: copy the token alone`);
+    const accounts = parseUpAccounts(raw, `HOUSEHOLD_${key}_UP_ACCOUNTS`, problems);
+    if (!raw) problems.push(`HOUSEHOLD_${key}_UP_ACCOUNTS is empty, and HOUSEHOLD_${key}_UP_TOKEN is set`);
+    const since = get(`HOUSEHOLD_${key}_UP_SINCE`);
+    if (!since) problems.push(`HOUSEHOLD_${key}_UP_SINCE is empty`);
+    else if (!isDate(since)) problems.push(`HOUSEHOLD_${key}_UP_SINCE=${since} is not a date as YYYY-MM-DD`);
+    partners.push({ key, name: get(`HOUSEHOLD_${key}_NAME`) || `partner ${key}`, token, accounts, since });
+  }
+  if (!partners.length) problems.push('HOUSEHOLD_A_UP_TOKEN and HOUSEHOLD_B_UP_TOKEN are both empty, so there is nothing to fetch');
+  // The token goes in every request: never in clear, but to a test's own
+  // server on this machine.
+  const apiURL = (get('HOUSEHOLD_UP_API_URL') || UP_API).replace(/\/+$/, '');
+  if (!/^https:\/\/[^\s/]+/.test(apiURL) && !/^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(apiURL)) {
+    problems.push(`HOUSEHOLD_UP_API_URL=${apiURL} is neither https nor this machine's loopback`);
+  }
+  if (problems.length) throw new ConfigError(problems.join('\n'));
+  return {
+    feedsDir: get('HOUSEHOLD_FEEDS_DIR') || '/feeds',
+    apiURL,
     partners,
   };
 }
@@ -144,5 +244,7 @@ export function readCategories(configDir) {
  * @property {string} [settleMatch] text in a bank description that marks a settlement
  * @property {string|undefined} e2ePassword
  * @property {number|null} share this partner's percentage of a shared purchase
+ * @property {{accounts: Map<string, string>, since: string}|null} up Up accounts by
+ *   name to Actual accounts by name, and the first day the feed imports; null when not fed
  * @property {Partner} other
  */

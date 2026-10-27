@@ -13,7 +13,10 @@
 | Monica | `personal-monica` | 8181, its Apache's 80 | its mail alone, from `172.29.2.14`: 465 and 587 on the internet, and DNS | 33:33 | `monica/` |
 | Monica's scheduler | `personal-monica-scheduler` | – | its mail alone, from `172.29.2.15`, as Monica's | 33:33 | `monica/`, shared with Monica |
 | Monica's MariaDB | `personal-monica-db` | – | none, `personal_people` only | `PUID:PGID` | `monica-db/` |
+| openGym | `personal-opengym` | 8383, its nginx's 8080 | none: `personal_ingress`, and its server on `personal_gym` | `PUID:PGID` | nothing: it keeps no file |
+| openGym's server | `personal-opengym-api` | – | internet only, for its pushes; `personal_gym` for its web container | `PUID:PGID` | `opengym/` |
 | The household job | `personal-household-run-<id>`, while it runs | – | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
+| Up's fetch | `personal-up-fetch-run-<id>`, while it runs | – | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
 Every port is published on `VM_PERSONAL_HOST`, which the firewall opens to
 the Pi alone; Wallos's and Monica's servers listen on 80 inside their
@@ -39,7 +42,10 @@ on an internal network of its own, and Authentik through the Pi.
 | Ghostfolio | its Postgres | `ghostfolio-db:5432`, in `DATABASE_URL`, with `GHOSTFOLIO_DB_PASSWORD` |
 | Ghostfolio | its Valkey | `ghostfolio-cache:6379`, with `GHOSTFOLIO_REDIS_PASSWORD` |
 | Monica, its scheduler | MariaDB | `monica-db:3306`, with `MONICA_DB_PASSWORD` |
+| openGym | its server | `http://opengym-api:3000`, everything under `/api/`, on `personal_gym` |
+| openGym's server | each browser's push service | the endpoint each browser gave it, on the internet, found through `DNS_SERVERS`; never a private address |
 | The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
+| Up's fetch | Up's API | `https://api.up.com.au/api/v1`, with each fed partner's `HOUSEHOLD_<X>_UP_TOKEN`, found through `DNS_SERVERS` |
 | Actual | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/actual/.well-known/openid-configuration`, through the Pi |
 | Ghostfolio | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/token/` and `/userinfo/`; its issuer is `https://auth.${DOMAIN}/application/o/ghostfolio/` |
 | Wallos | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`; signing out, `/application/o/wallos/end-session/` |
@@ -111,9 +117,10 @@ shows as managed and cannot change; a posted password is refused, from
 5.8.2. Its guard against server-side requests to private addresses lets
 `auth.${DOMAIN}`, the Pi, alone through. php-fpm listens on 9000 inside the
 container and is never published; nothing beside Wallos on `personal_direct`
-can reach it. Its nginx listens on `[::]:80` alone, so the VM's kernel keeps
-IPv6. Exchange rates and logo searches come from the internet. Its iCal feed
-and its API, which take a key in the URL, are refused by forward auth.
+can reach it. Its nginx listens on `[::]:80` for both families, or, from
+5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
+logo searches come from the internet. Its iCal feed and its API, which take
+a key in the URL, are refused by forward auth.
 Never switch on **Disable Login** in its admin page: it signs every visitor
 in as the shared account.
 
@@ -176,6 +183,28 @@ never uses it. A newer pin upgrades its system tables at its first start
 backup dumps it in one transaction, and the weekly drill loads that dump into
 a throwaway server (docs/05-operations.md, Backups).
 
+**openGym.** The workouts and body weight of each of you, one profile each,
+with the `gym` profile: routines, logged sets, cardio, progress, and photos
+or short videos of exercises you add. Two containers: nginx, serving the app
+and passing `/api/` to its server, which keeps everything as JSON files in
+`CONFIG_ROOT/opengym`, each written to a temporary name, flushed and
+renamed, so the backup's tar never reads one half-written. `secret` there
+signs every session, and `vapid.json` holds the key each browser's push
+subscription was made against: lose either, and everyone signs in, or allows
+notifications, again. Each profile signs in with a passkey, bound to
+`gym.${DOMAIN}`, so made and used there alone, over the gateway's HTTPS;
+there is no password, no guest mode and no sign-in through Authentik beyond
+the gateway's. Sign-up stays open while `OPENGYM_INVITE_ONLY` is 0, which it
+must be for the first profile, since with it on even that one needs an
+invite code and only an admin makes one; nobody is an admin unless
+`OPENGYM_ADMIN_UIDS` names them, and an admin sees every profile's workouts.
+The AI Coach, which would send workouts to a model's provider, is off for
+good (`COACH_DISABLED`). The server pushes the rest timer's end and the
+workout-day reminder to each browser's push service, the one thing it sends
+out: encrypted to that browser, and never to a private address. The app in
+your browser also asks GitHub for openGym's releases, and Hevy's API when
+you import from it; those leave from your device, not the VM.
+
 **The household job.** Not a service that runs: `scripts/household.sh`, its
 `make` targets and `personal-household.timer` run it with
 `docker compose --profile jobs run --rm --no-deps`, once Actual is healthy.
@@ -183,3 +212,12 @@ It reads and writes both partners' budgets with the session of its own
 Authentik account, `actual-bot`, an ordinary user both partners have given
 access; `CONFIG_ROOT/household` keeps its copy of each budget, which the
 backup leaves out, and its lock. docs/06-household.md is the whole of it.
+
+**Up's fetch.** The job's own image, run with its second entrypoint,
+`up-fetch.js`, by `scripts/household.sh` before the job, for `make feeds` and
+every mirror run while `HOUSEHOLD_UP=true`. On `personal_direct`, as the
+stack's account, read-only, with no capability, it reads each fed partner's
+settled Up transactions with their own token and writes them to
+`CONFIG_ROOT/household/feeds`, its only mount, which the job imports and
+empties and the backup leaves out. It holds nothing of Actual's, and the job
+no Up token; docs/06-household.md, section 11, is the whole of it.

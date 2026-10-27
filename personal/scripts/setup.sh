@@ -18,7 +18,7 @@ source "${ROOT}/scripts/lib.sh"
 
 STEPS=(preflight env validate host firewall stack household schedule backup smoke)
 declare -A WHAT=(
-  [preflight]="the tools, the docker group, a kernel with IPv6, and that .env describes this host"
+  [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds"
   [validate]="scripts/validate.sh"
   [host]="the account, the trees, Docker's daemon.json and the networks (root)"
@@ -96,15 +96,6 @@ VER
     echo "${LAN_IF} does not hold ${VM_PERSONAL_HOST} on this host:" >&2
     ip -4 -br addr >&2
     echo "Every port binds to VM_PERSONAL_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2
-    return 1
-  fi
-  # Wallos's nginx listens on [::]:80 alone. On a kernel booted without IPv6
-  # it cannot, and serves nothing, while its container keeps running and
-  # only its health says so. None of the stack's networks carries IPv6; the
-  # kernel must still have it.
-  if [[ ! -d /proc/sys/net/ipv6 ]]; then
-    echo "This kernel has no IPv6 (ipv6.disable=1 on its command line?), and Wallos's web server" >&2
-    echo "listens on [::]:80 alone: it would serve nothing. Remove ipv6.disable=1 and reboot." >&2
     return 1
   fi
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]] && ! command -v rclone >/dev/null; then

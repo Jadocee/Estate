@@ -10,6 +10,7 @@ rest of `.env` has working defaults, or is generated.
 | The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it; Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`; the router (the gateway's docs/05-router.md, section 1); the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
 | The gateway's four client secrets | each app that signs in through Authentik refuses to start without its own; a running gateway does not generate them | its `.env`, then `<APP>_SSO_CLIENT_SECRET` here (section 2) |
 | Whether Monica runs | it is on as shipped, unmaintained, and its PHP 8.2 loses security support on 2026-12-31 (README.md, What runs) | `COMPOSE_PROFILES`, and the gateway's `PERSONAL_PROFILES` |
+| Whether openGym runs, and a device for each of you that keeps passkeys | it is on as shipped; each profile signs in with its own passkey, and sign-up stays open until both profiles exist | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_INVITE_ONLY` (section 4, step 7) |
 | Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing; Actual's moves later only in lockstep with the household job | the stack files (section 3) |
 | Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`; Wallos and linkding find an account by its verified address; an administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
 | Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it; Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2; docs/06-household.md, section 3, Privacy) |
@@ -31,8 +32,7 @@ up, and docs/06-household.md, section 3, describes it.
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding
-`VM_PERSONAL_HOST` on `LAN_IF`, with its kernel's IPv6 left on. Then, as
-root:
+`VM_PERSONAL_HOST` on `LAN_IF`. Then, as root:
 
 ```bash
 apt install nftables python3 curl sudo qemu-guest-agent iputils-ping age git make
@@ -66,8 +66,8 @@ until all four are in `.env` here. On the Pi, as the gateway's PLAN.md,
 section 0, step 12, gives in full:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
-  here; `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people` as
-  both ship); and the four clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
+  here; `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people,gym`
+  as both ship); and the four clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
   `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
   `LINKDING_OIDC_CLIENT_SECRET`. A fresh gateway's setup generates the four
   when it first makes its `.env`, and never after. On a gateway already
@@ -77,8 +77,8 @@ section 0, step 12, gives in full:
   gateway's docs/05-router.md, section 1).
 - **Its routes** to this VM are in
   `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
-  `chain-personal`: `budget`, `wealth`, `subs`, `links` and `people` under
-  `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite already sends every name to
+  `chain-personal`: `budget`, `wealth`, `subs`, `links`, `people` and `gym`
+  under `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite already sends every name to
   the Pi. A route whose service is not running answers 502. `DOMAIN` is the
   gateway's private zone: none of these names resolve off the LAN or the
   tunnel, and none is published. From outside the house, connect WireGuard
@@ -134,6 +134,8 @@ section 7, item 30). Decide on each now, while no app holds data: read its
 release notes and move its tag in the stack file, or leave it on purpose.
 Actual's pin moves only together with the household job's API and image
 tag, as docs/06-household.md, section 9, gives, now or later.
+`./scripts/check-tags.sh --min-age 3` counts only releases at least three
+days old, as the gateway's dashboard does (docs/05-operations.md).
 
 ```bash
 $EDITOR .env
@@ -155,7 +157,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; that `LAN_IF` really holds `VM_PERSONAL_HOST`; and a kernel with IPv6, without which Wallos serves nothing |
+| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks |
@@ -198,7 +200,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    (`ACTUAL_USER_CREATION_MODE=login`); each makes their own budget. To share
    a budget, its owner opens it and adds the other under **User Access
    Management**. The household ledger keeps two private budgets and shares
-   neither (step 7). The owner can open every budget on the server, the
+   neither (step 8). The owner can open every budget on the server, the
    other partner's included. For privacy between the two of you, neither
    need own it: an Authentik account made for the purpose, in `personal`,
    signs in first, in a private window, before either partner; then it is
@@ -318,7 +320,18 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    the VM's resolver may answer otherwise than the containers';
    `make smoke` then opens the server from both, and fails one the
    firewall drops, a name that resolves to an address at home among them.
-7. **The household ledger** - once both partners have their budgets in
+7. **openGym** (`gym`) - `https://gym.${DOMAIN}`, each of you on your own
+   phone or computer. Make your profile, and its passkey when asked: the
+   passkey is bound to `gym.${DOMAIN}`, works there alone, and stays with
+   the device, or with the password manager that syncs it. Once both
+   profiles exist, set `OPENGYM_INVITE_ONLY=1` in `.env` and `make reload`:
+   a new profile then needs an invite code, which only an admin makes, and
+   nobody is one unless `OPENGYM_ADMIN_UIDS` names them. `make smoke` fails
+   until it is on. Notifications, for the rest timer and the workout-day
+   reminder, are each device's to allow in openGym's Settings. A device that
+   loses its passkey is given a recovery code on the VM
+   (docs/05-operations.md).
+8. **The household ledger** - once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the
    `HOUSEHOLD_*` values and converges both budgets (section 5 below).

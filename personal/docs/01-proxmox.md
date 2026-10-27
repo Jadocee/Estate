@@ -16,7 +16,7 @@ shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
-Debian 13 (trixie) is what the scripts are written and tested against.
+Debian 13 (trixie) is what the scripts are written for.
 
 In the web UI, **Create VM** (top right) asks for these settings tab by tab;
 tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
@@ -25,7 +25,7 @@ gateway's docs/08-proxmox.md, section 10).
 
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` | nothing is passed through to this VM, so it needs neither; they are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
+| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through to this VM, so it needs neither; they are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
 | CPU (CPU) | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments - a first start's migrations, the household job's run every fifteen minutes, the nightly backup - are short |
 | Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Docker, the page cache the three databases read through, and data an empty install does not have; the 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, 5.3 GB with the household job's; `CONFIG_ROOT`, 222 MB after a first start; and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
@@ -63,10 +63,10 @@ admits DNS to those addresses and to no other at home. Reboot to apply
 both; `ip addr show ens18` then lists the address without the `dynamic`
 that marks a lease.
 
-Leave IPv6 on in the kernel: no `ipv6.disable=1` on its command line. Wallos's
-nginx listens on `[::]:80` alone, and on a kernel without IPv6 it serves
-nothing while its container runs on; `setup.sh`'s preflight refuses such a
-kernel. No network here carries IPv6, and Proxmox's firewall passes none.
+The kernel may keep IPv6 or be booted without it: no network here carries
+IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
+for both families where the kernel has IPv6, and from 5.10.2 its start
+script moves it to IPv4 alone where it has none (`startup.sh` at 5.10.2).
 
 ## 2. Storage
 

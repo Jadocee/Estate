@@ -112,7 +112,7 @@ def note(msg): out.append("NOTE " + msg)
 
 required = """TZ DOMAIN LAN_IF VM_PERSONAL_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
 CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE MONICA_MAIL_MAILER MONICA_MAIL_FROM_ADDRESS
-BACKUP_DEST BACKUP_KEEP""".split()
+OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
 # setup.sh generates each of these once, and never one a database already
 # holds. Compose reads every stack file whatever the profiles, so Monica's are
 # needed while Monica is off as well.
@@ -334,6 +334,50 @@ if h("A_NAME") and h("A_NAME").lower() == h("B_NAME").lower():
 if h("A_BUDGET") and h("A_BUDGET") == h("B_BUDGET"):
     fail("HOUSEHOLD_A_BUDGET and HOUSEHOLD_B_BUDGET name the same budget")
 
+# Up's feed (docs/06-household.md, section 11), checked as up-fetch and the
+# job check it (tools/household/src/config.js): a partner is fed with a token,
+# accounts and a cut-over date together, or with none of them.
+up = h("UP") or "false"
+if up not in ("true", "false"):
+    fail("HOUSEHOLD_UP must be true or false")
+if (h("UP_TAGS") or "true") not in ("true", "false"):
+    fail("HOUSEHOLD_UP_TAGS must be true or false")
+fed = []
+for p, o in (("A", "B"), ("B", "A")):
+    token, raw, since = h(p + "_UP_TOKEN"), h(p + "_UP_ACCOUNTS"), h(p + "_UP_SINCE")
+    if not (token or raw or since):
+        continue
+    lacking = [f"HOUSEHOLD_{p}_UP_{k}" for k, v in (("TOKEN", token), ("ACCOUNTS", raw), ("SINCE", since)) if not v]
+    if lacking:
+        fail(f"HOUSEHOLD_{p}'s Up feed lacks " + ", ".join(lacking) + ": a partner is fed with all three, or none")
+    else:
+        fed.append(p)
+    if re.search(r"\s", token):
+        fail(f"HOUSEHOLD_{p}_UP_TOKEN holds a space: copy the token alone")
+    pairs = [x.split("=") for x in raw.split(",")] if raw else []
+    if any(len(x) != 2 or not x[0].strip() or not x[1].strip() for x in pairs):
+        fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS is not Up name=Actual name, comma-separated")
+    else:
+        ups, actuals = [x[0].strip() for x in pairs], [x[1].strip() for x in pairs]
+        if len(set(ups)) != len(ups):
+            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS names an Up account twice")
+        if len(set(actuals)) != len(actuals):
+            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS feeds two Up accounts into one Actual account")
+        if h(o + "_NAME") and f"IOU {h(o + '_NAME')}" in actuals:
+            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS feeds into IOU {h(o + '_NAME')}, the IOU account itself")
+    if since:
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+                raise ValueError
+            datetime.date.fromisoformat(since)
+        except ValueError:
+            fail(f"HOUSEHOLD_{p}_UP_SINCE={since!r} is not a day as YYYY-MM-DD")
+if up == "true":
+    if not fed:
+        fail("HOUSEHOLD_UP is true, and no partner has an Up token, accounts and a cut-over date (docs/06-household.md, section 11)")
+    if mirror != "true":
+        note("HOUSEHOLD_UP is true and HOUSEHOLD_MIRROR is false: the feed runs only by hand, make feeds")
+
 # --- backups --------------------------------------------------------------------
 # An age recipient is bech32: a mistyped character fails its checksum, which
 # age would otherwise refuse only at night, failing that night's backup.
@@ -371,6 +415,23 @@ else:
 alert = env.get("ALERT_URL", "")
 if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
     fail("ALERT_URL must be an http(s) URL, such as https://ntfy.sh/<topic>")
+
+# --- openGym ------------------------------------------------------------------
+# openGym reads 1, true, yes or on as on and anything else as off
+# (api/server.js at 1.4.3); 0 and 1 alone here, so the file says which.
+if env.get("OPENGYM_INVITE_ONLY") and env["OPENGYM_INVITE_ONLY"] not in ("0", "1"):
+    fail(f"OPENGYM_INVITE_ONLY is {env['OPENGYM_INVITE_ONLY']!r}, not 0 or 1")
+elif env.get("OPENGYM_INVITE_ONLY") == "0" and "gym" in profiles:
+    note("openGym takes a profile from whoever reaches it while OPENGYM_INVITE_ONLY is 0: set it to 1 once both"
+         " of you have one (docs/02-install.md)")
+# Its account IDs are 12 random bytes in base64url (api/server.js).
+admins = [a for a in env.get("OPENGYM_ADMIN_UIDS", "").split(",") if a]
+bad_ids = [a for a in admins if not re.fullmatch(r"[A-Za-z0-9_-]{16}", a)]
+if bad_ids:
+    fail("OPENGYM_ADMIN_UIDS holds " + ", ".join(repr(a) for a in bad_ids) + ", not openGym account IDs: 16 letters,"
+         " digits, - or _, from Settings, Account, comma-separated with no space")
+elif admins:
+    note(f"openGym's admin dashboard admits {len(admins)} account(s): it shows every profile's workouts")
 
 # --- profiles -------------------------------------------------------------------
 known = set(os.environ["KNOWN_PROFILES"].split())
@@ -1255,6 +1316,10 @@ for name, s in sorted(services.items()):
     if s.get("build"):
         if name != "household":
             fail(f"{where} is built here - the household job is the one image no registry holds")
+    elif name == "up-fetch":
+        # The job's own image with its second entrypoint, never pulled:
+        # checked with the job below.
+        pass
     else:
         parts = 2 if repo_ == "docker.io/library/postgres" else 3
         if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or \
@@ -1294,9 +1359,15 @@ for name, s in sorted(services.items()):
             fail(f"{where} is a run-only job with restart {s.get('restart')!r}, not 'no' - Docker would start it again once it finished")
         if ports:
             fail(f"{where} is a run-only job and publishes ports")
-        for key in nets:
-            if netname(key) in declared and not declared[netname(key)][2]:
-                fail(f"{where} is a run-only job on {netname(key)}, which is not internal - the job needs Actual alone")
+        if name == "up-fetch":
+            # Up's API is on the internet, and Actual must be out of reach.
+            if sorted(netname(key) for key in nets) != ["personal_direct"]:
+                fail(f"{where} is on {', '.join(sorted(str(netname(key)) for key in nets)) or 'no network'}, not personal_direct"
+                     " alone - it reaches Up's API on the internet, and must not reach Actual")
+        else:
+            for key in nets:
+                if netname(key) in declared and not declared[netname(key)][2]:
+                    fail(f"{where} is a run-only job on {netname(key)}, which is not internal - the job needs Actual alone")
     else:
         if s.get("restart") not in ("unless-stopped", "always"):
             fail(f"{where} has restart {s.get('restart')!r} - it would stay down after a crash or a reboot")
@@ -1622,6 +1693,35 @@ else:
     for n in sorted({n for n in names or () if names.count(n) > 1}):
         fail(f"{listing} lists {n} twice: make household would refuse to converge")
 
+# Up's feed, split by what each half holds (docs/06-household.md, section 11):
+# up-fetch reaches the internet with the Up tokens, and must never hold
+# Actual's token or the budgets; the job reaches Actual, and must never hold
+# an Up token. Each is what the other's compromise would add to.
+fetcher = services.get("up-fetch")
+if not fetcher:
+    fail("there is no up-fetch service - Up's feed (docs/06-household.md, section 11)")
+elif job:
+    if fetcher.get("image") != job.get("image"):
+        fail(f"up-fetch runs {fetcher.get('image')!r}, not the household job's own {job.get('image')!r}")
+    if fetcher.get("pull_policy") != "never":
+        fail("up-fetch may be pulled - personal-household is built here, and a registry's image of that name is no one's here")
+    if fetcher.get("entrypoint") != ["node", "/app/src/up-fetch.js"]:
+        fail(f"up-fetch's entrypoint is {fetcher.get('entrypoint')!r}, not node /app/src/up-fetch.js")
+    fenv, jenv = fetcher.get("environment") or {}, job.get("environment") or {}
+    held = sorted(k for k in fenv if k in ("HOUSEHOLD_TOKEN", "ACTUAL_SERVER_URL") or "E2E" in k)
+    if held:
+        fail("up-fetch is given " + ", ".join(held) + " - it reaches the internet, and must hold nothing of Actual's")
+    tokens = sorted(k for k in jenv if k.endswith("_UP_TOKEN"))
+    if tokens:
+        fail("the household job is given " + ", ".join(tokens) + " - it reaches Actual, and must hold no Up token")
+    feeds = os.path.normpath(os.path.join(config_root, "household", "feeds"))
+    mounts = [(os.path.normpath(v.get("source") or ""), v.get("target")) for v in fetcher.get("volumes") or []]
+    if mounts != [(feeds, "/feeds")]:
+        fail(f"up-fetch mounts {', '.join(f'{a}:{b}' for a, b in mounts) or 'nothing'}, not {feeds}:/feeds alone"
+             " - the budgets' copies and the job's lock are not its to read")
+    if not fetcher.get("read_only") or not job.get("read_only"):
+        fail("up-fetch and the household job must both run on a read-only root")
+
 # Each app's own sign-in, pinned here rather than left to its UI or its
 # defaults, behind the gateway's forward authentication.
 def env_of(name): return (services.get(name) or {}).get("environment") or {}
@@ -1652,6 +1752,14 @@ PINS = {
         "LD_ENABLE_AUTH_PROXY": ("False", "linkding would trust a username header anything on the Pi could send"),
     },
 }
+# openGym signs in by passkey alone, bound to its route's name.
+PINS["opengym-api"] = {
+    "RP_ID": (f"gym.{domain}", "a passkey is bound to its relying party's name, and the browser refuses one the route does not serve"),
+    "ORIGIN": (f"https://gym.{domain}", "every passkey ceremony at the route would fail its origin check"),
+    "ALLOW_GUEST": ("0", "a guest's workouts would live in one browser, out of the backup's reach"),
+    "COACH_DISABLED": ("1", "an admin could switch on the AI Coach, which sends workouts to a model's provider"),
+    "TRUST_PROXY": ("1", "its sign-in throttle would count the web container rather than the address nginx passes"),
+}
 for app in ("monica", "monica-scheduler"):
     PINS[app] = {
         "APP_ENV": ("production", "Laravel would run its development paths"),
@@ -1667,6 +1775,28 @@ for app, pins in PINS.items():
     for k, (want, why) in pins.items():
         if have.get(k) != want:
             fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r} - {why}")
+# openGym's first profile is made admin by nothing, nobody signs in by
+# password, and its server answers its web container alone (api/server.js and
+# web/nginx.conf.template at 1.4.3).
+for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be admin, seeing every profile's workouts"),
+               ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
+                                  " address here is the Pi's")):
+    if k in env_of("opengym-api"):
+        fail(f"opengym-api sets {k} - {why}")
+gym_nets = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
+            for name in ("opengym-api", "opengym")}
+if gym_nets["opengym-api"] != ["personal_direct", "personal_gym"]:
+    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym and"
+         " personal_direct - its web container reaches it on the first, and its pushes leave by the second")
+if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
+    fail(f"opengym is on {', '.join(map(str, gym_nets['opengym'])) or 'no network'}, not personal_ingress and"
+         " personal_gym - it answers the Pi on the first and reaches its server on the second, and nothing else")
+if (services.get("opengym-api") or {}).get("ports"):
+    fail("opengym-api publishes a port - its server answers its web container alone, which overwrites the address"
+         " its sign-in throttle and activity log read")
+if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != ("opengym-api", env_of("opengym-api").get("PORT")):
+    fail(f"opengym passes /api to {env_of('opengym').get('BACKEND')}:{env_of('opengym').get('PORT')}, not"
+         f" opengym-api:{env_of('opengym-api').get('PORT')}")
 for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
     if k in env_of("linkding"):
         fail(f"linkding sets {k}: a superuser with a password signs in by a posted form, round Authentik")

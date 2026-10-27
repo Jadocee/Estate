@@ -69,10 +69,11 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres" "${stage}/mariadb"
 # Monica's framework/ holds Laravel's compiled views and file cache, and its
 # logs/ nothing while it logs to stderr; household/budgets is the household
 # job's copy of the two budgets, which it downloads again from Actual, whose
-# own copy is archived. The two database data directories are here because
-# they are dumped instead. A bare name is left out at any depth; one with a /
-# only where it stands under CONFIG_ROOT.
-EXCLUDES=(cache Cache logs log ghostfolio-db monica-db monica/framework household/budgets)
+# own copy is archived; household/feeds holds Up transactions waiting to be
+# imported, which the next fetch reads from Up again. The two database data
+# directories are here because they are dumped instead. A bare name is left
+# out at any depth; one with a / only where it stands under CONFIG_ROOT.
+EXCLUDES=(cache Cache logs log ghostfolio-db monica-db monica/framework household/budgets household/feeds)
 
 # Each snapshot's owner and mode go into OWNERS, one line each, so a restore
 # gives it back the account its container writes as: 33 for linkding's, the

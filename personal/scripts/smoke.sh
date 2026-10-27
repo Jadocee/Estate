@@ -559,7 +559,7 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way; from 5.8.2, and
-# at 5.10.1, the setting that drops the field is the one that refuses a posted
+# at 5.10.2, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof.
 if url="$(app_url personal-wallos 80)"; then
@@ -632,6 +632,37 @@ if profile_on people; then
     esac
   else
     bad "personal-monica is not running, so Monica's checks did not run"
+  fi
+fi
+
+# openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
+# is on, and with it on even the first needs a code only an admin makes
+# (api/server.js at 1.4.3), so it goes on once both profiles exist. Its
+# health is asked through nginx, which proves the two containers together.
+if profile_on gym; then
+  if url="$(app_url personal-opengym 8080)"; then
+    health="$(curl -s -m 10 "${url}/api/health")"
+    if [[ "${health}" == *'"ok":true'* ]]; then
+      pass "openGym answers /api/health through its web container, its data writable"
+    else
+      bad "openGym's /api/health answered '${health:0:80}'"
+    fi
+    verdict="$(python3 -c '
+import json, sys
+try:
+    config = json.loads(sys.argv[1])
+except ValueError:
+    print("unread"); sys.exit()
+print("open" if config.get("invite_only") is not True else "guests" if config.get("allow_guest") is not False else "closed")
+' "$(curl -s -m 10 "${url}/api/config")")"
+    case "${verdict}" in
+      closed) pass "openGym's sign-up is closed: a profile needs an invite code, and there is no guest mode" ;;
+      open) bad "openGym takes a profile from whoever reaches it: set OPENGYM_INVITE_ONLY=1 once both of you have one, and make reload (docs/02-install.md)" ;;
+      guests) bad "openGym offers its guest mode, whose workouts stay in one browser: ALLOW_GUEST did not take" ;;
+      *) bad "openGym's /api/config could not be read, so whether its sign-up is closed is unverified" ;;
+    esac
+  else
+    bad "personal-opengym is not running, so openGym's checks did not run"
   fi
 fi
 
@@ -820,6 +851,43 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
     *) bad "the budgets differ from the household's model, or could not be read - make household puts back what is the job's, and reports the rest (docs/06-household.md, section 3, step 6):"
        grep -E '^(FAIL|note) ' <<<"${model}" | sed 's/^/      /' ;;
   esac
+fi
+
+# Up's feed (docs/06-household.md, section 11), which the mirror's timer
+# fetches and imports before every run. Each fed partner's last successful
+# fetch, from the state file up-fetch writes, and no feed file waiting more
+# than a day: the job deletes each one it has imported, so one left behind
+# is an import that keeps failing.
+if [[ "${HOUSEHOLD_UP:-false}" == true && "${HOUSEHOLD_MIRROR:-false}" != true ]]; then
+  note "Up's feed runs by hand alone while HOUSEHOLD_MIRROR is false (make feeds), so how recent it is goes unchecked"
+elif [[ "${HOUSEHOLD_UP:-false}" == true ]]; then
+  feeds="${CONFIG_ROOT}/household/feeds"
+  for p in A B; do
+    token="HOUSEHOLD_${p}_UP_TOKEN" name="HOUSEHOLD_${p}_NAME"
+    [[ -n "${!token:-}" ]] || continue
+    age="$(python3 -c '
+import datetime, json, sys
+try:
+    last = json.load(open(sys.argv[1]))["lastOk"]
+    then = datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))
+    print(int((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds() // 60))
+except Exception:
+    print("")
+' "${feeds}/${p}/.state.json" 2>/dev/null)"
+    if [[ -z "${age}" ]]; then
+      bad "${!name:-partner ${p}}'s Up feed has never fetched - make feeds, and journalctl -u personal-household.service"
+    elif (( age > 360 )); then
+      bad "${!name:-partner ${p}}'s Up feed last fetched $(( age / 60 )) hours ago - journalctl -u personal-household.service"
+    else
+      pass "${!name:-partner ${p}}'s Up feed last fetched ${age} minutes ago"
+    fi
+  done
+  waiting="$(find "${feeds}" -name 'up-*.json' -mmin +1440 2>/dev/null | wc -l)"
+  if (( waiting )); then
+    bad "${waiting} Up feed file(s) have waited more than a day to be imported - journalctl -u personal-household.service"
+  else
+    pass "no Up feed file has waited more than a day to be imported"
+  fi
 fi
 
 exit "${fail}"

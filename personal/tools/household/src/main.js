@@ -4,8 +4,12 @@
 //                        put back the rules it owns
 //   converge --check     report where either budget differs, change nothing
 //   mirror               copy each partner's shares into the other's IOU
-//                        account, then check the two agree
+//                        account, then check the two agree; first, while
+//                        HOUSEHOLD_UP is true, import the Up feed
 //   mirror --dry-run     say what the mirror would change, change nothing
+//   feeds                import what up-fetch wrote of each partner's Up
+//                        transactions, and nothing else
+//   feeds --dry-run      say what that would import, import nothing
 //   balance              say who owes whom, and whether the two agree
 //
 // Exit 0 when all is well, 1 on any failure or difference, 2 when the
@@ -17,10 +21,11 @@ import { LockBusy, acquireLock } from './lock.js';
 import { connect, disconnect } from './actual.js';
 import { converge } from './converge.js';
 import { mirror } from './mirror.js';
+import { importFeeds } from './feeds.js';
 import { balance } from './balance.js';
 
-const USAGE = 'usage: household converge [--check] | mirror [--dry-run] | balance';
-const FLAGS = { converge: ['--check'], mirror: ['--dry-run'], balance: [] };
+const USAGE = 'usage: household converge [--check] | mirror [--dry-run] | feeds [--dry-run] | balance';
+const FLAGS = { converge: ['--check'], mirror: ['--dry-run'], feeds: ['--dry-run'], balance: [] };
 
 async function main(argv) {
   const [command, ...flags] = argv;
@@ -52,8 +57,12 @@ async function main(argv) {
 
   try {
     await connect(config);
+    const dryRun = flags.includes('--dry-run');
     if (command === 'converge') await converge(config, categories, { check: flags.includes('--check') });
-    if (command === 'mirror') await mirror(config, { dryRun: flags.includes('--dry-run') });
+    // The feed first, so the mirror splits and copies what it brought; a
+    // feed that fails is reported, and the mirror runs all the same.
+    if (command === 'feeds' || (command === 'mirror' && config.up)) await importFeeds(config, { dryRun });
+    if (command === 'mirror') await mirror(config, { dryRun });
     if (command === 'balance') await balance(config);
   } catch (e) {
     // The message alone: the API's own errors name what failed, and a stack

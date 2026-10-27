@@ -129,9 +129,19 @@ services:
       HOUSEHOLD_B_ACCOUNTS: ${HOUSEHOLD_B_ACCOUNTS:-}
       HOUSEHOLD_B_SETTLE_MATCH: ${HOUSEHOLD_B_SETTLE_MATCH:-}
       HOUSEHOLD_B_E2E_PASSWORD: ${HOUSEHOLD_B_E2E_PASSWORD:-}
+      # Up's feed, imported from what up-fetch wrote to /data/feeds. The
+      # job is never given an Up token, as up-fetch is never given
+      # HOUSEHOLD_TOKEN (validate.sh holds both).
+      HOUSEHOLD_UP: ${HOUSEHOLD_UP:-false}
+      HOUSEHOLD_UP_TAGS: ${HOUSEHOLD_UP_TAGS:-true}
+      HOUSEHOLD_A_UP_ACCOUNTS: ${HOUSEHOLD_A_UP_ACCOUNTS:-}
+      HOUSEHOLD_A_UP_SINCE: ${HOUSEHOLD_A_UP_SINCE:-}
+      HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
+      HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
     volumes:
-      # The API's copy of each budget and the job's lock, kept between runs
-      # so a run downloads only what changed.
+      # The API's copy of each budget, the job's lock, and the Up feed's
+      # files in feeds/, kept between runs so a run downloads only what
+      # changed.
       - ${CONFIG_ROOT}/household:/data
       # The shared model the job converges on, such as the Shared group's
       # categories, from the repository, read-only.
@@ -142,6 +152,47 @@ services:
       actual:
         condition: service_healthy
 
+  # Up's feed (docs/06-household.md, section 11): each partner's settled Up
+  # transactions, read from api.up.com.au with their own token and written
+  # to CONFIG_ROOT/household/feeds, which the household job imports. The
+  # job's own image with its second entrypoint, run by scripts/household.sh
+  # before the job, never by up. It holds the Up tokens and no Actual token,
+  # mounts the feeds and nothing else, and is on personal_direct alone: the
+  # internet, and no address at home, Actual's included.
+  up-fetch:
+    image: personal-household:26.10.0
+    # Built by make household, as the job's; never fetched from a registry,
+    # where no image of this name is the household's.
+    pull_policy: never
+    container_name: personal-up-fetch
+    profiles: [jobs]
+    restart: "no"
+    user: ${PUID}:${PGID}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["node", "/app/src/up-fetch.js"]
+    environment:
+      TZ: ${TZ}
+      HOUSEHOLD_FEEDS_DIR: /feeds
+      HOUSEHOLD_A_NAME: ${HOUSEHOLD_A_NAME:-}
+      HOUSEHOLD_A_UP_TOKEN: ${HOUSEHOLD_A_UP_TOKEN:-}
+      HOUSEHOLD_A_UP_ACCOUNTS: ${HOUSEHOLD_A_UP_ACCOUNTS:-}
+      HOUSEHOLD_A_UP_SINCE: ${HOUSEHOLD_A_UP_SINCE:-}
+      HOUSEHOLD_B_NAME: ${HOUSEHOLD_B_NAME:-}
+      HOUSEHOLD_B_UP_TOKEN: ${HOUSEHOLD_B_UP_TOKEN:-}
+      HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
+      HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
+    volumes:
+      - ${CONFIG_ROOT}/household/feeds:/feeds
+    networks:
+      - direct
+
 networks:
   ingress:
     external: true
@@ -149,3 +200,6 @@ networks:
   apps:
     external: true
     name: personal_apps
+  direct:
+    external: true
+    name: personal_direct

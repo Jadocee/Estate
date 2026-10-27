@@ -203,6 +203,7 @@ PERSONAL_NETWORKS=(
   "personal_apps|172.29.3.0/24|172.29.3.128/25|true|pers-apps|true"
   "personal_folio|172.29.4.0/24|172.29.4.128/25|true|pers-folio|true"
   "personal_people|172.29.5.0/24|172.29.5.128/25|true|pers-people|true"
+  "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
 )
 
 # The fixed addresses: service | network | address. Each is below its
@@ -232,7 +233,7 @@ PERSONAL_FIXED=(
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="people jobs"
+KNOWN_PROFILES="people gym jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
 # that scripts/household.sh and its timer run with `docker compose --profile
@@ -263,7 +264,7 @@ PERSONAL_DATABASES=(
 # Prints one absolute path per line, a parent before what it holds.
 personal_dirs() {
   local app
-  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica-db household; do
+  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica-db opengym household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }
