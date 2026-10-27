@@ -28,7 +28,7 @@ gateway's docs/08-proxmox.md, section 10).
 
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` | PCIe passthrough, section 3, needs both |
+| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | PCIe passthrough, section 3, needs both |
 | CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 for the three LAN VMs, with the DMZ's, fit the host's 12 threads |
 | Memory (Memory) | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
@@ -235,12 +235,12 @@ Both vendors need IOMMU on the host first, set in the node's Shell:
 
 ```bash
 # GRUB: add to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub
-#   intel_iommu=on iommu=pt          (AMD CPUs: iommu=pt; the IOMMU is on by default)
+#   iommu=pt          (the IOMMU itself is on by default: on AMD, and on Intel from kernel 6.8)
 update-grub
-# systemd-boot (ZFS root): add the same to /etc/kernel/cmdline, then
+# systemd-boot (ZFS root, Secure Boot off): add the same to /etc/kernel/cmdline, then
 proxmox-boot-tool refresh
 
-printf 'vfio\nvfio_iommu_type1\nvfio_pci\n' >> /etc/modules
+printf 'vfio\nvfio_iommu_type1\nvfio_pci\n' > /etc/modules-load.d/vfio.conf
 update-initramfs -u -k all
 reboot
 dmesg | grep -e DMAR -e IOMMU -e AMD-Vi   # "IOMMU enabled"; on AMD, "AMD-Vi: Interrupt remapping enabled"
@@ -260,7 +260,7 @@ qm set <vmid> --hostpci0 0000:00:02.0,pcie=1
 
 In the VM, `ls /dev/dri` should show `renderD128`. The containers carry their
 own media drivers; the VM's kernel needs the GPU firmware for low-power
-encoding (`apt install firmware-misc-nonfree`, from the `non-free-firmware`
+encoding (`apt install firmware-intel-graphics`, from the `non-free-firmware`
 component). Then:
 
 ```
@@ -332,8 +332,8 @@ card transcodes, and the VM keeps its own console. In the web UI:
 1. The VM's **Hardware > Memory**: under *Advanced*, untick **Ballooning
    Device**.
 2. **Hardware > Add > PCI Device**: *Raw Device* `0000:01:00.0`, the GP104
-   [GeForce GTX 1070 Ti], with **All Functions** ticked. Under *Advanced*,
-   tick **PCI-Express** and leave **Primary GPU** unticked.
+   [GeForce GTX 1070 Ti], with **All Functions** ticked and **Primary GPU**
+   left unticked. Under *Advanced*, tick **PCI-Express**.
 
 The same in the Shell:
 
@@ -366,7 +366,7 @@ CUDA, NVDEC and NVENC. They are named so that each is installed whatever the
 driver's package recommends.
 
 With Secure Boot on, which Proxmox's OVMF does when the EFI disk pre-enrols
-keys, the firmware refuses a module it cannot verify. DKMS signs the module
+keys, the kernel refuses a module it cannot verify. DKMS signs the module
 with a key of its own, and the firmware must be told to trust that key:
 
 ```bash
@@ -413,7 +413,7 @@ JELLYFIN_HW_ENCODE=h264,hevc
 The two lists are what the GTX 1070 Ti does, and `.env.example` ships them.
 Setup's `transcode` step, or `make transcode` later, proves each one on the
 card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
-container, as its account, the way Jellyfin 12.3 does. A codec passes only if
+container, as its account, the way Jellyfin 12.4 does. A codec passes only if
 its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
 make a sample of it, and the step and `make smoke` say so; any other codec it
@@ -522,8 +522,8 @@ can rewrite it, and Docker's rules with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
-  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: the Pi, which carries Traefik, Uptime Kuma, Dozzle and its SSH,
+  and `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
   Squid, which refuses every destination at home, and the public IPv4
   internet, listed range by range. Every other address in the house,

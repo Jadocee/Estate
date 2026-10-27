@@ -274,7 +274,23 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     put HOMARR_SECRET_ENCRYPTION_KEY "$(gen hex32)"
     echo "generated HOMARR_SECRET_ENCRYPTION_KEY"
   fi
+  # qui encrypts what it stores with a key taken from this; a new one would
+  # not open qBittorrent's API key in its database.
+  if [[ -z "${QUI_SESSION_SECRET:-}" ]]; then
+    held="$(state '[ -e "$1" ]' "${CONFIG_ROOT}/qui/qui.db")" || return 1
+    if [[ "${held}" == yes ]]; then
+      echo "${CONFIG_ROOT}/qui holds qui's database, and QUI_SESSION_SECRET is empty." >&2
+      echo "Restore the old .env's value, or set a new one (openssl rand -hex 32) and give qui" >&2
+      echo "qBittorrent's API key again, in Settings, Instances." >&2
+      return 1
+    fi
+    put QUI_SESSION_SECRET "$(gen hex32)"
+    echo "generated QUI_SESSION_SECRET"
+  fi
   [[ -n "${JELLYSTAT_JWT_SECRET:-}" ]] || { put JELLYSTAT_JWT_SECRET "$(gen 48)"; echo "generated JELLYSTAT_JWT_SECRET"; }
+  # Only the first password of qui's account: qui-account.sh leaves one that
+  # exists alone.
+  [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
   # Seeded into Tdarr's configuration once; a later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
 
@@ -303,6 +319,7 @@ step_stack() {
   # without its account, so the account is made before Compose starts it
   # (homarr.sh).
   ./scripts/homarr.sh --bootstrap
+  ./scripts/qui-account.sh
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
   # container running on the configuration it last had, and heal.sh would

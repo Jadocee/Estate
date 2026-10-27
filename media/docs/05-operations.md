@@ -5,8 +5,8 @@
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. A release published only in
 another tag shape is reported as newer in another tag shape, as Jellyfin 12
-was: linuxserver publishes it with no plain `12.3`, as build tags such as
-`12.3ubu2604-ls56` and as `version-12.3ubu2604`, which follows that
+was: linuxserver publishes it with no plain `12.4`, as build tags such as
+`12.4ubu2604-ls57` and as `version-12.4ubu2604`, which follows that
 release's newest build as the other linuxserver pins' plain tags do. That
 is Jellyfin's pin, and the next release in its shape reads as newer
 (AGENTS.md section 5). A tag that names only a line, with fewer parts than
@@ -51,7 +51,7 @@ naming their hash. Set `SSO_ASSEMBLIES` to that and run `make sso` again: it
 installs the new version, removes the old one and restarts Jellyfin once. A
 Jellyfin major needs a plugin built for it first, which is why `check-tags`
 compares only releases the pinned Jellyfin loads: built for its release line,
-and for no later release than it. Jellyfin 12.3 loads the SSO plugin's
+and for no later release than it. Jellyfin 12.4 loads the SSO plugin's
 4.0.0.4, built for 10.11, and none is built for 12 yet, so `check-tags`
 compares builds for 10.11 until one is. Intro Skipper moves the same way, with
 `make plugins` in place of `make sso`, and `INTRO_SKIPPER_ABI` set to the later
@@ -70,8 +70,9 @@ refuses, and any background job it adds or drops.
 A pull that adds a variable Compose requires stops every Compose command,
 `heal.sh`'s timer included, until `.env` holds it: Compose interpolates
 every service whatever the profiles. Homarr's arrival is one, with
-`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. After
-such a pull run `make reload` first, whose `env` step generates the key, or
+`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`, and
+qui's another, with `QUI_SESSION_SECRET`. After such a pull run
+`make reload` first, whose `env` step generates the key, or
 `./scripts/setup.sh --only env` for that step alone.
 
 A pull that moves a secret into a file the host step writes is the same.
@@ -93,11 +94,11 @@ back. On a VM that runs 10.11:
    v3.4.1 signs a person's Jellyfin device out with a header Jellyfin 12
    refuses, so every sign-out from Seerr would leave that device, and its
    token, in Jellyfin.
-3. `make reload`. Its `stack` step pulls 12.3 and recreates Jellyfin, which
-   migrates as it starts; its `sso` step converges the SSO plugin on 12.3;
+3. `make reload`. Its `stack` step pulls 12.4 and recreates Jellyfin, which
+   migrates as it starts; its `sso` step converges the SSO plugin on 12.4;
    its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 did
    not load, with 12.0.6.0 and restarts Jellyfin; and its `transcode` step
-   proves the card on 12.3. Then `make smoke`.
+   proves the card on 12.4. Then `make smoke`.
 
 Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
 takes a key or token only as `Authorization: MediaBrowser ...` or
@@ -301,6 +302,12 @@ while Docker fails to start, and every twenty while it hangs.
 | `make dashboard` or `make smoke` says Homarr refuses `HOMARR_API_KEY` | The key was deleted in Homarr, or `.env` lost it, or a restore brought back a database made with another key: after a lost disk, the install made a new key for the empty database it found. Put back the key the database was made with, or empty `HOMARR_API_KEY` and run `make dashboard`: it resets `homarr-converge`'s password through Homarr's own CLI, on a one-off, and makes a new key |
 | Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
 | The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again; its API key survives a new encryption key |
+| Every Compose command stops with `required variable QUI_SESSION_SECRET is missing a value` | `.env` predates qui. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
+| The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, and give qui qBittorrent's API key again in Settings, Instances: under another secret its stored key does not decrypt, and qui's sessions end |
+| `make smoke` says qui serves its setup page | qui started with no account, outside `make up`, `make restart`, `make update` and the `stack` step, which make it first. `./scripts/qui-account.sh` stops qui, makes `QUI_USER`'s with `QUI_PASSWORD`, and `make up` starts it again; if anyone opened the page first, the account is theirs: stop qui, move its `qui.db` aside and run the two again |
+| qui's password is lost | `docker exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
+| qui's Settings, Logs, will not save a change | Intended: its configuration file is the repository's, read-only, and the stack file sets the level |
+| qui cannot reach qBittorrent | Its instance is not `http://qbittorrent:8080` with Authentication Type API Key and `QBITTORRENT_API_KEY`; or qBittorrent is down, or gluetun, which carries its name, is restarting |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before Compose, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
 | `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing; the line names which |

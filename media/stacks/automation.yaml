@@ -54,7 +54,7 @@ services:
 
   unpackerr:
     <<: [*hardening, *rendered]
-    image: ghcr.io/unpackerr/unpackerr:0.16.1
+    image: ghcr.io/unpackerr/unpackerr:1.0.0
     container_name: media-unpackerr
     profiles: [unpack]
     user: ${PUID}:${PGID}
@@ -64,6 +64,12 @@ services:
     environment:
       TZ: ${TZ:?TZ must be set in .env}
       UN_CONFIG_FILE: /config/unpackerr.conf
+      UMASK: ${UMASK:?UMASK must be set in .env}
+    # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes
+    # the group's write from the template's file_mode and dir_mode
+    # (pkg/unpackerr/start.go at 1.0.0 logs the umask and sets none). The
+    # image's shell sets .env's and hands over to the binary.
+    entrypoint: ["/bin/sh", "-c", "umask \"$$UMASK\" && exec /unpackerr"]
     volumes:
       - ${CONFIG_ROOT}/rendered/unpackerr:/config:ro
       # Extracts beside the archive, where the *arr expects to import from.
@@ -134,6 +140,70 @@ services:
       - direct
       - apps
 
+  qui:
+    <<: *hardening
+    # autobrr's web interface for qBittorrent. It asks qBittorrent at its
+    # gluetun alias with qBittorrent's API key, given once in its UI
+    # (docs/02-install.md), and nothing else: on ingress and apps alone, it
+    # has no way out, and what it would fetch from the internet is off.
+    image: ghcr.io/autobrr/qui:v1.33.1
+    container_name: media-qui
+    profiles: [qui]
+    # As the stack's account, its entrypoint runs the binary itself: no
+    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.33.1).
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    # Where it unpacks a backup it is asked to import
+    # (internal/api/handlers/backups.go at v1.33.1).
+    tmpfs:
+      - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    # Its configuration file is the repository's, read-only, and its database
+    # stays in /config. It writes the file only when it is missing, and here
+    # saves nothing to it but a log setting changed in its UI, which fails
+    # (internal/config/persist.go at v1.33.1).
+    command: ["serve", "--config-dir", "/etc/qui/config.toml"]
+    environment:
+      TZ: ${TZ}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      QUI__DATA_DIR: /config
+      QUI__CUSTOM_THEMES_DIR: /config/themes
+      # What the file would otherwise carry: the key each stored credential,
+      # qBittorrent's API key among them, is encrypted with.
+      QUI__SESSION_SECRET: ${QUI_SESSION_SECRET:?QUI_SESSION_SECRET must be set in .env}
+      QUI__HOST: 0.0.0.0
+      QUI__PORT: "7476"
+      # Its default is DEBUG.
+      QUI__LOG_LEVEL: INFO
+      # Its release check asks api.autobrr.com, and a self-update fetches
+      # from GitHub; make check-tags watches this pin instead.
+      QUI__CHECK_FOR_UPDATES: "false"
+      QUI__DISABLE_SELF_UPDATE: "true"
+      # Each tracker's icon would be fetched from the tracker's own site.
+      QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
+      # Served through the gateway's HTTPS. A Host not listed is answered 400,
+      # which a DNS rebinding needs (allowedHosts in its configuration
+      # reference); this VM's address is the gateway's monitor's.
+      QUI__SESSION_COOKIE_SECURE: "true"
+      QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
+    volumes:
+      - ../config/static/qui:/etc/qui:ro
+      - ${CONFIG_ROOT}/qui:/config
+    ports:
+      - ${VM_MEDIA_HOST}:7476:7476
+    networks:
+      - ingress
+      - apps
+    # The image's own, here so the gateway's monitor can be compared with it;
+    # loopback's GET of /health passes the Host allowlist.
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:7476/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   janitorr:
     <<: [*hardening, *rendered]
     image: ghcr.io/schaka/janitorr:v1.8.0
@@ -167,7 +237,7 @@ services:
 
   tdarr:
     <<: *hardening
-    image: ghcr.io/haveagitgat/tdarr:3.01.00
+    image: ghcr.io/haveagitgat/tdarr:3.03.00
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default
@@ -187,7 +257,7 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.01.00);
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.03.00);
       # sign in with it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
@@ -210,6 +280,9 @@ networks:
   direct:
     external: true
     name: media_direct
+  ingress:
+    external: true
+    name: media_ingress
   apps:
     external: true
     name: media_apps

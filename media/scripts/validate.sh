@@ -108,7 +108,8 @@ VPN_SERVICE_PROVIDER WIREGUARD_PRIVATE_KEY WIREGUARD_ADDRESSES VPN_ENDPOINT_PORT
 VPN_PORT_FORWARDING QBITTORRENT_USER QBITTORRENT_PASSWORD QBITTORRENT_API_KEY
 SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY
 JELLYSTAT_DB_PASSWORD JELLYSTAT_JWT_SECRET DISPATCHARR_DB_PASSWORD TDARR_API_KEY
-HOMARR_SECRET_ENCRYPTION_KEY DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST BACKUP_KEEP""".split()
+HOMARR_SECRET_ENCRYPTION_KEY QUI_SESSION_SECRET DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST
+BACKUP_KEEP""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing) +
@@ -244,6 +245,9 @@ if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_A
 if env.get("HOMARR_SECRET_ENCRYPTION_KEY") and not re.fullmatch(r"[0-9a-f]{64}", env["HOMARR_SECRET_ENCRYPTION_KEY"]):
     fail("HOMARR_SECRET_ENCRYPTION_KEY is not 64 lowercase hex characters, the form setup.sh generates;"
          " Homarr refuses a key that is not 64 hex characters")
+if env.get("QUI_SESSION_SECRET") and not re.fullmatch(r"[0-9a-f]{64}", env["QUI_SESSION_SECRET"]):
+    fail("QUI_SESSION_SECRET is not 64 lowercase hex characters, the form setup.sh generates;"
+         " qui takes its credential key from it, and warns of one shorter than 32 characters")
 if env.get("HOMARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", env["HOMARR_API_KEY"]):
     fail("HOMARR_API_KEY is not 8 and 48 hex characters joined by a dot, the form Homarr makes its keys in:"
          " empty it, and make dashboard makes a new one")
@@ -318,6 +322,19 @@ if "homarr" in profiles:
              " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
     if not env.get("HOMARR_API_KEY"):
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
+# qui's account is made from these before it first serves anyone; create-user
+# reads the password as one word from its standard input (cmd/qui/main.go at
+# v1.33.1), and refuses one shorter than 8 characters.
+if "qui" in profiles:
+    lacking = [k for k in ("QUI_USER", "QUI_PASSWORD") if not env.get(k)]
+    if lacking:
+        fail("the qui profile needs " + " and ".join(lacking) + " - qui-account.sh makes its account from them;"
+             " ./scripts/setup.sh --only env generates the password")
+    if env.get("QUI_USER") and env["QUI_USER"] != env["QUI_USER"].strip():
+        fail("QUI_USER begins or ends with a space, which qui trims from the account it makes")
+    if env.get("QUI_PASSWORD") and (len(env["QUI_PASSWORD"]) < 8 or re.search(r"\s", env["QUI_PASSWORD"])):
+        fail("QUI_PASSWORD is shorter than 8 characters or holds whitespace - qui's create-user reads one word"
+             " of at least 8")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 # The Dozzle agent's pair is the gateway's, copied: its scripts/dozzle-pair.sh
@@ -526,14 +543,27 @@ YAML
     esac
   done
   [[ "${tree}" == real && ! -f "${work}/real/unpackerr/unpackerr.conf" ]] && continue
-  python3 - "${work}/${tree}/unpackerr/unpackerr.conf" <<'TOML' || bad "unpackerr.conf is not valid TOML once rendered ${label}"
+  # From 1.0.0 Unpackerr serves a web interface and API unless listen_addr is
+  # empty, and keeps its history beside its configuration unless keep_history
+  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.0.0).
+  toml_out="$(python3 - "${work}/${tree}/unpackerr/unpackerr.conf" 2>&1 <<'TOML'
 import sys
 try:
     import tomllib
 except ImportError:
     sys.exit(0)
-tomllib.load(open(sys.argv[1], "rb"))
+try:
+    conf = tomllib.load(open(sys.argv[1], "rb"))
+except tomllib.TOMLDecodeError as e:
+    sys.exit("is not valid TOML: %s" % e)
+if (conf.get("webserver") or {}).get("listen_addr") != "":
+    sys.exit("has no empty [webserver] listen_addr - Unpackerr would serve its API on 0.0.0.0:5656, its configuration"
+             " and the *arrs' keys behind it, and log a new password at every start")
+if conf.get("keep_history") != 0:
+    sys.exit("keeps history, keep_history not 0 - Unpackerr would write it beside the read-only /config at every"
+             " extract")
 TOML
+)" || bad "unpackerr.conf ${toml_out} once rendered ${label}"
 done
 
 # A template may only use what render.sh substitutes, and a container-side
@@ -1308,7 +1338,7 @@ fi
 invariants() {
   NETWORKS="$(printf '%s\n' "${MEDIA_NETWORKS[@]}")" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
     PI_LAN_IP="${PI_LAN_IP:-}" DNS_SERVERS="${DNS_SERVERS:-}" \
-    DATA_ROOT="${DATA_ROOT:-}" TUNNELLED="${MEDIA_TUNNELLED[*]}" \
+    DATA_ROOT="${DATA_ROOT:-}" TUNNELLED="${MEDIA_TUNNELLED[*]}" UMASK="${UMASK:-}" DOMAIN="${DOMAIN:-}" \
     python3 - "$1" config/templates/nftables/media.nft.tmpl \
     "${work}/nft.json" <<'INVARIANTS'
 import ipaddress, json, os, re, sys
@@ -1598,6 +1628,89 @@ for dl in ("qbittorrent", "unpackerr"):
                  " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
+# Lidarr loads any plugin under /config/plugins at every start, and installs
+# one from any GitHub repository for whoever holds its key or a session
+# (src/NzbDrone.Host/Bootstrap.cs and src/NzbDrone.Core/Plugins at
+# v3.1.6.5079). A read-only tmpfs there leaves it nothing to load and nowhere
+# to write.
+if "lidarr" in services:
+    plugins = [t for t in services["lidarr"].get("tmpfs") or [] if t.partition(":")[0].rstrip("/") == "/config/plugins"]
+    if len(plugins) != 1 or "ro" not in plugins[0].partition(":")[2].split(","):
+        fail("lidarr has no read-only tmpfs at /config/plugins - it would install a plugin from GitHub for whoever"
+             " holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
+# Unpackerr reads no UMASK, and Docker starts it under 0022, which takes the
+# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.0.0).
+# The model keeps the stack file's $$, which Docker is handed as $.
+if "unpackerr" in services:
+    want = ["/bin/sh", "-c", 'umask "$$UMASK" && exec /unpackerr']
+    have = services["unpackerr"].get("entrypoint")
+    umask = (services["unpackerr"].get("environment") or {}).get("UMASK")
+    if have != want or umask != os.environ["UMASK"]:
+        fail(f"unpackerr's entrypoint is {have!r} with UMASK {umask!r}, not {want!r} with .env's"
+             f" {os.environ['UMASK']!r} - under Docker's 0022 its extracts land 0644 and 0755, which no other"
+             " member of PGID can change")
+# qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
+# gateway's (internal/config/config.go and docs/configuration at v1.33.1).
+qui_file = "config/static/qui/config.toml"
+if "qui" in services:
+    qenv = services["qui"].get("environment") or {}
+    for k, want, why in (("QUI__CHECK_FOR_UPDATES", "false", "it would ask api.autobrr.com for releases"),
+                         ("QUI__DISABLE_SELF_UPDATE", "true", "its UI would replace the pinned binary with one from"
+                                                              " GitHub"),
+                         ("QUI__TRACKER_ICONS_FETCH_ENABLED", "false", "it would fetch each tracker's icon from the"
+                                                                      " tracker's own site")):
+        if str(qenv.get(k, "")).lower() != want:
+            fail(f"qui's {k} is {qenv[k] if k in qenv else 'unset'}, not {want} - {why}")
+    for k in ("QUI__AUTH_DISABLED", "QUI__I_ACKNOWLEDGE_THIS_IS_A_BAD_IDEA", "QUI__AUTH_DISABLED_ALLOWED_CIDRS"):
+        if k in qenv:
+            fail(f"qui sets {k} - with its own sign-in off, anything that sends from PI_LAN_IP, the Pi's"
+                 " containers among them, reaches every torrent past the gateway's sign-in")
+    hosts = [h.strip().lower() for h in str(qenv.get("QUI__ALLOWED_HOSTS", "")).split(",") if h.strip()]
+    if f"qui.{os.environ['DOMAIN']}".lower() not in hosts or vm not in hosts:
+        fail(f"qui's QUI__ALLOWED_HOSTS is {qenv.get('QUI__ALLOWED_HOSTS')!r}, not qui.DOMAIN and VM_MEDIA_HOST -"
+             " empty, it answers any Host, which lets a DNS rebinding reach it from a browser; without either,"
+             " the gateway's route or its monitor is answered 400")
+    for source, target, _ in sorted(binds("qui")):
+        if within(source, data_root) or within(data_root, source):
+            fail(f"qui mounts {named(source)} at {target} - it asks qBittorrent for what it shows, and with Local"
+                 " Filesystem Access on its orphan scan deletes whatever no torrent names")
+    nets = {model["networks"][n].get("name") for n in services["qui"].get("networks") or {}}
+    if nets - {"media_ingress", "media_apps"}:
+        fail(f"qui joins {', '.join(sorted(nets - {'media_ingress', 'media_apps'}))} - it needs qBittorrent's alias on"
+             " media_apps and its port on media_ingress, and no way out")
+    # Its configuration file is the repository's, which qui cannot rewrite, and
+    # its database stays in /config (cmd/qui/main.go, internal/config/config.go).
+    qcmd = services["qui"].get("command")
+    if qcmd != ["serve", "--config-dir", "/etc/qui/config.toml"]:
+        fail(f"qui's command is {qcmd!r}, not serve --config-dir /etc/qui/config.toml - it would write a configuration"
+             " of its own in /config, whose empty allow list lets its External Programs start anything")
+    qconf = [(os.path.realpath(source), ro) for source, target, ro in binds("qui") if target == "/etc/qui"]
+    if qconf != [(os.path.realpath(os.path.dirname(qui_file)), True)]:
+        fail(f"qui does not mount {os.path.dirname(qui_file)} read-only at /etc/qui - its configuration would be"
+             " another file, or one it could rewrite")
+    if qenv.get("QUI__DATA_DIR") != "/config":
+        fail(f"qui's QUI__DATA_DIR is {qenv.get('QUI__DATA_DIR')!r}, not /config - its database would go beside its"
+             " read-only configuration, where it cannot write, and out of the backup")
+# qui starts any program while its allow list is empty, and only one under a
+# path listed otherwise (IsPathAllowed, internal/services/externalprograms at
+# v1.33.1); its secret comes from .env.
+try:
+    import tomllib
+    with open(qui_file, "rb") as fh:
+        qtoml = tomllib.load(fh)
+    allow = qtoml.get("externalProgramAllowList")
+    if not (isinstance(allow, list) and allow and
+            all(isinstance(a, str) and os.path.normpath(a).startswith("/dev/null/") for a in allow)):
+        fail(f"{qui_file}'s externalProgramAllowList is {allow!r}, not paths under /dev/null alone - qui starts any"
+             " program its External Programs settings name, by hand or from an automation, with that list empty,"
+             " and any under a path listed")
+    for k in ("sessionSecret", "authDisabled", "oidcEnabled", "metricsEnabled", "pprofEnabled", "dataDir"):
+        if k in qtoml:
+            fail(f"{qui_file} sets {k} - the stack's environment decides it, and a secret has no place in the repository")
+except ImportError:
+    fail(f"{qui_file} was NOT read - it needs Python 3.11's tomllib")
+except (OSError, ValueError) as e:
+    fail(f"{qui_file} could not be read as TOML ({e}), so qui's allow list was NOT checked")
 for source, target, ro in sorted(binds("jellyfin")):
     if not (within(source, data_root) or within(data_root, source)) or \
             (source, target) == (data_root + "/media", "/data/media"):
@@ -1615,14 +1728,14 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.8.2 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.9.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.8.2 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.9.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1631,7 +1744,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.8.2), around the five values above.
+# v2.9.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:

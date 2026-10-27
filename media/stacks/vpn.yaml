@@ -226,7 +226,7 @@ services:
 
   lidarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/lidarr:3.1.0
+    image: ghcr.io/linuxserver/lidarr:3.1.6
     container_name: media-lidarr
     profiles: [music]
     environment:
@@ -237,6 +237,15 @@ services:
     volumes:
       - ${CONFIG_ROOT}/lidarr:/config
       - ${DATA_ROOT}:/data
+    tmpfs:
+      # From 3.1.6 Lidarr loads any plugin under /config/plugins at every
+      # start, code run as Lidarr with the whole of /data, and installs one
+      # from any GitHub repository for whoever holds its key: Homarr,
+      # Unpackerr and Decluttarr among them (src/NzbDrone.Host/Bootstrap.cs
+      # at v3.1.6.5079). Empty and read-only, it has nothing to load and
+      # nowhere to write one; PUID's, so the image's chown at start passes it
+      # by.
+      - /config/plugins:ro,uid=${PUID},gid=${PGID}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8686/ping"]
       interval: 30s

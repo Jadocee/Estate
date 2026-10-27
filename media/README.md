@@ -33,6 +33,7 @@ that the download side has no path to the internet but the tunnel.
 | Unpackerr, Decluttarr | `unpack`, `declutter` | none | – |
 | Janitorr | `janitorr` | none | – |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
+| qui, a web interface for qBittorrent | `qui` | none | `qui.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
@@ -45,7 +46,7 @@ there, so a plain `docker compose up -d` and `make up` start the same set.
 
 ```mermaid
 flowchart LR
-  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_MEDIA_HOST"| FW
+  PI(["Traefik and Dozzle<br/>on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_MEDIA_HOST"| FW
   LAN(["any other LAN host,<br/>the TV included"]) -.->|"dropped"| FW
 
   subgraph VM["the media VM"]
@@ -60,7 +61,7 @@ flowchart LR
     end
 
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
-    INGRESS["media_ingress<br/>jellystat, homarr,<br/>dozzle-agent"]
+    INGRESS["media_ingress<br/>jellystat, homarr, qui,<br/>dozzle-agent"]
     APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render,<br/>dozzle-agent and its proxy"]
 
     FW --> GLU
@@ -73,6 +74,7 @@ flowchart LR
 
   GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
+  DIRECT -.->|"Jellyfin alone:<br/>the Pi's 443, for Authentik"| PI
   INGRESS -.->|"Homarr alone:<br/>the Pi's 443, for Authentik"| PI
 ```
 
@@ -179,12 +181,13 @@ stacks/
   vpn.yaml                gluetun and its namespace
   library.yaml            Jellyfin
   requests.yaml           Seerr
-  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, Janitorr, Tdarr
+  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, qui, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres
   dashboard.yaml          Homarr
 config/
   static/gluetun/         control-server roles, post-rules, port-forward hook
   static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
+  static/qui/             qui's configuration file, read-only
   templates/              rendered by scripts/render.sh from .env
 scripts/                  setup.sh owns the install order; each script says what it does
 docs/
@@ -198,8 +201,9 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 ## Relationship to the gateway
 
-The gateway's routes, chains and DNS rewrite are in
-selfhost-gateway's `config/templates/traefik/dynamic/media.yaml.tmpl`; its
+The gateway's routes and their chains are in selfhost-gateway's
+`config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
+`*.${DOMAIN}` to the Pi, in its AdGuard; its
 `make validate` compares the ports those routes use with the ones this stack
 publishes whenever this repository is checked out beside it, and its
 monitors' health paths and profiles with this stack's services. The two share
