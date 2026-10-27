@@ -100,7 +100,9 @@ restore to something that does not open, or opens and is wrong; everything
 else is copied live, without stopping anything. One kind of file can still be
 caught mid-write: Actual rewrites a budget's `file-*.blob` when the budget is
 made, reset or uploaded whole, and one rewritten as tar reads it is torn in
-that night's archive and whole in the next.
+that night's archive and whole in the next. openGym's JSON files are not:
+each is written to a temporary name, flushed and renamed over the last, so tar
+reads one whole, though two of them may be a moment apart.
 
 A database server that is not running fails the backup: Ghostfolio's always,
 Monica's while `people` is on, a Docker that will not start included. Its
@@ -319,6 +321,12 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says Monica's `/register` is open | It has no account, and whoever registers first owns it: register now (docs/02-install.md, section 4) |
 | `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
 | `make validate` notes `MONICA_MAIL_PORT=587` | On 587 Monica sends its password in clear to a server that offers no STARTTLS, or whose offer is stripped on the way: use 465 with `ssl` where the provider has it (docs/02-install.md, section 4, step 6) |
+| `make smoke` says openGym takes a profile from whoever reaches it | `OPENGYM_INVITE_ONLY` is 0. Once both of you have a profile, set it to 1 and `make reload`; profiles already made keep working |
+| openGym refuses a new profile: "a valid invite code is required" | `OPENGYM_INVITE_ONLY` is 1, as it should be once both profiles exist. For a profile that is truly new, set it to 0, `make reload`, make the profile, and set it back; or name an admin in `OPENGYM_ADMIN_UIDS`, who makes an invite code in the admin dashboard |
+| A device lost its openGym passkey, or a profile lost every way in | `docker exec -it personal-opengym-api node recover.js "<profile name>"` prints a recovery code, good once, for a day, and signs that profile out everywhere; on the sign-in screen, Lost access?, I have a code, and the device makes a new passkey. Several profiles of that name: it lists them, and `--id <id>` picks one |
+| openGym holds a profile neither of you made | Someone reached it while sign-up was open. Put your own account ID (Settings, Account) in `OPENGYM_ADMIN_UIDS`, `make reload`, disable that profile in the admin dashboard, then empty `OPENGYM_ADMIN_UIDS` again: an admin sees every profile's workouts |
+| openGym's `/api/health` answers 503, or it saves nothing | Its server cannot write `CONFIG_ROOT/opengym`: the disk is full, or the tree belongs to another account, as in the row on a container that cannot write its own tree below |
+| openGym's notifications stopped on every device | `vapid.json` in `CONFIG_ROOT/opengym` was lost or replaced, so each push service refuses the server's signature and the server drops the subscriptions; each device subscribes again the next time it opens openGym. Or the server cannot reach the internet: `docker compose logs opengym-api` names each push that failed |
 | Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log; or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses, which a name resolving to an address at home never does, the firewall granting the internet alone |
 | `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `docker compose logs monica-scheduler` |
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |

@@ -112,7 +112,7 @@ def note(msg): out.append("NOTE " + msg)
 
 required = """TZ DOMAIN LAN_IF VM_PERSONAL_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
 CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE MONICA_MAIL_MAILER MONICA_MAIL_FROM_ADDRESS
-BACKUP_DEST BACKUP_KEEP""".split()
+OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
 # setup.sh generates each of these once, and never one a database already
 # holds. Compose reads every stack file whatever the profiles, so Monica's are
 # needed while Monica is off as well.
@@ -415,6 +415,23 @@ else:
 alert = env.get("ALERT_URL", "")
 if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
     fail("ALERT_URL must be an http(s) URL, such as https://ntfy.sh/<topic>")
+
+# --- openGym ------------------------------------------------------------------
+# openGym reads 1, true, yes or on as on and anything else as off
+# (api/server.js at 1.4.3); 0 and 1 alone here, so the file says which.
+if env.get("OPENGYM_INVITE_ONLY") and env["OPENGYM_INVITE_ONLY"] not in ("0", "1"):
+    fail(f"OPENGYM_INVITE_ONLY is {env['OPENGYM_INVITE_ONLY']!r}, not 0 or 1")
+elif env.get("OPENGYM_INVITE_ONLY") == "0" and "gym" in profiles:
+    note("openGym takes a profile from whoever reaches it while OPENGYM_INVITE_ONLY is 0: set it to 1 once both"
+         " of you have one (docs/02-install.md)")
+# Its account IDs are 12 random bytes in base64url (api/server.js).
+admins = [a for a in env.get("OPENGYM_ADMIN_UIDS", "").split(",") if a]
+bad_ids = [a for a in admins if not re.fullmatch(r"[A-Za-z0-9_-]{16}", a)]
+if bad_ids:
+    fail("OPENGYM_ADMIN_UIDS holds " + ", ".join(repr(a) for a in bad_ids) + ", not openGym account IDs: 16 letters,"
+         " digits, - or _, from Settings, Account, comma-separated with no space")
+elif admins:
+    note(f"openGym's admin dashboard admits {len(admins)} account(s): it shows every profile's workouts")
 
 # --- profiles -------------------------------------------------------------------
 known = set(os.environ["KNOWN_PROFILES"].split())
@@ -1735,6 +1752,14 @@ PINS = {
         "LD_ENABLE_AUTH_PROXY": ("False", "linkding would trust a username header anything on the Pi could send"),
     },
 }
+# openGym signs in by passkey alone, bound to its route's name.
+PINS["opengym-api"] = {
+    "RP_ID": (f"gym.{domain}", "a passkey is bound to its relying party's name, and the browser refuses one the route does not serve"),
+    "ORIGIN": (f"https://gym.{domain}", "every passkey ceremony at the route would fail its origin check"),
+    "ALLOW_GUEST": ("0", "a guest's workouts would live in one browser, out of the backup's reach"),
+    "COACH_DISABLED": ("1", "an admin could switch on the AI Coach, which sends workouts to a model's provider"),
+    "TRUST_PROXY": ("1", "its sign-in throttle would count the web container rather than the address nginx passes"),
+}
 for app in ("monica", "monica-scheduler"):
     PINS[app] = {
         "APP_ENV": ("production", "Laravel would run its development paths"),
@@ -1750,6 +1775,28 @@ for app, pins in PINS.items():
     for k, (want, why) in pins.items():
         if have.get(k) != want:
             fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r} - {why}")
+# openGym's first profile is made admin by nothing, nobody signs in by
+# password, and its server answers its web container alone (api/server.js and
+# web/nginx.conf.template at 1.4.3).
+for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be admin, seeing every profile's workouts"),
+               ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
+                                  " address here is the Pi's")):
+    if k in env_of("opengym-api"):
+        fail(f"opengym-api sets {k} - {why}")
+gym_nets = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
+            for name in ("opengym-api", "opengym")}
+if gym_nets["opengym-api"] != ["personal_direct", "personal_gym"]:
+    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym and"
+         " personal_direct - its web container reaches it on the first, and its pushes leave by the second")
+if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
+    fail(f"opengym is on {', '.join(map(str, gym_nets['opengym'])) or 'no network'}, not personal_ingress and"
+         " personal_gym - it answers the Pi on the first and reaches its server on the second, and nothing else")
+if (services.get("opengym-api") or {}).get("ports"):
+    fail("opengym-api publishes a port - its server answers its web container alone, which overwrites the address"
+         " its sign-in throttle and activity log read")
+if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != ("opengym-api", env_of("opengym-api").get("PORT")):
+    fail(f"opengym passes /api to {env_of('opengym').get('BACKEND')}:{env_of('opengym').get('PORT')}, not"
+         f" opengym-api:{env_of('opengym-api').get('PORT')}")
 for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
     if k in env_of("linkding"):
         fail(f"linkding sets {k}: a superuser with a password signs in by a posted form, round Authentik")

@@ -11,3 +11,5 @@ include:
     env_file: .env
   - path: stacks/people.yaml
     env_file: .env
+  - path: stacks/gym.yaml
+    env_file: .env

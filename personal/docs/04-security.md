@@ -26,7 +26,9 @@ repository does.
 | Wallos: one account, no password, no account made at sign-in | a posted password; an account for anyone Authentik admits; the shared account linked to an address nobody vouched for; Disable Login | `validate.sh` pins each setting; smoke test: the sign-in page has no password field and links Authentik, and a stranger is asked to sign in, not let in; the shared account run against a stand-in identity provider (AGENTS.md section 8) |
 | linkding: no account with a usable password; no header sign-in | the hidden form's posted password, round Authentik; a username header anything on the Pi could send | smoke test: counts the accounts with a usable password, as uWSGI's account, and fails any; `validate.sh` holds `LD_ENABLE_AUTH_PROXY` off |
 | Monica: links from `APP_URL`, sign-up closed after the first account, PHP hardened, no code in the uploads | a password-reset link written to another host (CVE-2026-26747); a second registration; PHP's environment from a query string (CVE-2024-52301); an upload run as PHP | `validate.sh` pins `APP_FORCE_URL`, `APP_DEBUG` and the rest, and the two read-only mounts; smoke test: with `Host: smoke.invalid` every link still names `https://people.${DOMAIN}`, and `/register` answers 403 |
-| `personal_direct`: internet only | a compromised Wallos, linkding or Ghostfolio reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and the Authentik clients' 443; smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
+| openGym: passkeys bound to `gym.${DOMAIN}`, no password, no guest mode, nobody made admin by being first, sign-up closed once both profiles exist, the AI Coach off | a profile made by whoever reaches the route after the two of you; a password beside the passkeys; workouts held in one browser, out of the backup; an admin who sees both profiles' workouts by having registered first; workouts sent to a model's provider | `validate.sh` pins `RP_ID`, `ORIGIN`, `ALLOW_GUEST` and `COACH_DISABLED`, and fails `FIRST_USER_ADMIN` and `PASSWORD_LOGIN`; smoke test: `/api/config` says a profile needs an invite code and there is no guest mode |
+| openGym's server on `personal_gym` and `personal_direct`, publishing nothing | anything but its web container reaching it, or choosing the address its throttle and activity log read; its pushes reaching home | `validate.sh` holds both containers to their two networks each, and the server to no port; its pushes refuse a private address in the server itself (`guardedLookup`), and `personal_direct` drops every one at home |
+| `personal_direct`: internet only | a compromised Wallos, linkding, Ghostfolio or openGym's server reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and the Authentik clients' 443; smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
 | Up's feed in two containers, by what each holds | Up's fetch, which reaches the internet, reaching Actual or holding its token; the household job, which holds it, holding an Up token | `validate.sh`: up-fetch is the job's image, never pulled, on `personal_direct` alone, mounting `household/feeds` alone, and given no `HOUSEHOLD_TOKEN`, Actual URL or budget password; the job is given no Up token; both on read-only roots. Each made to fail on purpose (AGENTS.md section 8) |
 | `personal_ingress` and the internal networks: no way out | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but the fixed addresses' exceptions; smoke test, one probe per network: no internet, no DNS, no Pi |
 | `docker0`, Docker's default bridge: `DNS_SERVERS` and the internet, as `personal_direct` | a container run by hand, or a step of the household job's build, reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads its drop of every private address, and nothing ahead of it but DNS to `DNS_SERVERS` and the internet; run with `docker0` simulated in scratch namespaces, not on the VM (AGENTS.md section 8) |
@@ -57,13 +59,13 @@ source as one Traefik forwarded after Authentik approved it.
 
 So forward authentication is not the only lock, and each app keeps a sign-in
 of its own behind it: Actual, Ghostfolio, Wallos and linkding through
-Authentik again, by their own OpenID clients, and Monica by its own password
-and second factor. None trusts a header naming the user, which anything on
-the Pi could send: linkding's header sign-in and Actual's are off, and
-`validate.sh` holds them off. And the gateway closes the gap from its side as
-well, by dropping WireGuard peers to every address at home,
-`VM_PERSONAL_HOST` and its SSH included, so peers reach the stack through
-Traefik and nothing else.
+Authentik again, by their own OpenID clients, Monica by its own password and
+second factor, and openGym by each partner's passkey. None trusts a header
+naming the user, which anything on the Pi could send: linkding's header
+sign-in and Actual's are off, and `validate.sh` holds them off. And the
+gateway closes the gap from its side as well, by dropping WireGuard peers to
+every address at home, `VM_PERSONAL_HOST` and its SSH included, so peers
+reach the stack through Traefik and nothing else.
 
 ## Sign-in through Authentik
 
@@ -155,6 +157,11 @@ outside `personal`.
   whoever can write a contact, which is the two of you; Laravel 9 and, from
   2027, PHP 8.2 are past their security support. AGENTS.md section 5 has the
   way out.
+- **openGym's server reaches the internet for its pushes.** Taken over, it
+  could send both profiles' workouts and body weight anywhere public, as
+  Wallos or linkding could their own. Kept off the internet, it would lose
+  the rest timer's alerts and the workout-day reminders and nothing else;
+  that is a line in `stacks/gym.yaml`.
 - **Ghostfolio's token sign-in still takes a token.** Hidden, not removed:
   an account given a security token in its settings could sign in with it
   round Authentik, from anywhere forward auth admits. None is made by

@@ -635,6 +635,37 @@ if profile_on people; then
   fi
 fi
 
+# openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
+# is on, and with it on even the first needs a code only an admin makes
+# (api/server.js at 1.4.3), so it goes on once both profiles exist. Its
+# health is asked through nginx, which proves the two containers together.
+if profile_on gym; then
+  if url="$(app_url personal-opengym 8080)"; then
+    health="$(curl -s -m 10 "${url}/api/health")"
+    if [[ "${health}" == *'"ok":true'* ]]; then
+      pass "openGym answers /api/health through its web container, its data writable"
+    else
+      bad "openGym's /api/health answered '${health:0:80}'"
+    fi
+    verdict="$(python3 -c '
+import json, sys
+try:
+    config = json.loads(sys.argv[1])
+except ValueError:
+    print("unread"); sys.exit()
+print("open" if config.get("invite_only") is not True else "guests" if config.get("allow_guest") is not False else "closed")
+' "$(curl -s -m 10 "${url}/api/config")")"
+    case "${verdict}" in
+      closed) pass "openGym's sign-up is closed: a profile needs an invite code, and there is no guest mode" ;;
+      open) bad "openGym takes a profile from whoever reaches it: set OPENGYM_INVITE_ONLY=1 once both of you have one, and make reload (docs/02-install.md)" ;;
+      guests) bad "openGym offers its guest mode, whose workouts stay in one browser: ALLOW_GUEST did not take" ;;
+      *) bad "openGym's /api/config could not be read, so whether its sign-up is closed is unverified" ;;
+    esac
+  else
+    bad "personal-opengym is not running, so openGym's checks did not run"
+  fi
+fi
+
 # --- Proxmox's firewall around the VM -----------------------------------------
 # Nothing on this VM filters what the host itself sends, and the Pi answers
 # every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:

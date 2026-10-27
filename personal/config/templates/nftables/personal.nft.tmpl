@@ -103,7 +103,7 @@ table inet personal {
     iifname "pers-ingress" oifname "${LAN_IF}" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for Monica's mail server"
     iifname "pers-ingress" oifname "${LAN_IF}" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr != @private tcp dport { 465, 587 } accept comment "Monica's mail: SMTP submission on the internet"
     iifname "pers-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing else"
-    iifname { "pers-apps", "pers-folio", "pers-people" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
+    iifname { "pers-apps", "pers-folio", "pers-people", "pers-gym" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
 
     # No container on the two outward networks reaches its neighbour there.
     # host-prep.sh creates both with Docker's icc off; this holds the line for
@@ -126,7 +126,7 @@ table inet personal {
 
     # Named, not br-*. A bridge Docker made for an undeclared network - a
     # Compose default network, a hand-made one - sends and receives nothing.
-    iifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people" } counter drop comment "an undeclared bridge"
-    oifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people" } counter drop comment "an undeclared bridge"
+    iifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people", "pers-gym" } counter drop comment "an undeclared bridge"
+    oifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people", "pers-gym" } counter drop comment "an undeclared bridge"
   }
 }
