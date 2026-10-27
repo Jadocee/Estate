@@ -60,7 +60,7 @@ services:
     <<: [*hardening, *static]
     # The maintained fork. corentinth/it-tools last released in 2024 and
     # runs as root on an nginx of that year.
-    image: docker.io/sharevb/it-tools:2026.9.27
+    image: docker.io/sharevb/it-tools:2026.10.25
     container_name: apps-it-tools
     environment:
       # Its entrypoint would rewrite nginx.conf for the core count, which a

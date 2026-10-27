@@ -71,7 +71,7 @@ the balloon may take a guest down to its minimum when the host runs short,
 and a tmpfs and a running LibreOffice are memory it cannot hand back.
 
 The images take the disk, unpacked: SearXNG 382 MB, BentoPDF 401 MB, IT-Tools
-340 MB and CyberChef about 185 MB for the core; PrivateBin 215 MB;
+549 MB and CyberChef about 185 MB for the core; PrivateBin 215 MB;
 changedetection.io 1.66 GB; ConvertX 5.59 GB on its own. An image a pin moved
 away from stays on the disk until removed (docs/05-operations.md). ConvertX
 also keeps each upload and its result in `CONFIG_ROOT/convertx` for a day, so

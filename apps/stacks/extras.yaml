@@ -131,12 +131,12 @@ services:
 
   changedetection:
     <<: *hardening
-    image: docker.io/dgtlmoon/changedetection.io:0.60.9
+    image: docker.io/dgtlmoon/changedetection.io:0.60.10
     container_name: apps-changedetection
     profiles: [watch]
     # Root in its image, with no account of its own and no PUID. As the
     # stack's account it needs to write the datastore and nothing else
-    # (tested at 0.60.9).
+    # (tested at 0.60.10).
     user: ${PUID}:${PGID}
     init: true
     read_only: true
@@ -171,7 +171,7 @@ services:
       - ${VM_APPS_HOST}:8086:5000
     # It fetches the pages it watches, plainly, without a browser: a page
     # that needs JavaScript would need a Playwright browser beside it, which
-    # this stack does not run. At 0.60.9 it also fetches without checking an
+    # this stack does not run. At 0.60.10 it also fetches without checking an
     # HTTPS page's certificate (verify=False in content_fetchers/requests.py,
     # which no setting changes), so a page served by anyone on the path, or
     # by whatever answers for the site's name, is recorded, and notified, as
