@@ -3776,6 +3776,35 @@ to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
 
 Not run: the route through Traefik and Authentik to a running qui.
 
+## 7s. openGym on the personal VM — what was run, 2026-10-27
+
+The owner asked for openGym, a workout and body-weight tracker, on 2026-10-27.
+selfhost-personal runs it under the `gym` profile, its nginx on
+`personal_ingress` and its server on an internal network of its own, signing
+each partner in by passkey, its sign-up closed once both profiles exist (its
+AGENTS.md, sections 5 and 7, item 39); here it gains what every personal route
+has:
+
+- **The route** `gym.${DOMAIN}` on `chain-personal`, the name openGym's passkeys
+  are bound to (its `RP_ID`), to `${VM_PERSONAL_HOST}:8383`, with Traefik's
+  health check on `/api/health`.
+- **Its application in Authentik**, `gym`, a forward-auth provider in the
+  embedded outpost, bound to `personal` alone: openGym has no OpenID sign-in.
+- **Its monitor**, `${VM_PERSONAL_HOST}:8383/api/health` under the `gym`
+  profile, which `.env.example`'s `PERSONAL_PROFILES` now lists.
+- **docs/04-services.md**: its row, its health path, and openGym's sign-up among
+  what forward auth guards.
+
+`make validate` against its siblings with the contract's `.env` files: 105 OK
+and no FAIL, the personal VM's 6 routed ports its 6 published, and its 6
+monitors and Traefik's checks asking what each service's healthcheck asks,
+openGym's among them. Each failed alone: the application's binding to `personal`
+removed, "admits anyone who can sign in"; Traefik's check on `/`; and the
+published port moved to 8384.
+
+Not run: openGym itself, whose images the proxy here refuses, and so the route
+to it.
+
 ## 8. Failure modes worth knowing
 
 | Symptom | Likely cause |

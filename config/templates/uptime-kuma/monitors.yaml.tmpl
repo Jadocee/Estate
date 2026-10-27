@@ -294,6 +294,12 @@ monitors:
     profile: people
     url: http://${VM_PERSONAL_HOST}:8181/login
     routers: [monica]
+  opengym:
+    name: openGym
+    group: personal
+    profile: gym
+    url: http://${VM_PERSONAL_HOST}:8383/api/health
+    routers: [opengym]
 
   dmz-web:
     name: DMZ web
