@@ -451,7 +451,7 @@ migrations. Three pins therefore move together: the server's image in
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
    which rewrites both files; on a machine without Node 24, run it in
-   `node:24.22.1-alpine` with the directory mounted. Then `npm update`,
+   `node:24.22.2-alpine` with the directory mounted. Then `npm update`,
    which moves each package beneath the API only as far as the range
    declared for it allows, and read `git diff package-lock.json`: nothing
    else should move. The lock is kept once step 4 passes.
@@ -476,7 +476,7 @@ of its own, which may need the same, closed and opened again from the server
 (not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
 as it was.
 
-The base image, `node:24.22.1-alpine`, is held at Node 24 in
+The base image, `node:24.22.2-alpine`, is held at Node 24 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line, and
 the API at 26.10.0, and better-sqlite3 13 beneath it, need 22 or later. Node
 26 becomes an LTS line on 2026-10-28; a move to it is the image built on it
