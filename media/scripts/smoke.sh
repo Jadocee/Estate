@@ -327,6 +327,37 @@ if profile_on qui; then
     *'"setupRequired":true'*) bad "qui serves its setup page, which makes the account for whoever opens it first: ./scripts/qui-account.sh makes QUI_USER's" ;;
     *) bad "qui did not answer /api/auth/check-setup at ${VM_MEDIA_HOST}:7476: ${qui_setup:-no answer}" ;;
   esac
+  # Its session secret: root's file, its group's to read, as host-prep.sh
+  # writes it from .env, read by the qui running now, and in no container's
+  # environment, which inspect hands to whoever reads Docker.
+  qui_file=/etc/selfhost-media/qui_session_secret
+  qui_state="$(stat -c '%U %g %a' "${qui_file}" 2>/dev/null)"
+  if [[ "${qui_state}" != "root ${PGID} 440" ]]; then
+    bad "qui's session secret in ${qui_file} is not root's, group ${PGID}, 0440 (${qui_state:-missing}): sudo make reload, whose host step writes it"
+  else
+    # .env's secret from the environment load_env exported, never an argument.
+    qui_seen="$(docker ps -aq --filter label=com.docker.compose.project=media | xargs -r docker inspect |
+      python3 -I -c '
+import json, os, sys
+secret = os.environ.get("QUI_SESSION_SECRET", "").strip()
+print("same" if secret and open(sys.argv[1]).read() == secret + "\n" else "differ")
+data = sys.stdin.read()
+print(", ".join("%s as %s" % (c["Name"].lstrip("/"), name)
+                for c in (json.loads(data) if data.strip() else [])
+                for name, _, value in (pair.partition("=") for pair in c["Config"]["Env"] or [])
+                if secret and value.strip() == secret))
+' "${qui_file}")"
+    qui_started="$(docker inspect -f '{{.State.StartedAt}}' media-qui 2>/dev/null)"
+    if [[ "$(head -n1 <<<"${qui_seen}")" != same ]]; then
+      bad "${qui_file} is not .env's QUI_SESSION_SECRET: sudo make reload writes it, and recreates qui on it"
+    elif [[ -n "$(sed -n 2p <<<"${qui_seen}")" ]]; then
+      bad "qui's session secret is in a container's environment, which inspect hands to whoever reads Docker: $(sed -n 2p <<<"${qui_seen}")"
+    elif [[ -n "${qui_started}" ]] && (( $(date -d "${qui_started}" +%s) < $(stat -c %Y "${qui_file}") )); then
+      bad "media-qui started before its session secret last changed, so it holds the old one: sudo make reload recreates it"
+    else
+      pass "qui reads .env's session secret from ${qui_file}, root's and its group's to read, and no container's environment carries it"
+    fi
+  fi
 fi
 
 jf="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_MEDIA_HOST}:8096/health")"

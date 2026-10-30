@@ -70,17 +70,20 @@ refuses, and any background job it adds or drops.
 A pull that adds a variable Compose requires stops every Compose command,
 `heal.sh`'s timer included, until `.env` holds it: Compose interpolates
 every service whatever the profiles. Homarr's arrival is one, with
-`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`, and
-qui's another, with `QUI_SESSION_SECRET`. After such a pull run
-`make reload` first, whose `env` step generates the key, or
+`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. After
+such a pull run `make reload` first, whose `env` step generates the key, or
 `./scripts/setup.sh --only env` for that step alone.
 
 A pull that moves a secret into a file the host step writes is the same.
 Since 2026-10-17 gluetun reads its key from
-`/etc/selfhost-media/wireguard_private_key`, and `make up`, `make update` and
-`make restart` refuse while the file is missing, rather than let Compose
-remove gluetun and fail to create the next. Run `make reload` after that
-pull, and after changing `WIREGUARD_PRIVATE_KEY`.
+`/etc/selfhost-media/wireguard_private_key`, and `make up`, `make update`
+and `make restart` refuse while the file is missing, rather than let Compose
+remove gluetun and fail to create the next. Since 2026-10-30 qui reads its
+session secret from `/etc/selfhost-media/qui_session_secret`, and with the
+`qui` profile on the same three refuse while that is missing; with it off,
+nothing needs it, so a pull changes nothing until qui is turned on. Run
+`make reload` after such a pull, and after changing `WIREGUARD_PRIVATE_KEY`
+or `QUI_SESSION_SECRET`.
 
 ### A VM on Jellyfin 10.11
 
@@ -302,12 +305,14 @@ while Docker fails to start, and every twenty while it hangs.
 | `make dashboard` or `make smoke` says Homarr refuses `HOMARR_API_KEY` | The key was deleted in Homarr, or `.env` lost it, or a restore brought back a database made with another key: after a lost disk, the install made a new key for the empty database it found. Put back the key the database was made with, or empty `HOMARR_API_KEY` and run `make dashboard`: it resets `homarr-converge`'s password through Homarr's own CLI, on a one-off, and makes a new key |
 | Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
 | The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again; its API key survives a new encryption key |
-| Every Compose command stops with `required variable QUI_SESSION_SECRET is missing a value` | `.env` predates qui. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
+| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing"; or `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/qui_session_secret" | The `qui` profile is on and the host step has not run since: `make reload` writes it from `.env`, generating `QUI_SESSION_SECRET` first if `.env` lacks it, and recreates qui on it |
 | The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, and give qui qBittorrent's API key again in Settings, Instances: under another secret its stored key does not decrypt, and qui's sessions end |
 | `make smoke` says qui serves its setup page | qui started with no account, outside `make up`, `make restart`, `make update` and the `stack` step, which make it first. `./scripts/qui-account.sh` stops qui, makes `QUI_USER`'s with `QUI_PASSWORD`, and `make up` starts it again; if anyone opened the page first, the account is theirs: stop qui, move its `qui.db` aside and run the two again |
 | qui's password is lost | `docker exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
 | qui's Settings, Logs, will not save a change | Intended: its configuration file is the repository's, read-only, and the stack file sets the level |
 | qui cannot reach qBittorrent | Its instance is not `http://qbittorrent:8080` with Authentication Type API Key and `QBITTORRENT_API_KEY`; or qBittorrent is down, or gluetun, which carries its name, is restarting |
+| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | It is a setting of the instance in qui, off until turned on: Settings, Instances. qui sees `/data/torrents` as qBittorrent does |
+| An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. Keep its Auto-cleanup off and its grace period at 1440 minutes, and read each preview before confirming it |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before Compose, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
 | `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing; the line names which |

@@ -17,6 +17,11 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
 profile_on qui || exit 0
+# Compose would refuse to create qui, or the one-off, without it.
+if [[ ! -f /etc/selfhost-media/qui_session_secret ]]; then
+  echo "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing: make reload writes it from .env." >&2
+  exit 1
+fi
 if [[ -z "${QUI_USER:-}" || -z "${QUI_PASSWORD:-}" ]]; then
   echo "qui's account needs QUI_USER and QUI_PASSWORD in .env: ./scripts/setup.sh --only env generates the password." >&2
   exit 1

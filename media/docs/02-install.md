@@ -227,8 +227,10 @@ Authentik session first and then for the app's own login.
    a password changed in qui stays, and `.env`'s is then only the first. In
    Settings, Instances, add qBittorrent at `http://qbittorrent:8080`, with
    Authentication Type API Key and `QBITTORRENT_API_KEY` from `.env`, and
-   leave Local Filesystem Access off: qui does not see `DATA_ROOT`
-   (docs/03-services.md). On the Pi, add `qui` to the gateway's
+   Local Filesystem Access on: qui sees `/data/torrents` as qBittorrent
+   does. Under Orphan Scan, keep Auto-cleanup off and set the grace period
+   to 1440 minutes, so an extract Unpackerr made is imported before a scan
+   lists it (docs/03-services.md). On the Pi, add `qui` to the gateway's
    `MEDIA_PROFILES` and `make reload` there, so Uptime Kuma watches it.
 11. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`; autobrr, Profilarr and Dispatcharr each

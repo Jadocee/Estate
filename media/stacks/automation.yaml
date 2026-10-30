@@ -170,8 +170,11 @@ services:
       QUI__DATA_DIR: /config
       QUI__CUSTOM_THEMES_DIR: /config/themes
       # What the file would otherwise carry: the key each stored credential,
-      # qBittorrent's API key among them, is encrypted with.
-      QUI__SESSION_SECRET: ${QUI_SESSION_SECRET:?QUI_SESSION_SECRET must be set in .env}
+      # qBittorrent's API key among them, is encrypted with. Read from the
+      # file host-prep.sh writes from .env, never from the environment, which
+      # inspect hands to whoever reads Docker (bindOrReadFromFile,
+      # internal/config/config.go at v1.33.1).
+      QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
       QUI__HOST: 0.0.0.0
       QUI__PORT: "7476"
       # Its default is DEBUG.
@@ -182,23 +185,40 @@ services:
       QUI__DISABLE_SELF_UPDATE: "true"
       # Each tracker's icon would be fetched from the tracker's own site.
       QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
-      # Served through the gateway's HTTPS. A Host not listed is answered 400,
-      # which a DNS rebinding needs (allowedHosts in its configuration
-      # reference); this VM's address is the gateway's monitor's.
+      # Served through the gateway's HTTPS, so its cookie travels over HTTPS
+      # alone.
       QUI__SESSION_COOKIE_SECURE: "true"
+      # Any other Host is answered 400, which stops a DNS rebinding
+      # (allowedHosts in its configuration reference); this VM's address is
+      # the gateway's monitor's.
       QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
     volumes:
       - ../config/static/qui:/etc/qui:ro
       - ${CONFIG_ROOT}/qui:/config
+      # qBittorrent's downloads at qBittorrent's own path, which Local
+      # Filesystem Access needs: orphan scan, hardlink cross-seeding, file
+      # downloads and MediaInfo. Like the rest of the download side, it sees
+      # nothing of the library.
+      - ${DATA_ROOT}/torrents:/data/torrents
+      # Root's, readable by the stack's group alone. Missing, Compose refuses
+      # to create qui rather than let Docker make an empty directory in its
+      # place.
+      - type: bind
+        source: /etc/selfhost-media/qui_session_secret
+        target: /run/secrets/qui_session_secret
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - ${VM_MEDIA_HOST}:7476:7476
     networks:
       - ingress
       - apps
-    # The image's own, here so the gateway's monitor can be compared with it;
-    # loopback's GET of /health passes the Host allowlist.
+    # The image's own, here so the gateway's monitor can be compared with it,
+    # but at 127.0.0.1: qui listens on IPv4 alone, and localhost may name ::1
+    # first. Loopback's GET of /health passes the Host allowlist.
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:7476/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:7476/health"]
       interval: 30s
       timeout: 5s
       retries: 3
