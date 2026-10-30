@@ -323,7 +323,7 @@ if "homarr" in profiles:
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
 # qui's account is made from these before it first serves anyone; create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
-# v1.33.1), and refuses one shorter than 8 characters. Its session secret is
+# v1.34.0), and refuses one shorter than 8 characters. Its session secret is
 # host-prep.sh's to write out, and nothing reads it with the profile off.
 if "qui" in profiles:
     lacking = [k for k in ("QUI_SESSION_SECRET", "QUI_USER", "QUI_PASSWORD") if not env.get(k)]
@@ -546,7 +546,7 @@ YAML
   [[ "${tree}" == real && ! -f "${work}/real/unpackerr/unpackerr.conf" ]] && continue
   # From 1.0.0 Unpackerr serves a web interface and API unless listen_addr is
   # empty, and keeps its history beside its configuration unless keep_history
-  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.0.0).
+  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.0.1).
   toml_out="$(python3 - "${work}/${tree}/unpackerr/unpackerr.conf" 2>&1 <<'TOML'
 import sys
 try:
@@ -1621,7 +1621,7 @@ for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
         fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
 # qui among them: its Local Filesystem Access reads qBittorrent's files at the
 # paths qBittorrent names, so it needs the same mount (its docs'
-# _partials/_local-filesystem-docker.mdx at v1.33.1).
+# _partials/_local-filesystem-docker.mdx at v1.34.0).
 for dl in ("qbittorrent", "unpackerr", "qui"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
@@ -1643,7 +1643,7 @@ if "lidarr" in services:
         fail("lidarr has no read-only tmpfs at /config/plugins - it would install a plugin from GitHub for whoever"
              " holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
 # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes the
-# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.0.0).
+# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.0.1).
 # The model keeps the stack file's $$, which Docker is handed as $.
 if "unpackerr" in services:
     want = ["/bin/sh", "-c", 'umask "$$UMASK" && exec /unpackerr']
@@ -1654,7 +1654,7 @@ if "unpackerr" in services:
              f" {os.environ['UMASK']!r} - under Docker's 0022 its extracts land 0644 and 0755, which no other"
              " member of PGID can change")
 # qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
-# gateway's (internal/config/config.go and docs/configuration at v1.33.1).
+# gateway's (internal/config/config.go and docs/configuration at v1.34.0).
 qui_file = "config/static/qui/config.toml"
 if "qui" in services:
     qenv = services["qui"].get("environment") or {}
@@ -1717,7 +1717,7 @@ if "qui" in services:
                  " inspect hands to whoever reads Docker")
 # qui starts any program while its allow list is empty, and only one under a
 # path listed otherwise (IsPathAllowed, internal/services/externalprograms at
-# v1.33.1); its secret comes from .env.
+# v1.34.0); its secret comes from .env.
 try:
     import tomllib
     with open(qui_file, "rb") as fh:
@@ -1752,14 +1752,14 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.9.1 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.10.0 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.9.1 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.10.0 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1768,7 +1768,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.9.1), around the five values above.
+# v2.10.0), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
