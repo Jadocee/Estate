@@ -327,10 +327,10 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    profiles exist, set `OPENGYM_INVITE_ONLY=1` in `.env` and `make reload`:
    a new profile then needs an invite code, which only an admin makes, and
    nobody is one unless `OPENGYM_ADMIN_UIDS` names them. `make smoke` fails
-   until it is on. Notifications, for the rest timer and the workout-day
-   reminder, are each device's to allow in openGym's Settings. A device that
-   loses its passkey is given a recovery code on the VM
-   (docs/05-operations.md).
+   until it is on. Leave its notifications off: its server reaches nothing
+   outside the VM, so neither the rest timer's alert nor the workout-day
+   reminder can arrive. A device that loses its passkey is given a recovery
+   code on the VM (docs/05-operations.md).
 8. **The household ledger** - once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the

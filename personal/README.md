@@ -55,7 +55,7 @@ third account Actual's owner, so that neither of you is.
 | Monica and its scheduler | `people` | its mail alone: SMTP submission on 465 and 587, and the DNS to find the server | `people.${DOMAIN}`, chain-personal |
 | Monica's MariaDB | `people` | none | – |
 | openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
-| openGym's server | `gym` | direct: its pushes to each browser's push service | – |
+| openGym's server | `gym` | none | – |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | – |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | – |
 
@@ -83,7 +83,7 @@ flowchart LR
   subgraph VM["the personal VM"]
     direction LR
     FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>opengym-api, up-fetch, run only"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
@@ -96,7 +96,6 @@ flowchart LR
     INGRESS -.-|"actual"| APPS
     INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
     INGRESS -.-|"opengym"| GYM
-    DIRECT -.-|"opengym-api"| GYM
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
@@ -121,19 +120,19 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too - every WireGuard
   peer and every container there - so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Six declared
-  networks with pinned bridge names give three egress classes: internet
-  only, for the three apps that fetch from it and openGym's pushes; none,
-  for Actual, Monica and openGym's web container; and internal, for the
-  databases, the household job and openGym's two containers together. The exceptions are
-  keyed to fixed addresses no other container can take: the four apps that
-  sign in through Authentik may each open the Pi's 443, and Monica's two
-  containers SMTP submission and DNS. A bridge Docker invents for an
-  undeclared network is dropped both ways, and Docker's default bridge,
-  which a container run by hand and the household job's build use, is held
-  to `personal_direct`'s rule: the resolvers and the internet, no other
-  address at home. Proxmox holds the VM itself to the internet,
-  `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke` proves it does.
+- **What holds the finances reaches nothing at home.** Six declared networks
+  with pinned bridge names give three egress classes: internet only, for the
+  three apps that fetch from it; none, for Actual, Monica and openGym's web
+  container; and internal, for the databases, the household job and
+  openGym's server. The exceptions are keyed to fixed addresses no other
+  container can take: the four apps that sign in through Authentik may each
+  open the Pi's 443, and Monica's two containers SMTP submission and DNS. A
+  bridge Docker invents for an undeclared network is dropped both ways, and
+  Docker's default bridge, which a container run by hand and the household
+  job's build use, is held to `personal_direct`'s rule: the resolvers and
+  the internet, no other address at home. Proxmox holds the VM itself to the
+  internet, `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke` proves
+  it does.
 - **No container reaches its neighbour on the two outward networks.**
   `personal_direct` and `personal_ingress` are made with Docker's
   inter-container traffic off, and table inet personal drops each bridge's
