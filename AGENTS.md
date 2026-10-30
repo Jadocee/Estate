@@ -3774,7 +3774,14 @@ among them. Each failed alone: the monitor asking `/healthz`, the service sent
 to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
 `gateway-admins` removed, "anyone who can sign in reaches it".
 
-Not run: the route through Traefik and Authentik to a running qui.
+On 2026-10-30, as the owner asked, the route ran: Traefik v3.7.16 with this
+repository's own rendering of qui's router, service, `chain-admin` and TLS
+options, a test CA's certificate in place of Let's Encrypt, and a stand-in
+answering as Authentik's outpost, in front of qui on its published port. Without
+a session it sent the browser to sign in; from outside `ADMIN_SUBNET`, 403; with
+one, qui's page with the security headers, its assets gzipped, its own sign-in
+with a `Secure` cookie, and its event stream unbuffered (selfhost-media's
+AGENTS.md, section 8). Not run: the real outpost and Let's Encrypt.
 
 ## 7s. openGym on the personal VM — what was run, 2026-10-27
 
