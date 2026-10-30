@@ -205,7 +205,7 @@ Three properties of that drop are easy to miss:
   is on the list cannot connect from that network. `whitelists.yaml` cannot
   spare it: it is a parser whitelist, which filters the logs CrowdSec reads and
   never a decision pulled from the Central API, added by `cscli` or sent by the
-  console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.1). Only a LAPI
+  console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.2). Only a LAPI
   allowlist does: `cscli allowlists create roaming -d 'WireGuard peer egress'`,
   then `cscli allowlists add roaming <address>`. `cscli decisions list` hides
   the community blocklist; `-a` shows it.

@@ -442,7 +442,7 @@ will not start: delete the `source: appsec` document from
 and `crowdsecurity/appsec-generic-rules` from `COLLECTIONS` to
 `DISABLE_COLLECTIONS` in `stacks/security.yaml`; and set
 `crowdsecAppsecEnabled: "false"` in
-`config/templates/traefik/dynamic/crowdsec.yaml.tmpl`. CrowdSec v1.8.1 exits at
+`config/templates/traefik/dynamic/crowdsec.yaml.tmpl`. CrowdSec v1.8.2 exits at
 start, its Local API with it, when the acquisition names an appsec-config that
 is not installed, and taking the collections out of `COLLECTIONS` alone
 uninstalls nothing from `gw_crowdsec_config`, so on an existing install it
