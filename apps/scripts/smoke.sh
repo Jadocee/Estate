@@ -462,7 +462,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.10.27-cb74e7f81), whatever settings.yml or
+  # webapp.py at 2026.10.30-ffa88e3ba), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses; what it does refuse is anything
@@ -482,7 +482,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (webapp.py L1380 at 2026.10.27-cb74e7f81), and a container not recreated
+  # (webapp.py L1380 at 2026.10.30-ffa88e3ba), and a container not recreated
   # since .env changed keeps the key it started with. Its settings loader,
   # run beside granian in the same virtual environment (entrypoint.sh at the
   # same tag), and python here each sign a fresh nonce: equal signatures are
@@ -522,10 +522,10 @@ if [[ -n "${ctr[privatebin]:-}" ]]; then
 fi
 
 # ConvertX makes its first account for whoever opens it first, and with
-# ACCOUNT_REGISTRATION false refuses every one after (pages/user.js and
-# pages/root.js at v0.19.0): / sends an anonymous visitor to /setup until
-# that account exists, and to /login after. GET /register only answers, so
-# asking it makes nothing.
+# ACCOUNT_REGISTRATION false refuses every one after (src/pages/user.tsx and
+# src/pages/root.tsx at v0.20.0): / sends an anonymous visitor to /setup
+# until that account exists, and to /login after. GET /register only
+# answers, so asking it makes nothing.
 if [[ -n "${published[convertx]:-}" ]]; then
   cx="http://${VM_APPS_HOST}:${published[convertx]}"
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")

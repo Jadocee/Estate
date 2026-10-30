@@ -54,9 +54,9 @@ mkdir -p "${stage}/sqlite"
 # Transient, and the bulk of the tree: ConvertX's uploads and its results,
 # videos among them, which it deletes with their job after
 # AUTO_DELETE_EVERY_N_HOURS (stacks/extras.yaml). It makes both directories
-# again as a job needs them (pages/upload.js and pages/convert.js at
-# v0.19.0), so a restore without them works, and lists the jobs of the last
-# day with nothing left to download.
+# again as a job needs them (src/pages/upload.tsx and src/pages/convert.tsx
+# at v0.20.0), so a restore without them works, and lists the jobs of the
+# last day with nothing left to download.
 EXCLUDES=(convertx/uploads convertx/output)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
