@@ -1785,9 +1785,9 @@ for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be adm
         fail(f"opengym-api sets {k} - {why}")
 gym_nets = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
             for name in ("opengym-api", "opengym")}
-if gym_nets["opengym-api"] != ["personal_direct", "personal_gym"]:
-    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym and"
-         " personal_direct - its web container reaches it on the first, and its pushes leave by the second")
+if gym_nets["opengym-api"] != ["personal_gym"]:
+    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym alone"
+         " - its web container reaches it there, and it holds both profiles' workouts, which nothing outside needs")
 if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
     fail(f"opengym is on {', '.join(map(str, gym_nets['opengym'])) or 'no network'}, not personal_ingress and"
          " personal_gym - it answers the Pi on the first and reaches its server on the second, and nothing else")

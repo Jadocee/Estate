@@ -13,7 +13,7 @@ built from this directory. The same image's second entrypoint,
 `personal_direct` and never loads the budget engine.
 
 ```
-Dockerfile          node:24.22.1-alpine, npm ci from the lock file, src/
+Dockerfile          node:26.13.0-alpine, npm ci from the lock file, src/
 package.json        @actual-app/api, pinned to the server's exact version
 package-lock.json   every package beneath it, pinned
 .npmrc              no package's install script runs, here or in the image
@@ -62,7 +62,7 @@ has it, the local day, a hold settling at another amount, a row typed by
 hand matched, split lines stamped before an import, a deleted row kept
 deleted, the balance check, a dry run, and the feed before the mirror.
 
-Both need Docker and Node 22 or later, 24 being the image's, and remove
+Both need Docker and Node 22 or later, 26 being the image's, and remove
 their containers when done, or when Ctrl-C or SIGTERM ends the run; `.npmrc`
 keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
 binary needs no build, so no Python or compiler is needed either:

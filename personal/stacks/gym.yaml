@@ -5,8 +5,9 @@ x-hardening: &hardening
 
 services:
   # openGym's server: each profile, its passkeys, its workouts and body weight,
-  # as JSON files in /data, and the pushes for its rest timer and workout-day
-  # reminders. Its web container alone reaches it, on personal_gym.
+  # as JSON files in /data. Its web container alone reaches it, on
+  # personal_gym, and it reaches nothing: the pushes it would send for its rest
+  # timer and workout-day reminders fail on the server, which logs each one.
   opengym-api:
     <<: *hardening
     image: ghcr.io/duartesantos8/opengym-api:1.4.3
@@ -54,10 +55,6 @@ services:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
     networks:
       - gym
-      # Its pushes go to the browsers' push services on the internet,
-      # encrypted to each browser (web-push), and never to a private address
-      # (guardedLookup in api/server.js).
-      - direct
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -105,9 +102,6 @@ services:
       start_period: 20s
 
 networks:
-  direct:
-    external: true
-    name: personal_direct
   ingress:
     external: true
     name: personal_ingress
