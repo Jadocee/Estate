@@ -1415,7 +1415,7 @@ fi
 
 # With context sharing on, every alert sent to a CrowdSec console carries the
 # paths of its requests, query strings and their tokens included. cscli console
-# enroll turns it on by default (cliconsole/console.go at v1.8.1), so a hand
+# enroll turns it on by default (cliconsole/console.go at v1.8.2), so a hand
 # enrolment without --disable context, or `cscli console enable -a`, would.
 # `-o raw` reads console.yaml and asks the Central API nothing.
 if ! console="$(docker compose exec -T crowdsec cscli console status -o raw 2>/dev/null)"; then

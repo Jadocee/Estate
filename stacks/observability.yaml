@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.3.5
+    image: amir20/dozzle:v11.4.0
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -99,7 +99,7 @@ services:
     volumes:
       # Comments only, and read-only. Every write to dozzle.yml is a setup
       # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.3.5).
+      # setup_agents.go at v11.4.0).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -123,7 +123,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: timberio/vector:0.60.0-alpine
+    image: timberio/vector:0.61.0-alpine
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]

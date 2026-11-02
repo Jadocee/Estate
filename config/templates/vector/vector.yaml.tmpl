@@ -15,7 +15,7 @@ sources:
     include:
       - /var/log/traefik/access.log
     read_from: beginning
-    # Fingerprinting is left at the 0.60 default (checksum over the first line).
+    # Fingerprinting is left at the 0.61 default (checksum over the first line).
     # device_and_inode resumes at the stale checkpoint offset when logrotate's
     # create hands the new file a recycled inode, silently dropping everything
     # written before the next restart.
@@ -53,7 +53,7 @@ transforms:
   # docker_logs follows a container from a whole second before its last line
   # and takes a line stamped as the last one, in the same generation of the
   # container, as new (log_since and new_event, src/sources/docker_logs/mod.rs
-  # L1026-L1031 and L1067 at v0.60.0). When a container it is following exits
+  # L1026-L1031 and L1067 at v0.61.0). When a container it is following exits
   # it asks again and again, and that container's last line reached the
   # archive 69 to 140 times (AGENTS.md §7k). A line already seen, with the
   # same container, stream, Docker stamp and text, is dropped. Docker stamps
@@ -121,7 +121,7 @@ sinks:
     path: "/archive/%Y-%m-%d/{{ gw_stream }}.ndjson.gz"
     # Without this the day directories are cut on UTC days, ten hours out from
     # the container's own TZ and from logrotate's daily boundary. The offset is
-    # fixed when the sink is built (v0.60.0 src/sinks/util/mod.rs
+    # fixed when the sink is built (v0.61.0 src/sinks/util/mod.rs
     # timezone_to_offset), so where TZ keeps daylight saving the boundary is an
     # hour out from each change until Vector next starts.
     timezone: local
