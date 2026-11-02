@@ -21,7 +21,7 @@
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | – |
 | Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | – |
-| qui | `media-qui` | 7476 | none | – |
+| qui | `media-qui` | 7476 | none | `torrents/` |
 | Dozzle's agent | `media-dozzle-agent` | 7007 | none | – |
 | Unpackerr | `media-unpackerr` | – | none | `torrents/` |
 | Decluttarr | `media-decluttarr` | – | none | – |
@@ -173,21 +173,29 @@ first, so `scripts/qui-account.sh` makes it before qui first serves anyone,
 as `QUI_USER` with `QUI_PASSWORD`, through qui's own `create-user` on a
 one-off, and `make smoke` fails while the page is open. qui asks qBittorrent
 at `http://qbittorrent:8080` with `QBITTORRENT_API_KEY`, which it keeps in
-its database encrypted with `QUI_SESSION_SECRET`, and asks nothing else. On
-`media_ingress` and `media_apps` it has no way out, and the stack turns off
-what it would fetch: its release check from api.autobrr.com, its self-update
-from GitHub and each tracker's icon from the tracker's site. Its
+its database encrypted with `QUI_SESSION_SECRET`, and asks nothing else. The
+secret reaches it as a file `host-prep.sh` writes from `.env`,
+`/etc/selfhost-media/qui_session_secret`, root's and readable by the stack's
+group, never through its environment, which inspect hands to whoever reads
+Docker. On `media_ingress` and `media_apps` it has no way out, and the stack
+turns off what it would fetch: its release check from api.autobrr.com, its
+self-update from GitHub and each tracker's icon from the tracker's site. Its
 configuration file is the repository's `config/static/qui/config.toml`,
 read-only, whose allow list names nothing that can exist, so its External
 Programs start nothing, by hand or from an automation; `make validate` holds
 all of it.
 
-It does not see `DATA_ROOT`, so what needs qBittorrent's files on a disk of
-its own is unavailable: Local Filesystem Access, and with it orphan scan,
-hardlink cross-seeding, file downloads and MediaInfo. Whatever it does to a
-torrent it does through qBittorrent's API, and `make smoke` judges what it
-changes, a share limit or a forced start, as it judges any other client's
-(seeding, above).
+It sees qBittorrent's downloads, `torrents/`, at qBittorrent's own path,
+`/data/torrents`, and nothing else of `DATA_ROOT`, so its Local Filesystem
+Access works once turned on for the instance: orphan scan, hardlink
+cross-seeding, file downloads and MediaInfo. Orphan scan lists the files
+under a torrent's save path that no torrent names, older than its grace
+period, and deletes them once you confirm the preview. Unpackerr's extracts
+are such files until their \*arr imports them, so keep its Auto-cleanup off,
+which deletes without the preview, and its grace period at a day
+(docs/02-install.md). Whatever qui does to a torrent it does through
+qBittorrent's API, and `make smoke` judges what it changes, a share limit or
+a forced start, as it judges any other client's (seeding, above).
 
 **Bookshelf** is the maintained fork of Readarr, which was retired upstream in
 2025. It still reports itself as Readarr, which is what Decluttarr and

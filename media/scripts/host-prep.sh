@@ -310,3 +310,49 @@ os.chmod(staged, 0o600)
 os.replace(staged, path)
 print(f"Wrote {path}.")
 WGKEY
+
+# --- qui's session secret ---------------------------------------------------------
+# .env's QUI_SESSION_SECRET, written out where stacks/automation.yaml binds it,
+# for qui to read through QUI__SESSION_SECRET_FILE: root's, 0440, its group
+# PGID, which qui runs as, and never qui's environment, which inspect hands to
+# whoever reads Docker. Replaced by a rename, and only when it differs, so its
+# date tells setup.sh's stack step when qui has to be recreated to read it.
+# Without the qui profile, or without a secret, it goes, and Compose refuses
+# to create qui rather than let it make a secret of its own at every start.
+qui_file=/etc/selfhost-media/qui_session_secret
+qui_on=0
+profile_on qui && qui_on=1
+# From the environment load_env exported, never an argument.
+QUI_ON="${qui_on}" python3 -I - "${qui_file}" "${PGID}" <<'QUISECRET'
+import os, sys
+path, gid = sys.argv[1], int(sys.argv[2])
+secret = os.environ.get("QUI_SESSION_SECRET", "").strip() if os.environ.get("QUI_ON") == "1" else ""
+if not secret:
+    if os.path.lexists(path):
+        os.unlink(path)
+        print(f"Removed {path}: the qui profile is off, or .env holds no QUI_SESSION_SECRET.")
+    sys.exit(0)
+want = (secret + "\n").encode()
+try:
+    st = os.lstat(path)
+    with open(path, "rb") as fh:
+        same = not os.path.islink(path) and st.st_uid == 0 and fh.read() == want
+except OSError:
+    same = False
+if same:
+    # An owner or mode put back is no new secret, so the date stays.
+    if st.st_gid != gid or st.st_mode & 0o7777 != 0o440:
+        os.chown(path, 0, gid)
+        os.chmod(path, 0o440)
+        print(f"Put {path} back to root:{gid}, 0440.")
+    sys.exit(0)
+staged = path + ".writing"
+if os.path.lexists(staged):
+    os.unlink(staged)
+with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o440), "wb") as fh:
+    fh.write(want)
+os.chown(staged, 0, gid)
+os.chmod(staged, 0o440)
+os.replace(staged, path)
+print(f"Wrote {path}.")
+QUISECRET

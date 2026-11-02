@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # qui's one account. Its setup page makes it for whoever opens the page first
-# (internal/api/handlers/auth.go at v1.33.1), so the stack makes it before qui
+# (internal/api/handlers/auth.go at v1.34.0), so the stack makes it before qui
 # first serves anyone: QUI_USER, with QUI_PASSWORD, by qui's own create-user
 # on a one-off that publishes nothing, which reads the password from its
 # standard input when that is not a terminal (cmd/qui/main.go). An account
@@ -17,6 +17,11 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 
 profile_on qui || exit 0
+# Compose would refuse to create qui, or the one-off, without it.
+if [[ ! -f /etc/selfhost-media/qui_session_secret ]]; then
+  echo "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing: make reload writes it from .env." >&2
+  exit 1
+fi
 if [[ -z "${QUI_USER:-}" || -z "${QUI_PASSWORD:-}" ]]; then
   echo "qui's account needs QUI_USER and QUI_PASSWORD in .env: ./scripts/setup.sh --only env generates the password." >&2
   exit 1

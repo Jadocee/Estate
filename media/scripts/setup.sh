@@ -360,6 +360,13 @@ step_stack() {
     echo "Started before its WireGuard key last changed, so recreated: media-gluetun"
     docker compose up -d --no-deps --force-recreate gluetun || return 1
   fi
+  # qui reads its session secret from its file as it starts, the same way.
+  started="$(docker inspect -f '{{.State.StartedAt}}' media-qui 2>/dev/null)"
+  if (( ! ${#recreate[@]} )) && [[ -n "${started}" ]] &&
+     (( $(date -d "${started}" +%s) < $(stat -c %Y /etc/selfhost-media/qui_session_secret 2>/dev/null || echo 0) )); then
+    echo "Started before its session secret last changed, so recreated: media-qui"
+    docker compose up -d --no-deps --force-recreate qui || return 1
+  fi
   docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
 }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }

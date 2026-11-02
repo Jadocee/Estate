@@ -43,10 +43,11 @@ it. This repository does.
 | qui's account made by `qui-account.sh` before qui first serves anyone, through its own `create-user` on a one-off | its setup page making the one account for whoever opens it first: a container on `media_ingress` or `media_apps`, or anything on the Pi | smoke test: `/api/auth/check-setup` says none is required; run with the page open, the script stopped qui and made the account, and setup was then refused |
 | qui's configuration the repository's, read-only, whose External Programs allow list names only a path under `/dev/null` | anyone signed in to qui, or an automation, starting any program in its container, which runs whatever path its settings name while the list is empty | `validate.sh` reads the file, the mount and the command; run, a program was refused as it was made and as it was started, and ran under the control's empty list |
 | qui asks for nothing outside: no release check, self-update or tracker icons, and a Host allowlist of `qui.${DOMAIN}` and `VM_MEDIA_HOST` | requests to api.autobrr.com, GitHub and each tracker's site; a page served under any other name, as a DNS rebinding needs | `validate.sh`; run, another Host was answered 400 |
+| qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Docker, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind; smoke test: the file root's, its group's and 0440, the same as `.env`'s, older than the running qui, and in no container's environment |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
 | `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr; Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest; `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`; the linuxserver images passed their healthchecks under theirs |
-| qBittorrent and Unpackerr see `torrents/`; Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
+| qBittorrent, Unpackerr and qui see `torrents/`; Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
 | Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct; a next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`; smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
@@ -163,13 +164,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.9.1). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.10.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.9.1 has none
+  switch and the snapshot download from Homarr's search, and v2.10.0 has none
   of them; `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -219,7 +220,7 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware, as v2.9.1's, loads only the
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.10.0's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
   here; the stack still grants none, the global permission being all the
   owner's split needs. It also refuses that permission for any other group,
@@ -282,7 +283,9 @@ showing no health, ports or mounts. The VPN's private key does not travel:
 root's and 0600, which gluetun reads before its environment, so inspect shows
 only that path. `validate.sh` fails the key in any container's environment,
 and `make smoke` checks the file against `.env` and the running gluetun
-against the file.
+against the file. Nor does qui's session secret, which `host-prep.sh` writes
+to `/etc/selfhost-media/qui_session_secret` the same way, readable by the
+stack's group, since qui runs as it.
 
 It also widens who reads this VM's logs: whoever reaches the gateway's
 Dozzle reads every container's logs here as it reads the Pi's, and can push a
@@ -350,6 +353,11 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   forward auth on the way: they reach what Homarr answers with no session,
   which shows no board, since none is public, but lists apps and
   integrations by ID (AGENTS.md section 7).
+- **qui can delete downloads.** With Local Filesystem Access on, its orphan
+  scan deletes what no torrent names under a torrent's save path, older than
+  its grace period, once you confirm its preview; its Auto-cleanup deletes
+  the same without asking. An extract Unpackerr made, waiting for its \*arr,
+  is such a file. Neither reaches the library, which qui does not mount.
 - **Images come from their publishers.** Every tag is exact, and a pin is
   moved by a decision (`make check-tags` reports drift); a publisher that
   re-pushes a tag is trusted to have pushed what it says.
