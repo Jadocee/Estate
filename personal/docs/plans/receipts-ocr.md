@@ -199,8 +199,10 @@ since the statement itself arrives days later.
     PP-OCRv6 tiny or small at about 6 to 30 MB. PaddleOCR.js is still 0.x.
   - **Both fetch their code and models from public servers by default:**
     Tesseract.js from jsDelivr, PaddleOCR.js from Baidu's storage. The page
-    serves every one of those files itself, and its content security policy
-    names no other host.
+    serves every one of those files itself, from npm's packages checked
+    against a hash as the apps VM builds BentoPDF's (selfhost-apps,
+    images/bentopdf), and its content security policy names no other host:
+    nothing in the household's stacks uses jsDelivr.
   - PaddleOCR.js's threaded WebAssembly needs the page served with
     cross-origin isolation headers.
   - The photo still goes to the VM, to be kept, but reading it costs the VM
