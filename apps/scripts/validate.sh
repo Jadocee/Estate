@@ -1412,14 +1412,14 @@ WRITABLE, AS_ROOT = set(), set()
 CONFIG_FILES = {"searxng": [("config/static/searxng/settings.yml", "/etc/searxng/settings.yml")],
                 "privatebin": [("config/static/privatebin/conf.php", "/srv/cfg/conf.php")],
                 "convertx": [("config/static/convertx/soffice", "/usr/local/bin/soffice")],
-                "it-tools": [("config/static/it-tools/tools-settings.json", "/usr/share/nginx/html/tools-settings.json"),
-                             ("config/static/it-tools/tools-filter.json", "/usr/share/nginx/html/tools-filter.json")]}
+                "it-tools": [("config/static/it-tools/tools-settings.json", "/usr/share/nginx/html/tools-settings.json")]}
 # Images built here rather than pulled: from which directory, with which build
 # arguments. Each is tagged apps-<service>:<the release its Dockerfile's
 # upstream stage builds from>, is never pulled, since a registry's image of
 # that name is no one's here, and fetches each file it adds against a sha256.
 BUILT = {"bentopdf": ("images/bentopdf", {"ORIGIN": "https://pdf.{DOMAIN}"}),
-         "searxng": ("images/searxng", {}), "changedetection": ("images/changedetection", {})}
+         "searxng": ("images/searxng", {}), "changedetection": ("images/changedetection", {}),
+         "it-tools": ("images/it-tools", {})}
 EXACT = r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])"
 # What each image would do, unset or set otherwise, that nothing else here
 # stops. Read in the pinned images: SearXNG's granian binds '::' by default;
@@ -1531,9 +1531,13 @@ for name, s in sorted(services.items()):
             if got != want:
                 fail(f"{where} is built with {key}={got!r}, not {want!r}")
         for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
-            if not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+https://registry\.npmjs\.org/\S+\.tgz\s+/tmp/\S+", line.strip()):
+            # npm's registry, or one commit of googlefonts' Noto repositories
+            # on GitHub's raw host, for BentoPDF's fonts.
+            if not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+(https://registry\.npmjs\.org/\S+\.tgz"
+                                r"|https://raw\.githubusercontent\.com/googlefonts/noto-(cjk|fonts)/[0-9a-f]{40}/\S+)\s+/tmp/\S+",
+                                line.strip()):
                 fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than npm's"
-                     f" registry: {line.strip()[:90]}")
+                     f" registry or one commit of googlefonts' Noto fonts: {line.strip()[:90]}")
     elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(EXACT, tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
@@ -1594,16 +1598,14 @@ for name, files in CONFIG_FILES.items():
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
 
-# IT-Tools reads both files at its root as each browser opens it
-# (tools-settings and tools.store in its assets at 2026.10.25): the currency
-# rates from the same dataset's Cloudflare copy, the README's fallback, OCR
-# languages from this VM, and My IP hidden, whose country data jsDelivr alone
-# serves. Without them it would send each browser to jsDelivr for all three.
+# IT-Tools reads this file at its root as each browser opens it
+# (tools-settings in its assets at 2026.10.25): the currency rates from the
+# same dataset's Cloudflare copy, the README's fallback, and OCR languages
+# from this VM. Without it it would send each browser to jsDelivr for both.
+# My IP's country data is served by the image itself (images/it-tools).
 try:
     its = json.load(open("config/static/it-tools/tools-settings.json", encoding="utf-8"))
-    itf = json.load(open("config/static/it-tools/tools-filter.json", encoding="utf-8"))
-    hidden = re.search(str(itf.get("excludeToolsFilterRegex") or "(?!)"), "/my-ip")
-except (OSError, ValueError, re.error) as exc:
+except (OSError, ValueError) as exc:
     fail(f"IT-Tools' settings in config/static/it-tools do not read: {exc}")
 else:
     rates = str((its.get("currency-converter") or {}).get("url") or "")
@@ -1613,9 +1615,7 @@ else:
              " copy, https://latest.currency-api.pages.dev/")
     if not langs or re.match(r"(?i)[a-z][a-z0-9+.-]*:|//", langs):
         fail(f"IT-Tools' OCR languages come from {langs or 'jsDelivr, its default'} - name a path on this VM")
-    if not hidden:
-        fail("IT-Tools shows My IP, whose country data jsDelivr alone serves - exclude ^/my-ip$ in tools-filter.json")
-    if "jsdelivr" in json.dumps([its, itf]).lower():
+    if "jsdelivr" in json.dumps(its).lower():
         fail("IT-Tools' settings in config/static/it-tools name jsDelivr")
 for d in sorted(dirs - mounted):
     fail(f"apps_dirs in scripts/lib.sh lists {shown(d)}, which no service mounts")

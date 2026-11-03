@@ -69,20 +69,25 @@ services:
   it-tools:
     <<: [*hardening, *static]
     # The maintained fork. corentinth/it-tools last released in 2024 and
-    # runs as root on an nginx of that year.
-    image: docker.io/sharevb/it-tools:2026.10.25
+    # runs as root on an nginx of that year. Upstream's image with My IP's
+    # country data served by IT-Tools itself, not jsDelivr (images/it-tools).
+    # Tagged with the release images/it-tools/Dockerfile builds from: move
+    # the two together. No registry holds it, so it is never pulled;
+    # setup.sh's stack step and make build build it.
+    image: apps-it-tools:2026.10.25
+    build:
+      context: ../images/it-tools
+    pull_policy: never
     container_name: apps-it-tools
     environment:
       # Its entrypoint would rewrite nginx.conf for the core count, which a
       # read-only root refuses with an error line at every start.
       NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: ""
     volumes:
-      # Read once by each browser that opens it, as the site's own files:
+      # Read once by each browser that opens it, as the site's own file:
       # the currency converter's rates from the same dataset's Cloudflare
-      # copy, OCR languages from this VM, and My IP hidden, the one tool
-      # whose data only jsDelivr serves (docs/03-services.md).
+      # copy, and OCR languages from this VM (docs/03-services.md).
       - ../config/static/it-tools/tools-settings.json:/usr/share/nginx/html/tools-settings.json:ro
-      - ../config/static/it-tools/tools-filter.json:/usr/share/nginx/html/tools-filter.json:ro
     ports:
       - ${VM_APPS_HOST}:8082:8080
 

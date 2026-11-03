@@ -506,7 +506,7 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
   else
     bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed - docker compose up -d searxng"
   fi
-  # Its tracker remover's rules come from ClearURLs, not jsDelivr
+  # Its tracker remover's rules come from GitHub and ClearURLs, not jsDelivr
   # (images/searxng), and no engine whose data jsDelivr serves is loaded.
   sx_rules="$(docker exec "${ctr[searxng]}" grep -c 'cdn\.jsdelivr\.net' /usr/local/searxng/searx/data/tracker_patterns.py 2>/dev/null)"
   sx_engines="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
@@ -517,7 +517,7 @@ print(sum(e.get("name") in ("devicons", "lucide", "selfhst icons") for e in sett
   elif [[ "${sx_engines}" != 0 ]]; then
     bad "SearXNG loads ${sx_engines:-an unknown number of} engines whose data jsDelivr serves - its settings.yml is not this repository's"
   else
-    pass "SearXNG asks ClearURLs, not jsDelivr, for its tracker rules, and loads no engine whose data jsDelivr serves"
+    pass "SearXNG asks GitHub and ClearURLs, not jsDelivr, for its tracker rules, and loads no engine whose data jsDelivr serves"
   fi
 fi
 
@@ -546,22 +546,28 @@ if [[ -n "${published[bentopdf]:-}" ]]; then
   for pkg in "${packages[@]}"; do
     [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${bp}/npm/${pkg}/package.json")" == 200 ]] || missing+=("${pkg}")
   done
+  mapfile -t fonts < <(sed -nE 's#^ADD .* /tmp/gh/(.+)$#\1#p' images/bentopdf/Dockerfile)
+  for font in "${fonts[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 20 "${bp}/gh/${font}")" == 200 ]] || missing+=("${font##*/}")
+  done
   csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
-  if (( ${#packages[@]} == 0 || ${#missing[@]} )); then
-    bad "BentoPDF does not serve ${missing[*]:-the packages images/bentopdf/Dockerfile adds} at /npm/ - it runs an image not built from images/bentopdf: make build, then make up"
-  elif [[ -z "${csp}" ]] || grep -qi 'jsdelivr' <<<"${csp}"; then
-    bad "BentoPDF's policy ${csp:+still admits jsDelivr}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+  if (( ${#packages[@]} == 0 || ${#fonts[@]} == 0 || ${#missing[@]} )); then
+    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds} - it runs an image not built from images/bentopdf: make build, then make up"
+  elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack' <<<"${csp}"; then
+    bad "BentoPDF's policy ${csp:+still admits jsDelivr or githack}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
   else
-    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/, and its policy admits no jsDelivr"
+    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits neither jsDelivr nor githack"
   fi
 fi
 if [[ -n "${published[it-tools]:-}" ]]; then
   it="http://${VM_APPS_HOST}:${published[it-tools]}"
-  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" == "$(cat config/static/it-tools/tools-settings.json)" &&
-        "$(curl -s -m 10 "${it}/tools-filter.json")" == "$(cat config/static/it-tools/tools-filter.json)" ]]; then
-    pass "IT-Tools serves config/static/it-tools' settings, so none of its tools sends a browser to jsDelivr"
+  it_data="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${it}/npm/@iplookup/country-extra/4.idx")"
+  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" != "$(cat config/static/it-tools/tools-settings.json)" ]]; then
+    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr: make up"
+  elif [[ "${it_data}" != 200 ]] || curl -s -m 10 "${it}/iplookup.js" | grep -q 'cdn\.jsdelivr\.net'; then
+    bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}) - it runs an image not built from images/it-tools: make build, then make up"
   else
-    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates, OCR languages and My IP would send each browser to jsDelivr: make up"
+    pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr"
   fi
 fi
 

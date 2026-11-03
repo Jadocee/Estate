@@ -1,7 +1,9 @@
 # SearXNG as the household runs it: upstream's image with the ClearURLs rules
-# its tracker remover loads asked of ClearURLs' own two hosts, not first of
-# cdn.jsdelivr.net (searx/data/tracker_patterns.py, CLEAR_LIST_URL, at
-# 2026.11.2-cccbc9e15: the first of three addresses that answers is used).
+# its tracker remover loads asked first of GitHub, where ClearURLs publishes
+# them, not of cdn.jsdelivr.net, which mirrors that same file
+# (searx/data/tracker_patterns.py, CLEAR_LIST_URL, at 2026.11.2-cccbc9e15:
+# the first of three addresses that answers is used; ClearURLs' own two
+# hosts stay second and third).
 # The three engines whose data comes from jsDelivr, devicons, lucide and
 # selfhst icons, are removed in config/static/searxng/settings.yml, not
 # here. Nothing is fetched to build it.
@@ -13,10 +15,11 @@ FROM docker.io/searxng/searxng:2026.11.2-cccbc9e15 AS upstream
 # stage changed copied over it.
 FROM upstream AS site
 
-# The jsDelivr address is dropped from the list and the module's compiled
-# copy made again, in the mode upstream compiled it, so Python never runs
-# the old one. The build fails if the list no longer holds that address, or
-# if any file of SearXNG's but those three engines still names jsDelivr.
+# The jsDelivr address becomes GitHub's for the same file, and the module's
+# compiled copy is made again, in the mode upstream compiled it, so Python
+# never runs the old one. The build fails if the list no longer holds that
+# address, or if any file of SearXNG's but those three engines still names
+# jsDelivr.
 # Every directory written keeps the owner and mode upstream gave it, since
 # the copy below sets both on the directories it lands in.
 RUN set -eu; \
@@ -25,7 +28,10 @@ RUN set -eu; \
     if [ "$(grep -c 'cdn\.jsdelivr\.net/gh/clearurls/rules' "$f")" != 1 ]; then \
       echo "$f does not name jsDelivr's ClearURLs rules once: is this the release it was written for?" >&2; exit 1; \
     fi; \
-    sed -i '/cdn\.jsdelivr\.net\/gh\/clearurls\/rules/d' "$f"; \
+    sed -i 's#https://cdn\.jsdelivr\.net/gh/clearurls/rules@refs/heads/gh-pages/data\.minify\.json#https://raw.githubusercontent.com/ClearURLs/Rules/refs/heads/gh-pages/data.minify.json#' "$f"; \
+    if [ "$(grep -c 'raw\.githubusercontent\.com/ClearURLs/Rules/refs/heads/gh-pages/data\.minify\.json' "$f")" != 1 ]; then \
+      echo "$f did not take GitHub's address for the rules" >&2; exit 1; \
+    fi; \
     pyc="$(python3 -c 'import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))' "$f")"; \
     if [ -f "$pyc" ]; then \
       python3 -c 'import py_compile as p, sys; f, c = sys.argv[1:3]; flags = int.from_bytes(open(c, "rb").read()[4:8], "little"); mode = {0: p.PycInvalidationMode.TIMESTAMP, 1: p.PycInvalidationMode.CHECKED_HASH, 3: p.PycInvalidationMode.UNCHECKED_HASH}[flags]; p.compile(f, cfile=c, doraise=True, invalidation_mode=mode)' "$f" "$pyc"; \

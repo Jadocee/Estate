@@ -9,8 +9,8 @@ services:
     # A rolling release: every merge upstream is a tag, and there is no
     # stable branch. Engines break as search sites change their markup, so
     # this pin goes stale faster than the others; make check-tags says when.
-    # Upstream's image with its tracker remover's rules asked of ClearURLs,
-    # not jsDelivr (images/searxng). Tagged with the release
+    # Upstream's image with its tracker remover's rules asked of GitHub,
+    # where ClearURLs publishes them, not jsDelivr (images/searxng). Tagged with the release
     # images/searxng/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled; setup.sh's stack step and
     # make build build it, in seconds when nothing changed.
