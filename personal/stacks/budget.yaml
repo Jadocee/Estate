@@ -6,7 +6,7 @@ x-hardening: &hardening
 services:
   actual:
     <<: *hardening
-    image: docker.io/actualbudget/actual-server:26.10.0
+    image: docker.io/actualbudget/actual-server:26.11.0
     container_name: personal-actual
     # Root in its image, which never switches to its own account. As the
     # stack's, with /data its only write, it needs no capability and no
@@ -86,7 +86,7 @@ services:
   # <command>`, once Actual is healthy: without --no-deps, a run would start
   # Actual, or recreate it whenever .env changed since the last make up.
   household:
-    image: personal-household:26.10.0
+    image: personal-household:26.11.0
     # Built here from a lock file that pins @actual-app/api to the server's
     # own version: the API runs the budget engine itself, and one release
     # apart it can refuse the server's migrations. The tag says which server
@@ -160,7 +160,7 @@ services:
   # mounts the feeds and nothing else, and is on personal_direct alone: the
   # internet, and no address at home, Actual's included.
   up-fetch:
-    image: personal-household:26.10.0
+    image: personal-household:26.11.0
     # Built by make household, as the job's; never fetched from a registry,
     # where no image of this name is the household's.
     pull_policy: never

@@ -302,7 +302,7 @@ if mirror == "true":
         fail("HOUSEHOLD_MIRROR is true, and the mirror needs " + ", ".join(lacking) + " (docs/06-household.md, section 3)")
     if not env.get("ALERT_URL"):
         note("HOUSEHOLD_MIRROR is true and ALERT_URL is empty: a mirror that fails, or IOU accounts that disagree, tell no one")
-# Actual makes every session token a UUID (account-db at 26.10.0, as 26.9.0).
+# Actual makes every session token a UUID (account-db at 26.11.0, as 26.9.0).
 if h("TOKEN") and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", h("TOKEN")):
     fail("HOUSEHOLD_TOKEN is not a session token, which Actual makes a UUID: copy the token alone (docs/06-household.md, section 3)")
 if h("SINCE"):

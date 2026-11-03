@@ -66,19 +66,22 @@ is OpenID alone, from its first start (AGENTS.md section 5): the first
 account to sign in owns the server and can open every budget on it; anyone
 else Authentik admits is made an ordinary user at their first sign-in, and
 sees the budgets shared with them. Sessions never expire, which the
-household job's token relies on; disabling a user in Actual's **User
-Directory** ends all of theirs, and nothing else short of deleting the user
-or switching the login method does (read in `account-db` at 26.10.0, not run). Its default listen
-address, `::`, makes it log that it listens and exit on a kernel without
-IPv6, so `ACTUAL_HOSTNAME` is `0.0.0.0`. Its healthcheck asks `/health` for
-`UP`. Actual offers bank sync through providers on the internet, which its
-network does not reach, and none serves an Australian bank: statements are
-imported as files, OFX or QFX where the bank offers them
-(docs/06-household.md, section 4). Its interface asks GitHub, from each
-browser rather than the server, for the newest release and, from 26.10.0,
-for a news feed every six hours; unticking *Display a notification when
-updates are available* and *Show in-app notifications* under Settings, in
-each browser, stops both (read in the 26.10.0 web bundle, not run).
+household job's token relies on. From 26.11.0 signing out of the interface
+ends that one session on the server, as `/account/logout` ends any whose
+token it is given; disabling a user in Actual's **User Directory** ends all
+of theirs; and nothing else short of deleting the user or switching the
+login method does (read in `account-db` and `app-account` at 26.11.0; the
+upgrade's run in AGENTS.md section 8). Its default listen address, `::`,
+makes it log that it listens and exit on a kernel without IPv6, so
+`ACTUAL_HOSTNAME` is `0.0.0.0`. Its healthcheck asks `/health` for `UP`.
+Actual offers bank sync through providers on the internet, which its network
+does not reach, and none serves an Australian bank: statements are imported
+as files, OFX or QFX where the bank offers them (docs/06-household.md,
+section 4). Its interface asks GitHub, from each browser rather than the
+server, for the newest release and, from 26.10.0, for a news feed every six
+hours; unticking *Display a notification when updates are available* and
+*Show in-app notifications* under Settings, in each browser, stops both
+(read in the 26.10.0 web bundle, not run).
 
 **Ghostfolio.** The portfolio, its prices fetched from Yahoo Finance and
 CoinGecko on `personal_direct`; ASX holdings are Yahoo's, with the `.AX`
@@ -118,8 +121,10 @@ shows as managed and cannot change; a posted password is refused, from
 container and is never published; nothing beside Wallos on `personal_direct`
 can reach it. Its nginx listens on `[::]:80` for both families, or, from
 5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
-logo searches come from the internet. Its iCal feed and its API, which take
-a key in the URL, are refused by forward auth.
+logo searches come from the internet, as does, at each start and every six
+hours, its check for a newer release at api.github.com, which its admin and
+about pages show (`checkforupdates.php` at 5.10.4). Its iCal feed and its
+API, which take a key in the URL, are refused by forward auth.
 Never switch on **Disable Login** in its admin page: it signs every visitor
 in as the shared account.
 

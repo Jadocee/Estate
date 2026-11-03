@@ -157,7 +157,7 @@ share in their own categories, whoever's card was used. Measured: the first
 three rows, imported and run through `scripts/household.sh` against
 actual-server 26.9.0, gave these balances, these lines and these totals, and
 `tools/household/test` runs the same purchases and a settlement at every
-upgrade, last against 26.10.0.
+upgrade, last against 26.11.0.
 
 ## 3. Setting it up
 
@@ -180,9 +180,10 @@ sign in (docs/02-install.md).
    exactly as Actual shows them.
 3. **The job's session.** In a private browser window, sign in at
    `https://budget.${DOMAIN}` as `actual-bot`, through Authentik, and close the
-   window once Actual shows its budget list. Its session never expires
-   (`ACTUAL_TOKEN_EXPIRATION=never`). On the VM, from the repository, print
-   its token:
+   window once Actual shows its budget list. Close it, and do not sign out:
+   from 26.11.0 signing out ends the session on the server, and the token
+   with it. The session never expires (`ACTUAL_TOKEN_EXPIRATION=never`). On
+   the VM, from the repository, print its token:
 
    ```bash
    sudo python3 - "$(sed -n 's/^CONFIG_ROOT=//p' .env)" <<'PY'
@@ -204,14 +205,14 @@ sign in (docs/02-install.md).
    the couple's Wallos account, a linkding account of its own at a sign-in,
    and forward authentication into Ghostfolio and Monica, none of which the
    job needs. Its token keeps working: Actual checks a token against its own
-   sessions and users alone (`account-db` in 26.10.0, read, not run against
+   sessions and users alone (`account-db` in 26.11.0, read, not run against
    Authentik), and the job reaches Actual straight over `personal_apps`, with
    neither Traefik nor Authentik in the way. Activate it and add it to
    `personal` again only to make a new token, then undo both.
 
    To take the job's access away, disable `actual-bot` in Actual's **User
    Directory**: Actual deletes a disabled user's sessions (`account-db` in
-   26.10.0, read, not run). Deactivating it in Authentik does not, which is
+   26.11.0, read, not run). Deactivating it in Authentik does not, which is
    why it can stay deactivated.
 4. **Access to both budgets.** Each partner opens their budget, chooses
    **User Access Management** from the menu at the top right, and adds
@@ -390,9 +391,10 @@ The two sides match as a bank transfer's would.
 ## 7. Pitfalls
 
 Found by running each against actual-server 26.9.0 and the API at the same
-version, unless marked read; P1, P5 and P16 ran again against 26.10.0. The
-numbers are IDs, kept from the research behind the ledger so that a
-reference elsewhere stays right; the gaps are deliberate.
+version, unless marked read; P1, P5 and P16 ran again against 26.10.0, and
+P5 and P16 against 26.11.0. The numbers are IDs, kept from the research
+behind the ledger so that a reference elsewhere stays right; the gaps are
+deliberate.
 
 | | Pitfall | What happens | What to do |
 |---|---|---|---|
@@ -401,9 +403,9 @@ reference elsewhere stays right; the gaps are deliberate.
 | P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter; leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
 | P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
 | P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase, and Up's feed every split line in a fed account before it imports. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
-| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
+| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run; from 26.11.0 it makes none where a rule naming the payee already sets that category) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules and the job match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
-| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.10.0 source) | section 3, Privacy |
+| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.11.0 source) | section 3, Privacy |
 | P16 | A category or `#theirs` given after the import | no rule runs on a saved edit, so the purchase stays whole and is not shared | the job splits it at its next run, as S or G would; **Run Rules** on the selected purchase does it at once (P3) |
 
 ## 8. When the mirror alerts
@@ -479,7 +481,7 @@ as it was.
 The base image, `node:26.13.0-alpine`, is held at Node 26 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line from
 2026-10-28, in maintenance from 2027-10-20 and supported until 2029-04-30,
-and the API at 26.10.0, and better-sqlite3 13 beneath it, need 22 or later.
+and the API at 26.11.0, and better-sqlite3 13 beneath it, need 22 or later.
 It moved there from Node 24 on 2026-10-30, as it had from 22 to 24 on
 2026-10-22: each time the image was built on the new line and step 4's tests
 run from source and through that image (`tools/household/README.md`) first
@@ -639,4 +641,4 @@ the job's own; neither container prints one, nor any amount or payee. Up
 calls its API beta, for personal use: `up-fetch` checks every field it reads
 against the published API, and fails naming the field, never its value, if
 one changes. Tested end to end against a stand-in for Up's API and
-actual-server 26.10.0 (`tools/household/README.md`).
+actual-server 26.10.0 and 26.11.0 (`tools/household/README.md`).

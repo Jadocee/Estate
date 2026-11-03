@@ -66,7 +66,7 @@ that marks a lease.
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
 for both families where the kernel has IPv6, and from 5.10.2 its start
-script moves it to IPv4 alone where it has none (`startup.sh` at 5.10.2).
+script moves it to IPv4 alone where it has none (`startup.sh` at 5.10.4).
 
 ## 2. Storage
 

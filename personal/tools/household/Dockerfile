@@ -3,7 +3,7 @@
 #
 # Node 26 on Alpine, an LTS line from 2026-10-28, held there
 # (scripts/check-tags.sh, HELD): the job is built and tested on it, and
-# @actual-app/api 26.10.0 and better-sqlite3 13 beneath it ask for 22 or
+# @actual-app/api 26.11.0 and better-sqlite3 13 beneath it ask for 22 or
 # later. better-sqlite3, the one native module, carries its prebuilt binary
 # for musl in the package npm fetches, built against Node-API 10 and so
 # loaded by any Node that offers it: the build reaches npm's registry alone
