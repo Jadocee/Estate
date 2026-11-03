@@ -42,7 +42,7 @@ it. This repository does.
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
 | qui's account made by `qui-account.sh` before qui first serves anyone, through its own `create-user` on a one-off | its setup page making the one account for whoever opens it first: a container on `media_ingress` or `media_apps`, or anything on the Pi | smoke test: `/api/auth/check-setup` says none is required; run with the page open, the script stopped qui and made the account, and setup was then refused |
 | qui's configuration the repository's, read-only, whose External Programs allow list names only a path under `/dev/null` | anyone signed in to qui, or an automation, starting any program in its container, which runs whatever path its settings name while the list is empty | `validate.sh` reads the file, the mount and the command; run, a program was refused as it was made and as it was started, and ran under the control's empty list |
-| qui asks for nothing outside: no release check, self-update or tracker icons, and a Host allowlist of `qui.${DOMAIN}` and `VM_MEDIA_HOST` | requests to api.autobrr.com, GitHub and each tracker's site; a page served under any other name, as a DNS rebinding needs | `validate.sh`; run, another Host was answered 400 |
+| qui asks for nothing outside: no release check, self-update, tracker icons or peer clients' logos, and a Host allowlist of `qui.${DOMAIN}` and `VM_MEDIA_HOST` | requests to api.autobrr.com, GitHub, raw.githubusercontent.com and each tracker's site; a page served under any other name, as a DNS rebinding needs | `validate.sh`; run, another Host was answered 400 |
 | qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Docker, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind; smoke test: the file root's, its group's and 0440, the same as `.env`'s, older than the running qui, and in no container's environment |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role; smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
@@ -164,13 +164,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.10.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.10.1). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.10.0 has none
+  switch and the snapshot download from Homarr's search, and v2.10.1 has none
   of them; `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -220,7 +220,7 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware, as v2.10.0's, loads only the
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.10.1's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
   here; the stack still grants none, the global permission being all the
   owner's split needs. It also refuses that permission for any other group,

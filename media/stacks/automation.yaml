@@ -146,23 +146,23 @@ services:
     # gluetun alias with qBittorrent's API key, given once in its UI
     # (docs/02-install.md), and nothing else: on ingress and apps alone, it
     # has no way out, and what it would fetch from the internet is off.
-    image: ghcr.io/autobrr/qui:v1.34.0
+    image: ghcr.io/autobrr/qui:v1.35.0
     container_name: media-qui
     profiles: [qui]
     # As the stack's account, its entrypoint runs the binary itself: no
-    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.34.0).
+    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.35.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
       - ALL
     # Where it unpacks a backup it is asked to import
-    # (internal/api/handlers/backups.go at v1.34.0).
+    # (internal/api/handlers/backups.go at v1.35.0).
     tmpfs:
       - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
     # Its configuration file is the repository's, read-only, and its database
     # stays in /config. It writes the file only when it is missing, and here
     # saves nothing to it but a log setting changed in its UI, which fails
-    # (internal/config/persist.go at v1.34.0).
+    # (internal/config/persist.go at v1.35.0).
     command: ["serve", "--config-dir", "/etc/qui/config.toml"]
     environment:
       TZ: ${TZ}
@@ -173,7 +173,7 @@ services:
       # qBittorrent's API key among them, is encrypted with. Read from the
       # file host-prep.sh writes from .env, never from the environment, which
       # inspect hands to whoever reads Docker (bindOrReadFromFile,
-      # internal/config/config.go at v1.34.0).
+      # internal/config/config.go at v1.35.0).
       QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
       QUI__HOST: 0.0.0.0
       QUI__PORT: "7476"
@@ -257,7 +257,7 @@ services:
 
   tdarr:
     <<: *hardening
-    image: ghcr.io/haveagitgat/tdarr:3.04.00
+    image: ghcr.io/haveagitgat/tdarr:3.05.00
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default
@@ -277,7 +277,7 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.04.00);
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.05.00);
       # sign in with it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}

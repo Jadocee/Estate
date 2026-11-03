@@ -296,7 +296,7 @@ services:
 
   autobrr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/autobrr/autobrr:v1.89.0
+    image: ghcr.io/autobrr/autobrr:v1.90.0
     container_name: media-autobrr
     profiles: [autobrr]
     user: ${PUID}:${PGID}
