@@ -284,7 +284,7 @@ Dozzle and Vector through container inspect, which their socket proxies
 serve them. That is the class `PG_PASS` and `WG_ADMIN_PASSWORD` are already in
 (AGENTS.md §5).
 
-**The tool cannot report its own failure.** adguardhome-sync v0.9.5 exits 0
+**The tool cannot report its own failure.** adguardhome-sync v0.9.6 exits 0
 after an origin it could not log in to, a standby that was off, or an action
 abandoned half way. At its default API port it never exits at all. So
 `stacks/dns.yaml` runs it as a profiled service, `standby-sync`, that
@@ -309,10 +309,10 @@ abandoned half way. At its default API port it never exits at all. So
   `REPLICA1_FEATURES_*` variable, even an empty one, turns every feature back
   on for that replica, the Pi's 2.3 million blocklist rules included. The
   doubled names in the tool's README are never read at all;
-- a read-only root and no capability. From v0.9.5 the image is Alpine's,
-  with a shell, apk and Go's toolchain beside the binary, where v0.9.4's held
-  the binary alone; the tool writes nothing and needs no capability, and
-  `make validate` fails either missing.
+- a read-only root and no capability. At v0.9.6 the image holds the binary,
+  its CA bundle and zoneinfo alone again, as up to v0.9.4, where v0.9.5's
+  carried Alpine, a shell, apk and Go's toolchain beside them; the tool writes
+  nothing and needs no capability, and `make validate` fails either missing.
 
 `standby-sync.sh` is what decides whether a run worked. It refuses to start
 without a readable `STANDBY_ADGUARD_CERT`, and its own reads of the standby

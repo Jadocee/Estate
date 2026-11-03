@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.16 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.7.17 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -667,7 +667,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:300` at v3.7.16). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:300` at v3.7.17). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application; anything else gets a redirect to sign in, a 401 or an error. The
@@ -1176,7 +1176,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.8 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.9 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the

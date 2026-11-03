@@ -351,7 +351,7 @@ curl -sI https://pve.${DOMAIN}                                   # 403       —
 ```
 
 The first is a GET because `api@internal` registers its routes for GET alone
-(Traefik v3.7.16 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+(Traefik v3.7.17 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
 405 even for an admitted client. The 403 comes from `admin-only`, before any
 service, whatever the method.
 

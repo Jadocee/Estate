@@ -428,7 +428,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.9.5 Dockerfile L57). Expiry fails every sync, which
+# (adguardhome-sync v0.9.6 Dockerfile L61). Expiry fails every sync, which
 # alerts; here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -2393,7 +2393,7 @@ else
   note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.9.5 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.9.6 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
 # included. It also reads NAME_FILE, the content of the file named, as NAME for
@@ -2464,7 +2464,7 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.9.5 Dockerfile L52-L53,
+# where nothing above would see it (v0.9.6 Dockerfile L56-L57,
 # internal/config/file.go L12-L25, flags.go L78-L83); Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
@@ -2502,11 +2502,11 @@ for key in sorted(env):
 if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
-# From v0.9.5 the image carries a shell, apk and Go's toolchain (Dockerfile
-# L39 at v0.9.5); the tool writes nothing and needs no capability.
+# The tool writes nothing and needs no capability, whatever its image holds:
+# scratch at v0.9.6 (Dockerfile L43), and a shell, apk and Go's toolchain at
+# v0.9.5, should a later release carry them again.
 if svc.get("read_only") is not True:
-    problems.append("read_only is not true - the tool writes nothing, and its image carries a shell and Go's "
-                    "toolchain")
+    problems.append("read_only is not true - the tool writes nothing")
 if "ALL" not in [str(c).upper() for c in svc.get("cap_drop") or []] or svc.get("cap_add") or svc.get("privileged"):
     problems.append("it keeps a capability - it needs none")
 if "no-new-privileges:true" not in (svc.get("security_opt") or []):
@@ -2633,7 +2633,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.7.16): a running Traefik logs it and keeps its old routes, and
+# directory (v3.7.17): a running Traefik logs it and keeps its old routes, and
 # at its next start - a power cut, an image bump - every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -4525,7 +4525,7 @@ fi
 # container with none; and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from Compose's own merged model, every profile on; files walked as
-# collectFileConfigs walks them at v3.7.16, the first definition of a name
+# collectFileConfigs walks them at v3.7.17, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it; field names folded as
 # paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -4601,7 +4601,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.7.16. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.7.17. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -5129,7 +5129,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.7.16: without regard to case, `*` as every host, a leading *
+# reads it at v3.7.17: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 def host_matches(expr, host):
     def domain(want):
@@ -5342,7 +5342,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.7.16) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.7.17) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -5445,7 +5445,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
 # v2.8.2), and a key outlives the session and the groups it was made with. Each
 # request below must be taken on mediahub.${DOMAIN} by a router on
-# noop@internal, and Homarr's own pages by none, as Traefik v3.7.16 chooses:
+# noop@internal, and Homarr's own pages by none, as Traefik v3.7.17 chooses:
 # the highest priority, a rule's length unless set (pkg/server/router/router.go
 # L246-248), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
@@ -6525,7 +6525,7 @@ else
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
   pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"0.9.5\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"0.9.6\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:229\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:341\",\"msg\":\"Start sync\",${pair}}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:362\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
@@ -7079,7 +7079,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.7.16's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.7.17's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------

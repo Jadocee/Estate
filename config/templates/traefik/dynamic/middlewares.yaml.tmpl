@@ -17,7 +17,7 @@ http:
           # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
           # browser sends it, and Homarr and Seerr are Next.js too, so it is
           # taken off every request here: an empty value deletes the header
-          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.16).
+          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.17).
           X-Prerender-Revalidate: ""
         customResponseHeaders:
           Server: ""
