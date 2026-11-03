@@ -429,6 +429,16 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         if not settings.get("use_default_settings"):
             fail(f"{SETTINGS} lacks use_default_settings, so it would replace upstream's settings whole, every engine"
                  " among them, rather than adjust them")
+        # Three engines take their data from cdn.jsdelivr.net, which nothing
+        # here reaches. Off by default, any browser could turn them on in
+        # Preferences; removed, none can.
+        defaults = settings.get("use_default_settings")
+        engines = defaults.get("engines") if isinstance(defaults, dict) else None
+        removed = engines.get("remove") if isinstance(engines, dict) else None
+        for engine in ("devicons", "lucide", "selfhst icons"):
+            if not isinstance(removed, list) or engine not in removed:
+                fail(f"{SETTINGS} leaves the engine {engine!r}, whose data comes from cdn.jsdelivr.net, for any browser"
+                     " to turn on: add it to use_default_settings.engines.remove")
         server = settings.get("server") if isinstance(settings.get("server"), dict) else {}
         for key, want, why in (
                 ("limiter", False, "the limiter is for an instance open to anyone, and would want a Valkey this stack"
@@ -1408,7 +1418,8 @@ CONFIG_FILES = {"searxng": [("config/static/searxng/settings.yml", "/etc/searxng
 # arguments. Each is tagged apps-<service>:<the release its Dockerfile's
 # upstream stage builds from>, is never pulled, since a registry's image of
 # that name is no one's here, and fetches each file it adds against a sha256.
-BUILT = {"bentopdf": ("images/bentopdf", {"ORIGIN": "https://pdf.{DOMAIN}"})}
+BUILT = {"bentopdf": ("images/bentopdf", {"ORIGIN": "https://pdf.{DOMAIN}"}),
+         "searxng": ("images/searxng", {}), "changedetection": ("images/changedetection", {})}
 EXACT = r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])"
 # What each image would do, unset or set otherwise, that nothing else here
 # stops. Read in the pinned images: SearXNG's granian binds '::' by default;

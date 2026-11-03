@@ -119,6 +119,9 @@ HELD = {}
 WITH = {
     "docker.io/bentopdfteam/bentopdf-simple": "move the apps-bentopdf tag in stacks/tools.yaml with it, and the"
                                               " packages images/bentopdf/Dockerfile adds to those the release names",
+    "docker.io/searxng/searxng": "move the apps-searxng tag in stacks/search.yaml with it",
+    "docker.io/dgtlmoon/changedetection.io": "move the apps-changedetection tag in stacks/extras.yaml with it, and the"
+                                             " scripts images/changedetection/Dockerfile adds to those the diff page names",
 }
 
 

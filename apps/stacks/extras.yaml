@@ -132,7 +132,15 @@ services:
 
   changedetection:
     <<: *hardening
-    image: docker.io/dgtlmoon/changedetection.io:0.60.10
+    # Upstream's image with the two scripts its diff page takes from
+    # jsDelivr served by changedetection.io itself (images/changedetection).
+    # Tagged with the release images/changedetection/Dockerfile builds from:
+    # move the two together. No registry holds it, so it is never pulled;
+    # setup.sh's stack step and make build build it.
+    image: apps-changedetection:0.60.10
+    build:
+      context: ../images/changedetection
+    pull_policy: never
     container_name: apps-changedetection
     profiles: [watch]
     # Root in its image, with no account of its own and no PUID. As the

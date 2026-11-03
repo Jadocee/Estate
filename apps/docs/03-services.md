@@ -60,6 +60,17 @@ copy, OCR languages from this VM, where only the image's English and
 Simplified Chinese are, so another language fails likewise, and My IP
 hidden, its country data being served by jsDelivr alone.
 
+Nor does a server here ask it for anything. SearXNG is built on this VM as
+well (images/searxng), with its tracker remover's rules asked of ClearURLs'
+own two hosts, where upstream's asks jsDelivr first at each start; while
+neither answers, it removes no trackers. Its three icon engines, devicons,
+lucide and selfhst icons, whose data jsDelivr serves, are removed in
+`settings.yml`, so no browser can turn them on. changedetection.io is built
+here too (images/changedetection), and serves its diff page's two scripts,
+html2canvas and piexifjs, itself. BentoPDF's service worker keeps its files
+under a name of its own, so a browser that used BentoPDF before drops what
+it kept from upstream's image.
+
 BentoPDF's digital signature tools fetch a certificate's issuers, and its
 timestamp tool sends a PDF's hash to a timestamping authority, through a CORS
 proxy, and the image is built with none: upstream's own,

@@ -45,7 +45,10 @@ ADD --checksum=sha256:af0780c63bf2058337fddce3059722811f992137e66537383881a0da39
 # inside tesseract.js's worker, and the service worker's. The policy then
 # drops jsDelivr, so a browser refuses any address the rewrite missed. The
 # build fails if any file but documentation still names it, or if a package
-# here is one no script asks for.
+# here is one no script asks for. The service worker's cache takes a name of
+# its own, so a browser that kept upstream's files under the same names
+# drops them, and for a file it lacks it asks nginx again rather than take
+# the browser's copy, which nginx lets it keep for a year.
 USER root
 RUN set -eu; \
     case "${ORIGIN:-}" in */) bad=1 ;; https://?*|http://?*) bad= ;; *) bad=1 ;; esac; \
@@ -69,9 +72,19 @@ RUN set -eu; \
     done; \
     grep -qF "${ORIGIN}/npm/tesseract.js-core@v" "$html/npm/tesseract.js@v7.0.0/dist/worker.min.js"; \
     grep -qF "${ORIGIN}/npm/@tesseract.js-data/" "$html/npm/tesseract.js@v7.0.0/dist/worker.min.js"; \
+    sw="$html/sw.js"; \
+    if [ "$(grep -c "^const CACHE_VERSION = 'bentopdf-v[0-9]*';\$" "$sw")" != 1 ] \
+        || [ "$(grep -c '^async function cacheFirstStrategyWithDedup' "$sw")" != 1 ]; then \
+      echo "$sw is not the shape its cache name and fetch were written for" >&2; exit 1; \
+    fi; \
+    sed -i -e "s#^const CACHE_VERSION = 'bentopdf-v\([0-9]*\)';\$#const CACHE_VERSION = 'bentopdf-v\\1-vm1';#" \
+      -e "/^async function cacheFirstStrategyWithDedup/,/const networkResponse = await fetch(request);/ s#const networkResponse = await fetch(request);#const networkResponse = await fetch(request, { cache: 'no-cache' });#" "$sw"; \
+    if [ "$(grep -c "cache: 'no-cache'" "$sw")" != 1 ] || ! grep -q "^const CACHE_VERSION = 'bentopdf-v[0-9]*-vm1';\$" "$sw"; then \
+      echo "$sw did not take its cache name and fetch" >&2; exit 1; \
+    fi; \
     mkdir -p "/out$html" /out/etc/nginx; \
     mv "$html/npm" "/out$html/npm"; \
-    for f in $changed "$html/_headers"; do \
+    for f in $changed "$html/_headers" "$sw"; do \
       case "$f" in "$html/npm/"*) continue ;; esac; \
       mkdir -p "/out${f%/*}"; cp -p "$f" "/out$f"; \
     done; \

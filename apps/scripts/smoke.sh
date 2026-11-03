@@ -506,6 +506,19 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
   else
     bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed - docker compose up -d searxng"
   fi
+  # Its tracker remover's rules come from ClearURLs, not jsDelivr
+  # (images/searxng), and no engine whose data jsDelivr serves is loaded.
+  sx_rules="$(docker exec "${ctr[searxng]}" grep -c 'cdn\.jsdelivr\.net' /usr/local/searxng/searx/data/tracker_patterns.py 2>/dev/null)"
+  sx_engines="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
+from searx import settings
+print(sum(e.get("name") in ("devicons", "lucide", "selfhst icons") for e in settings["engines"]))' 2>/dev/null | tail -n 1)"
+  if [[ "${sx_rules}" != 0 ]]; then
+    bad "SearXNG asks jsDelivr for its tracker rules - it runs an image not built from images/searxng: make build, then make up"
+  elif [[ "${sx_engines}" != 0 ]]; then
+    bad "SearXNG loads ${sx_engines:-an unknown number of} engines whose data jsDelivr serves - its settings.yml is not this repository's"
+  else
+    pass "SearXNG asks ClearURLs, not jsDelivr, for its tracker rules, and loads no engine whose data jsDelivr serves"
+  fi
 fi
 
 # PrivateBin passes over a configuration file it cannot read without a word
@@ -598,6 +611,18 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key - in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
+  # Its diff page's two scripts come from changedetection.io itself, not
+  # jsDelivr (images/changedetection).
+  cd_static="http://${VM_APPS_HOST}:${published[changedetection]}/static/js"
+  cd_page="$(docker exec "${ctr[changedetection]}" grep -c 'cdn\.jsdelivr\.net' /app/changedetectionio/blueprint/ui/templates/diff.html 2>/dev/null)"
+  cd_served="$(for f in html2canvas.min.js piexif.js; do curl -s -o /dev/null -w '%{http_code} ' -m 10 "${cd_static}/${f}"; done)"
+  if [[ "${cd_page}" != 0 ]]; then
+    bad "changedetection.io's diff page asks jsDelivr for its scripts - it runs an image not built from images/changedetection: make build, then make up"
+  elif [[ "${cd_served}" != "200 200 " ]]; then
+    bad "changedetection.io answers its diff page's scripts ${cd_served:-not at all}, not 200 each"
+  else
+    pass "changedetection.io serves its diff page's scripts itself, not from jsDelivr"
+  fi
 fi
 
 # --- Proxmox's firewall around the VM -------------------------------------------

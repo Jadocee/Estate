@@ -13,10 +13,16 @@
 use_default_settings:
   engines:
     # The two onion engines answer only through Tor, which this VM does not
-    # run: each fails to load and says so at every start.
+    # run: each fails to load and says so at every start. The three icon
+    # engines take their data from jsDelivr, which nothing here reaches:
+    # off by default, any browser could turn them on in Preferences, and
+    # removed, none can.
     remove:
       - ahmia
       - torch
+      - devicons
+      - lucide
+      - selfhst icons
 
 search:
   # 0 none, 1 moderate, 2 strict. Each browser can choose its own in
