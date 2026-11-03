@@ -189,7 +189,7 @@ services:
       traefik.docker.network: gw_edge
       traefik.http.routers.status.rule: Host(`status.${DOMAIN}`)
       traefik.http.routers.status.entrypoints: websecure
-      traefik.http.routers.status.middlewares: chain-admin@file
+      traefik.http.routers.status.middlewares: chain-status@file
       traefik.http.routers.status.tls.certresolver: letsencrypt
       traefik.http.routers.status.tls.domains[0].main: ${DOMAIN}
       traefik.http.routers.status.tls.domains[0].sans: "*.${DOMAIN}"

@@ -150,6 +150,26 @@ http:
           - compress
           - authentik
 
+    # Uptime Kuma's: chain-admin's composition, middleware for middleware,
+    # and a policy that takes fonts from Kuma alone. Its page adds a font of
+    # country flags from cdn.jsdelivr.net wherever the system draws none,
+    # Windows above all (country-flag-emoji-polyfill 0.1.10's default
+    # address, called with none in dist/assets/index-KKUg83qb.js at 2.5.9),
+    # and no browser here reaches jsDelivr. There a flag shows as its two
+    # letters.
+    chain-status:
+      chain:
+        middlewares:
+          - security-headers
+          - admin-only
+          - compress
+          - authentik
+          - fonts-self
+
+    fonts-self:
+      headers:
+        contentSecurityPolicy: "font-src 'self' data:"
+
     # Household apps used in a browser: Homarr, which also signs people in
     # through Authentik itself, and the apps VM's utilities, most of which
     # have no sign-in of their own, so forward auth is all that is before them.

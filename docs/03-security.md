@@ -1116,7 +1116,7 @@ start, logging an error without it.
 ## Uptime Kuma — what watches between the checks
 
 `make smoke` runs once a day and `make validate` only when asked. Uptime Kuma,
-at `status.${DOMAIN}` on `chain-admin`, checks every minute and alerts through
+at `status.${DOMAIN}` on `chain-status`, checks every minute and alerts through
 `ALERT_URL`.
 
 **Declared, not clicked.** Kuma keeps its monitors in its own SQLite database,
@@ -1177,7 +1177,7 @@ group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
 never a URL or a heartbeat's message (Kuma 2.5.9 hides both): through Traefik,
-`status.${DOMAIN}/status/gateway` behind `chain-admin`; on `gw_edge`, any
+`status.${DOMAIN}/status/gateway` behind `chain-status`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the
 UI's. A page at any other slug is left alone.

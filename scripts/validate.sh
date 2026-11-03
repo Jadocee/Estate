@@ -1324,6 +1324,14 @@ for f, doc in sorted(docs.items()):
     named = sorted(p for p, k in keys(doc) if secretish.search(str(k)))
     if named:
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
+    # Homepage turns an icon's name, mdi-, si-, sh- or a dashboard-icons file,
+    # into a cdn.jsdelivr.net address the browser fetches (the resolved-icon
+    # bases in .next/static/chunks/pages/index-*.js at v2.7.0), and no browser
+    # here reaches jsDelivr.
+    icons = sorted(p for p, k in keys(doc) if str(k).lower() == "icon")
+    if icons:
+        problems.append("homepage/%s gives %s: Homepage fetches an icon's name from cdn.jsdelivr.net, which no "
+                        "browser here reaches" % (f, ", ".join(icons)))
 
 # custom.css asks the browser for nothing but those images: any other address
 # it names is fetched by every administrator's browser at each visit, and one
@@ -5554,6 +5562,31 @@ for method, path, header, refused in (
         problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# Pages that take their scripts from cdn.jsdelivr.net, which no browser here
+# reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
+# redirects to them. A router on noop@internal must take each, whatever its
+# case or trailing slash, and none may take the apps' own pages or schemas.
+for sub, app, path, refused in (
+        ("qui", "qui", "/api/docs", True), ("qui", "qui", "/API/Docs/", True),
+        ("qui", "qui", "/", False), ("qui", "qui", "/api/openapi.json", False),
+        ("qui", "qui", "/api/instances", False), ("qui", "qui", "/api/docsearch", False),
+        ("iptv", "Dispatcharr", "/api/swagger/", True), ("iptv", "Dispatcharr", "/api/swagger", True),
+        ("iptv", "Dispatcharr", "/API/ReDoc/", True), ("iptv", "Dispatcharr", "/swagger", True),
+        ("iptv", "Dispatcharr", "/redoc/", True), ("iptv", "Dispatcharr", "/", False),
+        ("iptv", "Dispatcharr", "/api/schema/", False), ("iptv", "Dispatcharr", "/api/swagger.json", False),
+        ("iptv", "Dispatcharr", "/api/channels/channels/", False)):
+    host = "%s.%s" % (sub, domain)
+    winner, why = taken({"host": host, "path": path, "method": "GET", "headers": {}})
+    if winner is None:
+        problems.append("whether GET %s on %s is %s cannot be read from Traefik's routers: %s"
+                        % (path, host, "refused" if refused else app + "'s", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("GET %s on %s reaches router %s, not a refusal on noop@internal: the page takes "
+                        "its scripts from cdn.jsdelivr.net" % (path, host, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("GET %s on %s is refused by router %s: %s's own pages are refused with it"
+                        % (path, host, winner[0], app))
+
 # The VMs sit inside home-only like any LAN host, and run what answers the
 # internet, the media VM's download clients above all. The recovery tools ask
 # for no second factor, Traefik's dashboard for nothing, so on each tool's
@@ -5663,6 +5696,11 @@ try:
 except ValueError:
     admin_addr = None
     problems.append("ADMIN_SUBNET is not a network, so where the admin dashboard's links lead is unverified")
+if "status" not in routers:
+    problems.append("no router named status serves Uptime Kuma")
+elif [m.split("@")[0] for m in routers["status"][1]] != ["chain-status"]:
+    problems.append("router status is on %s, not chain-status alone, whose policy keeps the browser from the flag "
+                    "font Kuma's page would fetch from cdn.jsdelivr.net" % (", ".join(routers["status"][1]) or "no chain"))
 if "homepage" not in routers:
     problems.append("no router named homepage serves the admin dashboard")
 else:
@@ -6903,6 +6941,19 @@ if not personal:
 elif personal != household:
     out.append("FAIL chain-personal is %s, not chain-household's composition (%s): the bindings, not the chain, are "
                "what set the couple's apps apart" % (", ".join(personal), ", ".join(household) or "none"))
+
+# chain-status is Uptime Kuma's: chain-admin's composition, middleware for
+# middleware, and fonts-self, whose policy takes fonts from Kuma alone. Kuma's
+# page would fetch a flag font from cdn.jsdelivr.net, which no browser here
+# reaches (AGENTS.md §4).
+status = chain("chain-status")
+fonts = {str(k).lower(): v for k, v in ((mw.get("fonts-self") or {}).get("headers") or {}).items()}
+if status != chain_admin + ["fonts-self"]:
+    out.append("FAIL chain-status is %s, not chain-admin's composition (%s) and fonts-self: Kuma is answered under "
+               "rules no other admin tool is" % (", ".join(status) or "missing", ", ".join(chain_admin) or "none"))
+if fonts.get("contentsecuritypolicy") != "font-src 'self' data:":
+    out.append("FAIL fonts-self's policy is %r, not \"font-src 'self' data:\": Kuma's page fetches its flag font "
+               "from cdn.jsdelivr.net" % fonts.get("contentsecuritypolicy"))
 
 # chain-identity serves Authentik's sign-in page, whose first load exceeds a
 # rate limit as a board's does (AGENTS.md §5).
