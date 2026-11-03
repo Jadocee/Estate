@@ -176,7 +176,7 @@ circular dependency:
 |---|---|---|
 | Traefik dashboard, AdGuard, wg-easy | `chain-recovery` | recovery tools — must work when Authentik is down, so they ask for no second factor and answer the LAN alone, the VMs refused |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
-| Uptime Kuma | `chain-status`: `chain-admin`'s, and a policy taking fonts from Kuma alone | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless. The policy refuses the flag font its page would ask of `cdn.jsdelivr.net` (AGENTS.md §4) |
+| Uptime Kuma | `chain-status`: `chain-admin`'s, and a policy taking fonts from Kuma alone | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless. Kuma serves its page's flag font itself, from the image built here (`images/uptime-kuma`), and the policy refuses one from anywhere else (AGENTS.md §4) |
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load; it holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |

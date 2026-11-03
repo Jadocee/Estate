@@ -2200,6 +2200,15 @@ esac
 while IFS= read -r line; do
   [[ "${line}" == "note: "* ]] && note "Uptime Kuma: ${line#note: }"
 done <<<"${kumacheck}"
+# Its page's flag font is Kuma's own, not jsDelivr's (images/uptime-kuma):
+# no script it serves names jsDelivr, and the font answers from Kuma.
+kumafont="$(docker exec gw-uptime-kuma sh -c 'grep -rl "cdn\.jsdelivr\.net" /app/dist --include=*.js | head -1; \
+  test -s /app/dist/assets/TwemojiCountryFlags.woff2 && echo FONT' 2>/dev/null)"
+if [[ "${kumafont}" != "FONT" ]]; then
+  bad "Uptime Kuma's page ${kumafont:+asks jsDelivr for its flag font (${kumafont%%$'\n'*})}${kumafont:-could not be read} - it runs an image not built from images/uptime-kuma: make update"
+else
+  pass "Uptime Kuma serves its page's flag font itself, and no script of its page names jsDelivr"
+fi
 
 # ---------------------------------------------------------------------------
 # The router, from where every container stands. Everything on the Pi reaches

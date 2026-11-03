@@ -597,6 +597,10 @@ step_stack() {
   fi
   before="$(rendered_state)"
   state_before="$(reader_state)"
+  # Uptime Kuma's image is built here from images/uptime-kuma; no registry
+  # holds it. Every time, not once: its tag names the upstream release, not
+  # the Dockerfile, and a build that nothing changed takes seconds.
+  docker compose build --quiet || return 1
   docker compose up -d || return 1
   # Compose leaves a container running when its profile is switched off, down
   # included, so a DDNS updater whose token was cleared would go on writing

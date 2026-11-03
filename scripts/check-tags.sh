@@ -58,8 +58,17 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 # there must publish linux/arm64. Each VM's images are its own repository's,
 # selfhost-media's, selfhost-apps' or selfhost-personal's, which checks them
 # with a check-tags.sh of its own.
-grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
-  sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
+# An image built here (images/, gw-<service>:<tag> in its stack) is checked by
+# the release its Dockerfile's upstream stage builds from, which validate.sh
+# holds its tag to; it runs on the Pi like the rest.
+{
+  grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
+    sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
+    grep -vE $'\tgw-[a-z0-9-]+:'
+  for f in images/*/Dockerfile; do
+    [[ -f "${f}" ]] && sed -nE "s#^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*\$#${f}\t\1#p" "${f}"
+  done
+} |
   sort -u |
 CT_JSON="${JSON}" CT_MIN_AGE="${MIN_AGE}" python3 -c '
 import datetime, json, os, re, sys, urllib.error, urllib.request
@@ -344,7 +353,7 @@ for line in sys.stdin:
     source, _, image = line.strip().partition("\t")
     if not image:
         continue
-    pi = source.startswith("stacks/")
+    pi = source.startswith(("stacks/", "images/"))
     image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[?+-][^}]*)?\}",
                    lambda m: env.get(m.group(1), m.group(0)), image)
     name = short(image.rpartition(":")[0] or image)

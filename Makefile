@@ -104,7 +104,12 @@ check-tags: ## Report which pinned images have moved on upstream
 pull: ## Fetch newer images without applying them
 	$(COMPOSE) --profile standby-sync --profile ddns pull
 
-update: pull ## Pull and apply newer images, then prune; DNS moves to a healthy standby meanwhile, if failover is on
+# Uptime Kuma's image is built here (images/uptime-kuma); no registry holds
+# it, so the pull passes over it. A build that nothing changed takes seconds.
+build: ## Build the image made here, Uptime Kuma's (images/uptime-kuma)
+	$(COMPOSE) build
+
+update: pull build ## Pull and build, then apply newer images and prune; DNS moves to a healthy standby meanwhile, if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
 	$(COMPOSE) up -d
 	docker image prune -f

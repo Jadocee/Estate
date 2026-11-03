@@ -156,7 +156,15 @@ services:
       - no-new-privileges:true
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.9-slim-rootless
+    # Upstream's image with the flag font its page adds served by Kuma
+    # itself, not jsDelivr (images/uptime-kuma). Tagged with the release
+    # images/uptime-kuma/Dockerfile builds from: move the two together. No
+    # registry holds it, so it is never pulled; setup.sh's stack step and
+    # make update build it, in seconds when nothing changed.
+    image: gw-uptime-kuma:2.5.9-slim-rootless
+    build:
+      context: ../images/uptime-kuma
+    pull_policy: never
     container_name: gw-uptime-kuma
     restart: unless-stopped
     environment:

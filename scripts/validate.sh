@@ -6510,6 +6510,72 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Images built here: Uptime Kuma's alone (images/uptime-kuma), with its flag
+# font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
+# gw-<service>:<the release its Dockerfile's upstream stage builds from>,
+# never pulled, since a registry's image of that name is no one's here, and
+# fetching nothing. Every profile is read.
+# ---------------------------------------------------------------------------
+if command -v python3 >/dev/null; then
+  built_rc=0
+  built="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" 2>&1 <<'BUILTPY'
+import json, os, re, sys
+
+compose, root = sys.argv[1:3]
+try:
+    services = json.load(open(compose))["services"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+BUILT = {"uptime-kuma": "images/uptime-kuma"}
+problems = []
+for name in sorted(set(BUILT) - set(services)):
+    problems.append("BUILT in validate.sh names %s, which no stack declares" % name)
+for name, svc in sorted(services.items()):
+    image = str(svc.get("image") or "")
+    if name not in BUILT:
+        if svc.get("build"):
+            problems.append("%s is built here — Uptime Kuma's is the one image built on the Pi" % name)
+        elif image.startswith("gw-"):
+            problems.append("%s runs %s, a name no registry holds, and nothing builds it" % (name, image))
+        continue
+    context = os.path.join(root, BUILT[name])
+    try:
+        dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
+    except OSError:
+        dockerfile = ""
+    up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+    base = up.group(1) if up else ""
+    tag = base.rpartition(":")[2]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]*:[^:@/]+", base) or not re.search(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", tag):
+        problems.append("%s/Dockerfile's upstream stage is %s, not an exact release" % (BUILT[name], base or "missing"))
+    elif image != "gw-%s:%s" % (name, tag):
+        problems.append("%s runs %r, not gw-%s:%s, the release %s/Dockerfile builds from" % (name, image, name, tag, BUILT[name]))
+    if svc.get("pull_policy") != "never":
+        problems.append("%s may be pulled — gw-%s is built here, and a registry's image of that name is no one's here"
+                        % (name, name))
+    if os.path.realpath(str((svc.get("build") or {}).get("context") or "")) != os.path.realpath(context):
+        problems.append("%s is not built from %s" % (name, BUILT[name]))
+    for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+        problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
+                        % (BUILT[name], line.strip()[:90]))
+print("\n".join("FAIL " + p for p in problems) if problems else "OK")
+BUILTPY
+)" || built_rc=$?
+  case "${built_rc}:${built}" in
+    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing; no other service is built" ;;
+    0:UNREADABLE*) bad "could not read every service from Compose's model - the images built here are unverified, not passed" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "images: ${line#FAIL }"
+      done <<<"${built}" ;;
+    *) bad "the check of the images built here did not run to completion - unverified, not passed:"
+       printf '%s\n' "${built}" | sed 's/^/      /' ;;
+  esac
+else
+  note "python3 absent — the images built here NOT checked"
+fi
+
+# ---------------------------------------------------------------------------
 # OnFailure= belongs in [Unit]. Placed in [Service] systemd warns once and
 # carries on — `systemd-analyze verify` prints "Unknown key name 'OnFailure' in
 # section 'Service', ignoring." and still exits 0 — so a misplaced line looks
