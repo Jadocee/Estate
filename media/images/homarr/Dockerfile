@@ -41,10 +41,17 @@ ADD --checksum=sha256:8de597a0eb1cf186a0bc2f274ea4f15055bd25dadceabb81e0ab1b08cf
 ADD --checksum=sha256:980f35d2f58fd7d944cbb6851cc43cdf7a159e48791f07da12c7e39d3ff428a5 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/homarr-wordmark-light.svg /tmp/icons/dashboard-icons/svg/homarr-wordmark-light.svg
 ADD --checksum=sha256:fab2b7dbaf523522e46b51810ab6f1567bb2fa9bb66cca6ceaa530e91369da10 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/crowdin.svg /tmp/icons/dashboard-icons/svg/crowdin.svg
 
+# Homarr's nginx template gains a one-time emptying of each browser's cache
+# of Homarr (clear-site-data.*.conf), checked with nginx -t as Homarr's
+# start renders it.
+COPY clear-site-data.http.conf clear-site-data.location.conf /tmp/nginx/
+
 # Every variant of dashboard-icons' address, with a branch or none, becomes
 # ORIGIN's /icons/dashboard-icons/, and every other jsDelivr address its
 # /icons/jsdelivr/, which holds nothing. The build fails if a file outside
-# node_modules and the source's tests still names jsDelivr.
+# node_modules and the source's tests still names jsDelivr. Every directory
+# written keeps the owner and mode upstream gave it, since the copy below
+# sets both on the directories it lands in.
 RUN set -eu; \
     case "${ORIGIN:-}" in */) bad=1 ;; https://?*|http://?*) bad= ;; *) bad=1 ;; esac; \
     if [ -n "$bad" ]; then echo "ORIGIN must be the site's own origin, no path, not '${ORIGIN:-}'" >&2; exit 1; fi; \
@@ -61,7 +68,23 @@ RUN set -eu; \
     cp -R /tmp/icons "/out$pub/icons"; \
     find "/out$pub/icons" -type d -exec chmod 0755 {} +; \
     find "/out$pub/icons" -type f -exec chmod 0644 {} +; \
-    for f in $changed; do mkdir -p "/out${f%/*}"; cp -p "$f" "/out$f"; done
+    for f in $changed; do mkdir -p "/out${f%/*}"; cp -p "$f" "/out$f"; done; \
+    t=/etc/nginx/templates/nginx.conf; \
+    if [ "$(grep -c '^http {$' "$t")" != 1 ] || [ "$(grep -c '^        location / {$' "$t")" != 1 ]; then \
+      echo "$t is not the shape the cache clearing was written for" >&2; exit 1; \
+    fi; \
+    sed -i -e '/^http {$/r /tmp/nginx/clear-site-data.http.conf' \
+      -e '/^        location \/ {$/r /tmp/nginx/clear-site-data.location.conf' "$t"; \
+    sed -e 's/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
+      "$t" > /tmp/nginx/rendered.conf; \
+    nginx -t -q -c /tmp/nginx/rendered.conf; \
+    mkdir -p /out/etc/nginx/templates; \
+    cp -p "$t" /out/etc/nginx/templates/nginx.conf; \
+    cd /out; \
+    find . -type d | while read -r d; do \
+      o="/${d#.}"; \
+      if [ -d "$o" ]; then chown "$(stat -c %u:%g "$o")" "$d"; chmod "$(stat -c %a "$o")" "$d"; fi; \
+    done
 
 FROM upstream
 COPY --from=site /out/ /

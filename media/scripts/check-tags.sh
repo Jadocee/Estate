@@ -82,6 +82,9 @@ HELD = {
 WITH = {
     "ghcr.io/homarr-labs/homarr": "move the media-homarr tag in stacks/dashboard.yaml with it, and fetch in"
                                   " images/homarr/Dockerfile the icon of any integration the boards gain",
+    "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
+                                 " images/tdarr/Dockerfile the Monaco release its page asks for",
+    "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
 }
 
 

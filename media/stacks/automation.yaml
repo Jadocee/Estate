@@ -257,7 +257,15 @@ services:
 
   tdarr:
     <<: *hardening
-    image: ghcr.io/haveagitgat/tdarr:3.05.00
+    # Upstream's image with Monaco, the editor its plugin and flow pages
+    # open, served by Tdarr itself, not jsDelivr (images/tdarr). Tagged with
+    # the release images/tdarr/Dockerfile builds from: move the two together.
+    # No registry holds it, so it is never pulled; setup.sh's stack step and
+    # make build build it, in seconds when nothing changed.
+    image: media-tdarr:3.05.00
+    build:
+      context: ../images/tdarr
+    pull_policy: never
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default

@@ -1395,11 +1395,19 @@ for net in gluetun.get("networks") or {}:
     if gname != "media_vpn" and gname in declared and not declared[gname][2]:
         fail(f"gluetun joins {gname}; only media_vpn and internal networks may carry its namespace, as the VM firewall's second kill switch filters media-vpn alone")
 
-# Images built here rather than pulled, and from which directory. Each is
-# tagged media-<service>:<the release its Dockerfile's upstream stage builds
-# from>, is never pulled, since a registry's image of that name is no one's
-# here, and fetches each file it adds against a sha256.
-BUILT = {"homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"})}
+# Images built here rather than pulled: from which directory, with which
+# build arguments, and where each file a Dockerfile adds may come from. Each
+# is tagged media-<service>:<the release its Dockerfile's upstream stage
+# builds from>, is never pulled, since a registry's image of that name is no
+# one's here, and fetches each file it adds against a sha256.
+BUILT = {
+    "homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"},
+               r"https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+",
+               "one commit of dashboard-icons"),
+    "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
+              "the npm registry's monaco-editor"),
+    "bazarr": ("images/bazarr", {}, None, None),
+}
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
 # Every icon the boards' declaration names is one images/homarr serves from
@@ -1450,7 +1458,7 @@ for name, s in sorted(services.items()):
     twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
     parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
     if name in BUILT:
-        context, args = BUILT[name]
+        context, args, source, sources = BUILT[name]
         try:
             dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
         except OSError:
@@ -1473,9 +1481,11 @@ for name, s in sorted(services.items()):
             if got != want:
                 fail(f"{where} is built with {key}={got!r}, not {want!r}")
         for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
-            if not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+\s+/tmp/\S+", line.strip()):
-                fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than one"
-                     f" commit of dashboard-icons: {line.strip()[:90]}")
+            if source is None:
+                fail(f"{context}/Dockerfile adds a file, though it is built from upstream's image alone: {line.strip()[:90]}")
+            elif not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+" + source + r"\s+/tmp/\S+", line.strip()):
+                fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than"
+                     f" {sources}: {line.strip()[:90]}")
     elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:

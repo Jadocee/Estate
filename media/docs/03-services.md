@@ -214,6 +214,14 @@ which it makes at its first start with that key as the password, and it takes
 no registration. It uses the FFmpeg 7 its image carries. The old stack's
 `ffmpegVersion=6` made the container download and apt-install another FFmpeg
 from GitHub on every start.
+Its code editor, Monaco, which the plugin and flow pages open, comes from
+Tdarr itself: the VM builds its image (images/tdarr) with the release the page
+asks for, which upstream's would fetch from jsDelivr. `make smoke` checks that
+the page asks Tdarr for it.
+
+**Bazarr** runs an image the VM builds as well (images/bazarr), which asks
+GitHub for its announcements, four times a day, where upstream's asks
+jsDelivr first.
 
 **Janitorr** deletes media. Its policy is `config/templates/janitorr/`, in this
 repository, where a change is versioned; it runs in dry-run mode until
