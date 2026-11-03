@@ -76,9 +76,14 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
 # shellcheck disable=SC2016  # the name itself, printed as a pin it cannot check
 [[ -n "${probe}" ]] || probe='${PROBE}, no longer in scripts/smoke.sh'
+# An image built here (images/, apps-<service>:<tag> in its stack) is
+# checked by the release its Dockerfile's upstream stage builds from, which
+# validate.sh holds its tag to.
 {
   grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
-    sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//'
+    sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
+    grep -vE '^apps-[a-z0-9-]+:'
+  sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*$/\1/p' images/*/Dockerfile 2>/dev/null
   printf '%s\n' "${probe}"
 } |
   sort -u |
@@ -109,6 +114,12 @@ PINS = []
 # by its day, so a hold over a day of SearXNG builds ends with that day.
 # None today.
 HELD = {}
+
+# What else must move with a pin, said beside it when it is behind.
+WITH = {
+    "docker.io/bentopdfteam/bentopdf-simple": "move the apps-bentopdf tag in stacks/tools.yaml with it, and the"
+                                              " packages images/bentopdf/Dockerfile adds to those the release names",
+}
 
 
 def held(name, newest):
@@ -509,6 +520,8 @@ for image in (l.strip() for l in sys.stdin):
             behind += 1
         else:
             say(" %s-> %-52s %s: %s" % ("!" if major(cand) else " ", image, how, cand))
+            if name in WITH:
+                say("     %s" % WITH[name])
             behind += 1
         record(short, image, pinned, status, cand, at, cand and major(cand), note)
         continue
@@ -540,7 +553,9 @@ for image in (l.strip() for l in sys.stdin):
         record(short, image, pinned, "held", newest, known(registry, repo, newest), major(newest), held(name, newest))
     else:
         say(" %s-> %-52s %s: %s" % ("!" if major(newest) else " ", image, how, newest))
-        record(short, image, pinned, "update", newest, known(registry, repo, newest), major(newest))
+        if name in WITH:
+            say("     %s" % WITH[name])
+        record(short, image, pinned, "update", newest, known(registry, repo, newest), major(newest), WITH.get(name, ""))
         behind += 1
 
 if JSON:

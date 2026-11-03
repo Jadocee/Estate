@@ -26,7 +26,7 @@ declare -A WHAT=(
   [validate]="scripts/validate.sh"
   [host]="the account, the trees, bridge filtering, Docker's daemon.json and the networks (root)"
   [firewall]="table inet apps, with a 120-second revert unless kept (root)"
-  [stack]="pull the images and start everything COMPOSE_PROFILES enables"
+  [stack]="pull the images, build BentoPDF's, and start everything COMPOSE_PROFILES enables"
   [schedule]="the backup, drill and smoke timers, and the off-box push once configured (root)"
   [backup]="the first archive, so the smoke test finds one (root)"
   [smoke]="prove the running stack works and does not leak (root)"
@@ -174,6 +174,11 @@ step_stack() {
   # Resumed with --from, no earlier step has read .env into this process.
   load_env .env
   docker compose pull --quiet
+  # BentoPDF's image is built here over upstream's (images/bentopdf); no
+  # registry holds it, so the pull passes over it. Every time, not once: its
+  # tag names the upstream release, not the packages or the origin it was
+  # built with, and a build that nothing changed takes seconds.
+  docker compose build --quiet
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
   # container running on the configuration it last had. A service no stack

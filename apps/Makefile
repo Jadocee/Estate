@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup reload validate up down restart pull update logs ps smoke \
+.PHONY: help setup reload validate up down restart pull build update logs ps smoke \
         backup backup-push drill restore firewall firewall-check proxmox-firewall check-tags
 
 help:
@@ -28,7 +28,10 @@ restart: ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-update: validate pull ## Pull, then recreate whatever changed
+build: ## Build the image made here, BentoPDF's (images/bentopdf)
+	$(COMPOSE) build
+
+update: validate pull build ## Pull and build, then recreate whatever changed
 	$(COMPOSE) up -d --remove-orphans
 
 logs: ## Follow every container's logs

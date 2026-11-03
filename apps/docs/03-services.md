@@ -39,13 +39,26 @@ the Pi blocking any of these hosts breaks the feature that needs it:
 
 | App | Host | What for |
 |---|---|---|
-| BentoPDF | `cdn.jsdelivr.net` | the WebAssembly modules for PDF/A, compression, OCR, conversions from EPUB and XPS, and its PDF engine, loaded as a tool first needs one |
 | BentoPDF | `fonts.googleapis.com`, `fonts.gstatic.com`, `rawcdn.githack.com` | web fonts, and the Noto fonts OCR writes its text layer in |
 | IT-Tools | `ipinfo.io`, ipify | its IP address tools, when used |
 | IT-Tools | `cors.outils-libre.org` | its URL tools that fetch a page, when used |
 | IT-Tools | `huggingface.co` | the models its translator, background remover and formula OCR run, when used |
-| IT-Tools | `cdn.jsdelivr.net` | its currency converter's rates, and OCR languages other than English and Simplified Chinese, when used |
+| IT-Tools | `latest.currency-api.pages.dev` | its currency converter's rates, from the dataset's Cloudflare copy |
 | CyberChef | whatever an operation names | only the operations that make a request, such as HTTP request, when run |
+
+None of them sends a browser to jsDelivr. BentoPDF is built on this VM over
+upstream's image with every file its tools would load from there (the
+PyMuPDF, Ghostscript and CoherentPDF engines, Tesseract and its English
+data, and the editor's PDFium and Noto fonts), each npm's own package
+checked against a hash, served by its own nginx under `/npm/`; its
+Content-Security-Policy no longer admits jsDelivr, so a browser would refuse
+anything that still asked it (images/bentopdf/Dockerfile). Its OCR reads
+English alone: another language asks this VM for data it does not have, and
+fails. IT-Tools reads two files from `config/static/it-tools` as each
+browser opens it: the currency rates from the same dataset's Cloudflare
+copy, OCR languages from this VM, where only the image's English and
+Simplified Chinese are, so another language fails likewise, and My IP
+hidden, its country data being served by jsDelivr alone.
 
 BentoPDF's digital signature tools fetch a certificate's issuers, and its
 timestamp tool sends a PDF's hash to a timestamping authority, through a CORS

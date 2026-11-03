@@ -151,9 +151,9 @@ most of these, nothing more.
 2. **BentoPDF** - `https://pdf.${DOMAIN}`, **IT-Tools** -
    `https://tools.${DOMAIN}` and **CyberChef** - `https://chef.${DOMAIN}`.
    Nothing to set: each runs in the browser and keeps what it keeps there.
-   BentoPDF fetches its WebAssembly modules and fonts from public CDNs the
-   first time a tool needs them; docs/03-services.md lists what each
-   browser fetches.
+   BentoPDF's PDF engines, OCR and editor's fonts come from the image this
+   VM builds for it (images/bentopdf), not from jsDelivr;
+   docs/03-services.md lists what each browser still fetches from elsewhere.
 3. **PrivateBin** (`paste`) - add `paste` to `COMPOSE_PROFILES` and
    `make reload`; on the Pi, add it to `APPS_PROFILES` and `make reload`
    there, so Uptime Kuma watches it. Then `https://paste.${DOMAIN}`. A

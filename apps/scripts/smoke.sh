@@ -521,6 +521,37 @@ if [[ -n "${ctr[privatebin]:-}" ]]; then
   esac
 fi
 
+# Nothing here sends a browser to jsDelivr. BentoPDF's image is built with
+# the files its tools would fetch from there (images/bentopdf): each package
+# its Dockerfile adds answers at /npm/, and its policy no longer admits the
+# host. IT-Tools reads its sources from config/static/it-tools as each
+# browser opens it, so the files it serves must be those.
+if [[ -n "${published[bentopdf]:-}" ]]; then
+  bp="http://${VM_APPS_HOST}:${published[bentopdf]}"
+  mapfile -t packages < <(sed -nE 's#^ADD .* /tmp/npm/(.+)\.tgz$#\1#p' images/bentopdf/Dockerfile)
+  missing=()
+  for pkg in "${packages[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${bp}/npm/${pkg}/package.json")" == 200 ]] || missing+=("${pkg}")
+  done
+  csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
+  if (( ${#packages[@]} == 0 || ${#missing[@]} )); then
+    bad "BentoPDF does not serve ${missing[*]:-the packages images/bentopdf/Dockerfile adds} at /npm/ - it runs an image not built from images/bentopdf: make build, then make up"
+  elif [[ -z "${csp}" ]] || grep -qi 'jsdelivr' <<<"${csp}"; then
+    bad "BentoPDF's policy ${csp:+still admits jsDelivr}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+  else
+    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/, and its policy admits no jsDelivr"
+  fi
+fi
+if [[ -n "${published[it-tools]:-}" ]]; then
+  it="http://${VM_APPS_HOST}:${published[it-tools]}"
+  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" == "$(cat config/static/it-tools/tools-settings.json)" &&
+        "$(curl -s -m 10 "${it}/tools-filter.json")" == "$(cat config/static/it-tools/tools-filter.json)" ]]; then
+    pass "IT-Tools serves config/static/it-tools' settings, so none of its tools sends a browser to jsDelivr"
+  else
+    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates, OCR languages and My IP would send each browser to jsDelivr: make up"
+  fi
+fi
+
 # ConvertX makes its first account for whoever opens it first, and with
 # ACCOUNT_REGISTRATION false refuses every one after (src/pages/user.tsx and
 # src/pages/root.tsx at v0.20.0): / sends an anonymous visitor to /setup
