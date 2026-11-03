@@ -11,7 +11,15 @@ services:
     # At 5.10.4 login.php and the OpenID callback are still 5.8.2's byte for
     # byte; from 5.8.4 the callback's state is written to the session before
     # the token exchange, and sign-out hands Authentik the ID token.
-    image: docker.io/bellamy/wallos:5.10.4
+    # Upstream's image with its logo search asking GitHub, not jsDelivr
+    # (tools/wallos). Tagged with the release tools/wallos/Dockerfile builds
+    # from: move the two together. No registry holds it, so it is never
+    # pulled; setup.sh's stack step and make build build it, in seconds
+    # when nothing changed.
+    image: personal-wallos:5.10.4
+    build:
+      context: ../tools/wallos
+    pull_policy: never
     container_name: personal-wallos
     # Its startup script must run as root: it renumbers www-data to PUID and
     # PGID, chowns the web root, then starts nginx, php-fpm and cron, whose

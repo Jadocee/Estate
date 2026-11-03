@@ -582,6 +582,15 @@ if url="$(app_url personal-wallos 80)"; then
   [[ "$(host_connect "${VM_PERSONAL_HOST}" 9000)" != 0 ]] \
     && pass "Wallos's php-fpm (9000) is not published" \
     || bad "${VM_PERSONAL_HOST}:9000 answers: Wallos's php-fpm, or something in its place, is published"
+  # Its logo search asks GitHub, not jsDelivr (tools/wallos).
+  wallos_search=/var/www/html/endpoints/logos/icon_search.php
+  if ! docker exec personal-wallos test -s "${wallos_search}" 2>/dev/null; then
+    bad "Wallos has no ${wallos_search} to read"
+  elif docker exec personal-wallos grep -q 'cdn\.jsdelivr\.net' "${wallos_search}"; then
+    bad "Wallos's logo search asks jsDelivr - it runs an image not built from tools/wallos: make build, then make up"
+  else
+    pass "Wallos's logo search asks GitHub, not jsDelivr"
+  fi
 else
   bad "personal-wallos is not running, so Wallos's checks did not run"
 fi

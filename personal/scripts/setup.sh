@@ -218,6 +218,8 @@ step_stack() {
   # that nothing changed takes seconds. Otherwise the timer would build it in
   # the middle of a run, or run code older than the checkout.
   ./scripts/household.sh build
+  # Wallos's image is built here from tools/wallos, for the same reasons.
+  docker compose build --quiet
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
   # container running on the configuration it last had. A service no stack

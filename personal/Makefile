@@ -29,7 +29,10 @@ restart: validate ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-update: validate pull ## Pull, then recreate whatever changed
+build: ## Build the images made here: Wallos's (tools/wallos), and the household job's when jobs is on
+	$(COMPOSE) build
+
+update: validate pull build ## Pull and build, then recreate whatever changed
 	$(COMPOSE) up -d --remove-orphans
 
 logs: ## Follow every container's logs

@@ -117,7 +117,10 @@ database is `CONFIG_ROOT/wallos/db/wallos.db`, its uploaded logos
 sign-in setting is in `stacks/subscriptions.yaml`, which its admin page then
 shows as managed and cannot change; a posted password is refused, from
 5.8.2. Its guard against server-side requests to private addresses lets
-`auth.${DOMAIN}`, the Pi, alone through. php-fpm listens on 9000 inside the
+`auth.${DOMAIN}`, the Pi, alone through. Its logo search asks GitHub for
+selfh.st's icons and dashboard-icons, and each picture comes from there,
+not from jsDelivr: the VM builds its image (tools/wallos) with that one
+file changed, and `make smoke` checks it. php-fpm listens on 9000 inside the
 container and is never published; nothing beside Wallos on `personal_direct`
 can reach it. Its nginx listens on `[::]:80` for both families, or, from
 5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
