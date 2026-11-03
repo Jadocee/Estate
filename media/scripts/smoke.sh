@@ -388,6 +388,23 @@ if profile_on homarr; then
     bad "Homarr fails its check:"
     printf '%s\n' "${dash_out}" | grep -v '^OK' | sed 's/^/      /'
   fi
+  # The boards' icons come from Homarr itself, not jsDelivr (images/homarr):
+  # its sign-in page names no jsDelivr, and every icon the declaration names
+  # answers from its own origin.
+  hm="http://${VM_MEDIA_HOST}:7575"
+  mapfile -t icons < <(grep -oE '/icons/dashboard-icons/[a-z]+/[a-z0-9._-]+' config/static/homarr/dashboard.yaml | sort -u)
+  unserved=()
+  for icon in "${icons[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${hm}${icon}")" == 200 ]] || unserved+=("${icon}")
+  done
+  login="$(curl -s -m 20 "${hm}/auth/login")"
+  if (( ${#icons[@]} == 0 || ${#unserved[@]} )); then
+    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names} - it runs an image not built from images/homarr: make build, then make up"
+  elif [[ -z "${login}" ]] || grep -q 'cdn\.jsdelivr\.net' <<<"${login}"; then
+    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer} - it runs an image not built from images/homarr: make build, then make up"
+  else
+    pass "Homarr serves the boards' ${#icons[@]} icons itself, and its sign-in page names no jsDelivr"
+  fi
   # Each negative probe's control: the same probe reaches Homarr by name on
   # the same network.
   if probe media_ingress "wget -q -T 5 -O /dev/null http://homarr:7575/api/health/live"; then

@@ -393,12 +393,13 @@ not converge; `make validate` runs it.
   later.
 - **What it reaches.** Each service it reads, by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
-  no Docker socket. Each browser fetches the icons from jsDelivr. It looks
-  each name up as the system does, `/etc/hosts` first, for each new
-  connection: from v2.7.0 Homarr's own DNS cache, on unless
-  `ENABLE_DNS_CACHING` is false, would ask DNS before `extra_hosts` and keep
-  a service's old address for five minutes at least after a recreate, so
-  the stack sets it false and `make validate` holds it there.
+  no Docker socket. Its icons come from Homarr itself, from the image this
+  VM builds for it (images/homarr), never from jsDelivr. It looks each name
+  up as the system does, `/etc/hosts` first, for each new connection: from
+  v2.7.0 Homarr's own DNS cache, on unless `ENABLE_DNS_CACHING` is false,
+  would ask DNS before `extra_hosts` and keep a service's old address for
+  five minutes at least after a recreate, so the stack sets it false and
+  `make validate` holds it there.
 
 **Dozzle's agent**, with the `logs` profile, is how the gateway's Dozzle, at
 `logs.${DOMAIN}`, shows this VM's containers beside the Pi's: their logs,

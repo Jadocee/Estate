@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup reload validate up down restart pull update logs ps smoke heal \
+.PHONY: help setup reload validate up down restart pull build update logs ps smoke heal \
         backup drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
         tunnel-key
 
@@ -35,7 +35,10 @@ restart: tunnel-key ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-update: validate tunnel-key pull ## Pull, then recreate whatever changed
+build: ## Build the image made here, Homarr's (images/homarr)
+	$(COMPOSE) build
+
+update: validate tunnel-key pull build ## Pull and build, then recreate whatever changed
 	@./scripts/homarr.sh --bootstrap
 	@./scripts/qui-account.sh
 	$(COMPOSE) up -d --remove-orphans

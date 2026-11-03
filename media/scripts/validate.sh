@@ -1395,6 +1395,29 @@ for net in gluetun.get("networks") or {}:
     if gname != "media_vpn" and gname in declared and not declared[gname][2]:
         fail(f"gluetun joins {gname}; only media_vpn and internal networks may carry its namespace, as the VM firewall's second kill switch filters media-vpn alone")
 
+# Images built here rather than pulled, and from which directory. Each is
+# tagged media-<service>:<the release its Dockerfile's upstream stage builds
+# from>, is never pulled, since a registry's image of that name is no one's
+# here, and fetches each file it adds against a sha256.
+BUILT = {"homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"})}
+for name in sorted(set(BUILT) - set(services)):
+    fail(f"BUILT in validate.sh names {name}, which no stack declares")
+# Every icon the boards' declaration names is one images/homarr serves from
+# Homarr's own origin: an address elsewhere would send each visitor's
+# browser there, and one the image lacks would draw nothing.
+try:
+    served = set(re.findall(r"(?m)^ADD\s.*\s/tmp(/icons/\S+)\s*$", open("images/homarr/Dockerfile", encoding="utf-8").read()))
+    declaration = open("config/static/homarr/dashboard.yaml", encoding="utf-8").read()
+except OSError as exc:
+    fail(f"the boards' icons are unchecked: {exc}")
+else:
+    named = re.findall(r"\bicon:\s*\"?([^\s\",}]+)", declaration)
+    for icon in sorted(set(named) - served):
+        fail(f"config/static/homarr/dashboard.yaml names the icon {icon}, which images/homarr/Dockerfile does not fetch"
+             " - an icon is one Homarr serves itself, at /icons/")
+    if "jsdelivr" in re.sub(r"(?m)(^|\s)#.*$", r"\1", declaration).lower():
+        fail("config/static/homarr/dashboard.yaml names jsDelivr outside its comments")
+
 for name, s in sorted(services.items()):
     where = f"service {name}"
     mode = s.get("network_mode")
@@ -1426,7 +1449,34 @@ for name, s in sorted(services.items()):
     repo, _, tag = image.rpartition(":")
     twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
     parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
-    if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
+    if name in BUILT:
+        context, args = BUILT[name]
+        try:
+            dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
+        except OSError:
+            dockerfile = ""
+        up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+        base = up.group(1) if up else ""
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
+            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
+        elif image != f"media-{name}:{base.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not media-{name}:{base.rpartition(':')[2]}, the release {context}/Dockerfile"
+                 " builds from")
+        if s.get("pull_policy") != "never":
+            fail(f"{where} may be pulled - media-{name} is built here, and a registry's image of that name is no one's here")
+        build = s.get("build") or {}
+        if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(context):
+            fail(f"{where} is not built from {context}")
+        for key, want in args.items():
+            want = want.format(DOMAIN=os.environ.get("DOMAIN", ""))
+            got = (build.get("args") or {}).get(key)
+            if got != want:
+                fail(f"{where} is built with {key}={got!r}, not {want!r}")
+        for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+            if not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+\s+/tmp/\S+", line.strip()):
+                fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than one"
+                     f" commit of dashboard-icons: {line.strip()[:90]}")
+    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
         if p.get("host_ip") != vm:
