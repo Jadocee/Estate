@@ -104,7 +104,7 @@ services:
   # (crypto/x509 root.go L153-L204). An unset STANDBY_ADGUARD_CERT mounts an
   # empty file, so the push fails rather than trusting anything.
   adguardhome-sync:
-    image: ghcr.io/bakito/adguardhome-sync:v0.9.5
+    image: ghcr.io/bakito/adguardhome-sync:v0.9.6
     container_name: gw-adguardhome-sync
     profiles: ["standby-sync"]
     environment:
@@ -135,10 +135,11 @@ services:
           create_host_path: false
     networks:
       - dns
-    # From v0.9.5 the image is golang:1.27-alpine's, a shell, apk and Go's
-    # toolchain beside the binary, where v0.9.4's was scratch: the binary, its
-    # CA bundle and zoneinfo alone (Dockerfile L39 at v0.9.5). It writes
-    # nothing and needs no capability, so it runs read-only with none.
+    # At v0.9.6 the image is scratch again, as up to v0.9.4: the binary, its
+    # CA bundle and zoneinfo alone, as user 1001 (Dockerfile L43-L61 at
+    # v0.9.6), where v0.9.5's carried golang:1.27-alpine's shell, apk and Go's
+    # toolchain. It writes nothing and needs no capability, so it runs
+    # read-only with none, whichever image it is.
     read_only: true
     cap_drop:
       - ALL

@@ -118,7 +118,7 @@ http:
     # key outlives the session and the groups it was made with. No page of
     # Homarr's asks for these, and homarr.sh asks the VM's own port.
     # noop@internal answers 418 (pkg/server/service/internalhandler.go at
-    # v3.7.16), and on chain-internal a LAN client sees that without a session.
+    # v3.7.17), and on chain-internal a LAN client sees that without a session.
     # Above Homarr's own router, whose priority is its rule's length, and below
     # the outpost's 1000, whose prefix leads to Authentik.
     homarr-refused:
@@ -206,6 +206,28 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Refused: Dispatcharr's API pages, Swagger UI at /api/swagger/ and ReDoc
+    # at /api/redoc/, and the redirects to them at /swagger and /redoc
+    # (dispatcharr/urls.py and apps/api/urls.py at v0.33.0). They take their
+    # scripts from cdn.jsdelivr.net, drf-spectacular's SWAGGER_UI_DIST and
+    # REDOC_DIST defaults, and no browser here reaches jsDelivr. The schema
+    # itself, /api/schema/ and /api/swagger.json, still answers. Above
+    # Dispatcharr's own router and below the outpost's 1000.
+    dispatcharr-refused:
+      rule: 'Host(`iptv.${DOMAIN}`) && PathRegexp(`(?i)^/(api/)?(swagger|redoc)(/|$)`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-admin
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     jellystat:
       rule: 'Host(`stats.${DOMAIN}`)'
       entryPoints:
@@ -257,6 +279,26 @@ http:
       service: qui
       middlewares:
         - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused: qui's API page at /api/docs, a Swagger UI whose script and
+    # styles come from cdn.jsdelivr.net (internal/web/swagger/index.html at
+    # v1.35.0), which no browser here reaches. The schema itself,
+    # /api/openapi.json, still answers. Above qui's own router and below the
+    # outpost's 1000.
+    qui-refused:
+      rule: 'Host(`qui.${DOMAIN}`) && PathRegexp(`(?i)^/api/docs(/|$)`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-admin
+      priority: 500
       tls:
         certResolver: letsencrypt
         domains:

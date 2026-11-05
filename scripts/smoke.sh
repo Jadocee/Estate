@@ -2084,7 +2084,7 @@ esac
 # src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
-# request let through, and Traefik passes it on (v3.7.16
+# request let through, and Traefik passes it on (v3.7.17
 # pkg/middlewares/auth/forward.go L300); a 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes
@@ -2200,6 +2200,15 @@ esac
 while IFS= read -r line; do
   [[ "${line}" == "note: "* ]] && note "Uptime Kuma: ${line#note: }"
 done <<<"${kumacheck}"
+# Its page's flag font is Kuma's own, not jsDelivr's (images/uptime-kuma):
+# no script it serves names jsDelivr, and the font answers from Kuma.
+kumafont="$(docker exec gw-uptime-kuma sh -c 'grep -rl "cdn\.jsdelivr\.net" /app/dist --include=*.js | head -1; \
+  test -s /app/dist/assets/TwemojiCountryFlags.woff2 && echo FONT' 2>/dev/null)"
+if [[ "${kumafont}" != "FONT" ]]; then
+  bad "Uptime Kuma's page ${kumafont:+asks jsDelivr for its flag font (${kumafont%%$'\n'*})}${kumafont:-could not be read} - it runs an image not built from images/uptime-kuma: make update"
+else
+  pass "Uptime Kuma serves its page's flag font itself, and no script of its page names jsDelivr"
+fi
 
 # ---------------------------------------------------------------------------
 # The router, from where every container stands. Everything on the Pi reaches

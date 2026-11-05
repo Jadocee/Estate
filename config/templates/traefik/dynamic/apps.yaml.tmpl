@@ -24,8 +24,8 @@ http:
     # keeps the query string (traefik.yaml.tmpl), where CrowdSec reads it and
     # Vector archives it, and ships it off-box when LOG_REMOTE_URL is set.
     # Nothing here needs a record of the household's searches, so this router
-    # writes no access log at all: observability.accessLogs, which v3.7.16
-    # honours per router (run on v3.7.14, v3.7.15 and v3.7.16: a query on it
+    # writes no access log at all: observability.accessLogs, which v3.7.17
+    # honours per router (run on v3.7.14 to v3.7.17: a query on it
     # left no line, one on another router did). chain-household carries no
     # CrowdSec to read it anyway.
     searxng:

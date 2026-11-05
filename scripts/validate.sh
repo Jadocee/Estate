@@ -428,7 +428,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.9.5 Dockerfile L57). Expiry fails every sync, which
+# (adguardhome-sync v0.9.6 Dockerfile L61). Expiry fails every sync, which
 # alerts; here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -1324,6 +1324,14 @@ for f, doc in sorted(docs.items()):
     named = sorted(p for p, k in keys(doc) if secretish.search(str(k)))
     if named:
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
+    # Homepage turns an icon's name, mdi-, si-, sh- or a dashboard-icons file,
+    # into a cdn.jsdelivr.net address the browser fetches (the resolved-icon
+    # bases in .next/static/chunks/pages/index-*.js at v2.7.0), and no browser
+    # here reaches jsDelivr.
+    icons = sorted(p for p, k in keys(doc) if str(k).lower() == "icon")
+    if icons:
+        problems.append("homepage/%s gives %s: Homepage fetches an icon's name from cdn.jsdelivr.net, which no "
+                        "browser here reaches" % (f, ", ".join(icons)))
 
 # custom.css asks the browser for nothing but those images: any other address
 # it names is fetched by every administrator's browser at each visit, and one
@@ -2393,7 +2401,7 @@ else
   note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.9.5 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.9.6 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
 # included. It also reads NAME_FILE, the content of the file named, as NAME for
@@ -2464,7 +2472,7 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.9.5 Dockerfile L52-L53,
+# where nothing above would see it (v0.9.6 Dockerfile L56-L57,
 # internal/config/file.go L12-L25, flags.go L78-L83); Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
@@ -2502,11 +2510,11 @@ for key in sorted(env):
 if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
-# From v0.9.5 the image carries a shell, apk and Go's toolchain (Dockerfile
-# L39 at v0.9.5); the tool writes nothing and needs no capability.
+# The tool writes nothing and needs no capability, whatever its image holds:
+# scratch at v0.9.6 (Dockerfile L43), and a shell, apk and Go's toolchain at
+# v0.9.5, should a later release carry them again.
 if svc.get("read_only") is not True:
-    problems.append("read_only is not true - the tool writes nothing, and its image carries a shell and Go's "
-                    "toolchain")
+    problems.append("read_only is not true - the tool writes nothing")
 if "ALL" not in [str(c).upper() for c in svc.get("cap_drop") or []] or svc.get("cap_add") or svc.get("privileged"):
     problems.append("it keeps a capability - it needs none")
 if "no-new-privileges:true" not in (svc.get("security_opt") or []):
@@ -2633,7 +2641,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.7.16): a running Traefik logs it and keeps its old routes, and
+# directory (v3.7.17): a running Traefik logs it and keeps its old routes, and
 # at its next start - a power cut, an image bump - every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -4525,7 +4533,7 @@ fi
 # container with none; and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from Compose's own merged model, every profile on; files walked as
-# collectFileConfigs walks them at v3.7.16, the first definition of a name
+# collectFileConfigs walks them at v3.7.17, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it; field names folded as
 # paerser folds them; TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -4601,7 +4609,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.7.16. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.7.17. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -5129,7 +5137,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.7.16: without regard to case, `*` as every host, a leading *
+# reads it at v3.7.17: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 def host_matches(expr, host):
     def domain(want):
@@ -5342,7 +5350,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.7.16) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.7.17) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -5445,7 +5453,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
 # v2.8.2), and a key outlives the session and the groups it was made with. Each
 # request below must be taken on mediahub.${DOMAIN} by a router on
-# noop@internal, and Homarr's own pages by none, as Traefik v3.7.16 chooses:
+# noop@internal, and Homarr's own pages by none, as Traefik v3.7.17 chooses:
 # the highest priority, a rule's length unless set (pkg/server/router/router.go
 # L246-248), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
@@ -5553,6 +5561,31 @@ for method, path, header, refused in (
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
                         % (what, winner[0]))
+
+# Pages that take their scripts from cdn.jsdelivr.net, which no browser here
+# reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
+# redirects to them. A router on noop@internal must take each, whatever its
+# case or trailing slash, and none may take the apps' own pages or schemas.
+for sub, app, path, refused in (
+        ("qui", "qui", "/api/docs", True), ("qui", "qui", "/API/Docs/", True),
+        ("qui", "qui", "/", False), ("qui", "qui", "/api/openapi.json", False),
+        ("qui", "qui", "/api/instances", False), ("qui", "qui", "/api/docsearch", False),
+        ("iptv", "Dispatcharr", "/api/swagger/", True), ("iptv", "Dispatcharr", "/api/swagger", True),
+        ("iptv", "Dispatcharr", "/API/ReDoc/", True), ("iptv", "Dispatcharr", "/swagger", True),
+        ("iptv", "Dispatcharr", "/redoc/", True), ("iptv", "Dispatcharr", "/", False),
+        ("iptv", "Dispatcharr", "/api/schema/", False), ("iptv", "Dispatcharr", "/api/swagger.json", False),
+        ("iptv", "Dispatcharr", "/api/channels/channels/", False)):
+    host = "%s.%s" % (sub, domain)
+    winner, why = taken({"host": host, "path": path, "method": "GET", "headers": {}})
+    if winner is None:
+        problems.append("whether GET %s on %s is %s cannot be read from Traefik's routers: %s"
+                        % (path, host, "refused" if refused else app + "'s", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("GET %s on %s reaches router %s, not a refusal on noop@internal: the page takes "
+                        "its scripts from cdn.jsdelivr.net" % (path, host, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("GET %s on %s is refused by router %s: %s's own pages are refused with it"
+                        % (path, host, winner[0], app))
 
 # The VMs sit inside home-only like any LAN host, and run what answers the
 # internet, the media VM's download clients above all. The recovery tools ask
@@ -5663,6 +5696,11 @@ try:
 except ValueError:
     admin_addr = None
     problems.append("ADMIN_SUBNET is not a network, so where the admin dashboard's links lead is unverified")
+if "status" not in routers:
+    problems.append("no router named status serves Uptime Kuma")
+elif [m.split("@")[0] for m in routers["status"][1]] != ["chain-status"]:
+    problems.append("router status is on %s, not chain-status alone, whose policy keeps the browser from the flag "
+                    "font Kuma's page would fetch from cdn.jsdelivr.net" % (", ".join(routers["status"][1]) or "no chain"))
 if "homepage" not in routers:
     problems.append("no router named homepage serves the admin dashboard")
 else:
@@ -6472,6 +6510,72 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Images built here: Uptime Kuma's alone (images/uptime-kuma), with its flag
+# font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
+# gw-<service>:<the release its Dockerfile's upstream stage builds from>,
+# never pulled, since a registry's image of that name is no one's here, and
+# fetching nothing. Every profile is read.
+# ---------------------------------------------------------------------------
+if command -v python3 >/dev/null; then
+  built_rc=0
+  built="$(python3 - "${RENDERED}/.compose-all.json" "${ROOT}" 2>&1 <<'BUILTPY'
+import json, os, re, sys
+
+compose, root = sys.argv[1:3]
+try:
+    services = json.load(open(compose))["services"]
+except (OSError, ValueError, KeyError):
+    sys.exit(print("UNREADABLE"))
+BUILT = {"uptime-kuma": "images/uptime-kuma"}
+problems = []
+for name in sorted(set(BUILT) - set(services)):
+    problems.append("BUILT in validate.sh names %s, which no stack declares" % name)
+for name, svc in sorted(services.items()):
+    image = str(svc.get("image") or "")
+    if name not in BUILT:
+        if svc.get("build"):
+            problems.append("%s is built here — Uptime Kuma's is the one image built on the Pi" % name)
+        elif image.startswith("gw-"):
+            problems.append("%s runs %s, a name no registry holds, and nothing builds it" % (name, image))
+        continue
+    context = os.path.join(root, BUILT[name])
+    try:
+        dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
+    except OSError:
+        dockerfile = ""
+    up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+    base = up.group(1) if up else ""
+    tag = base.rpartition(":")[2]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]*:[^:@/]+", base) or not re.search(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", tag):
+        problems.append("%s/Dockerfile's upstream stage is %s, not an exact release" % (BUILT[name], base or "missing"))
+    elif image != "gw-%s:%s" % (name, tag):
+        problems.append("%s runs %r, not gw-%s:%s, the release %s/Dockerfile builds from" % (name, image, name, tag, BUILT[name]))
+    if svc.get("pull_policy") != "never":
+        problems.append("%s may be pulled — gw-%s is built here, and a registry's image of that name is no one's here"
+                        % (name, name))
+    if os.path.realpath(str((svc.get("build") or {}).get("context") or "")) != os.path.realpath(context):
+        problems.append("%s is not built from %s" % (name, BUILT[name]))
+    for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+        problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
+                        % (BUILT[name], line.strip()[:90]))
+print("\n".join("FAIL " + p for p in problems) if problems else "OK")
+BUILTPY
+)" || built_rc=$?
+  case "${built_rc}:${built}" in
+    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing; no other service is built" ;;
+    0:UNREADABLE*) bad "could not read every service from Compose's model - the images built here are unverified, not passed" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "images: ${line#FAIL }"
+      done <<<"${built}" ;;
+    *) bad "the check of the images built here did not run to completion - unverified, not passed:"
+       printf '%s\n' "${built}" | sed 's/^/      /' ;;
+  esac
+else
+  note "python3 absent — the images built here NOT checked"
+fi
+
+# ---------------------------------------------------------------------------
 # OnFailure= belongs in [Unit]. Placed in [Service] systemd warns once and
 # carries on — `systemd-analyze verify` prints "Unknown key name 'OnFailure' in
 # section 'Service', ignoring." and still exits 0 — so a misplaced line looks
@@ -6525,7 +6629,7 @@ else
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
   pair='"from":"adguardhome:3000","to":"192.0.2.3:3443"'
   opening=(
-    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"0.9.5\"}"
+    "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:40\",\"msg\":\"AdGuardHome sync\",\"version\":\"0.9.6\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:229\",\"msg\":\"Connected to origin\",\"from\":\"adguardhome:3000\",\"version\":\"v0.107.79\"}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:341\",\"msg\":\"Start sync\",${pair}}"
     "{\"level\":\"INFO\",${at},\"caller\":\"sync/sync.go:362\",\"msg\":\"Connected to replica\",${pair},\"version\":\"v0.107.79\"}"
@@ -6904,6 +7008,19 @@ elif personal != household:
     out.append("FAIL chain-personal is %s, not chain-household's composition (%s): the bindings, not the chain, are "
                "what set the couple's apps apart" % (", ".join(personal), ", ".join(household) or "none"))
 
+# chain-status is Uptime Kuma's: chain-admin's composition, middleware for
+# middleware, and fonts-self, whose policy takes fonts from Kuma alone. Kuma's
+# page would fetch a flag font from cdn.jsdelivr.net, which no browser here
+# reaches (AGENTS.md §4).
+status = chain("chain-status")
+fonts = {str(k).lower(): v for k, v in ((mw.get("fonts-self") or {}).get("headers") or {}).items()}
+if status != chain_admin + ["fonts-self"]:
+    out.append("FAIL chain-status is %s, not chain-admin's composition (%s) and fonts-self: Kuma is answered under "
+               "rules no other admin tool is" % (", ".join(status) or "missing", ", ".join(chain_admin) or "none"))
+if fonts.get("contentsecuritypolicy") != "font-src 'self' data:":
+    out.append("FAIL fonts-self's policy is %r, not \"font-src 'self' data:\": Kuma's page fetches its flag font "
+               "from cdn.jsdelivr.net" % fonts.get("contentsecuritypolicy"))
+
 # chain-identity serves Authentik's sign-in page, whose first load exceeds a
 # rate limit as a board's does (AGENTS.md §5).
 if "rate-limit" in chain("chain-identity"):
@@ -7079,7 +7196,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.7.16's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.7.17's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------
