@@ -8,7 +8,7 @@
 // guards something is also made to fail here, on purpose.
 //
 //   npm test                                     the job from src/, with node
-//   HOUSEHOLD_TEST_IMAGE=personal-household:26.10.0 npm test
+//   HOUSEHOLD_TEST_IMAGE=personal-household:26.11.0 npm test
 //                                                the job in its built image
 
 import { after, before, test } from 'node:test';
@@ -171,7 +171,7 @@ async function until(landed) {
 
 /**
  * Waits, if need be, for the server to allow the requests a step makes.
- * actual-server allows one address 500 requests a minute (26.10.0), and says
+ * actual-server allows one address 500 requests a minute (26.11.0), and says
  * how many are left in every answer; the harness and the job run from
  * source are one address, and the steps above use most of a minute's.
  */

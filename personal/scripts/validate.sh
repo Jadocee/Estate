@@ -302,7 +302,7 @@ if mirror == "true":
         fail("HOUSEHOLD_MIRROR is true, and the mirror needs " + ", ".join(lacking) + " (docs/06-household.md, section 3)")
     if not env.get("ALERT_URL"):
         note("HOUSEHOLD_MIRROR is true and ALERT_URL is empty: a mirror that fails, or IOU accounts that disagree, tell no one")
-# Actual makes every session token a UUID (account-db at 26.10.0, as 26.9.0).
+# Actual makes every session token a UUID (account-db at 26.11.0, as 26.9.0).
 if h("TOKEN") and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", h("TOKEN")):
     fail("HOUSEHOLD_TOKEN is not a session token, which Actual makes a UUID: copy the token alone (docs/06-household.md, section 3)")
 if h("SINCE"):
@@ -1313,9 +1313,33 @@ for name, s in sorted(services.items()):
     # (alpine:3.24, valkey:9) is an alias that moves with each release.
     image = s.get("image", "")
     repo_, _, tag = image.rpartition(":")
-    if s.get("build"):
+    if name == "wallos":
+        # Built here over upstream's image, with its logo search asking GitHub
+        # rather than jsDelivr: tagged personal-wallos:<the release its
+        # Dockerfile's upstream stage builds from>, never pulled, since a
+        # registry's image of that name is no one's here, and fetching
+        # nothing.
+        try:
+            dockerfile = open(os.path.join(repo, "tools/wallos/Dockerfile"), encoding="utf-8").read()
+        except OSError:
+            dockerfile = ""
+        up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+        base = up.group(1) if up else ""
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
+            fail(f"tools/wallos/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
+        elif image != f"personal-wallos:{base.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not personal-wallos:{base.rpartition(':')[2]}, the release"
+                 " tools/wallos/Dockerfile builds from")
+        if s.get("pull_policy") != "never":
+            fail(f"{where} may be pulled - personal-wallos is built here, and a registry's image of that name is no one's here")
+        if os.path.realpath(str((s.get("build") or {}).get("context") or "")) != os.path.realpath(os.path.join(repo, "tools/wallos")):
+            fail(f"{where} is not built from tools/wallos")
+        for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+            fail(f"tools/wallos/Dockerfile adds a file, though it is built from upstream's image alone: {line.strip()[:90]}")
+    elif s.get("build"):
         if name != "household":
-            fail(f"{where} is built here - the household job is the one image no registry holds")
+            fail(f"{where} is built here - the household job and Wallos are the two images no registry holds")
     elif name == "up-fetch":
         # The job's own image with its second entrypoint, never pulled:
         # checked with the job below.

@@ -2,7 +2,7 @@
 # The household ledger's job (tools/household, docs/06-household.md), run
 # through Compose as the stack's account, with personal_apps its only network:
 #
-#   ./scripts/household.sh build               build personal-household:26.10.0
+#   ./scripts/household.sh build               build personal-household:26.11.0
 #                                              from tools/household's lock file
 #   ./scripts/household.sh converge            create what either budget lacks
 #                                              of the model, and put back the

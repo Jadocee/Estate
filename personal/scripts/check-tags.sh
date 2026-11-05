@@ -103,6 +103,7 @@ HELD = {
 WITH = {
     "docker.io/actualbudget/actual-server": "move @actual-app/api in tools/household (package.json and its lock)"
                                             " and the personal-household tag in stacks/budget.yaml with it",
+    "docker.io/bellamy/wallos": "move the personal-wallos tag in stacks/subscriptions.yaml with it",
 }
 
 # The dates Docker Hub lists beside each tag, kept from the listings read.
@@ -369,6 +370,10 @@ for line in (l.strip() for l in sys.stdin):
             say("  !! %-52s names no registry: write docker.io/ before it" % image)
             record(image, "unverified", note="names no registry: write docker.io/ before it")
             behind += 1
+        elif image.startswith("personal-wallos:"):
+            say("  -- %-52s built here, on no registry; its FROM line is checked" % image)
+            record(image, "current", note="built here, on no registry; its tag moves with the release"
+                                          " tools/wallos/Dockerfile builds from, which validate.sh holds it to")
         else:
             say("  -- %-52s built here, on no registry; see the lockstep line below" % image)
             built_here.append(record(image, "current", note="built here, on no registry; its tag moves with"

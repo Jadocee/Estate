@@ -51,7 +51,7 @@ plan, and why. CommBank and ANZ stay on files.
 - The household job (`tools/household`) runs every 15 minutes on
   `personal_apps`, which reaches nothing, signs in as `actual-bot` with a
   session token, and is the only code that writes into both budgets. Its
-  `@actual-app/api` moves in lockstep with the server, now 26.10.0
+  `@actual-app/api` moves in lockstep with the server, now 26.11.0
   (docs/06-household.md, section 9).
 
 ## 3. What each bank offers
@@ -392,8 +392,8 @@ repositories where one exists, or from search results, marked so.
 ## 12. What the build changed
 
 Built on 2026-10-27 and run end to end against a stand-in for Up's API and
-actual-server 26.10.0 (`tools/household/test/up.test.mjs`, from source and
-through the image). Where it departs from sections 6 to 8:
+actual-server 26.10.0 and 26.11.0 (`tools/household/test/up.test.mjs`, from
+source and through the image). Where it departs from sections 6 to 8:
 
 - **A failed fetch no longer stops the run.** The import and the mirror go on
   with what earlier fetches brought, and the run still fails, and alerts: one
