@@ -9,7 +9,15 @@ services:
     # A rolling release: every merge upstream is a tag, and there is no
     # stable branch. Engines break as search sites change their markup, so
     # this pin goes stale faster than the others; make check-tags says when.
-    image: docker.io/searxng/searxng:2026.10.27-cb74e7f81
+    # Upstream's image with its tracker remover's rules asked of GitHub,
+    # where ClearURLs publishes them, not jsDelivr (images/searxng). Tagged with the release
+    # images/searxng/Dockerfile builds from: move the two together. No
+    # registry holds it, so it is never pulled; setup.sh's stack step and
+    # make build build it, in seconds when nothing changed.
+    image: apps-searxng:2026.11.2-cccbc9e15
+    build:
+      context: ../images/searxng
+    pull_policy: never
     container_name: apps-searxng
     # Root in its image, with Docker's default capabilities, and its
     # entrypoint drops neither. 977 is the searxng account the image makes.

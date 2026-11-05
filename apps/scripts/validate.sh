@@ -429,6 +429,16 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         if not settings.get("use_default_settings"):
             fail(f"{SETTINGS} lacks use_default_settings, so it would replace upstream's settings whole, every engine"
                  " among them, rather than adjust them")
+        # Three engines take their data from cdn.jsdelivr.net, which nothing
+        # here reaches. Off by default, any browser could turn them on in
+        # Preferences; removed, none can.
+        defaults = settings.get("use_default_settings")
+        engines = defaults.get("engines") if isinstance(defaults, dict) else None
+        removed = engines.get("remove") if isinstance(engines, dict) else None
+        for engine in ("devicons", "lucide", "selfhst icons"):
+            if not isinstance(removed, list) or engine not in removed:
+                fail(f"{SETTINGS} leaves the engine {engine!r}, whose data comes from cdn.jsdelivr.net, for any browser"
+                     " to turn on: add it to use_default_settings.engines.remove")
         server = settings.get("server") if isinstance(settings.get("server"), dict) else {}
         for key, want, why in (
                 ("limiter", False, "the limiter is for an instance open to anyone, and would want a Valkey this stack"
@@ -1399,9 +1409,19 @@ WRITABLE, AS_ROOT = set(), set()
 # The files in config/static validate.sh checks above, and where each service
 # reads its own; mounted from anywhere else, the file checked would not be
 # the one in use.
-CONFIG_FILES = {"searxng": ("config/static/searxng/settings.yml", "/etc/searxng/settings.yml"),
-                "privatebin": ("config/static/privatebin/conf.php", "/srv/cfg/conf.php"),
-                "convertx": ("config/static/convertx/soffice", "/usr/local/bin/soffice")}
+CONFIG_FILES = {"searxng": [("config/static/searxng/settings.yml", "/etc/searxng/settings.yml")],
+                "privatebin": [("config/static/privatebin/conf.php", "/srv/cfg/conf.php")],
+                "convertx": [("config/static/convertx/soffice", "/usr/local/bin/soffice")],
+                "it-tools": [("config/static/it-tools/tools-settings.json", "/usr/share/nginx/html/tools-settings.json"),
+                             ("config/static/it-tools/tools-filter.json", "/usr/share/nginx/html/tools-filter.json")]}
+# Images built here rather than pulled: from which directory, with which build
+# arguments. Each is tagged apps-<service>:<the release its Dockerfile's
+# upstream stage builds from>, is never pulled, since a registry's image of
+# that name is no one's here, and fetches each file it adds against a sha256.
+BUILT = {"bentopdf": ("images/bentopdf", {"ORIGIN": "https://pdf.{DOMAIN}"}),
+         "searxng": ("images/searxng", {}), "changedetection": ("images/changedetection", {}),
+         "it-tools": ("images/it-tools", {})}
+EXACT = r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])"
 # What each image would do, unset or set otherwise, that nothing else here
 # stops. Read in the pinned images: SearXNG's granian binds '::' by default;
 # changedetectionio/__init__.py, flask_app.py and
@@ -1488,7 +1508,38 @@ for name, s in sorted(services.items()):
     # tag (alpine:3.24, gluetun:v3) is an alias that moves with each release.
     image = s.get("image", "")
     tag = image.rpartition(":")[2]
-    if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", tag):
+    if name in BUILT:
+        context, args = BUILT[name]
+        try:
+            dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
+        except OSError:
+            dockerfile = ""
+        up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+        base = up.group(1) if up else ""
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or not re.search(EXACT, base.rpartition(":")[2]):
+            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
+        elif image != f"apps-{name}:{base.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not apps-{name}:{base.rpartition(':')[2]}, the release {context}/Dockerfile"
+                 " builds from")
+        if s.get("pull_policy") != "never":
+            fail(f"{where} may be pulled - apps-{name} is built here, and a registry's image of that name is no one's here")
+        build = s.get("build") or {}
+        if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(context):
+            fail(f"{where} is not built from {context}")
+        for key, want in args.items():
+            want = want.format(DOMAIN=os.environ.get("DOMAIN", ""))
+            got = (build.get("args") or {}).get(key)
+            if got != want:
+                fail(f"{where} is built with {key}={got!r}, not {want!r}")
+        for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+            # npm's registry, or one commit of googlefonts' Noto repositories
+            # on GitHub's raw host, for BentoPDF's fonts.
+            if not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+(https://registry\.npmjs\.org/\S+\.tgz"
+                                r"|https://raw\.githubusercontent\.com/googlefonts/noto-(cjk|fonts)/[0-9a-f]{40}/\S+)\s+/tmp/\S+",
+                                line.strip()):
+                fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than npm's"
+                     f" registry or one commit of googlefonts' Noto fonts: {line.strip()[:90]}")
+    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(EXACT, tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
         if p.get("host_ip") != vm:
@@ -1535,13 +1586,49 @@ for name, s in sorted(services.items()):
                 fail(f"{where} fixes {addr}, which is outside {subnet} or inside its dynamic range {rng}")
             if not re.search(r"(?<![\d.])%s(?![\d.])" % re.escape(addr), nft):
                 fail(f"{where} has the fixed address {addr}, which the firewall never mentions")
-for name, (path, target) in CONFIG_FILES.items():
+for name, files in CONFIG_FILES.items():
     vols = (services.get(name) or {}).get("volumes") or []
     if name not in services:
         fail(f"CONFIG_FILES in validate.sh names {name}, which no stack declares")
-    elif not any(v.get("target") == target and v.get("read_only") and
-                 os.path.realpath(v.get("source") or "") == os.path.realpath(path) for v in vols):
-        fail(f"{name} does not mount {path} read-only at {target} - the file validate.sh checks would not be the one it reads")
+        continue
+    for path, target in files:
+        if not any(v.get("target") == target and v.get("read_only") and
+                   os.path.realpath(v.get("source") or "") == os.path.realpath(path) for v in vols):
+            fail(f"{name} does not mount {path} read-only at {target} - the file validate.sh checks would not be the one"
+                 " it reads")
+for name in sorted(set(BUILT) - set(services)):
+    fail(f"BUILT in validate.sh names {name}, which no stack declares")
+
+# IT-Tools reads both files at its root as each browser opens it
+# (tools-settings and tools.store in its assets at 2026.10.25): the currency
+# rates from the same dataset's Cloudflare copy, the README's fallback, OCR
+# languages from this VM, and the Short URL expander hidden, the one tool
+# that sends what it fetches through a public CORS proxy, cors.outils-libre.org
+# (short-urls-expander in its assets). Without them it would send each
+# browser to jsDelivr for the first two, and that tool's URLs to a stranger's
+# server. My IP's country data is served by the image itself (images/it-tools).
+try:
+    its = json.load(open("config/static/it-tools/tools-settings.json", encoding="utf-8"))
+    itf = json.load(open("config/static/it-tools/tools-filter.json", encoding="utf-8"))
+    hidden = re.compile(str(itf.get("excludeToolsFilterRegex") or "(?!)"))
+except (OSError, ValueError, re.error) as exc:
+    fail(f"IT-Tools' settings in config/static/it-tools do not read: {exc}")
+else:
+    rates = str((its.get("currency-converter") or {}).get("url") or "")
+    langs = str((its.get("ocr-image") or {}).get("lang-url") or "")
+    if not rates.startswith("https://") or "jsdelivr" in rates.lower():
+        fail(f"IT-Tools' currency rates come from {rates or 'jsDelivr, its default'} - name the dataset's Cloudflare"
+             " copy, https://latest.currency-api.pages.dev/")
+    if not langs or re.match(r"(?i)[a-z][a-z0-9+.-]*:|//", langs):
+        fail(f"IT-Tools' OCR languages come from {langs or 'jsDelivr, its default'} - name a path on this VM")
+    if not hidden.search("/short-urls-expander"):
+        fail("IT-Tools shows its Short URL expander, which sends what it fetches through cors.outils-libre.org -"
+             " exclude ^/short-urls-expander$ in tools-filter.json")
+    for shown in ("/my-ip", "/currency-converter", "/ocr-image"):
+        if hidden.search(shown):
+            fail(f"IT-Tools' tools-filter.json hides {shown}, which reaches no outside host it should not")
+    if "jsdelivr" in json.dumps([its, itf]).lower():
+        fail("IT-Tools' settings in config/static/it-tools name jsDelivr")
 for d in sorted(dirs - mounted):
     fail(f"apps_dirs in scripts/lib.sh lists {shown(d)}, which no service mounts")
 

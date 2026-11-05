@@ -462,7 +462,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.10.27-cb74e7f81), whatever settings.yml or
+  # webapp.py at 2026.11.2-cccbc9e15), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses; what it does refuse is anything
@@ -482,7 +482,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (webapp.py L1380 at 2026.10.27-cb74e7f81), and a container not recreated
+  # (webapp.py L1380 at 2026.11.2-cccbc9e15), and a container not recreated
   # since .env changed keeps the key it started with. Its settings loader,
   # run beside granian in the same virtual environment (entrypoint.sh at the
   # same tag), and python here each sign a fresh nonce: equal signatures are
@@ -506,6 +506,19 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
   else
     bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed - docker compose up -d searxng"
   fi
+  # Its tracker remover's rules come from GitHub and ClearURLs, not jsDelivr
+  # (images/searxng), and no engine whose data jsDelivr serves is loaded.
+  sx_rules="$(docker exec "${ctr[searxng]}" grep -c 'cdn\.jsdelivr\.net' /usr/local/searxng/searx/data/tracker_patterns.py 2>/dev/null)"
+  sx_engines="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
+from searx import settings
+print(sum(e.get("name") in ("devicons", "lucide", "selfhst icons") for e in settings["engines"]))' 2>/dev/null | tail -n 1)"
+  if [[ "${sx_rules}" != 0 ]]; then
+    bad "SearXNG asks jsDelivr for its tracker rules - it runs an image not built from images/searxng: make build, then make up"
+  elif [[ "${sx_engines}" != 0 ]]; then
+    bad "SearXNG loads ${sx_engines:-an unknown number of} engines whose data jsDelivr serves - its settings.yml is not this repository's"
+  else
+    pass "SearXNG asks GitHub and ClearURLs, not jsDelivr, for its tracker rules, and loads no engine whose data jsDelivr serves"
+  fi
 fi
 
 # PrivateBin passes over a configuration file it cannot read without a word
@@ -521,11 +534,49 @@ if [[ -n "${ctr[privatebin]:-}" ]]; then
   esac
 fi
 
+# Nothing here sends a browser to jsDelivr. BentoPDF's image is built with
+# the files its tools would fetch from there (images/bentopdf): each package
+# its Dockerfile adds answers at /npm/, and its policy no longer admits the
+# host. IT-Tools reads its sources from config/static/it-tools as each
+# browser opens it, so the files it serves must be those.
+if [[ -n "${published[bentopdf]:-}" ]]; then
+  bp="http://${VM_APPS_HOST}:${published[bentopdf]}"
+  mapfile -t packages < <(sed -nE 's#^ADD .* /tmp/npm/(.+)\.tgz$#\1#p' images/bentopdf/Dockerfile)
+  missing=()
+  for pkg in "${packages[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${bp}/npm/${pkg}/package.json")" == 200 ]] || missing+=("${pkg}")
+  done
+  mapfile -t fonts < <(sed -nE 's#^ADD .* /tmp/gh/(.+)$#\1#p' images/bentopdf/Dockerfile)
+  for font in "${fonts[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 20 "${bp}/gh/${font}")" == 200 ]] || missing+=("${font##*/}")
+  done
+  csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
+  if (( ${#packages[@]} == 0 || ${#fonts[@]} == 0 || ${#missing[@]} )); then
+    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds} - it runs an image not built from images/bentopdf: make build, then make up"
+  elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack|fonts\.(googleapis|gstatic)\.com|https://' <<<"${csp}"; then
+    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+  else
+    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits no host but the site"
+  fi
+fi
+if [[ -n "${published[it-tools]:-}" ]]; then
+  it="http://${VM_APPS_HOST}:${published[it-tools]}"
+  it_data="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${it}/npm/@iplookup/country-extra/4.idx")"
+  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" != "$(cat config/static/it-tools/tools-settings.json)" ||
+        "$(curl -s -m 10 "${it}/tools-filter.json")" != "$(cat config/static/it-tools/tools-filter.json)" ]]; then
+    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr, and its Short URL expander each URL to a public proxy: make up"
+  elif [[ "${it_data}" != 200 ]] || curl -s -m 10 "${it}/iplookup.js" | grep -q 'cdn\.jsdelivr\.net'; then
+    bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}) - it runs an image not built from images/it-tools: make build, then make up"
+  else
+    pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr or a URL to a public proxy"
+  fi
+fi
+
 # ConvertX makes its first account for whoever opens it first, and with
-# ACCOUNT_REGISTRATION false refuses every one after (pages/user.js and
-# pages/root.js at v0.19.0): / sends an anonymous visitor to /setup until
-# that account exists, and to /login after. GET /register only answers, so
-# asking it makes nothing.
+# ACCOUNT_REGISTRATION false refuses every one after (src/pages/user.tsx and
+# src/pages/root.tsx at v0.20.0): / sends an anonymous visitor to /setup
+# until that account exists, and to /login after. GET /register only
+# answers, so asking it makes nothing.
 if [[ -n "${published[convertx]:-}" ]]; then
   cx="http://${VM_APPS_HOST}:${published[convertx]}"
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")
@@ -567,6 +618,18 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key - in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
+  # Its diff page's two scripts come from changedetection.io itself, not
+  # jsDelivr (images/changedetection).
+  cd_static="http://${VM_APPS_HOST}:${published[changedetection]}/static/js"
+  cd_page="$(docker exec "${ctr[changedetection]}" grep -c 'cdn\.jsdelivr\.net' /app/changedetectionio/blueprint/ui/templates/diff.html 2>/dev/null)"
+  cd_served="$(for f in html2canvas.min.js piexif.js; do curl -s -o /dev/null -w '%{http_code} ' -m 10 "${cd_static}/${f}"; done)"
+  if [[ "${cd_page}" != 0 ]]; then
+    bad "changedetection.io's diff page asks jsDelivr for its scripts - it runs an image not built from images/changedetection: make build, then make up"
+  elif [[ "${cd_served}" != "200 200 " ]]; then
+    bad "changedetection.io answers its diff page's scripts ${cd_served:-not at all}, not 200 each"
+  else
+    pass "changedetection.io serves its diff page's scripts itself, not from jsDelivr"
+  fi
 fi
 
 # --- Proxmox's firewall around the VM -------------------------------------------

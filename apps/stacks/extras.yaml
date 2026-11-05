@@ -56,18 +56,18 @@ services:
 
   convertx:
     <<: *hardening
-    image: docker.io/c4illin/convertx:v0.19.0
+    image: docker.io/c4illin/convertx:v0.20.0
     container_name: apps-convertx
     profiles: [convert]
     # Its entrypoint starts as root, renumbers its convertx account to PUID
     # in /etc/passwd, chowns its trees and drops to it with gosu - which
     # needs a writable root and root's capabilities to chown and change
-    # account. Started as the stack's account instead, with
-    # PUID unset, the entrypoint only applies UMASK and executes the server
-    # (entrypoint.sh at v0.19.0). No account of that number exists in the
-    # image, so HOME is pointed at /tmp for the converters' own settings,
-    # and LibreOffice is told where its profile goes: without one it refuses
-    # to start for an account it cannot look up. Tested at v0.19.0 like this:
+    # account. Started as the stack's account instead, with PUID unset, the
+    # entrypoint only applies UMASK and executes the server (entrypoint.sh
+    # at v0.20.0). No account of that number exists in the image, so HOME is
+    # pointed at /tmp for the converters' own settings, and LibreOffice is
+    # told where its profile goes: without one it refuses to start for an
+    # account it cannot look up. Tested at v0.19.0 and v0.20.0 like this:
     # LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg each
     # converted a file.
     user: ${PUID}:${PGID}
@@ -84,7 +84,7 @@ services:
       UserInstallation: file:///tmp/libreoffice
       # Signs the sign-in cookie. Unset, ConvertX makes a random one at
       # every start, so each restart signs everyone out
-      # (services/user.js at v0.19.0).
+      # (src/services/user.ts at v0.20.0).
       JWT_SECRET: ${CONVERTX_JWT_SECRET:?CONVERTX_JWT_SECRET must be set in .env}
       # Local accounts, behind the gateway's sign-in as well. The first
       # account is made at /setup whatever this says; this refuses every one
@@ -99,12 +99,13 @@ services:
       # Uploads and results go after a day, as they would by default.
       AUTO_DELETE_EVERY_N_HOURS: "24"
       # One file of a job at a time, where the default, 0, starts every file
-      # of the job at once (converters/main.js at v0.19.0). Every LibreOffice
-      # run shares the one profile UserInstallation names, and two at once
-      # fail one of each pair: six documents in one job gave three PDFs at 2,
-      # and six at 1, peaking at 113 MiB against 182 (AGENTS.md section 8).
-      # Jobs still run side by side, each with its own count, so soffice
-      # itself waits on a lock (config/static/convertx/soffice).
+      # of the job at once (src/helpers/env.ts and src/converters/main.ts at
+      # v0.20.0). Every LibreOffice run shares the one profile
+      # UserInstallation names, and two at once fail one of each pair: six
+      # documents in one job gave three PDFs at 2, and six at 1, peaking at
+      # 113 MiB against 182 (AGENTS.md section 8). Jobs still run side by
+      # side, each with its own count, so soffice itself waits on a lock
+      # (config/static/convertx/soffice).
       MAX_CONVERT_PROCESS: "1"
     volumes:
       # Its SQLite database of accounts and jobs, and every upload and
@@ -131,7 +132,15 @@ services:
 
   changedetection:
     <<: *hardening
-    image: docker.io/dgtlmoon/changedetection.io:0.60.10
+    # Upstream's image with the two scripts its diff page takes from
+    # jsDelivr served by changedetection.io itself (images/changedetection).
+    # Tagged with the release images/changedetection/Dockerfile builds from:
+    # move the two together. No registry holds it, so it is never pulled;
+    # setup.sh's stack step and make build build it.
+    image: apps-changedetection:0.60.10
+    build:
+      context: ../images/changedetection
+    pull_policy: never
     container_name: apps-changedetection
     profiles: [watch]
     # Root in its image, with no account of its own and no PUID. As the

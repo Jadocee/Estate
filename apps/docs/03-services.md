@@ -39,13 +39,43 @@ the Pi blocking any of these hosts breaks the feature that needs it:
 
 | App | Host | What for |
 |---|---|---|
-| BentoPDF | `cdn.jsdelivr.net` | the WebAssembly modules for PDF/A, compression, OCR, conversions from EPUB and XPS, and its PDF engine, loaded as a tool first needs one |
-| BentoPDF | `fonts.googleapis.com`, `fonts.gstatic.com`, `rawcdn.githack.com` | web fonts, and the Noto fonts OCR writes its text layer in |
 | IT-Tools | `ipinfo.io`, ipify | its IP address tools, when used |
-| IT-Tools | `cors.outils-libre.org` | its URL tools that fetch a page, when used |
 | IT-Tools | `huggingface.co` | the models its translator, background remover and formula OCR run, when used |
-| IT-Tools | `cdn.jsdelivr.net` | its currency converter's rates, and OCR languages other than English and Simplified Chinese, when used |
+| IT-Tools | `latest.currency-api.pages.dev` | its currency converter's rates, from the dataset's Cloudflare copy |
 | CyberChef | whatever an operation names | only the operations that make a request, such as HTTP request, when run |
+
+None of them sends a browser to jsDelivr. BentoPDF is built on this VM over
+upstream's image with every file its tools would load from there (the
+PyMuPDF, Ghostscript and CoherentPDF engines, Tesseract and its English
+data, and the editor's PDFium and Noto fonts), each npm's own package
+checked against a hash, served by its own nginx under `/npm/`; its
+Content-Security-Policy no longer admits jsDelivr, so a browser would refuse
+anything that still asked it (images/bentopdf/Dockerfile). The Noto fonts
+its OCR and editors write text in, one for each script, which upstream's
+asks `rawcdn.githack.com` for, are in the image too, served under `/gh/`,
+and the policy admits githack no longer either. Its PDF editor's stylesheet
+names Google's fonts in an @import every browser ignores, so nothing asks
+Google for them: the import is dropped, and the policy admits no host but
+the site's own. Its OCR reads English alone: another language asks this VM
+for data it does not have, and fails. IT-Tools reads two files from
+`config/static/it-tools` as each browser opens it: the currency rates from
+the same dataset's Cloudflare copy, OCR languages from this VM, where only
+the image's English and Simplified Chinese are, so another language fails
+likewise, and the Short URL expander hidden, the one tool that sends what it
+fetches through a public CORS proxy, `cors.outils-libre.org`. My IP's
+country data comes from IT-Tools' own image (images/it-tools), a dated copy
+of the data upstream's would fetch from jsDelivr.
+
+Nor does a server here ask it for anything. SearXNG is built on this VM as
+well (images/searxng), with its tracker remover's rules asked of GitHub,
+where ClearURLs publishes them, then of ClearURLs' own two hosts, where
+upstream's asks jsDelivr's copy first at each start. Its three icon engines,
+devicons, lucide and selfhst icons, whose data jsDelivr serves, are removed
+in `settings.yml`, so no browser can turn them on. changedetection.io is
+built here too (images/changedetection), and serves its diff page's two
+scripts, html2canvas and piexifjs, itself. BentoPDF's service worker keeps
+its files under a name of its own, so a browser that used BentoPDF before
+drops what it kept from upstream's image.
 
 BentoPDF's digital signature tools fetch a certificate's issuers, and its
 timestamp tool sends a PDF's hash to a timestamping authority, through a CORS
@@ -55,7 +85,7 @@ since 2.8.9, and before that nowhere. Fetched directly instead, neither an
 issuer's host nor an authority is one the page's own Content-Security-Policy
 allows, so here a signature whose certificate chain must be fetched fails,
 as does every timestamp, and neither request leaves the browser. Read in
-the image's code at 2.8.8 and 2.8.10, not tried in a browser.
+the image's code at 2.8.8, 2.8.10 and 2.8.11, not tried in a browser.
 
 ## Notes, service by service
 
