@@ -275,6 +275,15 @@ if profile_on subtitles; then
       fi ;;
     *) bad "Bazarr answered ${bazarr_page##*$'\n'} at / (want 200 or 401)" ;;
   esac
+  # Its announcements come from GitHub, not jsDelivr (images/bazarr).
+  bazarr_ann=/app/bazarr/bin/bazarr/app/announcements.py
+  if ! docker exec media-bazarr test -s "${bazarr_ann}" 2>/dev/null; then
+    bad "Bazarr has no ${bazarr_ann} to read: is it running?"
+  elif docker exec media-bazarr grep -q 'cdn\.jsdelivr\.net' "${bazarr_ann}"; then
+    bad "Bazarr asks jsDelivr for its announcements - it runs an image not built from images/bazarr: make build, then make up"
+  else
+    pass "Bazarr asks GitHub, not jsDelivr, for its announcements"
+  fi
 fi
 
 qbt="http://${VM_MEDIA_HOST}:8080/api/v2/app/preferences"
@@ -316,10 +325,25 @@ if profile_on tdarr; then
   else
     bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
   fi
+  # Monaco, the editor its plugin and flow pages open, comes from Tdarr
+  # itself, not jsDelivr (images/tdarr): its page asks for /monaco/vs, whose
+  # loader answers as JavaScript, as the gateway's nosniff requires.
+  tdarr_ui="http://${VM_MEDIA_HOST}:8265"
+  tdarr_js="$(curl -s -m 10 "${tdarr_ui}/" | grep -oE 'static/js/main\.[0-9a-f]+\.js' | head -1)"
+  tdarr_loader="$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -m 10 "${tdarr_ui}/monaco/vs/loader.js")"
+  if [[ -z "${tdarr_js}" ]]; then
+    bad "Tdarr's page at / names no static/js/main script for this check to read"
+  elif curl -s -m 30 "${tdarr_ui}/${tdarr_js}" | grep -q 'cdn\.jsdelivr\.net'; then
+    bad "Tdarr's page asks jsDelivr for Monaco - it runs an image not built from images/tdarr: make build, then make up"
+  elif [[ "${tdarr_loader}" != "200 "*javascript* ]]; then
+    bad "Tdarr answers Monaco's loader with ${tdarr_loader:-nothing}, not 200 and JavaScript"
+  else
+    pass "Tdarr serves Monaco itself, and its page names no jsDelivr"
+  fi
 fi
 
 # qui's setup page makes its one account for whoever opens it first
-# (internal/api/handlers/auth.go at v1.34.0); qui-account.sh makes it first.
+# (internal/api/handlers/auth.go at v1.35.0); qui-account.sh makes it first.
 if profile_on qui; then
   qui_setup="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup")" || qui_setup=""
   case "${qui_setup}" in
@@ -387,6 +411,23 @@ if profile_on homarr; then
   else
     bad "Homarr fails its check:"
     printf '%s\n' "${dash_out}" | grep -v '^OK' | sed 's/^/      /'
+  fi
+  # The boards' icons come from Homarr itself, not jsDelivr (images/homarr):
+  # its sign-in page names no jsDelivr, and every icon the declaration names
+  # answers from its own origin.
+  hm="http://${VM_MEDIA_HOST}:7575"
+  mapfile -t icons < <(grep -oE '/icons/dashboard-icons/[a-z]+/[a-z0-9._-]+' config/static/homarr/dashboard.yaml | sort -u)
+  unserved=()
+  for icon in "${icons[@]}"; do
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${hm}${icon}")" == 200 ]] || unserved+=("${icon}")
+  done
+  login="$(curl -s -m 20 "${hm}/auth/login")"
+  if (( ${#icons[@]} == 0 || ${#unserved[@]} )); then
+    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names} - it runs an image not built from images/homarr: make build, then make up"
+  elif [[ -z "${login}" ]] || grep -q 'cdn\.jsdelivr\.net' <<<"${login}"; then
+    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer} - it runs an image not built from images/homarr: make build, then make up"
+  else
+    pass "Homarr serves the boards' ${#icons[@]} icons itself, and its sign-in page names no jsDelivr"
   fi
   # Each negative probe's control: the same probe reaches Homarr by name on
   # the same network.

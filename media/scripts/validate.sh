@@ -323,7 +323,7 @@ if "homarr" in profiles:
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
 # qui's account is made from these before it first serves anyone; create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
-# v1.34.0), and refuses one shorter than 8 characters. Its session secret is
+# v1.35.0), and refuses one shorter than 8 characters. Its session secret is
 # host-prep.sh's to write out, and nothing reads it with the profile off.
 if "qui" in profiles:
     lacking = [k for k in ("QUI_SESSION_SECRET", "QUI_USER", "QUI_PASSWORD") if not env.get(k)]
@@ -1395,6 +1395,37 @@ for net in gluetun.get("networks") or {}:
     if gname != "media_vpn" and gname in declared and not declared[gname][2]:
         fail(f"gluetun joins {gname}; only media_vpn and internal networks may carry its namespace, as the VM firewall's second kill switch filters media-vpn alone")
 
+# Images built here rather than pulled: from which directory, with which
+# build arguments, and where each file a Dockerfile adds may come from. Each
+# is tagged media-<service>:<the release its Dockerfile's upstream stage
+# builds from>, is never pulled, since a registry's image of that name is no
+# one's here, and fetches each file it adds against a sha256.
+BUILT = {
+    "homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"},
+               r"https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+",
+               "one commit of dashboard-icons"),
+    "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
+              "the npm registry's monaco-editor"),
+    "bazarr": ("images/bazarr", {}, None, None),
+}
+for name in sorted(set(BUILT) - set(services)):
+    fail(f"BUILT in validate.sh names {name}, which no stack declares")
+# Every icon the boards' declaration names is one images/homarr serves from
+# Homarr's own origin: an address elsewhere would send each visitor's
+# browser there, and one the image lacks would draw nothing.
+try:
+    served = set(re.findall(r"(?m)^ADD\s.*\s/tmp(/icons/\S+)\s*$", open("images/homarr/Dockerfile", encoding="utf-8").read()))
+    declaration = open("config/static/homarr/dashboard.yaml", encoding="utf-8").read()
+except OSError as exc:
+    fail(f"the boards' icons are unchecked: {exc}")
+else:
+    named = re.findall(r"\bicon:\s*\"?([^\s\",}]+)", declaration)
+    for icon in sorted(set(named) - served):
+        fail(f"config/static/homarr/dashboard.yaml names the icon {icon}, which images/homarr/Dockerfile does not fetch"
+             " - an icon is one Homarr serves itself, at /icons/")
+    if "jsdelivr" in re.sub(r"(?m)(^|\s)#.*$", r"\1", declaration).lower():
+        fail("config/static/homarr/dashboard.yaml names jsDelivr outside its comments")
+
 for name, s in sorted(services.items()):
     where = f"service {name}"
     mode = s.get("network_mode")
@@ -1426,7 +1457,36 @@ for name, s in sorted(services.items()):
     repo, _, tag = image.rpartition(":")
     twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
     parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
-    if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
+    if name in BUILT:
+        context, args, source, sources = BUILT[name]
+        try:
+            dockerfile = open(os.path.join(context, "Dockerfile"), encoding="utf-8").read()
+        except OSError:
+            dockerfile = ""
+        up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+        base = up.group(1) if up else ""
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
+            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
+        elif image != f"media-{name}:{base.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not media-{name}:{base.rpartition(':')[2]}, the release {context}/Dockerfile"
+                 " builds from")
+        if s.get("pull_policy") != "never":
+            fail(f"{where} may be pulled - media-{name} is built here, and a registry's image of that name is no one's here")
+        build = s.get("build") or {}
+        if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(context):
+            fail(f"{where} is not built from {context}")
+        for key, want in args.items():
+            want = want.format(DOMAIN=os.environ.get("DOMAIN", ""))
+            got = (build.get("args") or {}).get(key)
+            if got != want:
+                fail(f"{where} is built with {key}={got!r}, not {want!r}")
+        for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+            if source is None:
+                fail(f"{context}/Dockerfile adds a file, though it is built from upstream's image alone: {line.strip()[:90]}")
+            elif not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+" + source + r"\s+/tmp/\S+", line.strip()):
+                fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than"
+                     f" {sources}: {line.strip()[:90]}")
+    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
         fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
     for p in s.get("ports") or []:
         if p.get("host_ip") != vm:
@@ -1621,7 +1681,7 @@ for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
         fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
 # qui among them: its Local Filesystem Access reads qBittorrent's files at the
 # paths qBittorrent names, so it needs the same mount (its docs'
-# _partials/_local-filesystem-docker.mdx at v1.34.0).
+# _partials/_local-filesystem-docker.mdx at v1.35.0).
 for dl in ("qbittorrent", "unpackerr", "qui"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
@@ -1654,7 +1714,7 @@ if "unpackerr" in services:
              f" {os.environ['UMASK']!r} - under Docker's 0022 its extracts land 0644 and 0755, which no other"
              " member of PGID can change")
 # qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
-# gateway's (internal/config/config.go and docs/configuration at v1.34.0).
+# gateway's (internal/config/config.go and docs/configuration at v1.35.0).
 qui_file = "config/static/qui/config.toml"
 if "qui" in services:
     qenv = services["qui"].get("environment") or {}
@@ -1662,7 +1722,8 @@ if "qui" in services:
                          ("QUI__DISABLE_SELF_UPDATE", "true", "its UI would replace the pinned binary with one from"
                                                               " GitHub"),
                          ("QUI__TRACKER_ICONS_FETCH_ENABLED", "false", "it would fetch each tracker's icon from the"
-                                                                      " tracker's own site")):
+                                                                      " tracker's own site, and peer clients' logos"
+                                                                      " from raw.githubusercontent.com")):
         if str(qenv.get(k, "")).lower() != want:
             fail(f"qui's {k} is {qenv[k] if k in qenv else 'unset'}, not {want} - {why}")
     for k in ("QUI__AUTH_DISABLED", "QUI__I_ACKNOWLEDGE_THIS_IS_A_BAD_IDEA", "QUI__AUTH_DISABLED_ALLOWED_CIDRS"):
@@ -1717,7 +1778,7 @@ if "qui" in services:
                  " inspect hands to whoever reads Docker")
 # qui starts any program while its allow list is empty, and only one under a
 # path listed otherwise (IsPathAllowed, internal/services/externalprograms at
-# v1.34.0); its secret comes from .env.
+# v1.35.0); its secret comes from .env.
 try:
     import tomllib
     with open(qui_file, "rb") as fh:
@@ -1752,14 +1813,14 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.10.0 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.10.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.10.0 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.10.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1768,7 +1829,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.10.0), around the five values above.
+# v2.10.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:

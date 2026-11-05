@@ -277,7 +277,14 @@ services:
 
   bazarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/bazarr:1.6.2
+    # Upstream's image with its announcements asked of GitHub, not jsDelivr
+    # (images/bazarr). Tagged with the release images/bazarr/Dockerfile
+    # builds from: move the two together. No registry holds it, so it is
+    # never pulled; setup.sh's stack step and make build build it.
+    image: media-bazarr:1.6.2
+    build:
+      context: ../images/bazarr
+    pull_policy: never
     container_name: media-bazarr
     profiles: [subtitles]
     environment:
@@ -296,7 +303,7 @@ services:
 
   autobrr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/autobrr/autobrr:v1.89.0
+    image: ghcr.io/autobrr/autobrr:v1.90.0
     container_name: media-autobrr
     profiles: [autobrr]
     user: ${PUID}:${PGID}

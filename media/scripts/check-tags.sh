@@ -51,8 +51,15 @@ while (( $# > 0 )); do
   shift
 done
 
-grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
-  sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
+# An image built here (images/, media-<service>:<tag> in its stack) is
+# checked by the release its Dockerfile's upstream stage builds from, which
+# validate.sh holds its tag to.
+{
+  grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
+    sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
+    grep -vE '^media-[a-z0-9-]+:'
+  sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*$/\1/p' images/*/Dockerfile 2>/dev/null
+} |
   sort -u |
 python3 -c '
 import datetime, json, re, sys, urllib.error, urllib.request
@@ -69,6 +76,15 @@ CREATED = "org.opencontainers.image.created"
 HELD = {
     "docker.io/library/postgres": "a major is a pg_upgrade once there is data, not a tag",
     "docker.io/santiagosayshey/profilarr": "V2 is published but upstream calls it a closed beta",
+}
+
+# What else must move with a pin, said beside it when it is behind.
+WITH = {
+    "ghcr.io/homarr-labs/homarr": "move the media-homarr tag in stacks/dashboard.yaml with it, and fetch in"
+                                  " images/homarr/Dockerfile the icon of any integration the boards gain",
+    "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
+                                 " images/tdarr/Dockerfile the Monaco release its page asks for",
+    "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
 }
 
 
@@ -416,8 +432,8 @@ for image in (l.strip() for l in sys.stdin):
              newest, known, major, HELD[name])
         continue
     if not MIN_AGE:
-        emit(" %s-> %-52s %s: %s" % ("!" if major else " ", image, how, newest), short, image, tag, "update",
-             newest, known, major)
+        emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, newest, " - " + WITH[name] if name in WITH else ""),
+             short, image, tag, "update", newest, known, major, WITH.get(name, ""))
         behind += 1
         continue
     try:
@@ -432,8 +448,9 @@ for image in (l.strip() for l in sys.stdin):
              "%s is %.1f days old, under --min-age %d" % (candidate, days(t), MIN_AGE))
         waits += 1
     else:
-        emit(" %s-> %-52s %s: %s" % ("!" if major else " ", image, how, stamped(candidate, t)), short, image, tag,
-             "update", candidate, t, major)
+        emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, stamped(candidate, t),
+                                         " - " + WITH[name] if name in WITH else ""),
+             short, image, tag, "update", candidate, t, major, WITH.get(name, ""))
         behind += 1
 
 # The one pin that is not an image: the SSO plugin for Jellyfin, whose version

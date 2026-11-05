@@ -6,11 +6,22 @@ x-hardening: &hardening
 services:
   homarr:
     <<: *hardening
-    image: ghcr.io/homarr-labs/homarr:v2.10.0
+    # Upstream's image with every address its code gives jsDelivr moved to
+    # /icons/ on its own origin, and the boards' icons served from there
+    # (images/homarr). The tag is the upstream release it is built from:
+    # move the two together. No registry holds it, so it is never pulled;
+    # setup.sh's stack step and make build build it, in seconds when
+    # nothing changed.
+    image: media-homarr:v2.10.1
+    build:
+      context: ../images/homarr
+      args:
+        ORIGIN: https://mediahub.${DOMAIN:?DOMAIN must be set in .env}
+    pull_policy: never
     container_name: media-homarr
     profiles: [homarr]
     # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
-    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.10.0).
+    # then drops to PUID with su-exec (scripts/entrypoint.sh at v2.10.1).
     cap_drop:
       - ALL
     cap_add:
@@ -44,7 +55,7 @@ services:
       # v2.7.0 Homarr's own cache is on unless this is false: it asks DNS
       # before /etc/hosts, so before extra_hosts below, and keeps an address
       # five minutes at least, past a recreated service's new one
-      # (packages/core/src/infrastructure/dns at v2.10.0).
+      # (packages/core/src/infrastructure/dns at v2.10.1).
       ENABLE_DNS_CACHING: "false"
       LOG_LEVEL: info
     volumes:

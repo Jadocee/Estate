@@ -97,7 +97,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.10.0: the
+# What this script can converge, from Homarr's own definitions at v2.10.1: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -261,6 +261,10 @@ def load():
                 bad("%s lacks %s" % (where, k))
         return value
 
+    # An icon is one images/homarr serves from Homarr's own origin, never a
+    # third party's address, which each visitor's browser would fetch.
+    ICON = r"/icons/dashboard-icons/(svg/[a-z0-9._-]+\.svg|png/[a-z0-9._-]+\.png)"
+
     def text(where, value, pattern=r".+"):
         if not isinstance(value, str) or not re.fullmatch(pattern, value):
             bad("%s is %r, not %s" % (where, value, "a string" if pattern == r".+" else "of the form " + pattern))
@@ -398,7 +402,7 @@ def load():
         text(where + ".name", e.get("name"), r"\S(.{0,62}\S)?")
         text(where + ".short", e.get("short"), r"[a-z0-9]{1,8}")
         text(where + ".url", e.get("url"), r"https?://\S*%s\S*")
-        text(where + ".icon", e.get("icon"), r"https?://\S+")
+        text(where + ".icon", e.get("icon"), ICON)
 
     groups = mapping("groups", top.get("groups") or {}, None)
     for name, g in groups.items():
@@ -422,7 +426,7 @@ def load():
         profile(where, a)
         text(where + ".name", a.get("name"), r"\S(.{0,62}\S)?")
         text(where + ".href", a.get("href"), r"https?://\S+")
-        text(where + ".icon", a.get("icon"), r"https?://\S+")
+        text(where + ".icon", a.get("icon"), ICON)
         if "ping" in a:
             text(where + ".ping", a["ping"], r"https?://\S+")
 
@@ -661,7 +665,7 @@ def load():
                     place[layout] = [x + n % per * w, y + n // per * h, w, h]
                 # From v2.9.0 an app opens by openIn, and a save rewrites the
                 # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app.ts at v2.10.0).
+                # (packages/validation/src/app.ts at v2.10.1).
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
@@ -995,7 +999,7 @@ def header_part(api, want):
         fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
         return None, []
     # Each file uploaded, as {id, url} from v2.9.0, its ID alone before
-    # (packages/api/src/router/medias/media-router.ts at v2.10.0).
+    # (packages/api/src/router/medias/media-router.ts at v2.10.1).
     ids = api.upload(want["media"], want["type"], content) or []
     made = ids[0]["id"] if len(ids) == 1 and isinstance(ids[0], dict) and isinstance(ids[0].get("id"), str) else ""
     # The ID goes into the CSS, so it must be what createId makes.
@@ -1066,7 +1070,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.10.0), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.10.1), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
@@ -1080,6 +1084,37 @@ def assistant_part(api):
             fail("Homarr did not keep its assistant off")
         else:
             say("SET", "the assistant off, which Homarr seeds on")
+
+def widgets_part(api):
+    # Homarr seeds its sample custom widgets by id and puts back any that is
+    # missing at each start (seedDefaultCustomWidgetsAsync at v2.10.1). A copy
+    # stored by upstream's image names jsDelivr, so it is removed, and the
+    # next start seeds it again from the image built here, its addresses
+    # Homarr's own (images/homarr). One someone made that names jsDelivr is
+    # left alone, and named.
+    stale, made = [], []
+    for w in api.q("customWidget.list") or []:
+        try:
+            full = api.q("customWidget.get", {"id": w["id"]}) or w
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+            full = w
+        if "cdn.jsdelivr.net" in json.dumps(full):
+            (stale if str(w["id"]).startswith("seed-") else made).append(w)
+    for w in made:
+        fail("the custom widget %s names jsDelivr: edit it in Homarr's custom widgets page, or delete it"
+             % w.get("name", w["id"]))
+    names = listed(w.get("name", w["id"]) for w in stale)
+    if not stale:
+        if not made:
+            say("OK", "no custom widget names jsDelivr")
+    elif drift("the sample widget%s %s, stored before Homarr was built here, name%s jsDelivr"
+               % ("s" if len(stale) > 1 else "", names, "" if len(stale) > 1 else "s")):
+        for w in stale:
+            api.m("customWidget.delete", {"id": w["id"]})
+        say("SET", "removed the sample widget%s %s, which Homarr's next start seeds again with its own addresses"
+            % ("s" if len(stale) > 1 else "", names))
 
 def search_part(api, want):
     fields = ("short", "urlTemplate", "iconUrl", "description")
@@ -1599,6 +1634,7 @@ def converge(want):
     header_prune(api, stale)
     jobs_part(api)
     assistant_part(api)
+    widgets_part(api)
     search_part(api, want["search_engines"])
     app_ids, extra_apps = apps_part(api, want["apps"])
     for text in want["waiting"]:

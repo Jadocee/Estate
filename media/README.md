@@ -63,6 +63,7 @@ flowchart LR
     DIRECT["media_direct<br/>jellyfin, seerr,<br/>profilarr, tdarr"]
     INGRESS["media_ingress<br/>jellystat, homarr, qui,<br/>dozzle-agent"]
     APPS["media_apps, internal<br/>every service by name but<br/>tdarr, jellystat-db, config-render,<br/>dozzle-agent and its proxy"]
+    DB["media_db, internal<br/>jellystat-db"]
 
     FW --> GLU
     FW --> DIRECT
@@ -70,6 +71,7 @@ flowchart LR
     GLU -.- APPS
     DIRECT -.- APPS
     INGRESS -.- APPS
+    INGRESS -.-|"jellystat"| DB
   end
 
   GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])

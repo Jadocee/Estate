@@ -27,7 +27,7 @@ declare -A WHAT=(
   [host]="the account, the trees, Docker's daemon.json, the networks and the secret files (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
-  [stack]="pull the images and start everything COMPOSE_PROFILES enables"
+  [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
@@ -315,6 +315,11 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
+  # Homarr's image is built here over upstream's (images/homarr); no registry
+  # holds it, so the pull passes over it. Every time, not once: its tag names
+  # the upstream release, not the icons it was built with, and a build that
+  # nothing changed takes seconds.
+  docker compose build --quiet
   # Homarr offers its onboarding to whoever claims it first on a database
   # without its account, so the account is made before Compose starts it
   # (homarr.sh).
