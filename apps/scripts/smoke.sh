@@ -553,21 +553,22 @@ if [[ -n "${published[bentopdf]:-}" ]]; then
   csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
   if (( ${#packages[@]} == 0 || ${#fonts[@]} == 0 || ${#missing[@]} )); then
     bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds} - it runs an image not built from images/bentopdf: make build, then make up"
-  elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack' <<<"${csp}"; then
-    bad "BentoPDF's policy ${csp:+still admits jsDelivr or githack}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+  elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack|fonts\.(googleapis|gstatic)\.com|https://' <<<"${csp}"; then
+    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
   else
-    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits neither jsDelivr nor githack"
+    pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits no host but the site"
   fi
 fi
 if [[ -n "${published[it-tools]:-}" ]]; then
   it="http://${VM_APPS_HOST}:${published[it-tools]}"
   it_data="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${it}/npm/@iplookup/country-extra/4.idx")"
-  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" != "$(cat config/static/it-tools/tools-settings.json)" ]]; then
-    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr: make up"
+  if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" != "$(cat config/static/it-tools/tools-settings.json)" ||
+        "$(curl -s -m 10 "${it}/tools-filter.json")" != "$(cat config/static/it-tools/tools-filter.json)" ]]; then
+    bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr, and its Short URL expander each URL to a public proxy: make up"
   elif [[ "${it_data}" != 200 ]] || curl -s -m 10 "${it}/iplookup.js" | grep -q 'cdn\.jsdelivr\.net'; then
     bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}) - it runs an image not built from images/it-tools: make build, then make up"
   else
-    pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr"
+    pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr or a URL to a public proxy"
   fi
 fi
 

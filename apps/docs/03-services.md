@@ -39,9 +39,7 @@ the Pi blocking any of these hosts breaks the feature that needs it:
 
 | App | Host | What for |
 |---|---|---|
-| BentoPDF | `fonts.googleapis.com`, `fonts.gstatic.com` | web fonts |
 | IT-Tools | `ipinfo.io`, ipify | its IP address tools, when used |
-| IT-Tools | `cors.outils-libre.org` | its URL tools that fetch a page, when used |
 | IT-Tools | `huggingface.co` | the models its translator, background remover and formula OCR run, when used |
 | IT-Tools | `latest.currency-api.pages.dev` | its currency converter's rates, from the dataset's Cloudflare copy |
 | CyberChef | whatever an operation names | only the operations that make a request, such as HTTP request, when run |
@@ -55,14 +53,18 @@ Content-Security-Policy no longer admits jsDelivr, so a browser would refuse
 anything that still asked it (images/bentopdf/Dockerfile). The Noto fonts
 its OCR and editors write text in, one for each script, which upstream's
 asks `rawcdn.githack.com` for, are in the image too, served under `/gh/`,
-and the policy admits githack no longer either. Its OCR reads English alone:
-another language asks this VM for data it does not have, and fails. IT-Tools
-reads a file from `config/static/it-tools` as each browser opens it: the
-currency rates from the same dataset's Cloudflare copy, OCR languages from
-this VM, where only the image's English and Simplified Chinese are, so
-another language fails likewise. My IP's country data comes from IT-Tools'
-own image (images/it-tools), a dated copy of the data upstream's would fetch
-from jsDelivr.
+and the policy admits githack no longer either. Its PDF editor's stylesheet
+names Google's fonts in an @import every browser ignores, so nothing asks
+Google for them: the import is dropped, and the policy admits no host but
+the site's own. Its OCR reads English alone: another language asks this VM
+for data it does not have, and fails. IT-Tools reads two files from
+`config/static/it-tools` as each browser opens it: the currency rates from
+the same dataset's Cloudflare copy, OCR languages from this VM, where only
+the image's English and Simplified Chinese are, so another language fails
+likewise, and the Short URL expander hidden, the one tool that sends what it
+fetches through a public CORS proxy, `cors.outils-libre.org`. My IP's
+country data comes from IT-Tools' own image (images/it-tools), a dated copy
+of the data upstream's would fetch from jsDelivr.
 
 Nor does a server here ask it for anything. SearXNG is built on this VM as
 well (images/searxng), with its tracker remover's rules asked of GitHub,

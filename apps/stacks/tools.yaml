@@ -84,10 +84,13 @@ services:
       # read-only root refuses with an error line at every start.
       NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: ""
     volumes:
-      # Read once by each browser that opens it, as the site's own file:
+      # Read once by each browser that opens it, as the site's own files:
       # the currency converter's rates from the same dataset's Cloudflare
-      # copy, and OCR languages from this VM (docs/03-services.md).
+      # copy, OCR languages from this VM, and the Short URL expander hidden,
+      # the one tool that sends what it fetches through a public CORS proxy
+      # (docs/03-services.md).
       - ../config/static/it-tools/tools-settings.json:/usr/share/nginx/html/tools-settings.json:ro
+      - ../config/static/it-tools/tools-filter.json:/usr/share/nginx/html/tools-filter.json:ro
     ports:
       - ${VM_APPS_HOST}:8082:8080
 

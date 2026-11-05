@@ -1412,7 +1412,8 @@ WRITABLE, AS_ROOT = set(), set()
 CONFIG_FILES = {"searxng": [("config/static/searxng/settings.yml", "/etc/searxng/settings.yml")],
                 "privatebin": [("config/static/privatebin/conf.php", "/srv/cfg/conf.php")],
                 "convertx": [("config/static/convertx/soffice", "/usr/local/bin/soffice")],
-                "it-tools": [("config/static/it-tools/tools-settings.json", "/usr/share/nginx/html/tools-settings.json")]}
+                "it-tools": [("config/static/it-tools/tools-settings.json", "/usr/share/nginx/html/tools-settings.json"),
+                             ("config/static/it-tools/tools-filter.json", "/usr/share/nginx/html/tools-filter.json")]}
 # Images built here rather than pulled: from which directory, with which build
 # arguments. Each is tagged apps-<service>:<the release its Dockerfile's
 # upstream stage builds from>, is never pulled, since a registry's image of
@@ -1598,14 +1599,19 @@ for name, files in CONFIG_FILES.items():
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
 
-# IT-Tools reads this file at its root as each browser opens it
-# (tools-settings in its assets at 2026.10.25): the currency rates from the
-# same dataset's Cloudflare copy, the README's fallback, and OCR languages
-# from this VM. Without it it would send each browser to jsDelivr for both.
-# My IP's country data is served by the image itself (images/it-tools).
+# IT-Tools reads both files at its root as each browser opens it
+# (tools-settings and tools.store in its assets at 2026.10.25): the currency
+# rates from the same dataset's Cloudflare copy, the README's fallback, OCR
+# languages from this VM, and the Short URL expander hidden, the one tool
+# that sends what it fetches through a public CORS proxy, cors.outils-libre.org
+# (short-urls-expander in its assets). Without them it would send each
+# browser to jsDelivr for the first two, and that tool's URLs to a stranger's
+# server. My IP's country data is served by the image itself (images/it-tools).
 try:
     its = json.load(open("config/static/it-tools/tools-settings.json", encoding="utf-8"))
-except (OSError, ValueError) as exc:
+    itf = json.load(open("config/static/it-tools/tools-filter.json", encoding="utf-8"))
+    hidden = re.compile(str(itf.get("excludeToolsFilterRegex") or "(?!)"))
+except (OSError, ValueError, re.error) as exc:
     fail(f"IT-Tools' settings in config/static/it-tools do not read: {exc}")
 else:
     rates = str((its.get("currency-converter") or {}).get("url") or "")
@@ -1615,7 +1621,13 @@ else:
              " copy, https://latest.currency-api.pages.dev/")
     if not langs or re.match(r"(?i)[a-z][a-z0-9+.-]*:|//", langs):
         fail(f"IT-Tools' OCR languages come from {langs or 'jsDelivr, its default'} - name a path on this VM")
-    if "jsdelivr" in json.dumps(its).lower():
+    if not hidden.search("/short-urls-expander"):
+        fail("IT-Tools shows its Short URL expander, which sends what it fetches through cors.outils-libre.org -"
+             " exclude ^/short-urls-expander$ in tools-filter.json")
+    for shown in ("/my-ip", "/currency-converter", "/ocr-image"):
+        if hidden.search(shown):
+            fail(f"IT-Tools' tools-filter.json hides {shown}, which reaches no outside host it should not")
+    if "jsdelivr" in json.dumps([its, itf]).lower():
         fail("IT-Tools' settings in config/static/it-tools name jsDelivr")
 for d in sorted(dirs - mounted):
     fail(f"apps_dirs in scripts/lib.sh lists {shown(d)}, which no service mounts")

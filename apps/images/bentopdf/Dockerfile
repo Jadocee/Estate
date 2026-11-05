@@ -79,9 +79,15 @@ ADD --checksum=sha256:62484c0da3a4e3cbf62ca98c25c92596f640486e154dfbec8b333a6150
 # drops jsDelivr, so a browser refuses any address the rewrite missed. The
 # fonts land at /gh/<owner>/<repo>/<commit>/, the path githack serves them
 # at, so one rewrite moves the loader's addresses too, and the policy drops
-# githack as well. The build fails if any file but documentation still
-# names either, if a package here is one no script asks for, or if a font
-# the loader names is not here. The service worker's cache takes a name of
+# githack as well. Its embedded viewer's stylesheet imports Open Sans from
+# Google mid-sheet, where a browser ignores an @import, so nothing ever asks
+# Google for it (seen in Chromium on 2026-11-05): the dead import goes, and
+# the policy drops Google's two font hosts, and upstream's CORS proxy, which
+# the signing tools use on bentopdf.com alone, so the policy admits no host
+# but the site. The build fails if any file but
+# documentation still names jsDelivr, githack or Google's font hosts, if a
+# package here is one no script asks for, or if a font the loader names is
+# not here. The service worker's cache takes a name of
 # its own, so a browser that kept upstream's files under the same names
 # drops them, and for a file it lacks it asks nginx again rather than take
 # the browser's copy, which nginx lets it keep for a year.
@@ -99,7 +105,7 @@ RUN set -eu; \
     changed="$(find "$html" -path "$html/docs" -prune -o -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.html' -o -name '*.json' \) -print \
       | xargs -r grep -l 'https://cdn\.jsdelivr\.net' || true)"; \
     echo "$changed" | xargs -r sed -i "s#https://cdn\.jsdelivr\.net#${ORIGIN}#g"; \
-    sed -i -E 's# https://cdn\.jsdelivr\.net[^ ;"]*##g; s# https://rawcdn\.githack\.com[^ ;"]*##g' \
+    sed -i -E 's# https://cdn\.jsdelivr\.net[^ ;"]*##g; s# https://rawcdn\.githack\.com[^ ;"]*##g; s# https://fonts\.(googleapis|gstatic)\.com[^ ;"]*##g; s# https://bentopdf-cors-proxy\.bentopdf\.workers\.dev[^ ;"]*##g' \
       /etc/nginx/security-headers.conf /etc/nginx/security-headers-docs.conf "$html/_headers"; \
     mkdir -p "$html/gh"; cp -R /tmp/gh/. "$html/gh/"; \
     find "$html/gh" -type d -exec chmod 0755 {} +; \
@@ -108,12 +114,15 @@ RUN set -eu; \
       | xargs -r grep -l 'https://rawcdn\.githack\.com' || true)"; \
     if [ -z "$fonts" ]; then echo "no script asks githack for its fonts: is this the release they were fetched for?" >&2; exit 1; fi; \
     echo "$fonts" | xargs -r sed -i "s#https://rawcdn\.githack\.com/#${ORIGIN}/gh/#g"; \
+    gfonts="$(find "$html" -path "$html/docs" -prune -o -type f -name '*.js' -print | xargs -r grep -l 'fonts\.googleapis\.com' || true)"; \
+    if [ -z "$gfonts" ]; then echo "no script imports Google's fonts: is this the release that was read?" >&2; exit 1; fi; \
+    echo "$gfonts" | xargs -r sed -i -E "s#@import url\\('https://fonts\\.googleapis\\.com/[^']*'\\);##g"; \
     for u in $(cat $fonts | grep -oE "${ORIGIN}/gh/[^\"'\`) ]+" | sort -u); do \
       test -s "$html/gh/${u#"${ORIGIN}/gh/"}" || { echo "no font here for $u" >&2; exit 1; }; \
     done; \
     left="$(find "$html" /etc/nginx -path "$html/docs" -prune -o -path "$html/gh" -prune -o -type f ! -name '*.md' ! -name '*.map' ! -name '*.d.ts' -print \
-      | xargs -r grep -lE 'cdn\.jsdelivr\.net|rawcdn\.githack\.com' || true)"; \
-    if [ -n "$left" ]; then echo "still naming jsDelivr or githack:" >&2; echo "$left" >&2; exit 1; fi; \
+      | xargs -r grep -lE 'cdn\.jsdelivr\.net|rawcdn\.githack\.com|fonts\.(googleapis|gstatic)\.com' || true)"; \
+    if [ -n "$left" ]; then echo "still naming jsDelivr, githack or Google's fonts:" >&2; echo "$left" >&2; exit 1; fi; \
     for p in @bentopdf/pymupdf-wasm@0.11.16 @bentopdf/gs-wasm@0.1.1 coherentpdf@2.5.5 tesseract.js@v @embedpdf/pdfium@2.9.1 @embedpdf/fonts-; do \
       grep -rqF "${ORIGIN}/npm/$p" "$html/assets" || { echo "no script asks for $p" >&2; exit 1; }; \
     done; \
@@ -132,7 +141,7 @@ RUN set -eu; \
     mkdir -p "/out$html" /out/etc/nginx; \
     mv "$html/npm" "/out$html/npm"; \
     mv "$html/gh" "/out$html/gh"; \
-    for f in $changed $fonts "$html/_headers" "$sw"; do \
+    for f in $changed $fonts $gfonts "$html/_headers" "$sw"; do \
       case "$f" in "$html/npm/"*) continue ;; esac; \
       mkdir -p "/out${f%/*}"; cp -p "$f" "/out$f"; \
     done; \
