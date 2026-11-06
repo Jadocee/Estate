@@ -4,7 +4,9 @@
 # Each "must not reach" probe is paired with a "must reach" control run the
 # same way: a probe container that could reach nothing at all would otherwise
 # pass every negative test and prove nothing. A check that could not run says
-# so and counts as a failure, never as a pass.
+# so and counts as a failure, never as a pass. One line is neither: with
+# BACKUP_OFFBOX_REMOTE empty, a note says that every archive is on this
+# VM's one disk, which is the owner's decision to make, not a fault.
 #
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
@@ -35,6 +37,7 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+note() { printf 'note  %s\n' "$1"; }
 
 # Named in no stack file, so check-tags.sh reads its pin from this line. A
 # probe joins the stack's own bridges, so it holds no more than the stack's
@@ -725,6 +728,28 @@ else
     pass "the newest backup, ${archive}, is ${hours}h old"
   else
     bad "the newest backup, ${archive}, is ${hours}h old: none has been made since - systemctl status apps-backup.timer apps-backup.service"
+  fi
+fi
+# Its copy off the VM, by the marker backup-push.sh writes beside each
+# archive it sent, and that archive's age. The push starts at 03:30, up to
+# twenty minutes late, and may take two hours and a quarter, so 28 hours, as
+# the personal VM allows its own.
+if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk, and goes with it (docs/05-operations.md, The copy off the VM)"
+elif [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  bad "BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no push is installed and nothing leaves the VM - set it, then make reload"
+else
+  marker="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${APPS_ARCHIVE}.pushed" -printf '%f\n' 2>/dev/null | sort | tail -n 1)"
+  if [[ -z "${marker}" ]]; then
+    bad "no archive has been copied off the VM - sudo make backup-push"
+  else
+    made="$(stat -c %Y "${BACKUP_DEST}/${marker%.pushed}" 2>/dev/null || stat -c %Y "${BACKUP_DEST}/${marker}")"
+    hours=$(( ($(date +%s) - made) / 3600 ))
+    if (( $(date +%s) - made < 28 * 3600 )); then
+      pass "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old"
+    else
+      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed - systemctl status apps-backup-push.timer apps-backup-push.service"
+    fi
   fi
 fi
 

@@ -127,6 +127,11 @@ require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }
 
+# A finished archive's name, as backup.sh writes it: never a .partial, a
+# staging directory or a file of the operator's. A find -name pattern.
+# shellcheck disable=SC2034  # read by backup.sh and backup-push.sh
+MEDIA_ARCHIVE='media-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz'
+
 # One backup, drill or restore at a time, and what a run killed outright left
 # in BACKUP_DEST removed once the lock is held. Each makes its working files
 # there, a backup its .staging-* and media-*.tar.gz.partial and a drill or a

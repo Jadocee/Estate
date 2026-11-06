@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull build update logs ps smoke heal \
-        backup drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
+        backup backup-push drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
         tunnel-key
 
 help:
@@ -65,6 +65,9 @@ heal: ## Rejoin namespace members stranded by a gluetun restart
 # read what the nightly timer writes.
 backup: ## Back up CONFIG_ROOT now
 	@sudo ./scripts/backup.sh
+
+backup-push: ## Copy each new backup off the VM, encrypted (needs BACKUP_OFFBOX_REMOTE)
+	@sudo ./scripts/backup-push.sh
 
 drill: ## Prove the newest backup restores, touching nothing live
 	@sudo ./scripts/restore.sh --drill

@@ -220,12 +220,17 @@ echo "wrote ${archive} ($(du -h "${archive}" | cut -f1))"
 
 # The archive just written is one of the BACKUP_KEEP, and never pruned,
 # whatever the stamps of the others say.
-mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' ! -name "${archive##*/}" -printf '%f\n' |
+# Each with the marker backup-push.sh left beside it, and a marker whose
+# archive went while a push still held it open goes on its own.
+mapfile -t old < <(find "${BACKUP_DEST}" -maxdepth 1 -name "${MEDIA_ARCHIVE}" ! -name "${archive##*/}" -printf '%f\n' |
                    sort -r | tail -n +"${BACKUP_KEEP}")
 for f in "${old[@]}"; do
-  rm -f "${BACKUP_DEST}/${f}"
+  rm -f "${BACKUP_DEST}/${f}" "${BACKUP_DEST}/${f}.pushed"
   echo "pruned ${f}"
 done
+while IFS= read -r -d '' marker; do
+  [[ -e "${marker%.pushed}" ]] || rm -f "${marker}"
+done < <(find "${BACKUP_DEST}" -maxdepth 1 -name "${MEDIA_ARCHIVE}.pushed" -print0)
 
 # age's own error, above, says what it refused.
 if ${env_refused}; then

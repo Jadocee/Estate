@@ -180,6 +180,17 @@ every database, and has `pg_restore` read every dump to its end. It touches
 nothing live, which is why it can run unattended. Both refuse a corrupted
 database and a tampered archive; that was tested.
 
+`media-backup-push.timer`, installed only with `BACKUP_OFFBOX_REMOTE` and
+`BACKUP_AGE_RECIPIENT` both set, runs `scripts/backup-push.sh` nightly at
+about 04:15: each archive since the last it pushed, encrypted to the
+recipient, copied with `rclone copyto` and its size checked on the remote,
+then a `.pushed` marker beside it, which the prune removes with its
+archive. It refuses to send anything in the clear, and fails when its key
+can delete; docs/01-proxmox.md section 4 says which key to give it and how
+to fetch a copy back. `make smoke` fails when the newest archive is more
+than 27 hours old, and, with a remote set, when the newest copied off the
+VM is more than 28.
+
 A backup, a drill and a restore take one lock,
 `/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
 waits up to an hour for the run that holds it and a drill up to half an hour,

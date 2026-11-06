@@ -158,7 +158,9 @@ nothing new, and the next night's run sends both archives.
 already pushed, and `sudo ./scripts/backup-push.sh --force` sends the
 newest again. It has a lock of its own, so a long upload never holds a
 backup or a drill. Unset either variable and `make reload` removes the
-timer.
+timer. `make smoke` fails when the newest archive copied off the VM is more
+than 28 hours old, so a push that stopped running shows as well as one that
+failed.
 
 ## Alerts
 

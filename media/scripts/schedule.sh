@@ -8,6 +8,10 @@
 #   media-backup.timer  nightly          scripts/backup.sh
 #   media-drill.timer   weekly           scripts/restore.sh --drill
 #   media-smoke.timer   daily            scripts/smoke.sh
+#   media-backup-push.timer  nightly, after  scripts/backup-push.sh
+#
+# The push is installed only with BACKUP_OFFBOX_REMOTE and
+# BACKUP_AGE_RECIPIENT both set, and removed when either is not.
 #
 # With ALERT_URL set, each service names media-alert@%n.service in OnFailure=;
 # with it unset, the handler is removed and no unit refers to it.
@@ -99,8 +103,49 @@ service media-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running media st
 timer media-smoke "Daily media smoke test" \
   "OnCalendar=*-*-* 05:30" "RandomizedDelaySec=20min" "Persistent=true"
 
+timers=(media-heal media-backup media-drill media-smoke)
+
+# The off-box copy, its own unit rather than a step at the end of backup.sh:
+# the header of backup-push.sh says why. It needs the network, not Docker.
+# 04:15 leaves the 03:15 backup and its jitter time to finish, and starts
+# after the personal VM's push, 03:50 to 04:10, which shares the uplink.
+# After= orders the two only while both are queued at once, which is why
+# backup-push.sh sends every archive since the last it pushed.
+if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/media-backup-push.service" <<UNIT
+[Unit]
+Description=Copy each new media backup off the VM, encrypted
+Wants=network-online.target
+After=network-online.target media-backup.service
+JobTimeoutSec=2h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/backup-push.sh
+UNIT
+  timer media-backup-push "Nightly off-box copy of the media backup" \
+    "OnCalendar=*-*-* 04:15" "RandomizedDelaySec=20min" "Persistent=true"
+  timers+=(media-backup-push)
+else
+  # Removed rather than left behind: a timer still firing at a remote the
+  # operator has since taken out of .env fails every night for a reason that
+  # is nowhere in the configuration.
+  systemctl disable --now media-backup-push.timer >/dev/null 2>&1 || true
+  rm -f "${units}/media-backup-push.service" "${units}/media-backup-push.timer"
+  if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+    echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no off-box copy"
+    echo "      is installed: backup-push.sh sends nothing off the VM in the clear."
+  else
+    echo "note: no off-box copy. The archives share the Proxmox host's HDD, and outlive nothing that"
+    echo "      takes the host; BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT add one (docs/01-proxmox.md, section 4)."
+  fi
+fi
+
 systemctl daemon-reload
-for t in media-heal media-backup media-drill media-smoke; do
+for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
 systemctl list-timers 'media-*' --no-pager

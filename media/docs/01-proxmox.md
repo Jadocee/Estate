@@ -472,6 +472,30 @@ this directory are everything the VM needs to be rebuilt.
 manager, or set `BACKUP_AGE_RECIPIENT` so that each archive carries it
 encrypted (docs/05-operations.md).
 
+**Copy the archives off the host.** The HDD is in the same machine, so the
+archives on it outlive a mistake made in an app, not the host. With
+`BACKUP_OFFBOX_REMOTE` naming an rclone remote in root's `rclone.conf` and
+`BACKUP_AGE_RECIPIENT` set, `schedule.sh` installs
+`media-backup-push.timer`, and each night's archive is encrypted to that
+recipient and copied off the VM at about 04:15, after the personal VM's
+push (`make backup-push` runs it now). Give rclone a key that can write
+and list but not delete: the push writes a probe each run, tries to delete
+it, and fails if it can, since root on a compromised VM reads the same
+`rclone.conf`. On B2, an application key for the bucket without
+`deleteFiles` and without `writeBuckets`, which could set a lifecycle rule
+that deletes on its behalf. On S3, `s3:PutObject` and `s3:ListBucket`, and
+`s3:GetObject` to fetch back, without `s3:DeleteObject` or
+`s3:DeleteObjectVersion`. Each push leaves its probe,
+`.media-delete-probe-<time>`; retention is the provider's, set as lifecycle
+rules that expire old versions and the probes, since the push only ever
+adds. To prove a copy, fetch one back and drill it:
+
+```bash
+rclone copyto <remote>/media-<stamp>.tar.gz.age ./media-<stamp>.tar.gz.age
+age -d -i <private-key> -o media-<stamp>.tar.gz media-<stamp>.tar.gz.age
+sudo ./scripts/restore.sh --drill ./media-<stamp>.tar.gz
+```
+
 **After a lost SSD:**
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).

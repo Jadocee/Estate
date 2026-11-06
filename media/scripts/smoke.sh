@@ -4,7 +4,9 @@
 # Each "must not reach" probe is paired with a "must reach" control run the
 # same way: a probe container that could reach nothing at all would otherwise
 # pass every negative test and prove nothing. A check that could not run says
-# so and counts as a failure, never as a pass.
+# so and counts as a failure, never as a pass. One line is neither: with
+# BACKUP_OFFBOX_REMOTE empty, a note says that every archive is on the
+# Proxmox host's HDD, which is the owner's decision to make, not a fault.
 #
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
@@ -23,6 +25,7 @@ cd "${ROOT}" || exit 1
 fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+note() { printf 'note  %s\n' "$1"; }
 
 PROBE=docker.io/library/alpine:3.24.4
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
@@ -657,5 +660,48 @@ fi
 [[ "$(stat -c %d "${DATA_ROOT}/torrents")" == "$(stat -c %d "${DATA_ROOT}/media")" ]] \
   && pass "torrents/ and media/ share a filesystem - imports are hardlinks" \
   || bad "torrents/ and media/ are on different filesystems - every import is a copy"
+
+# --- backups ------------------------------------------------------------------
+# The newest of backup.sh's finished archives, by the name it gives one only
+# once it is whole (MEDIA_ARCHIVE in lib.sh). Within 27 hours: the timer
+# fires at 03:15, up to twenty minutes late, and a run may take two hours and
+# a quarter, so one still running when this test starts, by 05:50, leaves
+# the last archive up to 26 and a half hours old. A backup that fails alerts
+# by itself; one that stopped running - a timer disabled, a unit removed -
+# alerts nothing, and this is where it shows.
+newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${MEDIA_ARCHIVE}" -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
+if [[ -z "${newest}" ]]; then
+  bad "no backup in ${BACKUP_DEST}: sudo make backup makes one, and media-backup.timer one each night"
+else
+  read -r stamp archive <<<"${newest}"
+  hours=$(( ($(date +%s) - ${stamp%.*}) / 3600 ))
+  if (( $(date +%s) - ${stamp%.*} < 27 * 3600 )); then
+    pass "the newest backup, ${archive}, is ${hours}h old"
+  else
+    bad "the newest backup, ${archive}, is ${hours}h old: none has been made since - systemctl status media-backup.timer media-backup.service"
+  fi
+fi
+# Its copy off the VM, by the marker backup-push.sh writes beside each
+# archive it sent, and that archive's age. The push starts at 04:15, up to
+# twenty minutes late, and may take two hours and a quarter, so 28 hours, as
+# the personal VM allows its own.
+if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on the Proxmox host's HDD, and goes with the host (docs/01-proxmox.md, section 4)"
+elif [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  bad "BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no push is installed and nothing leaves the VM - set it, then make reload"
+else
+  marker="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${MEDIA_ARCHIVE}.pushed" -printf '%f\n' 2>/dev/null | sort | tail -n 1)"
+  if [[ -z "${marker}" ]]; then
+    bad "no archive has been copied off the VM - sudo make backup-push"
+  else
+    made="$(stat -c %Y "${BACKUP_DEST}/${marker%.pushed}" 2>/dev/null || stat -c %Y "${BACKUP_DEST}/${marker}")"
+    hours=$(( ($(date +%s) - made) / 3600 ))
+    if (( $(date +%s) - made < 28 * 3600 )); then
+      pass "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old"
+    else
+      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed - systemctl status media-backup-push.timer media-backup-push.service"
+    fi
+  fi
+fi
 
 exit "${fail}"

@@ -87,7 +87,7 @@ fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" \
           python3 - .env <<'VALUES'
-import ipaddress, os, re, sys
+import ipaddress, os, re, shutil, sys
 
 env = {}
 for raw in open(sys.argv[1]):
@@ -195,6 +195,25 @@ if recipient:
     if not (hrp == "age" and len(recipient) == 62 or hrp and hrp.startswith("age1")):
         fail("BACKUP_AGE_RECIPIENT is not an age recipient (age1 and 58 more, as age-keygen prints it):"
              " a character is wrong, or it is the private key's line")
+# The off-box copy, as the apps VM's validate.sh holds its own.
+remote = env.get("BACKUP_OFFBOX_REMOTE", "")
+if remote:
+    name, colon, _ = remote.partition(":")
+    if not recipient:
+        fail("BACKUP_OFFBOX_REMOTE is set without BACKUP_AGE_RECIPIENT - schedule.sh installs no push, so nothing"
+             " leaves the VM, and backup-push.sh sends nothing off it in the clear")
+    if not colon:
+        fail("BACKUP_OFFBOX_REMOTE has no 'remote:' before its path - a bare path is a directory on this VM, the"
+             " one place an off-box copy must not be")
+    elif not re.fullmatch(r"[A-Za-z0-9_.](?:[A-Za-z0-9_. -]*[A-Za-z0-9_.-])?", name):
+        fail("BACKUP_OFFBOX_REMOTE is not a remote named in root's rclone.conf - an inline connection string or a"
+             " ',key=value' override puts the credential in rclone's command line and the journal: sudo rclone config")
+    elif recipient and not shutil.which("rclone"):
+        note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here - backup-push.sh cannot push: sudo apt"
+             " install rclone")
+else:
+    note("BACKUP_OFFBOX_REMOTE is empty: every archive is on the Proxmox host's HDD, where it undoes a mistake made"
+         " in an app and not the loss of the host (docs/01-proxmox.md, section 4)")
 
 # --- the VPN --------------------------------------------------------------------
 # gluetun v3.41.3 lowercases the name before it reads it (settings/provider.go).

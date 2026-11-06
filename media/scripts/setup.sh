@@ -33,7 +33,7 @@ declare -A WHAT=(
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
   [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
-  [schedule]="the heal, backup, drill and smoke timers (root)"
+  [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
 RELOAD_STEPS=(env validate host firewall seed stack seeding sso plugins dashboard transcode schedule)
