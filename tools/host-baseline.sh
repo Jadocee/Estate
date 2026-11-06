@@ -15,7 +15,8 @@
 #     of the engine restarts every container, so it waits for a person.
 #   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
 #     (HH:MM, local time); empty, the host waits for a person, and --check
-#     says so, and fails once a week has passed.
+#     says so, and fails once a week has passed. A .env with no such line at
+#     all, as one made before the key existed, takes .env.example's value.
 #   - /etc/ssh/sshd_config.d/00-selfhost.conf: no passwords, no keyboard-
 #     interactive logins and no root. Written only while an account that can
 #     sudo holds a key in its authorized_keys, so it never locks its own
@@ -33,8 +34,15 @@ mode="${2:-apply}"
 # The value .env gives a key, the last line's, as each host's load_env reads it.
 env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
 reboot_at="$(env_value HOST_REBOOT_TIME)"
+# A .env made before the key existed has no line for it, and takes the
+# example's choice; a line left empty is a choice too, and keeps it.
+reboot_from=.env
+if ! grep -q '^HOST_REBOOT_TIME=' "${dir}/.env" 2>/dev/null; then
+  reboot_at="$(sed -n 's/^HOST_REBOOT_TIME=//p' "${dir}/.env.example" 2>/dev/null | tail -n1)"
+  reboot_from=.env.example
+fi
 if [[ -n "${reboot_at}" && ! "${reboot_at}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
-  echo "HOST_REBOOT_TIME is '${reboot_at}', not a time of day as HH:MM." >&2
+  echo "HOST_REBOOT_TIME, from ${reboot_from}, is '${reboot_at}', not a time of day as HH:MM." >&2
   exit 1
 fi
 
@@ -180,7 +188,7 @@ mv -f "${tmp}" "${UUCONF}"
 systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 ||
   echo "note: could not enable apt-daily-upgrade.timer, which runs unattended-upgrades" >&2
 if [[ -n "${reboot_at}" ]]; then
-  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at}."
+  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at} (HOST_REBOOT_TIME, from ${reboot_from})."
 else
   echo "Security updates: daily and unattended; a reboot they need waits for a person (HOST_REBOOT_TIME)."
 fi
