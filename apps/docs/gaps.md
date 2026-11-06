@@ -237,6 +237,6 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     docs/architecture-review.md, section 8, gives each finding's
     resolution; changedetection.io's certificates and default watches,
     items 11 and 26, are closed (F12). Left: `BACKUP_OFFBOX_REMOTE`
-    (F1), a key in `authorized_keys` before the next host step (F2),
+    (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2),
     storage off the SSD for the whole-VM backup (F5), and the requests
     that would retire the four images' patches (F8).

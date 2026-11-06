@@ -61,6 +61,10 @@ copied.
 - Work from a wired machine on the LAN, not over WireGuard: the Pi's steps
   recreate containers, and `make reload` can reload the firewall. Without
   failover, the Pi's DNS pauses while its Unbound is recreated.
+- Put your public key in `ADMIN_SSH_KEYS` in each old checkout's `.env`,
+  which the move copies: the host step installs it for the account that
+  runs it, then turns password logins off. Without a key there, passwords
+  stay on and the host's smoke test fails.
 - Read the host's own `make validate` on the old checkout first. A host that
   fails it there will fail it here, and the move is no time to find out.
 
