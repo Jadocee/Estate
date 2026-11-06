@@ -72,7 +72,7 @@ order; the Pi last, with DNS handed to an already-moved standby.
 ```bash
 sudo install -d -o "$USER" -g "$USER" /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set standby
+git -C /opt/selfhost sparse-checkout set standby tools
 git -C /opt/selfhost switch dev
 
 install -m 600 /opt/standby/.env /opt/selfhost/standby/.env

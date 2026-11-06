@@ -356,3 +356,15 @@ os.chmod(staged, 0o440)
 os.replace(staged, path)
 print(f"Wrote {path}.")
 QUISECRET
+
+# --- the operating system ----------------------------------------------------
+# Security updates applied unattended, and SSH by key alone once an account
+# that can sudo holds one: the estate's tools/host-baseline.sh, which every
+# host runs. A checkout without tools/ beside this directory says so.
+baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
+if [[ -x "${baseline}" ]]; then
+  "${baseline}" "${ROOT}"
+else
+  echo "note: tools/ is not checked out beside this directory, so the host's baseline is not"
+  echo "      applied: git -C ${ROOT}/.. sparse-checkout add tools, then this step again."
+fi

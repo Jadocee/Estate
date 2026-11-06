@@ -899,4 +899,24 @@ except Exception:
   fi
 fi
 
+# --- the operating system -----------------------------------------------------
+# Security updates and SSH's policy, as tools/host-baseline.sh holds every
+# host to them: sshd -T, the upgrades' last run, and a reboot left waiting.
+baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
+if [[ -x "${baseline}" ]]; then
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "tools/host-baseline.sh --check: ${line}" ;;
+    esac
+  done < <("${baseline}" "${ROOT}" --check 2>&1)
+  (( checked )) || bad "tools/host-baseline.sh --check printed nothing, so the host's baseline is unchecked"
+else
+  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked - git -C ${ROOT}/.. sparse-checkout add tools"
+fi
+
 exit "${fail}"

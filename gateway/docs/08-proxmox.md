@@ -270,6 +270,43 @@ through the gateway's Squid, which caches Debian's and Proxmox's packages
 (docs/02-networking.md). The cost: while the Pi is down, the host downloads
 nothing.
 
+**Security updates, unattended, and SSH by key.** No script here runs on the
+host, so these are steps; `tools/host-baseline.sh` does the same for every
+other host from its `host-prep.sh`. In the Shell:
+
+```bash
+apt install unattended-upgrades
+cat >/etc/apt/apt.conf.d/52selfhost-unattended-upgrades <<'UU'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "false";
+UU
+unattended-upgrade --dry-run --debug 2>&1 | grep 'Allowed origins'
+```
+
+Debian's own origins, the security suite and the release's point updates,
+are the ones it takes; Proxmox's repository is not among them, so an upgrade
+of `pve-manager`, QEMU or the kernel stays **Updates > Upgrade** above, done
+by hand when the guests can stop, and so does every reboot, which stops all
+of them.
+
+For SSH, put your key on the host first, `ssh-copy-id root@${PROXMOX_HOST}`
+from the admin machine, and log in with it once; then:
+
+```bash
+cat >/etc/ssh/sshd_config.d/00-selfhost.conf <<'SSHD'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+SSHD
+sshd -t && systemctl reload ssh
+```
+
+`prohibit-password` rather than the other hosts' `no`: root is the host's
+only account, and the VMs' pages copy their firewall files with `ssh root@`.
+The machine's console and the web UI's **Shell** stay the way in if the key
+is lost.
+
 ## 7. Accounts and the second factor
 
 **Datacenter > Permissions > Two Factor > Add > TOTP** for `root@pam`. Scan
@@ -462,6 +499,9 @@ grep nameserver /etc/resolv.conf     # 192.168.0.2, then 1.1.1.1
 bridge -c vlan show dev nic0         # 1 PVID Egress Untagged, and 2-4094: the bridge is VLAN-aware
 bridge -c vlan show | grep -A1 -E '^(tap|fwpr)'   # each guest: VLAN 1, or ${DMZ_VLAN_ID}; 2-4094 beneath one is a guest with no tag
 pve-firewall status                  # Status: enabled/running, once section 8 is done
+sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+                                     # no, no and without-password, prohibit-password's other name
+systemctl is-enabled apt-daily-upgrade.timer   # enabled
 ```
 
 From the admin machine:

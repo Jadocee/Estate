@@ -141,13 +141,14 @@ Leave the advertised DNS server alone until the end.
 2. **Boot** with the USB Ethernet adapter attached, and SSH in at
    `STANDBY_LAN_IP`, the router's reservation.
 3. **Clone** the repository to `/opt/selfhost`, owned by the user who will run
-   it, with `standby/` alone checked out:
+   it, with `standby/` and `tools/`, the scripts every host shares, checked
+   out:
 
    ```bash
    sudo apt install git                         # if it is not there
    sudo install -d -o "$USER" -g "$USER" /opt/selfhost
    git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-   git -C /opt/selfhost sparse-checkout set standby   # the Zero holds standby/ alone
+   git -C /opt/selfhost sparse-checkout set standby tools   # standby/ and the shared tools/
    cd /opt/selfhost/standby
    ./scripts/setup.sh                           # creates .env, then stops
    ```
@@ -181,7 +182,7 @@ Leave the advertised DNS server alone until the end.
 | `env` | no | Creates `.env` from `.env.example` with a generated AdGuard password, then stops for you to edit it |
 | `preflight` | no | Requires docker, the Compose plugin, python3, curl and openssl; warns if nft or dig is missing |
 | `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, Compose, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |
-| `host` | yes | `scripts/host-prep.sh`: Docker's settings and firewall backend, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes |
+| `host` | yes | `scripts/host-prep.sh`: Docker's settings and firewall backend, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes; then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME`, and SSH by key alone once an account that can sudo holds the key Imager installed |
 | `firewall` | yes | `scripts/firewall-setup.sh`: static `STANDBY_LAN_IP` under systemd-networkd and `table inet standby`; asks first, and reverts after 120 seconds unless you type `keep` |
 | `stack` | no | `docker compose up -d`, once `sudo nft` confirms `table inet standby` is loaded; refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |

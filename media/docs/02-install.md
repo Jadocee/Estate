@@ -93,7 +93,7 @@ make setup
 | `preflight` | you | tools, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
 | `env` | you | generates every empty secret; never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account, the trees, `daemon.json`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files |
+| `host` | root | the account, the trees, `daemon.json`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files; then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port; Jellyfin's known proxy |
 | `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |

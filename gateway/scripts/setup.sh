@@ -40,7 +40,7 @@ STEPS=(
   "env|no|Create .env from the example and generate the secrets it needs"
   "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
-  "host|yes|Networks, volumes, sysctls, Docker daemon (scripts/host-prep.sh)"
+  "host|yes|Networks, volumes, sysctls, Docker daemon, the OS baseline (scripts/host-prep.sh)"
   "stack|no|Start the containers, and recreate any still running on an older render or config/static file"
   "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
   "monitors|no|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"

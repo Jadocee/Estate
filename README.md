@@ -34,9 +34,9 @@ sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 # the Pi
 git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 
-# the Zero: standby/ alone
+# the Zero: standby/, with tools/, the scripts the hosts share
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set standby
+git -C /opt/selfhost sparse-checkout set standby tools
 
 # each VM: <dir> is media, apps or personal, with tools/, the scripts the
 # hosts share, among them the one that pulls or builds the images made here

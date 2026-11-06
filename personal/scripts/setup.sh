@@ -21,7 +21,7 @@ declare -A WHAT=(
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds"
   [validate]="scripts/validate.sh"
-  [host]="the account, the trees, Docker's daemon.json and the networks (root)"
+  [host]="the account, the trees, Docker's daemon.json, the networks and the OS baseline (root)"
   [firewall]="table inet personal, with a 120-second revert unless kept (root)"
   [stack]="pull the images, build the household job's, and start everything COMPOSE_PROFILES enables"
   [household]="with HOUSEHOLD_MIRROR=true, check that both budgets hold the shared model"

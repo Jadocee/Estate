@@ -387,6 +387,18 @@ done
 # host-prep.sh does the same for gw_adguard_work.
 chmod 0700 "$(volume_path sb_adguard_work)"
 
+# --- the operating system ----------------------------------------------------
+# Security updates applied unattended, and SSH by key alone once an account
+# that can sudo holds one: the estate's tools/host-baseline.sh, which every
+# host runs. A checkout without tools/ beside this directory says so.
+baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
+if [[ -x "${baseline}" ]]; then
+  "${baseline}" "${ROOT}"
+else
+  echo "note: tools/ is not checked out beside this directory, so the host's baseline is not"
+  echo "      applied: git -C ${ROOT}/.. sparse-checkout add tools, then this step again."
+fi
+
 echo "Host preparation complete."
 
 # Exit 10 is setup.sh's 'stop here, the operator acts next'. Carrying on would

@@ -32,7 +32,7 @@ STEPS=(
   "env|no|Create .env from the example and generate the AdGuard password"
   "preflight|no|Check for docker, compose, python3, curl and openssl; warn if nft or dig is missing"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
-  "host|yes|Docker's settings, sysctls, memory cgroup, radios, resolver, sb_dns (scripts/host-prep.sh)"
+  "host|yes|Docker's settings, sysctls, memory cgroup, radios, resolver, sb_dns, the OS baseline (scripts/host-prep.sh)"
   "firewall|yes|Static address and default-drop policy, auto-reverting (scripts/firewall-setup.sh)"
   "stack|no|Start the containers over the loaded firewall (docker compose up -d)"
   "adguard|no|Close AdGuard's setup wizard and apply the standby's settings and certificate (scripts/adguard-setup.sh)"

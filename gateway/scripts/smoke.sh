@@ -2524,4 +2524,28 @@ echo "(test those from a LAN client with client-check.sh — docs/02-networking.
 echo "and docs/05-router.md §1 explain why); the standby's own filtering and"
 echo "memory (its make smoke); and a dual MASTER that has already healed (read both"
 echo "nodes' keepalived journals, docs/07-standby.md)."
+# --- the operating system -----------------------------------------------------
+# Security updates and SSH's policy, as tools/host-baseline.sh holds every
+# host to them: sshd -T, the upgrades' last run, and a reboot left waiting.
+# sshd -T reads the host keys, so it is root's, as sudo -n allows.
+baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
+if [[ ! -x "${baseline}" ]]; then
+  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked — git -C ${ROOT}/.. sparse-checkout add tools"
+elif [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+  skip "the host's baseline — sshd -T and apt's state are root's; re-run with sudo"
+else
+  if [[ ${EUID} -eq 0 ]]; then baselineq=("${baseline}"); else baselineq=(sudo -n "${baseline}"); fi
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "tools/host-baseline.sh --check: ${line}" ;;
+    esac
+  done < <("${baselineq[@]}" "${ROOT}" --check 2>&1)
+  (( checked )) || bad "tools/host-baseline.sh --check printed nothing, so the host's baseline is unchecked"
+fi
+
 exit "${fail}"
