@@ -2,7 +2,7 @@
 ; PrivateBin's configuration, mounted read-only at /srv/cfg/conf.php
 ; (stacks/extras.yaml). The first line stops PHP serving this file should it
 ; ever be reached as a page. Only what differs from the pinned release's
-; defaults is set (lib/Configuration.php at 2.1.0); with a file present,
+; defaults is set (lib/Configuration.php at 2.1.1); with a file present,
 ; PrivateBin answers every request with an error unless [main], [model] and
 ; [model_options] are in it, so those three are here whatever they hold.
 
@@ -12,6 +12,14 @@
 ; that address is each member's own device; the salt is in every backup, and
 ; with it the icons give the addresses back.
 icon = "none"
+
+; PrivateBin refuses a new comment whose encryption does not seal in the IDs
+; of its document and of the comment it answers, and the page skips one
+; sealed for somewhere else, so no copy of a comment can be posted to
+; another document or under another comment (lib/Model/Comment.php and
+; js/privatebin.js at 2.1.1). Every page this instance serves seals both
+; from 2.1.1; comments made before, without them, still show.
+discussionrequireauthenticatedids = true
 
 [traffic]
 ; The address the ten-second limit between pastes is kept per. Every request

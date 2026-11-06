@@ -1,14 +1,14 @@
 # changedetection.io as the household runs it: upstream's image with the two
 # scripts its diff page takes from cdn.jsdelivr.net, html2canvas 1.4.1 and
 # piexifjs 1.0.6, which draw a diff as a picture to save
-# (blueprint/ui/templates/diff.html at 0.60.10), served from its own static
+# (blueprint/ui/templates/diff.html at 0.70.2), served from its own static
 # files instead. Each (MIT) is fetched from the npm registry and checked
 # against its sha256 before any step runs, so no step here reaches the
 # network. piexifjs ships no minified copy, which jsDelivr makes on request,
 # so its own piexif.js is served.
 # stacks/extras.yaml builds this as apps-changedetection, tagged with the
 # release upstream names: move the two together.
-FROM docker.io/dgtlmoon/changedetection.io:0.60.10 AS upstream
+FROM docker.io/dgtlmoon/changedetection.io:0.70.2 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

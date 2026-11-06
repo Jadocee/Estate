@@ -86,8 +86,8 @@ and no container here, which `validate.sh`'s walk of the table holds it to
 as well. Test the LAN from the VM, then, not from a container on it:
 
 ```bash
-docker run --rm docker.io/library/alpine:3.24.3 nc -z -w 5 1.1.1.1 443      # connects: the internet
-docker run --rm docker.io/library/alpine:3.24.3 nc -z -w 5 192.168.0.2 443  # must time out: home, the Pi included
+docker run --rm docker.io/library/alpine:3.24.4 nc -z -w 5 1.1.1.1 443      # connects: the internet
+docker run --rm docker.io/library/alpine:3.24.4 nc -z -w 5 192.168.0.2 443  # must time out: home, the Pi included
 ```
 
 ## What remains

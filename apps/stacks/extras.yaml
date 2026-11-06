@@ -12,12 +12,12 @@ x-hardening: &hardening
 services:
   privatebin:
     <<: *hardening
-    image: docker.io/privatebin/nginx-fpm-alpine:2.1.0
+    image: docker.io/privatebin/nginx-fpm-alpine:2.1.1
     container_name: apps-privatebin
     profiles: [paste]
     # The image runs as nobody:www-data, 65534:82. nginx, php-fpm and the s6
     # that supervises them run as any account, and as this one the pastes
-    # belong to the stack's account like every other tree (tested at 2.1.0:
+    # belong to the stack's account like every other tree (tested at 2.1.1:
     # a paste created, its file written, the next from the same client
     # refused for ten seconds).
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
@@ -39,7 +39,7 @@ services:
       # Readable by every account, as git checks it out: PrivateBin passes
       # over a file it cannot read without a word and runs on its defaults,
       # one limit between pastes for the whole household, on the Pi's address
-      # (lib/Configuration.php at 2.1.0).
+      # (lib/Configuration.php at 2.1.1).
       - ../config/static/privatebin/conf.php:/srv/cfg/conf.php:ro
     # Its nginx listens on [::]:8080 as well, and stops at start on a kernel
     # without IPv6, as BentoPDF's and IT-Tools' do (stacks/tools.yaml).
@@ -137,7 +137,7 @@ services:
     # Tagged with the release images/changedetection/Dockerfile builds from:
     # move the two together. No registry holds it, so it is never pulled;
     # setup.sh's stack step and make build build it.
-    image: apps-changedetection:0.60.10
+    image: apps-changedetection:0.70.2
     build:
       context: ../images/changedetection
     pull_policy: never
@@ -145,7 +145,7 @@ services:
     profiles: [watch]
     # Root in its image, with no account of its own and no PUID. As the
     # stack's account it needs to write the datastore and nothing else
-    # (tested at 0.60.10).
+    # (tested at 0.70.2).
     user: ${PUID}:${PGID}
     init: true
     read_only: true
@@ -172,6 +172,12 @@ services:
       # the second as well, whatever the name resolves to when it connects.
       ALLOW_FILE_URI: "false"
       ALLOW_IANA_RESTRICTED_ADDRESSES: "false"
+      # Its MCP server for AI assistants, at /mcp/v1, and the OAuth sign-in
+      # for it, at /.well-known/oauth-* and /oauth/*, are not registered at
+      # all. Without this both are one switch in its settings from open,
+      # with a read-only mode that asks no sign-in (flask_app.py and
+      # blueprint/mcp at 0.70.2).
+      DISABLE_MCP: "true"
       # Its default is DEBUG.
       LOGGER_LEVEL: INFO
     volumes:
@@ -180,7 +186,7 @@ services:
       - ${VM_APPS_HOST}:8086:5000
     # It fetches the pages it watches, plainly, without a browser: a page
     # that needs JavaScript would need a Playwright browser beside it, which
-    # this stack does not run. At 0.60.10 it also fetches without checking an
+    # this stack does not run. At 0.70.2 it also fetches without checking an
     # HTTPS page's certificate (verify=False in content_fetchers/requests.py,
     # which no setting changes), so a page served by anyone on the path, or
     # by whatever answers for the site's name, is recorded, and notified, as

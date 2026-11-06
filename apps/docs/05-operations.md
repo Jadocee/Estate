@@ -21,7 +21,7 @@ make smoke
 Nothing is held on purpose today (`HELD` in `scripts/check-tags.sh` is
 empty). A hold there names the newest tag it covers, so it never hides a
 release made after it. One pin is not in a stack file: the smoke test's probe,
-`docker.io/library/alpine:3.24.3`, on the `PROBE=` line of
+`docker.io/library/alpine:3.24.4`, on the `PROBE=` line of
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest; move it there.
 

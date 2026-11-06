@@ -482,6 +482,9 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
         if lacking:
             fail(f"{CONF} lacks [" + "], [".join(lacking) + "] - with a file there, PrivateBin answers every request"
                  " with an error unless [main], [model] and [model_options] are all in it")
+        if value("main", "discussionrequireauthenticatedids").strip('"').lower() not in ("true", "yes", "on", "1"):
+            fail(f"{CONF} sets no discussionrequireauthenticatedids = true in [main] - PrivateBin would take a"
+                 " comment sealed for no document, so a copy of an old one could be posted under any other")
         if value("traffic", "header").strip('"') != "X_FORWARDED_FOR":
             fail(f"{CONF} sets no header = \"X_FORWARDED_FOR\" in [traffic] - PrivateBin would keep its limit"
                  " between pastes per connection, and every connection comes from the Pi")
@@ -1436,7 +1439,9 @@ PINS = {
                                           " watches to changedetection.io once a day"),
         "ALLOW_FILE_URI": ("false", "a file:// watch would read the container's own files"),
         "ALLOW_IANA_RESTRICTED_ADDRESSES": ("false", "a watch could name a private, loopback or other reserved"
-                                                     " address, refused today by the firewall alone")},
+                                                     " address, refused today by the firewall alone"),
+        "DISABLE_MCP": ("true", "its MCP server for AI assistants and the OAuth sign-in beside it are registered,"
+                                " one switch in its settings from open")},
     "convertx": {
         "ACCOUNT_REGISTRATION": ("false", "anyone who reaches it could make an account, after the first"),
         "ALLOW_UNAUTHENTICATED": ("false", "it would convert for anyone with no account at all"),

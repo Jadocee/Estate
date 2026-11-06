@@ -102,7 +102,7 @@ table inet apps {
     # Direct egress is the web and never the LAN. SearXNG's image proxy
     # fetches whatever image URL a search result names, following redirects,
     # and checks none of them for a private address. changedetection.io
-    # fetches whatever page a member asks it to watch; 0.60.10 checks the
+    # fetches whatever page a member asks it to watch; 0.70.2 checks the
     # address the watch names and each redirect before it connects
     # (content_fetchers/requests.py), but it looks the name up again to
     # connect, and its next release may check less. This is the check that
