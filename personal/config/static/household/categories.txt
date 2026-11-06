@@ -1,0 +1,15 @@
+# The Shared category group's categories, one per line, which make household
+# creates in both partners' budgets (docs/06-household.md). A purchase in any
+# of them, from a real account, is split by the agreed percentage; the mirror
+# finds a share's category in the other budget by its name, so both budgets
+# use these names exactly. Add a line and run make household to add one;
+# taking a line out removes nothing from either budget.
+Rent
+Groceries
+Utilities
+Internet and phone
+Household
+Dining out
+Insurance
+Holidays
+Subscriptions

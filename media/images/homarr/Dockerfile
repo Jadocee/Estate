@@ -1,0 +1,90 @@
+# Homarr as the household runs it: upstream's image, with every address its
+# code gives cdn.jsdelivr.net moved to /icons/ on Homarr's own origin, and
+# the icons the boards show served from there (AGENTS.md section 5). Each
+# icon is fetched from one commit of homarr-labs/dashboard-icons (Apache
+# 2.0) and checked against its sha256 before any step runs, so no step here
+# reaches the network. An icon not fetched has no file, so the browser asks
+# Homarr for it and is answered 404, never sent to jsDelivr.
+# stacks/dashboard.yaml builds this as media-homarr, tagged with the release
+# upstream names: move the two together.
+FROM ghcr.io/homarr-labs/homarr:v2.11.1@sha256:f7b31d2dee7b14cfaabd78a5e844362ccd736d09c1b5b4d498b0f2d21c0d17d0 AS upstream
+
+# The site stage rewrites; the image is upstream's with only the files that
+# stage added or changed copied over it.
+FROM upstream AS site
+
+# The origin the household reaches Homarr at, https://mediahub.${DOMAIN}:
+# absolute, as Homarr's seed refuses a widget icon that is not an HTTP or
+# HTTPS address and stops at start (seedDefaultCustomWidgetsAsync at
+# v2.11.1).
+ARG ORIGIN
+
+# The icon of each integration the boards use (packages/definitions/src/
+# integration.ts at v2.11.1), of each app config/static/homarr/dashboard.yaml
+# declares, and Homarr's own logo, the sign-in page's wordmark and the
+# language menu's live translation.
+ADD --checksum=sha256:7f53cf083dbb3119ec8c5acbd8049c5033227617e461540f70591ac109124306 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellyfin.svg /tmp/icons/dashboard-icons/svg/jellyfin.svg
+ADD --checksum=sha256:b12e5dfd641d961cfb68360da33fe28873b95ea9b64c23233d5b87a37cbfa4c4 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/seerr.svg /tmp/icons/dashboard-icons/svg/seerr.svg
+ADD --checksum=sha256:dc6a5e20879ad37b6e9367ccc9143fdf90351f40eb08c200cd7d003ff1b1c275 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/qbittorrent.svg /tmp/icons/dashboard-icons/svg/qbittorrent.svg
+ADD --checksum=sha256:cd7736bcef6550ad853e59d4d7205f96e9db8ae44be957ca5b7eae7046f5bc67 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/prowlarr.svg /tmp/icons/dashboard-icons/svg/prowlarr.svg
+ADD --checksum=sha256:a5debe565281eb16b746d75b9ce72e22f2fb15c19b4f55428fdf62b84be79306 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/sonarr.svg /tmp/icons/dashboard-icons/svg/sonarr.svg
+ADD --checksum=sha256:c3d07ecdfab432ca97f26cf01fe06dbfc0993b5cb6093827b3de1c7421a6fb95 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/radarr.svg /tmp/icons/dashboard-icons/svg/radarr.svg
+ADD --checksum=sha256:2f55f69450a0ca03621e87550e81ec0f6798c4a578b54e4b988a9a7234a83647 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/lidarr.svg /tmp/icons/dashboard-icons/svg/lidarr.svg
+ADD --checksum=sha256:b42777ee622ddf85ace15dbe9a70d471a2ca364e745c73ea467da3a0a7586162 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/bazarr.svg /tmp/icons/dashboard-icons/svg/bazarr.svg
+ADD --checksum=sha256:99d03561d1610161a29605886725f480e7703e52d5ab208a22f9617b83e92c41 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/autobrr.svg /tmp/icons/dashboard-icons/svg/autobrr.svg
+ADD --checksum=sha256:bff6a76e69fd7bdd528b20c16627c7f4aade8a0bfd4a3d05862785e166e3b7ad https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/profilarr.svg /tmp/icons/dashboard-icons/svg/profilarr.svg
+ADD --checksum=sha256:d088d685964572913496c327b84b9208a972f81b673d2cfde31cbadc244d4f70 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/dispatcharr.svg /tmp/icons/dashboard-icons/svg/dispatcharr.svg
+ADD --checksum=sha256:6f940e9e8384533b000b04ffbbe66e39978255cdacbdd17a8d5f5db15399d371 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellystat.svg /tmp/icons/dashboard-icons/svg/jellystat.svg
+ADD --checksum=sha256:b96541cd6d3f9ce30f5b4b8f3beb8f01e73d1054bbb015271f0a899394c9e3a0 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/png/readarr.png /tmp/icons/dashboard-icons/png/readarr.png
+ADD --checksum=sha256:5830b04ccda6e08cf627b1dd9f4c5ba846fc42873a5e6c70717dfa7434903c5c https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/png/tdarr.png /tmp/icons/dashboard-icons/png/tdarr.png
+ADD --checksum=sha256:8de597a0eb1cf186a0bc2f274ea4f15055bd25dadceabb81e0ab1b08cfabc73a https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/homarr.svg /tmp/icons/dashboard-icons/svg/homarr.svg
+ADD --checksum=sha256:980f35d2f58fd7d944cbb6851cc43cdf7a159e48791f07da12c7e39d3ff428a5 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/homarr-wordmark-light.svg /tmp/icons/dashboard-icons/svg/homarr-wordmark-light.svg
+ADD --checksum=sha256:fab2b7dbaf523522e46b51810ab6f1567bb2fa9bb66cca6ceaa530e91369da10 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/crowdin.svg /tmp/icons/dashboard-icons/svg/crowdin.svg
+
+# Homarr's nginx template gains a one-time emptying of each browser's cache
+# of Homarr (clear-site-data.*.conf), checked with nginx -t as Homarr's
+# start renders it.
+COPY clear-site-data.http.conf clear-site-data.location.conf /tmp/nginx/
+
+# Every variant of dashboard-icons' address, with a branch or none, becomes
+# ORIGIN's /icons/dashboard-icons/, and every other jsDelivr address its
+# /icons/jsdelivr/, which holds nothing. The build fails if a file outside
+# node_modules and the source's tests still names jsDelivr. Every directory
+# written keeps the owner and mode upstream gave it, since the copy below
+# sets both on the directories it lands in.
+RUN set -eu; \
+    case "${ORIGIN:-}" in */) bad=1 ;; https://?*|http://?*) bad= ;; *) bad=1 ;; esac; \
+    if [ -n "$bad" ]; then echo "ORIGIN must be the site's own origin, no path, not '${ORIGIN:-}'" >&2; exit 1; fi; \
+    pub=/app/apps/nextjs/public; \
+    scan() { find /app -name node_modules -prune -o -path /app/apps/nextjs/src -prune -o -type f -print; }; \
+    changed="$(scan | xargs -r grep -l 'cdn\.jsdelivr\.net' || true)"; \
+    if [ -z "$changed" ]; then echo "no file names jsDelivr: is this the release the icons were chosen for?" >&2; exit 1; fi; \
+    echo "$changed" | xargs -r sed -E -i \
+      -e "s#https://cdn\.jsdelivr\.net/gh/(homarr-labs|walkxcode)/dashboard-icons(@[A-Za-z0-9._-]+)?/#${ORIGIN}/icons/dashboard-icons/#g" \
+      -e "s#https://cdn\.jsdelivr\.net/#${ORIGIN}/icons/jsdelivr/#g"; \
+    left="$(scan | xargs -r grep -l 'cdn\.jsdelivr\.net' || true)"; \
+    if [ -n "$left" ]; then echo "still naming jsDelivr:" >&2; echo "$left" >&2; exit 1; fi; \
+    mkdir -p "/out$pub"; \
+    cp -R /tmp/icons "/out$pub/icons"; \
+    find "/out$pub/icons" -type d -exec chmod 0755 {} +; \
+    find "/out$pub/icons" -type f -exec chmod 0644 {} +; \
+    for f in $changed; do mkdir -p "/out${f%/*}"; cp -p "$f" "/out$f"; done; \
+    t=/etc/nginx/templates/nginx.conf; \
+    if [ "$(grep -c '^http {$' "$t")" != 1 ] || [ "$(grep -c '^        location / {$' "$t")" != 1 ]; then \
+      echo "$t is not the shape the cache clearing was written for" >&2; exit 1; \
+    fi; \
+    sed -i -e '/^http {$/r /tmp/nginx/clear-site-data.http.conf' \
+      -e '/^        location \/ {$/r /tmp/nginx/clear-site-data.location.conf' "$t"; \
+    sed -e 's/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
+      "$t" > /tmp/nginx/rendered.conf; \
+    nginx -t -q -c /tmp/nginx/rendered.conf; \
+    mkdir -p /out/etc/nginx/templates; \
+    cp -p "$t" /out/etc/nginx/templates/nginx.conf; \
+    cd /out; \
+    find . -type d | while read -r d; do \
+      o="/${d#.}"; \
+      if [ -d "$o" ]; then chown "$(stat -c %u:%g "$o")" "$d"; chmod "$(stat -c %a "$o")" "$d"; fi; \
+    done
+
+FROM upstream
+COPY --from=site /out/ /

@@ -1,0 +1,73 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  jellystat:
+    <<: *hardening
+    image: ghcr.io/cyfershepard/jellystat:1.1.12@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
+    container_name: media-jellystat
+    profiles: [stats]
+    # Root in its image, with Docker's other default capabilities; NET_RAW
+    # would let it craft packets on each of its three networks.
+    cap_drop:
+      - NET_RAW
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      POSTGRES_IP: jellystat-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: jfstat
+      POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASSWORD:?JELLYSTAT_DB_PASSWORD must be set in .env}
+      POSTGRES_DB: jfstat
+      JWT_SECRET: ${JELLYSTAT_JWT_SECRET:?JELLYSTAT_JWT_SECRET must be set in .env}
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:3000:3000
+    # Ingress only: it reads Jellyfin over media_apps and needs nothing from
+    # the internet.
+    networks:
+      - ingress
+      - apps
+      - db
+    depends_on:
+      jellystat-db:
+        condition: service_healthy
+
+  jellystat-db:
+    <<: *hardening
+    image: docker.io/library/postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+    container_name: media-jellystat-db
+    profiles: [stats]
+    # The data directory belongs to the stack's account like every other
+    # tree, so the backup and a restore need no second owner. As that
+    # account, Postgres holds no capability and needs none.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_USER: jfstat
+      POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASSWORD}
+      POSTGRES_DB: jfstat
+    volumes:
+      # Postgres 18 keeps its data under a versioned subdirectory of this
+      # path, so a later major upgrade can sit beside it.
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/jellystat-db:/var/lib/postgresql
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "jfstat", "-d", "jfstat"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+networks:
+  ingress:
+    external: true
+    name: media_ingress
+  apps:
+    external: true
+    name: media_apps
+  db:
+    external: true
+    name: media_db

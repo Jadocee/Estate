@@ -1,0 +1,1390 @@
+# Detection, filtering and authentication
+
+## CrowdSec
+
+Two signal sources feed one agent:
+
+| Source | Acquisition | Detects |
+|---|---|---|
+| Traefik access log | file, JSON | scanning, brute force, crawling, CVE probes |
+| AppSec (WAF) | in-band, port 7422 | probes for known CVEs (the hub's `vpatch-*` virtual patches) and a few generic rules, from callers outside `clientTrustedIPs`; no CRS, so generic SQL injection, XSS and command injection pass. `lan-only` refuses every caller it sees, so it yields bans, not a filter in front of a backend |
+
+Two that look like sources are not, by decision. The Authentik server log is
+not read: the hub's one parser for it is a third-party author's
+(`firix/authentik`), and no source outside the whitelist reaches Authentik — a
+DMZ host meets `lan-only` at Traefik first — so it could ban no one (AGENTS.md
+§7.6). Failed logins against the IdP produce no decision, and the second
+factor is the control. The host's `auth.log` is not read either: only
+`@trusted_admin` reaches sshd, and every address in it is whitelisted, so SSH
+brute force could ban no one, and making those ranges bannable would let a
+mistyped password cut the operator off DNS and the recovery tools. CrowdSec
+therefore mounts no host log (AGENTS.md §5).
+
+The Traefik access log is switched from stdout to
+`/var/log/traefik/access.log` in JSON format on a shared volume, with header
+capture reduced to `User-Agent` only — enough for the parsers, without logging
+cookies or authorisation headers. Query strings are kept, because CrowdSec's
+scenarios read them. What Traefik answers itself is logged too
+(`addInternals`): the 418s of `homarr-refused` and `recovery-refused`, the
+dashboard, and the redirects to HTTPS. Two things write no line at all. The
+`ping` entry point, which Traefik's own health check, Homepage's status and
+Uptime Kuma's monitor ask, carries `observability.accessLogs: false`. And so
+does `searxng`, whose every search
+is in its URL; CrowdSec loses little by that: every caller the route admits is
+inside `lan-only`, which CrowdSec's whitelist holds, and a DMZ host refused
+there is still logged on every other route it tries. Two sign-ins end at a URL
+holding a session token, Actual's `/openid-cb?token=` and Ghostfolio's
+`/<language>/auth/<JWT>`: the off-box copy blanks both, and the log and its
+archive keep them, as they keep every credential in a URL (AGENTS.md §7.34).
+
+The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
+loaded via `experimental.plugins` and mounted into `chain-authenticated` and
+`chain-identity` as the **first** middleware, so a banned address is dropped
+before Authentik, rate limiting or any backend is touched. Nothing is
+published, so every household caller sits in `clientTrustedIPs` and passes
+uninspected; the plugin inspects only callers from outside the trusted ranges.
+There are two kinds: a DMZ host, which `gateway.nft` lets reach Traefik, and
+the Pi's own containers, whose connections arrive from a `${DOCKER_SUBNET}`
+bridge address (Uptime Kuma's certificate monitor asks `auth.${DOMAIN}` every
+minute, and the engine's whitelist spares it). A caller from the internet
+through a forward put back on the router is dropped by `gateway.nft` before it
+reaches Traefik. CrowdSec can ban a DMZ host, and `lan-only` refuses both kinds
+in any case, so AppSec protects no backend here: it yields alerts and
+decisions.
+
+```mermaid
+flowchart TB
+  REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-household<br/>or chain-personal —<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin,<br/>chain-household and<br/>chain-personal"])
+  CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
+
+  TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
+  TRUST -->|"yes — ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, and on<br/>chain-authenticated,<br/>rate-limit and authentik"])
+  TRUST -->|"no — a DMZ host, or the Pi's own<br/>containers from a bridge address"| DEC
+
+  DEC{"does the streamed decision cache<br/>hold this exact address? Ip-scoped<br/>decisions only"}
+  DEC -->|"yes"| B403(["403"])
+  DEC -->|"no — or LAPI unreachable,<br/>which updateMaxFailure -1<br/>makes a non-event"| WAF
+
+  WAF{"AppSec verdict"}
+  WAF -->|"blocked, or an unreadable body"| B403
+  WAF -->|"500 — fail CLOSED"| B403
+  WAF -->|"401: its key check timed out<br/>with nothing cached — fail CLOSED"| B403
+  WAF -->|"unreachable — fail OPEN"| LANO
+  WAF -->|"clean"| LANO{"lan-only, next in the chain"}
+  LANO -->|"always, for a source outside the trusted ranges"| B403
+```
+
+Two branches in that picture are easy to misread as exemptions and are not.
+`clientTrustedIPs` returns *before* the AppSec branch, so a LAN or VPN client is
+not merely un-bannable, it is never inspected by the WAF at all. And the two
+AppSec failure edges are deliberately different postures, set by
+`crowdsecAppsecUnreachableBlock: "false"` and `crowdsecAppsecFailureBlock:
+"true"`: an engine that is **unreachable** has inspected nothing through no
+fault of the request, so the request passes; an engine that is **up and
+answering 500** has also inspected nothing, but something is wrong that the
+operator should see, so the request is refused.
+
+The module path is worth checking if you ever edit it. This repository
+previously named `maxlanternier/...`, which does not exist — it 404s on the Go
+module proxy and is absent from the Traefik plugin catalogue. Traefik downloads
+the plugin at every start, and `traefik.yaml` sets `abortOnPluginFailure:
+true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
+fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
+when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
+running, and every router whose chain names `crowdsec` fails to build and
+answers 404 (v3.7.17 `cmd/traefik/traefik.go:255-262`): the routes break rather
+than serve without the bouncer.
+`chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
+sources are already constrained by `ipAllowList`, and banning yourself from the
+Traefik dashboard is an unpleasant way to learn about `crowdsecMode`.
+
+`clientTrustedIPs` whitelists the LAN and VPN ranges at the bouncer so
+internal traffic is never evaluated against decisions.
+
+**Mode: `stream`, not `live`.** The bouncer holds a local copy of the decision
+list and refreshes it every 15 seconds, so a request never blocks on a LAPI
+round trip. It is also the only mode that can keep serving when the LAPI cannot
+be reached: `live` answers a failed lookup with a ban, and `stream` does the
+same after `updateMaxFailure` failed polls, unless that is `-1`, as it is here.
+Traefik therefore depends on CrowdSec only with `service_started`. That is a
+side picked, not a trade-off avoided: during an outage availability holds and
+protection decays. Bans already held are enforced until they expire, and no new
+ones arrive; AppSec inspects nothing (`crowdsecAppsecUnreachableBlock:
+"false"`); and a Traefik restarted before CrowdSec is back starts with no bans
+at all. AGENTS.md §5's fail-open row and the comment in `crowdsec.yaml.tmpl`
+give the reasons.
+
+Internal sources are whitelisted twice over: at the bouncer via
+`clientTrustedIPs`, and in the engine via a `s02-enrich` parser whitelist, so a
+misbehaving LAN device generates no decision at all rather than one that is
+merely ignored. The engine's list is `whitelists.yaml.tmpl` alone:
+`DISABLE_PARSERS` removes the image's `crowdsecurity/whitelists`, which spares
+every RFC 1918 address. The DMZ is in neither list, on purpose. It is the
+segment trusted least, so a DMZ host that probes Traefik earns a decision like
+any outside caller, and the host bouncer then cuts it off from everything
+through the Pi, its own routes included, for four hours (the image's default
+profile, AGENTS.md §5) unless the decision is deleted sooner.
+
+### Operating it
+
+```bash
+docker compose exec crowdsec cscli metrics
+docker compose exec crowdsec cscli decisions list
+docker compose exec crowdsec cscli alerts list
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 24h
+docker compose exec crowdsec cscli bouncers list
+docker compose exec crowdsec cscli hub list
+```
+
+`BOUNCER_KEY_traefik` registers the bouncer on start from
+`CROWDSEC_BOUNCER_KEY`. The same value is rendered to
+`/etc/traefik/crowdsec-lapi-key`, mode 0600 and outside the `dynamic/`
+directory Traefik's file provider reads, and the plugin reads it through
+`crowdsecLapiKeyFile`. It is never inlined into the middleware: `api@internal`
+publishes plugin options to every LAN and WireGuard client (AGENTS.md §5), and
+`make validate` fails a rendered `dynamic/` that carries it. The registration
+happens only under a name CrowdSec does not already hold, so a database kept
+from an earlier install, or a key changed in `.env` since, leaves the old key
+registered. The plugin is then refused on every poll, and AppSec's 401 becomes
+a 403 for every public request from outside the trusted ranges, which nobody at
+home sees. `bouncer-setup.sh` registers both keys again whenever the LAPI
+refuses one, and `make smoke` fails a bouncer that has not pulled decisions in
+the last two minutes.
+
+**The Central API and the console.** Without a console account the agent is
+still online. `DISABLE_ONLINE_API: "false"` registers the instance with
+CrowdSec's Central API on its first start, and from then on it sends the alerts
+its hub scenarios raise — scenario, source address, decision — and usage
+metrics, and pulls the community blocklist every two hours. The list's size
+follows how much the instance contributes, not enrolment. Enrolling attaches
+the instance to a CrowdSec console account, which adds the console, the
+blocklists subscribed there and, on a paid plan, the console's power to add and
+delete decisions on this LAPI (AGENTS.md §5). It is a hand step, made once:
+
+```bash
+docker compose exec crowdsec cscli console enroll --disable context \
+  --name pi-gateway --tags raspberry-pi --tags gateway --tags traefik <key>
+# accept it in the console, then:
+docker compose restart crowdsec
+```
+
+Not through the environment: the image's entrypoint enrols again at every
+start, under `set -e`, so a key the console refuses, or a console error, stops
+CrowdSec before its Local API and AppSec start; and it enrols with context
+sharing on, which sends every alert's request paths, query strings included,
+to the console. `make smoke` fails while context sharing is on.
+
+Nor does the agent run offline either way. Every start asks
+`version.crowdsec.net` which hub branch to use and exits when it cannot, so
+CrowdSec restarts in a loop until the WAN returns; and a first start without
+egress leaves `online_api_credentials.yaml` empty and the Central API off for
+good. `cscli capi status` says so, and `cscli capi register -f
+/etc/crowdsec/online_api_credentials.yaml` followed by a restart repairs it.
+
+### Beyond HTTP — the host bouncer
+
+The plugin only sees traffic that traverses Traefik. WireGuard (UDP 51820),
+DNS (53), SSH (22) and Squid (3128) do not, so a decision used to mean "banned
+from the website" and nothing more. `crowdsec-firewall-bouncer-nftables` closes
+that: it runs on the host, because a container cannot sensibly own the Pi's
+ruleset, and drops banned sources before any gateway rule sees them.
+
+Three properties of that drop are easy to miss:
+
+- **It works both ways.** The bouncer matches the source address alone, in
+  `input` and `forward`, with no exemption for established connections
+  (`nftables_context.go:275-335` at v0.0.36), so nothing on the Pi, in its
+  containers or in the DMZ can reach a banned address either: a connection
+  opens, its replies are dropped, and it times out. That covers Squid's
+  fetches, Unbound's recursion and a DMZ host's egress.
+- **It enforces the community blocklist on every port.** With the online API
+  on, the Central API's 3,000 to 15,000 addresses are dropped here like local
+  bans, WireGuard's port included, so a roaming peer whose public address there
+  is on the list cannot connect from that network. `whitelists.yaml` cannot
+  spare it: it is a parser whitelist, which filters the logs CrowdSec reads and
+  never a decision pulled from the Central API, added by `cscli` or sent by the
+  console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.2). Only a LAPI
+  allowlist does: `cscli allowlists create roaming -d 'WireGuard peer egress'`,
+  then `cscli allowlists add roaming <address>`. `cscli decisions list` hides
+  the community blocklist; `-a` shows it.
+- **It enforces addresses, not ranges.** A `Range` decision — `cscli decisions
+  add --range`, a console blocklist, the image's `default_range_remediation`
+  profile — is cut at its `/` into its first address (`normalizedDecisions`,
+  `nftables.go:280`, into a set with no interval flag), and the Traefik plugin
+  looks a request up by its exact address (`bouncer.go:387` at v1.8.1), so
+  neither bouncer enforces the rest of the range. Ban the addresses that matter
+  one by one, or refuse a range in `gateway.nft`.
+
+```mermaid
+flowchart LR
+  LAPI[("CrowdSec LAPI<br/>127.0.0.1:808, loopback only")]
+  WL["whitelists.yaml — ${LAN_SUBNET}, ${WG_SUBNET},<br/>${DOCKER_SUBNET}, loopback; not ${DMZ_SUBNET}"]
+  BNC["crowdsec-firewall-bouncer-nftables<br/>a host package, not a container"]
+  TBL["table crowdsec, priority -20<br/>one base chain per hook — a base chain has<br/>exactly one, so input and forward are two"]
+  DROP(["DROP — an Ip-scoped ban: the source loses HTTP,<br/>DNS, WireGuard, SSH and Squid at once,<br/>and nothing here can reach it either"])
+
+  WL -.->|"the engine's detections never ban these, which is<br/>the ONLY thing sparing an internal source: it filters no<br/>cscli, console or Central API decision, and the bouncer<br/>has no trusted-IP concept of its own"| LAPI
+  LAPI --> BNC --> TBL --> DROP
+```
+
+The two enforcement points do not fail alike, and that asymmetry is deliberate.
+When CrowdSec is unreachable the plugin keeps serving — `updateMaxFailure: "-1"`
+— while the host bouncer goes on enforcing the set it already holds, because a
+loaded nftables set needs nothing running to keep working. An outage therefore
+loosens the HTTP layer and leaves the kernel layer as it was, each ban ending
+at its decision's own expiry, unless the bouncer restarts during it. Stopping
+it removes its table; the new process builds an empty one, its first pull
+fails, and it removes that too and exits, so systemd starts it again every
+10 s until the LAPI answers. A reboot, a package upgrade (its `prerm` stops the
+unit) and a crash are such restarts, and after one the kernel holds no ban
+until CrowdSec answers. Do not restart the bouncer while CrowdSec is down, and
+never run `crowdsec-firewall-bouncer -t` on the live host: the configuration
+test builds the same table and deletes it on exit, and the running bouncer
+does not make it again.
+
+```bash
+sudo ./scripts/bouncer-setup.sh
+```
+
+The script offers to add the CrowdSec repository if the package is not already
+available, and on Debian 13 prints the steps to add it by hand instead, since
+upstream's installer writes a source whose index is empty there. It renders
+`/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` at
+mode 0600 from `config/templates/bouncer/`, enables the service and prints the
+LAPI's view of its own bouncers. Re-run it after changing the key or upgrading
+the package. Three things make it work:
+
+- **LAPI on loopback.** `stacks/security.yaml` publishes `127.0.0.1:808:8080`.
+  The bouncer is not a container and cannot use `gw_security`; loopback keeps
+  the decision API off every real interface, which matters because that API can
+  add and delete bans. The port is below 1024 because the bouncer, as root,
+  enforces whatever answers there: while CrowdSec is down only root can take
+  it, and the script sends no key unless `ss` says Docker holds it.
+- **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
+  plugin's, registered from `BOUNCER_KEY_firewall`, so revoking one bouncer
+  does not disarm the other. `bouncer-setup.sh` checks the key with the LAPI
+  before starting the bouncer, which otherwise exits on `access forbidden`.
+- **Its own table, hooked first.** The bouncer owns `table crowdsec` at priority
+  −20; the gateway's own chains sit at 0 (input) and −10 (forward). A ban is
+  therefore the first verdict, though it would hold at any priority: an accept
+  hands a packet on to the next base chain, and a drop is final. The corollary
+  is invariant 9: **never `nft flush ruleset`** to reload policy, or every
+  active ban is gone until the bouncer restarts, because it builds its table
+  only when it starts. `gateway.nft` deletes and recreates only its
+  own tables, `dmz-setup.sh`'s revert snapshots and restores those two alone,
+  and `nftables.service`, whose Debian unit stops with a full flush on every
+  package upgrade, stops through a drop-in that deletes only them. `make smoke`
+  fails while the unit still flushes.
+
+Verify enforcement rather than assuming it — a bouncer that registered but is
+not banning looks identical to one that works. `sudo ./scripts/smoke.sh` does
+it, and so does the daily run under `gateway-smoke.timer`, which runs as root.
+`make smoke`, run unprivileged, tries `sudo -n` and otherwise reports the
+check skipped; a sudoers grant of `python3`, which forges the datagram below,
+is a grant of root, however narrow it looks. It adds a two-minute decision for
+`203.0.113.250`, an RFC 5737 address no client can hold, and waits up to three
+of the bouncer's pulls for it to reach a set in `table ip crowdsec`. A rule in
+the bouncer's `input` chain and one in its `forward` chain must drop every
+packet from that set, with only counters and other drops ahead of either. Then
+it forges a datagram from that address to `127.0.0.1`, which must die on the
+input rule, its counter rising, while the same datagram from `203.0.113.251`
+arrives. The decision is deleted when the run ends or is interrupted, and
+expires two minutes after it was added if the run is killed outright; its
+alert stays in `cscli alerts list`. The forward chain is read, not exercised,
+and nothing forged crosses a wire. The same by hand:
+
+```bash
+docker compose exec crowdsec cscli bouncers list
+docker compose exec crowdsec cscli decisions add --ip 203.0.113.250 --duration 2m
+
+# Not the `inet` family the gateway's own table uses: the bouncer makes one
+# table per address family, and a set and a rule per decision origin, so a
+# decision added here lands in crowdsec-blacklists-cscli.
+sudo nft list tables                 # expect a 'crowdsec' table alongside 'gateway'
+sudo nft list table ip crowdsec      # the address in the set, and a drop on it in
+                                     # crowdsec-chain-input and crowdsec-chain-forward
+
+docker compose exec crowdsec cscli decisions delete --ip 203.0.113.250
+```
+
+If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
+enforcing regardless of what `cscli bouncers list` reports — registration and
+enforcement are different things.
+
+The repository fixes the bouncer's package name, not its version:
+`bouncer-setup.sh` installs whatever `crowdsec-firewall-bouncer-nftables` the
+CrowdSec apt source serves (0.0.36 for `any/any` and bookworm on 2026-10-03),
+and `make check-tags`, which reads image tags, does not watch it. Its option
+names and its fatal first pull (AGENTS.md §5) were read at 0.0.36; after an
+upgrade, `crowdsec-firewall-bouncer -version` and `-T` show what is running.
+The Debian packages the host relies on — Docker, nftables, keepalived,
+logrotate — are likewise whatever the distribution ships.
+
+## Geoblocking WireGuard
+
+The router forwards one port to the Pi, `WG_PORT`/udp, and nothing else from
+the internet reaches the house. `GEO_ALLOW` names the countries a new
+WireGuard handshake may come from: `AU` by default, or a list such as
+`AU,NZ`. Empty, the port takes a handshake from anywhere, as it always has.
+
+**What it buys.** Less than a geoblock in front of a web server would.
+WireGuard answers nothing but a valid handshake from a key it holds, so a
+scanner meets silence from every country either way, and there is nothing the
+geoblock hides that was visible. What it narrows is where a stolen peer key,
+copied from a lost phone or an exported configuration, can be used from, and
+where a flaw in WireGuard's handshake handling could be reached from: an
+Australian address, rather than any. That stops the opportunist and not the
+determined, for whom a virtual server in Sydney costs little. It never
+replaces disabling a lost peer in wg-easy.
+
+**What it costs.**
+
+- **Travel.** A phone on hotel Wi-Fi abroad, or on a travel eSIM that leaves
+  the network there, has a foreign address and is refused. An Australian SIM
+  roaming abroad usually returns through its home network and keeps an
+  Australian address, but that is the carrier's choice, not a promise. Before
+  travelling, add the country (`GEO_ALLOW=AU,JP`) and run `make geo`. From
+  abroad without it there is no way in: refusing that handshake is the
+  geoblock working, and nothing here can tell the operator's from a thief's.
+- **Accuracy.** The list places each address where it is used, at country
+  level, and is sometimes wrong, about a new allocation above all. An
+  Australian address placed elsewhere is refused until a later list corrects
+  it, and `GEO_ALLOW` naming that country as well is the only remedy until
+  then.
+- **Nothing else.** A tunnel already up passes `ct state established` before
+  the geoblock is reached, so a list that changes, or a refused country, never
+  cuts one. The LAN's own handshakes, through the router's NAT loopback to
+  `WG_HOST` or straight to the Pi, come from private ranges, which are always
+  admitted.
+
+**How it works.** With `GEO_ALLOW` set, `make dmz` loads `geo.nft` with the
+rest of the ruleset: a set, `geo_allow`, and one chain, `geo_input`, jumped to
+just above WireGuard's accept. It drops a new handshake from an IPv4 address
+outside the set and the private ranges, and every handshake over IPv6, which
+the list places nowhere and which is off end to end (AGENTS.md §5).
+`scripts/geo-allow.sh` fills the set from DB-IP's IP to Country Lite list:
+the named countries' IPv4 ranges, merged into prefixes and loaded in one
+transaction, so the set is never part-loaded.
+
+The set is declared holding every address, so it **fails open**. Each load of
+the ruleset, at boot, on an nftables restart or reload and in `make dmz`,
+admits every country until the list is put back, by
+`gateway-geo-restore.service` after `nftables.service` and by `dmz-setup.sh`
+after `keep`. A list that cannot be fetched leaves the last good one loaded,
+and before any has loaded, every country is admitted. The trade is
+deliberate: a DB-IP outage or a broken download costs the geoblock for a
+while, never the household's VPN, and WireGuard still authenticates every
+handshake meanwhile. A list is refused, and the last one kept, when it names
+no address for one of the countries, when its format has changed, when it
+would admit the whole internet, and when it holds under half the addresses
+of the last one for the same countries, which is likelier a broken file than
+a shrunken country; `make geo FORCE=1` loads that one regardless.
+
+`gateway-geo.timer`, which `make schedule` installs, runs it on Mondays at
+04:40. DB-IP publishes monthly, so most weeks find the month's list loaded
+and download nothing. Each run reports success to Uptime Kuma's "WireGuard
+geoblock list" push monitor, so a timer that stopped is missed within eight
+days. A run fails, and alerts through `ALERT_URL`, when there is no list to
+fall back on, or the newest it can load is DB-IP's for a month that began
+more than 45 days ago, so a month's list still missing in its second half.
+`make geo FILE=dbip-country-lite-YYYY-MM.csv.gz` builds from a list fetched
+elsewhere, for a Pi that cannot reach `download.db-ip.com`.
+
+`make validate` walks the input chain as rendered: before a list loads,
+every country reaches the port; with one, a stand-in for it, a new handshake
+from anywhere else stops while the country's and the private ranges' pass. It
+fails the jump moved below WireGuard's accept, the IPv6 drop missing, and
+`geo.nft` rendering without `GEO_ALLOW`. `make smoke` compares the set as
+loaded with the list `geo-allow.sh` last built, and fails a set that still
+admits every country, a list built for other countries, one more than 45 days
+old and a missing timer or restore unit; it reports how many handshakes the
+geoblock has dropped since the ruleset loaded.
+
+**Turning it off.** Empty `GEO_ALLOW` and run `make geo`, which admits every
+country at once, then `make reload`, which removes `geo.nft`, the timer and
+the restore unit.
+
+**The router's own filter.** Omada's controller offers a country filter for
+the gateway on some firmware. It was not verified here, it is not under
+version control, nothing here can check it, and it would refuse the same
+travellers. If used, it is a layer in front of this one and not a substitute.
+
+The list is IP geolocation by DB-IP (<https://db-ip.com>), used under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## security.txt
+
+`https://www.${DOMAIN}/.well-known/security.txt` answers with an
+[RFC 9116](https://www.rfc-editor.org/rfc/rfc9116) file: where to report a
+vulnerability, and until when that holds. The router takes the same path on
+`${DOMAIN}` itself, but nothing gives that name an address: the private zone
+is AdGuard's `*.<domain>` rewrite, which does not match the apex, and the
+public zone has no address records. So from the LAN and from a peer, `www` is
+where it answers.
+
+```
+Contact: ${SECURITY_CONTACT}
+Expires: ${SECURITY_EXPIRES}
+Preferred-Languages: en
+```
+
+Both values live in `.env`, not in the repository, and `config-render`
+renders the file from `config/templates/security-txt/` into
+`config/rendered/security-txt/`. `security-txt` serves that directory:
+busybox's `httpd`, 1.38.0, as `nobody` on a read-only root with no
+capabilities and no port of its own, as `text/plain; charset=utf-8`, which the
+RFC requires. It reads the file at each request, so a changed value is served
+as soon as `make reload` has rendered it, with nothing restarted; a mount of
+the file alone would have kept the old one, since the render replaces it by
+renaming. Its router sits on `chain-internal`, as the site at `www.${DOMAIN}`
+does, and takes that one path on those two names and nothing else.
+
+**The apex and `www` alone**, because they are where a reader asks, and
+because a path on every host would also answer on the admin routes' hosts
+from a looser chain, an exemption `make validate` refuses (AGENTS.md §5): only
+Authentik's own outpost prefix answers every host. The apex answers only once
+something gives it an address, a rewrite of `<domain>` itself beside the
+wildcard; none is set here, since the standby seeds and checks the wildcard
+alone.
+
+**No `Canonical`, and no signature.** RFC 9116 tells a reader to distrust a
+file fetched from anywhere its `Canonical` lines do not name, so naming this
+host would spoil the copy that matters most (below). A signature needs an
+OpenPGP key this repository does not hold. Either can be added to the
+template when there is a published location to name and a key to sign with.
+
+**Expires is the maintenance.** A reader takes the file as stale once it
+passes, which is the RFC's guard against a contact nobody reads any more, and
+it advises a date under a year ahead. `make validate` fails one already
+passed and notes one inside 30 days or beyond a year; `make smoke`, daily,
+fails one inside 14 days, so the renewal reaches `ALERT_URL` while there is
+time. Renewing is a new date in `SECURITY_EXPIRES` and `make reload`.
+
+**Who can read it.** Like every route here, the LAN and the peers: nothing on
+this gateway is public, so as deployed the file reaches no outside reader.
+The RFC's audience is outside, so publish the same text where the domain is
+public:
+
+- **A public site of the domain's own**, wherever it is hosted: the file at
+  `/.well-known/security.txt` there, copied from
+  `config/rendered/security-txt/security.txt`. `make smoke` checks the copy
+  here, not that one.
+- **Cloudflare, which already holds the public zone.** Its Security Center can
+  serve a `security.txt` for a zone itself, set in the dashboard or through
+  its API, with these fields. It can answer only a request that reaches
+  Cloudflare, so only on a proxied hostname, never `WG_HOST`, which must stay
+  DNS-only. That would be the zone's first proxied record, a choice of its
+  own. Not verified here: Cloudflare's documentation could not be reached from
+  where this was written.
+
+`make validate` checks the file as rendered, the contact's form and the date;
+that the router takes `/.well-known/security.txt` on both names, from a LAN
+address, and no other path on `www`; and that `config-render` renders the
+tree into the directory the server mounts, read-only. `make smoke` asks the
+server itself and fails a file that differs from the render, one that no
+longer carries `.env`'s values, the wrong media type and an expiry inside 14
+days. Uptime Kuma's "security.txt" monitor asks it every minute.
+
+## A second factor for every login
+
+Authentik's default authentication flow runs an MFA stage that, as shipped,
+waves through any account that has no device: the second factor is optional
+per user, and an account created without one never meets it.
+`config/static/authentik/blueprints/require-mfa.yaml` changes that one stage.
+Mounted into the worker at `/blueprints/custom`, it sets
+`default-authentication-mfa-validation` to **force enrolment**: an account with
+no device must register a passkey (WebAuthn) or TOTP before its login
+completes, and every login after presents one. Recovery codes count as a
+device, and are added from each user's own settings.
+
+It reaches everything that signs in through Authentik: forward auth on
+`chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
+and the OpenID clients, Jellyfin's SSO plugin, Homarr and the personal VM's
+four, and the invitation flow, which runs
+the same stage before a new account's first session begins. Tested against
+2026.8.3: a first login was stopped at the stage, offered WebAuthn or TOTP,
+enrolled TOTP, and completed; an edit to the stage was caught by the smoke
+check and undone by `scripts/authentik-blueprints.sh`.
+
+The stage only asks where it runs, so the check reads that too: the brand
+answering for `auth.${DOMAIN}` must sign people in through
+`default-authentication-flow`, which must run the stage before it logs anyone
+in, and every policy on that flow or its stages must be the one Authentik's
+own blueprint binds there, code and all. A binding deleted, a policy edited to
+`return False` or the brand pointed at another flow each left every login
+without a second factor while the old check passed; each is now named, and an
+apply restores all but an added policy, which is removed by hand.
+
+Two consequences to plan for:
+
+- **The worker applies the blueprint when its file changes, not otherwise.**
+  An edit to the stage in the admin UI stands until then. `make smoke` reads
+  the live stage every day, and `make reload`, or
+  `./scripts/authentik-blueprints.sh` alone, applies it again.
+- **A lost device locks its owner out, the administrator included.** Keep
+  recovery codes, and know the way back in that bypasses every flow:
+  `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
+  prints a login link valid for 15 minutes (the number is minutes at
+  2026.8.5). Once `akadmin` is deactivated, name your own administrator
+  instead: a deactivated account cannot sign in. Jellyfin keeps one local
+  administrator of its own for the same reason (the media VM's
+  docs/04-security.md).
+
+The media VM's LDAP outpost, whose binds could not enrol a device, is
+retired: Jellyfin signs in through its SSO plugin, and devices by Quick
+Connect. What an install made for it in Authentik is deleted by hand
+(docs/01-install.md, Post-install, step 4).
+
+## Who reaches what
+
+Forward auth answers two questions, and Authentik holds both answers. Which
+provider a request belongs to is decided by its host: each route that carries
+forward auth has a provider of its own, in *forward auth (single
+application)* mode, so each session cookie is the host's alone and never
+reaches another name in `${DOMAIN}` - the DMZ's `www` included. Who that
+provider admits is decided by its application's bindings, and an application
+with none admits anyone who can sign in. That is the hole an invitation would
+open on its own: a household member, signed in for Jellyfin, is inside
+`admin-only`'s range too whenever they are at home inside `${ADMIN_SUBNET}`, or
+on a peer inside `WG_ADMIN_SUBNET`, and would reach Sonarr, Proxmox and
+Dozzle.
+
+```mermaid
+flowchart LR
+  REQ(["a request to a route<br/>with forward auth"]) --> P{"does the embedded outpost<br/>have a provider for its host?"}
+  P -->|"no"| NF(["404"])
+  P -->|"yes"| S{"a session<br/>for this host?"}
+  S -->|"no"| IN["sign in at auth.${DOMAIN}:<br/>password, then a second factor"] --> B
+  S -->|"yes"| B{"the application's bindings"}
+  B -->|"gateway-admins or personal,<br/>and a member"| OK(["the route"])
+  B -->|"gateway-admins or personal,<br/>and not a member"| NO(["access denied"])
+  B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
+
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
+  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's five hosts<br/>and its four OpenID clients"])
+```
+
+`config/static/authentik/blueprints/access.yaml` therefore binds every
+`chain-admin` application to `gateway-admins`, every `chain-personal`
+application to `personal`, and leaves unbound only those whose chains,
+`chain-authenticated` and `chain-household`, mean anyone who can sign in:
+`api.${DOMAIN}`, `mediahub.${DOMAIN}`, where Homarr's own sign-in then
+decides who gets a board, and the apps VM's `search`, `pdf`, `tools`,
+`chef`, `paste`, `convert` and `watch`. `personal` is the couple, given by
+hand under Directory, Groups, never by an invitation, and holding no
+administrator unless one is added the same way: administering the network is
+no reason to read the budget. The personal VM's four OpenID clients admit
+`personal` alone as well, so either gate holds should the other be loosened.
+`make validate` fails a `chain-admin` router whose application admits anyone
+else, a `chain-personal` router whose application admits anything but
+`personal`, a router on another chain but `chain-admin` that forwards to
+`${VM_PERSONAL_HOST}`, a router
+with forward auth and no provider - which answers 404 rather than opening,
+observed - and a provider with no router. It also fails a route on a looser
+chain that shares a host with a `chain-admin` route, since both share that
+host's provider and bindings. The one route exempt is `authentik-outpost`,
+which answers `/outpost.goauthentik.io/` on every host on `chain-identity`, so
+to the whole LAN; it carries no forward auth and needs no binding. There a
+forward-auth provider answers its sign-in, callback and sign-out endpoints,
+the forward-auth ones being left to the host's own router, and 404 for
+anything else: it passes nothing on to the application
+(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.5). A session it
+issues is used only through the host's own route, behind `admin-only`.
+`make validate` also fails a household group placed under `gateway-admins`:
+a group binding admits the members of every group below the
+bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
+member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3). For
+the same reason it fails `personal` under any group, any group under
+`personal`, and an invitation that puts people in it.
+`make smoke` compares Authentik's live bindings and group parents with the
+files, so a binding or a parent added in the UI is named; an apply adds them
+and never removes one, so such a binding or parent is removed by hand.
+Tested against 2026.8.3: a member of `jellyfin-users` alone was refused
+Sonarr and admitted to the DMZ API and to Jellyfin; `akadmin`, in
+`gateway-admins` alone, was admitted to Sonarr and Proxmox and refused
+Jellyfin.
+
+Every provider also has `intercept_header_auth` off, as upstream advises where
+the application reads `Authorization` itself, which the \*arrs' and Proxmox's
+own logins do. That setting does not decide who signs in: the 2026.8.5 outpost
+takes an `Authorization` header as credentials either way, and a Basic app
+password there signs in with no second factor
+(`src/outpost/proxy/auth.rs:226-269`; run on 2026.8.3, with the setting off).
+So Traefik never sends the outpost one. The `authentik` middleware passes it
+the session cookie, `User-Agent` and Traefik's own `X-Forwarded-*` headers
+alone, and the outpost's router leaves the forward-auth endpoints under
+`/outpost.goauthentik.io/auth/` to each host's own router, where a client's
+header would otherwise reach them directly. The application still receives the
+header. `make validate` fails either undone. And every provider states no
+unauthenticated paths, no cookie domain and no sign-in flow of its own: a path
+in `skip_path_regex` is answered with no session at all, a cookie domain hands
+one host's session to every name under it, and a provider's own flow replaces
+the brand's. `make smoke` fails any of the three, whoever set it.
+
+That compares settings. `make smoke` also asks the outpost itself, at
+`authentik-server:9000` with the forwarded headers the `authentik` middleware
+sends, for every forward-auth host the blueprints declare: with no session,
+with the session cookie it issued but its signature altered, and with that
+cookie as issued, whose session never signed in. Each must be sent to sign in
+at `auth.${DOMAIN}`, and each answer carries the session cookie again: the
+altered one must come back with a new session id, since the outpost keeps an
+id only when the cookie's signature verifies, and the issued one with its own
+id, without which the first proves nothing. A 200 is a route open to anyone
+who reaches it, and a 404 a host the outpost has no provider for; both fail.
+It asks the outpost rather than the route because from the Pi a request
+through Traefik meets `lan-only` or `admin-only` first; `client-check.sh` sees
+the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
+2026.8.3 with these blueprints: all seventeen hosts were sent to sign in all
+three ways, the altered cookie given a new session and the issued one keeping
+its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
+out of the outpost, failed the check. Against 2026.8.4, and again against
+2026.8.5, the same check sent all thirty hosts to sign in all three ways.
+
+**Invitations are the only way in.** `make invite` creates a single-use,
+expiring link to `household-enrollment`, a flow that refuses anyone without
+one: a new account chooses its password under Authentik's password policy,
+enrols a second factor, and joins `jellyfin-users`, which Jellyfin and Homarr
+admit; like every account, it also passes forward auth on `api.${DOMAIN}`,
+`mediahub.${DOMAIN}` and the apps VM's seven hosts, which are bound to no
+group, and `make invite` names them. It never joins `personal`, which the
+couple's apps admit alone and an administrator gives by hand, so no link,
+leaked or forwarded, reaches the finances. Its username is lower-case
+and unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`:
+the SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
+case, so a bare name could land on another member's account or on Jellyfin's
+local administrator. Tested: without an invitation, with an expired one, and
+with one already opened, the flow refused; a weak password was refused at the
+prompt. The link is spent when it is first opened, so a preview that fetched
+it would spend it - but the flow's page is a script that fetches nothing until
+a browser runs it, and no one outside the house can resolve its name.
+
+## Authenticating services on the Proxmox host
+
+Yes — forward auth works across machines, because it does not run where the
+service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
+(`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
+first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
+then asks Authentik locally, and proxies onward on any 2xx answer
+(`pkg/middlewares/auth/forward.go:300` at v3.7.17). The outpost sends one, a
+bare 200, only for a request carrying a valid session for that host's
+provider, and `access.yaml` lets only `gateway-admins` obtain one for that
+application; anything else gets a redirect to sign in, a 401 or an error. The
+same holds on every VM's routes, with the chain and the binding each VM's
+routes take: an \*arr UI on `chain-admin` is protected identically to Dozzle
+on the Pi, a personal app on `chain-personal` admits the group `personal`
+alone, and an apps VM utility on `chain-household` anyone who can sign in.
+The VM never sees an unauthenticated request and needs no Authentik awareness
+of its own.
+
+Two conditions make that true rather than merely intended:
+
+1. **The VM must not be directly reachable.** If `${VM_APPS_HOST}:8080`
+   answers anyone on the LAN, the authentication is decorative — anybody
+   simply skips Traefik. Each VM's own firewall holds its published ports to
+   `${PI_LAN_IP}` alone: the media VM's
+   `config/templates/nftables/media.nft.tmpl`, the apps VM's
+   `apps.nft.tmpl` and the personal VM's `personal.nft.tmpl`, each with
+   Proxmox's firewall around the VM besides. The chain they use matters:
+   every published port belongs to a container, the \*arrs and Jellyfin as
+   much as Actual or SearXNG, so its traffic is DNAT'd and **forwarded**,
+   never reaching `input`. Filtering it in `input` looks right and enforces
+   nothing. Each VM's ruleset therefore drops non-Pi traffic to a published
+   port in `forward`, hooked ahead of Docker's own rules, and uses `input`
+   only for the host services — SSH — that genuinely terminate there.
+   WireGuard peers are the case the VM cannot judge: masqueraded, they
+   arrive as `${PI_LAN_IP}`, so `gateway.nft` stops them on the Pi instead,
+   at every private address, every VM included, on every port, SSH among
+   them (docs/02-networking.md). A VM you proxy needs nothing more on the Pi
+   for peers; give it the VM-side rules, and verify both from a LAN host that
+   is not the Pi, and from a WireGuard peer, rather than assuming it.
+2. **Trust the proxy, not the client.** Authentik passes identity in
+   `X-authentik-*` headers. Those are only meaningful because Traefik is the
+   sole path in; a VM that also accepts direct traffic can be handed forged
+   headers. Condition 1 is what makes condition 2 safe.
+
+   Being the sole path in is necessary and not sufficient. ForwardAuth
+   overwrites only the dashed form of each `X-authentik-*` header, while Go
+   treats `X_authentik_username` and `X.authentik.username` as different
+   headers — and a Django, PHP or CGI backend reads all three as
+   `HTTP_X_AUTHENTIK_USERNAME`. Run against Traefik v3.7.13 with a stand-in <!-- not a pin -->
+   auth server asserting `alice`: at Traefik's default, a client sending
+   `X_authentik_username: admin` had it delivered beside the real header. So
+   every entry point sets `aliasHeadersStrategy: delete`, which strips any
+   request header whose name holds a character other than a letter, digit or
+   dash before routing; with it, only `alice` arrived. `validate.sh` fails an
+   entry point without it.
+
+### Where forward auth does not fit
+
+Forward auth intercepts at the proxy, so it works for anything a browser drives
+and breaks anything a non-browser client drives. An API call, a mobile app, or a
+TV client cannot follow an interactive OIDC redirect — it receives a login page
+where it expected JSON, and fails without a useful error.
+
+For a media server this is the normal case rather than an edge case. Three
+workable answers, in order of preference:
+
+- **Native OIDC in the application.** Jellyfin's SSO plugin, and most modern
+  apps, authenticate against Authentik directly as an OIDC provider. Traefik
+  then applies `chain-internal` only, and the application enforces identity for
+  every client type. This is the correct answer where it is available, and it
+  is this build's answer for Jellyfin: media/ installs the plugin, a
+  browser signs in through Authentik with its second factor, and a television
+  or phone app signs in by Quick Connect, approved from that session. Homarr,
+  used only in a browser, has both: its own sign-in through Authentik, and
+  forward auth on `chain-household` in front of it.
+- **Reach it over WireGuard.** Clients on the VPN hold a key on the device,
+  which is why nothing here is published at all. The tunnel is the way in to
+  the routes, and nothing more; it does not replace the login.
+- **Split the router by path** — API and streaming prefixes on one chain, the
+  web UI on another. Available, but rejected in this build: every exempted
+  prefix is a prefix trusted to the application, and the list drifts as the
+  application is updated.
+
+The personal VM's Actual, Ghostfolio, Wallos and linkding take the first
+answer and keep forward auth too, as Homarr does: each signs its partner in
+through an OpenID client of its own, and forward auth, bound to `personal`
+like the client, keeps what each leaves open to a first visitor out of the
+household's reach. Monica, which has no OpenID sign-in, keeps its own password
+and second factor behind forward auth. The cost is the one above, accepted
+rather than carved out: linkding's browser extension and phone apps, Monica's
+CardDAV and CalDAV, and every one of those apps' APIs from anything but a
+browser get a sign-in page (AGENTS.md §7.32).
+
+### Reaching the media stack from outside
+
+Yes, over WireGuard, and the path is worth stating explicitly because several
+things have to line up:
+
+1. Peer connects to the Pi on UDP `${WG_PORT}`; `wg0` lives in the host
+   namespace, so the peer keeps its `10.8.0.x` address.
+2. Peer DNS is AdGuard, which rewrites `*.${DOMAIN}` to `${PI_LAN_IP}`, so
+   `media.${DOMAIN}` resolves to the Pi rather than to a public address.
+3. Traefik's `lan-only` allowlist sees the real `10.8.0.x` source and admits it.
+4. Traefik proxies to `${VM_MEDIA_HOST}`, whose firewall accepts those ports
+   only from `${PI_LAN_IP}`.
+
+Each of those is the only way through. The Pi drops a peer to
+`${VM_MEDIA_HOST}` itself, SSH included, so `media.${DOMAIN}` is the one door,
+and the admin apps behind `chain-admin` open from away only on an
+administrator's own device, inside `WG_ADMIN_SUBNET`, after Authentik
+(docs/02-networking.md, Administering from away).
+
+Step 3 is the fragile one, and it has now been made deterministic:
+`userland-proxy` is set to `false` in `/etc/docker/daemon.json`. With the
+userland proxy enabled — the default on many installs — Docker can rewrite the
+source of traffic entering a published port to the bridge gateway, at which
+point every VPN peer looks like `172.28.0.1`, `lan-only` denies the request, and
+CrowdSec cannot distinguish one client from another. This is a quiet failure
+that only appears under specific kernel and Docker combinations, so it is
+pinned rather than hoped for.
+
+MSS clamping (`tcp option maxseg size set rt mtu`) is applied in the forward
+chain. Without it, a PPPoE or otherwise reduced-MTU uplink combined with the
+1420-byte tunnel MTU produces exactly the symptom people misdiagnose for hours:
+web pages load, small requests succeed, and video playback stalls.
+
+### Streaming through the Pi
+
+`responseForwarding.flushInterval: 100ms` is set on the media service so
+progressive playback is not buffered by the proxy. Bear in mind that every byte
+crosses the Pi's single gigabit interface twice — inbound from the VM, outbound
+to the client. Direct-play to two or three clients is comfortable; a household
+of remote transcodes is not, and in that case give Jellyfin its own path rather
+than proxying it.
+
+
+## Dozzle
+
+Live container logs at `logs.${DOMAIN}`, behind `chain-admin` — the admin
+range or an administrator's peer, *and* an Authentik session. Logs contain request paths, hostnames, error traces
+and occasionally tokens; the panel is treated as an admin surface, not a
+convenience.
+
+It reads Docker through a proxy of its own, `dozzle-socket-proxy`, which
+serves the reads it makes and refuses every write, with
+`DOZZLE_ENABLE_ACTIONS: "false"` as well, so the viewer cannot start, stop or
+restart anything; and it sits on a network only Traefik and Uptime Kuma share
+("Dozzle's network", below). The container itself runs `read_only`, with a
+tmpfs for `/tmp` and one for `/data`, where Dozzle keeps UI preferences —
+without it every settings change failed with EROFS at ERROR level, which Vector
+then archived. From v11 that directory can also hold a session secret and a
+user reference, and from v11.1 `dozzle.yml`, `users.yml` and an auto-update
+marker. None is written here: the first two belong to the `simple` auth
+provider, which this deployment does not use, and the rest are written only by
+the setup wizard or by auto-update, as is the agent certificate pair v11.3 can
+add. One file is there before Dozzle starts: `dozzle.yml`, mounted read-only
+from `config/static/dozzle/`, holding comments alone, for the reason below.
+
+The wizard is the part that needs deciding. From v11.1, a start whose `/data`
+is empty opens a 15-minute window in which anyone who reaches Dozzle may write
+`dozzle.yml` and `users.yml` through `/api/setup` — create an account, switch
+the auth provider, turn on the shell — and ask Dozzle to restart itself. v11.3
+adds two steps that no variable locks: attaching a remote agent, which has
+Dozzle dial whatever address it is given and keep it, and minting an agent
+certificate with its private key. Anyone who reaches Dozzle is Traefik's
+callers past `chain-admin` and Uptime Kuma, the one other container on
+`gw_logs`, and no process on the Pi but root's, through Docker, since
+`gateway.nft` drops this host's own traffic to its port; until 2026-10-17 it
+was every container on `gw_edge` and `gw_socket`, and every local account,
+as well. Upstream's guarantee that "a reboot or an
+image update can't open it" assumes `/data` is a volume. Here it is a tmpfs,
+so every start would be a fresh install.
+
+So `/data` is never empty. `config/static/dozzle/dozzle.yml`, comments alone, is
+mounted read-only at `/data/dozzle.yml`, and Dozzle takes a `/data` holding any
+file but a dotfile for an earlier install's, for which no window opens. Every
+write to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Run
+against v11.3.0 without the file, an anonymous request attached an agent (201),
+minted a certificate (200) and wrote the auto-update policy (204); on this
+stack's own definition, with the file, `/api/setup` reports the window shut and
+every setup route answers 403, at v11.3.0, at v11.3.2 and again at v11.3.4.
+From v11.3.2 the auto-update schedule stays writable after the window closes,
+with no login, while actions are on, and v11.3.4's clean-up schedule
+(`autoPrune`: unused images, stopped containers and build cache on every host)
+follows the same rule; actions are off here, and the update schedule, the
+update policy and the clean-up schedule each answered 403 as well. Six of the
+settings the wizard writes — `DOZZLE_AUTH_PROVIDER`, `DOZZLE_ENABLE_ACTIONS`,
+`DOZZLE_ENABLE_SHELL`, `DOZZLE_AUTO_UPDATE`, from v11.3
+`DOZZLE_UPDATE_CONTAINERS`, and from v11.3.5 `DOZZLE_AUTO_CLEANUP` — stay set
+by environment as well, which locks each and has the wizard answer 409 for it.
+Until v11.3.5 the clean-up schedule had no variable, and only the shut window
+and actions off held it; its scheduler still does not start with actions off.
+Those were the whole defence at v11.1.1, where an anonymous request had created
+an account (201), written the shell setting (204) and had its restart accepted
+(202) before them. Their values restate the defaults, but for
+`UPDATE_CONTAINERS`'s `off`, which changes nothing while actions are off.
+`validate.sh` asserts the mount, the file and all six, and `make smoke` asks
+the running Dozzle whether its window is shut. `DOZZLE_DISABLE_SETUP_WIZARD` is
+not set: it hides the wizard's page and locks nothing. What the `none` provider
+still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
+v11.0 did, and Dozzle's own bridge reaches no internet to link through.
+
+Two things it would do on its own are off. The image-update check that arrived
+in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`; its first Docker call is
+`GET /images/{id}/json`, which its proxy refuses (`dozzle.cfg` allows no image
+path), so at its default it fails on every container view.
+`DOZZLE_IMAGE_CHECK_MODE: "off"` removes the endpoint and the UI affordances;
+the repair is not allowing images in `dozzle.cfg`, which would widen the proxy
+and have an admin container send HEAD requests to public registries. v11 added
+a second call the proxy refuses — `ServiceList`, reached from the container
+list — and that one needs nothing done: it returns early unless the host is a
+swarm manager, and logs at Debug rather than ERROR, so it never fires here and
+never reaches the archive. Allowing services would be the same mistake as
+allowing images, for a feature this host cannot use at all. v11.1 adds a
+third: `GET /api/setup`, fetched whenever Settings or the wizard opens,
+inspects Dozzle's own image for the auto-update panel, and Dozzle discards the
+refusal without logging it. Nothing needs doing. v11.3 adds a fourth,
+`GET /system/df` for volume sizes, at most every 20 minutes while a page is
+open; Dozzle logs the refusal at Debug and shows no reclaimable space, and
+allowing it would be the same mistake again.
+
+v11.1 is also a security release that does not say so: `GHSA-v879-vjhp-gmhc`,
+a stored XSS in the log viewer (CVSS 6.1, affected "<= 11.0.1", no CVE), let
+any process able to write a container log forge Dozzle's URL markers around a
+`javascript:` URL, which the viewer rendered as a live link. Its release notes
+call the fix "URL marking improved in logs". v11.3.0 closes a smaller gap
+without saying so either: v11.1.1 resolved Dozzle Cloud's host for a
+`/api/cloud/callback` carrying any token, a GET any page could have a browser
+send, where v11.3.0 first checks for a state it issued.
+
+And `DOZZLE_RELEASE_CHECK_MODE` is `manual` because at its default
+the container fetches Dozzle's own GitHub releases from the Pi every hour —
+`make check-tags` does that on demand, for every pin, and this is the same
+choice already made for Authentik with `AUTHENTIK_DISABLE_UPDATE_CHECK`. It is
+`manual` rather than `off` because `off` is not a value that option accepts:
+Dozzle's `main.go` exits fatally on anything but `automatic` or `manual`, which
+would have turned a disabled feature into a crash loop. `manual` fetches only
+when someone clicks the announcements button.
+
+Adding Dozzle once required `INFO=1` on the shared socket proxy, which it uses
+to label the host, and its stats a place in the proxy's container paths. Its
+own proxy serves both now, and the shared one opens neither, nor the network
+list, which only Traefik's Swarm provider asks for: Traefik and Vector call
+`_ping`, `version`, `events`, the container list and a container's `json` and
+`logs`, read from source and observed through the proxy at `info` (AGENTS.md
+§7h).
+
+`CONTAINERS=1` is the larger one, and it used to be recorded as less than it
+was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
+`archive` and `export` there — any file in any container, volumes and bind
+mounts included — and `attach/ws`, a stdin into one. The proxy runs upstream's
+own template with one block added, refusing everything under `/containers` but
+the list and a container's `json` and `logs`, which is all Traefik and Vector
+call. `make validate` holds the rest of the template to upstream's, and
+`make smoke` asks the running proxy (AGENTS.md §5). Inspect still returns each
+container's environment, so a secret passed as an environment variable is
+readable by both, and by Dozzle through its own proxy.
+
+### Dozzle's network
+
+Dozzle asks no one to sign in (`none`): Traefik's `chain-admin` is its whole
+authentication, and anyone who reaches its port directly passes it. Whoever
+does reads every container's logs, here and through its agents, pushes
+notification rules its agents run, and could link a Dozzle Cloud account. So
+it shares a network with nothing but what must reach it:
+
+- **`gw_logs`**, `internal`, holds Traefik, whose route reaches it, Uptime
+  Kuma, whose monitor does, and Dozzle. An internal network is nobody's way
+  out and nobody's default route, so Traefik's and Kuma's traffic leaves by
+  `gw_edge` as before.
+- **`gw_dozzle`** holds Dozzle alone, for dialling its agents and remote hosts.
+  `gateway.nft` lets it reach the VMs' addresses on 7007, an agent's port, and
+  2375, a remote Docker API's, and nothing else: no internet, so no Dozzle
+  Cloud and no notification leaving the house, no other LAN host, and no DNS,
+  since every address it dials is a VM's, written out. `make validate` fails
+  an agent or remote host anywhere else.
+- **`dozzle-socket-proxy`**, with no network, answers it on a Unix socket on
+  `gw_dozzle_socket`, which the two of them alone mount: the container list, a
+  container's `json`, `logs` and `stats`, the event stream, and the daemon's
+  ping, version and info, and 403 for everything else
+  (`config/static/socket-proxy/dozzle.cfg`). So Dozzle is off `gw_socket`,
+  where Traefik, Vector and the shared proxy are, and that proxy serves it
+  nothing. It holds 4000 connections, upstream's number: Dozzle keeps one per
+  running container for six hours after a page asked for stats, and one per
+  container for each host or stack page open, and at 64 three pages filled
+  it and failed Dozzle's health check (observed).
+- **This host's own traffic** to Dozzle's port on either bridge is dropped in
+  `gateway.nft`'s output chain. wg-easy, in the host's namespace, and any local
+  account would otherwise open it at Dozzle's address: Docker's isolation
+  covers forwarded traffic alone. Root still reaches it through Docker.
+
+Until 2026-10-17 Dozzle sat on `gw_edge` and `gw_socket`, where Squid,
+AdGuard, Authentik's server, Vector, Homepage, security.txt and the shared
+proxy reached it directly. `make validate` fails any other service on either
+network, Dozzle on any other, `gw_logs` made without `internal`, and every
+departure from the proxy's shape and policy; it walks `gateway.nft` for
+`gw-dozzle` as it does for `gw-ddns`; and it fails an Uptime Kuma monitor or a
+Homepage status that asks a container on no network it shares, which is why
+Homepage's Dozzle tile shows no status and its tile in Containers shows its
+health. `make smoke` asks the running bridges: throwaway containers on
+`gw_edge` and `gw_socket` must reach Dozzle neither by name nor at its address,
+and the proxy's socket must answer each read and refuse each write.
+
+### Dozzle's agents
+
+Dozzle shows another host's containers through an agent there: Dozzle's own
+binary, run as `agent`, serving the container list, each container's logs,
+stats, events and inspect over gRPC on 7007. The media VM runs one, with its
+`logs` profile on (media/docs/04-security.md). Two things make
+that safe, and neither is the agent's doing.
+
+**A pair nobody else holds.** Hub and agent authenticate each other with one
+certificate pair: each presents it and trusts its certificate alone, so the
+pair is the credential. Without one configured, Dozzle presents the pair built
+into every copy of its image, which anyone holds. `scripts/dozzle-pair.sh`
+makes this deployment's own, an Ed25519 key and a self-signed certificate for
+five years, as Dozzle's `generate-certs` does but starting the moment it is
+made, where Dozzle's starts an hour back, into `.env` as `DOZZLE_AGENT_CERT`
+and `DOZZLE_AGENT_KEY`; setup's env step runs it, and `make dozzle-pair` does
+for an older `.env`. The same two lines go into each agent VM's `.env`: one
+pair serves every agent, so whoever holds one agent VM's `.env`, or is root
+there, reads every other agent's containers as well. `host-prep.sh` writes them
+out as root's files in `/etc/selfhost-gateway/dozzle-pair/`, the key 0600,
+which Dozzle binds read-only: never its environment, where Traefik and Vector
+would read the key through container inspect. A new pair changes Dozzle's
+`selfhost.dozzle-pair` label, so the next `make reload` recreates it on the new
+files; `make dozzle-pair RENEW=1` makes one, and every agent refuses this Pi
+until its VM's `.env` has the new pair and its `make reload` has run.
+
+**An agent that can only read.** The agent does whatever a hub holding the
+pair asks: start, stop, remove, update, exec, attach and prune are each one
+call, carried out as asked (from v11.3.3 each is logged as an `agent audit`
+line with the caller's address and certificate hash, and still allowed), and
+Dozzle's actions and shell switches live in the hub. So the agent reaches
+Docker through a socket proxy whose own policy allows the reads it makes and
+refuses everything else; a hub with actions
+on, holding the pair, was refused a stop, a restart, a remove and an update on
+the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007 and drops
+what the agent's network sends out of the VM, so the Cloud link a hub hands its
+agents reaches nothing from there, and a notification webhook, which Dozzle
+sends to any private address, reaches only Homarr and Jellystat on that
+network, whose ports the Pi's containers reach already.
+
+`DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
+`|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
+media directory beside this one, `make validate` fails an agent that runs there
+and is not named here, one named here that does not run, a pair that differs
+between the two `.env` files, an agent running on another Dozzle release than
+this one, and an agent port with no Uptime Kuma monitor; `make smoke` holds the
+pair's files to `.env` and Dozzle's label to both, and asks each named agent,
+with Dozzle's own `agent-test` from inside `gw-dozzle`, whether it accepts this
+pair and which release it runs.
+
+What it costs: inspect carries each container's environment, so every secret
+the media VM passes as an environment variable, the \*arrs' keys and its
+databases' passwords among them, sits in Dozzle's memory here, beside the Pi's
+own. Its VPN key does not: gluetun reads it from a file only root reads there,
+and inspect shows the path (media/ AGENTS.md section 5). Dozzle shows
+the names of those variables and never their values while its shell is off,
+which `make validate` holds, since the `none` provider gives every caller the
+shell's role; the values are reachable by whoever runs code as Dozzle or as
+root on the Pi (AGENTS.md §7.40). And whoever reaches Dozzle reads the media
+VM's containers' logs as it reads the Pi's, and pushes notification rules its
+agent runs: the administrators past `chain-admin` and Uptime Kuma, no other
+container, and no process on the Pi but root's ("Dozzle's network", above;
+AGENTS.md §7.41).
+`DOZZLE_REMOTE_HOSTS`, a remote Docker API, stays for a host that cannot run
+an agent, and offers none of this: no credential, and every call Docker
+serves.
+
+## Vector — the archive Dozzle is not
+
+Dozzle is a live view over the Docker API. It stores nothing, so a container
+recreated at 03:00 takes its history with it, and the Traefik access log grows
+until the disk objects. Vector fills both gaps and does nothing else:
+
+- it tails the same `/var/log/traefik/access.log` CrowdSec parses, read-only,
+  and collects container logs through the socket proxy (all `GET`, so `POST=0`
+  still holds);
+- it passes each container line once: `docker_logs` sends a followed
+  container's last line again and again as it exits, and `container_once`
+  drops a line it has already passed from the same container, stream and
+  Docker stamp;
+- it writes compressed, day-partitioned NDJSON to `gw_logs_archive`, one file
+  per stream;
+- with `LOG_REMOTE_URL` and `LOG_REMOTE_TOKEN` set it also ships off-box. That
+  sink is a guarded template: it is not rendered unless both are present, and
+  it is deleted from the config volume if they are cleared, so a disabled sink
+  cannot linger as stale configuration.
+
+Grafana and Loki are not here either, on the Pi or on a VM, and nothing
+here needs them: Dozzle is the live view of the Pi's containers and, through
+its agent, the media VM's, Vector the Pi's archive, Uptime Kuma and the
+heartbeat the alerting. Measured on
+2026-10-17, Loki, Grafana and Alloy took about 355 MiB at a test host's
+light load, before any retention, and 3.1 GB of images, which neither the
+Pi beside Authentik nor the Proxmox host's 16 GB has to give (AGENTS.md §5,
+which says what would change that, and how they would go in).
+
+Rotation of the live access log is a host job, installed by
+`scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
+access log on `SIGUSR1`, and the only way to send that signal is
+`docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`) — as it
+should. `copytruncate` would avoid the host dependency, but it exists for a
+program that cannot be told to reopen its log, and it loses whatever is written
+between the copy and the truncation. Traefik appends, so a truncated file stays
+dense; it is that window, not a sparse file, that rules it out.
+
+Vector reads the renamed file to its end before letting go, so it keeps every
+line. CrowdSec does not: its tailer (nxadm/tail v1.4.11, `ReOpen`) closes the
+file at the rename and waits for the new `access.log`, so its log scenarios
+never see what Traefik writes between logrotate's rename and the postrotate's
+`USR1`, the time of two docker calls, once a day. AppSec is unaffected, since
+it sees each request from the bouncer rather than from the log. The loss is
+accepted: having CrowdSec also read `access.log.1` would make it read a whole
+day again at the next rotation. The same happens, more widely, at every start
+of the agent, which opens the access log at its end (AGENTS.md §5): requests
+logged while `gw-crowdsec` is stopped, recreated or restarting are never
+analysed.
+
+The same script installs the archive prune timer (`LOG_RETENTION_DAYS`) and the
+weekly restore drill. Raising the retention means re-running it, because the
+value is baked into the unit.
+
+Do not change the access log's path or format without updating
+`config/static/crowdsec/acquis.yaml` and the Vector source — CrowdSec's
+detection depends on both.
+
+To see a Proxmox VM's containers in Dozzle, run Dozzle's agent there
+("Dozzle's agents", above): the media VM has one, its `logs` profile. A
+remote Docker API remains for a host that cannot run an agent, with none of
+the agent's credential or limits. For that, run a socket proxy on the VM,
+listening on 2375, the one port besides an agent's 7007 that Dozzle's bridge
+reaches on a VM ("Dozzle's network", above), and set:
+
+```
+DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.23:2375|personal
+```
+
+Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
+a full host compromise waiting to happen, so the VM-side proxy must be bound to
+the VM address and firewalled to the Pi exactly as the service ports already
+are. Confine it the way the Pi's is: with the image's own template,
+`CONTAINERS=1` hands whatever reaches it every file in every container on the
+VM. The Pi's copy, `config/static/socket-proxy/haproxy.cfg.template`, fits only
+a proxy at the same tag, v0.5.0: it is that tag's `haproxy.cfg`, and its
+`bind ${BIND_CONFIG}` is filled in by that tag's entrypoint, from
+`DISABLE_IPV6`. A VM proxy at another tag carries its own copy, taken from its
+tag, with the marked block added; either way its block must keep a
+container's `stats`, which Dozzle reads and the Pi's copy no longer serves,
+and its environment `INFO=1`, which Dozzle asks every remote host for at
+start, logging an error without it.
+
+## Uptime Kuma — what watches between the checks
+
+`make smoke` runs once a day and `make validate` only when asked. Uptime Kuma,
+at `status.${DOMAIN}` on `chain-status`, checks every minute and alerts through
+`ALERT_URL`.
+
+**Declared, not clicked.** Kuma keeps its monitors in its own SQLite database,
+with no configuration file and deliberately no API for writing them: its UI
+speaks socket.io. `scripts/uptime-kuma.sh` speaks the same protocol, from inside
+the container with the client Kuma ships, and makes Kuma hold exactly what
+`config/templates/uptime-kuma` declares: the admin account on an empty database,
+the settings, the `ALERT_URL` channel, every monitor and the status page below.
+Setup and `make reload` run it, `make smoke` compares, and
+`make monitors CHECK=1` does so by hand. A monitor it manages carries the tag
+`declared`, valued with its key, so one renamed in the UI is renamed back rather
+than duplicated; one without the tag was made by hand and is left alone. A
+monitor paused in the UI stays paused.
+
+**What each monitor asks.**
+
+- A route's monitor asks the route's backend, where Traefik forwards. From the
+  Pi every route answers 403, because the Pi's own connections arrive from a
+  bridge address that `lan-only` refuses, so a check through Traefik would show
+  only that Traefik answers. `make validate` fails a monitor asking any other
+  address than its router forwards to, and a router with neither a monitor nor
+  a reason under `unmonitored`.
+- The certificate monitor alone goes through Traefik, to `auth.${DOMAIN}`, and
+  accepts the 403 `lan-only` gives after the handshake: the certificate is its
+  point. The containers resolve through public resolvers, where the private
+  zone has nothing, so that name is pinned to `${PI_LAN_IP}` in Kuma's
+  `extra_hosts`. It warns 21, 14 and 7 days before the wildcard expires, and
+  before `${DOMAIN}`'s registration lapses, which would end every renewal. The
+  second needs the TLD's registry to answer RDAP, and the monitors step turns it
+  on only where Kuma can look the TLD up.
+- AdGuard's rewrite and its recursion are asked at `${PI_LAN_IP}:53`, the
+  address the LAN uses; with failover on, at `${DNS_VIP}` and the standby too.
+- While `CF_DDNS_API_TOKEN` is set, `${WG_HOST}` is asked at `1.1.1.1`, a
+  public resolver, since AdGuard may answer it with a rewrite: a record
+  deleted, or its zone moved or lapsed, shows there and not at home. Kuma
+  cannot know the WAN address, so a stale record still answers; `make smoke`
+  compares it with the address the DDNS updater last set. `make validate`
+  fails the updater turned on without a dns monitor that asks a public
+  resolver for `WG_HOST`.
+- A VM's monitor is named for its service in that VM's repository, waits for
+  its profile in that VM's `COMPOSE_PROFILES` copied here — `MEDIA_PROFILES`,
+  `APPS_PROFILES` or `PERSONAL_PROFILES`, each read for its own group alone —
+  and asks what that service's own healthcheck asks, at the port the VM
+  publishes it on. `make validate` compares all three against each sibling
+  checkout it can see.
+- Each scheduled job reports success to a push monitor from its unit's
+  `ExecStartPost`, and the monitor goes down once the job's period and a margin
+  pass in silence: `OnFailure=` reports a job that fails, this one that stopped
+  running. The token is derived from `UPTIME_KUMA_PASSWORD` and the unit's name
+  rather than stored, and reaches Kuma through `docker compose exec` on stdin,
+  never in an argument. It lets its holder mark that one job done and nothing
+  else, and Kuma publishes no port, so only the Pi or a container on `gw_edge`
+  could present one.
+
+**The status page.** The monitors step keeps one status page too, at the slug
+`config/templates/uptime-kuma` declares (`gateway`): every declared monitor, by
+group, with no URL, tag or certificate shown. It is how the admin dashboard's
+Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
+anything that reaches Kuma, naming each monitor, its type and whether it is up,
+never a URL or a heartbeat's message (Kuma 2.5.9 hides both): through Traefik,
+`status.${DOMAIN}/status/gateway` behind `chain-status`; on `gw_edge`, any
+container there, which reaches Kuma already. Its title and which monitors it
+lists are the file's, and `make smoke` compares them daily; its look is the
+UI's. A page at any other slug is left alone.
+
+**Access and hardening.** Two logins: Authentik with its second factor, then
+Kuma's own `admin`. Kuma's own two-factor stays off, because the monitors step
+signs in as that account and cannot answer one. The image is the rootless slim
+build: uid 1000, no Chromium and so no browser monitors, a read-only root with
+a tmpfs at `/tmp`, every capability dropped, `no-new-privileges`, and
+`gw_edge` alone with no published port. Its update check is off. One fetch
+cannot be turned off: weekly, Kuma downloads IANA's RDAP bootstrap list from
+`data.iana.org`, whether or not a monitor watches a registration. It sends
+nothing about this network.
+
+**Not backed up.** `gw_uptime_kuma` holds history, which is expendable, and
+monitors, which are declared; on an empty volume the monitors step makes the
+account and every monitor again. A monitor made by hand is lost with the
+volume, which is one more reason to declare it.
+
+**What it cannot see.** It runs on the Pi, so a Pi that is off or has lost its
+internet is silence to it (AGENTS.md §7.19), and it cannot report its own
+outage. `make smoke` fails when it cannot reach Kuma, and with `HEARTBEAT_URL`
+set the heartbeat reports, off the Pi, both those silences and a Kuma that has
+stopped recording its checks
+([01-install.md](01-install.md#being-told-when-the-pi-goes-quiet)).
+
+## Homepage — the admin dashboard
+
+`admin.${DOMAIN}`, on `chain-admin`, is a page of tiles: one for each admin
+tool, with its link and, for each Homepage can reach, a live status (Dozzle,
+on `gw_logs`, shows its health in Containers instead), Uptime Kuma's tally of
+monitors up and
+down, a Security group summarising CrowdSec, a tile for every container the
+gateway runs with its state, and above them the Pi's own CPU, memory, disk,
+temperature and uptime. It is Homepage,
+configured from `config/templates/homepage`, which config-render renders into
+`config/rendered/homepage`; Homepage reads that directory read-only, tiles at
+each request and settings when the page is rebuilt.
+
+**A map, not a key.** Every widget that would show a tool's own figures needs
+that tool's administrator: AdGuard's signs in with its admin password,
+CrowdSec's machine credentials can add and delete decisions, wg-easy's password
+administers every peer, Authentik's wants an API token, and Traefik's API
+answers only through its dashboard's route, which refuses a container's address.
+The dashboard would then hold the keys to everything it shows, and Homepage
+hands its configuration to every browser that passes `chain-admin`: its settings
+in the page, its tiles from its API. So there is no provider key, cluster or
+Proxmox token, no `HOMEPAGE_VAR_` or `HOMEPAGE_FILE_` variable to fill one in,
+and one widget for a tool: Uptime Kuma's tally of monitors up and down, read
+from the status page the monitors step declares, which Kuma serves without a
+login (below). Beside it are the Security and Updates groups', which read
+summaries Homepage serves itself (below). `make validate` fails any other
+widget, and any key in the tree named for a credential. The Pi's figures come
+from the resources widget, which needs none: inside the container, `/proc`, the
+root filesystem and `/sys/class/thermal` are the host's, so it shows the Pi's
+CPU, memory and uptime, the disk Docker keeps its data on, and the SoC's
+temperature.
+
+**The Security group, from a summary.** CrowdSec's own widget signs in to the
+LAPI as a machine, and a machine can add and delete decisions, so Homepage
+never holds one. `gateway-crowdsec-summary.timer` runs
+`scripts/crowdsec-summary.sh` on the host every two minutes instead: `cscli`,
+inside `gw-crowdsec` and on the credentials CrowdSec already holds, lists the
+last day's alerts and counts the active decisions by origin, and the script
+writes what the group shows into `gw_dashboard_security`. Homepage mounts that
+volume read-only and serves it at `/security/crowdsec.json`, and its widgets
+read it at `homepage:3000`, so they hold nothing and the browser asks
+`admin.${DOMAIN}` alone. The group shows:
+
+- the detections of the last 24 hours: alerts from CrowdSec's scenarios and
+  AppSec's rules, never a decision made by hand or pulled from the Central API;
+- of them, AppSec's blocks;
+- what the scenarios in simulation saw, which no bouncer acted on;
+- the bans in force from here, the detections' and those made by hand, and the
+  community blocklist's size, as the LAPI counts them;
+- the five scenarios seen most and the five newest alerts, named by scenario,
+  each from a scenario in simulation marked *(sim.)*, and the five sources
+  detected most, each with its country and network.
+
+Each summary replaces the last by a rename, so Homepage serves one or the
+other, never half; a run that cannot read CrowdSec leaves the last one, and
+*Updated* shows its age. Homepage serves only the files its public directory
+held at its start, so `host-prep.sh` seeds a placeholder before the stack
+step starts it. `make validate` fails a widget there that asks another address
+or carries anything but how to show the summary, a mapping with a `target`,
+which would make each row a link, a status on a tile there, and a mount there
+other than that volume, read-only; `make smoke` reads the summary through
+Homepage's own proxy, as a browser's request does, and fails one more than ten
+minutes old.
+
+**The Updates group, from a summary as well.** Five tiles say which pins have a
+newer release at least three days old: one with the count, how many of them
+are a new major version, how many pins could not be checked, and when the
+check ran; then one each for this Pi, the media, apps and personal VMs, naming
+each pin with an update and the release it would move to, a new major version
+marked *(major)*. The standby runs two images, AdGuard Home and Unbound, which
+`make validate` holds to the gateway's own pins, so the Pi's tile covers it.
+`gateway-updates-summary.timer` runs `scripts/updates-summary.sh` every six
+hours, which runs each directory's own
+`scripts/check-tags.sh --json --min-age 3`, from this checkout and the VMs'
+directories beside it, and writes what they report into `gw_dashboard_updates`,
+which Homepage mounts read-only and serves at `/updates/updates.json` as it does
+the CrowdSec summary.
+
+- **Three days, by the registry's date.** A release counts from the date its
+  registry gives it: Docker Hub's last push of the tag, the image's own
+  creation time on GHCR, and a Go module's publication by its proxy. One
+  younger than three days is left off until it is that old, so a release
+  withdrawn or replaced in its first days, as the occasional broken tag is,
+  never reaches the dashboard, and one that cannot be dated shows as not
+  checked, never as an update. A tag pushed again counts from that push, so an
+  official image rebuilt for a new platform waits three days more: alpine
+  3.24.3, released on 2026-10-21, read 2026-10-23 once it gained two.
+  `make check-tags` still shows every release at once.
+- **Each check runs as its checkout's owner.** check-tags.sh asks public
+  registries and parses what they answer, so it runs with no more than the
+  rights of the user who owns that checkout, whose code it is: `setpriv` sets
+  that user and group, drops every supplementary group, Docker's among them,
+  and sets `no_new_privs`, under `env -i` with a bare `PATH`. Root alone writes
+  the summary, from what each check printed. A checkout owned by root is
+  checked as root, as `make check-tags` run there would be.
+- **It asks nothing new.** The same public endpoints `make check-tags` asks,
+  with no credential: Docker Hub's tag listing, GHCR's anonymous token and
+  manifests, the Go module proxy for the Traefik plugin and, for one media pin,
+  GitHub's raw files. Docker Hub's pull limit counts manifest requests to its
+  registry, which none of this makes.
+
+A checkout that is missing, a check that fails or runs past ten minutes, and
+a check-tags.sh that predates `--json` or `--min-age` each show on that
+host's tile as *Not checked*, with why, and the rest are written all the same.
+`make validate` holds the group's widgets, mount, seed and timer as it does the
+Security group's, and `make smoke` fails a summary more than thirteen hours
+old, two runs missed.
+
+**Containers, read narrowly.** The Containers group has a tile for every
+container the stacks keep running, with its state, and its CPU, memory and
+traffic when the state is selected. Homepage asks Docker for them through
+`dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
+`GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
+which serves it to Dozzle, and its `Config.Env`
+is every container's environment, secrets included. Homepage v2.7.0 needs only
+the container list, whose health filters give each state, and one-shot stats. So
+the dashboard's proxy answers `GET /containers/json` and
+`GET /containers/{id}/stats?stream=false` and 403 to everything else
+(`config/static/socket-proxy/dashboard.cfg`), matched on the raw path, so an
+escaped one is refused too. It has no network at all: it answers on a Unix
+socket in `gw_dashboard_socket`, a volume Homepage alone mounts beside it,
+read-only. It runs as root, which Docker's socket requires, with every
+capability dropped, a read-only root and `no-new-privileges`. `make validate`
+holds its policy line for line and fails another service mounting the volume, or
+Docker's socket or a directory above it; `make smoke` asks it, from inside
+Homepage, for the list and stats, and for inspect, logs, streamed stats,
+archive, create, images and info, each of which must answer 403. The DDNS
+updater's tile comes from its own Docker labels, since its container exists only
+with its profile; every other tile is declared, and `make validate` fails a
+container left out, one listed twice, and one the stacks do not run.
+
+**Links and statuses that cannot drift.** A tile's status is Homepage's own
+request from `gw_edge`, to the address Uptime Kuma's monitor of that route asks;
+Kuma's own tile, which Kuma cannot watch, asks Kuma's backend. It does not check
+a certificate, so Proxmox's own needs nothing. `make validate` takes each link
+through Traefik's routers from the first address in `ADMIN_SUBNET`, and fails
+one no router takes, one a refusal takes, and a status asking anything but that
+route's monitor. A link opens the tool's own route, chain and all, so a recovery
+tool still answers the LAN alone, as its tile says.
+
+**Hardening.** It runs as nobody (the image runs as root unless given a `PUID`,
+and then starts as root to drop with `su-exec`), on a read-only root with tmpfs
+at `/tmp` and for Next's image cache, every capability dropped,
+`no-new-privileges`, and `gw_edge` alone with no published port. It answers
+`admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
+gives any other `Host` 400 on the page and every API route (observed from v2.4.0
+to v2.7.0), which is what keeps a name some site rebinds to the Pi from
+reaching it from a browser at home. Up to v2.5.0 that check lived only in
+middleware, which Next.js skips for a request carrying the preview key every
+copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
+under a foreign `Host` read the page, an API route and a public file. v2.6.0
+repeats the check in each page and API handler, so the same request got 404
+and 400 there, and only the public files, the banner and the two summaries
+among them, still answered it. v2.7.0 runs that middleware as Next.js's
+proxy, in Node.js rather than the Edge sandbox, with the same check, and
+answered alike. Traefik takes `X-Prerender-Revalidate` off
+every request as well (`security-headers`), so such a request reaches no
+Next.js application behind it, Homarr's and Seerr's included. Its update
+check is off, since on, page loads ask `api.github.com` for its releases, at
+most every five minutes; `make check-tags` does that on demand. Its MCP
+endpoint stays off, as it is by default. `make smoke` asks for the tiles as
+Traefik does, a foreign `Host` and the MCP endpoint.
+
+**The first view.** Up to v2.5.0 the page the image shipped was built with no
+settings, and a start's first visitors drew Homepage's defaults (observed: its
+title, "Homepage", in place of "Gateway"), so the health check rebuilt the
+page once per start, and each rebuild, which the read-only root would not let
+it write back, logged one `Failed to update prerender cache for /en` warning.
+From v2.6.0 the page is rendered per request from the configuration, which a
+start reads into memory, so the health check asks only `/api/healthcheck`.
+Run at v2.6.0 and v2.7.0 with that check, the first request after a start, a
+restart and a kill read "Gateway", and no warning was logged. After
+`make reload` changes a setting, a browser that has visited before finds the
+configuration's hash changed, has Homepage drop what it read, and reloads once
+by itself; a changed tile shows at the next request.
+
+**The banner.** The household's banner heads the page, above the Pi's figures:
+`config/static/homepage/purplecoral-header.jpg`, mounted read-only as one file
+where Homepage serves images, and drawn by `custom.css`. The browser asks
+`admin.${DOMAIN}` for it, and for nothing elsewhere: `make validate` fails a
+stylesheet that names any other address, in `url()`, `image-set()` or
+`@import` in any case, or holds a backslash escape, which could spell one; and
+one that names an image Homepage is not given, read-only, from that
+directory. A changed image reaches Homepage at `make reload`.

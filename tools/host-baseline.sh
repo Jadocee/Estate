@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# The operating system under each host's stack: security updates applied
+# unattended, and SSH by key alone (docs/architecture-review.md, F2). The
+# containers are pinned and read release by release; this is what is under
+# them, which until 2026-11-06 was patched when someone remembered.
+#
+#   tools/host-baseline.sh <dir>            apply; each host-prep.sh runs it
+#   tools/host-baseline.sh <dir> --check    report; each smoke.sh reads it
+#
+# Applied:
+#   - unattended-upgrades, installed if it is not, with Debian's own origins:
+#     the security suite and the stable release's point updates. On Raspberry
+#     Pi OS, the Raspberry Pi archive as well, which alone carries the Pi's
+#     kernel and firmware. Docker's packages are in none of them: an upgrade
+#     of the engine restarts every container, so it waits for a person.
+#   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
+#     (HH:MM, local time); empty, the host waits for a person, and --check
+#     says so, and fails once a week has passed.
+#   - /etc/ssh/sshd_config.d/00-selfhost.conf: no passwords, no keyboard-
+#     interactive logins and no root. Written only while an account that can
+#     sudo holds a key in its authorized_keys, so it never locks its own
+#     operator out; until one does, it says so and --check fails.
+#
+# --check prints OK, FAIL and note lines, as the smoke tests do.
+set -uo pipefail
+
+dir="$(cd "${1:?usage: tools/host-baseline.sh <dir> [--check]}" && pwd)"
+mode="${2:-apply}"
+[[ "${mode}" == apply || "${mode}" == --check ]] ||
+  { echo "usage: tools/host-baseline.sh <dir> [--check]" >&2; exit 2; }
+[[ $EUID -eq 0 ]] || { echo "Run as root: sshd -T and apt need it." >&2; exit 1; }
+
+# The value .env gives a key, the last line's, as each host's load_env reads it.
+env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
+reboot_at="$(env_value HOST_REBOOT_TIME)"
+if [[ -n "${reboot_at}" && ! "${reboot_at}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+  echo "HOST_REBOOT_TIME is '${reboot_at}', not a time of day as HH:MM." >&2
+  exit 1
+fi
+
+DROPIN=/etc/ssh/sshd_config.d/00-selfhost.conf
+UUCONF=/etc/apt/apt.conf.d/52selfhost-unattended-upgrades
+STAMP=/var/lib/apt/periodic/upgrade-stamp
+SSHD=/usr/sbin/sshd
+
+# A source line, one-line or deb822, that is not commented out.
+raspberry_pi_os() {
+  grep -rqsE '^[^#]*archive\.raspberrypi\.com' /etc/apt/sources.list /etc/apt/sources.list.d/
+}
+
+# Owned by the account or root, and writable by neither group nor others:
+# sshd's StrictModes refuses a key whose file, .ssh or home others can write,
+# and a key it refuses is no key at all. Debian's sshd also takes a file the
+# owner's private group can write; this does not, and errs to leaving
+# passwords on.
+private_to() {
+  local u="$1" path owner
+  for path in "${@:2}"; do
+    owner="$(stat -c %U "${path}" 2>/dev/null)" || return 1
+    [[ "${owner}" == "${u}" || "${owner}" == root ]] || return 1
+    [[ -z "$(find "${path}" -maxdepth 0 -perm /022)" ]] || return 1
+  done
+}
+
+# An account that can sudo, with a key sshd would take: the one that ran this
+# under sudo first, then the members of sudo. Options before a key are allowed.
+keyed_account() {
+  local u home f
+  for u in ${SUDO_USER:-} $(getent group sudo | cut -d: -f4 | tr ',' ' '); do
+    [[ -n "${u}" && "${u}" != root ]] || continue
+    home="$(getent passwd "${u}" | cut -d: -f6)"
+    [[ -n "${home}" ]] || continue
+    for f in "${home}/.ssh/authorized_keys" "${home}/.ssh/authorized_keys2"; do
+      private_to "${u}" "${f}" "${home}/.ssh" "${home}" || continue
+      if grep -qsE '(^|[[:space:]])(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)[[:space:]]+AAAA' "${f}"; then
+        echo "${u}"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+if [[ "${mode}" == --check ]]; then
+  ok()   { printf 'OK    %s\n' "$1"; }
+  bad()  { printf 'FAIL  %s\n' "$1"; }
+  note() { printf 'note  %s\n' "$1"; }
+
+  if [[ ! -x "${SSHD}" ]]; then
+    note "no SSH server here, so there are no SSH logins to hold to a key"
+  elif ! effective="$("${SSHD}" -T 2>/dev/null)"; then
+    bad "sshd -T could not read the SSH server's configuration, so how it lets anyone in is unknown - sshd -t says why"
+  else
+    wrong=()
+    for want in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no"; do
+      grep -qx "${want}" <<<"${effective}" || wrong+=("$(grep -m1 "^${want% *} " <<<"${effective}")")
+    done
+    taken="$(printf '%s, ' "${wrong[@]}")"
+    taken="${taken%, }"
+    if (( ${#wrong[@]} == 0 )); then
+      ok "SSH takes keys alone: no passwords, no keyboard-interactive logins and no root (sshd -T)"
+    elif [[ ! -e "${DROPIN}" ]] && ! keyed_account >/dev/null; then
+      bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it - ssh-copy-id one, then make setup's host step again"
+    else
+      bad "SSH still takes ${taken} - an earlier file in /etc/ssh/sshd_config.d or a Match block decides it; sshd -T shows which"
+    fi
+  fi
+
+  if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+    bad "unattended-upgrades is not installed: security updates wait for a person - make setup's host step installs it"
+  else
+    eval "$(apt-config shell lists APT::Periodic::Update-Package-Lists runs APT::Periodic::Unattended-Upgrade)"
+    if [[ "${lists:-0}" == 0 || "${runs:-0}" == 0 ]]; then
+      bad "unattended-upgrades is installed and switched off (APT::Periodic::Unattended-Upgrade '${runs:-0}') - make setup's host step switches it on"
+    elif [[ "$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null)" != enabled ]]; then
+      bad "apt-daily-upgrade.timer, which runs unattended-upgrades, is not enabled - systemctl enable --now apt-daily.timer apt-daily-upgrade.timer"
+    elif [[ ! -e "${STAMP}" ]]; then
+      if [[ -e "${UUCONF}" && $(( $(date +%s) - $(stat -c %Y "${UUCONF}") )) -lt 172800 ]]; then
+        note "unattended-upgrades has not finished a run yet, and was set up less than two days ago"
+      else
+        bad "unattended-upgrades has never finished a run - journalctl -u apt-daily-upgrade.service says why"
+      fi
+    else
+      hours=$(( ($(date +%s) - $(stat -c %Y "${STAMP}")) / 3600 ))
+      # Daily at 06:00, up to an hour late (apt-daily-upgrade.timer), so two
+      # days and two hours is a run missed twice.
+      if (( hours < 50 )); then
+        ok "unattended-upgrades last finished a run ${hours}h ago"
+      else
+        bad "unattended-upgrades last finished a run ${hours}h ago: security updates have stopped - journalctl -u apt-daily-upgrade.service says why"
+      fi
+    fi
+  fi
+
+  if [[ -e /run/reboot-required ]]; then
+    days=$(( ($(date +%s) - $(stat -c %Y /run/reboot-required)) / 86400 ))
+    pkgs="$(sort -u /run/reboot-required.pkgs 2>/dev/null | paste -sd ' ')"
+    what="a reboot has been needed for ${days} day(s), for ${pkgs:-an upgrade}"
+    if [[ -n "${reboot_at}" ]] && (( days >= 2 )); then
+      bad "${what}, and HOST_REBOOT_TIME (${reboot_at}) has passed without one - journalctl -u unattended-upgrades says why"
+    elif [[ -z "${reboot_at}" ]] && (( days >= 7 )); then
+      bad "${what}: what it fixed is not running until the host restarts - reboot it, or set HOST_REBOOT_TIME"
+    else
+      note "${what}${reboot_at:+; due at ${reboot_at}}"
+    fi
+  fi
+  exit 0
+fi
+
+# --- apply ---------------------------------------------------------------------
+if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+  echo "Installing unattended-upgrades"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get install -y -q --no-install-recommends unattended-upgrades >/dev/null 2>&1 ||
+    { apt-get update -q >/dev/null && apt-get install -y -q --no-install-recommends unattended-upgrades >/dev/null; } ||
+    { echo "Could not install unattended-upgrades: apt-get install unattended-upgrades says why." >&2; exit 1; }
+fi
+
+# After the package's 50unattended-upgrades and the 20auto-upgrades its
+# configuration writes, so what is set here holds; an origin listed here is
+# added to the package's, which apt.conf(5) keeps when a scope is reopened.
+reboot=false
+[[ -n "${reboot_at}" ]] && reboot=true
+tmp="$(mktemp "${UUCONF}.XXXXXX")"
+{
+  echo "// Written by tools/host-baseline.sh from ${dir}/.env, and again at each"
+  echo "// run of setup's host step: set HOST_REBOOT_TIME there, not here."
+  echo 'APT::Periodic::Update-Package-Lists "1";'
+  echo 'APT::Periodic::Unattended-Upgrade "1";'
+  echo "Unattended-Upgrade::Automatic-Reboot \"${reboot}\";"
+  [[ -z "${reboot_at}" ]] || echo "Unattended-Upgrade::Automatic-Reboot-Time \"${reboot_at}\";"
+  if raspberry_pi_os; then
+    echo '// The Raspberry Pi archive alone carries the kernel and the firmware.'
+    # shellcheck disable=SC2016  # expanded by unattended-upgrades, not here
+    echo 'Unattended-Upgrade::Origins-Pattern { "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation"; };'
+  fi
+} >"${tmp}"
+chmod 0644 "${tmp}"
+mv -f "${tmp}" "${UUCONF}"
+systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 ||
+  echo "note: could not enable apt-daily-upgrade.timer, which runs unattended-upgrades" >&2
+if [[ -n "${reboot_at}" ]]; then
+  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at}."
+else
+  echo "Security updates: daily and unattended; a reboot they need waits for a person (HOST_REBOOT_TIME)."
+fi
+
+if [[ ! -x "${SSHD}" ]]; then
+  echo "No SSH server here: nothing to hold to a key."
+  exit 0
+fi
+if ! account="$(keyed_account)"; then
+  echo "WARNING: no account that can sudo has an SSH key sshd would take, in a" >&2
+  echo "         ~/.ssh/authorized_keys that only it can write, so password logins stay on" >&2
+  echo "         rather than lock you out. Add one (ssh-copy-id <you>@<host>), then run" >&2
+  echo "         setup's host step again; make smoke fails until then." >&2
+  exit 0
+fi
+tmp="$(mktemp "${DROPIN}.XXXXXX")"
+cat >"${tmp}" <<'SSHD'
+# Written by tools/host-baseline.sh at each run of setup's host step. First in
+# sshd_config.d, which sshd_config includes before its own lines, because
+# sshd takes the first value it reads for each (sshd_config(5)).
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+SSHD
+chmod 0644 "${tmp}"
+if cmp -s "${tmp}" "${DROPIN}"; then
+  rm -f "${tmp}"
+  echo "SSH: keys alone, as before (${account} holds one)."
+  exit 0
+fi
+old="$(mktemp)"
+err="$(mktemp)"
+had=0
+[[ -e "${DROPIN}" ]] && { cp -p "${DROPIN}" "${old}"; had=1; }
+mv -f "${tmp}" "${DROPIN}"
+if ! "${SSHD}" -t 2>"${err}"; then
+  echo "sshd -t refused the configuration with ${DROPIN}, so it is put back as it was:" >&2
+  sed 's/^/  /' "${err}" >&2
+  if (( had )); then mv -f "${old}" "${DROPIN}"; else rm -f "${DROPIN}"; fi
+  rm -f "${err}" "${old}"
+  exit 1
+fi
+rm -f "${err}" "${old}"
+# A reload keeps every session open, this one included.
+systemctl try-reload-or-restart ssh.service >/dev/null 2>&1 ||
+  echo "note: ssh.service did not reload; the new policy holds from its next start" >&2
+echo "SSH: keys alone now - no passwords, no keyboard-interactive logins, no root (${account} holds a key)."

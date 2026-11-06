@@ -1,0 +1,9 @@
+name: apps
+
+include:
+  - path: stacks/search.yaml
+    env_file: .env
+  - path: stacks/tools.yaml
+    env_file: .env
+  - path: stacks/extras.yaml
+    env_file: .env

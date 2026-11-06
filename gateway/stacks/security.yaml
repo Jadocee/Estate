@@ -1,0 +1,93 @@
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    container_name: gw-crowdsec
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ}
+      # No DOCKER_HOST and no gw_socket: acquis.yaml declares only file sources
+      # and the AppSec listener, so the docker datasource is never instantiated
+      # and the socket proxy was reachable for nothing. Re-add both together
+      # with any docker acquisition, per invariant 1.
+      # crowdsecurity/linux must stay. Its syslog-logs carries the s00-raw node
+      # crowdsecurity/non-syslog, which sets evt.Parsed.program from the
+      # acquisition's type label; traefik-logs and appsec-logs filter on that
+      # field, and without it every Traefik and AppSec line stops at s00-raw,
+      # counted as unparsed and never logged. linux also brings the date and
+      # GeoIP enrichers and whitelist-good-actors; its sshd parsers read
+      # nothing, since no host log is acquired (AGENTS.md §5). The image
+      # installs linux at build time, so this entry records it rather than
+      # installing it, and DISABLE_COLLECTIONS naming it removes all of the
+      # above, enrichers PARSERS lists included.
+      COLLECTIONS: >-
+        crowdsecurity/traefik
+        crowdsecurity/http-cve
+        crowdsecurity/base-http-scenarios
+        crowdsecurity/whitelist-good-actors
+        crowdsecurity/appsec-virtual-patching
+        crowdsecurity/appsec-generic-rules
+        crowdsecurity/linux
+      # The image installs crowdsecurity/whitelists, which spares every RFC 1918
+      # source and so the DMZ, the segment trusted least. The entrypoint removes
+      # it at every start, so an existing gw_crowdsec_config loses it at its
+      # next one too, and the rendered whitelist mounted below is the only one.
+      DISABLE_PARSERS: crowdsecurity/whitelists
+      # whitelist-good-actors, which crowdsecurity/linux also pulls in, spares
+      # any source whose PTR ends in a search-engine crawler's domain, and
+      # v1.8.2 reads that PTR without confirming it forward
+      # (pkg/parser/enrich_dns.go:26), so a caller that sets its own PTR is
+      # never banned. Nothing is published, so no crawler reaches Traefik and
+      # the whitelist could spare only a spoofer (AGENTS.md §5).
+      DISABLE_POSTOVERFLOWS: crowdsecurity/seo-bots-whitelist
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
+      BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
+      # No ENROLL_KEY. The entrypoint enrols again at every start, under set -e
+      # and with context sharing on (docker_start.sh and cscli console enroll
+      # at v1.8.2): a console that refuses the key or errors keeps the LAPI and
+      # AppSec down, and every alert it is sent carries its requests' query
+      # strings. Enrol once by hand instead (docs/03-security.md); the
+      # enrolment lasts in gw_crowdsec_config.
+      DISABLE_ONLINE_API: "false"
+    ports:
+      # LAPI on loopback only, for the host firewall bouncer. Containers reach
+      # it over gw_security by service name and never through this binding.
+      # Below 1024, so while this container is down no local account but root
+      # can take the port and answer the bouncer, which runs as root and
+      # enforces whatever comes back (AGENTS.md §5). The bouncer's template
+      # names the same port, and validate.sh compares the two.
+      - "127.0.0.1:808:8080"
+    volumes:
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - traefik-logs:/var/log/traefik:ro
+      - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
+      - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
+    networks:
+      - security
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  security:
+    external: true
+    name: gw_security
+
+volumes:
+  crowdsec-config:
+    external: true
+    name: gw_crowdsec_config
+  crowdsec-data:
+    external: true
+    name: gw_crowdsec_data
+  traefik-logs:
+    external: true
+    name: gw_traefik_logs

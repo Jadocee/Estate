@@ -1,0 +1,110 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  # openGym's server: each profile, its passkeys, its workouts and body weight,
+  # as JSON files in /data. Its web container alone reaches it, on
+  # personal_gym, and it reaches nothing: the pushes it would send for its rest
+  # timer and workout-day reminders fail on the server, which logs each one.
+  opengym-api:
+    <<: *hardening
+    image: ghcr.io/duartesantos8/opengym-api:1.4.4@sha256:7508ecca4ae16a917e6e58e3fd40961fbdf7d5fbfc54b7e6f434f741ddf41402
+    container_name: personal-opengym-api
+    profiles: [gym]
+    # The image runs as root, which it needs only for the Coach's jobs to drop
+    # to an account of their own (api/coach/adapters/spawn.js at 1.4.4), and
+    # the Coach is off.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    # Where its admin socket lives, in a directory of its own under the
+    # temporary one, which recover.js asks for a recovery code
+    # (api/admin-socket.js).
+    tmpfs:
+      - /tmp:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      PORT: "3000"
+      DATA_DIR: /data
+      # A passkey is bound to this name, and made only over HTTPS: the
+      # gateway's route.
+      RP_ID: gym.${DOMAIN:?DOMAIN must be set in .env}
+      ORIGIN: https://gym.${DOMAIN}
+      RP_NAME: openGym
+      # Profiles live on the server, where the backup reaches them; a guest's
+      # stay in one browser.
+      ALLOW_GUEST: "0"
+      # Even the first profile needs a code while this is on, and only an
+      # admin makes one, so it goes on once both of you have a profile
+      # (docs/02-install.md); make smoke fails while it is off.
+      INVITE_ONLY: ${OPENGYM_INVITE_ONLY:?OPENGYM_INVITE_ONLY must be set in .env}
+      # Whom the admin dashboard admits: every profile's workouts, invite
+      # codes, accounts disabled. Empty, nobody; the first profile is made
+      # admin by nothing (FIRST_USER_ADMIN is off).
+      ADMIN_UIDS: ${OPENGYM_ADMIN_UIDS:-}
+      # The AI Coach would hand workouts to a model's provider; this outranks
+      # the admin dashboard's switch.
+      COACH_DISABLED: "1"
+      # Only the web container reaches it, and it overwrites X-Forwarded-For
+      # with its own peer, the Pi.
+      TRUST_PROXY: "1"
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
+    networks:
+      - gym
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # nginx, serving the app and passing /api to opengym-api; the passkey
+  # ceremony needs the two on one origin.
+  opengym:
+    <<: *hardening
+    image: ghcr.io/duartesantos8/opengym-web:1.4.4@sha256:33575782762f6cc9181f5e33616d55bf718bcd56338b714f22cb5d01e1adc278
+    container_name: personal-opengym
+    profiles: [gym]
+    # nginx-unprivileged, as the stack's account: its master writes nothing
+    # but its pid and temporary files under /tmp, and the configuration its
+    # entrypoint renders from the template into conf.d (web/Dockerfile).
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp:uid=${PUID},gid=${PGID}
+      - /etc/nginx/conf.d:uid=${PUID},gid=${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      NGINX_PORT: "8080"
+      BACKEND: opengym-api
+      PORT: "3000"
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8383:8080
+    # Ingress: it answers the Pi and reaches nothing but opengym-api.
+    networks:
+      - ingress
+      - gym
+    depends_on:
+      opengym-api:
+        condition: service_healthy
+    # Through nginx to the server, which answers 503 while /data cannot be
+    # written.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+networks:
+  ingress:
+    external: true
+    name: personal_ingress
+  gym:
+    external: true
+    name: personal_gym

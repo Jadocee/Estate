@@ -1,9 +1,0 @@
-# Mounted read-only at /data/dozzle.yml (stacks/observability.yaml), and empty
-# on purpose. /data is a tmpfs, so without this Dozzle would find it empty at
-# every start, take each start for a fresh install, and open its setup wizard:
-# 15 minutes in which anyone who reaches it may change its settings, attach a
-# remote agent, which has Dozzle dial whatever address it is given, or mint an
-# agent certificate. A /data holding any file but a dotfile is an earlier
-# install's (FreshDataDir in internal/config/file.go at v11.4.0), so the window
-# never opens. Dozzle applies whatever this file sets, and make validate fails
-# anything in it but comments.

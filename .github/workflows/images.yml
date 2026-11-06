@@ -1,0 +1,69 @@
+# The images each directory makes from its own Dockerfiles, built once here and
+# published to this repository's packages on GHCR, private as the repository
+# is, under references their inputs give (tools/images.sh). A host pulls one
+# only when it has exactly the files and the domain it was built from, and
+# builds it itself otherwise, as before; a reference is written once.
+#
+# Homarr's and BentoPDF's images carry the household's own origin, so they are
+# published only once the repository variable ESTATE_DOMAIN holds DOMAIN as
+# the hosts' .env files have it; until then the hosts build those two.
+name: Images
+
+on:
+  push:
+    paths:
+      - "*/images/**"
+      - "personal/tools/**"
+      - "*/stacks/**"
+      - "*/.env.example"
+      - "tests/fixtures/**"
+      - "tools/images.sh"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ matrix.dir }}'s images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [gateway, media, apps, personal]
+    steps:
+      - uses: actions/checkout@v5
+
+      # The gateway's run on the Pi, linux/arm64.
+      - name: QEMU for linux/arm64
+        if: matrix.dir == 'gateway'
+        run: docker run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+
+      - name: The fixtures' .env, with the household's domain where it is set
+        env:
+          ESTATE_DOMAIN: ${{ vars.ESTATE_DOMAIN }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          install -m 600 "tests/fixtures/${DIR}.env" "${DIR}/.env"
+          if [ -n "${ESTATE_DOMAIN}" ]; then
+            sed -i "s/^DOMAIN=.*/DOMAIN=${ESTATE_DOMAIN}/" "${DIR}/.env"
+          fi
+
+      - name: Sign in to GHCR as this workflow
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+
+      - name: Build and publish what is not yet published
+        env:
+          REPOSITORY: ${{ github.repository }}
+          DIR: ${{ matrix.dir }}
+        run: IMAGE_REGISTRY="ghcr.io/${REPOSITORY,,}" tools/images.sh "${DIR}" --push

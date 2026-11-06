@@ -1,0 +1,93 @@
+# Rendered by scripts/failover-setup.sh into /etc/keepalived/. Options checked
+# against keepalived v2.3.3, the Debian trixie package. The gateway's
+# docs/07-standby.md has the reasoning; this template must agree with the
+# gateway's on vrrp_version, VRID, advert_int, the scripts and the VIP, which
+# make validate in gateway/ compares.
+
+global_defs {
+    vrrp_version 2
+    # A script that is missing, or that keepalived_script cannot run, is
+    # dropped silently and the instance runs on without it. failover-setup.sh
+    # installs root-owned copies and treats any complaint in the journal as a
+    # failed install.
+    enable_script_security
+    script_user keepalived_script
+    # Adverts must keep their one-second cadence while AdGuard rebuilds filters.
+    max_auto_priority
+}
+
+# Weights, never FAULT: a lone node always keeps DNS_VIP, so a probe that
+# misfires cannot take the LAN's DNS away when there is nowhere to move it.
+# With both nodes up, a healthy Pi (150) beats any standby (at most 100); a Pi
+# whose Unbound or clock is failing (90) loses to a healthy standby; a shared
+# clock or Unbound fault keeps the Pi ahead (90 against 40).
+#
+# AdGuard costs 90 here where it costs the Pi 120: 100 less 120 is below
+# keepalived's floor of 1 and would only be clamped there. At 10, a standby
+# whose AdGuard has failed still sits below a Pi with any single fault (30 at
+# worst), and the arithmetic says so without relying on the clamp.
+vrrp_script adguard {
+    script "/etc/keepalived/dns-health.sh adguard ${STANDBY_LAN_IP} vrrp-probe.${DOMAIN} ${PI_LAN_IP}"
+    interval 2
+    timeout 3
+    fall 3
+    rise 5
+    weight -90
+    init_fail
+}
+
+vrrp_script unbound {
+    script "/etc/keepalived/dns-health.sh unbound 172.28.1.53"
+    interval 5
+    timeout 3
+    fall 3
+    rise 3
+    weight -60
+    init_fail
+}
+
+vrrp_script clock {
+    script "/etc/keepalived/dns-health.sh clock"
+    interval 10
+    timeout 3
+    fall 3
+    rise 3
+    weight -60
+    init_fail
+}
+
+# No track_file: planned maintenance is the Pi stepping down (make handover on
+# the gateway). Nothing here may make the standby defer to a Pi on purpose.
+vrrp_instance DNS {
+    state BACKUP
+    interface ${LAN_IF}
+    virtual_router_id 53
+    priority 100
+    advert_int 1
+    # No preempt_delay and no nopreempt: preemption is keepalived's default, and
+    # either would keep this node deferring to a degraded Pi it should outbid.
+    # The Pi's own preempt_delay decides when it takes DNS_VIP back.
+
+    # Unicast, and only from the Pi at TTL 255 (min_ttl also turns on the
+    # source check), matching standby.nft's input rule. No authentication: v2's
+    # PASS is eight cleartext bytes and adds nothing to the address and TTL.
+    unicast_src_ip ${STANDBY_LAN_IP}
+    unicast_peer {
+        ${PI_LAN_IP} min_ttl 255 max_ttl 255
+    }
+
+    # Inside the LAN prefix, so the kernel adds it as a secondary and it never
+    # becomes the source address of this host's own traffic.
+    virtual_ipaddress {
+        ${DNS_VIP}/24 dev ${LAN_IF}
+    }
+
+    higher_prio_send_advert
+    garp_master_refresh 60
+
+    track_script {
+        adguard
+        unbound
+        clock
+    }
+}

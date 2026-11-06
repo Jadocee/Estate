@@ -1,0 +1,89 @@
+# SearXNG's settings for the household, mounted read-only over
+# /etc/searxng/settings.yml (stacks/search.yaml). use_default_settings merges
+# these keys over searx/settings.yml of the pinned release, so this file
+# holds only what differs from it and what the rest of this repository
+# relies on, the latter spelled out so that an upstream change of default
+# cannot quietly undo it.
+# Option names are the pinned release's (searx/settings_defaults.py and
+# searx/settings.yml at 2026.10.23-629368e40).
+#
+# No secret lives here. server.secret_key comes from SEARXNG_SECRET and
+# server.base_url from SEARXNG_BASE_URL, which Compose sets from .env and
+# which win over this file.
+use_default_settings:
+  engines:
+    # The two onion engines answer only through Tor, which this VM does not
+    # run: each fails to load and says so at every start. The three icon
+    # engines take their data from jsDelivr, which nothing here reaches:
+    # off by default, any browser could turn them on in Preferences, and
+    # removed, none can.
+    remove:
+      - ahmia
+      - torch
+      - devicons
+      - lucide
+      - selfhst icons
+
+search:
+  # 0 none, 1 moderate, 2 strict. Each browser can choose its own in
+  # Preferences; add safesearch to preferences.lock below to make this the
+  # household's for every browser.
+  safe_search: 0
+  # Off, where upstream's default is DuckDuckGo: SearXNG would send each
+  # query as it is typed, from the fourth character, to the backend. A
+  # browser's own address-bar suggestions cannot work here anyway: Firefox,
+  # at least, fetches them without cookies, and forward authentication
+  # answers that with its sign-in page. A member may still turn it on in
+  # Preferences, for the page's own suggestions.
+  autocomplete: ""
+  # Off: a resolver would learn the domain of every result shown.
+  favicon_resolver: ""
+  # The page alone. JSON and RSS are an API nobody here uses, and anything
+  # but a signed-in browser is turned away by forward authentication anyway.
+  formats:
+    - html
+
+server:
+  # The limiter keeps bots off a public instance before the search sites
+  # start asking it for CAPTCHAs. Only household members holding an
+  # Authentik session reach this one, and the limiter would answer the
+  # gateway's health checks and any script with 429 and need a Valkey of its
+  # own. Off, SearXNG still warns at start that /etc/searxng/limiter.toml is
+  # missing; it reads nothing from it.
+  limiter: false
+  public_instance: false
+  # Thumbnails are fetched by SearXNG, never by the household's browsers, so
+  # an image host learns the home's address and no device's, and sets no
+  # cookie. Off by upstream's default.
+  image_proxy: true
+  # The query in the URL, so a search survives the gateway's sign-in when a
+  # forward-auth session has lapsed: the outpost sends the browser back to
+  # the URL it asked for. A POST's body is lost on that detour, and with it
+  # the first search after every lapse.
+  method: "GET"
+
+valkey:
+  # Only the limiter uses it.
+  url: false
+
+ui:
+  # A page title holding the query would sit in every browser's history
+  # under it.
+  query_in_title: false
+
+# None, where upstream's default is oadoi.org. Since 2026.10.2 a resolver
+# chosen here or in Preferences turns the Open Access DOI rewrite on, so every
+# paper among the results would link through oadoi.org, which would learn
+# each one a member opens. With none, a paper links to its own site, as it
+# did before; a member may choose a resolver in Preferences for their own
+# browser.
+default_doi_resolver: ""
+
+preferences:
+  # Settings no browser's Preferences may change, since the comments above
+  # rely on them: POST loses searches behind forward authentication, and
+  # with the image proxy off each browser would fetch every thumbnail from
+  # the image hosts itself.
+  lock:
+    - method
+    - image_proxy

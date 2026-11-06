@@ -1,0 +1,352 @@
+# Every monitor Uptime Kuma runs, and the only place one is added.
+# scripts/uptime-kuma.sh makes Kuma hold exactly these on every install and
+# reload, and make smoke compares them daily. A monitor paused in Kuma's UI
+# stays paused: the file decides what exists, the UI what is watched today.
+#
+# Every Traefik router appears under a monitor's routers, or under unmonitored
+# with its reason. make validate fails a router in neither, a router named here
+# that does not exist, and a route monitor whose address is not where Traefik
+# forwards: a route added without its monitor is one nobody hears fail.
+#
+# A route monitor asks the backend, not the route. From the Pi every route
+# answers 403, because its own connections arrive from a bridge address that
+# lan-only refuses, so a check through Traefik would prove only that Traefik
+# answers. The certificate monitor is the one that goes through it.
+#
+# A VM's monitor is keyed by its service's name in that VM's repository,
+# media/, apps/ or personal/, and asks what that
+# service's healthcheck asks, at the port the VM publishes it on. One with a
+# profile exists only while that profile is in its group's VM's profiles as
+# this .env records them, MEDIA_PROFILES, APPS_PROFILES or PERSONAL_PROFILES,
+# each that VM's COMPOSE_PROFILES: an optional service switched off there would
+# otherwise be down here for good. make validate compares all three with each
+# checkout it can see.
+defaults:
+  interval: 60
+  retryInterval: 60
+  maxretries: 2
+  timeout: 30
+
+groups:
+  gateway: Gateway
+  proxmox: Proxmox
+  media: Media
+  apps: Apps VM
+  personal: Personal VM
+  dmz: DMZ
+  jobs: Scheduled jobs
+
+unmonitored:
+  status: Uptime Kuma itself, which cannot report its own outage
+  homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  dispatcharr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  qui-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+
+# The status page the admin dashboard's Uptime Kuma tile reads its tally from:
+# every monitor below, by group, in this order. Kuma serves it without a login,
+# naming each monitor, its type and whether it is up, never a URL or a
+# heartbeat's message (Kuma 2.5.9), to anything that reaches Kuma: through
+# Traefik only chain-admin's administrators, on gw_edge every container there.
+status_page:
+  slug: gateway
+  title: Gateway
+
+monitors:
+  traefik:
+    name: Traefik
+    group: gateway
+    url: http://traefik:8081/ping
+    routers: [dashboard]
+  authentik:
+    name: Authentik
+    group: gateway
+    url: http://authentik-server:9000/-/health/live/
+    routers: [authentik, authentik-outpost]
+  certificate:
+    name: Certificate for ${DOMAIN}
+    group: gateway
+    # Through Traefik on purpose, for the certificate it presents; 403 is
+    # lan-only refusing this bridge address, after the handshake. The name is
+    # pinned to PI_LAN_IP in stacks/observability.yaml. expiry warns before
+    # the wildcard lapses; domain_expiry before the registration does, which
+    # would end every renewal, where the registry for the TLD answers RDAP.
+    url: https://auth.${DOMAIN}/
+    accepted: ["403"]
+    expiry: true
+    domain_expiry: true
+  adguard:
+    name: AdGuard Home
+    group: gateway
+    url: http://adguardhome:3000/login.html
+    routers: [adguard]
+  dns-rewrite:
+    name: DNS, the private zone
+    group: gateway
+    type: dns
+    hostname: auth.${DOMAIN}
+    server: ${PI_LAN_IP}
+    expect: ${PI_LAN_IP}
+  dns-recursion:
+    name: DNS, recursion through Unbound
+    group: gateway
+    type: dns
+    hostname: example.com
+    server: ${PI_LAN_IP}
+  wg-easy:
+    name: wg-easy
+    group: gateway
+    url: http://${PI_LAN_IP}:51821/
+    routers: [wireguard]
+  squid:
+    name: Squid
+    group: gateway
+    type: port
+    hostname: squid
+    port: 3128
+  dozzle:
+    name: Dozzle
+    group: gateway
+    url: http://dozzle:8080/
+    routers: [dozzle]
+  security-txt:
+    name: security.txt
+    group: gateway
+    url: http://security-txt:8080/.well-known/security.txt
+    routers: [security-txt]
+  homepage:
+    name: Homepage
+    group: gateway
+    # Its own address, as its host check admits it (HOMEPAGE_ALLOWED_HOSTS).
+    url: http://homepage:3000/api/healthcheck
+    routers: [homepage]
+
+  pve:
+    name: Proxmox VE
+    group: proxmox
+    url: https://${PROXMOX_HOST}:8006/
+    # Proxmox serves its own self-signed certificate, as Traefik's insecure
+    # transport to it already accepts.
+    ignore_tls: true
+    routers: [pve]
+
+  jellyfin:
+    name: Jellyfin
+    group: media
+    url: http://${VM_MEDIA_HOST}:8096/health
+    routers: [jellyfin]
+  qbittorrent:
+    name: qBittorrent
+    group: media
+    url: http://${VM_MEDIA_HOST}:8080/
+    routers: [qbittorrent]
+  prowlarr:
+    name: Prowlarr
+    group: media
+    url: http://${VM_MEDIA_HOST}:9696/ping
+    routers: [prowlarr]
+  sonarr:
+    name: Sonarr
+    group: media
+    url: http://${VM_MEDIA_HOST}:8989/ping
+    routers: [sonarr]
+  radarr:
+    name: Radarr
+    group: media
+    url: http://${VM_MEDIA_HOST}:7878/ping
+    routers: [radarr]
+  seerr:
+    name: Seerr
+    group: media
+    profile: requests
+    url: http://${VM_MEDIA_HOST}:5055/api/v1/status
+    routers: [seerr]
+  homarr:
+    name: Homarr
+    group: media
+    profile: homarr
+    url: http://${VM_MEDIA_HOST}:7575/api/health/live
+    routers: [homarr]
+  bazarr:
+    name: Bazarr
+    group: media
+    profile: subtitles
+    url: http://${VM_MEDIA_HOST}:6767/
+    routers: [bazarr]
+  lidarr:
+    name: Lidarr
+    group: media
+    profile: music
+    url: http://${VM_MEDIA_HOST}:8686/ping
+    routers: [lidarr]
+  bookshelf:
+    name: Bookshelf
+    group: media
+    profile: books
+    url: http://${VM_MEDIA_HOST}:8787/ping
+    routers: [bookshelf]
+  autobrr:
+    name: autobrr
+    group: media
+    profile: autobrr
+    url: http://${VM_MEDIA_HOST}:7474/api/healthz/liveness
+    routers: [autobrr]
+  dispatcharr:
+    name: Dispatcharr
+    group: media
+    profile: iptv
+    url: http://${VM_MEDIA_HOST}:9191/
+    routers: [dispatcharr]
+  jellystat:
+    name: Jellystat
+    group: media
+    profile: stats
+    url: http://${VM_MEDIA_HOST}:3000/
+    routers: [jellystat]
+  tdarr:
+    name: Tdarr
+    group: media
+    profile: tdarr
+    url: http://${VM_MEDIA_HOST}:8265/
+    routers: [tdarr]
+  profilarr:
+    name: Profilarr
+    group: media
+    profile: profilarr
+    url: http://${VM_MEDIA_HOST}:6868/
+    routers: [profilarr]
+  qui:
+    name: qui
+    group: media
+    profile: qui
+    url: http://${VM_MEDIA_HOST}:7476/health
+    routers: [qui]
+  # Dozzle's agent answers only a client holding the pair, so this asks that
+  # it accepts connections, as Squid's does; make smoke asks it with the pair.
+  dozzle-agent:
+    name: Dozzle agent
+    group: media
+    profile: logs
+    type: port
+    hostname: ${VM_MEDIA_HOST}
+    port: 7007
+
+  searxng:
+    name: SearXNG
+    group: apps
+    url: http://${VM_APPS_HOST}:8080/healthz
+    routers: [searxng]
+  bentopdf:
+    name: BentoPDF
+    group: apps
+    url: http://${VM_APPS_HOST}:8081/
+    routers: [bentopdf]
+  it-tools:
+    name: IT-Tools
+    group: apps
+    url: http://${VM_APPS_HOST}:8082/
+    routers: [it-tools]
+  cyberchef:
+    name: CyberChef
+    group: apps
+    url: http://${VM_APPS_HOST}:8083/
+    routers: [cyberchef]
+  privatebin:
+    name: PrivateBin
+    group: apps
+    profile: paste
+    url: http://${VM_APPS_HOST}:8084/
+    routers: [privatebin]
+  convertx:
+    name: ConvertX
+    group: apps
+    profile: convert
+    url: http://${VM_APPS_HOST}:8085/healthcheck
+    routers: [convertx]
+  changedetection:
+    name: changedetection.io
+    group: apps
+    profile: watch
+    url: http://${VM_APPS_HOST}:8086/
+    routers: [changedetection]
+
+  actual:
+    name: Actual Budget
+    group: personal
+    url: http://${VM_PERSONAL_HOST}:5006/health
+    routers: [actual]
+  ghostfolio:
+    name: Ghostfolio
+    group: personal
+    url: http://${VM_PERSONAL_HOST}:3333/api/v1/health
+    routers: [ghostfolio]
+  wallos:
+    name: Wallos
+    group: personal
+    url: http://${VM_PERSONAL_HOST}:8282/health.php
+    routers: [wallos]
+  linkding:
+    name: linkding
+    group: personal
+    url: http://${VM_PERSONAL_HOST}:9090/health
+    routers: [linkding]
+  monica:
+    name: Monica
+    group: personal
+    profile: people
+    url: http://${VM_PERSONAL_HOST}:8181/login
+    routers: [monica]
+  opengym:
+    name: openGym
+    group: personal
+    profile: gym
+    url: http://${VM_PERSONAL_HOST}:8383/api/health
+    routers: [opengym]
+
+  dmz-web:
+    name: DMZ web
+    group: dmz
+    url: http://${DMZ_WEB_HOST}:8080/
+    routers: [dmz-web]
+  dmz-api:
+    name: DMZ API
+    group: dmz
+    url: http://${DMZ_API_HOST}:8080/
+    routers: [dmz-api]
+
+  # Each job reports here when it succeeds, from its unit's ExecStartPost
+  # (scripts/schedule.sh). A failure already alerts through ALERT_URL; these
+  # catch the job that stopped running at all. The interval is the job's
+  # period with a margin: a push monitor is down once that long passes silent,
+  # and pages at once, since uptime-kuma.sh gives it no retries. alert.sh holds
+  # the first failure of the smoke test and of the off-box push, so theirs is
+  # two periods, or one failed run would page here two hours after alert.sh
+  # held it. Each margin covers the timer's random delay, the unit's start
+  # timeout and a daylight-saving hour (Kuma 2.5.9 server/model/monitor.js
+  # L745-L782).
+  backup:
+    name: Nightly backup
+    group: jobs
+    type: push
+    job: gateway-backup
+    interval: 93600
+  drill:
+    name: Weekly restore drill
+    group: jobs
+    type: push
+    job: gateway-restore-drill
+    interval: 691200
+  smoke:
+    name: Daily smoke test
+    group: jobs
+    type: push
+    job: gateway-smoke
+    interval: 183600
+  health:
+    name: The Pi's disks, memory and temperature
+    group: jobs
+    type: push
+    job: gateway-health
+    # Every five minutes, and alert.sh holds the first failure: twenty
+    # minutes is two runs missed, and the hold's room.
+    interval: 1200

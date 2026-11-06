@@ -1,0 +1,96 @@
+# Every push, to any branch: ShellCheck over every script, the estate's own
+# checks, and each directory's validate.sh against tests/fixtures. A pull
+# request shows the result of its head's push; there are no forks to run for.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ShellCheck and the estate's checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: ShellCheck 0.11.0, the version the scripts were last checked with
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/sc"
+          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
+          mkdir -p "${RUNNER_TEMP}/bin"
+          ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      - name: Every script, at warning level, from its own directory
+        run: |
+          status=0
+          for d in gateway standby media apps personal; do
+            echo "== ${d}"
+            (cd "${d}" && git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning) || status=1
+          done
+          echo "== tests and tools"
+          git ls-files -z 'tests/*.sh' 'tools/*.sh' | xargs -0 -r shellcheck -x -S warning || status=1
+          exit "${status}"
+
+      - name: Facts, citations, links and diagrams
+        run: python3 tools/estate.py check
+
+  validate:
+    name: validate ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [standby, media, apps, personal, gateway, gateway-failover]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: The tools validate.sh uses where it finds them
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age rclone
+          python3 -m venv "${RUNNER_TEMP}/sc"
+          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
+          mkdir -p "${RUNNER_TEMP}/bin"
+          ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      # The Compose the checks were last run with. Older releases leave
+      # create_host_path: false out of `docker compose config`, which the
+      # gateway's and the media VM's bind checks read. The checksum is the
+      # release's own docker-compose-linux-x86_64.sha256; move both together.
+      - name: Docker Compose v5.6.0, at its release's checksum
+        env:
+          COMPOSE_VERSION: v5.6.0
+          COMPOSE_SHA256: 40343e21ca777173e69cff5dbafeb37c6f81f3b0d57d9e597f036e95eb63e76a
+        run: |
+          mkdir -p "${HOME}/.docker/cli-plugins"
+          cd "${RUNNER_TEMP}"
+          curl -fsSLO "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          echo "${COMPOSE_SHA256}  docker-compose-linux-x86_64" | sha256sum -c -
+          install -m 0755 docker-compose-linux-x86_64 "${HOME}/.docker/cli-plugins/docker-compose"
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+
+      # keepalived -t resolves LAN_IF and runs its script-security checks
+      # against the installed probe, as failover-setup.sh installs it.
+      - name: keepalived's probe and user, where keepalived -t looks for them
+        if: matrix.run == 'gateway-failover'
+        run: |
+          [ -e /sys/class/net/eth0 ] || sudo ip link add eth0 type dummy
+          sudo install -D -m 0755 -o root -g root gateway/config/static/keepalived/dns-health.sh /etc/keepalived/dns-health.sh
+          id keepalived_script >/dev/null 2>&1 ||
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script
+
+      - name: validate.sh against the fixtures, failing any check that did not run
+        run: tests/validate.sh --strict --pull ${{ matrix.run }}

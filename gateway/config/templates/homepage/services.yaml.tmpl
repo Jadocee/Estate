@@ -1,0 +1,275 @@
+---
+# One tile per admin tool: its route, and a status Homepage measures itself,
+# asking what Uptime Kuma's monitor of that route asks (uptime-kuma/), or, for
+# Kuma, which cannot watch itself, Kuma's own address. One widget for a tool,
+# Kuma's tally from its public status page: every other widget for a tool here
+# needs that tool's admin password or a token, and Homepage would hold it
+# (AGENTS.md §5). make validate fails a link no router takes from the admin
+# range, and a status asking anything else.
+#
+# Then the Security group, which reads CrowdSec's summary rather than CrowdSec:
+# the file gateway-crowdsec-summary.timer writes every two minutes and
+# Homepage serves itself, so it asks its own address and holds nothing
+# (scripts/crowdsec-summary.sh). Its tiles link nowhere, since CrowdSec has no
+# page of its own here, and make validate fails one that asks anything else.
+#
+# After the servers, the Updates group, read the same way: the summary that
+# gateway-updates-summary.timer writes every six hours from each checkout's own
+# check-tags.sh, a release left off until it is three days old by its
+# registry's date (scripts/updates-summary.sh). The standby's two pins are the
+# gateway's, which make validate holds them to, so its tile covers both.
+#
+# Then every container the gateway runs, by its Compose service, with its
+# state from Docker through dashboard-socket-proxy; select a state for its
+# figures. The DDNS updater's tile comes from its own labels instead, since it
+# exists only while its profile is on. make validate fails a container left
+# out, one listed twice, and one the stacks do not run.
+- Gateway:
+    - Traefik:
+        href: https://traefik.${DOMAIN}/
+        description: Routers, services and certificates, from home only
+        siteMonitor: http://traefik:8081/ping
+    - Authentik:
+        href: https://auth.${DOMAIN}/if/admin/
+        description: Sign-in, users, groups and applications
+        siteMonitor: http://authentik-server:9000/-/health/live/
+    - AdGuard Home:
+        href: https://dns.${DOMAIN}/
+        description: DNS filtering and rewrites, from home only
+        siteMonitor: http://adguardhome:3000/login.html
+    - wg-easy:
+        href: https://vpn.${DOMAIN}/
+        description: WireGuard peers, from home only
+        siteMonitor: http://${PI_LAN_IP}:51821/
+    - Uptime Kuma:
+        href: https://status.${DOMAIN}/
+        description: Monitors and alerts
+        siteMonitor: http://uptime-kuma:3001/
+        widget:
+          type: uptimekuma
+          url: http://uptime-kuma:3001
+          slug: gateway
+    # No status: Dozzle is on gw_logs, which Homepage is not; its tile in
+    # Containers shows its health, and Uptime Kuma watches it.
+    - Dozzle:
+        href: https://logs.${DOMAIN}/
+        description: Live container logs
+
+- Security:
+    - CrowdSec:
+        description: The last 24 hours, and the decisions now
+        widget:
+          type: customapi
+          url: http://homepage:3000/security/crowdsec.json
+          refreshInterval: 60000
+          display: list
+          mappings:
+            - field: detections
+              label: Detections
+            - field: appsec
+              label: Of them, AppSec blocks
+            - field: simulated
+              label: In simulation, not acted on
+            - field: bans
+              label: Active bans, local and by hand
+            - field: community
+              label: Community blocklist
+            - field: generated
+              label: Updated
+              format: relativeDate
+    - Scenarios:
+        description: The last 24 hours, simulated ones marked
+        widget:
+          type: customapi
+          url: http://homepage:3000/security/crowdsec.json
+          refreshInterval: 60000
+          display: dynamic-list
+          mappings:
+            items: scenarios
+            name: name
+            label: count
+            limit: 5
+    - Sources:
+        description: Most detected in the last 24 hours
+        widget:
+          type: customapi
+          url: http://homepage:3000/security/crowdsec.json
+          refreshInterval: 60000
+          display: dynamic-list
+          mappings:
+            items: sources
+            name: name
+            label: count
+            limit: 5
+    - Latest:
+        description: The newest alerts, simulated ones marked
+        widget:
+          type: customapi
+          url: http://homepage:3000/security/crowdsec.json
+          refreshInterval: 60000
+          display: dynamic-list
+          mappings:
+            items: latest
+            name: name
+            label: at
+            format: relativeDate
+            limit: 5
+
+- Servers:
+    - Proxmox VE:
+        href: https://pve.${DOMAIN}/
+        description: The host the VMs run on
+        siteMonitor: https://${PROXMOX_HOST}:8006/
+    # One tile per VM, each its service that runs under no profile, so its
+    # status means the VM is up and not that an option is off. The personal
+    # VM's link answers the personal group alone, which an administrator is
+    # not in unless added by hand; its status is measured all the same.
+    - SearXNG:
+        href: https://search.${DOMAIN}/
+        description: The apps VM's search
+        siteMonitor: http://${VM_APPS_HOST}:8080/healthz
+    - Jellyfin:
+        href: https://media.${DOMAIN}/
+        description: The media VM's server
+        siteMonitor: http://${VM_MEDIA_HOST}:8096/health
+    - Actual Budget:
+        href: https://budget.${DOMAIN}/
+        description: The personal VM's budget, for the personal group alone
+        siteMonitor: http://${VM_PERSONAL_HOST}:5006/health
+
+- Updates:
+    - Pins:
+        description: Releases at least three days old
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: list
+          mappings:
+            - field: available
+              label: Updates ready
+            - field: major
+              label: Of them, new major versions
+            - field: unchecked
+              label: Not checked
+            - field: generated
+              label: Checked
+              format: relativeDate
+    - Gateway:
+        description: This Pi, and the standby with it
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: gateway
+            name: name
+            label: label
+            limit: 6
+    - Media VM:
+        description: media/, in the Pi's clone
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: media
+            name: name
+            label: label
+            limit: 6
+    - Apps VM:
+        description: apps/, in the Pi's clone
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: apps
+            name: name
+            label: label
+            limit: 6
+    - Personal VM:
+        description: personal/, in the Pi's clone
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: personal
+            name: name
+            label: label
+            limit: 6
+
+- Containers:
+    - traefik:
+        description: Routes every name in DOMAIN
+        server: gateway
+        container: gw-traefik
+    - docker-socket-proxy:
+        description: Docker's API for Traefik and Vector
+        server: gateway
+        container: gw-docker-socket-proxy
+    - security-txt:
+        description: Serves security.txt
+        server: gateway
+        container: gw-security-txt
+    - crowdsec:
+        description: Decides who is banned
+        server: gateway
+        container: gw-crowdsec
+    - adguardhome:
+        description: The LAN's resolver
+        server: gateway
+        container: gw-adguardhome
+    - unbound:
+        description: Recursion for AdGuard
+        server: gateway
+        container: gw-unbound
+    - authentik-server:
+        description: Sign-in and forward auth
+        server: gateway
+        container: gw-authentik-server
+    - authentik-worker:
+        description: Authentik's background tasks
+        server: gateway
+        container: gw-authentik-worker
+    - authentik-postgres:
+        description: Authentik's database
+        server: gateway
+        container: gw-authentik-postgres
+    - wg-easy:
+        description: WireGuard and its peers
+        server: gateway
+        container: gw-wg-easy
+    - squid:
+        description: The egress proxy
+        server: gateway
+        container: gw-squid
+    - dozzle:
+        description: Live logs
+        server: gateway
+        container: gw-dozzle
+    - vector:
+        description: The log archive
+        server: gateway
+        container: gw-vector
+    - uptime-kuma:
+        description: Monitors and alerts
+        server: gateway
+        container: gw-uptime-kuma
+    - homepage:
+        description: This dashboard
+        server: gateway
+        container: gw-homepage
+    - dashboard-socket-proxy:
+        description: Docker's list and stats for this dashboard
+        server: gateway
+        container: gw-dashboard-socket-proxy
+    - dozzle-socket-proxy:
+        description: Docker's reads for Dozzle alone
+        server: gateway
+        container: gw-dozzle-socket-proxy

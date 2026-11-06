@@ -1,0 +1,84 @@
+# household
+
+The household ledger's job: it converges both partners' Actual budgets on the
+shared model, imports Up's feed, splits the shared purchases the rules never
+saw, mirrors each partner's shares into the other's IOU account, and says who
+owes whom. docs/06-household.md is the whole of it for the people who use it;
+this file is for changing it.
+
+On the VM it runs only through `scripts/household.sh`, as the Compose service
+`household` in `stacks/budget.yaml`, image `personal-household:<version>`,
+built from this directory. The same image's second entrypoint,
+`src/up-fetch.js`, is the service `up-fetch`, which reads Up's API on
+`personal_direct` and never loads the budget engine.
+
+```
+Dockerfile          node:26.13.0-alpine, npm ci from the lock file, src/
+package.json        @actual-app/api, pinned to the server's exact version
+package-lock.json   every package beneath it, pinned
+.npmrc              no package's install script runs, here or in the image
+src/main.js         the command line: converge [--check], mirror [--dry-run], feeds [--dry-run], balance
+src/config.js       the HOUSEHOLD_* values, every one checked before anything connects
+src/up-fetch.js     up-fetch's command line: each fed partner's settled Up transactions, to a file
+src/up.js           Up's API, GET requests alone, every field it uses checked
+src/feeds.js        the feeds phase: up-fetch's files imported, each Up transaction once
+src/day.js          a moment as the local day Actual writes
+src/actual.js       the connection, budgets opened by name, the awaited batch write
+src/model.js        rules S, G and T, how they are recognised, how drift is put in words
+src/converge.js     converge and its --check
+src/ledger.js       an IOU account's shares and settlements, the mirror's reconcile, the zero-sum check
+src/split.js        the split S or G would have made, for a purchase categorised or tagged after its import
+src/mirror.js       one mirror run: the missing splits, then the copies both ways, then the check
+src/balance.js      who owes whom
+src/lock.js         one run at a time
+src/log.js          the only output: never an amount or a payee, but balance's answer
+test/               the harness below
+```
+
+## Tests
+
+The harness starts a throwaway `actual-server` at the version
+`package.json` pins (`docker.io/actualbudget/actual-server:<version>`),
+signs in by password, makes two budgets through the API and runs the job's
+command line against them, step by step: converge (creating, idempotent,
+`--check` naming drift, a stray split rule, a settlement rule changed past
+recognising), the rules on import, the mirror (dry run, adding, a rerun, a
+category name in two groups, an edit, a deletion, copies changed by hand,
+drift it did not make, settlements pending, stale and dated apart by the two
+banks, the cut-over date, an encrypted budget's new sync ID), the balance,
+purchases categorised or tagged after their import, which no rule splits,
+split by the job exactly as rule S or G split a twin given the same at
+import (a dry run, a run, a rerun), and a split made by hand at another
+ratio, copied as a rule's is. The lock is tested in-process.
+
+`test/up.test.mjs` runs `up-fetch` against a stand-in for Up's API on a
+loopback port, which serves what Up publishes two to a page behind each
+partner's token, and the job's `feeds` and `mirror` against a server of its
+own: the files and their modes, the windows and the long read, the
+requests, a refused token, Up out of reach within and past its grace, an
+answer unlike the published API, a next link to another host, unknown and
+doubled account names; then every kind of transaction imported once, as Up
+has it, the local day, a hold settling at another amount, a row typed by
+hand matched, split lines stamped before an import, a deleted row kept
+deleted, the balance check, a dry run, and the feed before the mirror.
+
+Both need Docker and Node 22 or later, 26 being the image's, and remove
+their containers when done, or when Ctrl-C or SIGTERM ends the run; `.npmrc`
+keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
+binary needs no build, so no Python or compiler is needed either:
+
+```bash
+cd tools/household && npm ci && npm test
+```
+
+`HOUSEHOLD_TEST_IMAGE=personal-household:<version> npm test` runs each step
+in the built image instead, read-only, with every capability dropped, as
+Compose runs it; `up-fetch` there runs on the host's network, where the
+stand-in listens. `HOUSEHOLD_TEST_SERVER_IMAGE` overrides the server's image,
+and `HOUSEHOLD_TEST_PREFIX` the test container's name.
+
+actual-server allows one address 500 requests a minute, and the whole run
+makes more than that: before each of the later steps the harness reads how
+many are left from the server's `RateLimit-Remaining` header, and waits out
+the minute when they are few, so a run from source takes a minute or so
+longer than its steps.

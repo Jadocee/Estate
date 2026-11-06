@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Runs each directory's scripts/validate.sh against tests/fixtures/<dir>.env,
+# on a scratch copy of the tree, so a real .env is never read or touched.
+#
+#   tests/validate.sh                    all five, and the gateway again with
+#                                        failover on
+#   tests/validate.sh gateway media      these
+#   tests/validate.sh --strict gateway   and fail a check skipped for want of a
+#                                        tool or a sibling, as CI runs it
+#   tests/validate.sh --pull gateway     first pull the images the gateway's
+#                                        validate.sh compares its copies with
+#
+# The copy holds what git tracks and any new file it does not ignore, so a
+# change is validated before it is committed. Every fixture is installed,
+# whichever directories run, since the gateway compares itself with all four.
+# gateway-failover is the gateway with tests/fixtures/gateway-failover.env set
+# over its fixture, and a certificate for the standby made for the run, as
+# the standby's adguard-setup.sh makes one.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DIRS=(gateway standby media apps personal)
+ALL=(standby media apps personal gateway gateway-failover)
+
+strict=0
+pull=0
+runs=()
+for arg in "$@"; do
+  case "${arg}" in
+    --strict) strict=1 ;;
+    --pull) pull=1 ;;
+    gateway|gateway-failover|standby|media|apps|personal) runs+=("${arg}") ;;
+    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|standby|media|apps|personal ...]" >&2; exit 2 ;;
+  esac
+done
+[[ ${#runs[@]} -gt 0 ]] || runs=("${ALL[@]}")
+
+# A check that did not run is not a pass. On a host these are notes, since a
+# workstation may lack the tool; where every tool is installed and every
+# sibling is present, as in CI, each one is a check silently skipped.
+SKIPPED='is not installed|absent —|absent -|not pulled here, or Docker is unreachable|nft -c needs root|needs root and passwordless sudo is unavailable|neither PyYAML nor yq|nft did not list it from a scratch namespace|nft could not load it in a scratch namespace|parity NOT checked'
+# CI also installs keepalived's health script where keepalived -t looks for it.
+[[ "${GITHUB_ACTIONS:-}" == true ]] && SKIPPED+='|keepalived.conf NOT checked'
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work:?}"' EXIT
+(cd "${ROOT}" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) |
+  tar -xf - -C "${work}"
+for d in "${DIRS[@]}"; do
+  install -m 600 "${ROOT}/tests/fixtures/${d}.env" "${work}/${d}/.env"
+done
+
+failover_env() {
+  local cert="${work}/standby-adguard.crt" line key
+  openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 400 \
+    -subj "/CN=standby AdGuard 192.168.0.3" -keyout "${work}/standby-adguard.key" -out "${cert}" \
+    -addext "subjectAltName=IP:192.168.0.3" -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
+  chmod 644 "${cert}"
+  install -m 600 "${ROOT}/tests/fixtures/gateway.env" "${work}/gateway/.env"
+  while IFS= read -r line; do
+    [[ "${line}" =~ ^([A-Z0-9_]+)= ]] || continue
+    key="${BASH_REMATCH[1]}"
+    sed -i "/^${key}=/d" "${work}/gateway/.env"
+    printf '%s\n' "${line}" >>"${work}/gateway/.env"
+  done <"${ROOT}/tests/fixtures/gateway-failover.env"
+  sed -i '/^STANDBY_ADGUARD_CERT=/d' "${work}/gateway/.env"
+  printf 'STANDBY_ADGUARD_CERT=%s\n' "${cert}" >>"${work}/gateway/.env"
+}
+
+# The gateway checks its socket proxy's template against the image's own copy
+# where the image is at hand, and notes it otherwise.
+if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
+  (cd "${work}/gateway" && docker compose --profile '*' config --images) |
+    grep -E '/docker-socket-proxy:' | sort -u | while IFS= read -r image; do
+      docker pull -q "${image}" >/dev/null
+    done
+fi
+
+status=0
+for run in "${runs[@]}"; do
+  d="${run%-failover}"
+  if [[ "${run}" == gateway-failover ]]; then
+    failover_env
+  elif [[ "${run}" == gateway ]]; then
+    install -m 600 "${ROOT}/tests/fixtures/gateway.env" "${work}/gateway/.env"
+  fi
+  echo "== ${run}"
+  out="${work}/${run}.out"
+  rc=0
+  (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO \
+    ./scripts/validate.sh) >"${out}" 2>&1 || rc=$?
+  cat "${out}"
+  if [[ ${rc} -ne 0 ]]; then
+    echo "== ${run}: validate.sh exited ${rc}"
+    status=1
+  elif [[ ${strict} -eq 1 ]] && grep -E "^note" "${out}" | grep -E "${SKIPPED}"; then
+    echo "== ${run}: the notes above are checks that did not run"
+    status=1
+  else
+    echo "== ${run}: passed, $(grep -c '^OK' "${out}") OK, $(grep -ci '^note' "${out}") notes"
+  fi
+done
+exit "${status}"

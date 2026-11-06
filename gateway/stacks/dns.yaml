@@ -1,0 +1,163 @@
+services:
+  unbound:
+    # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
+    # ever published amd64, so it could not run on the Pi at all. FROM scratch:
+    # no shell, and no zoneinfo, so TZ would do nothing here.
+    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+    container_name: gw-unbound
+    restart: unless-stopped
+    volumes:
+      - ../config/static/unbound/unbound.conf:/etc/unbound/unbound.conf:ro
+    networks:
+      # A fixed address, because AdGuard's upstream is an address and not the
+      # service name: AdGuard resolves an upstream hostname through its bootstrap
+      # servers (Quad9 by default), never through Docker's DNS, so `unbound:53`
+      # does not resolve. The standby pins the same address on the same subnet,
+      # so the upstream the sync mirrors is valid on both.
+      dns:
+        ipv4_address: 172.28.1.53
+    healthcheck:
+      # Options before operands: this drill is built on musl, whose getopt
+      # stops at the first operand, so a trailing -p is read as a query name
+      # and dropped. Healthy means Unbound answered, SERVFAIL included;
+      # make smoke proves recursion.
+      test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  adguardhome:
+    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    container_name: gw-adguardhome
+    restart: unless-stopped
+    depends_on:
+      unbound:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      # The admin port the setup wizard suggests. Unset, it suggests 80, where
+      # nothing reaches it: Traefik, the healthcheck and every script use 3000.
+      ADGUARD_HOME_DEFAULT_WEB_PORT: "3000"
+    # DNS_VIP floats between this Pi and the standby. Docker binds a published
+    # address even with userland-proxy off, so this needs
+    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it;
+    # without it the bind fails and takes PI_LAN_IP:53 down with the container.
+    # With failover off DNS_VIP is empty, the last two repeat the first two, and
+    # Compose merges identical entries; make validate fails if it did not.
+    ports:
+      - "${PI_LAN_IP}:53:53/udp"
+      - "${PI_LAN_IP}:53:53/tcp"
+      - "${DNS_VIP:-${PI_LAN_IP}}:53:53/udp"
+      - "${DNS_VIP:-${PI_LAN_IP}}:53:53/tcp"
+    # AdGuard warns at every start unless its work directory is 0700, and
+    # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
+    # Docker would otherwise copy the image's own 0755 directory over it.
+    volumes:
+      - type: volume
+        source: adguard-work
+        target: /opt/adguardhome/work
+        volume:
+          nocopy: true
+      - adguard-conf:/opt/adguardhome/conf
+    networks:
+      - edge
+      - dns
+    healthcheck:
+      # Not /control/status: that answers 401 once the wizard makes the account.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/login.html || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.adguard.rule: Host(`dns.${DOMAIN}`)
+      traefik.http.routers.adguard.entrypoints: websecure
+      traefik.http.routers.adguard.middlewares: chain-recovery@file
+      traefik.http.routers.adguard.tls.certresolver: letsencrypt
+      traefik.http.routers.adguard.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.adguard.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.adguard.loadbalancer.server.port: "3000"
+
+  # Pushes this AdGuard's rewrites, rules, allowlists, clients and DNS settings
+  # to the standby's. Never started by `up`: gateway-standby-sync.timer runs it
+  # once through scripts/standby-sync.sh, which decides success, because the
+  # tool exits 0 whatever happened. Every interpolation is ${VAR:-}: a `:?` here
+  # would abort every Compose command on a Pi with no standby configured.
+  #
+  # API_PORT 0 is what makes it exit; at the default it serves on 8080 forever.
+  # Feature switches are global and literal: any REPLICA1_FEATURES_* variable,
+  # even empty, turns every feature back on for that replica, and the doubled
+  # names in the tool's README are never read. Never set LOG_LEVEL=debug or
+  # PRINT_CONFIG_ONLY: both write the passwords to the journal and the archive.
+  #
+  # The standby's API is HTTPS on 3443, with a certificate its adguard-setup.sh
+  # made, and this trusts that certificate and nothing else. SSL_CERT_FILE alone
+  # would not: Go 1.27 still reads every file in /etc/ssl/certs, where this
+  # image keeps the public roots, unless SSL_CERT_DIR names another directory
+  # (crypto/x509 root.go L153-L204). An unset STANDBY_ADGUARD_CERT mounts an
+  # empty file, so the push fails rather than trusting anything.
+  adguardhome-sync:
+    image: ghcr.io/bakito/adguardhome-sync:v0.9.6@sha256:157e509baeef66cd400dae96c955a1e97312670e0285a92ebe2c3465b3e22e67
+    container_name: gw-adguardhome-sync
+    profiles: ["standby-sync"]
+    environment:
+      ORIGIN_URL: http://adguardhome:3000
+      ORIGIN_USERNAME: ${ADGUARD_USER:-}
+      ORIGIN_PASSWORD: ${ADGUARD_PASSWORD:-}
+      REPLICA1_URL: https://${STANDBY_LAN_IP:-}:3443
+      REPLICA1_USERNAME: ${STANDBY_ADGUARD_USER:-}
+      REPLICA1_PASSWORD: ${STANDBY_ADGUARD_PASSWORD:-}
+      SSL_CERT_FILE: /etc/standby-adguard/adguard.crt
+      SSL_CERT_DIR: /etc/standby-adguard
+      API_PORT: "0"
+      RUN_ON_START: "true"
+      LOG_FORMAT: json
+      HTTP_CLIENT_TIMEOUT: 30s
+      FEATURES_FILTERS_BLACKLIST: "false"
+      FEATURES_QUERY_LOG_CONFIG: "false"
+      FEATURES_STATS_CONFIG: "false"
+      FEATURES_DHCP_SERVER_CONFIG: "false"
+      FEATURES_DHCP_STATIC_LEASES: "false"
+      FEATURES_TLS_CONFIG: "false"
+    volumes:
+      - type: bind
+        source: ${STANDBY_ADGUARD_CERT:-/dev/null}
+        target: /etc/standby-adguard/adguard.crt
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - dns
+    # At v0.9.6 the image is scratch again, as up to v0.9.4: the binary, its
+    # CA bundle and zoneinfo alone, as user 1001 (Dockerfile L43-L61 at
+    # v0.9.6), where v0.9.5's carried golang:1.27-alpine's shell, apk and Go's
+    # toolchain. It writes nothing and needs no capability, so it runs
+    # read-only with none, whichever image it is.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  dns:
+    external: true
+    name: gw_dns
+
+volumes:
+  adguard-work:
+    external: true
+    name: gw_adguard_work
+  adguard-conf:
+    external: true
+    name: gw_adguard_conf

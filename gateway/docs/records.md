@@ -1,0 +1,2209 @@
+# Records — what was run, found and decided
+
+Moved here from AGENTS.md on 2026-11-06, verbatim, when the five repositories
+became one. Each section keeps its letter, so AGENTS.md's references to them
+read here. New records go at the end, each under the next letter.
+
+## 7a. Audit findings reported but not verified
+
+From the configuration audit in §7.8. Each is a specific, checkable assertion
+made by one agent against a pinned version's source. Ordered by what it would
+cost if true.
+
+**Eleven of the twelve are now settled** — struck through below, with the
+outcome under "Second pass" at the end of this section. **One remains open:**
+item 5 (the outpost `HostRegexp`) is rewritten and run against Traefik v3.7.13,
+and merged (PR #30) before the operator's test against the live deployment,
+which is still owed.
+Do not act on a struck item again; do not assume an unstruck one is wrong.
+§7.7's lost findings, re-derived, are recorded under "Third pass", last.
+
+1. ~~**Squid may never start.**~~ Acted on. The mechanism was confirmed
+   against Squid 6.6's own source — `setEffectiveUser()` at main.cc:1110
+   precedes `accessLogInit()` at 1171, and `logfile_mod_stdio_open()` calls
+   `fatalf()` on EACCES when the log's fatal flag is set, which `access_log`
+   passes. Both directives are removed and the package default is used; see §5.
+   The remaining link is now confirmed: the 24.04 image's own
+   `/usr/local/bin/entrypoint.sh`, read from its layer, runs `tail -F` on both
+   files as root. The move to the 26.04 rock puts Pebble between that tail and
+   `docker logs`, so `cache-report.sh` now reads the file inside the container
+   — see §5.
+2. ~~**`max_filedescriptors` is lost.**~~ Confirmed and fixed — see below. `squid-conf:/etc/squid/conf.d` mounts
+   *over* the directory, so the image's own snippets are replaced rather than
+   added to, and Squid then sizes its fd table from the container's
+   `RLIMIT_NOFILE` (commonly 1048576) instead of the 1024 the image chose.
+   Note the trap recorded with it: narrowing that mount to a single file, the
+   way §5 requires for the CrowdSec whitelist, would restore the image's
+   `debian.conf` and its `http_access allow localnet`, which loads *before*
+   ours and would silently reopen every `gw_edge` admin UI to any RFC1918
+   client. The directory-level mount is load-bearing and was not written down.
+3. ~~**`ubuntu/squid:6.6-24.04_beta` is a channel, not a pin.**~~ Confirmed,
+   and answered by moving — see below. The tag is
+   claimed to track the 24.04 archive, currently carrying Squid 6.13. If so,
+   `check-tags.sh` reports no drift because the tag never moves, while the
+   software under it does.
+4. ~~**The per-router `tls:` blocks answer §7.6(c) — badly.**~~ Confirmed by
+   three independent readings of Traefik v3.7's source, one of them trying to
+   refute it, and fixed by the safe direction — see §5. Original text: Each of the eleven
+   file-provider routers declares `tls: certResolver: letsencrypt` with no
+   `domains`, which is claimed to discard the entrypoint's wildcard and order a
+   separate single-hostname certificate per router, publishing the internal
+   service map to Certificate Transparency. The entrypoint's
+   `http.tls.domains` block would become live only once they are removed. The
+   `authentik-outpost` router is worse: its rule is `HostRegexp`, from which
+   `ParseDomains` extracts nothing, so its resolver is inert. **This is the one
+   to check against `acme.json` after first issuance**, per §7.6(c) — getting
+   it wrong serves no TLS at all.
+5. **`HostRegexp(`^.+\.${DOMAIN}$`)` leaves the domain's dots unescaped**, so
+   the outpost router also matches `a.exampleXcom`. Rewritten as
+   ``Host(`*.${DOMAIN}`)`` in `authentik.yaml.tmpl`; the live test remains —
+   see below.
+6. ~~**`clientTrustedIPs` bypasses AppSec entirely.**~~ Confirmed in the
+   plugin's `bouncer.go` at v1.7.1: `ServeHTTP` returns at
+   `if isTrusted { bouncer.next.ServeHTTP(rw, req); return }`, which precedes
+   both the AppSec branch and the decision cache. The WAF therefore never
+   inspects `${LAN_SUBNET}` or `${WG_SUBNET}` on any chain carrying the
+   middleware. No behaviour changed — that is what a trusted list is for — but
+   it is now stated at the option, and in both "what LAN membership grants"
+   tables, which described it only as "treated as trusted".
+7. ~~**`crowdsecAppsecFailureBlock: "true"` does not fail open**~~ Confirmed; the claim was wrong, not the value — on an AppSec
+   *error* (engine up, returning 500) — only on an outage. §5's row claims both
+   halves fail the same way; that is true for unreachability and not for
+   failure.
+8. ~~**`crowdsecAppsecUnreadableBodyBlock` defaults to true**~~ Partly true, now stated explicitly —, refusing h2/h3
+   bodies without a `Content-Length` on public routes, as a 403 that reads like
+   a ban.
+9. ~~**Vector's archive partitions by UTC day, not `${TZ}`.**~~ Confirmed, and
+   fixed in two halves — see below. It happened because no `timezone` option was set — 10–11 hours out in Australia, against a header
+   comment that says "day-partitioned". ~~Separately, records are filed by the
+   day Vector *read* them, not the day in the record, so a restart across
+   midnight files the backlog into the wrong day.~~ Fixed by `traefik_stream`
+   and `container_stream` in `config/templates/vector/vector.yaml.tmpl`, save
+   the unstamped Squid lines §7.27 records.
+10. ~~**`docker_logs` has no checkpoint.**~~ Confirmed, and §5 now carries the
+    limit — container logs written while Vector is down are lost. The Traefik access log is unaffected — it is a file
+    source — but §5's durability claim is broader than that.
+11. ~~**CrowdSec's file acquisition may not watch for a file that does not exist
+    yet.**~~ Confirmed and fixed — Without `force_inotify: true`, a literal path matching nothing at
+    startup is warned about and dropped, and `traefik` starts *after*
+    `crowdsec`, so on a first bring-up the access log may never be read.
+12. ~~**`DOCKER_HOST` and the `gw_socket` attachment on the CrowdSec agent are
+    unused.**~~ Confirmed by reading `acquis.yaml`, which declares only file
+    sources and the AppSec listener, so the docker datasource is never
+    instantiated. Removed, along with the socket-proxy dependency. Re-add all
+    three together with any docker acquisition.
+
+### Second pass — resolved
+
+Items 1, 6 and 12 were settled earlier. This pass settled the rest, each
+against the pinned project's own source. Docker was unavailable throughout that
+pass, so nothing below was confirmed by running it — except items 3, 5 and 9,
+revisited later with the images run.
+
+- **2 (`max_filedescriptors`) — confirmed and fixed.** The image ships
+  `max_filedescriptors 1024` in `/etc/squid/conf.d/rock.conf`, which the
+  directory-level mount hides. Restated in `gateway.conf.tmpl`, along with why
+  the mount must stay a directory: mounting a single file instead restores the
+  image's `debian.conf` and its enabled `http_access allow localnet`, which
+  loads first and would undo the `internal_dst` deny.
+- **3 (the Squid tag) — confirmed, and answered by moving.** `6.6-24.04_beta`
+  carried Squid 6.13, built on 2025-11-24 (observed with `squid -v`); `_edge`
+  carried 6.14, built on 2026-05-06; the archive was at 6.14-0ubuntu0.24.04.4.
+  Both tags lacked a fix this deployment exposes (CVE-2026-47729). The pin is
+  now `7.2-26.04_edge`, also a channel, but one rebuilt every few days — see
+  §5. A digest pin was rejected because it freezes exactly those rebuilds.
+- **5 (`HostRegexp` dots) — confirmed and rewritten; the live test remains.**
+  The substituted domain's dots were unescaped, so the outpost router also
+  matched `a.exampleXcom`. The impact was nil, since every name it admitted
+  reached the same outpost on the same chain, but the rule in
+  `config/templates/traefik/dynamic/authentik.yaml.tmpl` is now
+  ``Host(`*.${DOMAIN}`) && PathPrefix(`/outpost.goauthentik.io/`)``, and since
+  the L4 audit ``&& !PathPrefix(`/outpost.goauthentik.io/auth/`)`` too (§5, the
+  outpost and `Authorization`); no path measured or probed below lies under
+  `auth/`. At v3.7.13 a leading `*.` in `Host` stands for exactly one label,
+  empty or not, compared without regard to case, and a trailing dot on the
+  request or the rule is ignored (`DomainMatchHostExpression`,
+  `pkg/muxer/muxer.go:23-31`; `host`, `pkg/muxer/http/matcher.go:71-122`; the
+  v3 migration notes say the same since v3.7.0). Every host routed here is one
+  label. Run on `traefik:v3.7.13` with all 25 routers rendered from this tree,
+  file and label, on two entry points, the old rule on one and the new on the
+  other, each router tagging its responses:
+  - Unchanged: every one-label name, in any case and with a port. The outpost
+    takes `/outpost.goauthentik.io/` on `auth`, `media`, `pve`, `requests` and
+    an unrouted `x` under both rules, and `/` reaches the same router as before.
+    Neither matches `${DOMAIN}` itself, nor `x` joined to it by anything but a
+    dot, since the template always escaped that one.
+  - No longer matched, the outpost before and 404 now: names with any or all
+    of the domain's own dots replaced by another character (for
+    `home.example.com`, `x.homeXexampleXcom`, `x.home-example-com`,
+    `x.homeXexample.com` and `x.home.exampleXcom`), and names two or three
+    labels deep.
+  - Newly matched: a name with a trailing dot, and one whose first label is
+    empty. `media.${DOMAIN}.` reached `jellyfin` and now reaches the outpost,
+    as `media.${DOMAIN}` always has: `Host()` ignores the dot, and the regular
+    expression did not. `.${DOMAIN}` answered 404 and now reaches the outpost,
+    since `DomainMatchHostExpression` puts `*` in place of the first label
+    whatever it holds. Both reach the same outpost on the same chain as any
+    other name.
+
+  Precedence is unchanged: both rules carry `priority: 1000`, and every other
+  router on `websecure` takes its rule's length, which no legal name brings
+  near 1000. The rule now names a domain, so Traefik adds an SNI route for
+  `*.${DOMAIN}` with the default TLS options (logged at debug as `Adding route
+  for *.<domain> with TLS options default`) in place of the catch-all that a
+  rule with no domain adds (`pkg/server/router/tcp/manager.go:144`). Every
+  router here uses the default options, and an SNI no router names still gets
+  them from the entry point's fallback
+  (`pkg/server/router/tcp/router.go:235-239`), so no connection's TLS changes;
+  ACME still orders from the router's own `domains`
+  (`pkg/provider/acme/provider.go:564`).
+
+  A host the outpost's rule misses loses `sign_out` and the outpost's other
+  paths, not sign-in. At Authentik 2026.8.3 forward auth handles the callback
+  itself, recognised by its query, and a logout signed the same way
+  (`src/outpost/proxy/application/handlers/forward.rs:98-108`); any other
+  `/outpost.goauthentik.io/` path it lets through to the protected route once
+  signed in. `sign_out` is served only by the outpost's own handlers
+  (`application/mod.rs:127-139`), which for a protected host only the outpost
+  router reaches. The access check in `validate.sh` (`covers`) now fails a
+  forward-auth host on which that router's rule does not answer every path under
+  the prefix but the forward-auth endpoints under `auth/`, which no router may
+  hand a client (§5, the outpost and `Authorization`), and (`strays`) a rule
+  that may answer any path outside it, which at priority 1000 would hand that
+  path, on every host it names, to Authentik on `chain-identity`. It reads
+  `Host` and `PathPrefix` alone, in the four spellings Traefik's parser
+  registers for each (`pkg/rules/parser.go:43-46`) and with arguments Traefik
+  accepts, and calls any other rule unreadable rather than passing it.
+
+  It merged (PR #30) before this ran. The operator runs it from a LAN client
+  inside `${ADMIN_SUBNET}`, with `D` and `P` set to `${DOMAIN}` and
+  `${PI_LAN_IP}`:
+
+  ```bash
+  for h in "auth.$D" "media.$D" "pve.$D" "x.$D" "a.b.$D" "x.${D//./X}" "$D"; do
+    curl -sk --resolve "$h:443:$P" -o /dev/null -w "%{http_code} $h\n" \
+      "https://$h/outpost.goauthentik.io/ping"
+  done
+  ```
+
+  and then reads, on the Pi, which router took each request:
+
+  ```bash
+  docker exec gw-traefik grep -F '"RequestPath":"/outpost.goauthentik.io/ping"' \
+    /var/log/traefik/access.log | tail -n 7 | python3 -c '
+  import json, sys
+  for d in map(json.loads, sys.stdin):
+      print(d["RequestHost"], d.get("RouterName") or "-", d["DownstreamStatus"])'
+  ```
+
+  once on the old rule, and again after pulling the change and running
+  `make render`, whose `make validate` refuses to run until
+  `HOMARR_OIDC_CLIENT_SECRET` is in `.env` (PLAN.md section 0 step 1).
+  Both times `authentik-outpost@file` takes the first four
+  names and never the apex; it takes `a.b` and the lookalike before the change
+  only. Then, in a private window on that client, `https://pve.${DOMAIN}/`
+  signs in through Authentik and lands back on Proxmox, and
+  `https://pve.${DOMAIN}/outpost.goauthentik.io/sign_out` lands on Authentik's
+  page at `auth.${DOMAIN}` saying "You've logged out of Proxmox VE." Only the
+  outpost sends a browser there; the protected route would hand the path to
+  Proxmox. That ends the outpost's sessions and the provider's tokens, not the
+  Authentik session, so a later load of `pve` passes through `auth.${DOMAIN}`
+  and lands on Proxmox without asking; the page's "Log out of authentik" ends
+  that session too, and only after it does `pve` ask for a sign-in again. This
+  step is read from Authentik 2026.8.3's source and has not been run:
+  `handle_sign_out` (`handlers/mod.rs:317-360`) ends the outpost's sessions for
+  the user and redirects to the provider's `end-session` endpoint, whose view
+  (`authentik/providers/oauth2/views/end_session.py:133-215`) deletes the
+  provider's tokens and runs its invalidation flow,
+  `default-provider-invalidation-flow` per `access.yaml`, which has no stages,
+  and then `SessionEndStage` (`authentik/flows/stage.py:301-349`), which shows
+  the page and offers the brand's invalidation flow only as that link.
+  `make validate` and `make smoke` pass on the Pi, and
+  `./scripts/client-check.sh` on the client. Strike this item once all of that
+  holds.
+- **7 (`crowdsecAppsecFailureBlock`) — confirmed; the claim was wrong, not the
+  value.** See the §5 row above.
+- **8 (`crowdsecAppsecUnreadableBodyBlock`) — partly true, now stated.** The
+  default is true, but the trigger is narrower than reported: it needs a body,
+  HTTP/2 or 3, no `Content-Length`, *and* a POST/PUT/PATCH/DELETE. Written out
+  explicitly at its existing value. One consequence at v1.7.1 turned out to be
+  a defect rather than a posture: over HTTP/3 quic-go reports no
+  `Content-Length` for *every* request, so, until `chain-public` was removed and
+  `lan-only` added to `chain-identity` (§5, "Nothing is public but WireGuard"),
+  a bodyless `DELETE` from outside the trusted ranges was refused with 403 over
+  HTTP/3 while the same call over HTTP/2 succeeded. Since then no caller can
+  tell the difference: a trusted one skips the plugin, and any other is refused
+  by `lan-only` on both protocols. Upstream fixed it in #386 by dropping DELETE
+  from the method list, which plugin v1.8.0 shipped and this repository pins
+  at v1.8.1 since 2026-10-22 (§7j). Recorded in §8; the template comment says
+  the list is tag-specific. Do not work around it with
+  `crowdsecAppsecUnreadableBodyBlock: "false"` — at either tag that also forwards
+  unreadable POST/PUT/PATCH bodies to AppSec headers-only, which is the gap the
+  option exists to close.
+- **9 (Vector's UTC partitions) — confirmed and fixed.** `timezone: local` now
+  cuts the day directories on the container's own TZ. The second half, that
+  records were filed by the day Vector *read* them, so a restart across
+  midnight filed the backlog into the wrong day, needed the record's own time
+  parsed in the remap, and is fixed in
+  `config/templates/vector/vector.yaml.tmpl`. `traefik_stream` makes the
+  access log's own `time`, logrus's RFC 3339 stamp with Traefik's offset, the
+  event timestamp. `container_stream` does the same for Squid, because the
+  image's entrypoint tails `access.log`, `error.log`, `store.log` and
+  `cache.log` into Pebble and `tail` repeats the last ten lines of each at
+  every start, which Docker stamps with the time of the repeat: an access-log
+  line is filed by the `%ts.%03tu` that opens it, and a `cache.log` line by
+  Squid's local stamp (`debugLogTime`), read in `${TZ}`, which `gw-squid` and
+  `gw-vector` share. Nothing writes `error.log` at `SQUID_7_2`, and
+  `store.log` only with `cache_store_log`, which defaults to `none`. Other
+  containers' lines keep Docker's stamp, taken as they are written. A Squid
+  line with no stamp of its own, such as the indented continuation of a
+  message, keeps Docker's stamp, and its repeat the day of the restart; so
+  does a `cache.log` line stamped in the hour that repeats when daylight
+  saving ends, a time that names two instants, which chrono 0.4.45 refuses
+  (`Parsed::to_datetime_with_timezone`). §7.27 records that residue. A Traefik
+  line without a readable `time` keeps the time Vector read it, is marked
+  `gw_time_from: read`, and is reported at warn; a `gw-squid` line on Docker's
+  stamp is marked `gw_time_from: docker` and is not reported, because Pebble's
+  own lines and Squid's unstamped ones are part of normal running. Days are
+  `${TZ}` days, not UTC ones, but the sink fixes its offset when it is built
+  (`timezone_to_offset` at 0.59.0), so where `${TZ}` keeps daylight saving the
+  boundary is an hour out from each change until Vector next starts: under
+  `Australia/Sydney`, started at +10:00, a line stamped 00:30 +11:00 after the
+  first midnight of daylight saving went to the day before. Run on
+  `timberio/vector:0.58.0-alpine` with the rendered pipeline: a Traefik line
+  stamped 23:59:30 on one day and a backlog stamped 00:00:30 the next, read on
+  a third day either side of a restart, went to the first two days' files,
+  where the old remap put both in the third; a line with no readable time went
+  to the third, marked. With the real `docker_logs` source and the rock
+  running the rendered `gateway.conf`, access-log and `cache.log` lines
+  stamped either side of that midnight, written while Squid was stopped and
+  repeated by `tail` when it started on the third day, went to their own days,
+  and an indented continuation to the third, marked; the old remap put them
+  all in the third.
+- **10 (`docker_logs` has no checkpoint) — confirmed.** §5's Vector row now
+  carries the limit.
+- **11 (`force_inotify`) — confirmed and fixed.** Added to `acquis.yaml`.
+
+### Third pass — §7.7 re-derived
+
+The 80 candidates §7.7 closes with, one entry each: the claim, the verdict, the
+source at the pinned tag, and where a confirmed one was fixed or recorded.
+Plugin v1.7.1, CrowdSec v1.8.1, cs-firewall-bouncer v0.0.36, Traefik v3.7.13,
+Authentik 2026.8.3 and Squid `SQUID_7_2` unless a line names another. A
+refuted one's mechanism is usually real and harmless here; the line says why.
+Do not act on these again.
+
+- **plugin-01, AppSec's 401 at start-up fails the WAF closed — refuted.** The
+  LAPI starts first in the same process and the entrypoint registers
+  `BOUNCER_KEY_*` before `exec crowdsec` (`cmd/crowdsec/serve.go:358-385`,
+  `build/docker/docker_start.sh:471-512`); the cold-cache case that does occur
+  is agent-18.
+- **plugin-02, the default 10 MiB body limit makes the engine drop an oversized
+  body — confirmed false.** Only the first 10485760 bytes reach AppSec
+  (`bouncer.go:762-772`; engine `pkg/appsec/request.go:338`). Fixed:
+  `crowdsecAppsecBodyLimit: "65536"` (§5).
+- **plugin-03, a request that outlasts the 10 s AppSec timeout passes
+  uninspected — refuted.** True (`bouncer.go:252-258, 790-796`), but `lan-only`
+  refuses every such caller and the engine still alerts and bans.
+- **plugin-04, an expiring decision deletes a longer one for the same address —
+  refuted.** The LAPI lists a value as deleted only when no longer decision for
+  it remains (`pkg/database/decisions.go:159-184`).
+- **plugin-05, `updateMaxFailure: "-1"` never resyncs after an outage, a restore
+  or a re-registration — refuted.** The per-bouncer cursor moves only on a
+  successful pull (`pkg/apiserver/controllers/v1/decisions.go:306-326`),
+  `restore.sh` restarts Traefik, and a re-registered key starts at cursor 0.
+- **plugin-06, the community blocklist's start-up pull always times out on a Pi
+  — refuted.** 15,000 decisions took 1.3-1.4 s at a quarter of a CPU
+  (`bouncer.go:250, 721`).
+- **plugin-07, `streamStartupBlock` stalls every route at boot — refuted.** The
+  LAPI refuses connections until it answers
+  (`pkg/apiserver/apiserver.go:367-411`); only a wedged one costs a single 10 s
+  stall per Traefik process.
+- **plugin-08, `forwardedHeadersTrustedIPs` let a LAN source declare its client
+  address — confirmed false.** The entry point deletes `X-Forwarded-For`
+  (`pkg/middlewares/forwardedheaders/forwarded_header.go`; plugin
+  `pkg/ip/ip.go:96-116`). Fixed: the option is gone from `crowdsec.yaml.tmpl`
+  (§5).
+- **plugin-09, the plugin would take a forged `X-Forwarded-For` once an entry
+  point trusts one — confirmed, latent.** Traefik
+  `forwarded_header.go:117-120`; plugin `pkg/ip/ip.go:96-129`. Fixed:
+  `validate.sh` fails an entry point that sets `forwardedHeaders`, and a plugin
+  middleware that sets `forwardedHeadersCustomName`, which reaches the same end
+  through a header Traefik leaves alone (`ip.go:23-43`), or
+  `forwardedHeadersTrustedIPs`.
+- **plugin-10, docs/03 and the README promise AppSec protection that no admitted
+  request gets — refuted.** The mechanism is real (agent-19,
+  `bouncer.go:355-358`), but those sentences were true.
+- **plugin-11, every untrusted body is buffered twice before `lan-only` refuses
+  it — confirmed.** `bouncer.go:763-772`; 50 parallel 10 MiB uploads took
+  Traefik to 2.2 GB. Fixed with plugin-02.
+- **plugin-12, no caller here can see §8's HTTP/3 `DELETE` 403 — confirmed.**
+  Only an untrusted caller reaches the refusal (`bouncer.go:341-358, 736-760`),
+  and HTTP/3 shares HTTP/2's handler (Traefik
+  `server_entrypoint_tcp_http3.go:67`). Recorded: §8's row and §7a item 8.
+- **plugin-13, at INFO the plugin logs no ban and no AppSec refusal —
+  confirmed.** `bouncer.go:443-472, 491`. Recorded: the §8 row and
+  `crowdsec.yaml.tmpl` say to read it at DEBUG.
+- **plugin-14, an outage keeps both protection and availability — confirmed
+  false.** With `updateMaxFailure: "-1"` the stream never turns unhealthy and
+  cached bans expire (`bouncer.go:393-399, 499-511`). Fixed:
+  docs/03-security.md says stream mode picks availability.
+- **plugin-15, AppSec inspects the Pi's own bridge-sourced requests — refuted.**
+  True (`bouncer.go:347-358`), but `lan-only` refuses them whatever AppSec says.
+- **plugin-16, only a forward put back on the router reaches the tripwire —
+  confirmed false.** DMZ hosts and the Pi's containers do too. Fixed:
+  `middlewares.yaml.tmpl`, §4, the README and docs/03.
+- **plugin-17, nothing holds `clientTrustedIPs` equal to `lan-only` — refuted.**
+  True, and no invariant asks it: a caller in one list alone is either refused
+  by `lan-only` uninspected or inspected and then admitted
+  (`bouncer.go:341-358`), and neither opens a route. `validate.sh` holds the
+  two equal all the same: a range added to the list alone, such as the DMZ's,
+  is let through with no ban lookup and no AppSec, so the tripwire never
+  judges it.
+- **plugin-18, unreadable bodies on methods other than POST, PUT, PATCH and
+  `DELETE` pass uninspected — refuted.** True (`bouncer.go:735-761`), but no
+  inspected caller reaches a backend.
+- **plugin-19, range decisions are not matched at the HTTP layer — confirmed,
+  and the host bouncer misses them too.** `bouncer.go:367, 672`. Recorded: §8's
+  range row and docs/03.
+- **plugin-20, a key outside the plugin's header pattern leaves every `crowdsec`
+  chain unbuilt — confirmed.** `pkg/configuration/configuration.go:380-386`.
+  Fixed: `validate.sh` holds `CROWDSEC_BOUNCER_KEY` to an alphabet narrower
+  than the pattern's (§5).
+- **plugin-21, option names might be matched by case and dropped — refuted.**
+  Traefik decodes with `strings.EqualFold` on field names
+  (`pkg/plugins/middlewareyaegi.go:94-98`, mapstructure 8508981c8b6c).
+- **plugin-22, the decision stream keeps the key Traefik started with —
+  confirmed.** `bouncer.go:300-324`. Fixed: §5's reload row, `setup.sh`'s
+  comment and `make smoke`'s message.
+- **plugin-23, the README's AppSec opt-out breaks the agent or saves nothing —
+  confirmed.** An acquisition naming an absent appsec-config ends the agent
+  (`pkg/acquisition/modules/appsec/config.go:248-262`), and leaving
+  `COLLECTIONS` removes nothing installed
+  (`build/docker/docker_start.sh:224-226`). Fixed: the README names all three
+  files.
+- **plugin-24, the v3.7.13 floor rested on a trailer path no backend sees —
+  confirmed.** The plugin reads a body only for an untrusted caller
+  (`bouncer.go:341-358, 762-772`), whom `lan-only` refuses; the trailer fix is
+  Traefik `pkg/proxy/httputil/proxy.go:110-121`. Fixed: the §5 Traefik row
+  rests it on CVE-2026-88009 and CVE-2026-88008.
+- **plugin-25, decisions other than ban are not enforced — refuted.** True
+  (`bouncer.go:662-672`), but nothing here makes another type, and a captcha
+  fails closed.
+- **plugin-26, the plugin's 403 carries no security headers — refuted.**
+  Deliberate and harmless (`bouncer.go:443-453`).
+- **plugin-27, usage metrics are refused and logged every 10 minutes —
+  refuted.** The LAPI accepts them; only the boot-time line is real
+  (`bouncer.go:513-533, 820-879`).
+- **plugin-28, `defaultDecisionSeconds` caps streamed decisions — refuted.**
+  Read only in live mode (`bouncer.go:536-596`).
+- **plugin-29, §7.7 called the plugin cluster unverified — confirmed.** Fixed:
+  §7.7 is closed.
+- **agent-01, the community blocklist is enforced on every port, WireGuard's
+  included, past the parser whitelist — confirmed.**
+  `pkg/apiserver/apic.go:850-878`. Recorded: docs/03, the README and a §8 row,
+  with the allowlist remedy.
+- **agent-02, a refused enrol key stops the agent at every start — confirmed.**
+  `build/docker/docker_start.sh:6, 425-438`. Fixed: `stacks/security.yaml` no
+  longer enrols (§5).
+- **agent-03, a bouncer restart during an outage drops every kernel ban —
+  confirmed, narrowed.** `cmd/root.go:188-192`,
+  `pkg/nftables/nftables_context.go:421-436`. Recorded: docs/03 and §8.
+- **agent-04, hub content floats under the pinned image — confirmed.**
+  `docker_start.sh` runs `cscli hub upgrade`. Recorded: a §5 row and §6.
+- **agent-05, an enrolled console can add decisions no whitelist sees —
+  confirmed.** `pkg/apiserver/papi.go`. Fixed with agent-02.
+- **agent-06, the agent runs offline without an enrol key — confirmed false.**
+  `pkg/apiserver/apic.go:36, 565-610`; `build/docker/docker_start.sh:414-438`.
+  Fixed: docs/03 says what the Central API sees.
+- **agent-07, the hub has no Authentik parser — confirmed false.**
+  `firix/authentik-logs`. Fixed: §7.6 (a), `acquis.yaml` and docs/03.
+- **agent-08, adopting it would ban no one — confirmed.** Every caller is
+  whitelisted (`pkg/parser/whitelist.go:40-70`; hub
+  `parsers/s01-parse/firix/authentik-logs.yaml`). Recorded: §7.6 (a).
+- **agent-09, third-party hub items already run here — confirmed.**
+  `ltsich/http-w00tw00t` and `LePresidente/http-generic-401-bf`, `-403-bf`.
+  Recorded: §7.6 (a).
+- **agent-10, the reason for keeping `crowdsecurity/linux` omitted `non-syslog`
+  — confirmed.** Fixed: `stacks/security.yaml` and its §5 row.
+- **agent-11, a whitelisted address can still be banned by hand — confirmed.**
+  `pkg/parser/whitelist.go:42-74` runs on parsed events only. Fixed: `make ban`
+  refuses one, in its IPv4-mapped spelling too (`Makefile`).
+- **agent-12, the host bouncer never lengthens a kernel ban — confirmed.**
+  `pkg/nftables/nftables.go:173-251`. Fixed: `make ban` restarts it when the
+  address is already banned.
+- **agent-13, the ban policy lives in the image's `profiles.yaml`, frozen by the
+  volume — confirmed.** `config/profiles.yaml`;
+  `build/docker/docker_start.sh:321-332` copies it once. Recorded: a §5 row.
+- **agent-14, CrowdSec reads the access log from its end at every start —
+  confirmed.** `pkg/acquisition/modules/file/run.go`. Recorded: a §5 row with
+  the replay command, and `acquis.yaml`.
+- **agent-15, lines between logrotate's rename and Traefik's reopen are never
+  read — confirmed.** logrotate 3.22.0 `logrotate.c:2206-2268`. Recorded:
+  `schedule.sh`, docs/03, §5 and §8.
+- **agent-16, nothing checked that CrowdSec parses, attributes and inspects —
+  confirmed, one mode refuted.** `pkg/acquisition/acquisition.go:319-412`,
+  `pkg/acquisition/modules/appsec/config.go:187-297`. Fixed: `make smoke`
+  checks all three, AppSec only while the plugin asks it (§7.9).
+- **agent-17, one AppSec runner can be held so other requests pass uninspected —
+  unverified.** Its verifier did not finish; §7.7 gives the test on the Pi.
+- **agent-18, AppSec answers 401 while its key cache is cold and the LAPI slow —
+  confirmed.** `pkg/acquisition/modules/appsec/config.go:389-436`. Recorded: the
+  §5 fail-open row, `crowdsec.yaml.tmpl` and docs/03.
+- **agent-19, AppSec stops no payload before a backend — confirmed.** A caller
+  `lan-only` admits returns before AppSec (`bouncer.go:355-358, 488-496`), and
+  both judge the TCP peer (Traefik `forwarded_header.go:117-120`). Fixed: §4,
+  the README and docs/03.
+- **agent-20, as plugin-23 — confirmed.** Fixed there.
+- **agent-21, enrolment shares query strings with the console — confirmed.**
+  `pkg/csconfig/console.go`. Fixed: hand enrolment with context off, which
+  `make smoke` checks.
+- **agent-22, metrics and pprof on 6060 leak to the bridge — refuted.** Real
+  (`cmd/crowdsec/metrics.go:92-94`), but whoever reaches it already holds what
+  it shows.
+- **agent-23, a caller's own PTR record spares it every ban — confirmed.**
+  `pkg/parser/enrich_dns.go`. Fixed: `stacks/security.yaml` disables
+  `seo-bots-whitelist`, which `validate.sh` checks; the two collections it
+  taints are no longer upgraded (`pkg/hubops/download.go:47-50`, §5).
+- **agent-24, `cdn-whitelist` spares Cloudflare's addresses — refuted.** None
+  reaches the logs CrowdSec reads (hub
+  `postoverflows/s01-whitelist/crowdsecurity/cdn-whitelist.yaml`; nothing is
+  published, and Traefik logs the TCP peer, `forwarded_header.go:118-119`).
+- **agent-25, a changed `acquis.yaml` never reaches the agent — confirmed.**
+  Acquisition is read at start and on SIGHUP alone (`cmd/crowdsec/serve.go:72,
+  263, 378`). Fixed: `setup.sh`'s `rendered_state` hashes `STATIC_READS`, and
+  `validate.sh` fails a file mounted from `config/static` that it omits.
+- **agent-26, a `.yaml.local` overrides the bouncer's file — confirmed.**
+  go-cs-lib v0.0.25 `csyaml`. Fixed: `bouncer-setup.sh` and `make smoke` refuse
+  one.
+- **agent-27, the host bouncer drops replies to the Pi's own connections —
+  confirmed.** `pkg/nftables/nftables_context.go:275-335`. Recorded: docs/03,
+  the README and §8.
+- **agent-28, v0.0.38 makes "0.0.36, the newest stable bouncer" stale —
+  refuted.** v0.0.38 is a pre-release the apt source does not serve.
+- **agent-29, Authentik may not log a failed login at INFO — refuted.**
+  `authentik/stages/password/stage.py:65-71`,
+  `authentik/events/signals.py:94-109`.
+- **docs-01, WireGuard peers reach the apps VM past Traefik — confirmed.**
+  Fixed: `gateway.nft.tmpl` drops them, and `validate.sh`'s walk requires it.
+- **docs-02, an outage leaves the kernel layer as it was — confirmed false.**
+  Fixed with agent-03.
+- **docs-03, a flush loses bans until the next refresh — confirmed false: until
+  the bouncer restarts.** The sets are built at start and only added to
+  (`cmd/root.go:183-192`, `pkg/nftables/nftables_context.go:393-419`). Fixed:
+  docs/03, `gateway.nft.tmpl` and §8.
+- **docs-04, as agent-06 — confirmed.** Fixed there.
+- **docs-05, as plugin-23 — confirmed.** Fixed there.
+- **docs-06, docs/02 listed `forwardedHeadersTrustedIPs` as a grant —
+  confirmed.** Fixed with plugin-08.
+- **docs-07, Squid resolves containers by name — confirmed false.**
+  `dns_nameservers` replaces Docker's resolver
+  (`src/dns_internal.cc:1602-1605`). Fixed: the README, `gateway.conf.tmpl`, §5
+  and §8.
+- **docs-08, DMZ and VPN clients pass through Squid — confirmed false.** Fixed:
+  docs/02, and `validate.sh` fails a DMZ grant to any other container port on
+  any bridge.
+- **docs-09, an unfetchable plugin is fatal, and otherwise serves without the
+  bouncer — confirmed false.** Fatal only with `abortOnPluginFailure`, else 404
+  (`cmd/traefik/traefik.go:248-255`). Fixed: docs/03 and the §5 module-path row.
+- **docs-10, the bouncer's package name is the one thing not pinned — confirmed
+  false: its version floats.** Fixed: docs/03 and `bouncer-setup.sh`.
+- **docs-11, the media VM sits behind `chain-internal` and the tunnel is its
+  login — confirmed false.** `media.yaml.tmpl` puts only `jellyfin` and `seerr`
+  on `chain-internal` and twelve routers on `chain-admin`. Fixed:
+  docs/04-services.md's placement section.
+- **docs-12, an LDAP bind appends a TOTP code — confirmed, conditional on the
+  hand-made provider.** Only with `mfa_support` on and the second factor in its
+  bind flow (Authentik `internal/outpost/flow/solvers_mfa.go:11-37`,
+  `internal/outpost/ldap/bind/direct/bind.go:17`). Recorded: answered by the
+  outpost's retirement (PLAN.md M3, D5).
+- **docs-13, `intercept_header_auth` off stops an app password skipping the
+  second factor — confirmed false.** The outpost signs the header in either way
+  (Authentik `src/outpost/proxy/auth.rs:214-269`). Fixed: `authRequestHeaders`
+  in `middlewares.yaml.tmpl`, `authentik-outpost` leaves out `/auth/`, and
+  `validate.sh` checks both, a list written as a string and every path under
+  `/auth/` included (§5).
+- **docs-14, CrowdSec loses the access log after a rotation — refuted.** It
+  follows the new file (nxadm/tail v1.4.11); the reopen window is agent-15.
+- **docs-15, `curl -sI` proves `chain-internal` admits the LAN — confirmed
+  false.** `api@internal` answers HEAD 405 (`pkg/api/dashboard/dashboard.go`).
+  Fixed: docs/02, docs/05 and docs/06 use a GET.
+- **docs-16, `make validate` fails every looser route sharing a host with
+  `chain-admin` — confirmed, bar `authentik-outpost`.** Fixed: docs/03,
+  invariant 12 and `validate.sh`'s message name it.
+- **docs-17, the Proxmox routes are on `chain-authenticated` and pass only on
+  200 — confirmed false.** `chain-admin`, any 2xx
+  (`pkg/middlewares/auth/forward.go:285`). Fixed: docs/03 and its first diagram.
+- **docs-18, the bouncer key is rendered into the middleware — confirmed
+  false.** Fixed: docs/03, and `validate.sh` fails a rendered `traefik/dynamic`
+  that carries it, and a key too short to tell from chance.
+- **docs-19, the hub has no Authentik parser — confirmed false.** Fixed with
+  agent-07.
+- **docs-20, Debian, Ubuntu and Proxmox repositories are plain HTTP by default —
+  confirmed false for Debian's cloud images and Proxmox's enterprise
+  repositories.** `debian-cloud-images`
+  `config_space/13/files/etc/apt/mirrors/`, read from GitHub copies,
+  salsa.debian.org being unreachable (unverified upstream); pve-docs
+  `pve-package-repos.adoc`. Fixed: docs/02 and the §5 Squid row.
+- **docs-21, package indexes fetched by hash escape revalidation — refuted.**
+  apt's `Cache-Control: max-age=0` still forces it (`src/refresh.cc:405-423`;
+  apt 3.0.3).
+- **docs-22, the plugin screens only DMZ hosts and router mistakes — confirmed
+  false: the Pi's containers too.** Fixed with plugin-16.
+
+---
+
+## 7b. The apps and personal VMs — what was run, 2026-10-09
+
+The wiring of selfhost-apps and selfhost-personal was proved on scratch
+copies of this tree, never the repository, with a test `.env` made by
+`./scripts/setup.sh --only env` and given non-placeholder `DOMAIN`,
+`WG_HOST`, `ACME_EMAIL`, `CF_DNS_API_TOKEN` and `SECURITY_CONTACT`. What each
+showed is in the §5 row it supports; this is the list, with what was only
+read.
+
+Run:
+
+- **Before the change**, `validate.sh` at 3318c9b passed: exit 0, 79 OK.
+- **The env step** wrote "thirteen generated secrets", the four new ones
+  distinct 64-hex values, no `generate-with` left.
+- **The old `validate.sh` against the new tree** failed three lines, all from
+  the recovery probe at `192.168.0.23`, the address the VM list it held did
+  not name: the drift invariant 15 now fails directly.
+- **`validate.sh` as changed**, with the real sibling checkouts, partial and
+  with no `.env`: exit 0, 89 OK, no FAIL, failover off and on
+  (`DNS_VIP=192.168.0.53`, `STANDBY_LAN_IP=192.168.0.3`); 7 apps and 5
+  personal ports and monitors agreeing, the four clients' IDs, issuers,
+  endpoints, return addresses and scopes agreeing, each `.env` comparison a
+  note. With copies of the three siblings given a `.env` aligned to the test
+  one: 97 OK, shared values, profiles and client secrets agreeing.
+- **Sixty-two crafted breakages**, each on its own copy, each caught by name:
+  the VM lists, addresses, the firewall drop and the recovery refusal (§5);
+  `chain-personal` and the bindings on it; the four clients' binding,
+  grants, redirect matching and return route; `personal`'s place among the
+  groups; the worker's and the server's secrets; the four secrets in `.env`;
+  and on the siblings' side ports, syntax, health paths, profiles, service
+  names, self-addresses, discovery slug, issuer, redirect, scopes, client
+  IDs and secrets, shared values and profiles, and a checkout or `.env`
+  missing (each a note). In the full run 61 matched; the sibling with no
+  `.env` gave its note in words the harness did not yet expect, and matched
+  when rerun against the wording the check now prints.
+- **Traefik v3.7.14**, on a file provider: a router with
+  `observability.accessLogs: false` logged nothing for a request with a
+  query, one without it logged the query; a health check that followed an
+  absolute redirect failed and took its server out (503), one told not to
+  follow stayed healthy. Every rendered tree loaded with the API on: 26
+  routers before, 37 after, the only disabled ones in both `dmz-api` and
+  `authentik-outpost`, whose CrowdSec plugin could not be downloaded there;
+  all twelve new routers enabled on their chains, backends and health paths;
+  the set of warnings and errors unchanged.
+- **`authentik-blueprints.sh --expected`**: four groups; 30 forward-auth
+  providers, `api`, `mediahub` and the apps VM's seven unbound, the personal
+  VM's five bound to `personal` alone; the outpost listing all 30; four
+  clients with their IDs, redirects, grants and key, each secret's hash that
+  of its `.env` value. Its comparison, driven with a live state built from
+  the declaration and read back through the live read's group filter, named
+  nothing, then each crafted drift (§5, the row on `personal`); one run that
+  had not loaded `.env` passed a missing secret vacuously, and was rerun with
+  it loaded.
+- **`uptime-kuma.sh --expected`**: 39 monitors, six set aside, groups in
+  status-page order; each VM's profiles gating its own group alone (§5).
+- **Vector 0.59.0** running `remote.yaml.tmpl`'s remap over access-log
+  lines: Ghostfolio's `/auth/<JWT>`, Actual's `token=` and a `code` and
+  `state` joined by `\u0026` came out `REDACTED`; `/api/v1/auth/anonymous`
+  and `/en/authors/eyJunk` were left whole.
+- **`dmz-setup.sh`'s address check**, lifted out, since the script loads the
+  host's firewall: `192.168.0.23` passed; `192.168.0.023`, `personal.lan`
+  and an empty value were refused.
+- **Compose** parsed the full `.env`, and refused it without
+  `VM_PERSONAL_HOST`, `ACTUAL_OIDC_CLIENT_SECRET` or
+  `LINKDING_OIDC_CLIENT_SECRET`, each by name.
+- **`bash -n`, and `shellcheck -x -S warning`** 0.11.0, from the
+  shellcheck-py wheel in a scratch environment: `validate.sh` and the eight
+  other changed scripts clean.
+- **The documentation**: `validate.sh`'s diagram check passed all 17, and
+  failed `docs/08-proxmox.md`'s with `VM_PERSONAL_HOST` taken out of
+  `.env.example`; mermaid 11.4.1's own parser, under jsdom, parsed all 17
+  and refused a broken block. No browser was at hand, so none was rendered,
+  and whether the new labels overlap is unseen.
+
+Read, not run:
+
+- Anything applied to Authentik: its image could not be pulled, so the new
+  group, providers, clients and the two mappings' expressions were never
+  applied to 2026.8.3, nor was the live read that now lists `personal`
+  (§7.35).
+- The nftables drop and the recovery refusal for the personal VM on a kernel
+  or through Traefik: each was proved by `validate.sh`'s walk and probe
+  alone (§5).
+- Monica's `/login` with a database behind it, the headers' effect in a
+  browser (§7.36), and whether the 2026.8.3 outpost logs a search through
+  `rd` (§7.34).
+- The sibling `.env` comparisons against the real checkouts, which had none
+  (§7.37).
+
+Re-run once both siblings had had two rounds of fixes (linkding naming
+`OIDC_RP_SCOPES`, Monica's mail on 465, ConvertX one conversion at a time),
+on scratch copies of this tree, the three siblings and the standby, with
+`.env` files made to agree: this one's by `./scripts/setup.sh --only env`
+and the values it leaves to the owner, with `APPS_PROFILES=paste,watch`;
+each sibling's from its `.env.example`, holding this one's `DOMAIN`,
+`PI_LAN_IP`, `ADMIN_SUBNET` and its address, its `COMPOSE_PROFILES` equal
+to the copy here, the client secrets equal to these, and its own secrets in
+the shapes its env step makes:
+
+- **`validate.sh`** with `MEDIA_REPO`, `APPS_REPO`, `PERSONAL_REPO` and
+  `STANDBY_REPO` at the copies: exit 0, 100 OK, no FAIL; against the real
+  sibling checkouts, which have no `.env`: 92 OK, no FAIL. Each sibling's own
+  `validate.sh` on its copy, shellcheck on the path: exit 0 and no FAIL for
+  each, 16 OK for selfhost-apps and for selfhost-personal, 14 for
+  selfhost-media.
+- **A hole, closed.** Nothing compared Traefik's health check of a VM's route
+  with anything, though the §5 row on the siblings and the §8 row on a 503
+  said the parity did: Wallos's health path changed there and corrected in
+  its monitor alone, Wallos's check here asking `/`, and linkding's asking
+  Actual's port each passed, exit 0 and no FAIL — a route that would answer
+  503 with its service up. `sibling_parity` now holds each such check to the
+  service's own healthcheck, on the container port the port it checks maps
+  to, as it holds the monitor (invariant 16); those three, and SearXNG's
+  path changed there and in its monitor, now fail by name.
+- **Thirty-one crafted breakages**, each on its own copy, each caught by
+  name: a port moved on either side, and a container port; a health path
+  changed there, in a monitor, or in Traefik's check alone, and its port; a
+  client secret differing on either side, Jellyfin's among them; a client
+  ID, an issuer, a JWKS slug, a return address, a scope and a host
+  differing; `COMPOSE_PROFILES` differing from either side's copy, a
+  profile renamed and a service renamed; and `DOMAIN`, `PI_LAN_IP`,
+  `ADMIN_SUBNET` and the VM's address differing.
+- **`bash -n`, and `shellcheck -x -S warning`** 0.11.0: `validate.sh` clean,
+  its one style note (SC2001, line 363) as at 39833fd.
+
+## 7c. The banner and the host — what was run, 2026-10-11
+
+The banner was proved on scratch copies of this tree and its siblings, never
+the repositories, with a test `.env` made as §7b's was. Homepage v2.4.0
+(`sha256:643bd0be…`) ran from the Compose model, on stand-ins for its external
+network and volume. What each showed is in the §5 row it supports; this is
+the list, with what was only read.
+
+Run:
+
+- **The image.** The owner's file, 70,784 bytes, with its APP1 (EXIF, 1,666
+  bytes) and APP11 (13,803 bytes) segments dropped and nothing else: 55,311
+  bytes, sha256 `3a17116c…82299`, every decoded pixel the same as the
+  original's.
+- **Before the change**, `validate.sh` through the contract harness: exit 0,
+  100 OK.
+- **Homepage with the mount**, as nobody on a read-only root: the image
+  read-only at `/app/public/images/purplecoral-header.jpg`;
+  `/images/purplecoral-header.jpg` with `admin.${DOMAIN}`'s `Host` 200,
+  `image/jpeg`, the same 55,311 bytes, and with `homepage:3000`'s 200; a
+  foreign `Host` 400; the image's own file in that directory still served;
+  an image not mounted 404; `custom.css` served as rendered.
+- **In Playwright's Chromium**, screenshots at 390, 1280 and 1920 px wide:
+  the banner 350 by 116.7, 1208 by 240 and 1720 by 240 px, its edges on the
+  tiles', its corners theirs, 16 px above the widgets. Swept from 320 to
+  3840 px: the brand whole at every width and no sideways scroll.
+- **`validate.sh` as changed**: exit 0, 100 OK, no FAIL, its Homepage line
+  naming `purplecoral-header.jpg` alone.
+- **Eleven crafted breakages**, each on its own copy, each caught by name:
+  the image's mount removed, made writable, widened to the directory or
+  renamed, or joined by a file from outside `config/static/homepage`; the
+  image deleted; the stylesheet naming another host, importing one, or
+  naming the image by a relative path or another name; the image left out of
+  `STATIC_READS`. Two benign variants passed, 100 OK and no FAIL: the image
+  named in single quotes with a query string, and another host's address in a
+  comment.
+
+Read, not run:
+
+- **docs/08-proxmox.md's sizing**: arithmetic from the guests' own
+  measurements and Proxmox's stated defaults (ballooning's 80% target,
+  `ksmtuned`'s fifth, the installer's ZFS cache at a tenth of memory). There
+  is no Proxmox host here.
+
+## 7d. The Security group — what was run, 2026-10-13
+
+The Security group was proved on scratch copies of this tree and its siblings,
+never the repositories, with a test `.env` made as §7b's was. CrowdSec v1.8.1
+ran offline as `gw-crowdsec`, from what its image ships, since this host
+cannot reach the hub: its `crowdsecurity/linux` collection, the GeoLite2
+databases, and a machine registered locally. Homepage v2.4.0 ran from the
+Compose model, on stand-ins for its external networks and volumes. What each
+showed is in the §5 row it supports; this is the list, with what was only
+read.
+
+Run:
+
+- **Before the change**, `validate.sh` through the contract harness: exit 0,
+  100 OK, as §7c left it.
+- **The alerts.** Failed SSH logins written to a file CrowdSec tails gave one
+  `ssh-bf` alert with the scenario in simulation and three without, from
+  sources in Russia, Germany and Hong Kong, enriched with their country and
+  network; then a ban by hand and three imported. `cscli alerts list -o json -l
+  0 --since 24h` held all six, the simulated one flagged, each with its kind;
+  `cscli metrics show decisions -o json` counted three bans from `crowdsec`,
+  one from `cscli` and three from `cscli-import`.
+- **`crowdsec-summary.sh`.** `--seed` wrote the placeholder, and again left
+  it; a run wrote 3 detections, 1 in simulation, 0 AppSec blocks and 7 bans,
+  the scenarios, sources and newest detections. With `gw-crowdsec` stopped it
+  exited 1, naming why, and left the summary as it was, with no file beside it.
+- **Homepage**, as nobody on a read-only root, with the volume read-only at
+  `/app/public/security`: each of the four tiles read the summary through
+  Homepage's own proxy, 200, and `/api/services` gave the browser each
+  widget's mappings and refresh alone, no address. A summary replaced by a
+  rename was served at once. Started with no summary, the CrowdSec tile read
+  404, and still did once the placeholder was seeded, until Homepage
+  restarted; then the placeholder, then the next summary.
+- **In Playwright's Chromium**, at 390, 1280 and 1920 px: the Security group
+  between Gateway and Servers, four tiles to a row from 1280 and one on a
+  phone, no sideways scroll, and no request to any host but
+  `admin.${DOMAIN}`.
+- **`smoke.sh`'s new block**, its probe run in that Homepage and its verdict
+  fed what came back: 4 tiles read, 2 minutes old, passed; an hour old, and
+  404s, each failed by name; a dashboard with no Security group, silent.
+- **`validate.sh` as changed**: exit 0, 100 OK, no FAIL.
+- **Twelve crafted breakages**, each on its own copy, each caught by name: a
+  widget asking the LAPI, given basic auth, a header or a method; the volume
+  mounted writable, as a bind of another directory, or another volume in its
+  place, or not at all; `host-prep.sh` not seeding it or not making it;
+  `schedule.sh` not starting the timer; a Security tile linking to a name no
+  router takes. Two benign variants passed, 100 OK and no FAIL: no Security
+  group at all, and another refresh interval.
+- **`bash -n`, and `shellcheck -x -S warning`** 0.11.0: clean, and no style
+  note more than `dev` had.
+
+Read, not run:
+
+- **AppSec's alerts as `waf`.** The kind is taken from `cscli alerts list
+  --kind` at v1.8.1; the offline CrowdSec had no AppSec rules to raise one.
+- **The timer itself.** `schedule.sh`'s units were read, not installed: there
+  is no systemd here.
+
+## 7e. The verification's fixes — what was run, 2026-10-16 and 17
+
+The verification of 2026-10-16 confirmed twenty-one findings here, two of
+them one defect, and left two contested; the owner asked for the confirmed
+ones fixed in one round. Each fix was proved on scratch copies of this tree
+and its siblings, never the repositories, with §7b's contract `.env` set.
+Docker's daemon was not running on the host this round ran on, and starting
+it was not permitted, so on 2026-10-16 nothing here ran in a container. On
+2026-10-17, with Docker running, Authentik, Homepage and Traefik were run
+from this tree, which closed §7.38 too: *Run in containers, 2026-10-17*
+below. *Read, not run* keeps what still was not. The decisions are in §5's
+rows, dated; the gap left is §7.39. A review of the fixes, the same day,
+found three of the new checks wrong and some of this record missing; its
+corrections are below with the rest.
+
+Run:
+
+- **Before**, `validate.sh` at `HEAD` through the contract harness: exit 0,
+  100 OK.
+- **The personal clients' return paths.** At `HEAD`, linkding's client
+  returning to `/oidc/callback`, without its slash, passed with 100 OK. Now
+  Actual's at `/openid/callback/`, Ghostfolio's at `/api/oidc/callback` and
+  linkding's at `/oidc/callback` each fail by name, the path the app builds
+  beside the one the client allows, as Wallos's named one does. Ghostfolio
+  given `OIDC_CALLBACK_URL` is held to that: the right path passed and a wrong
+  one failed. An image the check does not know is noted, and the OK line then
+  claims no return path.
+- **The dashboard's checks**, each crafted breakage on its own copy, at `HEAD`
+  and now: a Security tile given `siteMonitor` or `ping`; a mapping given
+  `target`; `host-prep.sh`'s seed, `schedule.sh`'s `enable --now` and the
+  unit's `ExecStart` each commented out; a stylesheet asking another host
+  through `URL(`, `image-set(`, `-webkit-image-set(`, `u\72l(` and `@IMPORT`.
+  At `HEAD` all eleven passed, 100 OK; now each fails by name. Benign
+  variants, each 100 OK and no FAIL: the volume's line with a trailing
+  comment, which `HEAD` failed; the seed's with one; `URL( "/images/…" )` and
+  an `image-set()` naming the served image; and §7d's two, no Security group
+  at all and another refresh interval.
+- **`cache-report.sh`** on a crafted `access.log` of Squid 7.2's own lines, a
+  stand-in answering for `docker`, under mawk. At `HEAD` five refusals and
+  three connections that sent no request made 3 tunnels and 10 plain
+  requests, 8 of them "fetched from upstream", four clients using the proxy,
+  and two refused LAN addresses among the cacheable origins. Now 1 tunnel, 4
+  plain requests of which 2 came from the cache, 5 refused and 3 never a
+  request; one client, and the two refused sources listed apart with the last
+  address each asked for. A request that went upstream and failed still
+  counts as fetched, and its origin as cacheable: one of those 2 is
+  `TCP_MISS_ABORTED/503` to `ftp.example.org`. The report counts what Squid
+  asked of the internet, not what came back, so that was left as it is.
+- **`adguard-filters.sh`** with no credentials in `.env` and stdin closed,
+  stand-ins for `docker` and `curl`: at `HEAD` it posted
+  `{"name": "", "password": ""}` to `/control/login` and blamed the wizard's
+  account; now it asks AdGuard nothing and exits 1, saying why.
+- **`restore.sh`'s exit message**: its own `restore_exit` and traps, with a
+  restore's state file present, sent SIGINT, SIGTERM or SIGHUP as a process
+  group. At `HEAD` each killed it with nothing said; now it exits 130, 143 or
+  129, saying where the old database is and how a second run resumes.
+- **The summary timer**: `systemd-analyze verify` (systemd 255) passed the
+  unit with `AccuracySec=1s`, and `calendar` reads `*:0/2:30` as
+  `*-*-* *:00/2:30`.
+- **Homepage's health check**: the command in `stacks/observability.yaml`,
+  run by dash against a stand-in answering `/api/healthcheck` and
+  `/api/revalidate`, busybox's `wget` options mapped onto curl, and a new
+  directory for `/tmp` at each start. A start's first check rebuilt the page
+  once and its later checks did not; the next start rebuilt it again; a
+  rebuild that failed left the check passing and was made at the next one;
+  and a Homepage not answering failed the check, with no rebuild asked. Its
+  timeout is ten seconds now, not five, for the two requests a start's first
+  check makes.
+- **The Latest tile**, in Playwright's Chromium: rows drawn with Homepage
+  v2.4.0's own `dynamic-list` markup (`src/widgets/customapi/component.jsx`),
+  compiled stylesheet and Manrope font, read from its image's layers, in a
+  column 287 px wide, reproduce the verification's 1280 px screenshot line for
+  line: the simulated row and its age on two lines each, the others on one.
+  There, the summary code's Latest names for every one of the hub's 786
+  scenarios, simulated and not, sat on one line beside "59 minutes ago". A
+  crafted summary of five alerts wrapped four of its five rows at `HEAD`, and
+  none now.
+- **`re.split`'s `maxsplit` by keyword** in the reading of keepalived's
+  configuration: Python 3.13.16 warns `'maxsplit' is passed as positional
+  argument` for the old form, and splits the same line the same way, with
+  nothing said, for the new.
+- **The review's three**, each on its own copy, before its correction and
+  after. An `@import` with no space before its string, which Chromium
+  fetches (the review's run): `@import"…"`, `@IMPORT'…'` and
+  `@import/**/"…"` passed with 100 OK, and now fail naming the address. The
+  unit's `ExecStart` given a trailing `  # …` passed with 100 OK, though
+  systemd hands the `#` and what follows to the command (systemd 255's
+  `systemd-analyze verify` read `Type=oneshot # …` whole and refused it); it
+  now fails, as it did at `HEAD`, and so does one commented out with `;`. An
+  `image-set()` naming the served image with a `type("image/jpeg")` hint
+  failed, naming `image/jpeg`, and now passes, while one naming another host
+  beside a `type()` fails. The dashboard's breakages and benign variants
+  above gave the same results again. And the OK line now says security.txt's router takes
+  its path on both names, not that it answers on the apex.
+- **`validate.sh` as changed**: exit 0, 100 OK, no FAIL, with the three VM
+  siblings and the standby as copies of their checkouts as they then stood.
+- **`bash -n`, and `shellcheck -x -S warning`** 0.11.0 on each changed script:
+  clean, and no style note more than `HEAD` had.
+
+Run in containers, 2026-10-17, with Docker 29.8.2 and Compose 5.6.0 on the
+same host, whose kernel boots with `ipv6.disable=1`. Each from a scratch copy
+of this tree with the contract `.env`, and removed afterwards. Authentik and
+Homepage ran under Compose, their networks, volumes and containers renamed
+by a test-only override, on bridges made as `host-prep.sh` makes the Pi's,
+with `--ipv6=false` and `gw_identity` internal; Traefik and the offline
+CrowdSec ran as plain `docker run` containers named `pxgateway-*`:
+
+- **Authentik's IPv4 listeners.** 2026.8.3, from the docker.io copy of the
+  pin (index `sha256:ab9b4e8c…`, the same digest as on GHCR), with Postgres
+  18.6, from `stacks/identity.yaml` as it stands. The server and the worker
+  were healthy about three minutes after the start, RestartCount 0, and
+  still so a minute and a half later; the server listened on `0.0.0.0` at 9000, 9443 and 9300,
+  the worker at 9000 and 9300, and `/-/health/ready/` and `/-/health/live/`
+  answered 200 over IPv4. With `HEAD`'s file, without the three variables, on
+  fresh volumes: the server logged `starting server server [::]:9000` and,
+  about three minutes later, `Address family not supported by protocol (os
+  error 97)` for all three of its `[::]` listeners, then shut down, and was restarted by Docker twice in four minutes, answering
+  nothing on 9000; the worker logged `worker has exited` and sat
+  `Up (unhealthy)` with RestartCount 0.
+- **Homepage across real restarts.** v2.4.0 with the health check from
+  `stacks/observability.yaml`, started with `config-render` and
+  `dashboard-socket-proxy` by `docker compose up`. The page's `__NEXT_DATA__`
+  carried `initialSettings` with the title Gateway and the layouts of
+  Containers, Gateway, Security and Servers 16 seconds after the start (at 11,
+  still the defaults); after a plain `docker restart`, at 11 seconds (at 6,
+  the defaults); and after its `next-server` was sent SIGKILL from the host
+  and Docker's restart policy started it again (RestartCount 1), at 11 seconds
+  (at 5, the defaults). Docker ran the check every 5 seconds until it
+  first passed and every 30 after, so the rebuild came with the first passing
+  check, 5 to 10 seconds in, and the settings held at every look
+  after it, 5 seconds apart for well over a minute each time. One EROFS
+  warning per start, three in the container's three starts, and none from the
+  checks between; `/tmp/revalidated` was new at each start. A reboot was not
+  run.
+- **The Latest tile in Homepage itself**, at 1280 px in Playwright's
+  Chromium, with summaries `crowdsec-summary.sh` wrote (a scratch copy, its
+  container and volume names changed). From an offline CrowdSec v1.8.1
+  whose own sshd scenarios raised four `ssh-bf` alerts and a simulated
+  `ssh-bf_user-enum` from a crafted `auth.log`: each of the five rows on one
+  line, 24 px high, beside "16 minutes ago". With five crafted alerts naming
+  long hub scenarios, two simulated, handed to the script's
+  `cscli alerts list` by a stand-in: each row on one line beside "57 minutes
+  ago" to "2 hours ago", where `HEAD`'s script made the same alerts into
+  rows of two and three lines, 40 to 56 px, every one wrapped.
+- **Traefik's internal services in the access log** (§7.38, now closed by
+  §5's row). Traefik v3.7.14 on this tree's rendered static and dynamic
+  configuration, the CrowdSec plugin from a local clone of v1.7.1 and ACME
+  pointed at nothing, asked from an address inside `LAN_SUBNET`: Homarr's
+  `/api/mcp` and a request with an `Authorization` header, both 418 from
+  `homarr-refused`; `/ping` on 8081; a redirect from port 80; a 404 for an
+  unknown host as the control; and `traefik healthcheck --ping` by hand,
+  beside Docker's own health check. As the template was, only the 404 was
+  logged. With `addInternals` alone, the two 418s, the redirect, the 404 and
+  every ping, the health checks' among them. With `addInternals` and the
+  `ping` entry point's `observability.accessLogs: false`: the two 418s as
+  `homarr-refused@file`, the redirect as `web-to-websecure@internal` and the
+  404, and no ping, through two of Docker's health checks. The changed
+  template, rendered and run the same way, gave the same four lines.
+- **`validate.sh` with all of it**, on a fresh scratch copy beside copies of
+  the four siblings as they stood on 2026-10-17, uncommitted fixes included,
+  `STANDBY_REPO` the copy of selfhost-gateway-failover: exit 0, 100 OK, no
+  FAIL, and the nine notes of 2026-10-16, the keepalived templates' comparison
+  among the OKs. `bash -n` and `shellcheck -x -S warning` 0.11.0 on every
+  script changed since `HEAD`: clean, with the one style note `HEAD` had too
+  (SC2001, `validate.sh` line 363).
+
+On 2026-10-17 too, read, not run: **the standby's own statements**, from
+selfhost-gateway-failover's fixes. Its smoke test's budget is now 380,000
+rules and its lists measure about 320,000 (318,975 on 2026-10-16), in §5's
+standby row, §8's OOM row and docs/07-standby.md; and keepalived 2.3.3 checks
+a script's ownership and mode only when it would run it as root
+(`lib/notify.c` at v2.3.3, `check_script_secure`, which sets
+`need_script_protection` only for a script run as uid or gid 0, or one setuid
+or setgid root), so not as `keepalived_script`: §8's row on a dropped track
+script, its docs/07-standby.md row, and the comments in `keepalived.conf.tmpl`
+and `failover-setup.sh` now say so, in the failover repository's words.
+
+Read, not run:
+
+- **The timer's firing**, and the three scripts above against a real Squid,
+  AdGuard and restore: stand-ins only.
+- **A reboot** of the Pi with Homepage on it, though Docker's restart policy
+  starting it, which a reboot also relies on, was run.
+
+Not fixed:
+
+- **53 beside 80 and 443 in the anti-publish drop** (contested). The change
+  proposed would refuse a routed segment's DNS too, which docs/09-iot.md says
+  works with no change on the Pi while `IOT_SUBNET` is unset, since such a
+  source is outside `lan_nets` as the internet is; and docs/09-iot.md already
+  lists AdGuard among what a source outside the LAN is offered. Refusing
+  non-private sources alone would keep that working, but it is a new rule
+  wanting its own packet walk, not a fix: §7.39.
+
+## 7f. Three pins moved — what was run, 2026-10-17
+
+`make check-tags` reported Traefik v3.7.15, Authentik 2026.8.4 and Homepage
+v2.5.0 newer than their pins on 2026-10-17, each the newest stable release,
+each publishing linux/arm64; §5's rows say what was read in each. They were run
+on the host of §7e, Docker 29.8.2 and Compose 5.6.0 on a kernel booted with
+`ipv6.disable=1`, from a scratch copy of this tree with the contract `.env` and
+`AUTHENTIK_TAG=2026.8.4`, and removed afterwards. Authentik and Homepage ran
+under Compose, renamed by a test-only override (networks and volumes `b4g_*`,
+containers `b4g-*`) on bridges made as `host-prep.sh` makes the Pi's, the GHCR
+images from their docker.io copies, whose index digests are GHCR's own. Traefik
+ran by `docker run` with `stacks/core.yaml`'s labels, health check and
+`no-new-privileges`, on a stand-in LAN, `192.168.0.0/24`, whose gateway,
+192.168.0.241, asked as a LAN client, and on the renamed edge and socket
+networks, beside docker-socket-proxy v0.5.0 on this repository's template. Its
+static configuration was the rendered one with three test-only changes: the
+CrowdSec plugin v1.7.1 as a local plugin, from the module proxy's source
+checked against sum.golang.org with its two dependencies from their own checked
+modules; ACME pointed at nothing; and the Docker provider on the renamed edge
+network, held to the run's containers.
+
+Run:
+
+- **Traefik, both tags side by side**, on the same rendered tree with Authentik
+  2026.8.4 behind it: each healthy, with 38 routers, 38 services and 16
+  middlewares, all enabled and none with an error, and `Plugins loaded` for
+  `crowdsec`; at warning and above, Traefik's own log held the
+  `encodedCharacters` advice and the ACME stand-in alone, and the plugin's only
+  the LAPI it could not reach, on both. §7e's probes again: Homarr's `/api/mcp`
+  and an `Authorization` header 418, logged as `homarr-refused@file`; port 80's
+  redirect logged as `web-to-websecure@internal`; the 404 control logged;
+  `/ping` on 8081, `traefik healthcheck --ping` by hand and Docker's health
+  checks not logged. A search on `search.` with no session drew Authentik's
+  redirect and no line; the same on `mediahub.` was logged, query and all. From
+  172.28.0.1, outside every allowlist, `lan-only` answered 403 over HTTP/2. A
+  CONNECT over HTTP/1.1 to `mediahub.`, and over HTTP/2 to `mediahub.`,
+  `traefik.` and an unknown host: 404, 404, 405 and 404 on v3.7.14, each
+  logged; 501 four times on v3.7.15, none logged. Neither tag's HTTP/2 SETTINGS
+  offered `ENABLE_CONNECT_PROTOCOL`. A WebSocket upgrade over HTTP/1.1 to
+  Authentik's `/ws/client/` through v3.7.15: 101. The access log's field names
+  were the same on both.
+- **Authentik's client address.** Through v3.7.15, a forward-auth request
+  carrying `X-Forwarded-For: 198.51.100.7` and a request to `auth.` carrying
+  `198.51.100.8` were both logged by 2026.8.4 with `remote` 192.168.0.241, the
+  client that sent them.
+- **Authentik over 2026.8.3's data.** 2026.8.3 from empty volumes, healthy in 2
+  minutes 42 seconds with every blueprint applied, then 2026.8.4 recreated over
+  its database: `No migrations to apply`, 777 rows either way, healthy 43
+  seconds after the recreate, RestartCount 0; `/-/health/ready/` and
+  `/-/health/live/` 200 over IPv4, 9443 and 9300 answering; the server
+  listening on `0.0.0.0` at 9000, 9443 and 9300, the worker at 9000 and 9300.
+- **Authentik from empty volumes**, twice: healthy 2 minutes 38 seconds after
+  the first start, RestartCount 0, and the worker applied all 34 blueprint
+  instances, `access.yaml`, `enrollment.yaml` and `require-mfa.yaml`
+  successful. Then `authentik-blueprints.sh`, from the scratch copy, pointed at
+  the renamed project: `--check` named the enabled bootstrap blueprint and
+  `akadmin`'s missing second factor; `--force` disabled the first and applied
+  all three blueprints in 46 seconds, "Authentik matches the blueprints";
+  `--check` again named `akadmin` alone, as on any first install before that
+  account signs in. `make smoke`'s outpost block, verbatim but for the names:
+  all thirty forward-auth hosts sent to sign in at `auth.`, with no session,
+  with the cookie's signature altered, which was replaced, and with the cookie
+  as issued, which was kept. The six OpenID clients sign RS256 with claims in
+  the ID token, each with a JWKS of one RSA key; the thirty proxy providers are
+  `forward_single` with no signing key; the embedded outpost serves all thirty
+  at `https://auth.home.contract.dev`. Against 2026.8.4's
+  `blueprints/schema.json`, 2026.8.3's but for its title, the three blueprints
+  validate with their tags let through, but for what the schema cannot say: the
+  `authentication_flow: null` every provider states (§5), which it types as a
+  UUID string and Authentik takes as no flow.
+- **The first-start race.** On both fresh starts of 2026.8.4, Authentik's own
+  `default/flow-oobe.yaml`, which the worker queues twice at a first start, as
+  every blueprint on either version, deadlocked in Postgres
+  (`deadlock detected`, updating `authentik_flows_stage`) against its own
+  second application, after the first had applied it in one transaction. Its
+  instance then reads `error` with the file's hash recorded, so the hourly
+  discovery leaves it until the file changes; the initial-setup flow is whole,
+  its three stages bound. Two fresh starts of 2026.8.3 did not show it: the
+  first applied everything within five minutes, the second applied that file
+  twice, eight minutes apart, both clean.
+- **Without the IPv4 listeners**, 2026.8.4 on fresh volumes with the three
+  `AUTHENTIK_LISTEN__*` lines taken out of both services: the server logged
+  `starting server server [::]:9000` and, two and a half minutes later,
+  `Address family not supported by protocol (os error 97)`, shut down, and was
+  restarted by Docker fifteen times in nine minutes, answering nothing on 9000;
+  the worker logged `worker has exited` every five seconds and sat
+  `Up (unhealthy)` with RestartCount 0, as 2026.8.3 did (§7e).
+- **Homepage, both tags**, on the same Compose model and summary: each healthy
+  with the page's settings, title Gateway and the four groups' layouts, at the
+  first passing check, 21 seconds in on v2.4.0 and 18 on v2.5.0, with
+  `/tmp/revalidated` written then and one warning: v2.4.0's
+  `EROFS ... open '/app/.next/server/pages/en.html'`, v2.5.0's
+  `ENOENT ... mkdir '/app/.next/server/route-cache'`. On v2.5.0 a
+  `docker restart` brought the settings back in 10 seconds, and a SIGKILL of
+  `next-server`, which Docker's restart policy answered (RestartCount 1), in
+  11, each with a new marker and one more warning. On both: `Host`
+  `admin.home.contract.dev` and `homepage:3000` 200, `evil.example` 400, page
+  and `/api/healthcheck` alike; the banner 200, 55,311 bytes, the file's own
+  SHA-256; `custom.css` with its `#information-widgets::before` rule; the
+  summary 200 to either `Host`, and a summary replaced by a rename served at
+  once; a file written into `/app/public/security` after the start 404, and
+  still 404 five seconds on; the four Security widgets read through
+  `/api/services/proxy`, 200. On v2.5.0 their tiles carried mappings and
+  refresh but no address; `/api/mcp` answered 404, and the new
+  `/api/widgets/customapi` 400, "Missing Custom API URL", a route v2.4.0
+  answers 404; and from Homepage's own network namespace, through
+  `dashboard-socket-proxy`, the list and one-shot stats answered 200 and
+  inspect, logs, streamed stats, archive, create, images and info 403.
+- **The dashboard in a browser**: v2.5.0 in Playwright's Chromium at 390, 1280
+  and 1920 px, its container tiles pointed at the run's containers (test-only):
+  the banner first, 350 by 117 px, 1208 by 240 and 1720 by 240, no sideways
+  scroll and no request to another host; the Security group populated from a
+  summary `crowdsec-summary.sh`'s own code wrote from crafted alerts with long
+  hub names, two of them simulated, every row of the four tiles one line, 24 px
+  high; each running container's state on its tile.
+- **`validate.sh`** on a scratch copy of this tree with the contract `.env`,
+  beside the three VM repositories and selfhost-gateway-failover as their
+  `HEAD`s: exit 0, 101 OK, no FAIL and eight notes, one fewer than §7e's
+  because the socket proxy's image was on the host to compare its template
+  with.
+- **`check-tags.sh`**: Traefik, Authentik (from `.env.example`) and Homepage
+  current; Dozzle v11.3.2 newer, which these three moves leave.
+
+Read, not run:
+
+- **HTTP/3**: v3.7.15's CONNECT refusal sits in the handler HTTP/3 reuses; no
+  HTTP/3 client was run.
+- **A sign-in**, so neither an OpenID client's ID token from PyJWT 2.15.1 nor a
+  code exchange over the outpost's new HTTP/1.1 backchannel; the discovery
+  documents, the keys and the redirect to sign in were.
+- **arm64**: every image ran on amd64; the arm64 ones were read from their
+  registries' indexes.
+- **Uptime Kuma's tile**: no Kuma ran, so its widget answered 500, as it does
+  with Kuma down; its files are unchanged at v2.5.0.
+
+## 7g. Dozzle's agent, Dozzle v11.3.2, and Grafana and Loki weighed — what was run, 2026-10-17
+
+The owner asked for a Dozzle agent on the media VM, for a judgement on
+Grafana and Loki, and for every pin at its newest release. Run on the test
+host, with this checkout's and selfhost-media's own files:
+
+- **Dozzle v11.3.2 as the hub, on this stack's own definition**, from
+  `stacks/observability.yaml` by Compose's `extends`, beside
+  `docker-socket-proxy` from `stacks/core.yaml`, on renamed networks:
+  healthy; `/api/setup` reported `windowOpen`, `canWrite` and
+  `canWriteUpdates` false; the account, the config (actions, the update
+  schedule, its time, `updateContainers`), agent add and removal, the
+  certificate, restart and auth routes answered 403. Recreated without
+  `dozzle.yml`, the window opened and the certificate route answered 200.
+- **The agent and its pair.** Dozzle v11.3.2 at both ends, an Ed25519 pair
+  made by `openssl` as `dozzle-pair.sh` makes it. The hub listed the
+  agent's containers, streamed a container's log, charted it and inspected
+  it, environment names alone; `agent-test` with the pair connected and
+  named the agent and its release; with the image's own pair, or another,
+  it was refused; a TLS client holding no certificate got the agent's
+  alert "certificate required", one holding another pair "unknown ca".
+  What the agent asked of Docker, through a proxy logging every request, is
+  what selfhost-media's policy allows, and a hub with actions and the shell
+  on was refused every write there (selfhost-media AGENTS.md section 8).
+- **`dozzle-pair.sh`**, in a scratch copy: it filled the empty lines of an
+  `.env` and kept it 600; a second run left the pair; an `.env` without the
+  lines had them appended; one half alone was refused, exit 1; `--renew`
+  replaced the pair; the pair it made passed `validate.sh`'s check.
+  ShellCheck 0.11.0 found nothing.
+- **`host-prep.sh`'s writer**, alone: root's directory 0700, certificate
+  0644, key 0600, the key matching the certificate; a second run wrote
+  nothing; a key set to 0644 was put back; a `.env` without a pair removed
+  both files.
+- **`make validate`**, `run-gw.sh` against copies, selfhost-media from its
+  worktree with the agent: with no agent and no pair, and with
+  `DOZZLE_REMOTE_AGENTS` naming the media VM, `logs` in `MEDIA_PROFILES`
+  and the pair in both `.env` files, each exit 0, with "no Dozzle pair and
+  no agents", or the pair "until 2031-10-17" and one agent, and the media
+  VM's agent "on this hub's release, named in DOZZLE_REMOTE_AGENTS with its
+  monitor and this .env's pair". Seventeen crafted breakages each
+  failed: the pair differing between the two `.env` files, the agent
+  running and not named, named while `MEDIA_PROFILES` leaves `logs` out, a
+  named port no agent publishes, an agent on another release, no port
+  monitor, agents named with no pair, half a pair, a key that is not
+  base64, a key that is not the certificate's, an entry that is not
+  `host:port`, an agent in `100.64.0.0/10`, `DOZZLE_KEY_PEM` in Dozzle's
+  environment, the pair's bind without `create_host_path: false`, a stale
+  label, a `DOZZLE_REMOTE_AGENT` that is not `.env`'s and a `DOZZLE_CERT`
+  naming another path, each with its own line; the media VM's profiles
+  without `logs` while `MEDIA_PROFILES` names it failed on the profiles'
+  comparison, as it should. A pair with ten days left passed with a note.
+  ShellCheck 0.11.0 found nothing at warning level in the five scripts
+  changed.
+- **Grafana and Loki, measured.** Loki 3.7.8 as a single binary on its
+  filesystem store (the image's own `local-config.yaml`), Grafana 13.2.4
+  with Loki provisioned as its source, and Alloy v1.20.1 shipping every
+  container's log on the test host through Docker's socket: after nearly
+  ten minutes, 15,019 lines and three queries through Grafana's data-source
+  proxy, Loki held 89 MiB, Grafana 203 MiB and Alloy 63 MiB, about 355 MiB;
+  their images were 211 MB, 1.94 GB and 946 MB. Loki's own documentation
+  says Promtail reached its end of life on 2 March 2026
+  (`docs/sources/send-data/promtail/_index.md`, read from `main`). The
+  newest releases were read from Docker Hub's tags on the day.
+- **End to end, on the test host:** Dozzle from this checkout's
+  `stacks/observability.yaml` by `extends`, its pair written by
+  `host-prep.sh`'s own code into `/etc/selfhost-gateway/dozzle-pair/`
+  (root's, 0644 and 0600), bound read-only, healthy and logging "Loaded
+  custom dozzle certificate and key" from `/run/dozzle-pair/`, dialling
+  selfhost-media's agent started from that repository's `stacks/logs.yaml`.
+  `make smoke`'s new block, cut from the script: the agent accepted the
+  pair, "on v11.3.2"; an agent named at a port nothing answers failed,
+  connection refused; with another pair in the hub's files, the agent
+  failed it at the handshake; put back, it passed. `docker compose up` with
+  the pair unchanged kept the container, and with another certificate in
+  `.env` recreated it, by the label.
+- **A second reading, by a reviewer who wrote none of it**, found the
+  docs saying `validate.sh` held Dozzle's shell off while it checked only
+  that the key was set: with `"true"` it passed, and the `none` provider
+  would have shown every variable's value to every caller. Now it fails
+  any value of `DOZZLE_ENABLE_SHELL` or `DOZZLE_ENABLE_ACTIONS` but
+  `"false"`. It also found the media VM's logs open to whoever reaches
+  Dozzle, now §7.41; a false OK, "and this .env's pair", with no media
+  `.env`; two FAILs naming faults that were not there without PyYAML; an
+  expiry message that could never print, the handshake failing first; the
+  release held equal while the agent was off, on a reason Dozzle does not
+  give; webhooks said to go nowhere; entries with a quote read three ways;
+  `dozzle-pair.sh`'s fixed staging name, and `.env` left root's under
+  sudo; and `make smoke` trusting `agent-test`, which reads the files as
+  they are now and reports at Info alone. Each is changed as the rows and
+  §7.40 and 7.41 now say. Run on copies with the contract's `.env`
+  files: 103 OK and no FAIL with the agent off and on; twelve crafted
+  breakages each failed or noted as meant (the shell `"true"` and
+  `"False"`, actions `"true"`, a pair expired ten days, one valid from
+  tomorrow, a quote and a `;` in a name, no media `.env`, the agent's
+  release apart while off, passing, and while on, failing, and on
+  selfhost-media's side the two pairs); without PyYAML, notes and no
+  false FAIL. `dozzle-pair.sh` ran past a leftover `.env.dozzle-pair`,
+  kept a `.env` of uid 1000 at 1000:1000 under root, and wrote through a
+  symlinked `.env`, keeping the link. The smoke block, cut from the
+  script, against a stand-in hub at `DOZZLE_LEVEL=warn` and an agent:
+  passed, where the old block failed the agent for want of the Info
+  line; failed a key at 0644, the files holding another pair, and a hub
+  created on another pair's label while `agent-test` passed.
+- **Not run:** the agent on the media VM with Proxmox's firewall around it,
+  the hub on the Pi dialling it, and the setup env step on a fresh
+  checkout.
+
+## 7h. Dozzle kept apart — what was run, 2026-10-17
+
+The owner chose to isolate Dozzle over recording its exposure (§7.41). Each
+part below was run on the test host from this tree's own files, Docker
+29.8.2, Dozzle v11.3.2, docker-socket-proxy v0.5.0's HAProxy 3.4.2, Traefik
+v3.7.15 and Vector 0.59.0.
+
+- **Which network gives a container its default route.** Three networks, a
+  container joined to them in two orders and one by Compose: the default
+  route was the lexically first network that is not internal each time,
+  whatever the order. So `gw_logs` is internal, and Traefik's and Kuma's
+  traffic leaves by `gw_edge` as before; Traefik, on `gw_edge`, `gw_socket`,
+  `gw_security` and `gw_logs` in the run below, routed by `gw_edge`'s
+  gateway.
+- **What Traefik and Vector ask the shared proxy for**, through a copy at
+  `LOG_LEVEL: info` with this checkout's template, over two runs with a
+  labelled container, one with `traefik.docker.network`, a container
+  started and stopped, and the streams closed to log them: `HEAD /_ping`,
+  `/version`, `/events`, `/containers/json`, a container's `json` and
+  `logs`, nothing refused, and no `/info`, `/networks` or stats. So `INFO`
+  is 0 and the block keeps no `stats`. `NETWORKS` is 0 as well, after both
+  sources were read for it: only Traefik's Swarm provider lists networks.
+- **Dozzle and its proxy from `stacks/observability.yaml`**, by `extends`, on
+  `gw_logs` and `gw_dozzle` made as `host-prep.sh` makes them, with the pair
+  in `/etc/selfhost-gateway/dozzle-pair/`: healthy, its proxy with no
+  network, Dozzle's `/run/dozzle` and pair read-only. Through a copy of the
+  policy at `info`, while the event stream, a log stream, inspect and the
+  log histogram were asked and the streams then closed: the list, a
+  container's `json`, `logs` and `stats`, `/events`, `HEAD /_ping`, `/info`
+  and `/version` answered 200, and only `/system/df` and an image
+  inspection, which Dozzle logs at Debug or not at all, 403. Actions and
+  prune answered 404, as they do with actions off.
+- **Who reaches it.** A container on `gw_logs` got `/healthcheck`. From
+  `gw_edge`, the name did not resolve and the address timed out; from
+  `gw_socket`, the name did not resolve and the address was unreachable.
+- **Its agents.** An agent with the pair, published on the test host, was
+  dialled over `gw_dozzle`: the hub's event stream carried that host's
+  containers beside its own, with stats.
+- **Traefik's route.** Traefik, through the shared proxy as narrowed, built
+  router `dozzle` enabled on `chain-admin@file` and service `dozzle` at
+  Dozzle's `gw_logs` address, which answered it 200.
+- **`make smoke`'s blocks**, cut from the script, against that: the setup
+  window shut, Dozzle on `gw_logs` and `gw_dozzle` alone and reached from
+  neither old network, its proxy running this checkout's policy, and each
+  read served and each write refused. They failed a proxy started on another
+  policy, Dozzle joined to `gw_edge` by hand, with its alias and without,
+  and a proxy allowing everything, whose stop, restart, attach, archive and
+  export the probe named.
+- **`make validate`**, `run-gw.sh` with the contract's `.env` files, the
+  media agent off and on: 105 OK and no FAIL. Twenty-two crafted breakages
+  each failed with their own line: Dozzle on `gw_edge`, Homepage on
+  `gw_logs`, Vector on `gw_dozzle`, `gw_logs` not internal, Dozzle's
+  `DOCKER_HOST` on the shared proxy, the policy allowing `POST`, a `\r`
+  before its deny, the socket volume shared with Vector, Dozzle mounting it
+  writable, its proxy given a network, `gateway.nft` letting `gw-dozzle`
+  reach 443, without its drop, and without 2375, an agent at another
+  address and at another port, a remote host at another port and address,
+  Kuma off `gw_logs`, Homepage's Dozzle tile asking Dozzle for its status,
+  `INFO` on, `stats` kept in the block, Dozzle's Traefik network
+  `gw_edge`, and Traefik off `gw_logs`. ShellCheck 0.11.0 finds what it found
+  before.
+- **`gateway.nft` in a kernel.** Rendered with the contract's `.env` and
+  loaded, with `geo.nft`, into a network namespace standing in for the Pi,
+  with veths named `gw-dozzle`, `gw-edge` and `eth0` and a LAN namespace
+  holding the three VMs, another host, the router and an internet address,
+  each listening on 7007, 2375, 8080, 443 and 53. From `gw-dozzle`: the VMs
+  answered on 7007 and 2375, and the VM's 8080 and 443, the other host's
+  7007, the router, the internet's 443 and 53 and a ping to a VM did not.
+  From `gw-edge`, the control: the other host and the internet answered, the
+  router did not.
+- **Uptime Kuma itself**, its pinned rootless image read-only with every
+  capability dropped, on a network like `gw_edge` and an internal one like
+  `gw_logs`: healthy, its default route on the first, reaching Dozzle on the
+  second and a service on the first, while a container on the first alone
+  could not resolve Dozzle.
+- **A second review**, by a reader who wrote none of it, found eight things:
+  Dozzle's proxy at `maxconn 64`; `make reload` moving the containers before
+  loading the rules that admit them; smoke counting a 500 as unreached; three
+  ways past the new checks; the host left out of who reaches Dozzle; and
+  stale or loose words. Each fix was run as below.
+- **Dozzle's proxy under load.** Dozzle and its proxy as in the stack, 27
+  containers running, and the event stream and host pages held open by a
+  client on Dozzle's network. At `maxconn 64` the event stream and one host
+  page fitted, and the second filled it: a new ping through the proxy timed
+  out at 10 s and `/dozzle healthcheck` exited 1, as the review found;
+  closing the pages recovered it, the stats streams still held. At 4000, six
+  host pages, about 190 connections: the ping answered in a millisecond and
+  the health check passed each time. HAProxy 3.4 asks about 8,000
+  descriptors for 4000 and will not start under a lower hard limit; the
+  image's entrypoint raises the limit to 10,000 for it, and a soft limit of
+  1,024 under a higher hard one, as Docker gives containers, started
+  cleanly. The shared proxy has always asked the same.
+- **Smoke's probe of Dozzle's neighbours**, with Dozzle on a network and its
+  proxy stopped, so `/healthcheck` answered 500: the old probe counted that
+  unreached and the new one reached, by name and at its address; from a
+  network Dozzle is not on, neither did. Its checks of the pair's files and
+  of Dozzle's proxy, run by an account with `sudo -n` alone, passed as they
+  do for root, failed a key edited and a `.env` holding another, and
+  skipped without sudo.
+- **`gateway.nft` in a kernel, again**, with `gw-logs` and `gw-dozzle` real
+  bridges with bridge netfilter on, as Docker runs them, Dozzle one
+  namespace on both and Traefik one on `gw-logs`. Under this tree's rules
+  the Pi's own connections to Dozzle's 8080 were dropped at both its
+  addresses, while its 3001 on `gw-logs` and 8080 on `gw-edge` stayed open;
+  Traefik reached Dozzle across `gw-logs`; Dozzle reached the VMs on 7007
+  and 2375 and nothing else. Under `dev`'s, as loaded on a Pi today, the
+  host reached Dozzle, Traefik did not, and Dozzle reached no agent: the
+  window `make reload` opened before `setup.sh` ran the firewall step first.
+  `bridges_unknown` printed `gw-logs gw-dozzle` under `dev`'s rules, and
+  nothing under this tree's or with no table loaded.
+- **`make validate`**, as above: 105 OK and no FAIL, the agent off and on;
+  with PyYAML hidden the Dozzle checks still ran, and the two FAILs were
+  PyYAML's own. Seven more breakages each failed with their own line:
+  `dozzle.cfg` and `dashboard.cfg` holding comments alone, Squid mounting
+  `gw_dozzle_socket` and Vector the dashboard's socket volume under other
+  keys, Vector in Dozzle's network namespace, the output drop on `gw-logs`
+  removed, and `maxconn 64`. ShellCheck 0.11.0's one new note is SC2329 on
+  `bridges_unknown`, which `setup.sh` reaches through a step, as it does
+  the 27 functions noted before.
+- **Not run:** any of it on the Pi, and an agent on a real VM dialled through
+  `gw-dozzle`'s rule.
+
+## 7i. The Pi's first install — what it showed, 2026-10-18
+
+The owner's `make setup` on the Pi, arm64 with Docker on the iptables backend
+over nf_tables 1.8.9, from an earlier install's volumes and ruleset: every
+step through `schedule` passed, and `make smoke` failed on what the
+post-install steps settle, on the router and on public DNS.
+
+- **What §7h left unrun, run on the Pi.** `make smoke` passed every Dozzle
+  block: `gw-dozzle` on `gw_logs` and `gw_dozzle` alone and reached from
+  neither old network at either of its addresses, its proxy on this
+  checkout's policy serving each read and refusing each write, its setup
+  window shut, and the shared proxy refusing `/info` and `/networks`. The
+  stack step named the three bridges the loaded ruleset lacked, `gw-ddns`
+  among them, and ran the firewall step first.
+- **The firewall asked twice.** In an install the firewall step proper then
+  applied the same rules again and asked for `keep` a second time. Once
+  `dmz-setup.sh` has run in the same invocation, the step now skips while
+  the rules match, as a reload's does. Its text, run with `dmz-setup.sh` and
+  the comparison stubbed: one apply where the rules matched, two where they
+  changed in between, one in a reload, none in a dry run; `dev`'s text
+  applied twice.
+- **The blueprints' apply took 27 minutes**, of `APPLY_TIMEOUT`'s 30, with 22
+  of the worker's own first-pass blueprints still queued; the test host's
+  takes under two. `APPLY_TIMEOUT` is now an hour.
+- **`host-prep.sh` printed each new network's ID and volume's name bare.** It
+  now says what it created, and nothing for what exists: run twice against
+  Docker 29.8.2, the first run named two networks, one internal, and two
+  volumes, and the second printed nothing.
+- **The filters step said to wait for AdGuard's wizard** after AdGuard had
+  refused `.env`'s account, the wizard long done. It now points at the reason
+  printed above it, and docs/01-install.md says how to set a forgotten
+  password anew in AdGuard's own file: v0.107.79 keeps each account under
+  `users` as a name and a bcrypt hash (`internal/home/auth.go`).
+- **Left to the owner, as `make smoke` said:** AdGuard's account in `.env`;
+  wg-easy's TOTP and password; `akadmin`'s second factor; the router's
+  management narrowed to `ADMIN_SUBNET`; `WG_HOST`'s public A record; and
+  the VMs, Proxmox and the DMZ hosts, which no container reached. Their
+  `EHOSTUNREACH` means nothing answered at those addresses, `.env.example`'s
+  own: no rule under `config/templates/nftables` rejects.
+
+## 7j. Seven pins moved — what was run, 2026-10-22
+
+Seven pins had a newer stable release on 2026-10-22, the six images among them
+each publishing linux/arm64: Traefik v3.7.16, the CrowdSec plugin v1.8.1,
+Authentik 2026.8.5, Homepage v2.6.0, Vector 0.60.0, Dozzle v11.3.4 and Unbound
+1.26.2; §5's rows say what was read in each. The host bouncer stays at
+v0.0.36, since v0.0.38 is a pre-release (`BOUNCER_AUDITED` already holds
+both). They were run on the host of §7e, Docker 29.8.2 and Compose 5.6.0, from
+a scratch copy of this tree with the contract `.env`, under Compose renamed by
+a test-only override (networks and volumes `b5g_*`, containers `b5g-*`), and
+removed afterwards. Traefik ran as the `traefik` service itself with its ports
+dropped and the rendered static configuration changed as in §7f: the plugin as
+a local plugin, each tag's module zip checked against sum.golang.org and
+identical to its git tag; ACME pointed at nothing; the Docker provider on the
+renamed edge network; and, besides, `api.insecure` to count what it built, and
+a router of the test's own carrying `crowdsec` alone in front of a static
+backend. CrowdSec v1.8.1 stood in as a LAPI alone under the `crowdsec` alias,
+holding the rendered bouncer key, since the stack's own needs the hub and the
+CAPI, which the test host could not reach; AppSec was therefore unreachable,
+which
+`crowdsecAppsecUnreachableBlock: "false"` lets through. A stand-in LAN,
+`192.168.0.0/24`, whose gateway, 192.168.0.225, inside `admin-only`'s range,
+asked as an administrator; 172.28.0.1, the edge bridge's own address, asked
+from outside every range.
+
+Run:
+
+- **Traefik v3.7.15 with plugin v1.7.1, then v3.7.16 with v1.8.1**, on the
+  same rendered tree: each built 44 routers, 41 services and 18 middlewares,
+  the test's two routers and one service among them, every one enabled and
+  none with an error, and logged `Plugins loaded.`; v3.7.16 logged no warning
+  v3.7.15 did not, and was healthy 6 seconds after a `docker restart`, the
+  plugin loaded again.
+- **The plugin's stream**, from 172.28.0.1 through the test router, polling
+  every 15 seconds. At both tags a ban answered 403 within one poll and its
+  deletion 200 again, and a ban deleted and added again between two polls
+  stayed 403, since the LAPI never lists the replaced decision as deleted
+  (§5, the plugin row). A captcha replaced by a ban between two polls
+  answered 200 at v1.7.1 for as long as the ban lasted, and 403 at v1.8.1
+  (#406). A decision of type `throttle` answered 200 at v1.7.1 and 403 at
+  v1.8.1 (#403), each tag logging `handleStreamCache:unknownType throttle` at
+  INFO. A ban on 198.51.100.7 left a request from 172.28.0.1 naming it in
+  `X-Forwarded-For` or `X-Real-Ip` answered 200, and a ban on 172.28.0.1 held
+  whatever `X-Forwarded-For` it sent. The LAPI listed the bouncer as v1.7.1
+  and then v1.8.1.
+- **A body without `Content-Length`**, sent over HTTP/2, where Go reports
+  what quic-go reports for every HTTP/3 request: POST, PUT and PATCH answered
+  403 at both tags; DELETE 403 at v1.7.1, and at v1.8.1 the backend's own
+  answer (#386, §8).
+- **Forward auth through v3.7.16**, from 192.168.0.225, on `logs.`, `admin.`,
+  `pve.` (`chain-admin`) and `api.` (`chain-authenticated`), over HTTP/1.1
+  and HTTP/2: with no `Authorization`, an NTLM one and a Negotiate one, each
+  was sent to Authentik 2026.8.5's sign-in, and so was a request reusing the
+  connection of an NTLM one (GHSA-hrpp-p4fc-wwf8, §5).
+- **What v3.7.16 logs**: a CONNECT over HTTP/1.1 and HTTP/2 to `test.`,
+  `logs.` and an unknown host answered 501 six times, none logged; a search
+  on `search.` drew the sign-in and wrote no line, where a request to another
+  router wrote one; `homarr-refused@file`'s 418 and
+  `web-to-websecure@internal`'s 301 were logged; the ping entry point logged
+  nothing; and each line carried the fields of before.
+- **Authentik**: 2026.8.4 from empty volumes was healthy in 171 seconds, and
+  `authentik-blueprints.sh --force` converged it in 382 seconds, one apply
+  retried after a deadlock. 2026.8.5 over that database found no migration to
+  apply, recording only its version, and was healthy in 44 seconds,
+  RestartCount 0, the server listening on `0.0.0.0` 9000, 9443 and 9300 and
+  the worker on 9000 and 9300; `--check` named only `akadmin`'s second factor,
+  and `--force` took 49 seconds. From empty volumes 2026.8.5 was healthy in
+  128 seconds and converged in 75; `default/flow-oobe.yaml` raced as at
+  2026.8.4 (§8), its instance in error beside 33 successful. Until the
+  worker's queue had drained, the embedded outpost answered 404; then
+  `make smoke`'s outpost block sent all thirty hosts to sign in all three
+  ways.
+- **Homepage**: at v2.5.0 with the health check's rebuild dropped, the page
+  kept the defaults, "Homepage", until it was rebuilt; with the stack's check
+  the title came with the rebuild, and two prerender warnings. At v2.6.0 with
+  `/api/healthcheck` alone, the first request after `docker compose up`, a
+  `docker restart` and a SIGKILL Docker's restart policy answered read
+  "Gateway", and no warning was logged. With each image's preview key in
+  `x-prerender-revalidate` and `Host: evil.example`, v2.5.0 answered the
+  page, an API route and a public file 200, and v2.6.0 answered 404, 400 and,
+  for the public file, still 200 (GHSA-qxcr-4rv3-v23r). At both, `admin.` and
+  `homepage:3000` answered 200 and `evil.example` 400, `/api/mcp` 404, the
+  `customapi` route 400, the banner byte for byte, `custom.css` with its two
+  rules, the Security tiles 200 and Kuma's 500, with no Kuma to ask; statuses
+  and stats came through `dashboard-socket-proxy`, which answered v2.6.0 the
+  list and one-shot stats 200 and inspect, logs, streamed stats, archive,
+  create, images and info 403. In Chromium at 390, 1280 and 1920 px the
+  banner's box was 350 by 117, 1208 by 240 and 1720 by 240, the image byte for
+  byte, no other host asked and no sideways scroll, and each Security row one
+  line.
+- **Vector**: 0.59.0 and 0.60.0 each healthy and archiving container logs;
+  0.60.0, then 0.59.0, then 0.60.0 took over the access log's checkpoint
+  while the log grew across each switch, and its 320 lines were archived once
+  each. Found at both and not new: when a container Vector was following
+  exited, Vector asked Docker for its logs again and again, each time from a
+  whole second before its last line, and that line was archived once per
+  answer, under one Docker timestamp: 85 times at 0.59.0 and 128 at 0.60.0
+  for a container that wrote three lines and exited ten seconds later. One
+  that exited before Vector began to follow it, and a quiet running one,
+  showed no repeat. Fixed the same day (§7k).
+- **The off-box redaction**: run with Vector 0.60.0 over sample lines (§5,
+  the row on Vector), and the pattern of before passed Wallos's
+  `id_token_hint` whole.
+- **Dozzle**: hubs at v11.3.2 and v11.3.4 healthy on this stack's own
+  definition, and `agent-test` reached an agent with the pair. `GET
+  /api/hosts//logs/stream` made v11.3.2 exit, "Host parameter not found", and
+  its restart policy brought it back; v11.3.4 answered 404 and kept running.
+  At v11.3.4 `/api/setup` reported the window shut and the clean-up schedule
+  off, and every setup route answered 403 and changed nothing: the config
+  route for actions, the shell, the update schedule, `updateContainers` and
+  the clean-up schedule, agent add and removal, the certificate, the restart,
+  the account and the auth.
+- **Unbound 1.26.1 and 1.26.2**, each with the gateway's file and with the
+  standby's: `unbound-checkconf` passed all four, and each answered the
+  local `alive.gw-health` record and refused `version.bind`, from inside the
+  container and from a client on the renamed DNS network. With no upstream
+  DNS on the test host, recursion and the health check's `drill` were not run.
+
+Not run: an HTTP/3 client; the stack's own CrowdSec, so no AppSec answer,
+and with it neither `appsecQuery:unexpectedStatus` nor the 499 of an aborted
+upload; and the plugin's download from `plugins.traefik.io`, which the test
+host cannot reach. Under `abortOnPluginFailure: true` a failed download stops
+Traefik, every route with it, so on the Pi, before `make reload`, ask for it
+and expect 200; while it answers anything else, keep `version: v1.7.1`:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' https://plugins.traefik.io/public/download/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/v1.8.1
+```
+
+## 7k. Two follow-ups — what was run, 2026-10-22
+
+The repeats §7j found in Vector's archive were taken out, and Traefik now
+takes the preview header of Homepage's GHSA-qxcr-4rv3-v23r off every request
+(§5, the rows on `container_once` and on `security-headers`). Both were run on
+the host of §7e from two scratch copies of this tree, the branch head and the
+working tree, each rendered by `config-render` with the contract `.env` under
+Compose renamed as in §7j; dockerd ran only for the length of each test.
+
+Run:
+
+- **Vector 0.60.0**, from each copy, with four probes: one line written, then
+  exit; the same text written twice; three lines a second apart, then ten quiet
+  seconds and exit; and 300 lines at once. At the branch head the third's last
+  line was archived 69 times; with `container_once`, once. The others were
+  archived 1, 2 and 300 times from both, the twin lines under their own two
+  Docker stamps.
+- **The cache**, from the working tree: a container that wrote one line and
+  exited 30 seconds later, and the three-line one, while another wrote 6000
+  lines at once, more than the 5000 keys held: each of the quiet two had its
+  last line archived twice, one repeat through, and the 6000 were all
+  archived.
+- **Traefik v3.7.16**, from each copy, a router of the test's own on
+  `chain-internal` in front of a server echoing the headers it received, asked
+  from a LAN address: `X-Prerender-Revalidate`, sent as `k1` and in lower case
+  as `k2`, over HTTP/1.1 and HTTP/2, reached the server at the branch head and
+  never with the change; `X-Forwarded-Proto: https` and an ordinary header
+  arrived both times; and `X_Prerender_Revalidate` arrived at neither,
+  `aliasHeadersStrategy: delete` dropping it first.
+
+Not run: a Next.js application behind that router. The advisory's bypass needs
+the header to arrive, and the echo shows that it no longer does.
+
+## 7l. Three pins moved and the Updates group — what was run, 2026-10-24
+
+Three pins had a newer stable release on 2026-10-23, each publishing
+linux/arm64: Homepage v2.7.0, favonia/cloudflare-ddns 1.18.0 and Uptime Kuma
+2.5.7; §5's rows say what was read in each. All three were under a day old by
+their registries' dates when moved, on the owner's request of that day for
+every service's newest release; the Updates group added with them would have
+listed each from 2026-10-26. They were run on the host of §7e, Docker 29.8.2
+and Compose 5.6.0, from a scratch copy of the working tree with the contract
+`.env`, under Compose renamed as in §7j (networks and volumes `b6g_*`,
+containers `b6g-*`), and removed afterwards.
+
+Run:
+
+- **Homepage v2.7.0**, from the Compose model with `config-render`,
+  `dashboard-socket-proxy`, a seeded summary of CrowdSec and a summary of the
+  pins: healthy in 11 seconds as nobody, its first page "Gateway" with the five
+  groups' layouts; after a `docker restart`, and after a SIGKILL of its server
+  that Docker's restart policy answered, the first request read "Gateway"
+  within a second. `admin.` and `homepage:3000` were answered 200 on the page,
+  `/api/services`, both summaries and the banner, and `evil.example` 400 on
+  each; `/api/mcp` 404, a POST too; the `customapi` route 400; and
+  `/_next/image` 404, the container still running. With the image's preview
+  key in `x-prerender-revalidate` and `Host: evil.example`, the page answered
+  404, an API route 400 and the public files 200, as at v2.6.0. Its proxy is
+  registered with `runtime: nodejs`, on Node 24.22.1. Through
+  `dashboard-socket-proxy` came each state and one container's one-shot
+  figures, now `cpu`, `mem`, `rx` and `tx` by container, while inspect, logs,
+  streamed stats, archive, create, images and info answered 403. The nine
+  `customapi` widgets answered 200 and Kuma's 500, with no Kuma to ask, and a
+  file written into the summary's directory after the start 404. In Chromium
+  at 390, 1280 and 1920 px the banner's box was 350 by 117, 1208 by 240 and
+  1720 by 240, the image byte for byte, with no other host asked and no
+  sideways scroll. Sixty seconds after five page loads, twice each, it held
+  161 and 188 MiB, where v2.6.0 held 113 and 126 (amd64). Nothing was logged
+  with `warn`, `EROFS`, `EACCES` or `DeprecationWarning`; its errors were the
+  probes' foreign `Host` and the tiles' targets, none of them here.
+- **`make smoke`'s Homepage probe**, its node script run in that container and
+  its age check over what it printed: both groups' tiles read their summaries;
+  the same output with an Updates tile aged 50,000 seconds failed as 13 h old,
+  and with one tile answering 404 as a summary it cannot read.
+- **cloudflare-ddns 1.17.1 and 1.18.0**, each as the stack's own service with
+  its profile on, as 65534:65534 on a read-only root with no capability, and
+  `api.cloudflare.com`, `www.cloudflare.com` and
+  `connectivity.cloudflareclient.com` pointed at a stand-in that served TLS
+  under a CA only the test's container trusted: with no record, one was added;
+  a proxied one at an old address was patched with `"proxied":true` and the
+  fallback notice logged; a current one was left as it was; writes refused
+  with 500 were tried four times and logged, the container still up; and a
+  token refused with 9109 logged the hint, still up. The two versions agreed
+  request for request and line for line, `docker stop` ended every run with
+  0 and no DELETE, and `make smoke`'s `ddns_state` read each log alike, `ok`
+  with the address or `failed` with its line. 1.18.0's binary was built with
+  Go 1.27.3, 1.17.1's with 1.27.1.
+- **Uptime Kuma**, §7 item 26: 2.5.6 converged from empty and checked clean;
+  then 2.5.7 over that volume was healthy and `--check` clean; a monitor
+  renamed with its interval changed, and another deleted, through the UI's
+  own events, were named by `--check` (exit 1) and put back, after which
+  `--check` and a second converge changed nothing; `--push gateway-backup`
+  exited 0 and its newest beat read up, `OK`, a push for a job nothing
+  declares exited 1, and `heartbeat.sh`'s read of the newest row worked. From an
+  empty volume 2.5.7 converged all 49 objects and checked clean. Inside it ran
+  as uid 1000 on Node 22.23.4, with `sudoers` allowing `service nscd start` and
+  `stop` alone and "Failed to start nscd" logged as before; its status page
+  named 41 monitors by id, name, type and `sendUrl`, with no URL, and every
+  heartbeat's message was empty.
+- **`check-tags.sh`**, before the pins moved: with no option its output was
+  byte for byte the script's of before; `--min-age 3` reported the three as
+  waiting (`~`) and every pin current or deliberately held; `--json --min-age 3`
+  printed one document of 19 pins, 16 current and 3 waiting, and nothing on
+  stderr; `--json` alone gave the three as updates with their Docker Hub dates;
+  and a bad option exited 2. GHCR's dating by a configuration's `created`, which
+  this host's proxy refuses, ran against stand-in answers.
+- **`updates-summary.sh`**, from fake checkouts whose `check-tags.sh` printed
+  chosen answers, owned by nobody and by uid 1000: each check ran as its
+  checkout's owner with no other group, no capability, `NoNewPrivs` 1 and
+  `PATH`, `LANG` and `HOME` alone in its environment. Updates, a major whose
+  long name was cut with its mark kept, a pin not checked, more rows than a
+  tile holds, a missing checkout, a check past its limit (cut to five seconds
+  for the test), one that failed, one that printed text and one that ignored
+  `--min-age` each came out as §5's row says, and a release under three days
+  stayed off. Against the real checkouts, while the VMs' scripts had no
+  `--json` yet, the gateway's check ran and each VM read *no --json option*;
+  once selfhost-media, selfhost-apps and selfhost-personal had committed
+  theirs, the same run read the Pi's 19 pins, the apps VM's 8 and the
+  personal VM's 12 as up to date, and two of the media VM's as not checked,
+  their dates being on GHCR's blob host, which this host's proxy refuses.
+  `--seed` wrote its placeholder once and left it the second time; Homepage
+  served it, and the tiles read *Not checked yet*.
+- **`make validate`** passed 105 checks, and failed in turn the Updates mount
+  removed, made writable or another volume's, the seed commented out, a
+  widget asking another file, a row given a `target` and a status on a
+  summary tile.
+
+Not run: the timer under systemd, which this host lacks, so the `Environment=`
+lines `schedule.sh` writes for a checkout elsewhere were read against
+systemd.syntax(7) alone; and the summary on the Pi, where the registries are
+asked without this host's proxy.
+
+## 7m. The complete stop and the reinstall — what was run, 2026-10-24
+
+Asked for by the owner on 2026-10-24: a way to stop everything on the
+gateway, and to reinstall all of it. `scripts/gateway-ctl.sh` holds the four
+actions, behind `make stop`, `make start`, `make purge` and `make reinstall`
+(§5, docs/01-install.md, Stopping everything and Reinstalling). Run on the
+host of §7e, Docker 29.8.2 and Compose 5.6.0:
+
+- **A harness of 185 checks**, with `sudo`, `systemctl`, `docker` and `ip`
+  replaced by stubs that log each call and keep their state in files, the
+  root-owned paths mapped into a fake root, and the script run as `nobody`
+  from a checkout `nobody` owned, so each part needing root went through
+  `sudo`. Proved: the handover before anything stops, and a refused one
+  stopping nothing, unless `FORCE=1`; with failover off, no handover and
+  keepalived untouched; the timers disabled before their services stop, the
+  one enabled service disabled, an alert instance stopped; every profile
+  named to Compose; a container outside Compose (`gw-adguardhome-sync`)
+  stopped and removed by name; a left `wg0` removed; one that will not stop
+  failing the run and named. The purge removing every `gw_` volume but
+  `gw_traefik_acme` (and that too with `ACME=1`), every `gw_` network, the
+  `gateway-*` unit files and their links, the logrotate file, three state
+  directories and the rendered files, and keeping `.gitkeep`, `.env`, the
+  nftables and keepalived drop-ins, the standby sync's, inventory's and
+  geoblock's state, and a volume of another name. Refusals that change
+  nothing: a WireGuard session, a held backup lock, an unfinished restore,
+  `gw_authentik_db_prerestore`, a wrong confirmation, a failing validate,
+  backup or drill, a missing `FROM=`, root on another user's checkout, and
+  each misplaced option. The reinstall in its order, from nothing and with
+  `RESTORE=1` (`host-prep.sh`, its empty `gw_authentik_db` dropped,
+  `restore.sh --yes`, then `setup.sh --reload`); Postgres started alone when
+  stopped; a failure after the stop keeping the record and printing the line
+  to resume with, a second run refused, and resumed with `FROM=`, or with
+  `NO_BACKUP=1` after a run that took none.
+- **The purge against real Docker**, from a root-owned scratch checkout with
+  the contract `.env` and `systemctl` stubbed: containers labelled as the
+  project's service, as an orphan and as a one-off, one with no labels and
+  one created but never started were removed; so were every `gw_` volume
+  but `gw_traefik_acme`, every `gw_` network, and the anonymous volume of a
+  removed container (one before, none after). A container, a volume and a
+  network of other names stayed. Compose 5.6.0 did not count hand-labelled
+  containers as the project's, so its `stop` passed them by and the sweep by
+  name and label removed them; containers Compose made carry its full set.
+- **ShellCheck** is clean on the script, and `make validate` passes with it
+  named among the scripts `setup.sh` does not run.
+
+Not run: on the Pi, so systemd, `sudo`, the bouncer, keepalived and a real
+handover, and a reinstall through a real backup, drill, install and restore.
+The first `make stop` and `make start` there, then `make reinstall
+RESTORE=1`, are the proof of those.
+
+## 7n. The IoT network and the VLANs checked, and work devices weighed — what was run, 2026-10-24
+
+Asked for by the owner on 2026-10-24: verify the IoT router and VLAN setup,
+and consider how work-issued devices should be handled. No ER7206 was at
+hand, and this host's proxy refuses TP-Link's sites, so its FAQs and guides
+were read through search results, a secondary source; what each step must
+achieve is still proved only by docs/09-iot.md §10 and docs/05-router.md §4
+step 8 on the router itself.
+
+- **Confirmed**: the ER7206's ports, 1 SFP WAN, 1 RJ45 WAN, 2 changeable
+  WAN/LAN and 2 LAN (retail specifications), so four LAN-capable ports;
+  FAQ 3309's one-way block, V1 hardware on firmware 1.2, standalone only,
+  Direction ALL; FAQ 3745's controller rule, Omada Controller 5.9,
+  LAN→LAN, Deny, IoT to LAN, States Type Auto; FAQ 4279, a new LAN joining
+  every LAN port in standalone mode and only the chosen ones under a
+  controller; FAQ 3157, a network of purpose *VLAN* added to every gateway
+  LAN port and one of purpose *Interface* to the ports chosen; FAQ 4073, the
+  default LAN untagged on every gateway LAN port, for good; the user guides'
+  **Network > VLAN > VLAN**. The DMZ's controller-mode claims in
+  docs/05-router.md §4 and §8 stand on these.
+- **Changed**: docs/09-iot.md §4.2 gives the managed switch its true reason
+  under a controller, which can hold an *Interface* network to chosen ports
+  but cannot take the default LAN off a gateway port; the router's own UI,
+  which a community report on V1 firmware 1.2.3 says standalone access
+  control does not cover, in §1's table, §4.1 and §13, and in
+  docs/05-router.md §11; the DMZ and rule 3 in §1's diagram. In
+  docs/06-segments.md, an edge label still read "oifname accepr-*", from the
+  `br-*` wildcard the bridges' names replaced; it now names the
+  `ct status dnat` accept, and Traefik's ports as the exception. In
+  docs/02-networking.md the DMZ diagram's Traefik branch now carries HTTP/3's
+  udp 443 as the chain does.
+- **Read against the code**: `iot.nft` admits the segment's DNS DNAT'd on 53
+  and drops the rest, jumped to ahead of the bridge accept, and the
+  standby's `standby.nft` and `dns-clients.sh` grant DNS to `${LAN_SUBNET}`
+  and `IOT_SUBNET` alone, as docs/09-iot.md §7 says.
+- **Found and closed**: `make validate` checked none of the DMZ's own
+  values. `DMZ_VLAN_ID` 1, the LAN's VLAN, passed, which puts the DMZ in the
+  LAN's broadcast domain past every rule here; so did 0, 4095 and `020`, a
+  `DMZ_SUBNET` of any size but the /24 `11-dmz.network` writes, a
+  `DMZ_PI_IP` or DMZ host outside it or on its network or broadcast address,
+  two of them alike, a `DMZ_IF` past the kernel's 15 characters, and
+  `DMZ_IF` equal to `LAN_IF`. A check of its own now refuses each: 16
+  crafted values, each failing alone; the contract `.env` passes, at 105 OK;
+  and with `DMZ_VLAN_ID=1` it was the only check in the run to fail.
+- **Not confirmed**: FAQ 4040, which the pages cite and no search finds;
+  whether Omada's *Gateway Management Page* rule also catches DHCP renewals
+  sent to the gateway, which docs/10-work-devices.md §4.2 has proved after
+  adding it.
+- **Work devices**: docs/10-work-devices.md, proposed and not built (§7
+  item 42).
+
+## 7o. The pages set to the house's cabling — what was found, 2026-10-24
+
+The owner described the cabling on 2026-10-24: the Pi and the Proxmox host
+on two of the ER7206's ports, and on the other two the house's two wall
+ports, whose cables run straight back to it. Each wall port feeds an
+unmanaged switch, one of which feeds a third, and personal and work
+computers share them. The work laptops dock on Ethernet and have Wi-Fi too.
+No router or switch was at hand; what follows reads the pages against that
+description.
+
+- **The DMZ holds as cabled, in standalone mode only.** VLAN 20's members are
+  the Pi's and Proxmox's ports, tagged, and both wall ports' are VLAN 1
+  alone, which docs/05-router.md §4's table now names. An unmanaged switch
+  forwards a tagged frame like any other, so a wall port carrying VLAN 20
+  would put every device behind it one `ip link add` from the DMZ hosts,
+  past the Pi; §4 step 8 gains that check, from a laptop behind each wall
+  port while the Pi captures. Under an Omada controller a network of purpose
+  *VLAN* is tagged on every gateway LAN port (FAQ 3157, §7n), the wall
+  ports' included, so adoption now waits for a managed switch beside the
+  router holding the Pi, Proxmox and both wall ports (§4 step 1, §8).
+- **The pages assumed ports the house does not have.** docs/09-iot.md §3 put
+  the household access point and the TV's wall port on router ports and the
+  IoT access point on a managed switch beside the router, and its §6 offered
+  "any free wall port"; docs/10-work-devices.md §6 gave the office a wall
+  port of its own; docs/06-segments.md §3.1 called a managed switch
+  something VLAN 20 requires; docs/05-router.md §10 and docs/07-standby.md
+  step 2 gave the household access point and the standby router ports. Each
+  now follows the cabling: the IoT access point and the work docks share a
+  wall port through an 802.1Q switch put in place of that room's unmanaged
+  one, the router port feeding it a trunk (VLAN 1 untagged with PVID 1,
+  VLAN 30 and 40 tagged, never 20), one switch serving both; or, for work, a
+  wall port given to it alone, in standalone mode only, since a controller
+  keeps the default LAN on every gateway port (FAQ 4073).
+- **Added to the work-device proposal**: a docked laptop is on every network
+  its Wi-Fi remembers, so it forgets the household's before it moves
+  (docs/10-work-devices.md §6 and §9); the switch's UI must not answer from a
+  work port (§10); and Ethernet as a decision of its own, making nine (§11).
+- **Not confirmed**: whether the ER7206 drops, on ingress, a frame tagged for
+  a VLAN its port is not a member of. docs/05-router.md §4 step 8's capture
+  on the Pi answers that either way; the ping alone would not, were only the
+  replies dropped on the way out.
+
+## 7p. The access points chosen — what was decided, 2026-10-26
+
+The owner bought the Omada EAP723 recommended on 2026-10-24, decided on
+2026-10-25 against an Omada controller and for one 802.1Q switch for now,
+its model still open, and on 2026-10-26 to run the IoT network on an old
+TP-Link dual-band router in access-point mode. Asked which networks each
+access point carries, the owner chose the EAP723 for the household's SSID
+and the work network's, and the old router for the IoT network alone. The
+aim for later is switches that are reliable, preferably open source, and
+from vendors without national-security concerns.
+
+- **docs/10-work-devices.md**: decisions 1 to 3 taken; §5 is now the
+  EAP723's settings, standalone, its address on the LAN, Layer-3
+  accessibility off, Guest Network off, and 802.3at power from the switch
+  or an injector, since none comes in the box. An access point that holds
+  no address in the segment needs no rule letting the administrator in, so
+  the router's first rule, the permit to `192.168.40.2`, and its
+  `WORK_AP` and `ADMIN` groups are gone: three rules standalone, four under
+  a controller, renumbered throughout, the diagram and §10 included. §10
+  runs once per SSID, and checks the EAP723's UI from the work SSID.
+- **docs/09-iot.md**: the old router named as the access point, with a note
+  that unmaintained firmware is acceptable in that segment alone; the
+  EAP723's port, on the same switch, out of VLAN 30; the household
+  passphrase rotated where the household's SSID moves to the EAP723.
+- **docs/06-segments.md §3 and §3.7, docs/05-router.md §4 step 1 and §8**:
+  the EAP723 replaces the downstream router once it covers the house, and
+  every controller section is marked unused.
+- **§5** gains the row on the controller and the access points' roles.
+- **Not confirmed**: the EAP723's standalone menus, its PoE draw (18.6 W in
+  a third-party table, 802.3at in TP-Link's datasheet), and whether its
+  standalone firmware offers any limit on who reaches its UI beyond the
+  subnet. The pages state what each setting must achieve; §10 proves it.
+
+## 7q. Four pins moved — what was run, 2026-10-27
+
+The owner asked for every service at its newest release on 2026-10-27. Four
+of this repository's pins had one, each publishing linux/arm64: wg-easy
+15.5.0, adguardhome-sync v0.9.5, Dozzle v11.3.5 and Uptime Kuma 2.5.8; §5's
+rows say what was read in each. All four were under four days old by their
+registries' dates, so the Updates group would not have listed them yet; the
+owner's request moved them. Everything else here was current or deliberately
+held (`HELD` in `check-tags.sh`). Two changes ride with the pins: Dozzle's
+clean-up schedule is locked by `DOZZLE_AUTO_CLEANUP: "off"`, and
+adguardhome-sync, whose image is now Alpine with Go's toolchain, runs
+read-only with no capability; `validate.sh` requires both, refuses a
+`DOZZLE_AUTO_CLEANUP` that would stop Dozzle at start, and refuses a
+`WG_INTERFACE` other than wg0. Runs were on a test host with Docker 29.8.2
+and Compose 5.6.0, removed afterwards; GHCR's and quay.io's blob hosts
+refused it, so wg-easy and adguardhome-sync could not be pulled.
+
+Run:
+
+- **Dozzle v11.3.5**, Docker Hub's image, as this stack's hub (its
+  environment, `DOZZLE_AUTO_CLEANUP: "off"` among it, read-only, `/tmp` and
+  `/data` tmpfs, `dozzle.yml` read-only, its own socket proxy on
+  `dozzle.cfg`) beside the media VM's agent as `stacks/logs.yaml` defines it,
+  with its own proxy on `dozzle-agent.cfg`, and a pair made as
+  `dozzle-pair.sh` makes it: both healthy and on the pair; `agent-test`
+  connected. `/api/setup` reported `windowOpen`, `canWrite` and
+  `canWriteUpdates` false and `autoPruneMode` locked; `PATCH /api/setup/config`
+  for actions, the shell, the update schedule, `updateContainers` and the
+  clean-up schedule, agent add and removal, the certificate, the restart,
+  the account and the auth each answered 403. The agent's
+  `/api/hosts/{host}/reclaimable` answered 404, and through both proxies
+  `/system/df` answered 403 and `/containers/json` 200. Recreated without
+  `dozzle.yml`, the window open: with the variable the clean-up schedule
+  answered 409 and stayed off, and actions 409; without it the schedule
+  answered 204 and became daily. `DOZZLE_AUTO_CLEANUP=hourly` exited 1,
+  "invalid auto cleanup mode". With hub and agent on one daemon in the test,
+  the hub logged that an agent with its own host ID was found and dropped
+  the duplicate, which two hosts never share.
+- **Uptime Kuma**, §7 item 26, from a scratch copy of the working tree with
+  the contract `.env`, under Compose renamed as in §7j (`b7g_*`, `b7g-*`):
+  2.5.7 converged from empty and checked clean; 2.5.8 over that volume
+  answered in 2 seconds as uid 1000 on Node 22.23.4 and `--check` was clean;
+  a monitor renamed with its interval changed, and another deleted, through
+  the UI's own events, were named by `--check` (exit 1) and put back, after
+  which `--check` and a second converge changed nothing;
+  `--push gateway-backup` exited 0 and its newest beat read up, `OK`, a push
+  for a job nothing declares exited 1, and `heartbeat.sh`'s read of the newest
+  row worked. 49 objects, one status page, 56 migrations. From an empty volume
+  2.5.8 converged and checked clean, the volume taken over by uid 1000.
+- **adguardhome-sync v0.9.5** as a stand-in, as §5's row says: upstream's
+  linux/amd64 release binary, whose SHA-256 matched `checksums.txt`, in the
+  tag's final-stage layout on `golang:1.27-alpine` (uid 1001, `/bin/sh`, Go
+  1.27.3), with the service's rendered environment and pin mount, read-only,
+  no capability and `no-new-privileges`, between two AdGuard v0.107.79
+  containers, the standby on HTTPS 3443 with a certificate for its address.
+  The first push set the Pi's user rules, rewrite and DNS settings, and the
+  log check passed; the two AdGuards then agreed on user rules, rewrites and
+  upstreams, the standby keeping its two blocklists and TLS. A second push was
+  clean. A certificate the standby does not serve logged
+  `x509: certificate signed by unknown authority` at ERROR, exit 0 all the
+  same, and the log check failed. Its first line reads `"version":"0.9.5"`,
+  which `validate.sh`'s canned logs now carry, with v0.9.5's callers.
+- **`validate.sh`** on fresh copies of all five repositories with the contract
+  `.env` files and ShellCheck: exit 0, 105 OK, no FAIL and its nine notes, as
+  before the moves but for the wg-easy tag in one line. Six breakages, each on
+  its own copy, each failed alone and for its own reason: the sync service's
+  `read_only`, its `cap_drop` and its `no-new-privileges` each removed;
+  `WG_INTERFACE: wg1` given to wg-easy; `DOZZLE_AUTO_CLEANUP: "hourly"`, named
+  as stopping Dozzle at start; and the variable removed, named among the
+  settings the wizard could then write.
+- **wg-easy 15.5.0**, its server built from the tag with its own lockfile (pnpm
+  12.14.0; `pnpm build`, Nitro, 33 seconds), not the image: GHCR's blob host and
+  Alpine's package mirror both refuse this test host. It ran on Docker Hub's
+  `node:24-bookworm-slim` through `stacks/access.yaml` as written, with the
+  contract `.env` but `LAN_IF=end0`, and an override that mounted the build and
+  stubs for `wg` (X25519 keys made by Node's own crypto), `wg-quick`,
+  `iptables`, `ip6tables` and `modinfo`, so no interface or rule was made. The
+  first start ran the migrations, 0009 included, logged "Creating initial user"
+  and closed setup, its hooks stored with `{{interface}}`. `wg-easy-config.sh`
+  set the device from `eth0` to `end0` and the keepalive from 0 to 25 and
+  restarted wg0; a second run read the database, needed no login and changed
+  nothing; `--check` and `--check-password` failed only on admin's missing TOTP,
+  as they must. The PostUp it wrote to `wg0.conf` masquerades 10.8.0.0/24 out of
+  `end0` and accepts forwarding in and out of `wg0`, the template filled in.
+  With `WG_HOST`, `WG_PORT` and `PI_LAN_IP` changed in `.env`, one run moved the
+  listen port, the peers' endpoint and their DNS and named the router forward
+  and public record to move; the next changed nothing. A peer made through the
+  API got 10.8.0.2, and its configuration the new endpoint, DNS and keepalive
+  25; its `GET /api/client/:id` carried 37 fields, the public key but neither
+  the private key nor the preshared key. Restarted, it logged "Setup already
+  done", and a converge changed nothing. The server logged no error.
+
+Not run: wg-easy 15.5.0's and adguardhome-sync v0.9.5's own images, which only
+GHCR and quay.io serve, and wg-easy's WireGuard and iptables, stubbed above;
+Kuma's monitors against real targets; Dozzle on the Pi's Docker.
+
+## 7r. qui on the media VM — what was run, 2026-10-27
+
+The owner asked for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
+selfhost-media runs it under the `qui` profile, its account made before it
+serves anyone and its External Programs shut (its AGENTS.md, sections 5 and 8);
+here it gains what every admin route has:
+
+- **The route** `qui.${DOMAIN}` on `chain-admin`, to `${VM_MEDIA_HOST}:7476`
+  with the Host passed through, which qui's allowlist names.
+- **Its application in Authentik**, `qui`, a forward-auth provider in the
+  embedded outpost, bound to `gateway-admins` alone, in `access.yaml`.
+- **Its monitor**, `${VM_MEDIA_HOST}:7476/health` under the `qui` profile, which
+  `.env.example`'s `MEDIA_PROFILES` now lists. selfhost-media declares the
+  image's own healthcheck, so `make validate` compares the two paths.
+- **docs/04-services.md**: qui on `media_ingress` in the diagram.
+
+`make validate` against its siblings with the contract's `.env` files: 105 OK
+and no FAIL, the media VM's 16 routed ports its 16 published, and the 12
+monitors whose services' healthchecks name a URL asking what those ask, qui's
+among them. Each failed alone: the monitor asking `/healthz`, the service sent
+to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
+`gateway-admins` removed, "anyone who can sign in reaches it".
+
+On 2026-10-30, as the owner asked, the route ran: Traefik v3.7.16 with this
+repository's own rendering of qui's router, service, `chain-admin` and TLS
+options, a test CA's certificate in place of Let's Encrypt, and a stand-in
+answering as Authentik's outpost, in front of qui on its published port. Without
+a session it sent the browser to sign in; from outside `ADMIN_SUBNET`, 403; with
+one, qui's page with the security headers, its assets gzipped, its own sign-in
+with a `Secure` cookie, and its event stream unbuffered (selfhost-media's
+AGENTS.md, section 8). Not run: the real outpost and Let's Encrypt.
+
+## 7s. openGym on the personal VM — what was run, 2026-10-27
+
+The owner asked for openGym, a workout and body-weight tracker, on 2026-10-27.
+selfhost-personal runs it under the `gym` profile, its nginx on
+`personal_ingress` and its server on an internal network of its own, signing
+each partner in by passkey, its sign-up closed once both profiles exist (its
+AGENTS.md, sections 5 and 7, item 39); here it gains what every personal route
+has:
+
+- **The route** `gym.${DOMAIN}` on `chain-personal`, the name openGym's passkeys
+  are bound to (its `RP_ID`), to `${VM_PERSONAL_HOST}:8383`, with Traefik's
+  health check on `/api/health`.
+- **Its application in Authentik**, `gym`, a forward-auth provider in the
+  embedded outpost, bound to `personal` alone: openGym has no OpenID sign-in.
+- **Its monitor**, `${VM_PERSONAL_HOST}:8383/api/health` under the `gym`
+  profile, which `.env.example`'s `PERSONAL_PROFILES` now lists.
+- **docs/04-services.md**: its row, its health path, and openGym's sign-up among
+  what forward auth guards.
+
+`make validate` against its siblings with the contract's `.env` files: 105 OK
+and no FAIL, the personal VM's 6 routed ports its 6 published, and its 6
+monitors and Traefik's checks asking what each service's healthcheck asks,
+openGym's among them. Each failed alone: the application's binding to `personal`
+removed, "admits anyone who can sign in"; Traefik's check on `/`; and the
+published port moved to 8384.
+
+Not run: openGym itself, whose images the proxy here refuses, and so the route
+to it.
+
+## 7t. Three pins moved — what was run, 2026-10-30
+
+The owner asked for every service at its newest release on 2026-10-30. Three of
+this repository's pins had one, each publishing linux/arm64: Dozzle v11.4.0 and
+Vector 0.61.0, both of 2026-10-29, and CrowdSec v1.8.2 of 2026-10-26; §5's rows
+say what was read in Dozzle and CrowdSec. All three were under four days old by
+their registries' dates, so the Updates group would not have listed them yet;
+the owner's request moved them. Everything else here was current or held (`HELD`
+in `check-tags.sh`), and the host bouncer's newest release is v0.0.38, which
+`smoke.sh` already lists as audited. Runs were on a test host with Docker 29.8.2
+and Compose 5.6.0, removed afterwards.
+
+Vector 0.61.0, read from its tag: its one breaking change makes a `vector`
+sink's address without a scheme mean HTTPS, and this stack has no `vector` sink.
+The `file` and `docker_logs` sources, `dedupe`, `remap` and the `file` sink are
+byte-identical to 0.60.0's, and with them every line cited here and in the
+template; `timezone_to_offset` is unchanged. The rest is other components',
+VRL's new `range` and the bundled root store, which drops the roots Mozilla has
+since distrusted, `emSign ECC Root CA - G3` among them: a log host behind
+`LOG_REMOTE_URL` whose chain ends at one now fails validation.
+
+Run:
+
+- **Dozzle v11.4.0**, Docker Hub's image (its label names the release commit),
+  as this stack's hub beside the media VM's agent, each behind its own proxy,
+  exactly as §7q ran v11.3.5: both healthy, and `agent-test` connected on the
+  pair. `/api/setup` reported `windowOpen`, `canWrite` and `canWriteUpdates`
+  false; the config route for actions, the shell, the update schedule,
+  `updateContainers` and the clean-up schedule, agent add and removal, the
+  certificate, the restart, the account and the auth each answered 403. The new
+  update route, a restart, the reclaimable route and `/api/update/self/check`
+  each answered 404, and the page carried `"enableUpdates":false`. Through both
+  proxies `/system/df` answered 403 and `/containers/json` 200. Recreated
+  without `dozzle.yml`, the window open: with `DOZZLE_AUTO_CLEANUP` the clean-up
+  schedule answered 409 and stayed off, and actions 409; without it the schedule
+  answered 204 and became daily. `DOZZLE_AUTO_CLEANUP=hourly` exited 1, "invalid
+  auto cleanup mode".
+- **Vector 0.61.0** on this tree's own rendering of `vector.yaml` and, with a
+  test `LOG_REMOTE_URL`, `remote.yaml`, the shared socket proxy's policy in
+  front of Docker: `vector validate` passed at 0.60.0 and 0.61.0. 0.60.0,
+  0.61.0, 0.60.0 and 0.61.0 in turn took over the access log's checkpoint, each
+  healthy, while the log grew during each run and between them, and its 320
+  lines were archived once each, none missing. A container that wrote three
+  lines a second apart and exited ten seconds later had its last line archived
+  once; the same text written twice, twice; 300 lines at once, 300. Over nine
+  sample access-log lines, the copy a stand-in log host received carried none of
+  eight credentials, each `REDACTED` (`api_key`, `id_token_hint` behind
+  `\u0026`, Ghostfolio's `/auth/eyJ…`, `token`, `code`, `state`,
+  `token_type_hint`, `itoken`), and `q=tokenomics`, `/api/v1/auth/anonymous` and
+  `/en/authors/eyJunk` whole; the local archive kept all eight, as §5 says it
+  does. The host saw the `Authorization` header from `LOG_REMOTE_TOKEN`. Neither
+  release logged anything at `warn`.
+- **`validate.sh`** on fresh copies of all five repositories with the contract
+  `.env` files and ShellCheck: exit 0, 106 OK, no FAIL and eight notes, as
+  before the moves but that, with Docker running, the socket proxy's template
+  was compared with its image, OK, rather than noted.
+
+Not run: CrowdSec v1.8.2. Its entrypoint asks `version.crowdsec.net` for the hub
+branch, and the collections fetch `hub-cdn.crowdsec.net` and
+`hub-data.crowdsec.net`; the test host's proxy refuses all three, so neither
+v1.8.1 nor v1.8.2 could install this stack's collections, and each exited at
+start. Nor were Dozzle and Vector run on the Pi's Docker.
+
+## 7u. Three pins moved — what was run, 2026-11-03
+
+The owner asked again for every service at its newest release on 2026-11-03.
+Three of this repository's pins had one, each publishing linux/arm64: Traefik
+v3.7.17, tagged on 2026-10-29 and pushed to Docker Hub on 2026-11-03; Uptime
+Kuma 2.5.9 of 2026-10-31; and adguardhome-sync v0.9.6 of 2026-11-01. §5's rows
+say what was read in each. Everything else here was current or held (`HELD` in
+`check-tags.sh`), the plugin at v1.8.1 and the host bouncer at v0.0.38 among
+them, and so were the standby's Unbound and AdGuard. Runs were on a test host
+with Docker 29.8.2, removed afterwards.
+
+Run:
+
+- **Traefik v3.7.16, then v3.7.17**, on this tree's rendered static and dynamic
+  configuration, changed as §7j's run changed it — the plugin as a local
+  plugin, ACME pointed at nothing, `api.insecure` to count what it built — and
+  with the Docker provider dropped, there being no socket proxy, so only the
+  file provider's routers were built, with two of the test's own in front of an
+  echo backend, one on `chain-admin` and one on `crowdsec`. A stand-in answered
+  as Authentik's outpost, and CrowdSec v1.8.2 as a LAPI alone. Each tag built
+  42 routers, 39 services and 18 middlewares, every one enabled, and logged the
+  same error and warning lines, the plugin loaded. From `ADMIN_SUBNET`,
+  `chain-admin` sent a request without a session to sign in and passed one with
+  it; from outside, 403. With a session, a client's `X_authentik_username` and
+  `X.authentik.username` never reached the backend, only the outpost's
+  `X-Authentik-Username`. A CONNECT over HTTP/1.1 and HTTP/2 answered 501. An
+  event stream through `chain-admin`, gzip asked, came back gzipped with its
+  first event in 12 to 18 ms over both. A ban on the edge bridge's address
+  answered 403 within one poll, a LAN address beside it 200, and the deletion
+  200 again; the LAPI listed the bouncer as v1.8.1. A search on SearXNG's
+  router, with a session and without, wrote no access-log line and its query
+  nowhere, where `homarr-refused`'s 418, `web-to-websecure`'s 301 and the test
+  router's 200 each wrote one, and the ping none. Each was healthy within two
+  seconds of a restart. One answer differed: on the ping entry point v3.7.16
+  answered 200 to a request with 9,438 header lines, where v3.7.17 answered
+  500 and refused 501 with 431, before routing and unlogged.
+- **Uptime Kuma 2.5.9** over 2.5.8's volume, with this stack's flags, as §7q
+  ran 2.5.8: `uptime-kuma.sh` filled 2.5.8 from empty and checked clean; 2.5.9
+  over it checked clean; a monitor renamed with a new interval and another
+  deleted, through the UI's own socket events, made `--check` fail naming both,
+  and a converge put both back; a second converge changed nothing; a push for
+  `gateway-backup` stored `OK`, and one for a job nothing declares exited 1;
+  `heartbeat.sh`'s read of the newest row worked; 56 migrations, 50 monitors in
+  7 groups and one status page. Kuma logged one `FOREIGN KEY` failure, the
+  daily statistics of the monitor deleted while its check was in flight. From
+  empty, 2.5.9 converged and checked clean, the volume taken over by uid 1000.
+- **adguardhome-sync v0.9.6** as a stand-in, GHCR serving no layers here:
+  upstream's linux/amd64 release binary, checked against `checksums.txt`, in
+  v0.9.6's own final-stage layout — `scratch`, the CA bundle, zoneinfo and the
+  binary as 1001, four layers as GHCR's manifest lists — between two AdGuard
+  v0.107.79 containers, read-only and with no capability, with the service's
+  rendered environment and mount. It has no shell. Two pushes were clean by
+  `standby-sync.sh --check-log`; the standby's user rules, rewrites and
+  upstreams equalled the Pi's, its two blocklists and TLS left alone; the six
+  disabled features were named; and a certificate the standby does not serve
+  made the push log `x509: certificate signed by unknown authority` and the
+  log check fail. Its log lines carried v0.9.5's callers, and
+  `"version":"0.9.6"`.
+- **The architecture**, read against the code, as on 2026-10-24: the README's
+  and §2's account of the VMs, docs/04-services.md's diagram of the media VM
+  and its tables of the apps and personal VMs' routes held, each route's host,
+  chain and port as the rendered routers have them, and each service named on
+  the network its VM's Compose puts it on. qui and openGym, new since, each
+  have a route, a monitor and an Authentik application; the dashboard keeps
+  one tile per VM, as designed. The standby's README diagram and §2 held
+  against its `compose.yaml`. Nothing here changed; two VM repositories'
+  pages did (their AGENTS.md, section 8).
+- **`validate.sh`** on fresh copies of all five repositories with the contract
+  `.env` files and ShellCheck: exit 0, 105 OK, no FAIL and nine notes, the
+  same as before the moves; Docker was not running there, so the socket
+  proxy's template was noted rather than compared with its image, as §7t's
+  run compared it.
+
+Not run: the three on the Pi's Docker; Traefik's Docker provider and its label
+routers, Authentik's own outpost and Let's Encrypt; and adguardhome-sync's
+published image, which GHCR alone serves and would not let the test host pull.
+
+## 7v. jsDelivr off the gateway's pages — what was run, 2026-11-03
+
+The owner asked on 2026-11-03 that nothing here use jsDelivr, then that what
+remained of it go. The test: no page, script or server of the house asks
+`cdn.jsdelivr.net` for anything; an address in a file nothing runs — a README,
+a default the application overrides, a route nothing serves — is not a use.
+Every image the gateway runs was searched file by file for the name. Traefik,
+AdGuard and Dozzle hold none. wg-easy 15.5.0, built from its tag, holds none in
+`.output`. Authentik's are Django's GIS widgets and drf-spectacular's defaults,
+neither routed (only `SpectacularAPIView` and `APIBrowserView` are). Three
+uses were live, and each is now refused at Traefik:
+
+- **qui's and Dispatcharr's API pages**, Swagger UI and ReDoc, whose code comes
+  from jsDelivr: `qui-refused` and `dispatcharr-refused` on `noop@internal`,
+  the schemas left answering (§5). On Traefik v3.7.17 with the template's
+  rules and an echo backend: the seven refused paths 418, in any case and with
+  a trailing slash or a doubled one, and ten of the apps' own paths 200.
+- **Uptime Kuma's flag font**: `chain-status`, with `fonts-self` (§4). In
+  Chromium with Windows's emoji drawing simulated, Kuma's own polyfill asked
+  jsDelivr for the font on Kuma's port and was refused it, with nothing sent,
+  through Traefik.
+- **Homepage's icons**, none of which is set: `validate.sh` now fails an
+  `icon` key in its configuration, since every icon name becomes a jsDelivr
+  address (§5).
+
+`validate.sh` was run on nine broken copies: either refusal dropped, narrowed
+to Swagger, widened to all of `/api/`, made case-sensitive or pointed at the
+app; a tile with an icon; Kuma back on `chain-admin`; the policy admitting
+jsDelivr; and `chain-status` without forward auth. Each failed, naming what
+broke.
+
+Asked then to resolve what remained, Kuma's flags among it, the same day:
+Kuma is built here (`images/uptime-kuma`, §5), its flag font its own, and
+the policy kept as the guard. Built through `stacks/observability.yaml`
+from a copy of this tree with the contract's environment in 32 s, a cached
+rebuild in 1; upstream's owners and modes kept; no script of its page,
+plain, gzipped or brotli'd, named jsDelivr, and each compressed copy
+decompressed to the changed script. Behind Traefik v3.7.17 with
+`fonts-self` the font answered 200 as `font/woff2`, the script with brotli
+asked named no jsDelivr, and in Chromium with Windows's emoji drawing
+simulated the polyfill ran, its font loaded from
+`/assets/TwemojiCountryFlags.woff2`, no other host was asked and the policy
+refused nothing. `validate.sh` on six more broken copies — the tag apart
+from the Dockerfile, pullable, built from elsewhere, an `ADD`, another
+service built here, and a `gw-` image nothing builds — failed each.
+
+## 7w. Two pins moved, the standby's with them, and the architecture reviewed — what was run, 2026-11-06
+
+The owner asked on 2026-11-06 for everything at its newest release, and for
+the architecture to be audited and its improvements and ideal recorded. Two
+of this repository's pins had a release, each publishing linux/arm64:
+AdGuard Home v0.107.80 of 2026-11-03 and Dozzle v11.4.1 of 2026-11-05. The
+standby's AdGuard moved with this one's, its Unbound staying at 1.26.2,
+still `klutchell/unbound`'s newest version tag (its newer tags name builds,
+not releases). Everything else was current or held. The review is
+docs/11-architecture-review.md, and its open findings §7's item 43.
+
+Read:
+
+- **AdGuard Home v0.107.80**, five commits from v0.107.79: Go 1.27.3 for its
+  security fixes, Multipath TCP turned off for CVE-2026-98432, newer
+  `x/crypto` and `x/net`, a query-log decoding fix, a Windows fix and the
+  release scripts. No handler, `openapi.yaml` or file cited here or in the
+  standby changed, so every citation moved.
+- **Dozzle v11.4.1**, §5's row: three new reads in the agent, two new hub
+  routes that both proxies refuse, and a clean-up label.
+
+Run, on a test host with Docker 29.8.2, removed afterwards:
+
+- **AdGuard Home v0.107.79, then v0.107.80 over its configuration and work
+  directory**, the work directory 0700 and bind-mounted as the standby's
+  `compose.yaml` mounts it: v0.107.79 set up from empty through the calls
+  `adguard-setup.sh` makes — the unauthenticated wizard, a rewrite, the
+  query-log and statistics settings, and the TLS pair for 3443 made for one
+  address — then both answered alike: status, `filtering/status` in the
+  shape `adguard-filters.sh` reads, the rewrite over DNS, HTTPS on 3443 with
+  the made certificate pinned and refused with the public roots, and a
+  login answered 200, 403 five times and then 429, for `block_auth_min`.
+  Neither warned of its work directory's mode; after setup v0.107.80's
+  wizard answered 404, a second install 404. The setup script itself was not
+  run: it reaches the blocklists through AdGuard's own upstream, Unbound,
+  which the test host had not.
+- **Dozzle v11.4.1**, as the hub beside the media VM's agent, each behind
+  its own proxy, as §7t ran v11.4.0, with the same results (§5's row); the
+  new network and volume routes passed on each proxy's 403.
+- **`validate.sh`** on fresh copies of all five repositories with the
+  contract `.env` files and ShellCheck: exit 0 in each, this one 107 OK, no
+  FAIL and eight notes, Docker running, so the socket proxy's template was
+  compared with its image; media 17 OK, apps 16, personal 16 and the
+  standby 17. The VMs' new rules each failed a broken copy (their AGENTS.md,
+  section 8).
+
+Not run: either release on the Pi's or the Zero's own Docker, and
+`adguard-setup.sh` and `adguard-filters.sh` end to end.
+

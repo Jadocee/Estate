@@ -1,0 +1,835 @@
+// Up's feed, end to end: up-fetch against a fake of Up's API, then the job's
+// feeds and mirror against a real actual-server at the pinned version, with
+// two budgets made through the API as household.test.mjs makes them. The
+// fake serves what Up publishes (github.com/up-banking/api): listings two to
+// a page, followed by their next links, behind each partner's bearer token;
+// settled and held transactions, a hold settling at another amount,
+// transfers and Round Ups between the owner's accounts, cashback, a foreign
+// amount, a note and a message. The steps run in order and build on each
+// other, as the household's own use would. Each check that guards something
+// is also made to fail here, on purpose.
+//
+//   npm test                                     both from src/, with node
+//   HOUSEHOLD_TEST_IMAGE=personal-household:26.11.0 npm test
+//                                                both in the built image
+
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import api from '@actual-app/api';
+import { quietConsole } from '../src/log.js';
+import { startServer, stopServers } from './server.mjs';
+
+// Where the household lives, for the harness's days as for the job's: an
+// offset of its own and no daylight saving, so a purchase just after
+// midnight is on another day in UTC.
+const TZ = 'Australia/Brisbane';
+process.env.TZ = TZ;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MAIN = path.join(here, '..', 'src', 'main.js');
+const FETCH = path.join(here, '..', 'src', 'up-fetch.js');
+const CONFIG = path.resolve(here, '..', '..', '..', 'config', 'static', 'household');
+const IMAGE = process.env.HOUSEHOLD_TEST_IMAGE || '';
+const PREFIX = process.env.HOUSEHOLD_TEST_PREFIX || 'household-up-test';
+const A = 'Up test A';
+const B = 'Up test B';
+const TOKEN = { A: 'up:yeah:alice-test-token', B: 'up:yeah:bob-test-token' };
+
+/** n days ago, local time, as Actual writes dates. */
+function day(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// --- the fake of Up's API -----------------------------------------------------
+
+// Each partner's accounts, every transaction by its ID, which tokens it
+// takes, how it misbehaves when told to, and every request it was sent.
+const up = {
+  tokens: { ...TOKEN },
+  accounts: {
+    A: [{ id: 'a-spend', name: 'Spending', opening: 100000 }, { id: 'a-save', name: 'Saver', opening: 500000 }, { id: 'a-joint', name: '2Up Spending', opening: 0 }],
+    B: [{ id: 'b-spend', name: 'Spending', opening: 50000 }],
+  },
+  transactions: new Map(),
+  mode: {},
+  requests: [],
+};
+
+/** A transaction as the fake keeps it; amounts in cents, the day as days ago. */
+function add(id, account, fields) {
+  up.transactions.set(id, { id, account, status: 'SETTLED', time: '12:00:00', rawText: null, message: null, note: null, category: null, transfer: null, cashback: null, foreign: null, ...fields });
+}
+
+add('a-old', 'a-spend', { day: 45, amount: -2000, description: 'Coles', rawText: 'COLES 0423' });
+add('a-ikea', 'a-spend', { day: 20, amount: -6000, description: 'IKEA Tempe', rawText: 'IKEA TEMPE NSW', category: 'homeware' });
+add('a-woolies', 'a-spend', { day: 10, amount: -5000, description: 'Woolworths', rawText: 'WOOLWORTHS 1234 SYDNEY', category: 'groceries' });
+add('a-round', 'a-spend', { day: 10, amount: -40, description: 'Round Up', transfer: 'a-save' });
+add('a-round-s', 'a-save', { day: 10, amount: 40, description: 'Round Up', transfer: 'a-spend' });
+add('a-xfer', 'a-spend', { day: 8, amount: -50000, description: 'Transfer to Saver', transfer: 'a-save' });
+add('a-xfer-s', 'a-save', { day: 8, amount: 50000, description: 'Transfer from Spending', transfer: 'a-spend' });
+add('a-cash', 'a-spend', { day: 7, amount: -1000, description: "Domino's", rawText: 'DOMINOS PIZZA 123', category: 'takeaway', cashback: { description: 'Perk-up', amount: 100 } });
+add('a-usd', 'a-spend', { day: 6, amount: -1523, description: 'Steam', rawText: 'STEAM PURCHASE SEATTLE', category: 'games-and-software', foreign: { code: 'USD', cents: -1000 }, note: 'gift for Sam' });
+add('a-settle', 'a-spend', { day: 5, amount: 6600, description: 'Bob Smith', message: 'household settle 3' });
+add('a-midnight', 'a-spend', { day: 4, time: '00:30:00', amount: -1234, description: 'Night Owl', rawText: 'NIGHT OWL FORTITUDE V' });
+add('a-hotel', 'a-spend', { day: 3, amount: -20000, description: 'Hotel', status: 'HELD' });
+add('a-coffee', 'a-spend', { day: 1, amount: -450, description: 'Coffee Shop', status: 'HELD' });
+add('b-sushi', 'b-spend', { day: 9, amount: -8500, description: 'Sushi Train', rawText: 'SUSHI TRAIN BRISBANE', category: 'restaurants-and-cafes' });
+add('b-settle', 'b-spend', { day: 5, amount: -6600, description: 'Alice Smith', message: 'household settle 3' });
+add('b-servo', 'b-spend', { day: 1, amount: -999, description: 'Ampol', status: 'HELD' });
+
+const createdAt = (t) => `${day(t.day)}T${t.time}+10:00`;
+const money = (cents, code = 'AUD') => ({ currencyCode: code, value: (cents / 100).toFixed(2), valueInBaseUnits: cents });
+const owned = (accountId) => [...up.transactions.values()].filter((t) => t.account === accountId);
+/** Up's balance: everything, held included, and the cashback paid in. */
+const upBalance = (accountId) => [...up.accounts.A, ...up.accounts.B].find((a) => a.id === accountId).opening
+  + owned(accountId).reduce((sum, t) => sum + t.amount + (t.cashback?.amount ?? 0), 0);
+const held = (accountId) => owned(accountId).filter((t) => t.status === 'HELD').reduce((sum, t) => sum + t.amount, 0);
+
+function accountResource(a, base) {
+  return {
+    type: 'accounts',
+    id: a.id,
+    attributes: { displayName: a.name, accountType: 'TRANSACTIONAL', ownershipType: 'INDIVIDUAL', balance: money(upBalance(a.id)), createdAt: '2024-01-01T09:00:00+10:00' },
+    relationships: { transactions: { links: { related: `${base}/api/v1/accounts/${a.id}/transactions` } } },
+    links: { self: `${base}/api/v1/accounts/${a.id}` },
+  };
+}
+
+function transactionResource(t, base) {
+  const ref = (type, id) => ({ data: id ? { type, id } : null });
+  return {
+    type: 'transactions',
+    id: t.id,
+    attributes: {
+      status: t.status,
+      rawText: t.rawText,
+      description: t.description,
+      message: t.message,
+      isCategorizable: !t.transfer,
+      holdInfo: null,
+      roundUp: null,
+      cashback: t.cashback && { description: t.cashback.description, amount: money(t.cashback.amount) },
+      amount: money(t.amount),
+      foreignAmount: t.foreign && money(t.foreign.cents, t.foreign.code),
+      cardPurchaseMethod: null,
+      settledAt: t.status === 'SETTLED' ? createdAt(t) : null,
+      createdAt: createdAt(t),
+      transactionType: null,
+      note: t.note && { text: t.note },
+      performingCustomer: { displayName: 'Test' },
+      deepLinkURL: `up://transaction/${t.id}`,
+    },
+    relationships: {
+      account: ref('accounts', t.account),
+      transferAccount: ref('accounts', t.transfer),
+      category: ref('categories', t.category),
+      parentCategory: ref('categories', null),
+      tags: { data: [] },
+      attachment: ref('attachments', null),
+    },
+    links: { self: `${base}/api/v1/transactions/${t.id}` },
+  };
+}
+
+function serveUp(req, res) {
+  const base = `http://${req.headers.host}`;
+  const url = new URL(req.url, base);
+  up.requests.push({ path: url.pathname, query: Object.fromEntries(url.searchParams), auth: req.headers.authorization });
+  const send = (status, body, headers = {}) => {
+    res.writeHead(status, { 'content-type': 'application/json', ...headers });
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  };
+  const who = Object.keys(up.tokens).find((k) => req.headers.authorization === `Bearer ${up.tokens[k]}`);
+  if (!who) return send(401, { errors: [{ status: '401', title: 'Not Authorized', detail: 'The request was not authenticated.' }] });
+  const mode = up.mode[who];
+  if (mode === 'down') return send(503, { errors: [{ status: '503', title: 'Service Unavailable' }] }, { 'retry-after': '1' });
+  if (mode === 'not-json') return send(200, '<html>maintenance</html>');
+
+  let items;
+  const listing = url.pathname.match(/^\/api\/v1\/accounts\/([^/]+)\/transactions$/);
+  if (url.pathname === '/api/v1/accounts') {
+    items = up.accounts[who].map((a) => accountResource(a, base));
+  } else if (listing && up.accounts[who].some((a) => a.id === listing[1])) {
+    const status = url.searchParams.get('filter[status]');
+    const since = url.searchParams.get('filter[since]');
+    items = owned(listing[1])
+      .filter((t) => (!status || t.status === status) && (!since || Date.parse(createdAt(t)) >= Date.parse(since)))
+      .sort((x, y) => Date.parse(createdAt(y)) - Date.parse(createdAt(x)))
+      .map((t) => transactionResource(t, base));
+    if (mode === 'malformed' && items.length) items[0].attributes.amount.valueInBaseUnits = String(items[0].attributes.amount.valueInBaseUnits);
+  } else {
+    return send(404, { errors: [{ status: '404', title: 'Not Found' }] });
+  }
+  // Two to a page, whatever size was asked, so every listing longer than
+  // that is followed by its next link.
+  const from = Number(url.searchParams.get('page[after]') || 0);
+  let next = null;
+  if (from + 2 < items.length) {
+    const link = new URL(url);
+    link.searchParams.set('page[after]', String(from + 2));
+    next = mode === 'off-host' ? link.href.replace(url.host, `up.example:${url.port}`) : link.href;
+  }
+  return send(200, { data: items.slice(from, from + 2), links: { prev: null, next } });
+}
+
+// --- the harness --------------------------------------------------------------
+
+let server;
+let upServer;
+let upURL;
+let work;
+let feeds;
+let lib;
+const syncId = {};
+let env;
+let fetchEnv;
+
+// As household.test.mjs: on SIGINT or SIGTERM the server and the work
+// directory go first, and the process then ends by that signal.
+function onSignal(signal) {
+  stopServers();
+  if (work) fs.rmSync(work, { recursive: true, force: true });
+  process.off('SIGINT', onSignal).off('SIGTERM', onSignal);
+  process.kill(process.pid, signal);
+}
+process.on('SIGINT', onSignal).on('SIGTERM', onSignal);
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+
+before(async () => {
+  quietConsole(false);
+  server = await startServer(PREFIX);
+  upServer = http.createServer(serveUp);
+  await new Promise((resolve) => upServer.listen(0, '127.0.0.1', resolve));
+  upURL = `http://127.0.0.1:${upServer.address().port}`;
+  work = fs.mkdtempSync(path.join(os.tmpdir(), 'household-up-test-'));
+  fs.mkdirSync(path.join(work, 'job'));
+  fs.mkdirSync(path.join(work, 'harness'));
+  // As host-prep.sh makes it, before Docker could make it as root.
+  feeds = path.join(work, 'job', 'feeds');
+  fs.mkdirSync(feeds, { mode: 0o750 });
+  const fed = { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Saver=Up Saver', HOUSEHOLD_A_UP_SINCE: day(40), HOUSEHOLD_B_UP_ACCOUNTS: 'Spending=B Up', HOUSEHOLD_B_UP_SINCE: day(40) };
+  env = {
+    TZ,
+    ACTUAL_SERVER_URL: server.url,
+    HOUSEHOLD_TOKEN: server.token,
+    HOUSEHOLD_DATA_DIR: path.join(work, 'job'),
+    HOUSEHOLD_CONFIG_DIR: CONFIG,
+    HOUSEHOLD_SINCE: day(60),
+    HOUSEHOLD_SPLIT: '60',
+    HOUSEHOLD_A_NAME: 'Alice',
+    HOUSEHOLD_A_BUDGET: A,
+    HOUSEHOLD_A_ACCOUNTS: 'Up Spending',
+    HOUSEHOLD_A_SETTLE_MATCH: 'HOUSEHOLD SETTLE',
+    HOUSEHOLD_B_NAME: 'Bob',
+    HOUSEHOLD_B_BUDGET: B,
+    HOUSEHOLD_B_ACCOUNTS: 'B Up',
+    HOUSEHOLD_B_SETTLE_MATCH: 'HOUSEHOLD SETTLE',
+    HOUSEHOLD_UP: 'true',
+    ...fed,
+  };
+  // What Compose gives up-fetch, and nothing of Actual's.
+  fetchEnv = {
+    TZ,
+    HOUSEHOLD_UP_API_URL: `${upURL}/api/v1`,
+    HOUSEHOLD_FEEDS_DIR: feeds,
+    HOUSEHOLD_A_NAME: 'Alice',
+    HOUSEHOLD_A_UP_TOKEN: TOKEN.A,
+    HOUSEHOLD_B_NAME: 'Bob',
+    HOUSEHOLD_B_UP_TOKEN: TOKEN.B,
+    ...fed,
+  };
+  lib = await api.init({ serverURL: server.url, dataDir: path.join(work, 'harness'), sessionToken: server.token });
+  // Each account as the household had it at the cut-over, imported by hand
+  // from its statements: what the account held, and the last purchase before.
+  for (const [name, accounts] of [
+    [A, { 'Up Spending': [['open-spend', 50, 100000], ['a-old', 45, -2000]], 'Up Saver': [['open-save', 50, 500000]] }],
+    [B, { 'B Up': [['open-b', 50, 50000]] }],
+  ]) {
+    await lib.send('create-budget', { budgetName: name });
+    for (const [account, rows] of Object.entries(accounts)) {
+      const id = await api.createAccount({ name: account, offbudget: false }, 0);
+      await api.importTransactions(id, rows.map(([importedId, n, amount]) => ({ date: day(n), amount, payee_name: 'Statement', imported_id: `csv-${importedId}` })));
+    }
+    await api.sync();
+    await lib.send('close-budget');
+  }
+  for (const b of await api.getBudgets()) if (b.state === 'remote') syncId[b.name] = b.groupId;
+  assert.ok(syncId[A] && syncId[B], 'both test budgets reached the server');
+});
+
+after(async () => {
+  let timer;
+  try {
+    await Promise.race([api.shutdown(), new Promise((resolve) => { timer = setTimeout(resolve, 60_000); })]);
+  } finally {
+    clearTimeout(timer);
+    upServer?.closeAllConnections();
+    upServer?.close();
+    stopServers();
+    if (work) fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+function run(command, argv, vars) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, argv, { env: vars });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, out }));
+  });
+}
+
+const contained = ['--user', `${process.getuid()}:${process.getgid()}`, '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL',
+  '--security-opt', 'no-new-privileges:true', '--init'];
+
+/** Runs the job; resolves to its exit code and everything it printed. */
+function job(args, extra = {}) {
+  const vars = { ...env, ...extra };
+  if (!IMAGE) return run(process.execPath, [MAIN, ...args], { ...process.env, ...vars });
+  // As Compose runs it, sharing the server's network namespace instead of
+  // personal_apps. Values reach docker through its environment, not argv.
+  vars.ACTUAL_SERVER_URL = 'http://127.0.0.1:5006';
+  vars.HOUSEHOLD_DATA_DIR = '/data';
+  vars.HOUSEHOLD_CONFIG_DIR = '/config';
+  return run('docker', ['run', '--rm', '--network', `container:${server.name}`, ...contained,
+    '-v', `${path.join(work, 'job')}:/data`, '-v', `${CONFIG}:/config:ro`,
+    ...Object.keys(vars).flatMap((k) => ['-e', k]), IMAGE, ...args], { ...process.env, ...vars });
+}
+
+/**
+ * Runs up-fetch with what Compose gives it alone: no Actual URL, token or
+ * password reaches it. From src/, its environment is that and PATH; in the
+ * image, the values named with -e.
+ */
+function fetchUp(extra = {}) {
+  const vars = { ...fetchEnv, ...extra };
+  if (!IMAGE) return run(process.execPath, [FETCH], { PATH: process.env.PATH, ...vars });
+  // On the host's network, where the fake listens, for personal_direct.
+  vars.HOUSEHOLD_FEEDS_DIR = '/feeds';
+  return run('docker', ['run', '--rm', '--network', 'host', ...contained, '-v', `${feeds}:/feeds`,
+    ...Object.keys(vars).flatMap((k) => ['-e', k]), '--entrypoint', 'node', IMAGE, '/app/src/up-fetch.js'], { ...process.env, ...vars });
+}
+
+const feedFiles = (key) => {
+  try {
+    return fs.readdirSync(path.join(feeds, key)).filter((f) => /^up-.*\.json$/.test(f)).sort();
+  } catch {
+    return [];
+  }
+};
+const readFeed = (key) => JSON.parse(fs.readFileSync(path.join(feeds, key, feedFiles(key).at(-1)), 'utf8'));
+const statePath = (key) => path.join(feeds, key, '.state.json');
+const readState = (key) => JSON.parse(fs.readFileSync(statePath(key), 'utf8'));
+
+/** Opens a budget in the harness's own copy, synced with what the job wrote. */
+async function open(name) {
+  await api.downloadBudget(syncId[name]);
+  const accounts = await api.getAccounts();
+  const categories = await api.getCategories();
+  const payees = await api.getPayees();
+  const id = (n) => accounts.find((x) => x.name === n)?.id;
+  const rows = (n) => api.getTransactions(id(n), '2000-01-01', '2999-12-31');
+  return {
+    id,
+    category: (n) => categories.find((c) => c.name === n)?.id,
+    categoryName: (cid) => categories.find((c) => c.id === cid)?.name ?? null,
+    payeeName: (pid) => payees.find((p) => p.id === pid)?.name ?? null,
+    rows,
+    up: async (n, upId) => (await rows(n)).find((t) => t.imported_id === `up:${upId}`),
+    balance: (n) => api.getAccountBalance(id(n)),
+    batch: (b) => lib.send('transactions-batch-update', { added: [], updated: [], deleted: [], ...b }),
+  };
+}
+
+/** Every row of a budget's accounts, split lines included, field by field. */
+async function snapshot(name, accounts) {
+  const b = await open(name);
+  const out = {};
+  for (const n of accounts) {
+    out[n] = (await b.rows(n)).map((t) => ({
+      id: t.id, date: t.date, amount: t.amount, payee: t.payee, category: t.category, notes: t.notes, imported_id: t.imported_id,
+      imported_payee: t.imported_payee, cleared: t.cleared, transfer_id: t.transfer_id,
+      lines: t.subtransactions.map((s) => ({ id: s.id, amount: s.amount, category: s.category, notes: s.notes, imported_id: s.imported_id, transfer_id: s.transfer_id })),
+    }));
+  }
+  return out;
+}
+
+/** As household.test.mjs: waits, if need be, for the server's rate limit. */
+async function headroom(requests) {
+  const r = await fetch(`${server.url}/health`);
+  await r.arrayBuffer();
+  if (Number(r.headers.get('ratelimit-remaining')) < requests) await sleep((Number(r.headers.get('ratelimit-reset')) + 1) * 1000);
+}
+
+// No line either prints may carry an amount or a merchant.
+const quiet = (out) => {
+  assert.doesNotMatch(out, /\d+\.\d\d/, 'printed an amount');
+  assert.doesNotMatch(out, /COLES|IKEA|WOOLWORTHS|DOMINO|STEAM|NIGHT OWL|HOTEL|COFFEE|SUSHI|AMPOL|PERK-UP|BAKERY|SAM\b/i, 'printed a payee or a note');
+};
+
+/** What the job's balance check compares: Up's balance without its holds. */
+const settled = (accountId) => upBalance(accountId) - held(accountId);
+
+// --- the steps ----------------------------------------------------------------
+
+test('a configuration that cannot work is refused before anything connects', async () => {
+  let r = await fetchUp({ HOUSEHOLD_A_UP_TOKEN: '', HOUSEHOLD_A_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_TOKEN: '', HOUSEHOLD_B_UP_ACCOUNTS: '' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /HOUSEHOLD_A_UP_TOKEN and HOUSEHOLD_B_UP_TOKEN are both empty/);
+  r = await fetchUp({ HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Spending=Up Saver', HOUSEHOLD_B_UP_TOKEN: 'two words',
+    HOUSEHOLD_B_UP_SINCE: '2026-02-30', HOUSEHOLD_UP_API_URL: 'http://api.up.com.au/api/v1' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /HOUSEHOLD_A_UP_ACCOUNTS names the Up account Spending twice/);
+  assert.match(r.out, /HOUSEHOLD_B_UP_TOKEN holds a space/);
+  assert.match(r.out, /HOUSEHOLD_B_UP_SINCE=2026-02-30 is not a date/);
+  assert.match(r.out, /HOUSEHOLD_UP_API_URL=http:\/\/api\.up\.com\.au\/api\/v1 is neither https nor this machine's loopback/);
+  r = await fetchUp({ HOUSEHOLD_A_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_ACCOUNTS: 'Spending' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /HOUSEHOLD_A_UP_ACCOUNTS is empty, and HOUSEHOLD_A_UP_TOKEN is set/);
+  assert.match(r.out, /HOUSEHOLD_B_UP_ACCOUNTS has "Spending", not "Up name=Actual name"/);
+  assert.equal(up.requests.length, 0, 'nothing reached Up');
+  assert.equal(feedFiles('A').length, 0);
+
+  r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=IOU Bob', HOUSEHOLD_B_UP_SINCE: '' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /HOUSEHOLD_A_UP_ACCOUNTS feeds into IOU Bob, the IOU account itself/);
+  assert.match(r.out, /HOUSEHOLD_B_UP_SINCE is empty, and HOUSEHOLD_B_UP_ACCOUNTS is set/);
+  r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_ACCOUNTS: '' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /both empty, so there is no Up feed to import/);
+  r = await job(['mirror'], { HOUSEHOLD_UP: 'yes', HOUSEHOLD_UP_TAGS: 'no' });
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /HOUSEHOLD_UP=yes is not true or false/);
+  assert.match(r.out, /HOUSEHOLD_UP_TAGS=no is not true or false/);
+  r = await job(['feeds', '--check']);
+  assert.equal(r.code, 2, r.out);
+});
+
+test('converge gives both budgets the model, and each partner a rule of their own', async () => {
+  const r = await job(['converge']);
+  assert.equal(r.code, 0, r.out);
+  // A rule of the household's, as most budgets have, which categorises a
+  // merchant on import: rule S then splits what it puts in Shared.
+  for (const [name, text, category] of [[A, 'woolworths', 'Groceries'], [B, 'sushi', 'Dining out']]) {
+    const b = await open(name);
+    await api.createRule({ stage: null, conditionsOp: 'and', conditions: [{ field: 'imported_payee', op: 'contains', value: text }],
+      actions: [{ op: 'set', field: 'category', value: b.category(category) }] });
+    await api.sync();
+  }
+});
+
+test('up-fetch writes each partner a feed of their settled transactions, from the cut-over on', async () => {
+  const r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`^OK {4}Alice's Up: 2 accounts read, 10 settled transactions from ${day(40)} \\(the daily long read\\), 2 still held for a later run$`, 'm'));
+  assert.match(r.out, new RegExp(`^OK {4}Bob's Up: 1 account read, 2 settled transactions from ${day(40)} \\(the daily long read\\), 1 still held for a later run$`, 'm'));
+  quiet(r.out);
+
+  for (const key of ['A', 'B']) {
+    const dir = path.join(feeds, key);
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    const files = feedFiles(key);
+    assert.equal(files.length, 1);
+    assert.match(files[0], /^up-\d{8}T\d{6}Z-[0-9a-f]{8}\.json$/);
+    assert.equal(fs.statSync(path.join(dir, files[0])).mode & 0o777, 0o600, 'readable by the stack alone');
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.part')), [], 'no part-written file left');
+    const state = readState(key);
+    assert.ok(Date.parse(state.lastOk) > Date.now() - 120_000);
+    assert.equal(state.lastLong, state.lastOk);
+  }
+
+  const feed = readFeed('A');
+  assert.equal(feed.version, 1);
+  assert.equal(feed.partner, 'A');
+  assert.equal(feed.from, day(40));
+  assert.deepEqual(feed.accounts.map((a) => [a.up, a.upId]), [['Spending', 'a-spend'], ['Saver', 'a-save']], 'in the order .env lists them');
+  assert.equal(feed.accounts[0].settledBalance, settled('a-spend'), "Up's balance, less what it holds");
+  assert.deepEqual(feed.accounts[0].transactions.map((t) => t.id).sort(),
+    ['a-cash', 'a-ikea', 'a-midnight', 'a-round', 'a-settle', 'a-usd', 'a-woolies', 'a-xfer'], 'settled, from the cut-over on');
+  const usd = feed.accounts[0].transactions.find((t) => t.id === 'a-usd');
+  assert.deepEqual([usd.amount, usd.foreign, usd.note, usd.category], [-1523, { currencyCode: 'USD', value: '-10.00' }, 'gift for Sam', 'games-and-software']);
+  assert.deepEqual(feed.accounts[0].transactions.find((t) => t.id === 'a-cash').cashback, { description: 'Perk-up', amount: 100 });
+  assert.equal(feed.accounts[0].transactions.find((t) => t.id === 'a-xfer').transferAccount, 'a-save');
+
+  // What Up was asked: every request with the partner's own token, settled
+  // transactions from the local midnight of the cut-over, every hold, and
+  // each listing to its last page.
+  const asked = up.requests.filter((q) => q.path === '/api/v1/accounts/a-spend/transactions');
+  const since = new Date(`${day(40)}T00:00:00`).toISOString();
+  assert.ok(asked.some((q) => q.query['filter[status]'] === 'SETTLED' && q.query['filter[since]'] === since));
+  assert.ok(asked.some((q) => q.query['filter[status]'] === 'HELD' && !('filter[since]' in q.query)));
+  assert.equal(asked.filter((q) => q.query['filter[status]'] === 'SETTLED').length, 4, 'eight settled, two to a page');
+  assert.ok(up.requests.filter((q) => q.path.includes('a-')).every((q) => q.auth === `Bearer ${TOKEN.A}`));
+  assert.ok(up.requests.filter((q) => q.path.includes('b-')).every((q) => q.auth === `Bearer ${TOKEN.B}`));
+  assert.ok(!up.requests.some((q) => q.path.includes('a-joint')), 'an account not fed is not read');
+});
+
+test('feeds --dry-run says what it would import, and imports nothing', async () => {
+  const r = await job(['feeds', '--dry-run']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^note  Alice's Up Spending: would add 9, and match 0 to rows already there$/m);
+  // A dry run makes no transfer, so the other sides are not there to match.
+  assert.match(r.out, /^note  Alice's Up Saver: would add 2, and match 0 to rows already there$/m);
+  assert.match(r.out, /^note  Bob's B Up: would add 2, and match 0 to rows already there$/m);
+  assert.doesNotMatch(r.out, /hold Up's balances|differs/, 'no balance is checked against rows not there');
+  quiet(r.out);
+  assert.equal(feedFiles('A').length, 1, 'the files are left for the run');
+  assert.equal(feedFiles('B').length, 1);
+  const b = await open(A);
+  assert.ok(!(await b.rows('Up Spending')).some((t) => t.imported_id?.startsWith('up:')));
+});
+
+test('feeds imports each settled transaction once, as Up has it, and the balances agree', async () => {
+  const r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^SET {3}Alice's Up Spending: 9 transactions added from Up, 0 matched to rows already there$/m);
+  // Both sides of a transfer, made by the first and matched by the second.
+  assert.match(r.out, /^SET {3}Alice's Up Saver: 0 transactions added from Up, 2 matched to rows already there$/m);
+  assert.match(r.out, /^SET {3}Bob's B Up: 2 transactions added from Up, 0 matched to rows already there$/m);
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances, without its holds$/m);
+  assert.match(r.out, /^OK {4}Bob's fed accounts hold Up's balances, without its holds$/m);
+  quiet(r.out);
+  assert.deepEqual([feedFiles('A'), feedFiles('B')], [[], []], 'imported, so deleted');
+
+  let b = await open(A);
+  // A purchase: the day paid, Up's amount, the merchant as Up writes it,
+  // Up's own text for the rules, its category as a tag, and no category.
+  const ikea = await b.up('Up Spending', 'a-ikea');
+  assert.deepEqual([ikea.date, ikea.amount, b.payeeName(ikea.payee), ikea.imported_payee, ikea.notes, ikea.category, ikea.cleared],
+    [day(20), -6000, 'IKEA Tempe', 'IKEA TEMPE NSW', '#up-homeware', null, true]);
+  // Paid half an hour after midnight where the household lives, the evening
+  // before in UTC: dated the local day.
+  assert.equal((await b.up('Up Spending', 'a-midnight')).date, day(4));
+  // Categorised by the household's rule, and split by rule S, on import.
+  const woolies = await b.up('Up Spending', 'a-woolies');
+  assert.deepEqual(woolies.subtransactions.map((s) => [s.amount, !!s.transfer_id, b.categoryName(s.category)]),
+    [[-3000, false, 'Groceries'], [-2000, true, null]]);
+  // Cashback, paid in as a row of its own; a foreign purchase, at what Up
+  // charged, with the foreign amount and the owner's note in its notes.
+  const cashback = (await b.rows('Up Spending')).find((t) => t.imported_id === 'up:a-cash:cashback');
+  assert.deepEqual([cashback.date, cashback.amount, b.payeeName(cashback.payee)], [day(7), 100, 'Perk-up']);
+  assert.equal((await b.up('Up Spending', 'a-cash')).notes, '#up-takeaway');
+  assert.equal((await b.up('Up Spending', 'a-usd')).notes, 'gift for Sam · USD 10.00 · #up-games-and-software');
+  // Rule T found the settlement text in the payment's message.
+  const settle = await b.up('Up Spending', 'a-settle');
+  assert.ok(settle.transfer_id, 'made a transfer with the IOU account');
+  assert.equal((await b.rows('IOU Bob')).find((t) => t.id === settle.transfer_id).amount, -6600);
+  assert.equal(settle.imported_payee, 'Bob Smith household settle 3');
+  // A transfer and a Round Up into the Saver: one transfer each, each side
+  // with Up's ID for it.
+  for (const [out, into] of [['a-xfer', 'a-xfer-s'], ['a-round', 'a-round-s']]) {
+    const from = await b.up('Up Spending', out);
+    const to = await b.up('Up Saver', into);
+    assert.ok(from && to, `${out} and ${into} are both there`);
+    assert.equal(from.transfer_id, to.id);
+    assert.equal(to.transfer_id, from.id);
+    assert.equal(from.amount, -to.amount);
+  }
+  assert.equal((await b.rows('Up Saver')).length, 3, 'nothing doubled');
+  // Held: not yet. Before the cut-over: the statement's rows alone.
+  assert.equal(await b.up('Up Spending', 'a-hotel'), undefined);
+  assert.equal(await b.up('Up Spending', 'a-coffee'), undefined);
+  assert.deepEqual((await b.rows('Up Spending')).filter((t) => t.date < day(40)).map((t) => t.imported_id).sort(), ['csv-a-old', 'csv-open-spend']);
+  assert.equal(await b.balance('Up Spending'), settled('a-spend'));
+  assert.equal(await b.balance('Up Saver'), settled('a-save'));
+
+  b = await open(B);
+  const sushi = await b.up('B Up', 'b-sushi');
+  assert.deepEqual(sushi.subtransactions.map((s) => [s.amount, !!s.transfer_id]), [[-3400, false], [-5100, true]]);
+  assert.ok((await b.up('B Up', 'b-settle')).transfer_id);
+  assert.equal(await b.balance('B Up'), settled('b-spend'));
+});
+
+test('a second fetch and import change nothing, a split purchase included (P3)', async () => {
+  await headroom(150);
+  const before = { A: await snapshot(A, ['Up Spending', 'Up Saver', 'IOU Bob']), B: await snapshot(B, ['B Up', 'IOU Alice']) };
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /long read/, 'the long read is once a day');
+  assert.match(r.out, new RegExp(`Alice's Up: 2 accounts read, 10 settled transactions from ${day(30)}, 2 still held`));
+  // Every row is there already, by Up's ID: none is imported again, so
+  // nothing is written, the split purchases' hidden category included.
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^OK {4}Alice's Up Spending: nothing new from Up$/m);
+  assert.match(r.out, /^OK {4}Alice's Up Saver: nothing new from Up$/m);
+  assert.match(r.out, /^OK {4}Bob's B Up: nothing new from Up$/m);
+  assert.doesNotMatch(r.out, /^SET/m);
+  assert.deepEqual({ A: await snapshot(A, ['Up Spending', 'Up Saver', 'IOU Bob']), B: await snapshot(B, ['B Up', 'IOU Alice']) }, before);
+});
+
+test('a hold is imported once it settles, at the amount it settled at', async () => {
+  await headroom(100);
+  Object.assign(up.transactions.get('a-hotel'), { status: 'SETTLED', amount: -18750 });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Alice's Up: .* 1 still held for a later run/);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  // The lines rule S made on import, which no mirror has stamped, are
+  // stamped before the new row could merge into one.
+  assert.match(r.out, /^SET {3}Alice's Up Spending: gave 2 split lines an import ID, so that no row of Up's merges into them$/m);
+  assert.match(r.out, /^SET {3}Alice's Up Spending: 1 transaction added from Up, 0 matched to rows already there$/m);
+  assert.match(r.out, /^OK {4}Bob's B Up: nothing new from Up$/m);
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances/m);
+  const b = await open(A);
+  const hotel = await b.up('Up Spending', 'a-hotel');
+  assert.deepEqual([hotel.date, hotel.amount], [day(3), -18750]);
+  assert.deepEqual((await b.up('Up Spending', 'a-woolies')).subtransactions.map((s) => s.imported_id), ['up:a-woolies#1', 'up:a-woolies#2']);
+});
+
+test('a purchase typed by hand before Up settles it is matched to it, not doubled', async () => {
+  await headroom(100);
+  let b = await open(A);
+  const id = crypto.randomUUID();
+  await b.batch({ added: [{ id, account: b.id('Up Spending'), date: day(1), amount: -450, notes: 'with Sam', cleared: false }] });
+  await api.sync();
+  up.transactions.get('a-coffee').status = 'SETTLED';
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^SET {3}Alice's Up Spending: 0 transactions added from Up, 1 matched to rows already there$/m);
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances/m);
+  b = await open(A);
+  const row = (await b.rows('Up Spending')).find((t) => t.id === id);
+  assert.deepEqual([row.imported_id, row.cleared, row.notes, row.amount], ['up:a-coffee', true, 'with Sam', -450], "Up's ID and cleared, the notes as typed");
+});
+
+test("a split made by hand is stamped before an import could merge a purchase into its line (actualbudget/actual#4805)", async () => {
+  await headroom(150);
+  let b = await open(A);
+  const ikea = await b.up('Up Spending', 'a-ikea');
+  const line = (amount, sort) => ({ id: crypto.randomUUID(), account: ikea.account, date: ikea.date, amount, cleared: true, is_child: true, parent_id: ikea.id, sort_order: sort });
+  await b.batch({ added: [line(-3000, 0), line(-3000, -1)], updated: [{ id: ikea.id, is_parent: true, category: null }] });
+  await api.sync();
+  // A second visit two days later, for the same as each line.
+  add('a-ikea2', 'a-spend', { day: 18, amount: -3000, description: 'IKEA Tempe', rawText: 'IKEA TEMPE NSW', category: 'homeware' });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds', '--dry-run']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^note  Alice's Up Spending: would give 2 split lines an import ID, so that no row of Up's merges into them$/m);
+  assert.match(r.out, /^note  Alice's Up Spending: would add 0, and match 1 to rows already there$/m,
+    'unstamped, a line would swallow the purchase: the hazard is real on this version');
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^SET {3}Alice's Up Spending: gave 2 split lines an import ID/m);
+  assert.match(r.out, /^SET {3}Alice's Up Spending: 1 transaction added from Up, 0 matched to rows already there$/m);
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances/m);
+  b = await open(A);
+  assert.deepEqual((await b.up('Up Spending', 'a-ikea')).subtransactions.map((s) => [s.amount, s.imported_id]), [[-3000, 'up:a-ikea#1'], [-3000, 'up:a-ikea#2']]);
+  assert.equal((await b.up('Up Spending', 'a-ikea2')).amount, -3000);
+});
+
+test('a row deleted in Actual stays deleted, and one typed in its place is left as typed', async () => {
+  await headroom(150);
+  let b = await open(A);
+  const night = await b.up('Up Spending', 'a-midnight');
+  await b.batch({ deleted: [{ id: night.id }] });
+  await api.sync();
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out, 'a balance that differs is a note');
+  assert.match(r.out, /^OK {4}Alice's Up Spending: nothing new from Up$/m);
+  assert.match(r.out, /^note  Alice's Up Spending: the balance in Actual differs from Up's without its holds, so a transaction is missing, doubled, or from before HOUSEHOLD_A_UP_SINCE and never entered/m);
+  b = await open(A);
+  assert.equal(await b.up('Up Spending', 'a-midnight'), undefined);
+
+  const id = crypto.randomUUID();
+  await b.batch({ added: [{ id, account: b.id('Up Spending'), date: day(4), amount: -1234, notes: 'typed again', cleared: true }] });
+  await api.sync();
+  r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^OK {4}Alice's Up Spending: nothing new from Up$/m, "Up's ID still names the deleted row");
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances/m);
+  b = await open(A);
+  assert.equal((await b.rows('Up Spending')).find((t) => t.id === id).imported_id, null);
+});
+
+test('with HOUSEHOLD_UP_TAGS false, no category is written as a tag', async () => {
+  await headroom(100);
+  add('a-bakery', 'a-spend', { day: 1, amount: -700, description: 'Bakery', category: 'groceries' });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds'], { HOUSEHOLD_UP_TAGS: 'false' });
+  assert.equal(r.code, 0, r.out);
+  const b = await open(A);
+  assert.equal((await b.up('Up Spending', 'a-bakery')).notes, null);
+});
+
+test('an account dropped from HOUSEHOLD_A_UP_ACCOUNTS is left out, and comes back when listed again', async () => {
+  await headroom(150);
+  add('a-interest', 'a-save', { day: 1, amount: 123, description: 'Interest' });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending' });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^note  Alice's Up feed holds Saver, no longer in HOUSEHOLD_A_UP_ACCOUNTS: left out$/m);
+  let b = await open(A);
+  assert.equal(await b.up('Up Saver', 'a-interest'), undefined);
+  r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^SET {3}Alice's Up Saver: 1 transaction added from Up/m);
+  b = await open(A);
+  assert.equal((await b.up('Up Saver', 'a-interest')).amount, 123);
+});
+
+test('a budget without the account a partner names, or a file that is no feed, fails that partner alone and keeps its file', async () => {
+  await headroom(150);
+  add('b-bread', 'b-spend', { day: 1, amount: -550, description: 'Bakery' });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Saver=Up Savings' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`^FAIL  Alice's Up feed: the budget "${A}" has no open account Up Savings for Up's Saver \\(HOUSEHOLD_A_UP_ACCOUNTS\\)$`, 'm'));
+  assert.match(r.out, /^SET {3}Bob's B Up: 1 transaction added from Up/m, "Bob's import goes on");
+  assert.deepEqual([feedFiles('A').length, feedFiles('B').length], [1, 0]);
+
+  const bad = path.join(feeds, 'A', 'up-20260101T000000Z-0badfeed.json');
+  fs.writeFileSync(bad, JSON.stringify({ version: 2 }), { mode: 0o600 });
+  r = await job(['feeds']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /^FAIL  Alice's Up feed: up-20260101T000000Z-0badfeed\.json is not a feed this job reads, at version$/m);
+  assert.equal(feedFiles('A').length, 2, 'both kept');
+  fs.rmSync(bad);
+  r = await job(['feeds']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^OK {4}Alice's fed accounts hold Up's balances/m);
+  assert.equal(feedFiles('A').length, 0);
+});
+
+test('up-fetch: a refused token fails that partner alone', async () => {
+  up.tokens.B = 'up:yeah:a-revoked-token';
+  try {
+    const before = feedFiles('B').length;
+    const r = await fetchUp();
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Up refused HOUSEHOLD_B_UP_TOKEN, Bob's: make a new token in the Up app and put it in \.env \(docs\/06-household\.md, section 11\)$/m);
+    assert.match(r.out, /^OK {4}Alice's Up: /m);
+    assert.equal(feedFiles('B').length, before, 'nothing written for Bob');
+    assert.equal(feedFiles('A').length, 1);
+    quiet(r.out);
+  } finally {
+    up.tokens.B = TOKEN.B;
+  }
+});
+
+test('up-fetch: Up out of reach is a note while the last read is recent, and a failure after two hours', async () => {
+  const alone = { HOUSEHOLD_B_UP_TOKEN: '', HOUSEHOLD_B_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_SINCE: '' };
+  const files = feedFiles('A').length;
+  const { lastOk } = readState('A');
+  up.mode.A = 'down';
+  try {
+    let r = await fetchUp(alone);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^note  Up did not answer for Alice \(Up answered 503\); the next run tries again$/m);
+    assert.equal(readState('A').lastOk, lastOk);
+    const stale = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    fs.writeFileSync(statePath('A'), JSON.stringify({ ...readState('A'), lastOk: stale }));
+    r = await fetchUp(alone);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(`^FAIL  Up has not answered for Alice since ${stale} \\(Up answered 503\\)$`, 'm'));
+    // A port nothing listens on is the same.
+    const closed = http.createServer();
+    await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const port = closed.address().port;
+    await new Promise((resolve) => closed.close(resolve));
+    r = await fetchUp({ ...alone, HOUSEHOLD_UP_API_URL: `http://127.0.0.1:${port}/api/v1` });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Up has not answered for Alice since .* \(Up did not answer \(ECONNREFUSED\)\)$/m);
+    assert.equal(feedFiles('A').length, files);
+  } finally {
+    delete up.mode.A;
+  }
+  const r = await fetchUp(alone);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(Date.parse(readState('A').lastOk) > Date.now() - 120_000);
+});
+
+test("up-fetch: an answer unlike Up's published API, or a link off its host, fails and is never written", async () => {
+  const alone = { HOUSEHOLD_B_UP_TOKEN: '', HOUSEHOLD_B_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_SINCE: '' };
+  const files = feedFiles('A').length;
+  try {
+    up.mode.A = 'malformed';
+    let r = await fetchUp(alone);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Alice's Up feed: Up's answer differs from its published API at transactions: data\[0\]\.attributes\.amount$/m);
+    up.mode.A = 'not-json';
+    r = await fetchUp(alone);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Alice's Up feed: Up's answer to \/api\/v1\/accounts was not JSON$/m);
+    up.mode.A = 'off-host';
+    const sent = up.requests.length;
+    r = await fetchUp(alone);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Alice's Up feed: Up's answer pointed at another host, up\.example:\d+; nothing was sent there$/m);
+    assert.equal(up.requests.length, sent + 1, 'the first page alone was asked for');
+    assert.equal(feedFiles('A').length, files);
+  } finally {
+    delete up.mode.A;
+  }
+});
+
+test('up-fetch: an account Up does not have, or has twice, is named with the ones it has', async () => {
+  const alone = { HOUSEHOLD_B_UP_TOKEN: '', HOUSEHOLD_B_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_SINCE: '' };
+  let r = await fetchUp({ ...alone, HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Holiday=Up Saver' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /^FAIL  Alice's Up has no account named Holiday: its accounts are Spending, Saver, 2Up Spending \(HOUSEHOLD_A_UP_ACCOUNTS\)$/m);
+  up.accounts.A[2].name = 'Saver';
+  try {
+    r = await fetchUp(alone);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^FAIL  Alice's Up has two accounts named Saver, so rename one in the Up app: its accounts are Spending, Saver \(HOUSEHOLD_A_UP_ACCOUNTS\)$/m);
+  } finally {
+    up.accounts.A[2].name = '2Up Spending';
+  }
+});
+
+test('the long read comes round again once a day', async () => {
+  fs.writeFileSync(statePath('A'), JSON.stringify({ ...readState('A'), lastLong: new Date(Date.now() - 25 * 3_600_000).toISOString() }));
+  const r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`Alice's Up: .* from ${day(40)} \\(the daily long read\\)`));
+  assert.match(r.out, new RegExp(`Bob's Up: .* from ${day(30)}, `));
+});
+
+test('mirror imports the feed first, then splits and copies what it brought, and the IOU accounts agree', async () => {
+  await headroom(200);
+  add('b-sushi2', 'b-spend', { day: 2, amount: -2000, description: 'Sushi Train', rawText: 'SUSHI TRAIN BRISBANE', category: 'restaurants-and-cafes' });
+  let r = await fetchUp();
+  assert.equal(r.code, 0, r.out);
+  r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^SET {3}Bob's B Up: 1 transaction added from Up, 0 matched to rows already there$/m);
+  assert.ok(r.out.indexOf("Bob's B Up: 1 transaction added") < r.out.indexOf('shares in'), 'the feed before the mirror');
+  assert.match(r.out, /^SET {3}Alice's shares in Bob's IOU Alice: 1 added, 0 changed, 0 deleted$/m);
+  assert.match(r.out, /^SET {3}Bob's shares in Alice's IOU Bob: 2 added, 0 changed, 0 deleted$/m);
+  assert.match(r.out, /^OK {4}IOU Bob and IOU Alice agree$/m);
+  quiet(r.out);
+  const b = await open(A);
+  assert.deepEqual((await b.rows('IOU Bob')).filter((t) => t.imported_id?.startsWith('mirror:')).map((t) => t.amount).sort(), [-5100, -1200].sort());
+  r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /^SET/m, 'a second run changes nothing');
+  r = await job(['balance']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /IOU Bob and IOU Alice agree/);
+});

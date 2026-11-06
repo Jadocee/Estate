@@ -1,0 +1,288 @@
+:root {
+  --aurora-1: #8b5cf6;   /* violet  */
+  --aurora-2: #22d3ee;   /* cyan    */
+  --aurora-3: #f472b6;   /* pink    */
+  --glass-bg: rgba(255, 255, 255, 0.07);
+  --glass-bg-strong: rgba(20, 18, 28, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --card-radius: 20px;
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@property --angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/* ──Aurora backdrop ─────────────────────── */
+
+body {
+  background:
+    radial-gradient(1100px 700px at 8% -10%, color-mix(in srgb, var(--aurora-1) 32%, transparent), transparent 60%),
+    radial-gradient(1000px 700px at 108% 8%, color-mix(in srgb, var(--aurora-2) 26%, transparent), transparent 60%),
+    radial-gradient(900px 800px at 45% 115%, color-mix(in srgb, var(--aurora-3) 22%, transparent), transparent 60%),
+    var(--mantine-color-body);
+  background-attachment: fixed, fixed, fixed, fixed;
+  animation: aurora-drift 40s ease-in-out infinite alternate;
+}
+
+@keyframes aurora-drift {
+  0% {
+    background-position: 0% 0%, 100% 0%, 45% 100%, 0 0;
+  }
+  100% {
+    background-position: 8% 6%, 92% 12%, 55% 92%, 0 0;
+  }
+}
+
+[data-mantine-color-scheme="light"] body {
+  animation: none;
+  background:
+    radial-gradient(1100px 700px at 8% -10%, color-mix(in srgb, var(--aurora-1) 14%, transparent), transparent 60%),
+    radial-gradient(1000px 700px at 108% 8%, color-mix(in srgb, var(--aurora-2) 12%, transparent), transparent 60%),
+    var(--mantine-color-body);
+}
+
+/* ── Header: frosted, with a shimmering gradient logo ─ */
+
+header {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-bottom: 1px solid var(--glass-border) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+}
+
+header h1,
+header h2 {
+  background: linear-gradient(90deg, var(--aurora-1), var(--aurora-2), var(--aurora-3), var(--aurora-1));
+  background-size: 300% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 10s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: 300% center;
+  }
+}
+
+/* ── Sidebar: matching glass surface ──────────────── */
+
+aside {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)) !important;
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-right: 1px solid var(--glass-border) !important;
+}
+
+/* ── Widget cards: glass + animated gradient ring ─── */
+
+.board-grid-item-content {
+  position: relative;
+  background: linear-gradient(155deg, var(--glass-bg), rgba(255, 255, 255, 0.015)) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: var(--card-radius) !important;
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 24px 48px -24px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  transition:
+    transform 0.4s var(--ease-smooth),
+    box-shadow 0.4s var(--ease-smooth);
+}
+.clock-wrapper {
+  border-radius: calc(18px * var(--board-canvas-ui-scale, 1)) !important;
+}
+.app-wrapper {
+  border-radius: calc(24px * var(--board-canvas-ui-scale, 1)) !important;
+} 
+.board-grid-item-content::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(from var(--angle, 0deg), var(--aurora-1), var(--aurora-2), var(--aurora-3), var(--aurora-1));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  animation: spin-ring 7s linear infinite;
+  transition: opacity 0.45s var(--ease-smooth);
+}
+
+@keyframes spin-ring {
+  to {
+    --angle: 360deg;
+  }
+}
+
+.board-grid-item-content:hover {
+  transform: translateY(-5px);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 34px 64px -20px rgba(0, 0, 0, 0.65);
+}
+
+.board-grid-item-content:hover::before {
+  opacity: 1;
+}
+.board-grid-item-content *:not([style*="background-color"]):not(:empty):not(.mantine-Progress-root):not(.mantine-Progress-section) {
+  background-color: transparent !important;
+}
+
+.board-grid-item-content .mantine-Progress-root {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.board-grid-item-content .homarr-data-table th {
+  background-color: transparent !important;
+}
+/* App icon widgets get a little extra bounce */
+.app-wrapper {
+  transition: transform 0.3s var(--ease-smooth);
+}
+.app-wrapper:hover {
+  transform: scale(1.04);
+}
+
+/* ── Collapsible containers ───────────────────────── */
+
+[data-board-container-collapsed="true"] {
+  opacity: 0.82;
+  transition: opacity 0.3s var(--ease-smooth);
+}
+[data-board-container-collapsed="true"]:hover {
+  opacity: 1;
+}
+
+/* ── Popovers, menus, hover cards ──────────────────── */
+
+.mantine-Popover-dropdown,
+.mantine-HoverCard-dropdown,
+.mantine-Menu-dropdown {
+  background: linear-gradient(160deg, var(--glass-bg-strong), rgba(10, 9, 14, 0.92)) !important;
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+/* The multi-select toolbar (portalled, safe to blur directly) */
+[data-board-selection-toolbar] {
+  background: linear-gradient(160deg, var(--glass-bg-strong), rgba(10, 9, 14, 0.92)) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+/* ── Inputs & buttons ──────────────────────────────── */
+
+input,
+.mantine-Input-input {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid var(--glass-border) !important;
+  backdrop-filter: blur(10px);
+  transition:
+    border-color 0.25s var(--ease-smooth),
+    box-shadow 0.25s var(--ease-smooth);
+}
+input:focus,
+.mantine-Input-input:focus {
+  border-color: var(--aurora-2) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aurora-2) 25%, transparent) !important;
+}
+
+.mantine-Button-root[data-variant="filled"] {
+  background: linear-gradient(120deg, var(--aurora-1), var(--aurora-3)) !important;
+  border: none !important;
+  transition: filter 0.25s var(--ease-smooth), transform 0.25s var(--ease-smooth);
+}
+.mantine-Button-root[data-variant="filled"]:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+.board-grid-item-content .mantine-Flex-root div[style*="background: var(--mantine-color-blue-filled)"] {
+  background: var(--mantine-color-blue-filled) !important;
+  width: calc(10px * var(--board-canvas-ui-scale, 1)) !important;
+  height: calc(4px * var(--board-canvas-ui-scale, 1)) !important;
+  border-radius: calc(3px * var(--board-canvas-ui-scale, 1)) !important;
+  margin: 0 calc(2px * var(--board-canvas-ui-scale, 1)) !important;
+}
+.board-grid-item-content .mantine-Flex-root div[style*="background: var(--mantine-color-yellow-filled)"] {
+  background: var(--mantine-color-yellow-filled) !important;
+  width: calc(10px * var(--board-canvas-ui-scale, 1)) !important;
+  height: calc(4px * var(--board-canvas-ui-scale, 1)) !important;
+  border-radius: calc(3px * var(--board-canvas-ui-scale, 1)) !important;
+  margin: 0 calc(2px * var(--board-canvas-ui-scale, 1)) !important;
+}
+/* ── Accessible focus glow ─────────────────────────── */
+
+:focus-visible {
+  outline: 2px solid var(--aurora-2) !important;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── Hide scrollbars everywhere ── */
+
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── Respect reduced motion ────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── Banner: the household's header atop every board ── */
+
+/* The image dashboard.yaml names as header: homarr.sh uploads it and ends
+   this stylesheet with a rule setting --header-image to its address and
+   --header-content to "". Without that rule, content stays none and nothing
+   is drawn. It sits in the board's canvas, which Homarr scales to fit the
+   window, so its corners are the cards' and it pushes them down. Its pixels
+   are multiplied by Homarr's inverse scale, as Homarr's own 10px inset of
+   each card is, to hold on screen at any scale; vh and vw are left out,
+   which a browser may or may not scale inside the canvas. */
+main[data-advanced-focus-background] [data-board-canvas-content]::before {
+  content: var(--header-content, none);
+  display: block;
+  height: 0;
+  /* Height from width, as padding is: 35% on a phone, at most 208px, and
+     never under an eighth of the width, past which cover would crop the
+     brand. */
+  padding-top: clamp(12.5%, 35%, calc(208px * var(--board-canvas-inverse-scale, 1)));
+  margin: calc(10px * var(--board-canvas-inverse-scale, 1));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--card-radius);
+  background: var(--header-image) center / cover no-repeat, #1a1e29;
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 24px 48px -24px rgba(0, 0, 0, 0.55);
+}
+
+/* A short window, a phone on its side: the eighth alone. */
+@media (max-height: 480px) {
+  main[data-advanced-focus-background] [data-board-canvas-content]::before {
+    padding-top: 12.5%;
+  }
+}
