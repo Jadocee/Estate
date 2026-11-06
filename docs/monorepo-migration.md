@@ -80,6 +80,7 @@ cp -a /opt/standby/tls /opt/selfhost/standby/tls
 
 cd /opt/selfhost/standby
 make validate
+./scripts/setup.sh --only host   # the OS baseline, which the smoke test now checks
 make up                  # recreates sb-unbound on the new path
 make schedule            # every unit now runs from /opt/selfhost/standby
 make smoke
