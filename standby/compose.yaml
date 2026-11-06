@@ -1,0 +1,118 @@
+name: standby
+
+# The standby resolver: the gateway's AdGuard and Unbound at the gateway's pins,
+# which selfhost-gateway's make validate compares with its stacks/dns.yaml. Bump
+# them here first, then on the gateway, so the sync never meets a replica older
+# than its origin.
+services:
+  unbound:
+    # Multi-arch, arm64 included. FROM scratch: no shell, and no zoneinfo, so
+    # TZ would do nothing here.
+    image: klutchell/unbound:1.26.2
+    container_name: sb-unbound
+    restart: unless-stopped
+    volumes:
+      - ./config/static/unbound/unbound.conf:/etc/unbound/unbound.conf:ro
+      - ./config/static/unbound/gateway.conf:/etc/unbound/gateway.conf:ro
+    networks:
+      # The gateway's address on the gateway's subnet. AdGuard's upstream is an
+      # address, not the service name - it resolves an upstream hostname through
+      # its bootstrap servers (Quad9 by default), never through Docker's DNS -
+      # and the gateway's sync mirrors that upstream here, so 172.28.1.53:53 has
+      # to be Unbound on both hosts. keepalived's unbound probe asks it directly.
+      dns:
+        ipv4_address: 172.28.1.53
+    healthcheck:
+      # Options before operands: this drill is built on musl, whose getopt
+      # stops at the first operand, so a trailing -p is read as a query name
+      # and dropped. Healthy means Unbound answered, SERVFAIL included;
+      # make smoke proves recursion.
+      test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  adguardhome:
+    image: adguard/adguardhome:v0.107.80
+    container_name: sb-adguardhome
+    restart: unless-stopped
+    depends_on:
+      unbound:
+        condition: service_started
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      # Memory. AdGuard v0.107.80 builds a second filter engine beside the first
+      # on every list refresh and every filtering write - the gateway's sync
+      # makes some - and at Go's default GOGC of 100 that peak is about three
+      # times the steady heap. GOGC 20 takes about a third off the peak, for
+      # some CPU during the rebuild.
+      GOGC: "20"
+    # DNS_VIP floats between the gateway and this host. Docker binds every
+    # published address even with userland-proxy off, so this needs
+    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the gateway holds it;
+    # without it the bind fails and takes STANDBY_LAN_IP:53 down with the
+    # container.
+    #
+    # 3443 is AdGuard's admin API over HTTPS, with the certificate
+    # adguard-setup.sh makes, published because the gateway's sync pushes to it
+    # at STANDBY_LAN_IP:3443 and pins that certificate. standby.nft forwards it
+    # from PI_LAN_IP alone, and the gateway forwards nothing to it but gw_dns
+    # traffic, where its sync container runs - so that source means the gateway
+    # host or that network, not a VPN peer or another container it masquerades.
+    # 3000 is the same API in plain HTTP, for this host alone: standby.nft
+    # forwards nothing to it, so only adguard-setup.sh, smoke.sh and ssh -L from
+    # ADMIN_SUBNET reach it, from this host, which never meets the forward chain.
+    ports:
+      - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:53:53/udp"
+      - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:53:53/tcp"
+      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/udp"
+      - "${DNS_VIP:?DNS_VIP must be set in .env}:53:53/tcp"
+      - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3000:3000/tcp"
+      - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3443:3443/tcp"
+    # AdGuard warns at every start unless its work directory is 0700, and
+    # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
+    # Docker would otherwise copy the image's own 0755 directory over it.
+    volumes:
+      - type: volume
+        source: adguard-work
+        target: /opt/adguardhome/work
+        volume:
+          nocopy: true
+      - adguard-conf:/opt/adguardhome/conf
+    networks:
+      - dns
+    # A runaway rebuild must end as an OOM kill of this container, which Docker
+    # restarts, never as the kernel choosing keepalived or sshd on a 512 MB host.
+    # Swap equal to memory means none: AdGuard pushed into zram slows until its
+    # probe times out, which costs this node its priority anyway, only later and
+    # less clearly than a restart.
+    # Both need the memory controller host-prep.sh enables on the kernel command
+    # line; without it Docker ignores them.
+    mem_limit: 300m
+    memswap_limit: 300m
+    healthcheck:
+      # The login page, not /control/status: once adguard-setup.sh has made the
+      # account the API answers 401, and the container would read as unhealthy.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/login.html || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  dns:
+    external: true
+    name: sb_dns
+
+volumes:
+  adguard-work:
+    external: true
+    name: sb_adguard_work
+  adguard-conf:
+    external: true
+    name: sb_adguard_conf
