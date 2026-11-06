@@ -1,7 +1,8 @@
 # Records — what was run, found and decided
 
-Moved here from AGENTS.md on 2026-11-06, verbatim, when the five repositories became one; each
-section keeps its letter, so AGENTS.md's references to them read here. New records go at the end.
+Moved here from AGENTS.md on 2026-11-06, verbatim, when the five repositories
+became one. Each section keeps its letter, so AGENTS.md's references to them
+read here. New records go at the end, each under the next letter.
 
 ## 7a. Audit findings reported but not verified
 

@@ -1,0 +1,122 @@
+# AGENTS.md
+
+The briefing across the estate, for any LLM or engineer picking it up. Read
+it, then the AGENTS.md of each directory a change touches, before changing
+anything. Each directory's briefing records what its host runs and **why**;
+this page records how the five fit together and what is decided for all of
+them, so that neither is silently reverted by a change optimising for one
+host alone.
+
+---
+
+## 1. Layout
+
+| Path | What | Read |
+|---|---|---|
+| `gateway/` | the Raspberry Pi 4: the boundary | gateway/AGENTS.md |
+| `standby/` | the Pi Zero 2 W: DNS when the Pi cannot | standby/AGENTS.md, and the gateway's |
+| `media/`, `apps/`, `personal/` | the three VMs | each one's AGENTS.md, and the gateway's §2 and invariant 16 |
+| `docs/` | the estate's own pages: the architecture review, the move to one repository, the old repositories' commit maps | as needed |
+
+Each directory stands alone on its host. Its scripts find their tree from
+their own path (`ROOT="$(cd "$(dirname "$0")/.." && pwd)"`), its Compose
+project is named in its `compose.yaml` (`name: gateway`, `standby`, `media`,
+`apps`, `personal`), and its `.env` is its own, mode 600, never committed.
+No directory's scripts reach into another's, except the gateway's checks,
+which read their siblings by path.
+
+Each directory's knowledge of itself is in four places, kept apart so the
+first can be read whole:
+
+| Page | Holds | Read |
+|---|---|---|
+| `AGENTS.md` | the goal, the architecture, the invariants, the conventions, the deployment | in full, before any change |
+| `docs/decisions.md` | every decision, why it stands, and what a naive change would break | the rows naming what a change touches |
+| `docs/gaps.md` | the known gaps, open and closed, numbered | the open ones naming what a change touches |
+| `docs/records.md` | what was run, found and decided, dated | where a page cites it |
+
+The gateway and the standby add `docs/failure-modes.md`, a symptom and its
+likely cause per row. Section numbers stay the briefing's, so "§5" or
+"section 7, item 17" leads to the page through the briefing's stub.
+
+## 2. What crosses directories
+
+- **The gateway's side of each VM lives in `gateway/`**: its routes file
+  (`config/templates/traefik/dynamic/<vm>.yaml.tmpl`), its forward-auth
+  providers and OpenID clients (`config/static/authentik/blueprints/access.yaml`),
+  its monitors, its dashboard tiles, the firewall rules that name its
+  address, and the Dozzle agent Dozzle dials there. The VM's side is the
+  services. The gateway's `validate.sh` holds the two equal (its invariant
+  16) by reading `../media`, `../apps` and `../personal`; `MEDIA_REPO`,
+  `APPS_REPO` and `PERSONAL_REPO` point it elsewhere.
+- **The standby runs the gateway's DNS pins**, AdGuard Home and Unbound, and
+  copies of `gateway.conf`, `dns-health.sh`, `lib.sh` and `render.sh` with
+  keepalived's shared parameters; the gateway's `validate.sh` compares them
+  with `../standby` (`STANDBY_REPO`). A pin moves on the standby first, then
+  on the Pi (gateway/docs/07-standby.md).
+- **Shared values are spelled alike in both `.env` files**: `DOMAIN`,
+  `PI_LAN_IP`, each VM's address and `ADMIN_SUBNET`. Each VM's
+  `COMPOSE_PROFILES` is copied into the gateway's `.env` as
+  `MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`. On the Pi, a VM
+  directory's `.env` holds only the lines the comparison reads
+  (gateway/docs/04-services.md).
+- **The dashboard's Updates group** runs each directory's own
+  `check-tags.sh --json --min-age 3` from the Pi's full clone.
+
+A change to any of these is one commit that touches both sides.
+
+## 3. Names that stay
+
+Host state keeps the names it had before the five repositories became one,
+and no change of layout renames it: the Compose project names, and with them
+every container, volume and network (`gw-*` and `gw_*`, `sb-*` and `sb_*`,
+and each VM's); the systemd units; `/etc/selfhost-<host>/`, `/var/lib/…`
+and `/srv/backup/<host>`; and the `# BEGIN selfhost-gateway` markers that
+installed hosts carry. A unit names the path of the checkout it runs from,
+so a host that moves its checkout reinstalls its units from the new one
+([docs/monorepo-migration.md](docs/monorepo-migration.md)).
+
+## 4. Workflow
+
+1. Branch from `dev`. One pull request per change, however many directories
+   it touches.
+2. Read the briefing of each directory touched, and the gateway's when a
+   VM's routes, sign-in, monitors or profiles change; then search each
+   one's `docs/decisions.md` for what the change touches, and read every
+   row that names it. A change to behaviour a row describes updates that
+   row in the same commit.
+3. In each directory touched, `make validate`; for anything the gateway
+   compares, the gateway's `make validate` in a full clone.
+4. A pin moves only once its release notes and source are read, its
+   citations moved, and the image run; the run is recorded.
+5. A record of what was run, found and decided goes at the end of that
+   directory's `docs/records.md`, in the style of the records before it:
+   the gateway's under the next letter, a VM's as its next item. The
+   standby, whose runs so far are recorded in its decision rows, starts one
+   with its next. The briefing keeps what is true now and cites the record.
+
+## 5. Conventions
+
+- **Typography.** In `gateway/`, `standby/`, this page and `docs/`: em
+  dashes and `§` allowed, lines wrapped at 80. In `media/`, `apps/` and
+  `personal/`: no em dash and no `§` ("section N"), lines wrapped at about
+  76 to 78. Australian English throughout.
+- **History reads through the move.** Every file carries its repository's
+  whole history, rewritten under its directory on 2026-11-06, so
+  `git log --follow <dir>/<file>` and `git blame` reach its first commit.
+  A commit hash quoted before that date in the standby's or a VM's records
+  is its old repository's; `docs/history/<dir>-commit-map.txt` gives each
+  one's hash here. The gateway's hashes did not change.
+- **Records are verbatim.** Each `docs/records.md` holds the records that
+  stood in its briefing until 2026-11-06, unchanged, names of the old
+  repositories included. Fix the briefing, not the record.
+- **A briefing stays short.** It says what is true now and what must hold;
+  the argument for a choice goes in `docs/decisions.md`, the evidence in
+  `docs/records.md`, each cited from where it matters.
+
+## 6. Decided for the estate
+
+| Decision | Why | Do not |
+|---|---|---|
+| **One repository, a directory per host** (2026-11-06, the owner's choice; docs/architecture-review.md, F9) | A change across the Pi and a VM is one commit and one review, the gateway's parity checks always find their sibling in a full clone, and one CI covers all five | Split a directory back out: each change across hosts becomes a pull request per repository again, and a check that finds no sibling notes it rather than failing |
+| **Each host checks out what it runs**: the Pi a full clone at `/opt/selfhost`, the Zero and the VMs a sparse clone of their own directory | The Pi's checks and dashboard read every sibling; no other host needs another's configuration, and none should hold it | Give a VM a full clone to save a step: it then carries the Pi's and the other VMs' configuration for nothing |

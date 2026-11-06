@@ -1,7 +1,10 @@
 # What was run, and what it showed
 
-Moved here from AGENTS.md, section 8, on 2026-11-06, verbatim, when the five repositories
-became one; AGENTS.md's references to section 8 read here. New records go at the end.
+Moved here from AGENTS.md, section 8, on 2026-11-06, verbatim, when the five
+repositories became one; AGENTS.md's references to section 8 read here. A
+commit hash quoted below is the old repository's: the estate's
+docs/history/personal-commit-map.txt gives its hash here. New records go at
+the end.
 
 A stand-in for the house was built around the test host playing the VM, on
 2026-10-09. `lan0`, a veth to a switch in its own network namespace,

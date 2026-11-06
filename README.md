@@ -1,0 +1,63 @@
+# The household's estate
+
+One repository for the five machines that serve the household: a
+Raspberry Pi 4 at the boundary, a Pi Zero 2 W that stands by for its DNS,
+and three VMs on one Proxmox host. Each machine's stack is a directory of
+its own, with its own Compose project, scripts, checks, documentation and
+records. What crosses between them, routes, sign-in clients, monitors,
+shared addresses and the resolver's pins, is held equal by the gateway's
+`make validate`, which reads each sibling directory beside it.
+
+| Directory | Host | Runs | Start with |
+|---|---|---|---|
+| [gateway/](gateway/) | Raspberry Pi 4 | the boundary: Traefik, CrowdSec, AdGuard and Unbound, Authentik, WireGuard, Squid, Dozzle and Vector, Uptime Kuma, Homepage | [README](gateway/README.md), [install](gateway/docs/01-install.md) |
+| [standby/](standby/) | Raspberry Pi Zero 2 W | AdGuard and Unbound at the gateway's pins, holding `DNS_VIP` when the Pi cannot | [README](standby/README.md), [runbook](gateway/docs/07-standby.md) |
+| [media/](media/) | the media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | [README](media/README.md), [install](media/docs/02-install.md) |
+| [apps/](apps/) | the apps VM | the household's browser tools and search | [README](apps/README.md), [install](apps/docs/02-install.md) |
+| [personal/](personal/) | the personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | [README](personal/README.md), [install](personal/docs/02-install.md) |
+
+The Proxmox host itself is configured by hand, from
+[gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md); no directory runs
+on it.
+
+## Checkouts
+
+Every host clones this repository to `/opt/selfhost` and runs from its own
+directory. The Pi holds the whole estate, since its `make validate` and its
+dashboard's update summary read every sibling; the Zero and the VMs hold
+their own directory alone, so no host carries another's configuration.
+
+```bash
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+
+# the Pi
+git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+
+# the Zero and each VM: <dir> is standby, media, apps or personal
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set <dir>
+```
+
+Each directory's install page takes it from there. A host that ran from the
+five repositories of before 2026-11-06 moves with
+[docs/monorepo-migration.md](docs/monorepo-migration.md), keeping every
+volume, unit name and backup.
+
+## Changing it
+
+- **One branch, one pull request**, however many directories a change
+  touches. A pin the Pi and the Zero share, or a VM's port and the route to
+  it, moves in one commit.
+- **Run each touched directory's `make validate`**, and the gateway's in a
+  full clone whenever a change touches what it compares (invariant 16 of
+  [gateway/AGENTS.md](gateway/AGENTS.md)).
+- **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
+  touched. They record why as well as what.
+
+## The estate's own pages
+
+| Page | What it holds |
+|---|---|
+| [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
+| [docs/architecture-review.md](docs/architecture-review.md) | the review of 2026-11-06: what holds, twelve findings, the design to grow into, and what was decided |
+| [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving each host from its own repository's checkout to `/opt/selfhost` |
