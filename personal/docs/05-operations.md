@@ -269,6 +269,7 @@ the compromise.
 | `personal-offbox-verify.timer` | the 1st and the 15th at 11:00, likewise; with the push | `../tools/offbox-verify.sh` | 1 hour |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
+| `personal-health.timer` | five minutes after boot, then every five; always | `../tools/host-health.sh` | 2 minutes |
 | `personal-household.timer` | five minutes after boot, then fifteen after each run ends; with `HOUSEHOLD_MIRROR=true` | `scripts/household.sh mirror` | 10 minutes |
 
 `scripts/schedule.sh`, the `schedule` step of `make setup` and
@@ -283,6 +284,17 @@ the house's uplink, and after the media VM's backup, 03:15 to 03:35, has
 begun reading that disk; it waits for this VM's backup in any case. A
 unit waiting for a Docker that never reports itself started gives up
 fifteen minutes after its own bound, and its alert says so.
+
+
+`personal-health.timer` runs `../tools/host-health.sh` every five minutes:
+each filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a
+mount its own figure, and the memory available under `HEALTH_MEM_PCT` of the
+total, 85 and 10 unless `.env` says otherwise. Its first failure is held,
+since an import or a nightly job can cross a threshold for a moment; the
+second in a row is reported, naming what it crossed in sizes and per cents,
+and then a reminder hourly while it lasts. A success clears the count, and
+`make smoke` reads the same figures, and fails while the timer is not
+running.
 
 ## Alerts
 

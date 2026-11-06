@@ -333,6 +333,42 @@ SMOKETIMER
 systemctl daemon-reload
 systemctl enable --now gateway-smoke.timer
 
+# Resources every five minutes, by the estate's tools/host-health.sh: each
+# filesystem's space and inodes, the memory available, the SoC's temperature
+# and the firmware's throttling, against .env's HEALTH_* thresholds. alert.sh
+# holds the first failure and reports the second, then hourly; each success
+# tells Uptime Kuma, so a timer that stopped shows too. The Pi's clone is
+# whole, so tools/ is beside this directory.
+cat >/etc/systemd/system/gateway-health.service <<HEALTH
+[Unit]
+Description=Check the Pi's disks, memory and temperature against their thresholds
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=$(cd "${ROOT}/.." && pwd)/tools/host-health.sh ${ROOT}
+${CLEARCOUNT}
+${KUMAPUSH}
+TimeoutStartSec=2min
+HEALTH
+
+cat >/etc/systemd/system/gateway-health.timer <<'HEALTHTIMER'
+[Unit]
+Description=Every five minutes, the Pi's disks, memory and temperature
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+HEALTHTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-health.timer
+
 # The off-box copy, guarded on both variables it needs. §7.4: the local backup
 # survives a bad upgrade but not the SD card, and the drill verifies what is
 # there rather than where it is. Its own unit rather than a step inside
@@ -676,6 +712,7 @@ cat <<SUMMARY
 Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations
   gateway-smoke.timer                   daily at 07:30, --strict
+  gateway-health.timer                  every 5 minutes: disks, memory, temperature (HEALTH_*)
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
   gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group

@@ -720,6 +720,20 @@ if [[ -x "${baseline}" ]]; then
     esac
   done < <("${baseline}" "${ROOT}" --check 2>&1)
   (( checked )) || bad "tools/host-baseline.sh --check printed nothing, so the host's baseline is unchecked"
+  # The resources the timer checks, and that the timer runs.
+  if [[ -x "${baseline%/*}/host-health.sh" ]]; then
+    checked=0
+    while IFS= read -r line; do
+      checked=1
+      case "${line}" in
+        "OK    "*) pass "${line#OK    }" ;;
+        "FAIL  "*) bad "${line#FAIL  }" ;;
+        "note  "*) note "${line#note  }" ;;
+        *) bad "tools/host-health.sh --check: ${line}" ;;
+      esac
+    done < <("${baseline%/*}/host-health.sh" "${ROOT}" --check 2>&1)
+    (( checked )) || bad "tools/host-health.sh --check printed nothing, so the host's resources are unchecked"
+  fi
 else
   bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked - git -C ${ROOT}/.. sparse-checkout add tools"
 fi

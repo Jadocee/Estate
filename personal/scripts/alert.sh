@@ -24,9 +24,11 @@ unit="${1:?usage: alert.sh UNIT}"
 # disagreeing until someone looks - would otherwise report nearly a hundred
 # times a day. So its first failure is held, the second reported, and then a
 # reminder hourly. Its unit's ExecStartPost= clears both files on a success
-# (schedule.sh), as the gateway's alert.sh does for its standby sync. Every
-# other unit runs daily or weekly and reports every failure.
-if [[ "${unit}" == personal-household.service ]]; then
+# (schedule.sh), as the gateway's alert.sh does for its standby sync. The
+# resources check, every five minutes, is held the same way: a scan or an
+# import can cross a threshold for a moment. Every other unit runs daily or
+# weekly and reports every failure.
+if [[ "${unit}" == personal-household.service || "${unit}" == personal-health.service ]]; then
   held=/var/lib/personal-alert
   install -d -m 0700 "${held}" 2>/dev/null || true
   count="$(cat "${held}/${unit}.failures" 2>/dev/null || echo 0)"
@@ -80,6 +82,11 @@ if [[ "${job}" == dependency || "${job}" == timeout ]] && (( ${ended:-0} > ${cha
     state="$(state_of "${dep}")"
     [[ "${state}" == active* ]] || what+="; ${dep} is ${state}"
   done
+fi
+# What it crossed, from the list host-health.sh leaves: sizes and per cents, no
+# name of a file or an app.
+if [[ "${unit}" == personal-health.service && -s /run/selfhost-health/personal.breaches ]]; then
+  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/personal.breaches | sed 's/|/; /g')"
 fi
 [[ -z "${count:-}" ]] || what+=", failing ${count} runs in a row"
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"

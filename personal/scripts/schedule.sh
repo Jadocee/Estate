@@ -6,6 +6,7 @@
 #   personal-backup.timer        nightly           scripts/backup.sh
 #   personal-backup-push.timer   nightly, after it scripts/backup-push.sh
 #   personal-offbox-verify.timer 1st and 15th      ../tools/offbox-verify.sh
+#   personal-health.timer        every 5 minutes   ../tools/host-health.sh
 #   personal-drill.timer         weekly            scripts/restore.sh --drill
 #   personal-smoke.timer         daily             scripts/smoke.sh
 #   personal-household.timer     every 15 minutes  scripts/household.sh mirror
@@ -105,6 +106,35 @@ timer personal-backup "Nightly personal stack backup" \
   "OnCalendar=*-*-* 02:00" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(personal-backup personal-drill personal-smoke)
+
+# Resources every five minutes, by the estate's tools/host-health.sh: each
+# filesystem's space and inodes and the memory available, against .env's
+# HEALTH_* thresholds. alert.sh holds its first failure and reports the
+# second, then hourly, so a moment's spike pages nobody; a success clears
+# the count. It needs neither Docker nor the network.
+if [[ -x "${tools}/host-health.sh" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/personal-health.service" <<UNIT
+[Unit]
+Description=Check the personal VM's disks and memory against their thresholds
+JobTimeoutSec=2min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/host-health.sh ${ROOT}
+ExecStartPost=-/bin/rm -f /var/lib/personal-alert/%n.failures /var/lib/personal-alert/%n.sent
+UNIT
+  timer personal-health "Every five minutes, the personal VM's disks and memory" \
+    "OnBootSec=5min" "OnUnitActiveSec=5min" "AccuracySec=30s"
+  timers+=(personal-health)
+else
+  systemctl disable --now personal-health.timer >/dev/null 2>&1 || true
+  rm -f "${units}/personal-health.service" "${units}/personal-health.timer"
+  echo "note: tools/ is not checked out beside this directory, so nothing watches the disks and"
+  echo "      memory: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+fi
 # Its own unit, never a step at the end of backup.sh: a failed upload must not
 # read as a failed backup, nor take the night's archive or its prune with it
 # (scripts/backup-push.sh). It needs no Docker, only the network. At 03:50,

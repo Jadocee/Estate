@@ -2546,6 +2546,22 @@ else
     esac
   done < <("${baselineq[@]}" "${ROOT}" --check 2>&1)
   (( checked )) || bad "tools/host-baseline.sh --check printed nothing, so the host's baseline is unchecked"
+  # The resources the timer checks, and that the timer runs.
+  if [[ -x "${baseline%/*}/host-health.sh" ]]; then
+    healthq=("${baselineq[@]}")
+    healthq[-1]="${baseline%/*}/host-health.sh"
+    checked=0
+    while IFS= read -r line; do
+      checked=1
+      case "${line}" in
+        "OK    "*) pass "${line#OK    }" ;;
+        "FAIL  "*) bad "${line#FAIL  }" ;;
+        "note  "*) note "${line#note  }" ;;
+        *) bad "tools/host-health.sh --check: ${line}" ;;
+      esac
+    done < <("${healthq[@]}" "${ROOT}" --check 2>&1)
+    (( checked )) || bad "tools/host-health.sh --check printed nothing, so the host's resources are unchecked"
+  fi
 fi
 
 exit "${fail}"

@@ -184,6 +184,16 @@ media/docs/05-operations.md, Alerts, describes. An answer from
 once: the gateway's alert waits for a second night, this one does not. The
 next night's push sends what the failed one left.
 
+`apps-health.timer` runs `../tools/host-health.sh` every five minutes: each
+filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
+its own figure, and the memory available under `HEALTH_MEM_PCT` of the
+total, 85 and 10 unless `.env` says otherwise. Its first failure is held,
+since a conversion or a check's fetch can cross a threshold for a moment;
+the second in a row is reported, naming what it crossed in sizes and per
+cents, and then a reminder hourly while it lasts. A success clears the
+count, and `make smoke` reads the same figures, and fails while the timer is
+not running.
+
 ## When something is wrong
 
 | Symptom | Likely cause |

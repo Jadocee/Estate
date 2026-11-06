@@ -6,6 +6,7 @@
 #   apps-backup.timer       nightly          scripts/backup.sh
 #   apps-backup-push.timer  nightly, after   scripts/backup-push.sh
 #   apps-offbox-verify.timer  1st and 15th   ../tools/offbox-verify.sh
+#   apps-health.timer       every 5 minutes  ../tools/host-health.sh
 #   apps-drill.timer        weekly           scripts/restore.sh --drill
 #   apps-smoke.timer        daily            scripts/smoke.sh
 #
@@ -102,6 +103,35 @@ timer apps-smoke "Daily apps smoke test" \
   "OnCalendar=*-*-* 06:00" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(apps-backup apps-drill apps-smoke)
+
+# Resources every five minutes, by the estate's tools/host-health.sh: each
+# filesystem's space and inodes and the memory available, against .env's
+# HEALTH_* thresholds. alert.sh holds its first failure and reports the
+# second, then hourly, so a moment's spike pages nobody; a success clears
+# the count. It needs neither Docker nor the network.
+if [[ -x "${tools}/host-health.sh" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/apps-health.service" <<UNIT
+[Unit]
+Description=Check the apps VM's disks and memory against their thresholds
+JobTimeoutSec=2min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/host-health.sh ${ROOT}
+ExecStartPost=-/bin/rm -f /var/lib/apps-alert/%n.failures /var/lib/apps-alert/%n.sent
+UNIT
+  timer apps-health "Every five minutes, the apps VM's disks and memory" \
+    "OnBootSec=5min" "OnUnitActiveSec=5min" "AccuracySec=30s"
+  timers+=(apps-health)
+else
+  systemctl disable --now apps-health.timer >/dev/null 2>&1 || true
+  rm -f "${units}/apps-health.service" "${units}/apps-health.timer"
+  echo "note: tools/ is not checked out beside this directory, so nothing watches the disks and"
+  echo "      memory: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+fi
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:
 # the header of backup-push.sh says why. It needs the network, not Docker.

@@ -436,6 +436,15 @@ configuration, which fails. With `ADGUARD_USER` and `ADGUARD_PASSWORD` in
 prefix, `cache_ttl_min`, and, with failover on, the probe names kept out of
 the query log.
 
+`gateway-health.timer` runs `../tools/host-health.sh` every five minutes:
+each filesystem's space and inodes past `HEALTH_DISK_PCT`, the memory
+available under `HEALTH_MEM_PCT` of the total, the SoC at `HEALTH_TEMP_C`
+and the firmware's throttling, 85, 10 and 80 unless `.env` says otherwise.
+`alert.sh` holds its first failure and reports the second, naming what it
+crossed, then reminds hourly; each success tells Uptime Kuma's push monitor,
+which pages when twenty minutes pass silent. On 8 GB, with Authentik alone
+wanting about 2, memory is the one to watch.
+
 The daily `gateway-smoke.timer` runs it with `--strict`, where a check that
 could not run is a failure. Unset `ADGUARD_*` or `STANDBY_ADGUARD_*` is a
 choice rather than a check that could not run, so it is reported as a note and

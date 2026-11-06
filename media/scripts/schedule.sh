@@ -10,6 +10,7 @@
 #   media-smoke.timer   daily            scripts/smoke.sh
 #   media-backup-push.timer  nightly, after  scripts/backup-push.sh
 #   media-offbox-verify.timer  1st and 15th  ../tools/offbox-verify.sh
+#   media-health.timer  every 5 minutes  ../tools/host-health.sh
 #
 # The push and its read-back are installed only with BACKUP_OFFBOX_REMOTE
 # and BACKUP_AGE_RECIPIENT both set, and removed when either is not.
@@ -106,6 +107,35 @@ timer media-smoke "Daily media smoke test" \
   "OnCalendar=*-*-* 05:30" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(media-heal media-backup media-drill media-smoke)
+
+# Resources every five minutes, by the estate's tools/host-health.sh: each
+# filesystem's space and inodes and the memory available, against .env's
+# HEALTH_* thresholds. alert.sh holds its first failure and reports the
+# second, then hourly, so a moment's spike pages nobody; a success clears
+# the count. It needs neither Docker nor the network.
+if [[ -x "${tools}/host-health.sh" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/media-health.service" <<UNIT
+[Unit]
+Description=Check the media VM's disks and memory against their thresholds
+JobTimeoutSec=2min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/host-health.sh ${ROOT}
+ExecStartPost=-/bin/rm -f /var/lib/media-alert/%n.failures /var/lib/media-alert/%n.sent
+UNIT
+  timer media-health "Every five minutes, the media VM's disks and memory" \
+    "OnBootSec=5min" "OnUnitActiveSec=5min" "AccuracySec=30s"
+  timers+=(media-health)
+else
+  systemctl disable --now media-health.timer >/dev/null 2>&1 || true
+  rm -f "${units}/media-health.service" "${units}/media-health.timer"
+  echo "note: tools/ is not checked out beside this directory, so nothing watches the disks and"
+  echo "      memory: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+fi
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:
 # the header of backup-push.sh says why. It needs the network, not Docker.

@@ -70,6 +70,13 @@ case "${UNIT}" in
     repeat_secs=3600
     meaning="this standby could not tell HEARTBEAT_URL whether it is healthy, so the check off-site hears nothing from it"
     ;;
+  # Every five minutes as well, and a filter rebuild can cross a threshold
+  # for a moment: held once, then hourly, naming what it crossed.
+  standby-health.service)
+    threshold=2
+    repeat_secs=3600
+    meaning="crossed a threshold: $(paste -sd '|' /run/selfhost-health/standby.breaches 2>/dev/null | sed 's/|/; /g')"
+    ;;
   standby-smoke.service)
     threshold=2
     meaning="the standby's daily smoke test failed: it may not be able to take DNS over from the Pi 4"

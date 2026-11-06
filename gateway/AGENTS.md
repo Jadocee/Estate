@@ -793,9 +793,11 @@ Docker volume mountpoints by absolute path:
 
 - `gateway-backup.timer`, `gateway-log-prune.timer`,
   `gateway-restore-drill.timer`, `gateway-smoke.timer`,
-  `gateway-crowdsec-summary.timer` and `gateway-updates-summary.timer`;
-- `gateway-backup-push.timer`, `gateway-standby-sync.timer` and
-  `gateway-heartbeat.timer`, when configured;
+  `gateway-crowdsec-summary.timer`, `gateway-updates-summary.timer` and
+  `gateway-health.timer`;
+- `gateway-backup-push.timer`, `gateway-offbox-verify.timer`,
+  `gateway-standby-sync.timer` and `gateway-heartbeat.timer`, when
+  configured;
 - `gateway-alert@.service`, when `ALERT_URL` is set;
 - `/etc/logrotate.d/gateway-traefik`;
 - `crowdsec-firewall-bouncer`;
@@ -811,8 +813,9 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 - **The standby, a Pi Zero 2 W,** runs the separate repository
   `standby/`, checked out wherever its owner puts it (§5).
   Its scripts install, as root, and name that checkout by absolute path:
-  - `standby-watch.timer`, `standby-smoke.timer` and `standby-alert@.service`,
-    and `standby-heartbeat.timer` when its `HEARTBEAT_URL` is set;
+  - `standby-watch.timer`, `standby-smoke.timer`, `standby-health.timer`
+    and `standby-alert@.service`, and `standby-heartbeat.timer` when its
+    `HEARTBEAT_URL` is set;
   - keepalived, with `/etc/keepalived`;
   - an `/etc/nftables.conf` holding only `table inet standby`;
   - the networkd unit, and NetworkManager's unmanaged-devices and

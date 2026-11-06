@@ -256,6 +256,16 @@ An orphan, a member whose service no stack file declares any more, has
 nothing for Compose to recreate it from: heal leaves it, rejoins the rest,
 and then fails naming it.
 
+`media-health.timer` runs `../tools/host-health.sh` every five minutes: each
+filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
+its own figure, and the memory available under `HEALTH_MEM_PCT` of the
+total, 85 and 10 unless `.env` says otherwise. Its first failure is held,
+since a library scan, an import or a transcode can cross a threshold for a
+moment; the second in a row is reported, naming what it crossed in sizes and
+per cents, and then a reminder hourly while it lasts. A success clears the
+count, and `make smoke` reads the same figures, and fails while the timer is
+not running.
+
 ## Alerts
 
 With `ALERT_URL` set, `scripts/alert.sh` reports each timer's unit that

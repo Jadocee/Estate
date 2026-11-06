@@ -57,7 +57,10 @@ threshold=1
 repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
 [[ "${UNIT}" == gateway-backup-push.service ]] && threshold=2
-if [[ "${UNIT}" == gateway-standby-sync.service || "${UNIT}" == gateway-heartbeat.service ]]; then
+# The resources check runs every five minutes too, and a scan or a filter
+# rebuild can cross a threshold for a moment, so it is held the same way.
+if [[ "${UNIT}" == gateway-standby-sync.service || "${UNIT}" == gateway-heartbeat.service ||
+      "${UNIT}" == gateway-health.service ]]; then
   threshold=2
   repeat_secs=3600
 fi
@@ -107,9 +110,16 @@ priority=default
 backup_field=NONE
 [[ -n "${newest}" ]] && backup_field="${age} old"
 
-body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s\n\nLook with: journalctl -u %s -n 40' \
+# What the resources check crossed, from the list host-health.sh leaves:
+# sizes and per cents, no name of a file or an app.
+crossed=""
+if [[ "${UNIT}" == gateway-health.service && -s /run/selfhost-health/gateway.breaches ]]; then
+  crossed="$(printf '\ncrossed: %s' "$(paste -sd '|' /run/selfhost-health/gateway.breaches | sed 's/|/; /g')")"
+fi
+
+body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s%s\n\nLook with: journalctl -u %s -n 40' \
   "${UNIT}" "$(hostname)" "${result:-unknown}" "${status:-unknown}" "${count}" \
-  "${backup_field}" "${UNIT}")"
+  "${backup_field}" "${crossed}" "${UNIT}")"
 
 # The URL goes in on stdin rather than argv: a topic or token in a URL is
 # readable from /proc/<pid>/cmdline by any local user while curl runs.

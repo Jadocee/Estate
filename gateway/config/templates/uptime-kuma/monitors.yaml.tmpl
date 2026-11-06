@@ -342,3 +342,11 @@ monitors:
     type: push
     job: gateway-smoke
     interval: 183600
+  health:
+    name: The Pi's disks, memory and temperature
+    group: jobs
+    type: push
+    job: gateway-health
+    # Every five minutes, and alert.sh holds the first failure: twenty
+    # minutes is two runs missed, and the hold's room.
+    interval: 1200

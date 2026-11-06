@@ -119,6 +119,47 @@ SMOKETIMER
 systemctl daemon-reload
 systemctl enable --now standby-smoke.timer
 
+# Resources every five minutes, by the estate's tools/host-health.sh: each
+# filesystem's space and inodes, the memory available, the SoC's temperature
+# and the firmware's throttling, against .env's HEALTH_* thresholds. alert.sh
+# holds the first failure and reports the second, then hourly. Where tools/
+# is not checked out it is removed, saying so.
+if [[ -x "$(cd "${ROOT}/.." && pwd)/tools/host-health.sh" ]]; then
+  cat >/etc/systemd/system/standby-health.service <<HEALTH
+[Unit]
+Description=Check the Zero's disks, memory and temperature against their thresholds
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=$(cd "${ROOT}/.." && pwd)/tools/host-health.sh ${ROOT}
+${CLEARCOUNT}
+TimeoutStartSec=2min
+HEALTH
+
+  cat >/etc/systemd/system/standby-health.timer <<'HEALTHTIMER'
+[Unit]
+Description=Every five minutes, the Zero's disks, memory and temperature
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+HEALTHTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now standby-health.timer
+  HEALTHLINE="standby-health.timer                  every 5 minutes: disks, memory, temperature (HEALTH_*)"
+else
+  systemctl disable --now standby-health.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/standby-health.{service,timer}
+  HEALTHLINE="resources NOT watched                 tools/ is not checked out: git -C ${ROOT}/.. sparse-checkout add tools"
+fi
+
 # The off-site heartbeat, guarded on HEARTBEAT_URL: a ping every five minutes
 # that says this standby could take DNS over, or what is wrong, so that silence
 # from it - this host off, a power cut, the WAN down - is an alert raised
@@ -187,7 +228,7 @@ ExecStart=${ROOT}/scripts/alert.sh %i
 TimeoutStartSec=90s
 ALERT
   chmod 0644 /etc/systemd/system/standby-alert@.service
-  ALERTS="standby-alert@.service                to ALERT_URL: the watch and the heartbeat after 2 runs, then hourly; smoke after 2 days, or at once for a container restart"
+  ALERTS="standby-alert@.service                to ALERT_URL: the watch, the heartbeat and the resources after 2 runs, then hourly; smoke after 2 days, or at once for a container restart"
 else
   # Removed rather than left behind: a handler reporting to a URL the operator
   # has since cleared fails every time for a reason nowhere in the configuration.
@@ -202,6 +243,7 @@ cat <<SUMMARY
 Installed:
   standby-watch.timer                   every 5 minutes: DNS_VIP held here, split-brain, keepalived
   standby-smoke.timer                   daily at 07:40, --strict
+  ${HEALTHLINE}
   ${HEARTBEAT}
   ${ALERTS}
 

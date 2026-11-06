@@ -18,6 +18,24 @@ load_env "${ROOT}/.env"
 unit="${1:?usage: alert.sh UNIT}"
 [[ -n "${ALERT_URL:-}" ]] || exit 0
 
+# The resources check runs every five minutes, and a scan, an import or a
+# transcode can cross a threshold for a moment: so its first failure is held,
+# the second reported, and then a reminder hourly. Its unit's ExecStartPost=
+# clears both files on a success (schedule.sh). Every other unit runs daily
+# or weekly and reports every failure.
+if [[ "${unit}" == media-health.service ]]; then
+  held=/var/lib/media-alert
+  install -d -m 0700 "${held}" 2>/dev/null || true
+  count="$(cat "${held}/${unit}.failures" 2>/dev/null || echo 0)"
+  [[ "${count}" =~ ^[0-9]+$ ]] || count=0
+  count=$(( count + 1 ))
+  echo "${count}" > "${held}/${unit}.failures" 2>/dev/null || true
+  (( count >= 2 )) || exit 0
+  last="$(cat "${held}/${unit}.sent" 2>/dev/null || echo 0)"
+  [[ "${last}" =~ ^[0-9]+$ ]] || last=0
+  (( $(date +%s) - last >= 3600 )) || exit 0
+fi
+
 # A unit's state as systemctl status puts it: "failed (Result: exit-code)".
 state_of() {
   local key value active="" sub="" result=""
@@ -60,6 +78,11 @@ if [[ "${job}" == dependency || "${job}" == timeout ]] && (( ${ended:-0} > ${cha
     [[ "${state}" == active* ]] || what+="; ${dep} is ${state}"
   done
 fi
+# What it crossed, from the list host-health.sh leaves: sizes and per cents, no
+# name of a file or an app.
+if [[ "${unit}" == media-health.service && -s /run/selfhost-health/media.breaches ]]; then
+  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/media.breaches | sed 's/|/; /g')"
+fi
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"
 if [[ -n "${newest}" ]]; then
   age="$(( ($(date +%s) - ${newest%.*}) / 3600 ))h old"
@@ -78,3 +101,6 @@ code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
 # -f fails only 400 and above; a redirect, which curl does not follow here,
 # delivered nothing.
 [[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }
+# Recorded only once delivered, so a send that failed is tried again at the
+# next failure rather than an hour later.
+[[ -z "${count:-}" ]] || date +%s > "${held}/${unit}.sent" 2>/dev/null || true

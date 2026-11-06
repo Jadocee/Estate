@@ -63,7 +63,7 @@ DNS_VIP 192.168.0.53 ── on exactly one node, moved by keepalived
         ├── keepalived + /etc/keepalived/dns-health.sh (adguard, unbound, clock)
         ├── sb-adguardhome  :53 on STANDBY_LAN_IP and DNS_VIP, :3000 and :3443 on STANDBY_LAN_IP
         │     └──► sb-unbound 172.28.1.53 (sb_dns) ──► root servers
-        ├── standby-watch.timer, standby-smoke.timer ──► standby-alert@.service ──► ALERT_URL
+        ├── standby-watch.timer, standby-smoke.timer, standby-health.timer ──► standby-alert@.service ──► ALERT_URL
         └── standby-heartbeat.timer ──► HEARTBEAT_URL, a healthchecks check off-site
 ```
 
