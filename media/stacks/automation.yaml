@@ -1,0 +1,316 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+x-rendered: &rendered
+  depends_on:
+    config-render:
+      condition: service_completed_successfully
+
+services:
+  # Renders the configuration files whose content depends on which profiles
+  # are on. Decluttarr warns every cycle about an instance that does not
+  # answer, so its list has to follow COMPOSE_PROFILES rather than name
+  # everything. It runs on every `up` that starts one of the three services
+  # that read its output, before them, and carries their profiles: `up --wait`
+  # fails on a one-shot that has exited unless an enabled service waits for it
+  # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
+  config-render:
+    image: docker.io/library/alpine:3.24.4
+    container_name: media-config-render
+    profiles: [unpack, declutter, janitorr]
+    restart: "no"
+    network_mode: none
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["sh", "/render.sh"]
+    environment:
+      RENDER_TREES: decluttarr unpackerr janitorr
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+      SONARR_API_KEY: ${SONARR_API_KEY:?SONARR_API_KEY must be set in .env}
+      RADARR_API_KEY: ${RADARR_API_KEY:?RADARR_API_KEY must be set in .env}
+      LIDARR_API_KEY: ${LIDARR_API_KEY:?LIDARR_API_KEY must be set in .env}
+      BOOKSHELF_API_KEY: ${BOOKSHELF_API_KEY:?BOOKSHELF_API_KEY must be set in .env}
+      QBITTORRENT_USER: ${QBITTORRENT_USER:?QBITTORRENT_USER must be set in .env}
+      QBITTORRENT_PASSWORD: ${QBITTORRENT_PASSWORD:?QBITTORRENT_PASSWORD must be set in .env}
+      DECLUTTARR_TEST_RUN: ${DECLUTTARR_TEST_RUN:?DECLUTTARR_TEST_RUN must be set in .env}
+      JANITORR_DRY_RUN: ${JANITORR_DRY_RUN:?JANITORR_DRY_RUN must be set in .env}
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      SEERR_API_KEY: ${SEERR_API_KEY:-}
+      JELLYSTAT_API_KEY: ${JELLYSTAT_API_KEY:-}
+      JANITORR_JELLYFIN_USER: ${JANITORR_JELLYFIN_USER:-}
+      JANITORR_JELLYFIN_PASSWORD: ${JANITORR_JELLYFIN_PASSWORD:-}
+    volumes:
+      - ../config/templates:/templates:ro
+      - ../scripts/render.sh:/render.sh:ro
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/rendered:/out
+
+  unpackerr:
+    <<: [*hardening, *rendered]
+    image: ghcr.io/unpackerr/unpackerr:1.0.1
+    container_name: media-unpackerr
+    profiles: [unpack]
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      UN_CONFIG_FILE: /config/unpackerr.conf
+      UMASK: ${UMASK:?UMASK must be set in .env}
+    # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes
+    # the group's write from the template's file_mode and dir_mode
+    # (pkg/unpackerr/start.go at 1.0.1 logs the umask and sets none). The
+    # image's shell sets .env's and hands over to the binary.
+    entrypoint: ["/bin/sh", "-c", "umask \"$$UMASK\" && exec /unpackerr"]
+    volumes:
+      - ${CONFIG_ROOT}/rendered/unpackerr:/config:ro
+      # Extracts beside the archive, where the *arr expects to import from.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents
+    networks:
+      - apps
+
+  decluttarr:
+    <<: *hardening
+    image: ghcr.io/manimatter/decluttarr:v2.2.0
+    container_name: media-decluttarr
+    profiles: [declutter]
+    # A client that does not answer at start sits out the first cycle, so it
+    # waits for each; required: false covers the ones whose profile is off.
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      qbittorrent:
+        condition: service_healthy
+      sonarr:
+        condition: service_healthy
+      radarr:
+        condition: service_healthy
+      lidarr:
+        condition: service_healthy
+        required: false
+      bookshelf:
+        condition: service_healthy
+        required: false
+    # The image runs as root and reads PUID from nowhere. Its one file of its
+    # own is its log, ./logs/logs.txt under its working directory, /app: it
+    # stops at start when it cannot open it (src/utils/log_setup.py at v2.2.0).
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ${CONFIG_ROOT}/rendered/decluttarr:/app/config:ro
+      - ${CONFIG_ROOT}/decluttarr/logs:/app/logs
+    networks:
+      - apps
+
+  profilarr:
+    <<: *hardening
+    # V1. V2 is published, and upstream calls it a closed beta that is not
+    # ready for production.
+    image: docker.io/santiagosayshey/profilarr:v1.1.5
+    container_name: media-profilarr
+    profiles: [profilarr]
+    # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct and
+    # media_apps.
+    cap_drop:
+      - NET_RAW
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      TZ: ${TZ}
+    volumes:
+      - ${CONFIG_ROOT}/profilarr:/config
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:6868:6868
+    # Its profile database is a git repository it pulls from GitHub.
+    networks:
+      - direct
+      - apps
+
+  qui:
+    <<: *hardening
+    # autobrr's web interface for qBittorrent. It asks qBittorrent at its
+    # gluetun alias with qBittorrent's API key, given once in its UI
+    # (docs/02-install.md), and nothing else: on ingress and apps alone, it
+    # has no way out, and what it would fetch from the internet is off.
+    image: ghcr.io/autobrr/qui:v1.35.0
+    container_name: media-qui
+    profiles: [qui]
+    # As the stack's account, its entrypoint runs the binary itself: no
+    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.35.0).
+    user: ${PUID}:${PGID}
+    read_only: true
+    cap_drop:
+      - ALL
+    # Where it unpacks a backup it is asked to import
+    # (internal/api/handlers/backups.go at v1.35.0).
+    tmpfs:
+      - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    # Its configuration file is the repository's, read-only, and its database
+    # stays in /config. It writes the file only when it is missing, and here
+    # saves nothing to it but a log setting changed in its UI, which fails
+    # (internal/config/persist.go at v1.35.0).
+    command: ["serve", "--config-dir", "/etc/qui/config.toml"]
+    environment:
+      TZ: ${TZ}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      QUI__DATA_DIR: /config
+      QUI__CUSTOM_THEMES_DIR: /config/themes
+      # What the file would otherwise carry: the key each stored credential,
+      # qBittorrent's API key among them, is encrypted with. Read from the
+      # file host-prep.sh writes from .env, never from the environment, which
+      # inspect hands to whoever reads Docker (bindOrReadFromFile,
+      # internal/config/config.go at v1.35.0).
+      QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
+      QUI__HOST: 0.0.0.0
+      QUI__PORT: "7476"
+      # Its default is DEBUG.
+      QUI__LOG_LEVEL: INFO
+      # Its release check asks api.autobrr.com, and a self-update fetches
+      # from GitHub; make check-tags watches this pin instead.
+      QUI__CHECK_FOR_UPDATES: "false"
+      QUI__DISABLE_SELF_UPDATE: "true"
+      # Each tracker's icon would be fetched from the tracker's own site.
+      QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
+      # Served through the gateway's HTTPS, so its cookie travels over HTTPS
+      # alone.
+      QUI__SESSION_COOKIE_SECURE: "true"
+      # Any other Host is answered 400, which stops a DNS rebinding
+      # (allowedHosts in its configuration reference); this VM's address is
+      # the gateway's monitor's.
+      QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
+    volumes:
+      - ../config/static/qui:/etc/qui:ro
+      - ${CONFIG_ROOT}/qui:/config
+      # qBittorrent's downloads at qBittorrent's own path, which Local
+      # Filesystem Access needs: orphan scan, hardlink cross-seeding, file
+      # downloads and MediaInfo. Like the rest of the download side, it sees
+      # nothing of the library.
+      - ${DATA_ROOT}/torrents:/data/torrents
+      # Root's, readable by the stack's group alone. Missing, Compose refuses
+      # to create qui rather than let Docker make an empty directory in its
+      # place.
+      - type: bind
+        source: /etc/selfhost-media/qui_session_secret
+        target: /run/secrets/qui_session_secret
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - ${VM_MEDIA_HOST}:7476:7476
+    networks:
+      - ingress
+      - apps
+    # The image's own, here so the gateway's monitor can be compared with it,
+    # but at 127.0.0.1: qui listens on IPv4 alone, and localhost may name ::1
+    # first. Loopback's GET of /health passes the Host allowlist.
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:7476/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  janitorr:
+    <<: [*hardening, *rendered]
+    image: ghcr.io/schaka/janitorr:v1.8.0
+    container_name: media-janitorr
+    profiles: [janitorr]
+    user: ${PUID}:${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+    volumes:
+      # A directory, not the file: a single-file bind whose source is missing
+      # at create time becomes a directory Docker invents. The image has no
+      # working directory, nor has its base, and reads its configuration from
+      # /config/application.yaml and /workspace/application.y[a]ml alone (Jib's
+      # jvmFlags in build.gradle.kts at v1.8.0), so the render is bound over
+      # /workspace, which the image does not otherwise use.
+      - ${CONFIG_ROOT}/rendered/janitorr:/workspace:ro
+      - ${CONFIG_ROOT}/janitorr/logs:/logs
+      # Seeding checks and the Leaving Soon links need the tree at the paths
+      # the *arrs use.
+      - ${DATA_ROOT}:/data
+    networks:
+      - apps
+    healthcheck:
+      test: ["CMD-SHELL", "wget -T5 -qO- http://localhost:8081/health | grep -q UP"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  tdarr:
+    <<: *hardening
+    # Upstream's image with Monaco, the editor its plugin and flow pages
+    # open, served by Tdarr itself, not jsDelivr (images/tdarr). Tagged with
+    # the release images/tdarr/Dockerfile builds from: move the two together.
+    # No registry holds it, so it is never pulled; setup.sh's stack step and
+    # make build build it, in seconds when nothing changed.
+    image: media-tdarr:3.06.00
+    build:
+      context: ../images/tdarr
+    pull_policy: never
+    container_name: media-tdarr
+    profiles: [tdarr]
+    # Its init, which takes PUID and PGID, keeps Docker's other default
+    # capabilities; NET_RAW would let it craft packets on media_direct.
+    cap_drop:
+      - NET_RAW
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      TZ: ${TZ}
+      serverIP: 0.0.0.0
+      serverPort: "8266"
+      webUIPort: "8265"
+      internalNode: "true"
+      inContainer: "true"
+      nodeName: media-internal
+      # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
+      # starts, with the seeded key as its password, and so takes no
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.06.00);
+      # sign in with it after the first start (docs/02-install.md).
+      auth: "true"
+      seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
+      apiKey: ${TDARR_API_KEY}
+    volumes:
+      - ${CONFIG_ROOT}/tdarr/server:/app/server
+      - ${CONFIG_ROOT}/tdarr/configs:/app/configs
+      - ${CONFIG_ROOT}/tdarr/logs:/app/logs
+      - ${DATA_ROOT}/media:/data/media
+      # On the library's filesystem, so a finished transcode replaces its
+      # source with a rename rather than a second full copy.
+      - ${DATA_ROOT}/transcode:/temp
+    ports:
+      - ${VM_MEDIA_HOST}:8265:8265
+    # It fetches its plugin repository from GitHub at start.
+    networks:
+      - direct
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  ingress:
+    external: true
+    name: media_ingress
+  apps:
+    external: true
+    name: media_apps

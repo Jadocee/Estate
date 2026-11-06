@@ -1,0 +1,17 @@
+name: media
+
+include:
+  - path: stacks/vpn.yaml
+    env_file: .env
+  - path: stacks/library.yaml
+    env_file: .env
+  - path: stacks/requests.yaml
+    env_file: .env
+  - path: stacks/automation.yaml
+    env_file: .env
+  - path: stacks/stats.yaml
+    env_file: .env
+  - path: stacks/dashboard.yaml
+    env_file: .env
+  - path: stacks/logs.yaml
+    env_file: .env

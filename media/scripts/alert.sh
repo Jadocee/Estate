@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Reports a failed unit to ALERT_URL. Called by media-alert@.service, which is
+# every scheduled unit's OnFailure= handler - a notifier that ran inside the
+# stack would be down in exactly the failures worth hearing about.
+#
+# The message names the unit, its result and the age of the newest backup,
+# and never carries log output: the logs hold API keys and addresses, and a
+# notification service is a weaker place to keep them than this VM. A unit
+# that never started is named so, with how its start job ended and the state
+# of each unit it needed that is not active.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+load_env "${ROOT}/.env"
+
+unit="${1:?usage: alert.sh UNIT}"
+[[ -n "${ALERT_URL:-}" ]] || exit 0
+
+# A unit's state as systemctl status puts it: "failed (Result: exit-code)".
+state_of() {
+  local key value active="" sub="" result=""
+  while IFS='=' read -r key value; do
+    case "${key}" in
+      ActiveState) active="${value}" ;;
+      SubState) sub="${value}" ;;
+      Result) result="${value}" ;;
+    esac
+  done < <(systemctl show -p ActiveState,SubState,Result -- "$1" 2>/dev/null)
+  printf '%s' "${active:-unknown}"
+  [[ -z "${sub}" || "${sub}" == "${active}" ]] || printf ' (%s)' "${sub}"
+  [[ -z "${result}" || "${result}" == success ]] || printf ' (Result: %s)' "${result}"
+}
+
+result="$(systemctl show -p Result --value "${unit}" 2>/dev/null || echo unknown)"
+what="ended with result '${result}'"
+# A start job that ends 'dependency' or 'timeout' triggers OnFailure= without
+# the unit changing state (systemd 257, job.c, job_finish_and_invalidate), and
+# only a start resets Result (service.c, service_start): it is then the
+# previous run's. The manager journals how each job ended, and one that ended
+# after the unit last changed state is what failed. --sync writes out what
+# journald has queued; _PID=1, as any local account can journal a JOB_RESULT=.
+journalctl --sync 2>/dev/null
+record="$(journalctl -b -q -n 1 -o export --output-fields=JOB_RESULT _PID=1 UNIT="${unit}" JOB_TYPE=start 2>/dev/null)"
+job="$(sed -n 's/^JOB_RESULT=//p' <<<"${record}")"
+ended="$(sed -n 's/^__MONOTONIC_TIMESTAMP=//p' <<<"${record}")"
+changed="$(systemctl show -p StateChangeTimestampMonotonic --value "${unit}" 2>/dev/null)"
+if [[ "${job}" == dependency || "${job}" == timeout ]] && (( ${ended:-0} > ${changed:-0} )); then
+  case "$(systemctl show -p ActiveState --value "${unit}" 2>/dev/null)" in
+    inactive|failed) what="did not start" ;;
+    *) what="is still starting" ;;
+  esac
+  what+=": its start job ended '${job}'"
+  [[ "${job}" == dependency ]] || what+=" after $(systemctl show -p JobTimeoutUSec --value "${unit}" 2>/dev/null)"
+  # Each unit it pulls in that is not active: one it requires failed to start
+  # (unit-dependency-atom.c), or its job waited on one that had not started.
+  for dep in $(systemctl show -p Requires,Requisite,BindsTo,Wants --value "${unit}" 2>/dev/null | tr ' ' '\n' | sort -u); do
+    state="$(state_of "${dep}")"
+    [[ "${state}" == active* ]] || what+="; ${dep} is ${state}"
+  done
+fi
+newest="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"
+if [[ -n "${newest}" ]]; then
+  age="$(( ($(date +%s) - ${newest%.*}) / 3600 ))h old"
+else
+  age="none found"
+fi
+
+# The URL goes in on stdin, not argv: an ntfy topic is the credential, and an
+# argument is readable from /proc/<pid>/cmdline by every local account while
+# curl runs. The gateway's alert.sh does the same.
+code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
+  curl -K - -fsS -m 20 -o /dev/null -w '%{http_code}' \
+    -H "Title: media VM: ${unit} failed" \
+    -H "Tags: warning" \
+    -d "$(hostname): ${unit} ${what}. Newest backup: ${age}.")" || exit
+# -f fails only 400 and above; a redirect, which curl does not follow here,
+# delivered nothing.
+[[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }
