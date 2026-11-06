@@ -1866,6 +1866,19 @@ runs is worse than no step.
     802.1Q switch where the work docks are, its model still to choose, and a
     work SSID on the household's new Omada EAP723. Six are open, and nothing
     is built.
+43. **The architecture review's findings are open**
+    (docs/11-architecture-review.md, 2026-11-06). Twelve, ranked; the design
+    itself stands. Those that reach this Pi: the host's operating system is
+    outside the repository, with no unattended security updates and no SSH
+    policy but the firewall's (F2); nothing runs `validate.sh` or `smoke.sh`
+    on a pull request (F3); images are pinned by tag, not digest, and Uptime
+    Kuma is rebuilt here at deploy (F4); the Pi is a single point of failure
+    for all but DNS, its restore never timed (F6); this file mixes current
+    state with its history (F7); Dozzle's and the standby's versions are held
+    equal by reading sibling checkouts (F9); status is up or down only (F10);
+    and secrets reach containers through the environment (F11). §5 of that
+    page is the path, §6 what is the owner's to decide. Each closes as its
+    remedy lands, as the gaps above do.
 
 ---
 

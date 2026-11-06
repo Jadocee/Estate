@@ -377,6 +377,7 @@ names what it could not compare when that checkout has no `.env`.
 | [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values, and the web UI setup, firewall included |
 | [docs/09-iot.md](docs/09-iot.md) | the IoT network: a second router as an access point for appliances, the router's rules, the vacuum, and the proof that it isolates |
 | [docs/10-work-devices.md](docs/10-work-devices.md) | work-issued laptops and phones: a network of their own, closed both ways, planned, with the decisions still open |
+| [docs/11-architecture-review.md](docs/11-architecture-review.md) | the five repositories reviewed: what holds, twelve findings ranked, the design to grow into and the path there |
 
 ## Common operations
 
