@@ -155,7 +155,7 @@ and Alice's budget shows Groceries 90.00 and Dining out 51.00 spent, Bob's
 Groceries 60.00, Dining out 34.00 and Utilities 45.00: each pays for their
 share in their own categories, whoever's card was used. Measured: the first
 three rows, imported and run through `scripts/household.sh` against
-actual-server 26.9.0, gave these balances, these lines and these totals, and
+actual-server 26.9.0, gave these balances, these lines and these totals, and <!-- not a pin -->
 `tools/household/test` runs the same purchases and a settlement at every
 upgrade, last against 26.11.0.
 
@@ -390,7 +390,7 @@ The two sides match as a bank transfer's would.
 
 ## 7. Pitfalls
 
-Found by running each against actual-server 26.9.0 and the API at the same
+Found by running each against actual-server 26.9.0 and the API at the same <!-- not a pin -->
 version, unless marked read; P1, P5 and P16 ran again against 26.10.0, and
 P5 and P16 against 26.11.0. The numbers are IDs, kept from the research
 behind the ledger so that a reference elsewhere stays right; the gaps are
@@ -641,4 +641,4 @@ the job's own; neither container prints one, nor any amount or payee. Up
 calls its API beta, for personal use: `up-fetch` checks every field it reads
 against the published API, and fails naming the field, never its value, if
 one changes. Tested end to end against a stand-in for Up's API and
-actual-server 26.10.0 and 26.11.0 (`tools/household/README.md`).
+actual-server 26.10.0 and 26.11.0 (`tools/household/README.md`). <!-- not a pin -->

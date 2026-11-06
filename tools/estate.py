@@ -4,10 +4,9 @@
     tools/estate.py facts [--write]   docs/facts.md, the images each directory
                                       pins and builds; without --write, fail
                                       when the committed page differs
-    tools/estate.py citations         fail an image reference on a page of
-                                      current state that is not its pin; warn
-                                      of a version beside an image's name that
-                                      is not
+    tools/estate.py citations         fail an image reference, or a version
+                                      beside an image's name, on a page of
+                                      current state that is not its pin
     tools/estate.py links             fail a relative link to nothing
     tools/estate.py diagrams          fail a mermaid block outside the five
                                       directories that GitHub cannot render
@@ -37,8 +36,9 @@ ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 # version quoted there is evidence, not a claim about the pin.
 HISTORY = re.compile(r"(^|/)(records|decisions|gaps|failure-modes)\.md$|^docs/architecture-review\.md$"
                      r"|^docs/history/|/docs/plans/|(^|/)PLAN\.md$")
-# A line on a page of current state may quote another version on purpose, an
-# example of a pin that never existed for one; it says so with this marker.
+# A line on a page of current state may quote another version on purpose: an
+# example of a pin that never existed, or the version a test ran against. It
+# says so with this marker.
 NOT_A_PIN = "<!-- not a pin -->"
 
 problems = []
@@ -299,7 +299,7 @@ def cmd_citations():
     prose = re.compile(r"(?i)(?<![\w/.-])(" + "|".join(sorted(map(re.escape, short), key=len, reverse=True))
                        + r")(?:'s)?[  ]+(?:\*\*|`)?v?(\d+(?:\.\d+){1,2})(?![.\d])(?!\s*[KMGT]i?B\b)")
     pages = [p for p in tracked("*.md") if not HISTORY.search(p)]
-    checked = 0
+    checked = prosed = 0
     for page in pages:
         for n, line in enumerate((ROOT / page).read_text(encoding="utf-8").split("\n"), 1):
             if NOT_A_PIN in line:
@@ -312,14 +312,16 @@ def cmd_citations():
                         report("error", page, n, "`%s:%s` is not the pin, %s" % (
                             name, tag, " or ".join(sorted(index[name]))))
             for m in prose.finditer(line):
+                prosed += 1
                 name, version = m.group(1).lower(), m.group(2)
                 versions = {re.match(r"v?(\d+(?:\.\d+)*)", t).group(1) for t in short[name]
                             if re.match(r"v?\d", t)}
                 if versions and not any(v == version or v.startswith(version + ".") for v in versions):
-                    report("warning", page, n, "%s %s beside the image's name, which is pinned at %s" % (
-                        m.group(1), version, " or ".join(sorted(short[name]))))
-    print("OK    %d image references on %d pages of current state checked against their pins" % (
-        checked, len(pages)))
+                    report("error", page, n, "%s %s beside the image's name, which is pinned at %s: move "
+                           "it, or mark a version kept as evidence with %s on its line" % (
+                               m.group(1), version, " or ".join(sorted(short[name])), NOT_A_PIN))
+    print("OK    %d image references and %d versions beside an image's name, on %d pages of current state, "
+          "checked against their pins" % (checked, prosed, len(pages)))
 
 
 def cmd_links():

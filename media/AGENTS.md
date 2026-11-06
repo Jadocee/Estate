@@ -295,7 +295,7 @@ behaviour a row describes updates that row in the same commit.
   across tag shapes, and dates candidates so a years-old tag in the same
   shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. A tag
   that names only a line counts once that line has a release:
-  the personal VM's Valkey `9.2-alpine` was a release candidate's alias. Holds
+  the personal VM's Valkey `9.2-alpine` was a release candidate's alias. Holds <!-- not a pin -->
   live in `HELD` in `check-tags.sh`, beside the pin and in section 5.
   `validate.sh` refuses a tag that names less than a whole release, three
   version parts or Postgres's two, since a shorter one moves with each

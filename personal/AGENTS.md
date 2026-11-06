@@ -52,12 +52,12 @@ VM only encrypted.
       partners alike, run end to end against a stand-in identity provider
       (section 8)
 - [x] The household ledger: its model converged on both budgets, the mirror,
-      the zero-sum check and who owes whom, run against actual-server 26.9.0
+      the zero-sum check and who owes whom, run against actual-server 26.9.0 <!-- not a pin -->
       and again at 26.10.0 and 26.11.0 (section 8); the bot's own sign-in run
       against a stand-in for Authentik, not Authentik itself (section 7)
 - [x] Each mirror run first splits, as rule S or G would, every shared
       purchase categorised or tagged `#theirs` after its import, which
-      Actual's rules never see; tested against actual-server 26.9.0, the
+      Actual's rules never see; tested against actual-server 26.9.0, the <!-- not a pin -->
       gap reproduced before the fix, and the gap's standing check holding
       at 26.10.0 and 26.11.0 (section 8)
 - [x] Secrets generated once and never replaced over a database bound to
@@ -87,7 +87,7 @@ VM only encrypted.
 - [x] Up's feed: each fed partner's settled Up transactions fetched by
       `up-fetch` on `personal_direct`, which holds no way into Actual, and
       imported by the job, which holds no Up token (invariant 18); run end to
-      end against a stand-in for Up's API and actual-server 26.10.0 and
+      end against a stand-in for Up's API and actual-server 26.10.0 and <!-- not a pin -->
       26.11.0, from source and through the image (section 8); not against Up
       itself (section 7, item 38)
 

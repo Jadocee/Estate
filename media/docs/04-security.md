@@ -259,7 +259,7 @@ capability, answers it on a Unix socket only the two of them mount, under
 container's json, logs and stats, the event stream, and the daemon's ping,
 version and info, and 403 for everything else. A hub with actions and the
 shell turned on, holding the pair, was refused a stop, a restart, a remove
-and an update here, and the container kept running. Since Dozzle v11.3.3
+and an update here, and the container kept running. Since Dozzle v11.3.3 <!-- not a pin -->
 the agent's own log names each such request, with the address of the hub
 that made it, and here the proxy's refusal.
 

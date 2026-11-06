@@ -708,7 +708,7 @@ Two conditions make that true rather than merely intended:
    overwrites only the dashed form of each `X-authentik-*` header, while Go
    treats `X_authentik_username` and `X.authentik.username` as different
    headers — and a Django, PHP or CGI backend reads all three as
-   `HTTP_X_AUTHENTIK_USERNAME`. Run against Traefik v3.7.13 with a stand-in
+   `HTTP_X_AUTHENTIK_USERNAME`. Run against Traefik v3.7.13 with a stand-in <!-- not a pin -->
    auth server asserting `alice`: at Traefik's default, a client sending
    `X_authentik_username: admin` had it delivered beside the real header. So
    every entry point sets `aliasHeadersStrategy: delete`, which strips any

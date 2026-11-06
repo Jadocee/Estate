@@ -499,7 +499,7 @@ which would pass a name-only check while enforcing nothing, or reaches into
 and WireGuard peer reaches it, and only after forward auth, so no board
 answers anyone Authentik has not signed in, whatever Homarr's own settings
 say. It is not `chain-authenticated`, whose rate limit is the DMZ API's:
-measured behind Traefik v3.7.13 over HTTP/2, with a rebuild of Homarr
+measured behind Traefik v3.7.13 over HTTP/2, with a rebuild of Homarr <!-- not a pin -->
 v2.1.2's application (its image does not pull here), a signed-in browser with
 a cold cache sent 64 to 65 requests within a second for a board of 19 items,
 and that limit answered 4 to 8 of them 429, script chunks among them, in each
@@ -571,7 +571,7 @@ the outpost's router on a rule that may answer a path outside that prefix.
 Before this existed, those two routers had no chain at all, which is how an
 invariant is broken quietly.
 It carries no rate limit, for the reason `chain-household` carries none:
-behind Traefik v3.7.13 over HTTP/2, Authentik 2026.8.3's sign-in page on a
+behind Traefik v3.7.13 over HTTP/2, Authentik 2026.8.3's sign-in page on a <!-- not a pin -->
 cold cache sent 89 requests within 0.4 s, and `rate-limit` answered 30 or 31
 of them 429, script chunks among them, in each of three runs, so the form
 never drew and no one could sign in until a reload found the rest cached;

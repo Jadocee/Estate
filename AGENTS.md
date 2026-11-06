@@ -124,6 +124,13 @@ so a host that moves its checkout reinstalls its units from the new one
 - **A briefing stays short.** It says what is true now and what must hold;
   the argument for a choice goes in `docs/decisions.md`, the evidence in
   `docs/records.md`, each cited from where it matters.
+- **A version on a page of current state is its pin.** An image's reference,
+  or a version beside its name, that is not what the stacks pin fails
+  `tools/estate.py check`, so a pull request that moves a pin fails until
+  the prose naming the old one moves too. A version kept on purpose, the one
+  a test ran against or a pin that never existed, carries `<!-- not a pin -->`
+  on its line; records, decisions, gaps and failure modes quote old versions
+  freely. Better still, name no version in prose: `docs/facts.md` has them.
 
 ## 6. Decided for the estate
 
