@@ -1813,14 +1813,19 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.10.1 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.11.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
         fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
+# From v2.11 the image is Debian's, with neither wget nor curl, so a check
+# through either reports Homarr unhealthy for good: its own asks through Node.
+htest = (services.get("homarr", {}).get("healthcheck") or {}).get("test") or []
+if "homarr" in services and (htest[:2] != ["CMD", "node"] or "/api/health/live" not in " ".join(map(str, htest))):
+    fail(f"homarr's healthcheck is {htest}, not CMD node asking /api/health/live - its image has no wget or curl")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.10.1 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.11.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1829,7 +1834,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.10.1), around the five values above.
+# v2.11.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:

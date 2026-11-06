@@ -203,6 +203,11 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 ## Relationship to the gateway
 
+The five repositories' architecture review, what holds, its findings
+ranked and the design to grow into, is selfhost-gateway's
+[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md);
+those that reach this VM are AGENTS.md section 7, item 45.
+
 The gateway's routes and their chains are in selfhost-gateway's
 `config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
 `*.${DOMAIN}` to the Pi, in its AdGuard; its
