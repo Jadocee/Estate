@@ -23,6 +23,7 @@ host alone.
 | `tools/host-baseline.sh` | the operating system under each host's stack: unattended-upgrades and its reboot window, and SSH by key alone; `--check` reports it | each `host-prep.sh` applies it, each `smoke.sh` reads it |
 | `tools/host-health.sh` | a host's resources against `.env`'s thresholds: each filesystem's space and inodes, the memory available, a Pi's temperature and throttling; `--check` also asks that its timer runs | every five minutes, by each host's `<host>-health.timer`; each `smoke.sh` reads it |
 | `tools/offbox-verify.sh` | the newest off-box copy of a host's backup read back, every byte, against the size and SHA-256 its push recorded | twice a month, by each host's `<host>-offbox-verify.timer` |
+| `tools/migrate.sh` | a host's move from its old checkout to its directory here: copies what git does not hold, then runs the host's own steps, stopping at the first that fails | once per host, by the old checkout's `make migrate`, or on the Pi by hand (docs/monorepo-migration.md) |
 | `.github/workflows/` | CI on every push | when it fails |
 
 Each directory stands alone on its host. Its scripts find their tree from
