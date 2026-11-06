@@ -1329,7 +1329,7 @@ ahead of the code.
    retrying, since AdGuard refuses this Pi for 15 minutes after five failed
    logins. A forgotten password is set anew in AdGuard's own file, which keeps
    each account as a name and a bcrypt hash (`users` in `AdGuardHome.yaml`;
-   `internal/home/auth.go` at v0.107.79):
+   `internal/home/auth.go` at v0.107.80):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd

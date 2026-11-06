@@ -23,7 +23,7 @@ LISTS="${ROOT}/config/static/adguard/filters.tsv"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
 
 # The AdGuard DNS filter at two addresses: as filter_1, which AdGuard's setup
-# wizard enables (v0.107.79 internal/home/config.go L551-L556), and at its
+# wizard enables (v0.107.80 internal/home/config.go L551-L556), and at its
 # source address, which filters.tsv named until October 2026. HostlistsRegistry
 # compiles filter_1 from that source alone (its
 # filters/general/filter_1_DnsFilter/configuration.json), and both held the
@@ -91,7 +91,7 @@ read_status() {
 }
 
 # AdGuard's blocklist status, read from argv[2], or exit 1 for anything but the
-# JSON v0.107.79 serves. The AdGuard DNS filter is present at either address,
+# JSON v0.107.80 serves. The AdGuard DNS filter is present at either address,
 # enabled or not, so "urls" names filter_1 whenever AdGuard holds either: a
 # filter_1 deleted beside a copy at the source address, or that copy turned
 # off, is not added back. "twice" gives the set_url payload and a label for
@@ -145,7 +145,7 @@ PY
 listed_urls() {
   read_status || return 1
   python3 -c "${STATUS_PY}" urls "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v0.107.80 serves." >&2; return 1; }
 }
 
 # Each enabled copy of the AdGuard DNS filter at its source address while
@@ -154,7 +154,7 @@ listed_urls() {
 dns_filter_twice() {
   read_status || return 1
   python3 -c "${STATUS_PY}" twice "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v0.107.79 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v0.107.80 serves." >&2; return 1; }
 }
 
 # The credentials travel through the environment and a pipe, never argv, where
@@ -166,7 +166,7 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
     -H 'Content-Type: application/json' --data-binary @- \
     "${ADGUARD_URL}/control/login" 2>/dev/null)"
 
-# AdGuard v0.107.79 answers a login four ways: 302 before its setup wizard, when
+# AdGuard v0.107.80 answers a login four ways: 302 before its setup wizard, when
 # every path but the wizard's redirects to it; 403 for a wrong name or password;
 # 429 once an address has failed five times, for block_auth_min (15 minutes by
 # default); and 200 with a session cookie.
@@ -211,7 +211,7 @@ while IFS=$'\t' read -r name url; do
 
   payload="$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"url":sys.argv[2],"whitelist":False}))' \
              "${name}" "${url}")"
-  # AdGuard v0.107.79 downloads the list inside this request, with a client
+  # AdGuard v0.107.80 downloads the list inside this request, with a client
   # that gives up after five minutes, and answers 200 "OK <n> rules" only once
   # it holds the list. Every refusal is a 400 carrying the reason
   # (internal/filtering/http.go L65-L184; internal/home/httpclient.go L73-L77

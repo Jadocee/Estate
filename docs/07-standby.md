@@ -385,7 +385,7 @@ a single defect, and fails unless each defect is caught. That is the check
 that proves this verdict can fail. `make smoke` fails if the last run was not
 a success or is more than an hour old.
 
-Two costs are worth knowing. AdGuard v0.107.79 rebuilds its whole filter
+Two costs are worth knowing. AdGuard v0.107.80 rebuilds its whole filter
 engine on every filtering write, so a push that changes the custom rules, the
 filtering switch or the interval makes the standby rebuild within 15 minutes.
 Its memory limit is sized for that. A changed DNS-settings object also

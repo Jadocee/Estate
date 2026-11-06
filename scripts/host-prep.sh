@@ -336,7 +336,7 @@ for vol in "${VOLUMES[@]}"; do
 done
 
 # AdGuard checks its work directory at every start and warns unless it is 0700
-# (v0.107.79 internal/permcheck), but never tightens it on a fresh install.
+# (v0.107.80 internal/permcheck), but never tightens it on a fresh install.
 # stacks/dns.yaml mounts the volume with nocopy so that this survives the
 # first start; on a volume made before that, this is the repair.
 chmod 0700 "$(volume_path gw_adguard_work)"

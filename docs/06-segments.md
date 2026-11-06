@@ -542,7 +542,7 @@ not. It also applies to UDP only, so a client that falls back to TCP is not
 limited at all. `ratelimit_subnet_len_ipv4` is 32 here, for a per-device
 limit. It is a post-install setting (01-install.md), mirrored to the standby
 by the sync and checked by `make smoke`, and nothing but it changes the
-default. Do not rely on `ratelimit_whitelist`, which v0.107.79 does not wire
+default. Do not rely on `ratelimit_whitelist`, which v0.107.80 does not wire
 through.
 
 It may also be advertising itself as resolver to its clients. Whether that
@@ -622,7 +622,7 @@ onboarding. Two things to know before writing policy for it:
 - **Its control path is the cloud.** Blocking its telemetry often breaks the
   app, and the realistic outcome of that is somebody disabling filtering for
   the whole house on a Sunday. Make the exception per client instead: AdGuard
-  v0.107.79 takes a `$client` or `$ctag` modifier in **Custom filtering
+  v0.107.80 takes a `$client` or `$ctag` modifier in **Custom filtering
   rules**, and a persistent client can have filtering turned off entirely.
   What it cannot do is enable one blocklist for one client — filter lists are
   global, and the per-client fields are the filtering, parental, safe-browsing
