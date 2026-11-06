@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Installs the host timers. They run outside Docker on purpose: the backup
+# must not depend on the stack it backs up, and an alert raised from inside
+# the stack would be down in the failures worth hearing about.
+#
+#   personal-backup.timer        nightly           scripts/backup.sh
+#   personal-backup-push.timer   nightly, after it scripts/backup-push.sh
+#   personal-drill.timer         weekly            scripts/restore.sh --drill
+#   personal-smoke.timer         daily             scripts/smoke.sh
+#   personal-household.timer     every 15 minutes  scripts/household.sh mirror
+#
+# The push is installed only with BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT
+# both set, and the household mirror only with HOUSEHOLD_MIRROR=true; with its
+# setting off, each is removed, so no timer fails nightly for a reason that is
+# nowhere in .env. With ALERT_URL set, each service names
+# personal-alert@%n.service in OnFailure=; with it unset, the handler is
+# removed and no unit refers to it.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+
+# Each unit is installed 0644, as root runs what it names: written by a
+# redirection, it would take the caller's umask, or keep an earlier file's mode.
+units=/etc/systemd/system
+on_failure=""
+if [[ -n "${ALERT_URL:-}" ]]; then
+  on_failure="OnFailure=personal-alert@%n.service"
+  install -T -m 0644 /dev/stdin "${units}/personal-alert@.service" <<UNIT
+[Unit]
+Description=Report the failure of %i
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=${ROOT}/scripts/alert.sh %i
+UNIT
+else
+  rm -f "${units}/personal-alert@.service"
+fi
+
+# Type=oneshot has no start timeout by default, so a wedged docker or a hung
+# dump would sit in 'activating' forever and never reach 'failed' - and so
+# never alert. Each gets a bound.
+#
+# That bound starts with the unit, which never starts behind a Docker that
+# never reports itself started, and docker-ce's unit gives dockerd no bound
+# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
+# wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
+# Docker, which systemd adds up. A job that runs out ends 'timeout' and
+# triggers OnFailure= (systemd 257, job.c).
+#   service NAME TIMEOUT EXEC DESCRIPTION [Requires|Wants [SERVICE-LINE...]]
+service() {
+  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
+  shift 5 2>/dev/null || shift $#
+  {
+    cat <<UNIT
+[Unit]
+Description=${description}
+After=docker.service
+${docker}=docker.service
+JobTimeoutSec=${timeout} 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=${timeout}
+WorkingDirectory=${ROOT}
+ExecStart=${exec}
+UNIT
+    (( $# == 0 )) || printf '%s\n' "$@"
+  } | install -T -m 0644 /dev/stdin "${units}/${name}.service"
+}
+
+timer() {
+  local name="$1" description="$2"
+  shift 2
+  {
+    printf '[Unit]\nDescription=%s\n\n[Timer]\n' "${description}"
+    printf '%s\n' "$@"
+    printf '\n[Install]\nWantedBy=timers.target\n'
+  } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
+}
+
+# A timer that is off for this .env: stopped, disabled and removed with its
+# service, so none keeps firing on a setting that is gone.
+retire() {
+  systemctl disable --now "$1.timer" >/dev/null 2>&1 || true
+  rm -f "${units}/$1.timer" "${units}/$1.service"
+}
+
+# Wants=, not Requires=: a required unit that fails to start cancels this one
+# (systemd.unit(5)), and backup.sh needs Docker only for the database dumps.
+# Ahead of selfhost-apps' 02:40 and selfhost-media's 03:15 on the same
+# Proxmox host, whose one disk two backups at once would read twice over:
+# with its twenty minutes' delay, this one starts by 02:20.
+service personal-backup 2h "${ROOT}/scripts/backup.sh" "Back up the personal stack's state and databases" Wants
+timer personal-backup "Nightly personal stack backup" \
+  "OnCalendar=*-*-* 02:00" "RandomizedDelaySec=20min" "Persistent=true"
+
+timers=(personal-backup personal-drill personal-smoke)
+# Its own unit, never a step at the end of backup.sh: a failed upload must not
+# read as a failed backup, nor take the night's archive or its prune with it
+# (scripts/backup-push.sh). It needs no Docker, only the network. At 03:50,
+# with its twenty minutes' delay, it starts after selfhost-apps' push (03:30
+# to 03:50), which shares the house's uplink, and selfhost-media's backup
+# (03:15 to 03:35), which reads the same Proxmox disk, have each started. It
+# waits for this VM's backup if that is still running, and takes the newest
+# archive the backup has finished.
+if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/personal-backup-push.service" <<UNIT
+[Unit]
+Description=Copy the newest personal backup off the VM, encrypted
+Wants=network-online.target
+After=network-online.target personal-backup.service
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/backup-push.sh
+UNIT
+  timer personal-backup-push "Nightly off-VM copy of the personal backup" \
+    "OnCalendar=*-*-* 03:50" "RandomizedDelaySec=20min" "Persistent=true"
+  timers+=(personal-backup-push)
+else
+  retire personal-backup-push
+  if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+    echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so nothing is copied off the VM."
+  else
+    echo "note: BACKUP_OFFBOX_REMOTE is empty, so nothing is copied off the VM (docs/05-operations.md, Backups)."
+  fi
+fi
+
+service personal-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest personal backup restores"
+timer personal-drill "Weekly personal restore drill" \
+  "OnCalendar=Sun *-*-* 04:10" "RandomizedDelaySec=20min" "Persistent=true"
+
+service personal-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running personal stack works and does not leak"
+timer personal-smoke "Daily personal smoke test" \
+  "OnCalendar=*-*-* 05:00" "RandomizedDelaySec=20min" "Persistent=true"
+
+# The household mirror. A run against a server being recreated fails, so
+# alert.sh holds the first failure and reports the second in a row, then
+# reminds hourly rather than at every run while it goes on failing; a success
+# clears the count. Every fifteen minutes from the end of the last run, so a
+# slow one is never overlapped by the next.
+if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
+  service personal-household 10min "${ROOT}/scripts/household.sh mirror" \
+    "Mirror each partner's shared purchases into the other's IOU account" Requires \
+    "ExecStartPost=-/bin/rm -f /var/lib/personal-alert/%n.failures /var/lib/personal-alert/%n.sent"
+  timer personal-household "Every fifteen minutes, mirror the household ledger" \
+    "OnBootSec=5min" "OnUnitInactiveSec=15min" "AccuracySec=1min"
+  timers+=(personal-household)
+else
+  retire personal-household
+fi
+
+systemctl daemon-reload
+for t in "${timers[@]}"; do
+  systemctl enable --now "${t}.timer" >/dev/null
+done
+systemctl list-timers 'personal-*' --no-pager

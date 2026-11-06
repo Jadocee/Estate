@@ -1,0 +1,197 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+# Monica's web server and its scheduler: one image, one account, one set of
+# settings, so the two cannot disagree on the database, the key or the mail.
+x-monica: &monica
+  # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
+  # beta upstream abandoned, with its sign-up bypass.
+  image: docker.io/library/monica:4.1.2-apache
+  profiles: [people]
+  # www-data. Its entrypoint chowns storage to www-data under set -e, which
+  # fails as any other account, so the image's own account it is, and its
+  # tree is 33's (scripts/lib.sh, PERSONAL_IMAGE_OWNED). As 33 it needs no
+  # capability: Apache binds 80 because Docker opens every port to an
+  # unprivileged process inside a container.
+  user: "33:33"
+  read_only: true
+  # The four places Apache and Laravel write besides storage: the cached
+  # configuration and routes are made at every start.
+  tmpfs:
+    - /tmp:uid=33,gid=33,mode=1777
+    - /var/run/apache2:uid=33,gid=33
+    - /var/lock/apache2:uid=33,gid=33
+    - /var/www/html/bootstrap/cache:uid=33,gid=33
+  cap_drop:
+    - ALL
+  environment:
+    TZ: ${TZ:?TZ must be set in .env}
+    APP_ENV: production
+    APP_DEBUG: "false"
+    # Encrypts the second factors and the address-book passwords in the
+    # database as well as the sessions: another key, and no one's second
+    # factor opens. Never generated over a database that exists. Set, the
+    # entrypoint never tries to write one into the read-only image.
+    APP_KEY: ${MONICA_APP_KEY:?MONICA_APP_KEY must be set in .env}
+    HASH_SALT: ${MONICA_HASH_SALT:?MONICA_HASH_SALT must be set in .env}
+    APP_URL: https://people.${DOMAIN:?DOMAIN must be set in .env}
+    # Every link Monica writes, a password reset's included, names APP_URL
+    # rather than the Host a request carried (CVE-2026-26747, unpatched in
+    # 4.1.2).
+    APP_FORCE_URL: "true"
+    # The first account can always register; after it, only an invitation
+    # from inside makes one (docs/02-install.md).
+    APP_DISABLE_SIGNUP: "true"
+    APP_SIGNUP_DOUBLE_OPTIN: "false"
+    # Left empty: Apache's remoteip already takes the client's address from
+    # the Pi's X-Real-IP, and any value here would trust a header a client
+    # can write.
+    APP_TRUSTED_PROXIES: ""
+    DB_CONNECTION: mysql
+    DB_HOST: monica-db
+    DB_PORT: "3306"
+    DB_DATABASE: monica
+    DB_USERNAME: monica
+    DB_PASSWORD: ${MONICA_DB_PASSWORD:?MONICA_DB_PASSWORD must be set in .env}
+    # The database holds the cache and the sessions, so storage holds only
+    # the uploads and the API's keys; the queue runs inside each request.
+    CACHE_DRIVER: database
+    SESSION_DRIVER: database
+    QUEUE_CONNECTION: sync
+    LOG_CHANNEL: stderr
+    # Otherwise a daily post of the instance's ID and its count of contacts
+    # to version.monicahq.com.
+    CHECK_VERSION: "false"
+    SENTRY_SUPPORT: "false"
+    ENABLE_GEOLOCATION: "false"
+    ENABLE_WEATHER: "false"
+    ALLOW_STATISTICS_THROUGH_PUBLIC_API_ACCESS: "false"
+    MFA_ENABLED: "true"
+    DAV_ENABLED: "true"
+    # log writes each mail to the container's log, an invitation's link
+    # included, and sends nothing; smtp sends through the server below.
+    MAIL_MAILER: ${MONICA_MAIL_MAILER:?MONICA_MAIL_MAILER must be set in .env}
+    MAIL_HOST: ${MONICA_MAIL_HOST:-}
+    MAIL_PORT: ${MONICA_MAIL_PORT:-}
+    MAIL_ENCRYPTION: ${MONICA_MAIL_ENCRYPTION:-}
+    MAIL_USERNAME: ${MONICA_MAIL_USERNAME:-}
+    MAIL_PASSWORD: ${MONICA_MAIL_PASSWORD:-}
+    # Without a sender every mail fails, a logged one included.
+    MAIL_FROM_ADDRESS: ${MONICA_MAIL_FROM_ADDRESS:?MONICA_MAIL_FROM_ADDRESS must be set in .env}
+    MAIL_FROM_NAME: Monica
+
+services:
+  monica:
+    <<: [*hardening, *monica]
+    container_name: personal-monica
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8181:80
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/monica:/var/www/html/storage
+      # Where the image's storage:link symlink would point, which a read-only
+      # root cannot hold: the uploads Monica serves, read-only here.
+      - ${CONFIG_ROOT}/monica/app/public:/var/www/html/public/storage:ro
+      # register_argc_argv off (CVE-2024-52301 in Laravel 9.52.16), no
+      # X-Powered-By, no errors in pages. The image loads no php.ini at all.
+      - ../config/static/monica/zz-hardening.ini:/usr/local/etc/php/conf.d/zz-hardening.ini:ro
+      # No PHP runs from the uploads, and no .htaccess there is read.
+      - ../config/static/monica/zz-storage.conf:/etc/apache2/conf-enabled/zz-storage.conf:ro
+    # Ingress: nothing Monica does needs the internet but its mail.
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # mail - SMTP submission and the DNS to find the server - can never
+      # fall to another container.
+      ingress:
+        ipv4_address: 172.29.2.14
+      people: {}
+    depends_on:
+      monica-db:
+        condition: service_healthy
+    # Through PHP and the database: the sign-in page starts a session there.
+    # First start runs some 130 migrations.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+  # Reminders and stay-in-touch mails, each hour. Upstream's cron.sh runs
+  # busybox crond, which as 33 cannot set its groups and so never runs a
+  # job; artisan schedule:work runs the same schedule in the foreground. It
+  # skips the image's entrypoint, so it starts only once the web container
+  # has migrated the database.
+  monica-scheduler:
+    <<: [*hardening, *monica]
+    container_name: personal-monica-scheduler
+    entrypoint: ["php", "/var/www/html/artisan", "schedule:work"]
+    volumes:
+      - ${CONFIG_ROOT}/monica:/var/www/html/storage
+      - ../config/static/monica/zz-hardening.ini:/usr/local/etc/php/conf.d/zz-hardening.ini:ro
+      - ../config/static/monica/scheduler-health.php:/usr/local/etc/monica-scheduler-health.php:ro
+    networks:
+      ingress:
+        ipv4_address: 172.29.2.15
+      people: {}
+    depends_on:
+      monica:
+        condition: service_healthy
+    # The loop running, the database answering and Monica's own code
+    # working: its hourly reminder run recorded within the last 65 minutes.
+    healthcheck:
+      test: ["CMD", "php", "/usr/local/etc/monica-scheduler-health.php"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  monica-db:
+    <<: *hardening
+    # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line; 13 is a
+    # rolling release.
+    image: docker.io/library/mariadb:12.3.3
+    container_name: personal-monica-db
+    profiles: [people]
+    # As the stack's account, like the other trees, so the backup and a
+    # restore need no third owner; it then holds no capability and needs
+    # none, and writes nothing outside its data directory and its socket's.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/mysqld:uid=${PUID},gid=${PGID},mode=0755
+    cap_drop:
+      - ALL
+    environment:
+      MARIADB_DATABASE: monica
+      MARIADB_USER: monica
+      MARIADB_PASSWORD: ${MONICA_DB_PASSWORD}
+      # Read only when the data directory is first initialised, and good
+      # only from inside this container: the break-glass account, used by
+      # nothing day to day. Given rather than random, which the entrypoint
+      # would print to the log.
+      MARIADB_ROOT_PASSWORD: ${MONICA_DB_ROOT_PASSWORD:?MONICA_DB_ROOT_PASSWORD must be set in .env}
+      MARIADB_ROOT_HOST: localhost
+      # A newer pin upgrades the system tables at its first start, from a
+      # server started without grants, so no password is needed for it.
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - ${CONFIG_ROOT}/monica-db:/var/lib/mysql
+    networks:
+      - people
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+networks:
+  ingress:
+    external: true
+    name: personal_ingress
+  people:
+    external: true
+    name: personal_people

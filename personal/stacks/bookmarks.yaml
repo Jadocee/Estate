@@ -1,0 +1,81 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  linkding:
+    <<: *hardening
+    image: docker.io/sissbruecker/linkding:1.47.0
+    container_name: personal-linkding
+    # Its bootstrap runs as root - migrations, then a chown of the data to
+    # www-data (33) - before supervisord starts uWSGI and the task worker as
+    # 33. As another account the web works and the tasks silently do not;
+    # with a read-only root supervisord cannot open its log. It reads no
+    # PUID, so its tree is 33's (scripts/lib.sh, PERSONAL_IMAGE_OWNED).
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      # Its default, [::], leaves uWSGI listening nowhere on a kernel
+      # without IPv6.
+      LD_SERVER_HOST: 0.0.0.0
+      LD_SERVER_PORT: "9090"
+      # The task worker's output reaches docker logs; KILL above lets root
+      # supervisord stop the processes it started as 33.
+      LD_SUPERVISOR_MANAGED: "True"
+      LD_CSRF_TRUSTED_ORIGINS: https://links.${DOMAIN:?DOMAIN must be set in .env}
+      # Sign-in through Authentik. Hiding the form hides it only - a posted
+      # password still signs in - so the real control is that no account has
+      # a usable password: no superuser is made from here, and accounts that
+      # Authentik makes have none.
+      LD_ENABLE_OIDC: "True"
+      LD_DISABLE_LOGIN_FORM: "True"
+      # The header sign-in trusts a username anything on the Pi could send.
+      LD_ENABLE_AUTH_PROXY: "False"
+      OIDC_OP_AUTHORIZATION_ENDPOINT: https://auth.${DOMAIN}/application/o/authorize/
+      OIDC_OP_TOKEN_ENDPOINT: https://auth.${DOMAIN}/application/o/token/
+      OIDC_OP_USER_ENDPOINT: https://auth.${DOMAIN}/application/o/userinfo/
+      OIDC_OP_JWKS_ENDPOINT: https://auth.${DOMAIN}/application/o/linkding/jwks/
+      OIDC_RP_CLIENT_ID: ${LINKDING_SSO_CLIENT_ID:?LINKDING_SSO_CLIENT_ID must be set in .env}
+      OIDC_RP_CLIENT_SECRET: ${LINKDING_SSO_CLIENT_SECRET:?LINKDING_SSO_CLIENT_SECRET must be set in .env}
+      OIDC_RP_SIGN_ALGO: RS256
+      # linkding's own default (bookmarks/settings/base.py at 1.47.0), named
+      # here so the gateway's make validate holds it to the scopes its
+      # client maps, as it does Ghostfolio's and Wallos's.
+      OIDC_RP_SCOPES: openid email profile
+      # linkding matches an existing account by email, which no setting
+      # changes; this names the accounts it makes after the Authentik
+      # username instead of the address.
+      OIDC_USERNAME_CLAIM: preferred_username
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/linkding:/etc/linkding/data
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:9090:9090
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+    # Direct: each bookmark's title, description, preview and icon come from
+    # the site it names.
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # single sign-on - the code exchange with Authentik on the Pi's 443 -
+      # can never fall to another container.
+      direct:
+        ipv4_address: 172.29.1.11
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9090/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  direct:
+    external: true
+    name: personal_direct

@@ -1,0 +1,281 @@
+# selfhost-personal
+
+The personal stack for the Proxmox VM behind
+[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): the
+couple's own apps - Actual Budget, with a household ledger between two
+private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica and
+openGym - reached through the gateway on the Pi, and by the two of them
+alone. The gateway publishes nothing to the internet: from outside the
+house, the stack is reached over WireGuard, under the private `${DOMAIN}`.
+Every route passes Authentik's forward authentication, bound to the
+gateway's group `personal`, with a second factor; Actual, Ghostfolio, Wallos
+and linkding then sign each partner in through Authentik themselves, by
+OpenID clients the gateway declares, Monica by its own password and second
+factor, and openGym by each partner's passkey.
+
+The gateway authenticates, terminates TLS and routes; this repository runs
+what it routes to, and enforces on the VM the two things the gateway's design
+assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
+that the apps holding the household's finances reach nothing at home but the
+resolvers and, from fixed addresses, Authentik.
+
+## The couple's ledger
+
+Each of you keeps a private budget in Actual, and both budgets agree on who
+owes whom. Put a shared purchase in a category under `Shared`, at the import
+or days later: within fifteen minutes your share stays there, the rest is
+owed to you in `IOU <partner>`, and the household job copies it, negated,
+into the other's budget. With Alice's share of shared purchases at 60%,
+Alice pays Coles 150.00 for groceries and Bob's phone bill, 45.00, tagged
+`#theirs`, and Bob pays Sushi Train 85.00 for dinner; then `make settle`
+says:
+
+```
+Alice's budget: Bob owes Alice 54.00
+Bob's budget: Bob owes Alice 54.00
+OK    IOU Bob and IOU Alice agree
+```
+
+Bob's transfer of 54.00 with the reference they agreed, `IOU SETTLE`, takes
+both accounts back to 0.00. The privacy has limits: the job reads both
+budgets whole, and Actual's owner, the first account to sign in to it, can
+open every budget on the server. [docs/06-household.md](docs/06-household.md)
+opens with the habits, "For the two of you"; its section 3, Privacy, makes a
+third account Actual's owner, so that neither of you is.
+
+## What runs
+
+| Service | Profile | Reaches the internet | Route on the gateway |
+|---|---|---|---|
+| Actual Budget | core | none: Authentik on the Pi, for sign-in | `budget.${DOMAIN}`, chain-personal |
+| Ghostfolio | core | direct: the internet, and Authentik on the Pi for sign-in | `wealth.${DOMAIN}`, chain-personal |
+| Ghostfolio's Postgres and Valkey | core | none | – |
+| Wallos | core | direct: the internet, and Authentik on the Pi for sign-in | `subs.${DOMAIN}`, chain-personal |
+| linkding | core | direct: the internet, and Authentik on the Pi for sign-in | `links.${DOMAIN}`, chain-personal |
+| Monica and its scheduler | `people` | its mail alone: SMTP submission on 465 and 587, and the DNS to find the server | `people.${DOMAIN}`, chain-personal |
+| Monica's MariaDB | `people` | none | – |
+| openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
+| openGym's server | `gym` | none | – |
+| The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | – |
+| Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | – |
+
+`COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
+there, so a plain `docker compose up -d` and `make up` start the same set.
+`.env.example` ships `people`. `jobs` is never listed there: its two
+services are one-shots that `make household`, `make mirror`, `make feeds`
+and `personal-household.timer` run with `docker compose --profile jobs run`,
+and `make validate` refuses it in `COMPOSE_PROFILES`.
+
+Monica runs unless you take `people` out, and whether it stays is yours to
+decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
+runs on loses security support on 2026-12-31. It sits behind forward auth
+bound to the two of you, with its known holes closed here; AGENTS.md
+section 5 records why it was taken, and the way out, by vCard or an SQL
+export, to be weighed again no later than that date.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports<br/>on VM_PERSONAL_HOST"| FW
+  LAN(["any other LAN host"]) -.->|"dropped"| FW
+
+  subgraph VM["the personal VM"]
+    direction LR
+    FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
+    INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
+    FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
+    APPS["personal_apps, internal<br/>household, run only"]
+    PEOPLE["personal_people, internal<br/>monica-db"]
+    GYM["personal_gym, internal<br/>opengym, opengym-api"]
+
+    FW --> DIRECT
+    FW --> INGRESS
+    DIRECT -.-|"ghostfolio"| FOLIO
+    INGRESS -.-|"actual"| APPS
+    INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
+    INGRESS -.-|"opengym"| GYM
+  end
+
+  DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
+  DIRECT -.->|"their fixed addresses alone:<br/>the Pi's 443, for Authentik"| PI
+  INGRESS -.->|"actual's fixed address:<br/>the Pi's 443, for Authentik"| PI
+  INGRESS -.->|"monica's fixed addresses:<br/>tcp 465 and 587, and DNS_SERVERS"| NET
+```
+
+Three properties carry the design, each enforced twice:
+
+- **Only the Pi reaches the stack.** Every port binds to `VM_PERSONAL_HOST`,
+  and the forward chain accepts a DNAT'd connection from the LAN only from
+  `PI_LAN_IP`. There is no port list to maintain, and `make validate` reads
+  the rendered firewall's shape, so an edit that would let another LAN host,
+  or SSH from the whole LAN, in fails before it loads. Proxmox's firewall
+  around the VM admits the Pi alone as well, with `ADMIN_SUBNET`'s SSH and
+  ping, at the VM's network device, where root on the VM cannot rewrite it. A
+  container on the VM that opens a port at the VM's own address would reach
+  the app round the gateway's sign-in, and Proxmox never sees it, since it
+  never leaves the VM: the forward chain drops every DNAT'd connection that
+  is not the Pi's, and `make smoke` probes it from each network.
+  Everything else on the Pi arrives as `PI_LAN_IP` too - every WireGuard
+  peer and every container there - so each app keeps a sign-in of its own
+  behind the gateway's.
+- **What holds the finances reaches nothing at home.** Six declared networks
+  with pinned bridge names give three egress classes: internet only, for the
+  three apps that fetch from it; none, for Actual, Monica and openGym's web
+  container; and internal, for the databases, the household job and
+  openGym's server. The exceptions are keyed to fixed addresses no other
+  container can take: the four apps that sign in through Authentik may each
+  open the Pi's 443, and Monica's two containers SMTP submission and DNS. A
+  bridge Docker invents for an undeclared network is dropped both ways, and
+  Docker's default bridge, which a container run by hand and the household
+  job's build use, is held to `personal_direct`'s rule: the resolvers and
+  the internet, no other address at home. Proxmox holds the VM itself to the
+  internet, `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke` proves
+  it does.
+- **No container reaches its neighbour on the two outward networks.**
+  `personal_direct` and `personal_ingress` are made with Docker's
+  inter-container traffic off, and table inet personal drops each bridge's
+  traffic to itself as well, so a network recreated without the option keeps
+  the rule. Wallos's php-fpm answers FastCGI on 9000 to anything beside it,
+  which is code execution for whoever sends it; nothing beside it can.
+
+Three more carry what the couple meet:
+
+- **Sign-in is Authentik's, and the couple's alone.** Every route's
+  application, and each of the four OpenID clients, admits the gateway's
+  group `personal`, given by hand and never by an invitation, so a household
+  account reaches none of it. Each app's way round Authentik is shut in its
+  stack file and checked daily by `make smoke`: Actual knows OpenID alone
+  from its first start, Ghostfolio's sign-up closes once both partners have
+  signed in, Wallos refuses a posted password, no linkding account has a
+  usable one, Monica registers nobody after its first account but by that
+  account's invitation, and openGym takes no profile once both of yours
+  exist. Wallos keeps one account for the two of you, through a claim the
+  gateway's client gives both partners alike.
+- **One ledger, two private budgets.** Each partner keeps a budget of their
+  own in Actual. In each, an `IOU <partner>` account holds what the other
+  owes, fed by rules that split every shared purchase and settle every bank
+  transfer between you. Every fifteen minutes the household job splits, as
+  the rules would, each purchase categorised or tagged `#theirs` after its
+  import, since Actual runs no rule on an edit and an Australian statement
+  arrives uncategorised; it then copies each partner's shares into the
+  other's budget and checks that the two accounts agree. Categorising later
+  is enough. `make settle` says who owes whom. For a partner who banks with
+  Up, its feed brings their settled transactions in first, with no statement
+  to download, through a fetch that holds no way into Actual.
+  docs/06-household.md is the whole of it.
+- **The finances leave the VM only encrypted.** Every night `backup.sh`
+  archives the budgets, the portfolio, the address book and the rest, each
+  database through its own engine, with `.env` encrypted to an age recipient
+  `make validate` requires; every week the drill proves the newest archive
+  restores, the MariaDB dump loaded into a throwaway server included. With
+  `BACKUP_OFFBOX_REMOTE` set, each archive is encrypted whole and copied off
+  the VM by a key that the push proves cannot delete. Left empty, every
+  archive stays on the disk it protects, and `make validate` and
+  `make smoke` say so on every run.
+
+docs/04-security.md tabulates every layer, what it stops and how to prove it.
+
+## Quick start
+
+docs/02-install.md opens with what only you can decide or supply: read it
+first. Install the gateway's side next: its blueprints declare the four
+OpenID clients and the group `personal`, and `.env` here needs the clients'
+secrets before anything starts. A fresh gateway's setup generates them with
+its `.env`; on a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
+`GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
+`LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
+own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives
+(docs/02-install.md, section 2). Then, on a Debian 13 VM prepared as
+docs/01-proxmox.md describes, with Docker Engine installed and the operator
+in the `docker` group:
+
+```bash
+sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal
+git clone https://github.com/Jadocee/selfhost-personal.git /opt/personal
+cd /opt/personal
+cp .env.example .env && chmod 600 .env && $EDITOR .env
+make setup
+```
+
+`make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
+preparation, the firewall (which reverts after 120 seconds unless you type
+`keep`), the stack, the household check, the timers, the first backup and
+the smoke test, in that order. `./scripts/setup.sh --list` shows the steps
+and `--from STEP` resumes. Then follow docs/02-install.md for each app's
+first run, which decides who owns each one, and docs/06-household.md for
+the ledger.
+
+## Day to day
+
+```bash
+make validate         # the gate: .env, rendering, both firewalls, Compose, invariants
+make up               # start what COMPOSE_PROFILES enables
+make reload           # apply a changed .env: secrets, host, firewall, containers, timers
+make update           # pull the pinned images and recreate what changed
+make smoke            # prove it works and does not leak
+make household        # build the household job and give both budgets its model
+make household-check  # report where either budget differs from the model
+make mirror           # copy each partner's shares across once, now; DRY_RUN=1 changes nothing
+make feeds            # fetch and import Up's feed once, now; DRY_RUN=1 imports nothing
+make settle           # who owes whom, from both budgets
+make backup           # CONFIG_ROOT now; nightly on a timer
+make backup-push      # copy the newest archive off the VM, encrypted
+make drill            # prove the newest backup restores, touching nothing
+make check-tags       # report pins that have moved upstream
+```
+
+## Repository layout
+
+```
+compose.yaml              includes stacks/*.yaml
+stacks/
+  budget.yaml             Actual, the household job, and Up's fetch for it
+  wealth.yaml             Ghostfolio, its Postgres and its Valkey
+  subscriptions.yaml      Wallos
+  bookmarks.yaml          linkding
+  people.yaml             Monica, its scheduler and its MariaDB
+  gym.yaml                openGym: its web container and its server
+config/
+  static/household/       the Shared group's categories, read by the household job
+  static/monica/          Monica's PHP and Apache hardening, and its scheduler's healthcheck
+  templates/nftables/     table inet personal, rendered by scripts/render.sh from .env
+tools/household/          the household ledger's job: Node, @actual-app/api pinned to the server, and its tests
+scripts/                  setup.sh owns the install order; each script says what it does
+docs/
+  01-proxmox.md           the VM: its settings, storage, backups, rebuilding it, Proxmox's firewall
+  02-install.md           installing, and each app's first run
+  03-services.md          every service, and how they reach each other
+  04-security.md          the layers, what each stops, how to prove it
+  05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
+  06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
+  plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
+  plans/bank-feeds.md     Up's API into the ledger, built; CommBank and ANZ by open banking or file, proposed
+AGENTS.md                 decisions and invariants: read before changing anything
+```
+
+## Relationship to the gateway
+
+The five repositories' architecture review, what holds, its findings
+ranked and the design to grow into, is selfhost-gateway's
+[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md);
+those that reach this VM are AGENTS.md section 7, item 40.
+
+The gateway's routes are in selfhost-gateway's
+`config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
+`chain-personal`, and its Authentik side - the group `personal`, a
+forward-auth application per route and the four OpenID clients - in its
+`config/static/authentik/blueprints/access.yaml`. Its `make validate`
+compares the ports those routes use, its monitors' health paths, the
+clients' IDs, secrets and issuers, the redirect and scopes each app names in
+its settings - Wallos's redirect, and Ghostfolio's, Wallos's and linkding's
+scopes; Actual's built-in `openid email profile` is not read - and the
+shared values with this repository whenever it is checked out beside it
+(`PERSONAL_REPO`, by default `../selfhost-personal`). The two share four
+values, spelled identically in both `.env` files: `VM_PERSONAL_HOST`,
+`PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
+which every app and Authentik are found. The gateway keeps a copy of
+`COMPOSE_PROFILES` as `PERSONAL_PROFILES`, and each client's secret is its
+`<APP>_OIDC_CLIENT_SECRET`, copied here as `<APP>_SSO_CLIENT_SECRET`.
+AGENTS.md section 4 lists the whole contract.
