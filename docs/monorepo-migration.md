@@ -58,7 +58,9 @@ copied.
 ## Before starting
 
 - The branch the hosts deploy, `dev` today, holds the one repository, and
-  each old repository's `dev` its last commit, which adds `make migrate`.
+  each old repository's own deploy branch holds its last commit, which adds
+  `make migrate`: `dev` for `selfhost-media` and `selfhost-gateway-failover`,
+  `main` for `selfhost-apps` and `selfhost-personal`.
 - On the Pi, never `git pull` in `/opt/gateway` from then on. That checkout
   is this repository's, so the pull would move every file under `gateway/`
   while its units still run the old paths.
