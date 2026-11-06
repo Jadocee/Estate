@@ -9,7 +9,9 @@ services:
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
-      POSTGRES_PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      # Read once, as the cluster is made; the server keeps it after that,
+      # so a rotation is an ALTER ROLE as well (docs/secrets.md).
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_pass
       TZ: ${TZ}
     volumes:
       # The parent, not .../data. From 18 the image keeps its cluster in a
@@ -17,6 +19,13 @@ services:
       # refuses to start with a mount at the old path, so a later major can
       # sit beside this one for pg_upgrade --link on the same filesystem.
       - authentik-db:/var/lib/postgresql
+      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/postgres
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - identity
     healthcheck:
@@ -41,7 +50,9 @@ services:
         condition: service_healthy
     environment:
       TZ: ${TZ}
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      # Read from the files host-prep.sh writes from .env: Authentik takes a
+      # file:// value as the file's content (authentik/lib/config.py).
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
       # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
@@ -52,7 +63,7 @@ services:
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/pg_pass
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       AUTHENTIK_LOG_LEVEL: info
@@ -75,6 +86,13 @@ services:
         volume:
           nocopy: true
       - authentik-templates:/templates
+      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/authentik
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - edge
       - identity
@@ -101,7 +119,8 @@ services:
         condition: service_healthy
     environment:
       TZ: ${TZ}
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      # As the server reads them.
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
       # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
@@ -112,7 +131,7 @@ services:
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/pg_pass
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       # IPv4 listeners, as for the server: the worker binds them too.
@@ -145,6 +164,13 @@ services:
       # A directory, not the file: a file bind mount pins the inode, and a
       # checkout that replaces the file would leave the worker the old one.
       - ../config/static/authentik/blueprints:/blueprints/custom:ro
+      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/authentik
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - identity
     security_opt:

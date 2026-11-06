@@ -119,7 +119,9 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ}
-      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?CF_DNS_API_TOKEN must be set in .env}
+      # lego, inside Traefik, reads any of its variables from the file a
+      # _FILE beside it names, here written by host-prep.sh from .env.
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
     ports:
       - "80:80"
       - "443:443"
@@ -129,6 +131,13 @@ services:
       - traefik-acme:/var/lib/traefik
       - traefik-logs:/var/log/traefik
       - traefik-plugins:/plugins-storage
+      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/traefik
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - edge
       - socket

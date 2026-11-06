@@ -11,8 +11,8 @@ this page differs from what those files say, so it is never stale.
 | gateway | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | gateway/stacks/dns.yaml:33 |
 | gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.9.6` | `sha256:157e509baeef` | standby-sync | gateway/stacks/dns.yaml:107 |
 | gateway | authentik-postgres | `postgres` | `18-alpine` | `sha256:123b17998cca` | always | gateway/stacks/identity.yaml:6 |
-| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:35 |
-| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:95 |
+| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:44 |
+| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:113 |
 | gateway | cloudflare-ddns | `favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:105 |
 | gateway | config-render | `alpine` | `3.24` | `sha256:3f4d6b32e267` | always | gateway/stacks/core.yaml:3 |
 | gateway | crowdsec | `crowdsecurity/crowdsec` | `v1.8.2` | `sha256:65b74942f7e7` | always | gateway/stacks/security.yaml:3 |
@@ -21,7 +21,7 @@ this page differs from what those files say, so it is never stale.
 | gateway | dozzle | `amir20/dozzle` | `v11.4.1` | `sha256:915a5acf91b0` | always | gateway/stacks/observability.yaml:3 |
 | gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:329 |
 | gateway | homepage | `gethomepage/homepage` | `v2.7.0` | `sha256:19c5c0918445` | always | gateway/stacks/observability.yaml:220 |
-| gateway | security-txt | `busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:167 |
+| gateway | security-txt | `busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:176 |
 | gateway | squid | `ubuntu/squid` | `7.2-26.04_edge` | `sha256:9134914972b6` | always | gateway/stacks/access.yaml:66 |
 | gateway | traefik | `traefik` | `v3.7.17` | `sha256:f4bb143d1135` | always | gateway/stacks/core.yaml:110 |
 | gateway | unbound | `klutchell/unbound` | `1.26.2` | `sha256:50cbeb32b583` | always | gateway/stacks/dns.yaml:6 |

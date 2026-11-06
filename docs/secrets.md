@@ -1,0 +1,106 @@
+# Secrets: where each lives, who can read it, and how to rotate it
+
+Every secret starts in a host's `.env`, mode 0600 and never committed. From
+there it reaches its consumer one of two ways:
+
+- **As a file.** `host-prep.sh` writes it under `/etc/selfhost-<host>/`, owned
+  by root and readable by the consuming container's group alone, and the
+  container reads it from `/run/secrets` through a setting of its own
+  (`*_FILE`, or Authentik's `file://`). Nothing but root, that group and the
+  container sees it.
+- **In the environment.** The container's environment holds it, which
+  `docker inspect` shows to root, the `docker` group, and anything reading
+  the Docker socket through a proxy that allows container inspect: on the Pi
+  Traefik's Docker provider, Vector and Dozzle; on the media VM its Dozzle
+  agent. It is also in `/proc/<pid>/environ`, readable by root and the
+  container's own user.
+
+The review's F11 ([architecture-review.md](architecture-review.md)) asked for the first wherever
+the application supports it. Since 2026-11-06 the Pi's most valuable secrets
+go that way; the rest stay in the environment because their applications
+read them nowhere else. A secret below marked *file* is checked: the
+gateway's `make validate` fails a service whose environment carries its
+value, and `make smoke` fails a running container that does.
+
+## The Pi (gateway/)
+
+| `.env` key | Read by | How | Rotating it |
+|---|---|---|---|
+| `AUTHENTIK_SECRET_KEY` | Authentik's server and worker | *file*: `/etc/selfhost-gateway/secrets/authentik/secret_key` | Every session and every token signed with it ends: the household signs in again. [Procedure A](#a-a-file-the-gateway-writes) |
+| `PG_PASS` | Authentik's Postgres, once, as it makes the cluster; Authentik's server and worker | *file*: `…/secrets/postgres/pg_pass` and `…/secrets/authentik/pg_pass` | The server keeps the password it was made with, so the role changes first. [Procedure B](#b-a-database-password) |
+| `CF_DNS_API_TOKEN` | Traefik, for the ACME DNS challenge | *file*: `…/secrets/traefik/cf_dns_api_token`, through lego's `CF_DNS_API_TOKEN_FILE` | Make the new token in Cloudflare (Zone · DNS · Edit, on `DOMAIN`'s zone alone), then Procedure A for `traefik`, then revoke the old one |
+| `DOZZLE_AGENT_CERT`, `DOZZLE_AGENT_KEY` | Dozzle | *file*: `/etc/selfhost-gateway/dozzle-pair/` | `scripts/dozzle-pair.sh` makes a new pair; copy it to each agent's `.env` ([gateway/docs/01-install.md](../gateway/docs/01-install.md)) |
+| `CF_DDNS_API_TOKEN` | the DDNS updater | environment: `validate.sh` holds it to `CLOUDFLARE_API_TOKEN`, the one form verified against the pinned release | A token on `WG_HOST`'s zone alone, which can edit that zone and nothing else; new token in Cloudflare, `.env`, `make reload`, revoke the old |
+| `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`; CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `docker exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
+| `*_OIDC_CLIENT_SECRET` | Authentik's worker, for its blueprints' `!Env`; each VM's application | environment: Authentik's blueprints read no file | The same value in both `.env` files: the Pi's `make reload` re-applies the blueprints, then the VM's `make reload` |
+| `AUTHENTIK_BOOTSTRAP_PASSWORD` | Authentik's worker, on a database not yet set up | environment | Read once. After setup change `akadmin`'s password in Authentik and put a fresh random value here, so the worker's environment holds no password that works |
+| `WG_ADMIN_PASSWORD` | wg-easy, as `INIT_PASSWORD`, on its first start | environment | Read once, likewise: change the password in wg-easy, then a fresh random value here |
+| `UPTIME_KUMA_PASSWORD` | `scripts/uptime-kuma.sh`; the push tokens derive from it | `.env` alone | Change it in Kuma's settings first, or `.env` no longer opens Kuma; then `.env`, then `make reload`, which moves the push tokens with it |
+
+## The standby (standby/)
+
+Its AdGuard account's password is rendered into AdGuard's configuration, and
+`HEARTBEAT_URL` and `ALERT_URL` are read by host scripts alone: no container's
+environment holds a secret. Rotating the AdGuard password is the standby's
+`make reload`, then the same value in the gateway's `STANDBY_ADGUARD_PASSWORD`
+and its `make standby-sync`.
+
+## The VMs (media/, apps/, personal/)
+
+Already files: gluetun's WireGuard key and qui's session secret on the media
+VM (`/etc/selfhost-media/`). Every other secret is read from the
+environment, because the application reads it nowhere else at its pin:
+Jellystat, Homarr, Janitorr and the \*arr clients on the media VM; SearXNG and
+ConvertX on the apps VM; Ghostfolio, Monica, linkding, Wallos, Actual and the
+household job on the personal VM. A database server beside one of them could
+take its password from a file (`POSTGRES_PASSWORD_FILE`,
+`MARIADB_PASSWORD_FILE`), but the application beside it holds the same value
+in its own environment, so that alone would move nothing out of reach. What
+keeps them is each VM's firewall, Proxmox's around it, and that only the
+operator is in its `docker` group.
+
+| Kind | Examples | Rotating it |
+|---|---|---|
+| A database password | `JELLYSTAT_DB_PASSWORD`, `DISPATCHARR_DB_PASSWORD`, `GHOSTFOLIO_DB_PASSWORD`, `MONICA_DB_PASSWORD` | [Procedure B](#b-a-database-password), then the VM's `make reload` |
+| A signing key or salt | `JELLYSTAT_JWT_SECRET`, `CONVERTX_JWT_SECRET`, `SEARXNG_SECRET`, `GHOSTFOLIO_JWT_SECRET` | `.env`, `make reload`: sessions signed with the old one end |
+| A key that encrypts stored data | `HOMARR_SECRET_ENCRYPTION_KEY`, `MONICA_APP_KEY` | Not rotated in place: what it encrypted, Homarr's integration secrets, Monica's encrypted fields, is unreadable under a new one. Export, rotate, re-enter |
+| A salt users' tokens are checked against | `GHOSTFOLIO_ACCESS_TOKEN_SALT` | Every security token issued under it stops working: sign-in through Authentik is unaffected |
+| An application's API key | `SONARR_API_KEY`, `RADARR_API_KEY`, `JELLYFIN_API_KEY`, `SEERR_API_KEY` | Regenerate it in the application's own settings, then the same value in `.env`, and `make reload` for the clients that read it |
+| A client secret | `HOMARR_SSO_CLIENT_SECRET`, `ACTUAL_SSO_CLIENT_SECRET`, `WALLOS_SSO_CLIENT_SECRET` | As the Pi's `*_OIDC_CLIENT_SECRET`, above: both `.env` files |
+| A bank's token | `HOUSEHOLD_A_UP_TOKEN`, `HOUSEHOLD_B_UP_TOKEN` | Revoke it in the Up app, make a new one, `.env`, `make reload` ([personal/docs/06-household.md](../personal/docs/06-household.md)) |
+
+## Procedures
+
+### A. A file the gateway writes
+
+```bash
+# on the Pi, in gateway/: the new value in .env, then
+sudo ./scripts/host-prep.sh        # rewrites only the files that differ
+docker compose up -d --force-recreate authentik-server authentik-worker   # or: traefik
+make smoke
+```
+
+`host-prep.sh` replaces each file by a rename, and the containers bind the
+directory, not the file, so a recreated container reads the new value.
+
+### B. A database password
+
+The server keeps the password the role was made with: `POSTGRES_PASSWORD_FILE`
+and its peers are read only as the cluster is first made. So the role
+changes first, from standard input, never an argument, which every local
+user can read in the process list:
+
+```bash
+# Postgres, the Pi's Authentik as the example; the new value already in .env
+set -a; . ./.env; set +a
+printf "ALTER ROLE authentik PASSWORD '%s';\n" "${PG_PASS}" |
+  docker exec -i gw-authentik-postgres psql -U authentik -d authentik -q
+sudo ./scripts/host-prep.sh
+docker compose up -d --force-recreate authentik-postgres authentik-server authentik-worker
+```
+
+On a VM the role, the container and the clients are the stack's own:
+Jellystat's or Dispatcharr's Postgres, Ghostfolio's, or Monica's MariaDB
+(`ALTER USER … IDENTIFIED BY …`, through `mariadb -u root -p` with the root
+password typed at its prompt), then `make reload`. A password with a single
+quote in it needs it doubled inside the SQL.

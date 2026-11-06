@@ -2524,6 +2524,39 @@ echo "(test those from a LAN client with client-check.sh — docs/02-networking.
 echo "and docs/05-router.md §1 explain why); the standby's own filtering and"
 echo "memory (its make smoke); and a dual MASTER that has already healed (read both"
 echo "nodes' keepalived journals, docs/07-standby.md)."
+# The secrets that reach their containers as files (docs/secrets.md): in no
+# running container's environment, as container inspect would show it, and
+# each file where host-prep.sh writes it, as it writes it.
+leaked=()
+for c in $(docker ps --format '{{.Names}}' --filter name='^gw-' 2>/dev/null); do
+  env_dump="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${c}" 2>/dev/null)"
+  for key in AUTHENTIK_SECRET_KEY PG_PASS CF_DNS_API_TOKEN; do
+    [[ -n "${!key:-}" ]] && grep -qF -- "${!key}" <<<"${env_dump}" && leaked+=("${c} holds ${key}")
+  done
+done
+if (( ${#leaked[@]} )); then
+  bad "a secret is in a running container's environment, which inspect shows: ${leaked[*]} — make reload, which writes the files and recreates them"
+else
+  pass "no running container's environment holds AUTHENTIK_SECRET_KEY, PG_PASS or CF_DNS_API_TOKEN"
+fi
+if [[ ${EUID} -eq 0 ]]; then statq=(stat); else statq=(sudo -n stat); fi
+if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+  skip "the secret files' owners and modes — they are root's; re-run with sudo"
+else
+  wrong=()
+  for spec in "authentik/secret_key root 1000 440" "authentik/pg_pass root 1000 440" \
+              "postgres/pg_pass root 70 440" "traefik/cf_dns_api_token root 0 400"; do
+    read -r rel user gid mode <<<"${spec}"
+    got="$("${statq[@]}" -c '%U %g %a' "/etc/selfhost-gateway/secrets/${rel}" 2>/dev/null)"
+    [[ "${got}" == "${user} ${gid} ${mode}" ]] || wrong+=("${rel} (${got:-missing})")
+  done
+  if (( ${#wrong[@]} )); then
+    bad "a secret file is missing, or not root's and its container's group's alone: ${wrong[*]} — sudo ./scripts/host-prep.sh"
+  else
+    pass "the secret files under /etc/selfhost-gateway/secrets are root's, readable by their container's group alone"
+  fi
+fi
+
 # --- the operating system -----------------------------------------------------
 # Security updates and SSH's policy, as tools/host-baseline.sh holds every
 # host to them: sshd -T, the upgrades' last run, and a reboot left waiting.

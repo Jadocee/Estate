@@ -2347,6 +2347,62 @@ fi
 # outside the volume. Copied onto a fresh gw_authentik_media, the link puts
 # every upload in the container's own layer, lost at a recreate and never
 # backed up, so both services mount the volume nocopy.
+# The secrets that left the environment for files (docs/secrets.md): no
+# service's environment carries their values, each consumer names its file,
+# and binds the directory host-prep.sh writes it in, read-only and never made
+# by Docker. Container inspect shows an environment to whatever reads the
+# socket through a proxy, Traefik's provider among them.
+if command -v python3 >/dev/null; then
+  secretfiles="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'SECRETSPY'
+import json, os, sys
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+values = {key: os.environ.get(key, "") for key in ("AUTHENTIK_SECRET_KEY", "PG_PASS", "CF_DNS_API_TOKEN")}
+for name, svc in sorted(services.items()):
+    for key, value in sorted((svc.get("environment") or {}).items()):
+        for secret, have in values.items():
+            if have and value and have in str(value):
+                problems.append("%s's %s carries %s from .env, which container inspect shows to whatever reads "
+                                "the Docker socket" % (name, key, secret))
+authentik = {"AUTHENTIK_SECRET_KEY": "file:///run/secrets/secret_key",
+             "AUTHENTIK_POSTGRESQL__PASSWORD": "file:///run/secrets/pg_pass"}
+want = {"authentik-server": ("authentik", authentik),
+        "authentik-worker": ("authentik", authentik),
+        "authentik-postgres": ("postgres", {"POSTGRES_PASSWORD_FILE": "/run/secrets/pg_pass"}),
+        "traefik": ("traefik", {"CF_DNS_API_TOKEN_FILE": "/run/secrets/cf_dns_api_token"})}
+for name, (folder, keys) in sorted(want.items()):
+    svc = services.get(name) or {}
+    env = svc.get("environment") or {}
+    for key, value in sorted(keys.items()):
+        if env.get(key) != value:
+            problems.append("%s's %s is %r, not %r" % (name, key, env.get(key), value))
+    for key in ("POSTGRES_PASSWORD", "CF_DNS_API_TOKEN"):
+        if key in env:
+            problems.append("%s is given %s as well" % (name, key))
+    binds = [v for v in svc.get("volumes") or [] if v.get("target") == "/run/secrets"]
+    if len(binds) != 1 or binds[0].get("type") != "bind" or \
+            binds[0].get("source") != "/etc/selfhost-gateway/secrets/" + folder or \
+            not binds[0].get("read_only") or (binds[0].get("bind") or {}).get("create_host_path") is not False:
+        problems.append("%s does not bind /etc/selfhost-gateway/secrets/%s read-only at /run/secrets with "
+                        "create_host_path false, where host-prep.sh writes its secrets" % (name, folder))
+print("\n".join(problems) if problems else "CLEAN")
+SECRETSPY
+)"
+  if [[ "${secretfiles}" == CLEAN ]]; then
+    pass "Authentik's key and database password, and the ACME token, reach their containers as files under /run/secrets, in no environment"
+  elif [[ "${secretfiles}" == UNREADABLE ]]; then
+    bad "could not read the services from 'docker compose config' — where the secrets reach their containers is unverified"
+  else
+    bad "a secret would reach a container's environment, or not its file:"
+    printf '%s\n' "${secretfiles}" | sed 's/^/      /'
+  fi
+fi
+
 if command -v python3 >/dev/null; then
   akmedia="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'AKMEDIAPY'
 import json, sys
