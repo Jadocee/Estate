@@ -29,11 +29,11 @@ this page differs from what those files say, so it is never stale.
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
 | standby | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | standby/compose.yaml:39 |
 | standby | unbound | `klutchell/unbound` | `1.26.2` | `sha256:50cbeb32b583` | always | standby/compose.yaml:11 |
-| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.90.0` | `sha256:72bb5fe5e8c7` | autobrr | media/stacks/vpn.yaml:306 |
+| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.90.0` | `sha256:72bb5fe5e8c7` | autobrr | media/stacks/vpn.yaml:307 |
 | media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:260 |
 | media | config-render | `docker.io/library/alpine` | `3.24.4` | `sha256:93b41ef40b16` | unpack, declutter, janitorr | media/stacks/automation.yaml:20 |
 | media | decluttarr | `ghcr.io/manimatter/decluttarr` | `v2.2.0` | `sha256:fd3dc206c17d` | declutter | media/stacks/automation.yaml:82 |
-| media | dispatcharr | `ghcr.io/dispatcharr/dispatcharr` | `0.33.0` | `sha256:96bc548978c6` | iptv | media/stacks/vpn.yaml:329 |
+| media | dispatcharr | `ghcr.io/dispatcharr/dispatcharr` | `0.33.0` | `sha256:96bc548978c6` | iptv | media/stacks/vpn.yaml:330 |
 | media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.4.1` | `sha256:915a5acf91b0` | logs | media/stacks/logs.yaml:16 |
 | media | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | logs | media/stacks/logs.yaml:85 |
 | media | flaresolverr | `ghcr.io/flaresolverr/flaresolverr` | `v3.5.2` | `sha256:c80ae007ce2c` | flaresolverr | media/stacks/vpn.yaml:172 |
@@ -52,7 +52,7 @@ this page differs from what those files say, so it is never stale.
 | media | sonarr | `ghcr.io/linuxserver/sonarr` | `4.0.20` | `sha256:386c962ee6e2` | always | media/stacks/vpn.yaml:189 |
 | media | unpackerr | `ghcr.io/unpackerr/unpackerr` | `1.0.1` | `sha256:22b4693fbeaa` | unpack | media/stacks/automation.yaml:57 |
 | apps | convertx | `docker.io/c4illin/convertx` | `v0.20.0` | `sha256:6259e0c1e063` | convert | apps/stacks/extras.yaml:59 |
-| apps | cyberchef | `ghcr.io/gchq/cyberchef` | `11.5.0` | `sha256:f04a39926344` | always | apps/stacks/tools.yaml:101 |
+| apps | cyberchef | `ghcr.io/gchq/cyberchef` | `11.5.0` | `sha256:f04a39926344` | always | apps/stacks/tools.yaml:103 |
 | apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:9fbcc4d5671b` | paste | apps/stacks/extras.yaml:15 |
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.11.0` | `sha256:06cf186569cf` | always | personal/stacks/budget.yaml:9 |
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.98.0` | `sha256:899698d95d07` | always | personal/stacks/wealth.yaml:9 |

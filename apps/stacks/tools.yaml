@@ -41,12 +41,13 @@ x-static: &static
 services:
   bentopdf:
     <<: [*hardening, *static]
-    # Upstream's self-hosted build, every tool and none of bentopdf.com's
-    # own pages, rebuilt here so that its PDF engines, its OCR and its
-    # editor's fonts come from this VM, not jsDelivr (images/bentopdf). The
-    # tag is the upstream release it is built from: move the two together.
-    # No registry holds it, so it is never pulled; setup.sh's stack step and
-    # make build build it, in seconds when nothing changed.
+    # Upstream's self-hosted build, every tool and none of bentopdf.com's own
+    # pages, rebuilt here so that its PDF engines, its OCR and its editor's
+    # fonts come from this VM, not jsDelivr (images/bentopdf). The tag is the
+    # upstream release it is built from: move the two together. Compose never
+    # pulls it by this name: make build and setup's stack step take it from
+    # the estate's registry where CI built it from these files, or build it
+    # (../tools/images.sh), in seconds when nothing changed.
     image: apps-bentopdf:2.8.11
     build:
       context: ../images/bentopdf
@@ -68,12 +69,13 @@ services:
 
   it-tools:
     <<: [*hardening, *static]
-    # The maintained fork. corentinth/it-tools last released in 2024 and
-    # runs as root on an nginx of that year. Upstream's image with My IP's
-    # country data served by IT-Tools itself, not jsDelivr (images/it-tools).
-    # Tagged with the release images/it-tools/Dockerfile builds from: move
-    # the two together. No registry holds it, so it is never pulled;
-    # setup.sh's stack step and make build build it.
+    # The maintained fork. corentinth/it-tools last released in 2024 and runs
+    # as root on an nginx of that year. Upstream's image with My IP's country
+    # data served by IT-Tools itself, not jsDelivr (images/it-tools). Tagged
+    # with the release images/it-tools/Dockerfile builds from: move the two
+    # together. Compose never pulls it by this name: make build and setup's
+    # stack step take it from the estate's registry where CI built it from
+    # these files, or build it (../tools/images.sh).
     image: apps-it-tools:2026.10.25
     build:
       context: ../images/it-tools

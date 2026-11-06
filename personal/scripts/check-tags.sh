@@ -397,12 +397,12 @@ for line in (l.strip() for l in sys.stdin):
             record(image, "unverified", note="names no registry: write docker.io/ before it")
             behind += 1
         elif image.startswith("personal-wallos:"):
-            say("  -- %-52s built here, on no registry; its FROM line is checked" % image)
-            record(image, "current", note="built here, on no registry; its tag moves with the release"
+            say("  -- %-52s built here, on no upstream registry; its FROM line is checked" % image)
+            record(image, "current", note="built here, on no upstream registry; its tag moves with the release"
                                           " tools/wallos/Dockerfile builds from, which validate.sh holds it to")
         else:
-            say("  -- %-52s built here, on no registry; see the lockstep line below" % image)
-            built_here.append(record(image, "current", note="built here, on no registry; its tag moves with"
+            say("  -- %-52s built here, on no upstream registry; see the lockstep line below" % image)
+            built_here.append(record(image, "current", note="built here, on no upstream registry; its tag moves with"
                                                             " actual-server, as the household lockstep checks"))
         continue
     repo, _, tag = rest.rpartition(":")

@@ -779,10 +779,10 @@ there. Read it when something fails that this page does not explain.
 - **`/opt/selfhost/gateway`** on the Raspberry Pi, in a full clone of the one
   repository at `/opt/selfhost`, so that `make validate` reads every sibling.
 - The Proxmox media VM runs media/, from a sparse clone of the repository at
-  `/opt/selfhost` holding `media/` alone. This tree holds only its routes and
-  the peer drop.
+  `/opt/selfhost` holding `media/` and `tools/`, the scripts the hosts share.
+  This tree holds only its routes and the peer drop.
 - The apps VM runs apps/ and the personal VM personal/, each from a sparse
-  clone holding its directory alone, where its own docs put it.
+  clone holding its directory and `tools/`, where its own docs put it.
   This tree holds only their routes, forward-auth providers, monitors and
   tiles, the personal VM's four OpenID clients and the group `personal`, and
   the drops and refusals that name their addresses; the client secrets live

@@ -96,7 +96,7 @@ For `<vm>` in `media`, `apps` and `personal`:
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set <vm>
+git -C /opt/selfhost sparse-checkout set <vm> tools
 git -C /opt/selfhost switch dev
 
 install -m 600 /opt/<vm>/.env /opt/selfhost/<vm>/.env

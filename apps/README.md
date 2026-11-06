@@ -126,7 +126,7 @@ routing to it (docs/02-install.md, section 2):
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set apps   # this VM's directory alone
+git -C /opt/selfhost sparse-checkout set apps tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/apps
 cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup

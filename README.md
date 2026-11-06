@@ -24,8 +24,9 @@ on it.
 
 Every host clones this repository to `/opt/selfhost` and runs from its own
 directory. The Pi holds the whole estate, since its `make validate` and its
-dashboard's update summary read every sibling; the Zero and the VMs hold
-their own directory alone, so no host carries another's configuration.
+dashboard's update summary read every sibling; the Zero holds its own
+directory alone, and each VM its own and `tools/`, so no host carries
+another's configuration.
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -33,9 +34,14 @@ sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 # the Pi
 git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 
-# the Zero and each VM: <dir> is standby, media, apps or personal
+# the Zero: standby/ alone
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set <dir>
+git -C /opt/selfhost sparse-checkout set standby
+
+# each VM: <dir> is media, apps or personal, with tools/, the scripts the
+# hosts share, among them the one that pulls or builds the images made here
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set <dir> tools
 ```
 
 Each directory's install page takes it from there. A host that ran from the
@@ -57,6 +63,14 @@ volume, unit name and backup.
   reference on a page of current state to its pin. `tests/validate.sh` and
   `python3 tools/estate.py check` run the same locally, never touching a
   real `.env`.
+- **Images made here are built once**, by CI
+  ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
+  repository's private packages on GHCR. A host with a token that reads
+  packages pulls the one built from exactly its own files, and builds any
+  other itself ([tools/images.sh](tools/images.sh)).
+- **Renovate proposes each pin's move** as a pull request
+  ([renovate.json5](renovate.json5)), a release three days old, and CI
+  proves it; a person reads what CI cannot judge, and merges.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
   touched. They record why as well as what.
 
@@ -68,3 +82,4 @@ volume, unit name and backup.
 | [docs/architecture-review.md](docs/architecture-review.md) | the review of 2026-11-06: what holds, twelve findings, the design to grow into, and what was decided |
 | [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving each host from its own repository's checkout to `/opt/selfhost` |
 | [docs/facts.md](docs/facts.md) | every image each directory pulls or builds, generated from the Compose files |
+| [docs/registry.md](docs/registry.md) | the images made here: built once by CI into the private registry, pulled by the hosts that have their files |

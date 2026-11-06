@@ -28,8 +28,8 @@ restart: ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-build: ## Build the image made here, BentoPDF's (images/bentopdf)
-	$(COMPOSE) build
+build: ## Pull the images made here (images/) from the estate's registry, or build them
+	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
 
 update: validate pull build ## Pull and build, then recreate whatever changed
 	$(COMPOSE) up -d --remove-orphans

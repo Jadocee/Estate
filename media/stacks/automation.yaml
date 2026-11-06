@@ -257,11 +257,12 @@ services:
 
   tdarr:
     <<: *hardening
-    # Upstream's image with Monaco, the editor its plugin and flow pages
-    # open, served by Tdarr itself, not jsDelivr (images/tdarr). Tagged with
-    # the release images/tdarr/Dockerfile builds from: move the two together.
-    # No registry holds it, so it is never pulled; setup.sh's stack step and
-    # make build build it, in seconds when nothing changed.
+    # Upstream's image with Monaco, the editor its plugin and flow pages open,
+    # served by Tdarr itself, not jsDelivr (images/tdarr). Tagged with the
+    # release images/tdarr/Dockerfile builds from: move the two together.
+    # Compose never pulls it by this name: make build and setup's stack step
+    # take it from the estate's registry where CI built it from these files,
+    # or build it (../tools/images.sh), in seconds when nothing changed.
     image: media-tdarr:3.06.00
     build:
       context: ../images/tdarr

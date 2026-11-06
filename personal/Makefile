@@ -29,8 +29,8 @@ restart: validate ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-build: ## Build the images made here: Wallos's (tools/wallos), and the household job's when jobs is on
-	$(COMPOSE) build
+build: ## Pull the images made here, Wallos's and the household job's when jobs is on, from the estate's registry, or build them
+	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
 
 update: validate pull build ## Pull and build, then recreate whatever changed
 	$(COMPOSE) up -d --remove-orphans

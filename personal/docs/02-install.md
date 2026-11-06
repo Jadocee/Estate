@@ -123,7 +123,7 @@ health paths, the clients and the profiles.
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
-git -C /opt/selfhost sparse-checkout set personal   # this VM's directory alone
+git -C /opt/selfhost sparse-checkout set personal tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/personal
 cp .env.example .env && chmod 600 .env
 make check-tags

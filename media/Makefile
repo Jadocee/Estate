@@ -35,8 +35,8 @@ restart: tunnel-key ## Recreate every container
 pull: ## Pull the pinned images
 	$(COMPOSE) pull
 
-build: ## Build the image made here, Homarr's (images/homarr)
-	$(COMPOSE) build
+build: ## Pull the images made here (images/) from the estate's registry, or build them
+	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
 
 update: validate tunnel-key pull build ## Pull and build, then recreate whatever changed
 	@./scripts/homarr.sh --bootstrap

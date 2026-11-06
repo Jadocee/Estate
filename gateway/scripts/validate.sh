@@ -6563,7 +6563,7 @@ for name, svc in sorted(services.items()):
         if svc.get("build"):
             problems.append("%s is built here — Uptime Kuma's is the one image built on the Pi" % name)
         elif image.startswith("gw-"):
-            problems.append("%s runs %s, a name no registry holds, and nothing builds it" % (name, image))
+            problems.append("%s runs %s, a name no upstream registry holds, and nothing builds it" % (name, image))
         continue
     context = os.path.join(root, BUILT[name])
     try:

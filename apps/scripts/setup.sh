@@ -174,11 +174,14 @@ step_stack() {
   # Resumed with --from, no earlier step has read .env into this process.
   load_env .env
   docker compose pull --quiet
-  # BentoPDF's image is built here over upstream's (images/bentopdf); no
-  # registry holds it, so the pull passes over it. Every time, not once: its
-  # tag names the upstream release, not the packages or the origin it was
-  # built with, and a build that nothing changed takes seconds.
-  docker compose build --quiet
+  # The images made here over upstream's (images/): pulled from the estate's
+  # registry where CI published them for exactly these files and this
+  # .env's DOMAIN, else built here (tools/images.sh), and built here where
+  # tools/ is not checked out; the pull above passes over them. Every time,
+  # not once: a tag names the upstream release, not the packages or the
+  # origin it was built with, and a pull or a build that nothing changed
+  # takes seconds.
+  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
   # Compose counts a service whose profile is off as declared, not orphaned
   # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
   # container running on the configuration it last had. A service no stack

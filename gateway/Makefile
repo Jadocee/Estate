@@ -106,8 +106,8 @@ pull: ## Fetch newer images without applying them
 
 # Uptime Kuma's image is built here (images/uptime-kuma); no registry holds
 # it, so the pull passes over it. A build that nothing changed takes seconds.
-build: ## Build the image made here, Uptime Kuma's (images/uptime-kuma)
-	$(COMPOSE) build
+build: ## Pull the image made here, Uptime Kuma's (images/uptime-kuma), from the estate's registry, or build it
+	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
 
 update: pull build ## Pull and build, then apply newer images and prune; DNS moves to a healthy standby meanwhile, if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \

@@ -1347,7 +1347,7 @@ for name, s in sorted(services.items()):
             fail(f"tools/wallos/Dockerfile adds a file, though it is built from upstream's image alone: {line.strip()[:90]}")
     elif s.get("build"):
         if name != "household":
-            fail(f"{where} is built here - the household job and Wallos are the two images no registry holds")
+            fail(f"{where} is built here - the household job and Wallos are the two images made here")
     elif name == "up-fetch":
         # The job's own image with its second entrypoint, never pulled:
         # checked with the job below.

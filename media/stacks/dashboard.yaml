@@ -8,9 +8,10 @@ services:
     <<: *hardening
     # Upstream's image with every address its code gives jsDelivr moved to
     # /icons/ on its own origin, and the boards' icons served from there
-    # (images/homarr). The tag is the upstream release it is built from:
-    # move the two together. No registry holds it, so it is never pulled;
-    # setup.sh's stack step and make build build it, in seconds when
+    # (images/homarr). The tag is the upstream release it is built from: move
+    # the two together. Compose never pulls it by this name: make build and
+    # setup's stack step take it from the estate's registry where CI built it
+    # from these files, or build it (../tools/images.sh), in seconds when
     # nothing changed.
     image: media-homarr:v2.11.1
     build:

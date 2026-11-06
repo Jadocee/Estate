@@ -315,11 +315,13 @@ step_seed() {
 }
 step_stack() {
   docker compose pull --quiet
-  # Homarr's image is built here over upstream's (images/homarr); no registry
-  # holds it, so the pull passes over it. Every time, not once: its tag names
-  # the upstream release, not the icons it was built with, and a build that
-  # nothing changed takes seconds.
-  docker compose build --quiet
+  # The images made here over upstream's (images/): pulled from the estate's
+  # registry where CI published them for exactly these files and this
+  # .env's DOMAIN, else built here (tools/images.sh), and built here where
+  # tools/ is not checked out; the pull above passes over them. Every time,
+  # not once: a tag names the upstream release, not the icons it was built
+  # with, and a pull or a build that nothing changed takes seconds.
+  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
   # Homarr offers its onboarding to whoever claims it first on a database
   # without its account, so the account is made before Compose starts it
   # (homarr.sh).

@@ -278,9 +278,10 @@ services:
   bazarr:
     <<: [*hardening, *lsio-caps, *namespace]
     # Upstream's image with its announcements asked of GitHub, not jsDelivr
-    # (images/bazarr). Tagged with the release images/bazarr/Dockerfile
-    # builds from: move the two together. No registry holds it, so it is
-    # never pulled; setup.sh's stack step and make build build it.
+    # (images/bazarr). Tagged with the release images/bazarr/Dockerfile builds
+    # from: move the two together. Compose never pulls it by this name: make
+    # build and setup's stack step take it from the estate's registry where CI
+    # built it from these files, or build it (../tools/images.sh).
     image: media-bazarr:1.6.2
     build:
       context: ../images/bazarr

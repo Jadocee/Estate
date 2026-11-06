@@ -6,16 +6,17 @@ x-hardening: &hardening
 services:
   wallos:
     <<: *hardening
-    # 5.8.2 is the first release that refuses a password sign-in on the
-    # server when password sign-in is off; earlier ones only hid the form.
-    # At 5.10.4 login.php and the OpenID callback are still 5.8.2's byte for
-    # byte; from 5.8.4 the callback's state is written to the session before
-    # the token exchange, and sign-out hands Authentik the ID token.
-    # Upstream's image with its logo search asking GitHub, not jsDelivr
-    # (tools/wallos). Tagged with the release tools/wallos/Dockerfile builds
-    # from: move the two together. No registry holds it, so it is never
-    # pulled; setup.sh's stack step and make build build it, in seconds
-    # when nothing changed.
+    # 5.8.2 is the first release that refuses a password sign-in on the server
+    # when password sign-in is off; earlier ones only hid the form. At 5.10.4
+    # login.php and the OpenID callback are still 5.8.2's byte for byte; from
+    # 5.8.4 the callback's state is written to the session before the token
+    # exchange, and sign-out hands Authentik the ID token. Upstream's image
+    # with its logo search asking GitHub, not jsDelivr (tools/wallos). Tagged
+    # with the release tools/wallos/Dockerfile builds from: move the two
+    # together. Compose never pulls it by this name: make build and setup's
+    # stack step take it from the estate's registry where CI built it from
+    # these files, or build it (../tools/images.sh), in seconds when nothing
+    # changed.
     image: personal-wallos:5.10.4
     build:
       context: ../tools/wallos
