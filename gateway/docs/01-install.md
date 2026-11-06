@@ -1047,6 +1047,49 @@ push is `make standby-sync FORCE=1`
 Losing `gw_authentik_db` without a dump means rebuilding every provider,
 application and flow by hand. That is the single artefact the drill exists for.
 
+### A cold spare, and the time a lost Pi costs
+
+The standby takes DNS when the Pi stops; nothing takes the rest. Traefik,
+Authentik, WireGuard, Squid, the DMZ's routing, Dozzle and Uptime Kuma stop
+with it, and its storage is what fails first (the review's F6). A warm
+standby for all of that, keepalived on 443 and 51820 and Authentik's
+database replicated, is a large change for an uncommon failure, and is not
+the plan. A cold spare is:
+
+1. **A second Pi of the same model**, with a card or SSD of its own,
+   Raspberry Pi OS Lite (trixie) on it as in [Bring-up](#bring-up), your key
+   in its `authorized_keys`, Docker installed and this repository cloned to
+   `/opt/selfhost`. Keep it off the LAN and powered down; once a month, boot
+   it on its own, `sudo apt full-upgrade`, `git pull`, and shut it down.
+2. **What it needs from the live Pi is elsewhere already:** `.env`, from your
+   password manager or the newest off-box copy's encrypted `.env`, and the
+   newest generation, from that copy ([Copying it off the
+   device](#copying-it-off-the-device)) or the live Pi's `BACKUP_DEST`.
+3. **The switch,** with the live Pi shut down and its cable moved to the
+   spare, which then takes `PI_LAN_IP` from the router's reservation for
+   the old Pi's MAC address: update that reservation to the spare's first.
+
+   ```bash
+   cd /opt/selfhost/gateway
+   install -m 600 /path/to/.env .env
+   ./scripts/setup.sh --only preflight
+   ./scripts/setup.sh --only validate
+   ./scripts/setup.sh --only host      # networks, volumes, the OS baseline, the secret files
+   sudo ./scripts/restore.sh --from /srv/backup/gateway/<generation>
+   ./scripts/setup.sh --from stack     # every step after, schedule and smoke among them
+   ```
+
+   Then the host steps a restore leaves to you, above: `dmz-setup.sh`,
+   `bouncer-setup.sh`, `failover-setup.sh`, the standby's certificate and
+   `make standby-sync`.
+
+**Rehearse it once, and time it.** In a quiet hour, run step 3 for real and
+write down how long from the old Pi's shutdown to `make smoke` passing on
+the spare, with the date, in docs/records.md. Until that number exists the
+restore is a belief: the review found it had never been timed. Moving back
+is the same switch the other way, or the spare simply stays the gateway and
+the old Pi becomes the spare.
+
 ### Copying it off the device
 
 `BACKUP_DEST` is on the Pi, so the backups survive a bad upgrade but not the SD

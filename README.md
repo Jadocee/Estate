@@ -84,3 +84,4 @@ volume, unit name and backup.
 | [docs/facts.md](docs/facts.md) | every image each directory pulls or builds, generated from the Compose files |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI into the private registry, pulled by the hosts that have their files |
 | [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it, which reach their containers as files, and how to rotate each |
+| [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, how CI checks it against each release, and the request that would retire it |

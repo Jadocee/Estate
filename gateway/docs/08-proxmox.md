@@ -518,3 +518,63 @@ Re-check sections 5 and 8 after a reinstall, or after a major upgrade:
 - the resolvers;
 - the `local_network` alias, which is the part that silently readmits the
   whole LAN if it goes missing.
+
+## 12. Whole-VM backups
+
+Each VM archives its own application data nightly, and those archives go
+off the host (each directory's backup page). What none of them holds is the
+VM itself: after the SSD fails, each is reinstalled from its pages before
+its archive can be restored, hours for each of three (the review's F5). A
+weekly `vzdump` of each VM's system disk makes that a restore instead.
+
+**The storage has to be off the SSD.** `local` is on the disk these would
+protect, and the HDD is passed whole to the media VM, so the host cannot
+write to it. Use a NAS share or a USB disk of the host's own:
+
+- **A NAS:** **Datacenter > Storage > Add > NFS** (or **SMB/CIFS**), ID
+  `vmbackup`, Content `Backup`, and the share the NAS exports to
+  `${PROXMOX_HOST}` alone.
+- **A USB disk:** formatted `ext4` with the label `vmbackup`, mounted by a
+  systemd mount unit or `/etc/fstab` line at `/mnt/vmbackup` with `nofail`,
+  then **Datacenter > Storage > Add > Directory**, ID `vmbackup`, Directory
+  `/mnt/vmbackup`, Content `Backup`, and **Is Mountpoint** ticked, so a
+  missing disk fails the job rather than filling the SSD.
+
+**The job.** **Datacenter > Backup > Add**:
+
+| Field | Value |
+|---|---|
+| Storage | `vmbackup` |
+| Schedule | `sat 23:30`, clear of every VM's nightly backup and push (02:00 to 04:35) |
+| Selection mode | Include selected VMs: the three LAN VMs, and the DMZ's |
+| Mode | Snapshot: the VM keeps running, and QEMU copies its disk as it stood |
+| Compression | ZSTD |
+| Retention | Keep Last 2, Keep Weekly 4, Keep Monthly 3 |
+| Notification | the notification system, so a failure reaches section 9's target |
+
+A disk marked `backup=0` is left out of the dump: the media VM's library HDD
+is (media/docs/01-proxmox.md, section 2), and so must be any other passed-
+through disk. `qm config <vmid> | grep -E '^(scsi|sata|virtio)'` shows each
+disk and its flags. **Run now** once, and check that each VM's dump is there
+and its size is the system disk's, not the library's.
+
+**Restore one each quarter, to a scratch ID.** A dump that has never been
+restored is not yet a backup. The copy must never meet the LAN: it carries
+the original's address, and the media VM's copy its GPU.
+
+```bash
+# in the host's Shell; 9<vmid> is a scratch ID nothing else uses
+qmrestore /mnt/vmbackup/dump/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
+  --storage local-lvm --unique 1
+qm set 9<vmid> --net0 "$(qm config 9<vmid> | sed -n 's/^net0: //p'),link_down=1"
+qm set 9<vmid> --delete hostpci0     # the media VM's copy alone: its card is in use
+time qm start 9<vmid>                # then its console: it boots to a login
+qm stop 9<vmid> && qm destroy 9<vmid> --purge
+```
+
+Write down how long the restore and the boot took, with the date, in the
+VM's `docs/records.md`: that is the number a lost SSD will cost.
+
+A Proxmox Backup Server would add deduplication, verification and a
+restore of single files, at the cost of one more machine to keep; weekly
+dumps of three system disks need neither.
