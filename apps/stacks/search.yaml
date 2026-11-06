@@ -1,0 +1,74 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  searxng:
+    <<: *hardening
+    # A rolling release: every merge upstream is a tag, and there is no
+    # stable branch. Engines break as search sites change their markup, so
+    # this pin goes stale faster than the others; make check-tags says when.
+    # Upstream's image with its tracker remover's rules asked of GitHub,
+    # where ClearURLs publishes them, not jsDelivr (images/searxng). Tagged with the release
+    # images/searxng/Dockerfile builds from: move the two together. No
+    # registry holds it, so it is never pulled; setup.sh's stack step and
+    # make build build it, in seconds when nothing changed.
+    image: apps-searxng:2026.11.5-3e95f6cd2
+    build:
+      context: ../images/searxng
+    pull_policy: never
+    container_name: apps-searxng
+    # Root in its image, with Docker's default capabilities, and its
+    # entrypoint drops neither. 977 is the searxng account the image makes.
+    # It writes nothing that outlives the container: its caches are SQLite
+    # files in /tmp, and every preference lives in the browser's cookie.
+    user: "977:977"
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,uid=977,gid=977,mode=0700,noexec,nosuid,nodev
+      # Declared in the image as volumes, so Docker would make an anonymous
+      # volume for each on every recreate. Nothing is written to the cache
+      # directory unless a favicons.toml moves the favicon cache there, and
+      # settings.yml is bound over the empty configuration directory as one
+      # read-only file.
+      - /var/cache/searxng:size=16m,uid=977,gid=977,mode=0700,noexec,nosuid,nodev
+      - /etc/searxng:size=1m,uid=977,gid=977,mode=0755,noexec,nosuid,nodev
+    environment:
+      # The image's "::" stops granian at start on a kernel without IPv6.
+      GRANIAN_HOST: 0.0.0.0
+      # Signs the image proxy's links. Without it SearXNG refuses to start
+      # rather than run on upstream's published default key.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET must be set in .env}
+      # The address the household's browsers use, so the links SearXNG
+      # writes - its OpenSearch description among them - name it and https.
+      SEARXNG_BASE_URL: https://search.${DOMAIN:?DOMAIN must be set in .env}/
+      # Its entrypoint would chown both directories as root; as 977 it only
+      # warns, and this says it should not try.
+      FORCE_OWNERSHIP: "false"
+    volumes:
+      # One file, so an edit here reaches SearXNG at its next restart, which
+      # is the only time it reads it. Readable by every account, as git
+      # checks it out: unreadable by 977, SearXNG stops at start.
+      - ../config/static/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    ports:
+      - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8080:8080
+    # Every search asks the engines, and every thumbnail is fetched through
+    # SearXNG's image proxy: the web, through the firewall's direct class.
+    networks:
+      - direct
+    # /healthz answers without asking any engine, so a search site that is
+    # down or refusing this address does not mark SearXNG unhealthy.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+networks:
+  direct:
+    external: true
+    name: apps_direct

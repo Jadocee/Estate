@@ -1,0 +1,4 @@
+{
+  "currency-converter": {"url": "https://latest.currency-api.pages.dev/"},
+  "ocr-image": {"lang-url": "tessdata/{lang}.traineddata.gz"}
+}

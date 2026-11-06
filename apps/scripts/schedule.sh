@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Installs the host timers. They run outside Docker on purpose: the backup
+# must not depend on the stack it backs up, and an alert raised from inside
+# the stack would be down in the failures worth hearing about.
+#
+#   apps-backup.timer       nightly          scripts/backup.sh
+#   apps-backup-push.timer  nightly, after   scripts/backup-push.sh
+#   apps-drill.timer        weekly           scripts/restore.sh --drill
+#   apps-smoke.timer        daily            scripts/smoke.sh
+#
+# The push is installed only with BACKUP_OFFBOX_REMOTE and
+# BACKUP_AGE_RECIPIENT both set, and removed when either is not. With
+# ALERT_URL set, each service names apps-alert@%n.service in OnFailure=; with
+# it unset, the handler is removed and no unit refers to it.
+#
+# selfhost-media's schedule less its namespace repair, which no container
+# here needs, and with the gateway's off-box push. The times sit apart from
+# the media VM's (backup 03:15, drill Sunday 04:40, smoke 05:30): every VM's
+# OS disk is on the Proxmox host's one SSD (local-lvm).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+
+# Each unit is installed 0644, as root runs what it names: written by a
+# redirection, it would take the caller's umask, or keep an earlier file's mode.
+units=/etc/systemd/system
+on_failure=""
+if [[ -n "${ALERT_URL:-}" ]]; then
+  on_failure="OnFailure=apps-alert@%n.service"
+  install -T -m 0644 /dev/stdin "${units}/apps-alert@.service" <<UNIT
+[Unit]
+Description=Report the failure of %i
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=${ROOT}/scripts/alert.sh %i
+UNIT
+else
+  rm -f "${units}/apps-alert@.service"
+fi
+
+# Type=oneshot has no start timeout by default, so a wedged docker or a hung
+# copy would sit in 'activating' forever and never reach 'failed' - and so
+# never alert. Each gets a bound.
+#
+# That bound starts with the unit, which never starts behind a Docker that
+# never reports itself started, and docker-ce's unit gives dockerd no bound
+# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
+# wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
+# Docker, which systemd adds up. A job that runs out ends 'timeout' and
+# triggers OnFailure= (systemd 257, job.c).
+service() {
+  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
+  install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
+[Unit]
+Description=${description}
+After=docker.service
+${docker}=docker.service
+JobTimeoutSec=${timeout} 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=${timeout}
+WorkingDirectory=${ROOT}
+ExecStart=${exec}
+UNIT
+}
+
+timer() {
+  local name="$1" description="$2"
+  shift 2
+  {
+    printf '[Unit]\nDescription=%s\n\n[Timer]\n' "${description}"
+    printf '%s\n' "$@"
+    printf '\n[Install]\nWantedBy=timers.target\n'
+  } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
+}
+
+# Wants=, not Requires=: a required unit that fails to start cancels this one
+# (systemd.unit(5)), and neither the backup nor the drill uses Docker here -
+# nothing on this VM is dumped through a container. After= still keeps a
+# catch-up at boot behind Docker's start.
+service apps-backup 2h "${ROOT}/scripts/backup.sh" "Back up the apps stack's state" Wants
+timer apps-backup "Nightly apps stack backup" \
+  "OnCalendar=*-*-* 02:40" "RandomizedDelaySec=20min" "Persistent=true"
+
+service apps-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest apps backup restores" Wants
+timer apps-drill "Weekly apps restore drill" \
+  "OnCalendar=Sun *-*-* 05:10" "RandomizedDelaySec=20min" "Persistent=true"
+
+service apps-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running apps stack works and does not leak"
+timer apps-smoke "Daily apps smoke test" \
+  "OnCalendar=*-*-* 06:00" "RandomizedDelaySec=20min" "Persistent=true"
+
+timers=(apps-backup apps-drill apps-smoke)
+
+# The off-box copy, its own unit rather than a step at the end of backup.sh:
+# the header of backup-push.sh says why. It needs the network, not Docker.
+# 03:30 leaves the 02:40 backup and its jitter time to finish. After= orders
+# the two only while both are queued at once: after a night the VM was off,
+# each catch-up draws its own delay and the push may run first, which is why
+# backup-push.sh sends every archive since the last it pushed, not the newest
+# alone. Bounded by a home upstream rather than anything on this VM, so its
+# bound is generous, and still finite.
+if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/apps-backup-push.service" <<UNIT
+[Unit]
+Description=Copy each new apps backup off the VM, encrypted
+Wants=network-online.target
+After=network-online.target apps-backup.service
+JobTimeoutSec=2h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/backup-push.sh
+UNIT
+  timer apps-backup-push "Nightly off-box copy of the apps backup" \
+    "OnCalendar=*-*-* 03:30" "RandomizedDelaySec=20min" "Persistent=true"
+  timers+=(apps-backup-push)
+else
+  # Removed rather than left behind: a timer still firing at a remote the
+  # operator has since taken out of .env fails every night for a reason that
+  # is nowhere in the configuration.
+  systemctl disable --now apps-backup-push.timer >/dev/null 2>&1 || true
+  rm -f "${units}/apps-backup-push.service" "${units}/apps-backup-push.timer"
+  if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
+    echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no off-box copy"
+    echo "      is installed: backup-push.sh sends nothing off the VM in the clear."
+  else
+    echo "note: no off-box copy. The archives share the VM's one disk, and outlive nothing that"
+    echo "      takes it; BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT add one (docs/01-proxmox.md, section 4)."
+  fi
+fi
+
+systemctl daemon-reload
+for t in "${timers[@]}"; do
+  systemctl enable --now "${t}.timer" >/dev/null
+done
+systemctl list-timers 'apps-*' --no-pager
