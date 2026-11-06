@@ -173,7 +173,7 @@ systemctl start --no-block gateway-crowdsec-summary.service
 # group's, no OnFailure= and no push monitor: a check that fails shows on the
 # dashboard as not checked, a run that cannot write leaves the last summary,
 # whose age the dashboard shows, and make smoke fails one thirteen hours old.
-# A VM's checkout that .env places elsewhere than beside this one, by
+# A VM's directory that .env places elsewhere than beside this one, by
 # MEDIA_REPO, APPS_REPO or PERSONAL_REPO as make validate reads them, is
 # carried into the unit, escaped for systemd. One run now.
 UPDATES_ENV=""

@@ -368,7 +368,7 @@ entries:
     # Upstream's profile scope, but preferred_username is sso-<username>. The
     # SSO plugin signs that claim in as whichever Jellyfin account bears the
     # name, ignoring case, and links the two for good; the bare username would
-    # let an invitee who chose the name of selfhost-media's local administrator
+    # let an invitee who chose the name of the media VM's local administrator
     # sign in as it. No local account may be called sso-anything.
     # The rest is upstream's code verbatim, its comment included, and
     # authentik-blueprints.sh --check names any line where Authentik's own now
@@ -617,7 +617,7 @@ entries:
     # the library, where the client's tile stands for it, as Homarr's is. Each
     # forward-auth slug is its host's first label. Each client's slug is its
     # client ID, and decides its issuer, https://auth.DOMAIN/application/o/
-    # <slug>/, and its discovery document below that, which selfhost-personal's
+    # <slug>/, and its discovery document below that, which the personal VM's
     # .env names: rename neither without the other. Every client exchanges one
     # code per sign-in and keeps its own session after it, so authorize offers
     # nothing but authorization_code; each has the signing key, since Actual

@@ -3,8 +3,8 @@
 Briefing for any LLM or engineer picking this project up. Read it before
 changing anything. It records what exists and **why**, so that a decision
 already argued through is not quietly reverted by a later change optimising
-for something else. It follows the conventions of selfhost-media's
-AGENTS.md, on whose stack this one is modelled, and of selfhost-gateway's,
+for something else. It follows the conventions of the media VM's
+AGENTS.md, on whose stack this one is modelled, and of the gateway's,
 which both serve.
 
 ---
@@ -12,7 +12,7 @@ which both serve.
 ## 1. The goal
 
 The personal stack for one Proxmox VM on the LAN, behind the Raspberry Pi
-that runs selfhost-gateway. The Pi terminates TLS, authenticates and routes;
+that runs gateway/. The Pi terminates TLS, authenticates and routes;
 this VM runs the couple's own apps: Actual Budget, Ghostfolio with its
 Postgres and Valkey, Wallos, linkding, Monica with its MariaDB under a
 profile, and the household ledger's job, which keeps the two partners'
@@ -149,7 +149,7 @@ openGym's 8383:8080.
 2. **A published port is filtered in `forward`, never in `input`.** Docker
    DNATs it before routing, so it never reaches `input`: a rule there reads
    as protection and enforces nothing. This is the gateway's invariant 11,
-   and selfhost-media's 2. After the Pi's accept and the LAN's drop, the
+   and the media VM's 2. After the Pi's accept and the LAN's drop, the
    chain drops every other DNAT'd connection, unconditionally and before
    anything else accepts: a container that opens a port at the VM's own
    address is DNAT'd and forwarded from its bridge like the Pi's, and
@@ -244,7 +244,7 @@ openGym's 8383:8080.
 15. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone, byte for
-    byte as selfhost-media's for the same values. `validate.sh` walks it,
+    byte as the media VM's for the same values. `validate.sh` walks it,
     at the ports the stacks publish and every port a rule names as well as a
     fixed set, from and to every address a rule names, at its edges and in
     its own family, IPv6 included, as well as a fixed few, a second time
@@ -311,11 +311,13 @@ openGym's 8383:8080.
 
 ## 4. Relationship to the gateway
 
-This repository was made for this VM on 2026-10-09, on selfhost-media's
-model, at the same time as selfhost-apps and the gateway's side of both. The
-gateway points here, as it does to selfhost-media and selfhost-apps, and
-compares what it must agree with from its own `validate.sh` when this
-checkout sits beside it (`PERSONAL_REPO`, default `../selfhost-personal`;
+This directory began as a repository of its own for this VM on
+2026-10-09, on the media VM's model, at the same time as apps/ and the
+gateway's side of both, and joined the estate's one repository on
+2026-11-06. The gateway points here, as it does to media/ and apps/, and
+compares what it must agree with from its own `validate.sh` whenever this
+directory sits beside it, as in a full clone (`PERSONAL_REPO`, default
+`../personal`;
 its invariant 16).
 
 The contract, all of it:
@@ -361,7 +363,7 @@ The contract, all of it:
   attribute of that name, set by an administrator, and for Wallos alone
   `wallos`, whose `wallos_account` is `household` for every member of
   `personal`. The gateway's `validate.sh` compares the IDs, the secrets, the
-  slugs, the issuers and each app's own address with this repository's
+  slugs, the issuers and each app's own address with this directory's
   stacks and `.env`, the redirect URI where an app's settings name it,
   Wallos's, and the scopes where they name them, Ghostfolio's, Wallos's and
   linkding's; Actual's, built in as `openid email profile`, are not read.
@@ -408,7 +410,7 @@ behaviour a row describes updates that row in the same commit.
 ## 6. Conventions
 
 - **Comments** convey intent; no narration of what a line obviously does.
-- **Australian English** in prose, and selfhost-media's typography: no em
+- **Australian English** in prose, and the media VM's typography: no em
   dash and no section sign; a spaced hyphen, and "section N" spelled out.
   Docs refer to docs as plain paths, `docs/01-proxmox.md, section 6`.
 - **Pins** are exact releases; `make check-tags` reports drift, including
@@ -441,7 +443,7 @@ make smoke
 ```
 
 A change to a published port, a health path, a sign-in setting or a shared
-value: run the gateway's `make validate` with this checkout beside it as
+value: run the gateway's `make validate` with this directory beside it as
 well. A change under `tools/household`, or a move of Actual's pin:
 `cd tools/household && npm ci && npm test` (docs/06-household.md,
 section 9).

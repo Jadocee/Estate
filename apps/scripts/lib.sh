@@ -3,7 +3,7 @@
 
 # .env is a Compose env file, not a shell script. Sourcing it would execute
 # anything it contains and expand a doubled '$$' into a process ID, so every
-# script parses it literally through here. selfhost-media's scripts/lib.sh
+# script parses it literally through here. media/scripts/lib.sh
 # carries the same function; the gateway's lacks the test for '=', so it
 # still exports a bare NAME line as NAME=NAME.
 load_env() {
@@ -43,7 +43,7 @@ APPS_CONTAINER_RANGE=172.27.0.0/16
 # on 53. Their rules live here alone, so validate.sh, which fails each line
 # printed, and firewall.sh and proxmox-firewall.sh, which refuse to render
 # while there is one, cannot drift apart. Reads the environment load_env
-# exported; prints nothing when all four hold. selfhost-media's has a fifth,
+# exported; prints nothing when all four hold. The media VM's has a fifth,
 # the VPN's endpoint port, which nothing here has.
 firewall_values() {
   APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" python3 - <<'FWPY'
@@ -85,7 +85,7 @@ FWPY
 # cannot parse, which then takes reach away and never grants it. An option it
 # cannot parse falls back to its default, and policy_out's is ACCEPT, so the
 # rules end in a drop each way as well as both policies saying so. IPv6 has
-# no accept at all. The grants are selfhost-media's, so the gateway's view of
+# no accept at all. The grants are the media VM's, so the gateway's view of
 # a VM is the same for every one: nothing here signs in to Authentik, but the
 # Pi's 443 is the control smoke.sh opens beside its canary on the Pi's 80,
 # and 3128 is the Squid the host fetches its packages through. Reads the
@@ -176,7 +176,7 @@ backup_lock() {
 # The bridge name is pinned because the firewall accepts and drops container
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
-# for fixed addresses, as selfhost-media's does; nothing here fixes one today,
+# for fixed addresses, as the media VM's does; nothing here fixes one today,
 # since nothing here signs in to Authentik, but an exception the firewall
 # keyed on one could never fall to a container Docker addressed itself.
 # Names stay under 15 characters, the kernel's limit.

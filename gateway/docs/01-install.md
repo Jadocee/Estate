@@ -3,9 +3,9 @@
 ## Bring-up
 
 ```bash
-sudo mkdir -p /opt/gateway && sudo chown $USER: /opt/gateway
-# copy this tree to /opt/gateway
-cd /opt/gateway
+sudo mkdir -p /opt/selfhost && sudo chown $USER: /opt/selfhost
+git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost   # the whole estate; the Pi's part is gateway/
+cd /opt/selfhost/gateway
 make setup
 ```
 
@@ -71,7 +71,7 @@ the volumes `host` creates.
 **Failover is optional, and off in `.env.example`.** With `DNS_VIP` and
 `STANDBY_LAN_IP` empty, the router advertises `PI_LAN_IP`, and the `failover`
 step says so and removes anything an earlier run installed. The standby is a
-Pi Zero 2 W running its own repository, selfhost-gateway-failover.
+Pi Zero 2 W running standby/.
 [07-standby.md](07-standby.md) §8 turns failover on before building it: this
 Pi then holds `DNS_VIP` alone until the standby answers, and `make smoke` says
 "no standby". With `ADGUARD_USER` and `ADGUARD_PASSWORD` set, `failover-setup.sh` also
@@ -194,10 +194,10 @@ Individual steps, when something needs redoing:
   interface pattern it does not recognise, counts as one that may admit, and a
   ruleset it cannot read, such as one with an `insert rule` or an `include`,
   fails every order check as unverified;
-- with a checkout of selfhost-gateway-failover beside this one (or
+- with a checkout of standby/ beside this one (or
   `STANDBY_REPO`), the two agree on image pins, the files they share and
   keepalived's VRRP parameters. Without it the check says "not checked";
-- with a checkout of selfhost-media, selfhost-apps or selfhost-personal
+- with a checkout of media/, apps/ or personal/
   beside this one (or `MEDIA_REPO`, `APPS_REPO`, `PERSONAL_REPO`), that VM's
   published ports are the ones its routes file forwards to, each monitor
   waits for its service's profile and asks its healthcheck's path, each
@@ -301,8 +301,8 @@ changes only what differs:
 
 Every reload ends by naming what `.env` also describes and no script here can
 change: the router, the public DNS records, AdGuard's own settings,
-selfhost-media's copies of Jellyfin's and Homarr's client secrets,
-selfhost-personal's copies of its four, the values every VM's `.env` shares
+the media VM's copies of Jellyfin's and Homarr's client secrets,
+the personal VM's copies of its four, the values every VM's `.env` shares
 with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its address, which
 also needs the router's reservation), and the configuration each device
 already imported.
@@ -453,7 +453,7 @@ Both are questions a client has to answer for itself:
 
 ```bash
 make client-env                     # on the Pi: prints eleven addressing values, nothing secret
-eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"   # on a laptop, wired or wireless
+eval "$(ssh pi 'cd /opt/selfhost/gateway && make -s client-env')"   # on a laptop, wired or wireless
 ./scripts/client-check.sh           # from the same checkout on that laptop
 ```
 
@@ -638,14 +638,14 @@ Authentik would offer `akadmin`'s password to whoever opened
 `https://auth.<domain>/` first. An install that predates it sets any generated
 value, which its `akadmin` never sees. `JELLYFIN_OIDC_CLIENT_SECRET` is the
 secret of Jellyfin's OpenID client, which `access.yaml` declares; the same
-value goes into selfhost-media's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
+value goes into the media VM's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 `make validate` compares the two when that checkout sits beside this one. To
 rotate it, change it in both, then `make reload` here and `make sso` there.
 `HOMARR_OIDC_CLIENT_SECRET` is Homarr's, the dashboard's, likewise: there it
 is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
 `WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` are the personal
-VM's four clients', each copied into selfhost-personal's `.env` under the same
+VM's four clients', each copied into the personal VM's `.env` under the same
 app's name, `ACTUAL_SSO_CLIENT_SECRET` and so on; `make validate` compares
 each pair when that checkout, with its `.env`, sits beside this one, and a
 rotation is `make reload` on both hosts. Every client's secret is held to
@@ -1233,7 +1233,7 @@ make check-tags
 
 Every image in `stacks/` is looked up in its registry and compared with the
 pin, resolving `${AUTHENTIK_TAG}` from `.env`; each VM's images are its own
-repository's, selfhost-media's, selfhost-apps' or selfhost-personal's, whose
+repository's, the media VM's, the apps VM's or the personal VM's, whose
 own `make check-tags` covers them. Deliberate holds are
 reported as held, with the reason, so a clean run means "current or decided"
 rather than "nothing to see". It changes nothing on its own — bumping
@@ -1249,7 +1249,7 @@ for it, Docker Hub's push, the image's creation on GHCR or the Go module
 proxy's, is that many days old; a younger one is reported as waiting (`~`),
 with its age, and a release that cannot be dated as unverified (`?`). The
 admin dashboard's Updates group is this, at three days, for this checkout and
-each VM's checkout beside it, every six hours (below, and
+each VM's directory beside it, every six hours (below, and
 [03-security.md](03-security.md), "The Updates group, from a summary as well").
 
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
@@ -1260,7 +1260,7 @@ sees is a hold that goes stale in silence.
 
 **AdGuard and Unbound are pinned in two repositories.** The standby runs the
 same tags, and a `stacks/dns.yaml` bump is half a change until
-selfhost-gateway-failover's `compose.yaml` carries it too. The standby moves
+the standby's `compose.yaml` carries it too. The standby moves
 first, then this Pi, in the same sitting, because every sync in between fails
 on the version difference ([07-standby.md](07-standby.md) §9.4). `make pull`
 fetches the standby sync's own image too, although `make up` never starts it.
@@ -1441,17 +1441,17 @@ ahead of the code.
      `chain-household`, admit anyone who can sign in; at `mediahub.<domain>`
      Homarr's own sign-in then decides who gets a board;
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
-     `JELLYFIN_OIDC_CLIENT_SECRET`: selfhost-media's docs/02-install.md takes
+     `JELLYFIN_OIDC_CLIENT_SECRET`: media/docs/02-install.md takes
      it from there;
    - Homarr's OpenID client, `homarr`, whose secret is
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
-     `gateway-admins`, the groups Homarr gives boards to: selfhost-media's
+     `gateway-admins`, the groups Homarr gives boards to: the media VM's
      docs/02-install.md takes it from there too;
    - the personal VM's four OpenID clients, `actual`, `ghostfolio`, `wallos`
      and `linkding`, each bound to `personal` alone, whose secrets are
      `ACTUAL_OIDC_CLIENT_SECRET` and its three siblings, with the e-mail
      mapping `Personal email` and Wallos's `Wallos household account`:
-     selfhost-personal's docs take them from there;
+     the personal VM's docs take them from there;
    - the invitation flow. `make invite FOR=<name>` prints a link that works
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
@@ -1520,11 +1520,11 @@ ahead of the code.
    Providers. PLAN.md §0, step 12, has the whole order, the router's
    reservation for `${VM_PERSONAL_HOST}` included.
 
-   An install that served selfhost-media's LDAP outpost, now retired, still
+   An install that served the media VM's LDAP outpost, now retired, still
    holds its outpost, application and provider, made by hand outside the
    blueprints, which nothing removes. Delete each under Applications: the
    outpost first, under Outposts, which also deletes its service account
-   `ak-outpost-<uuid>` and with it the token selfhost-media kept as
+   `ak-outpost-<uuid>` and with it the token media/ kept as
    `AUTHENTIK_LDAP_TOKEN`; then its application, under Applications; then its
    provider, under Providers. If the provider's Bind Flow was made for it,
    rather than `default-authentication-flow`, delete that flow too, under
@@ -1533,8 +1533,8 @@ ahead of the code.
    requires an outpost, and signs in whoever passes its stages, second factor
    or not. Delete any account made only for Jellyfin's LDAP plugin to bind
    with, under Directory, Users, and take `ldap` out of `MEDIA_PROFILES`:
-   `make validate` fails it once the selfhost-media checkout beside it
-   (`../selfhost-media`, or `MEDIA_REPO`) no longer runs it, and without one
+   `make validate` fails it once the media/ directory beside it
+   (`../media`, or `MEDIA_REPO`) no longer runs it, and without one
    only notes that the parity was not checked.
 5. **Cloudflare token** — scoped to `Zone:DNS:Edit` + `Zone:Zone:Read` for
    `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
@@ -1640,9 +1640,9 @@ ahead of the code.
    scenarios and sources seen most and the newest alerts, from a summary
    the schedule step's `gateway-crowdsec-summary.timer` writes every two
    minutes. Its Updates group names, for this Pi and each VM, the pins with a
-   newer release at least three days old, from each repository's own
+   newer release at least three days old, from each directory's own
    `check-tags.sh`, which `gateway-updates-summary.timer` runs every six hours
-   in this checkout and the VMs' checkouts beside it (or where `MEDIA_REPO`,
+   in this checkout and the VMs' directories beside it (or where `MEDIA_REPO`,
    `APPS_REPO` and `PERSONAL_REPO` in `.env` put them); a VM without one
    reads *Not checked*. Nothing needs setting. Add a tool's tile in
    `config/templates/homepage/services.yaml.tmpl` and `make reload`;

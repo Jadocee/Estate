@@ -59,7 +59,7 @@ fi
 # Every container with state runs as PUID:PGID (stacks/extras.yaml), so one
 # owner fits every tree, and restore.sh gives them all back to it. SearXNG and
 # the static tools have none: their writable places are tmpfs, and SearXNG's
-# one file is mounted read-only from config/static. selfhost-media walks its
+# one file is mounted read-only from config/static. media/ walks its
 # data tree by descriptor because many containers mount it whole; here each
 # container mounts its own tree and none mounts CONFIG_ROOT, so nothing that
 # runs as PUID can put a link where these paths lead.
@@ -99,9 +99,9 @@ put_file() {
     echo "Wrote ${path}."
   fi
 }
-put_file /etc/modules-load.d/apps.conf "# selfhost-apps: the firewall's same-bridge drops need it (scripts/host-prep.sh)
+put_file /etc/modules-load.d/apps.conf "# apps/: the firewall's same-bridge drops need it (scripts/host-prep.sh)
 br_netfilter"
-put_file /etc/sysctl.d/90-apps.conf "# selfhost-apps: the firewall's same-bridge drops need it (scripts/host-prep.sh)
+put_file /etc/sysctl.d/90-apps.conf "# apps/: the firewall's same-bridge drops need it (scripts/host-prep.sh)
 net.bridge.bridge-nf-call-iptables = 1"
 modprobe br_netfilter
 sysctl -q -w net.bridge.bridge-nf-call-iptables=1

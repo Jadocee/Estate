@@ -35,7 +35,7 @@ render_trees() {
 
 # The address space of the stack's own networks, every PERSONAL_NETWORKS
 # subnet inside it. One VM's kernel holds it, so it may repeat another VM's;
-# 172.29.0.0/16 keeps it apart from selfhost-media's 172.30.0.0/16 all the
+# 172.29.0.0/16 keeps it apart from the media VM's 172.30.0.0/16 all the
 # same, so that an address read in a log or a rule says which VM it is. No LAN
 # address may fall inside it: Docker would route that address to a bridge
 # rather than to the LAN.

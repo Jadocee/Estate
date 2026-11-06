@@ -3,15 +3,15 @@
 Briefing for any LLM or engineer picking this project up. Read it before
 changing anything. It records what exists and **why**, so that a decision
 already argued through is not quietly reverted by a later change optimising
-for something else. It follows the conventions of selfhost-media's AGENTS.md,
-the sibling it is modelled on, and of selfhost-gateway's, which both serve.
+for something else. It follows the conventions of media/AGENTS.md,
+the sibling it is modelled on, and of the gateway's, which both serve.
 
 ---
 
 ## 1. The goal
 
 The household's utilities for one Proxmox VM on the LAN, behind the Raspberry
-Pi that runs selfhost-gateway. The Pi terminates TLS, authenticates and
+Pi that runs gateway/. The Pi terminates TLS, authenticates and
 routes; this VM runs SearXNG, BentoPDF, IT-Tools and CyberChef, and,
 optionally, PrivateBin, ConvertX and changedetection.io.
 
@@ -234,14 +234,16 @@ never an address at home, and to no container (section 5).
 
 ## 4. Relationship to the gateway
 
-This repository is new. Until 2026-10-09 the gateway carried a placeholder
+This VM is new. Until 2026-10-09 the gateway carried a placeholder
 for this VM, a route `apps.${DOMAIN}` on `chain-admin` to
 `${VM_APPS_HOST}:8080`; that route, its monitor, its tile and its Authentik
 application are gone, replaced by a route per service here. The gateway
-points at this repository, as it does at selfhost-media, and compares what
-it must agree with from its own `validate.sh` whenever this checkout sits
-beside it (`APPS_REPO`, default `../selfhost-apps`); an absent checkout or
-`.env` is a note there, naming what was not compared.
+points at this directory, as it does at media/, and compares what it
+must agree with from its own `validate.sh` whenever this directory sits
+beside it, as in a full clone (`APPS_REPO`, default `../apps`); an absent
+directory or `.env` is a note there, naming what was not compared. This
+was a repository of its own from 2026-10-09 to 2026-11-06, when the owner
+chose one repository for the estate.
 
 The contract, all of it:
 
@@ -311,12 +313,12 @@ behaviour a row describes updates that row in the same commit.
 ## 6. Conventions
 
 - **Comments** convey intent; no narration of what a line obviously does.
-- **Australian English** in prose, and selfhost-media's typography: a
+- **Australian English** in prose, and the media VM's typography: a
   spaced hyphen, never an em dash, and "section N", never a section sign.
 - **Pins** are exact releases; `make check-tags` reports drift, a dated
   tag by its date (section 5), the smoke test's probe included, which it
   reads from `scripts/smoke.sh`'s `PROBE=` line. A tag that names only a
-  line counts once that line has a release: selfhost-personal's Valkey
+  line counts once that line has a release: the personal VM's Valkey
   `9.2-alpine` was a release candidate's alias. Holds live in `HELD` in
   `check-tags.sh`, beside the pin and in section 5; there are none today,
   SearXNG's over the builds of 2026-10-09 having ended with its move on

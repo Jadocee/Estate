@@ -1,4 +1,4 @@
-# Standby resolver for selfhost-gateway
+# Standby resolver for gateway/
 
 A Raspberry Pi Zero 2 W that keeps the LAN's DNS and ad-blocking running when
 the gateway's Pi 4 cannot: AdGuard Home and Unbound at the gateway's exact
@@ -20,13 +20,13 @@ It is called the *standby* in code and prose, never the *backup*, because
 `gateway-backup.timer`).
 
 **The runbook is in the gateway repository:**
-[docs/07-standby.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md) — how the failover
+[docs/07-standby.md](../gateway/docs/07-standby.md) — how the failover
 decides, its timings, planned handover, the acceptance drills, split-brain, and
 the order in which to bump pins. [AGENTS.md](AGENTS.md) records this
 repository's invariants and the decisions behind them; read it before changing
 anything. The five repositories' architecture review, findings and target
 design included, is the gateway's
-[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md).
+[docs/architecture-review.md](../docs/architecture-review.md).
 
 ## Hardware
 
@@ -56,14 +56,14 @@ flowchart TB
   RTR -.->|"advertised, never enforced"| LANC
   LANC -->|"DNS queries"| VIP{"${DNS_VIP}<br/>on ${LAN_IF} of exactly one node"}
 
-  subgraph PI["Raspberry Pi 4, ${PI_LAN_IP} — selfhost-gateway"]
+  subgraph PI["Raspberry Pi 4, ${PI_LAN_IP} — gateway/"]
     direction TB
     KAPI["keepalived<br/>priority 150, preempt_delay 30"]
     PIDNS["gw-adguardhome, gw-unbound"]
     SYNC["gw-adguardhome-sync<br/>gateway-standby-sync.timer, every 15 minutes"]
   end
 
-  subgraph ZERO["Pi Zero 2 W, ${STANDBY_LAN_IP} — this repository"]
+  subgraph ZERO["Pi Zero 2 W, ${STANDBY_LAN_IP} — standby/"]
     direction TB
     KASB["keepalived<br/>priority 100"]
     INP["table inet standby, chain input<br/>policy drop"]
@@ -112,7 +112,7 @@ down they resolve and then fail to connect — only DNS and ad-blocking carry on
 ## Installing
 
 **The gateway first**, as its docs/07-standby.md
-[§8, step 1](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md#8-building-the-standby)
+[§8, step 1](../gateway/docs/07-standby.md#8-building-the-standby)
 has it. With `DNS_VIP` and `STANDBY_LAN_IP` set in the gateway's `.env`, run
 there, in this order:
 
@@ -130,7 +130,7 @@ joins.
 
 Then, on the router: reserve `STANDBY_LAN_IP` to the USB adapter's
 MAC address, and keep `STANDBY_LAN_IP` and `DNS_VIP` out of the DHCP pool
-(the gateway's [docs/05-router.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/05-router.md)).
+(the gateway's [docs/05-router.md](../gateway/docs/05-router.md)).
 Leave the advertised DNS server alone until the end.
 
 1. **Flash** 64-bit Raspberry Pi OS Lite (trixie) with Raspberry Pi Imager. In
@@ -140,14 +140,15 @@ Leave the advertised DNS server alone until the end.
    `DNS_VIP` outside every firewall grant.
 2. **Boot** with the USB Ethernet adapter attached, and SSH in at
    `STANDBY_LAN_IP`, the router's reservation.
-3. **Clone** this repository to `/opt/standby`, owned by the user who will run
-   it:
+3. **Clone** the repository to `/opt/selfhost`, owned by the user who will run
+   it, with `standby/` alone checked out:
 
    ```bash
    sudo apt install git                         # if it is not there
-   sudo install -d -o "$USER" -g "$USER" /opt/standby
-   git clone <this repository's URL> /opt/standby
-   cd /opt/standby
+   sudo install -d -o "$USER" -g "$USER" /opt/selfhost
+   git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+   git -C /opt/selfhost sparse-checkout set standby   # the Zero holds standby/ alone
+   cd /opt/selfhost/standby
    ./scripts/setup.sh                           # creates .env, then stops
    ```
 
@@ -214,8 +215,8 @@ Wi-Fi radio possibly still holding a `LAN_SUBNET` address; `make smoke` reports
    hosts' keys, from a machine that reaches both:
 
    ```bash
-   ssh <standby> cat /opt/standby/tls/adguard.crt |
-     ssh <pi> 'cat > /opt/gateway/standby-adguard.crt && chmod 644 /opt/gateway/standby-adguard.crt'
+   ssh <standby> cat /opt/selfhost/standby/tls/adguard.crt |
+     ssh <pi> 'cat > /opt/selfhost/gateway/standby-adguard.crt && chmod 644 /opt/selfhost/gateway/standby-adguard.crt'
    ```
 
    It stays readable by all: the sync's container reads it as uid 1001.
@@ -233,7 +234,7 @@ Wi-Fi radio possibly still holding a `LAN_SUBNET` address; `make smoke` reports
 5. Confirm: `make failover-status` on the Pi says who holds `DNS_VIP` and
    whether this standby answers; `make smoke` passes on both; `make status`
    here. Then run the acceptance drills in the gateway's
-   [docs/07-standby.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md)
+   [docs/07-standby.md](../gateway/docs/07-standby.md)
    — at the least `make handover` and `make reclaim` on the Pi, with a query
    loop running against `DNS_VIP`.
 
@@ -289,7 +290,7 @@ rendered ruleset and `keepalived --config-test`. What this host cannot check —
 that its pins, Unbound configuration, probes and VRRP parameters match the
 gateway's — the gateway's `make validate` checks against a checkout of this
 repository beside its own, named in `STANDBY_REPO`:
-`STANDBY_REPO=../selfhost-gateway-failover make validate` there. A run that
+`STANDBY_REPO=../standby make validate` there. A run that
 finds no checkout at `STANDBY_REPO` only notes that parity was not checked,
 which fails nothing.
 

@@ -4,7 +4,7 @@
 #   ./scripts/backup-push.sh            push the newest archive, once
 #   ./scripts/backup-push.sh --force    push it again even if it already went
 #
-# Ported from selfhost-gateway's scripts/backup-push.sh. It is its own script
+# Ported from gateway/scripts/backup-push.sh. It is its own script
 # and its own systemd unit rather than a step at the end of backup.sh, for
 # three reasons that all bite:
 #

@@ -4,7 +4,7 @@
 # downstream access point - not on the gateway.
 #
 #   on the Pi:      make client-env        # prints the addressing; nothing secret
-#   on the client:  eval "$(ssh pi 'cd /opt/gateway && make -s client-env')"
+#   on the client:  eval "$(ssh pi 'cd /opt/selfhost/gateway && make -s client-env')"
 #                   ./scripts/client-check.sh [--strict]
 #
 # With TRUSTED_ADMIN_NARROW=1 the Pi refuses SSH from outside ADMIN_SUBNET,

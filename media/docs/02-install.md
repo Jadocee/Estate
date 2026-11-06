@@ -35,8 +35,8 @@ the house, connect WireGuard first.
 
 Check that the shared values agree: `VM_MEDIA_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
-values, in both repositories' `.env`; and `COMPOSE_PROFILES` here must equal
-`MEDIA_PROFILES` there. With this repository checked out beside the
+values, in both directories' `.env`; and `COMPOSE_PROFILES` here must equal
+`MEDIA_PROFILES` there. With this directory beside the
 gateway's, the gateway's `make validate` compares all of them, and fails on a
 difference; it also compares the ports, each monitor's service, profile and
 health path, and Jellyfin's and Homarr's client IDs, secrets and groups.
@@ -69,9 +69,10 @@ And qui's, for the `qui` profile: the route `qui.${DOMAIN}` on
 ## 3. Configure and install
 
 ```bash
-sudo mkdir -p /opt/media && sudo chown "$USER": /opt/media
-git clone https://github.com/Jadocee/selfhost-media.git /opt/media
-cd /opt/media
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set media   # this VM's directory alone
+cd /opt/selfhost/media
 cp .env.example .env && chmod 600 .env
 $EDITOR .env
 ```

@@ -76,17 +76,18 @@ gateway pulled since 2026-10-09 the apps VM's side is already there:
 
 Check that the shared values agree: `VM_APPS_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
-values, in both repositories' `.env`; and `COMPOSE_PROFILES` here must equal
-`APPS_PROFILES` there. With this repository checked out beside the gateway's,
+values, in both directories' `.env`; and `COMPOSE_PROFILES` here must equal
+`APPS_PROFILES` there. With this directory beside the gateway's in the same repository,
 its `make validate` also compares the ports, health paths, monitors and
 profiles.
 
 ## 3. Configure and install
 
 ```bash
-sudo mkdir -p /opt/apps && sudo chown "$USER": /opt/apps
-git clone https://github.com/Jadocee/selfhost-apps.git /opt/apps
-cd /opt/apps
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set apps   # this VM's directory alone
+cd /opt/selfhost/apps
 cp .env.example .env && chmod 600 .env
 $EDITOR .env
 ```

@@ -72,7 +72,7 @@ script moves it to IPv4 alone where it has none (`startup.sh` at 5.10.4).
 
 This VM has one disk, the OS disk above, on the host's SSD; nothing is passed
 through to it. The host's two HDDs are not this VM's: one is the media VM's
-whole, the other the owner's own (selfhost-media's docs/01-proxmox.md,
+whole, the other the owner's own (media/docs/01-proxmox.md,
 section 2).
 
 `CONFIG_ROOT`, `/srv/personal/config` by default, and `BACKUP_DEST`,
@@ -120,14 +120,14 @@ key opens.
 ## 4. Rebuilding the VM
 
 After a lost SSD, or this VM's disk alone, the newest archive off the VM and
-this repository are everything the VM needs:
+this directory are everything the VM needs:
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md);
    skip this after losing the VM alone.
 2. Create this VM again (section 1), with its fixed address, and install
    Docker and the operator's access as docs/02-install.md, section 1, says.
-   Clone the repository to `/opt/personal`, as in docs/02-install.md,
-   section 3.
+   Clone the repository to `/opt/selfhost`, with `personal/` alone checked
+   out, as in docs/02-install.md, section 3.
 3. On the machine that holds the private key, fetch the newest archive,
    decrypt it, and take `.env` out of it if your own copy is gone. The
    remote lists the archives as `personal-<stamp>.tar.gz.age`, beside the
@@ -148,7 +148,7 @@ this repository are everything the VM needs:
    ```bash
    sudo install -d -m 0700 /srv/backup/personal
    sudo mv ~/personal-<stamp>.tar.gz /srv/backup/personal/
-   mv ~/personal.env /opt/personal/.env && chmod 600 /opt/personal/.env
+   mv ~/personal.env /opt/selfhost/personal/.env && chmod 600 /opt/selfhost/personal/.env
    ```
 
    With `BACKUP_OFFBOX_REMOTE` set in that `.env`, the rclone remote it
@@ -165,7 +165,7 @@ this repository are everything the VM needs:
    empty tree:
 
    ```bash
-   cd /opt/personal
+   cd /opt/selfhost/personal
    for s in preflight validate host firewall; do ./scripts/setup.sh --only "$s" || break; done
    ```
 
@@ -216,7 +216,7 @@ table inet personal is written by root on this VM, so whoever takes root here
 can rewrite it, and Docker's rules with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`, exactly as
-selfhost-media prints its own:
+media/ prints its own:
 
 - **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
   `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
@@ -252,7 +252,7 @@ option, would take reach away, never grant it.
    VM's file without `enable: 1` as its firewall off:
 
    ```bash
-   ssh <personal-vm> 'cd /opt/personal && make -s proxmox-firewall' > <vmid>.fw &&
+   ssh <personal-vm> 'cd /opt/selfhost/personal && make -s proxmox-firewall' > <vmid>.fw &&
      grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```

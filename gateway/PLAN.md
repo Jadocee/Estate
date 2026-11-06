@@ -1,11 +1,8 @@
 # PLAN.md
 
-Outstanding work across this repository,
-[selfhost-media](https://github.com/Jadocee/selfhost-media) and the standby's
-repository,
-[selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover),
-after [PR #28](https://github.com/Jadocee/selfhost-gateway/pull/28) was merged
-into `dev` as `e656b4c` on 2026-10-03. It is ordered for an agent to pick up.
+Outstanding work across this directory, [media/](../media) and the
+standby's, [standby/](../standby), after [PR #28](./pull/28) was merged into
+`dev` as `e656b4c` on 2026-10-03. It is ordered for an agent to pick up.
 
 AGENTS.md is the design record and wins wherever the two disagree. This file
 orders work and says when each item is done; it does not restate why a
@@ -14,7 +11,7 @@ decision stands.
 **Status, 2026-10-05.** Every Agent item below is struck: done, or done in
 code with its operator step in section 0. Every Decision is answered and
 recorded in AGENTS.md §5. The agent pass merged into `dev` in all three
-repositories on 2026-10-04 (here PRs #30 and #31, selfhost-media's #10 and
+repositories on 2026-10-04 (here PRs #30 and #31, the media VM's #10 and
 #11, the standby's #1), so the Pi, the Zero and the VM pull it together: the
 gateway's `make validate` checks the standby's and the media repository's
 parity. What is left is the operator's: section 0 orders this pass's steps,
@@ -26,7 +23,7 @@ Zero or the media VM.
 
 ## How to work this plan
 
-- Read AGENTS.md in both repositories first. Their §3 invariants and §5
+- Read AGENTS.md in both directories first. Their §3 invariants and §5
   decisions stand. A change to behaviour a §5 row describes updates that row
   in the same commit.
 - Each item has an owner:
@@ -42,11 +39,11 @@ Zero or the media VM.
   - `./scripts/validate.sh` exits 0 with failover off, and again with
     `DNS_VIP` and `STANDBY_LAN_IP` both set.
   - Every new check is shown failing on a crafted input (AGENTS.md §6).
-  - With selfhost-media checked out at `../selfhost-media` and the standby at
-    `../selfhost-gateway-failover` (or `MEDIA_REPO` and `STANDBY_REPO` set),
+  - With media/ checked out at `../media` and the standby at
+    `../standby` (or `MEDIA_REPO` and `STANDBY_REPO` set),
     `validate.sh` also checks both parities; run it that way for anything
-    either reads. The same goes for selfhost-apps and selfhost-personal, at
-    `../selfhost-apps` and `../selfhost-personal` (or `APPS_REPO` and
+    either reads. The same goes for apps/ and personal/, at
+    `../apps` and `../personal` (or `APPS_REPO` and
     `PERSONAL_REPO`).
 - A test `.env`: in a scratch worktree, run `./scripts/setup.sh --only env`,
   then give `DOMAIN`, `WG_HOST`, `ACME_EMAIL` and `CF_DNS_API_TOKEN`
@@ -126,7 +123,7 @@ In this order. Each step names where its detail lives.
 7. **AdGuard** (B4): `make adguard-filters`, then read
    `/control/filtering/status` (docs/07-standby.md §11, drill 9): one enabled
    AdGuard DNS filter.
-8. **On the media VM** (selfhost-media): retire the LDAP outpost as its
+8. **On the media VM** (media/): retire the LDAP outpost as its
    docs/05-operations.md, "A VM that ran the LDAP outpost", gives: remove
    `ldap` from `COMPOSE_PROFILES` and `AUTHENTIK_LDAP_TOKEN` from `.env`,
    then `make reload` (it removes the outpost's container), and uninstall
@@ -149,7 +146,7 @@ In this order. Each step names where its detail lives.
     reach the new `access.log`. Then `make validate` and `make smoke` on the
     Pi, the Zero and the VM; `./scripts/client-check.sh` from a LAN client;
     and report anything that differs from AGENTS.md as a §8 row or a fix.
-11. **Homarr, the household's dashboard** (selfhost-media's
+11. **Homarr, the household's dashboard** (the media VM's
     docs/02-install.md, "Homarr"). Step 3's `make reload` already rendered
     its route on `chain-household` and applied its two Authentik
     applications. On the media VM: pull, `apt install python3-yaml`, copy the
@@ -160,7 +157,7 @@ In this order. Each step names where its detail lives.
     `PUID`, `docker logs media-homarr` has no permission error, and
     `make smoke` passes. Then on the Pi add `homarr` to `MEDIA_PROFILES`,
     `make reload` (Uptime Kuma watches it from then on) and `make validate`
-    with the media checkout beside, which compares the secret, the client ID,
+    with the media directory beside, which compares the secret, the client ID,
     the issuer and the groups. Last, from a LAN client and from a phone on
     WireGuard, open `https://mediahub.${DOMAIN}`: Authentik asks for the second
     factor, a household account lands on the media board and an
@@ -168,7 +165,7 @@ In this order. Each step names where its detail lives.
     (the browser's network panel, or Traefik's access log for `homarr@file`),
     Homarr's sign-out lands on Authentik's "logged out" page, and
     `./scripts/client-check.sh` finds Homarr's MCP endpoints refused.
-12. **The apps and personal VMs** (selfhost-apps and selfhost-personal, whose
+12. **The apps and personal VMs** (apps/ and personal/, whose
     own docs take each VM from its Proxmox install). Before pulling, add to the
     Pi's `.env`: `VM_PERSONAL_HOST=192.168.0.23`, with its router reservation
     and its exclusion from the DHCP pool (docs/05-router.md); `APPS_PROFILES=`
@@ -184,12 +181,12 @@ In this order. Each step names where its detail lives.
     `personal` by hand (Directory, Groups, `personal`, Add existing user),
     and once each partner's e-mail address is confirmed as theirs, set
     `email_verified: true` in that account's attributes. Then build each VM
-    from its repository, copying the four secrets into selfhost-personal's
+    from its repository, copying the four secrets into the personal VM's
     `.env` as `ACTUAL_SSO_CLIENT_SECRET` and the rest, and each VM's
     `COMPOSE_PROFILES` back into `APPS_PROFILES` and `PERSONAL_PROFILES`
-    here. Last, `make reload` and `make validate` with both checkouts beside,
+    here. Last, `make reload` and `make validate` with both directories beside,
     which compares their ports, monitors, shared values and clients. Clone
-    each to `/opt/selfhost-apps` and `/opt/selfhost-personal`, and give each
+    each to `/opt/selfhost/apps` and `/opt/selfhost/personal`, and give each
     a `.env` of only the lines the comparison reads, at mode 600 — never a
     copy of the VM's whole file, whose database passwords, `MONICA_APP_KEY`,
     never-expiring `HOUSEHOLD_TOKEN` and any end-to-end test passwords have
@@ -208,7 +205,7 @@ In this order. Each step names where its detail lives.
 None of the 82 fixes in PR #28 has run on the hardware. Section 0 extends
 this list; anything that needs live evidence waits for it.
 
-On the Pi, after pulling `dev` into `/opt/gateway`:
+On the Pi, after pulling `dev` into `/opt/selfhost/gateway`:
 
 - [ ] Set `AUTHENTIK_BOOTSTRAP_PASSWORD` in `.env` (`openssl rand -base64 24`).
       Every Compose command stops without it.
@@ -270,15 +267,15 @@ in the commit that names the ID.
 
 ---
 
-## 3. Agent: selfhost-media follow-ups
+## 3. Agent: media/ follow-ups
 
 | ID | Owner | Item | Status |
 | --- | --- | --- | --- |
 | ~~M1~~ | Agent | `sso-<username>` accounts and the rule against local `sso-` names were undocumented | Done: docs/03-services.md and the media AGENTS.md §4 contract |
 | ~~M2~~ | Agent | Nothing failed on a local `sso-…` account | Done: `jellyfin-sso.sh --check` fails one, and its converge seals each single-sign-on account with a random password |
 | ~~M3~~ | Decision | The LDAP outpost | Answered (D5): retired in both repositories; the operator deletes the hand-made provider (section 0 steps 6 and 8) |
-| M4 | Operator | Gateway parity with the media `.env` | `make validate` on the gateway, with `../selfhost-media` and its real `.env`, compares the client ID, secret and groups, and passes |
-| ~~M5~~ | Agent | selfhost-media's scripts had not been audited | Done: two lenses per script group; 65 findings confirmed by a verifier that had not reported them, and five more by the fix stage, which had not either; all 70 fixed, each reproduced again before its fix; the audit and every finding are recorded in its AGENTS.md §8 |
+| M4 | Operator | Gateway parity with the media `.env` | `make validate` on the gateway, with `../media` and its real `.env`, compares the client ID, secret and groups, and passes |
+| ~~M5~~ | Agent | the media VM's scripts had not been audited | Done: two lenses per script group; 65 findings confirmed by a verifier that had not reported them, and five more by the fix stage, which had not either; all 70 fixed, each reproduced again before its fix; the audit and every finding are recorded in its AGENTS.md §8 |
 | ~~M6~~ | Agent | autobrr's seeding limits were not read | Done: `qbittorrent-seeding.sh` reads autobrr's actions through `AUTOBRR_API_KEY` |
 | ~~M7~~ | Standing | The LDAP outpost's tag moving with `AUTHENTIK_TAG` | Moot: the outpost is retired (D5) |
 
@@ -345,9 +342,9 @@ All answered on 2026-10-03 and recorded in AGENTS.md §5.
 
 ---
 
-## 7. Operator: outside both repositories
+## 7. Operator: outside the repository
 
-These settings cannot be rendered or validated from either checkout. Recheck
+These settings cannot be rendered or validated from either directory. Recheck
 them after any router firmware update or Omada re-adoption.
 
 | Where | Task | Reference |

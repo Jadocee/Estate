@@ -1,7 +1,7 @@
-# The media VM runs selfhost-media. Its optional services are Compose
+# The media VM runs media/. Its optional services are Compose
 # profiles there, and this file cannot see which are on, so every route is
 # here: one whose service is off answers 502. validate.sh compares these ports
-# with the ones selfhost-media publishes when that checkout sits beside this one.
+# with the ones media/ publishes, beside this directory in the repository.
 http:
   routers:
     jellyfin:

@@ -40,7 +40,7 @@ apart, and docs/06-household.md, section 9, gives the steps, the job's own
 tests at the new version among them.
 
 The gateway's admin dashboard reads the same check: a timer on the Pi runs
-this repository's `scripts/check-tags.sh --json --min-age 3` and shows which
+this directory's `scripts/check-tags.sh --json --min-age 3` and shows which
 pins have an update at least three days old. `--min-age DAYS` counts a newer
 release only once it was published that many days before, and reports a pin
 whose newer releases are all younger as waiting, not behind; `--json` prints
@@ -188,7 +188,7 @@ either.
 in an app but not a lost disk. Set both of these, and the `schedule` step
 installs `personal-backup-push.timer`, which encrypts each night's newest
 archive whole and copies it off at about 03:50, after the backup and once
-selfhost-apps' own push and selfhost-media's backup have started (Timers,
+the apps VM's own push and the media VM's backup have started (Timers,
 below):
 
 ```bash
@@ -267,10 +267,10 @@ the compromise.
 the household mirror's when their settings are off, so none keeps firing on
 a setting that is gone; `make smoke` fails a timer `.env` asks for that is
 not waiting, and one it does not ask for that is. The backup's time keeps
-clear of selfhost-apps' backup at about 02:40 and selfhost-media's at about
+clear of the apps VM's backup at about 02:40 and the media VM's at about
 03:15, each with its own twenty minutes, on the same host's one disk. The
-push's starts after selfhost-apps' own push, 03:30 to 03:50, which shares
-the house's uplink, and after selfhost-media's backup, 03:15 to 03:35, has
+push's starts after the apps VM's own push, 03:30 to 03:50, which shares
+the house's uplink, and after the media VM's backup, 03:15 to 03:35, has
 begun reading that disk; it waits for this VM's backup in any case. A
 unit waiting for a Docker that never reports itself started gives up
 fifteen minutes after its own bound, and its alert says so.

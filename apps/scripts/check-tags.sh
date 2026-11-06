@@ -2,7 +2,7 @@
 # Reports which pinned images have moved on upstream. It changes nothing:
 # bumping a tag is a decision, recorded in AGENTS.md, not a chore.
 #
-# selfhost-media's scripts/check-tags.sh, itself adapted from the gateway's,
+# media/scripts/check-tags.sh, itself adapted from the gateway's,
 # less its Jellyfin plugin pins, and with one addition: a tag that is a
 # release date, alone or followed by the commit it was built from, is ordered
 # by that date. SearXNG tags every merge as 2026.9.23-3cd69d30e, and IT-Tools
@@ -38,7 +38,7 @@
 #   check-tags.sh --json          one JSON document on stdout and nothing
 #                                 else, exit 0 whatever it reports: the admin
 #                                 dashboard on the Pi runs --json --min-age 3
-#                                 from a checkout beside the gateway's
+#                                 from the Pi's clone, beside gateway/
 #
 # With --min-age, a pin's newer releases are dated newest first until one is
 # old enough. Docker Hub's tag list carries every date; anything else is a
@@ -280,7 +280,7 @@ def lead(t):
 def released(t, tags, pin):
     """Whether a tag names a release. One with fewer leading parts than the
     pin is an alias that moves with its line, and names a release only once
-    the line has one, as many parts long and no pre-release: selfhost-personal
+    the line has one, as many parts long and no pre-release: personal/
     found valkey/valkey 9.2-alpine to be 9.2.0-rc1-alpine, digest for digest,
     on 2026-10-10, when 9.2 had no release."""
     if len(lead(t)) >= len(pin):
@@ -563,7 +563,7 @@ for image in (l.strip() for l in sys.stdin):
         behind += 1
 
 if JSON:
-    print(json.dumps({"repo": "selfhost-apps", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
+    print(json.dumps({"repo": "apps", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
                      ensure_ascii=False, indent=1))
     sys.exit(0)
 print()

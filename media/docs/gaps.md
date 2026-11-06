@@ -368,7 +368,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `make backup`, archives it as the newest, which the drill then checks
     and the prune counts. The gateway's `restore.sh` records an unfinished
     restore in `/var/lib/gateway-restore/unfinished` and refuses a backup
-    while it stands; this repository's does not. Found closing item 13;
+    while it stands; this directory's does not. Found closing item 13;
     the lock keeps a backup from running beside a restore, not after one
     that failed.
 29. **`plugin_assemblies` and `jellyfin_plugin` follow a link in the middle
@@ -382,8 +382,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     DNATs a connection from any bridge to the VM's own address, forwards it
     to the app's bridge and accepts it there; the forward chain accepted the
     Pi's DNAT'd connections from `LAN_IF` and dropped the rest of the LAN,
-    and said nothing of one from a bridge. selfhost-personal and
-    selfhost-apps, built from this design, found it in theirs. Here, with
+    and said nothing of one from a bridge. personal/ and
+    apps/, built from this design, found it in theirs. Here, with
     the rendered template in scratch namespaces, nine flows from containers
     opened a published port, Jellyfin's address to Homarr's 7575 and
     Homarr's to Sonarr's 8989 among them, round the gateway's forward
@@ -430,7 +430,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (section 3, invariants 9 and 12), and the Proxmox walk visits every
     address a rule names, each in its own family (invariant 11); the 51
     templates and five Proxmox files each fail now (section 8). One part
-    stays open, as in selfhost-personal: `make firewall` loads the file
+    stays open, as in personal/: `make firewall` loads the file
     without `validate.sh`, so a template edited to flush the ruleset is
     refused only where `validate.sh` runs - `make validate`, `setup`,
     `reload`, `up`, `restart` and `update`.
@@ -540,8 +540,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Encrypt were not run. Nor were its time zones without tzdata, its
     hardlink cross-seeding, or its automations and backups against real
     torrents.
-45. **The architecture review's findings are open** (selfhost-gateway's
-    docs/11-architecture-review.md, 2026-11-06). The first is this VM's:
+45. **The architecture review's findings are open** (the gateway's
+    docs/architecture-review.md, 2026-11-06). The first is this VM's:
     its nightly archives sit on the Proxmox host's own HDD and never leave
     it, where the gateway, apps and personal can each push theirs off-site,
     encrypted, once given a remote (F1), so one disk or host failure loses

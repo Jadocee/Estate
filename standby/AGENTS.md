@@ -2,14 +2,14 @@
 
 Briefing for any LLM or engineer picking up the standby resolver. Read this,
 and the gateway's
-[AGENTS.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/AGENTS.md),
+[AGENTS.md](../gateway/AGENTS.md),
 before changing anything. It records not just what exists but **why**, so that decisions
 already argued through are not silently reverted by a later agent optimising
 for something else — memory, convenience, or symmetry with the gateway.
 
 The runbook — mechanism, timings, handover, acceptance drills, split-brain and
 the pin-bump order — is the gateway's
-[docs/07-standby.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/07-standby.md).
+[docs/07-standby.md](../gateway/docs/07-standby.md).
 It is not repeated here.
 
 ---
@@ -56,8 +56,8 @@ LAN clients ── the router's DHCP advertises DNS_VIP, and only DNS_VIP
    ▼
 DNS_VIP 192.168.0.53 ── on exactly one node, moved by keepalived
    │                     (VRRP v2, unicast, VRID 53, advert_int 1, TTL 255)
-   ├─ Pi 4       192.168.0.2   priority 150, preempt_delay 30   selfhost-gateway
-   └─ Zero 2 W   192.168.0.3   priority 100                     this repository
+   ├─ Pi 4       192.168.0.2   priority 150, preempt_delay 30   gateway/
+   └─ Zero 2 W   192.168.0.3   priority 100                     standby/
         │
         ├── nftables ─ table inet standby    default-drop input and forward
         ├── keepalived + /etc/keepalived/dns-health.sh (adguard, unbound, clock)
@@ -93,7 +93,7 @@ Four things live outside Docker because they must: the nftables table,
 keepalived and its probe script, the static address under systemd-networkd,
 and the timers. Each is installed by a script in `scripts/`, never by hand.
 
-The other half lives in selfhost-gateway: the Pi's keepalived and its handover
+The other half lives in gateway/: the Pi's keepalived and its handover
 flag, `gateway-standby-sync.timer` and `scripts/standby-sync.sh`, the gateway
 firewall's VRRP accept and the drops that make `PI_LAN_IP` mean something here,
 and the parity check in its `validate.sh`.
@@ -254,7 +254,7 @@ updates that row in the same commit.
 ## 6. Conventions
 
 The gateway's
-[AGENTS.md §6](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/AGENTS.md#6-conventions)
+[AGENTS.md §6](../gateway/AGENTS.md#6-conventions)
 applies here unchanged: a check must be able to fail, and one that could not run says so
 and never counts as a pass; a diagram is drawn from real names, with no
 hard-coded colours, and never blurs enforced into advertised; third-party
@@ -262,7 +262,7 @@ options are verified against the pinned version's own source; comments convey
 intent, not narration; Australian English; secrets come from `.env` only;
 optional features are guarded rather than commented out.
 
-What is particular to this repository:
+What is particular to this directory:
 
 - **Naming**: containers `sb-*`, networks and volumes `sb_*`, units
   `standby-*`, the table `inet standby`, the compose project `standby`. The word
@@ -304,8 +304,8 @@ sudo ./scripts/validate.sh  # on the Zero: adds nft -c and keepalived --config-t
 make smoke                  # on the Zero, after the change is live
 ```
 
-Then, in the gateway checkout beside this one, run
-`STANDBY_REPO=../selfhost-gateway-failover make validate`: parity with the
+Then, in the gateway directory beside this one, run
+`STANDBY_REPO=../standby make validate`: parity with the
 gateway is checked only there, and a run that finds no checkout at
 `STANDBY_REPO` only notes that it did not check, which fails nothing. Firewall
 changes go through `make firewall`, which auto-reverts after 120 seconds
@@ -331,7 +331,7 @@ there. Read it when something fails that this page does not explain.
 
 ## 9. Deployment target
 
-- **`/opt/standby`** on the Raspberry Pi Zero 2 W, owned by the user who runs
+- **`/opt/selfhost/standby`** on the Raspberry Pi Zero 2 W, owned by the user who runs
   `setup.sh`, who is in the `docker` group.
 - The units `schedule.sh` writes (`standby-watch.*`, `standby-smoke.*`,
   `standby-heartbeat.*`, `standby-alert@.service`) name the checkout by absolute path. keepalived runs
@@ -349,7 +349,7 @@ there. Read it when something fails that this page does not explain.
   `nftables`, `keepalived`, timesyncd and journald,
   `/etc/systemd/resolved.conf.d/99-standby.conf` where resolved is installed,
   `/var/lib/standby-alert/` and `/var/lib/standby-heartbeat/`.
-- **The gateway** — selfhost-gateway on the Pi 4 — holds the other half: its
+- **The gateway** — gateway/ on the Pi 4 — holds the other half: its
   keepalived at 150 with the handover flag, the sync and `STANDBY_ADGUARD_*`,
   the parity check, and the runbook.
 - **The router** holds what no script here can set: the `STANDBY_LAN_IP`

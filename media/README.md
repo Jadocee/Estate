@@ -1,7 +1,7 @@
-# selfhost-media
+# media/
 
 The media stack for the Proxmox VM behind
-[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): Jellyfin, the
+[gateway/](../gateway): Jellyfin, the
 \*arr apps and their helpers, with every indexer, tracker and subtitle lookup
 leaving through a commercial WireGuard tunnel, and nothing reachable except
 through the gateway on the Pi. The gateway publishes nothing to the internet:
@@ -9,7 +9,7 @@ from outside the house, the stack is reached over WireGuard, under the private
 `${DOMAIN}`. Jellyfin signs its users in through the gateway's Authentik, with
 a second factor, and a television or phone app by Quick Connect.
 
-The gateway authenticates, terminates TLS and routes; this repository runs
+The gateway authenticates, terminates TLS and routes; this directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
 assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
 that the download side has no path to the internet but the tunnel.
@@ -139,9 +139,10 @@ On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
 installed and the operator in the `docker` group:
 
 ```bash
-sudo mkdir -p /opt/media && sudo chown "$USER": /opt/media
-git clone https://github.com/Jadocee/selfhost-media.git /opt/media
-cd /opt/media
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set media   # this VM's directory alone
+cd /opt/selfhost/media
 cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup
 ```
@@ -204,15 +205,15 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 ## Relationship to the gateway
 
 The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is selfhost-gateway's
-[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md);
+ranked and the design to grow into, is the gateway's
+[docs/architecture-review.md](../docs/architecture-review.md);
 those that reach this VM are AGENTS.md section 7, item 45.
 
-The gateway's routes and their chains are in selfhost-gateway's
+The gateway's routes and their chains are in the gateway's
 `config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
 `*.${DOMAIN}` to the Pi, in its AdGuard; its
 `make validate` compares the ports those routes use with the ones this stack
-publishes whenever this repository is checked out beside it, and its
+publishes with this directory beside it, in the same repository, and its
 monitors' health paths and profiles with this stack's services. The two share
 four values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under

@@ -19,7 +19,7 @@ docs/records.md; the rest are AGENTS.md's.
    broad: `docker0` is accepted, deliberately — one named interface, not a
    pattern, and where an ad-hoc `docker run` lands. Nothing in this deployment
    uses it. The media VM's `iifname "br-*"` went with `vms/media/`:
-   selfhost-media declares its five networks, pins their bridge names the same
+   media/ declares its five networks, pins their bridge names the same
    way, and drops every other bridge in `forward`.
 2. **IPv6 stays off end to end, by decision** — see §5's IPv6 row. It is
    disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables,
@@ -39,7 +39,7 @@ docs/records.md; the rest are AGENTS.md's.
 3. ~~**Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
    would remove it.~~ **Closed, in a different shape, and optional** — see §5
-   and docs/07-standby.md. A Pi Zero 2 W running `selfhost-gateway-failover`
+   and docs/07-standby.md. A Pi Zero 2 W running `standby/`
    takes `${DNS_VIP}`, the one address the router advertises, whenever this
    Pi's AdGuard, Unbound or clock fail, and reports that it has. The shape
    proposed here was rejected on both counts: two advertised resolvers, and a
@@ -101,7 +101,7 @@ docs/records.md; the rest are AGENTS.md's.
    `client_ip`, and no source outside the whitelist reaches Authentik, the
    DMZ included, so it could ban no one (run: no decision for LAN, VPN or
    bridge addresses, a ban for a DMZ one as the control). The exception was
-   selfhost-media's LDAP outpost, which names whoever binds: a media-VM
+   the media VM's LDAP outpost, which names whoever binds: a media-VM
    container, reaching the Pi only as `${VM_MEDIA_HOST}`, so neither bouncer
    could act on its ban. Authorship is no boundary either:
    `crowdsecurity/base-http-scenarios` already installs `ltsich/http-w00tw00t`,
@@ -708,7 +708,7 @@ docs/records.md; the rest are AGENTS.md's.
     instead; pruning by the day a directory names, not its mtime, would remove
     a recreated one at the next run. None of these is done.
 28. **Homarr's sign-out ends Homarr's session and the outpost's, not
-    Authentik's.** selfhost-media sends it to
+    Authentik's.** media/ sends it to
     `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends
     the outpost's sessions for `mediahub` and the provider's tokens and shows
     Authentik's "logged out" page, as §7a item 5 reads from 2026.8.3's source;
@@ -719,9 +719,9 @@ docs/records.md; the rest are AGENTS.md's.
     open turns the board's fetches into redirects until the page is loaded
     again, and Homarr reads an account's groups only at sign-in, so a member
     removed from `jellyfin-users` keeps that board until Homarr's session
-    ends, up to the 12 hours selfhost-media sets. The sign-out was run
+    ends, up to the 12 hours media/ sets. The sign-out was run
     against Authentik 2026.8.3 with the blueprints applied and a stand-in
-    for Homarr's image (selfhost-media AGENTS.md section 8): Homarr's
+    for Homarr's image (media/ AGENTS.md section 8): Homarr's
     Log-out landed on Authentik's "You've logged out of Homarr forward auth"
     page, which offers "Log out of authentik", and the next load of the
     dashboard, then at `home.${DOMAIN}`, signed straight back in with no
@@ -841,7 +841,7 @@ docs/records.md; the rest are AGENTS.md's.
     `security-headers` for those routes would restore the frames; it is a
     decision about one header on one chain, not taken.
 37. **The sibling parity was first proved against checkouts still being
-    built.** The real selfhost-apps and selfhost-personal have no `.env`, as
+    built.** The real apps/ and personal/ have no `.env`, as
     no checkout does, so their shared values, profiles and client secrets
     are compared only in scratch copies given one (§7b). Their docs exist
     now, and docs/08-proxmox.md section 10 matches them: each VM's
@@ -849,7 +849,7 @@ docs/records.md; the rest are AGENTS.md's.
     prints Proxmox's firewall. Its reading has limits worth knowing: a
     service's scopes are compared only where it sets a variable ending in
     `SCOPE` or `SCOPES`, so Actual's fixed `openid email profile` is not
-    read, while linkding's default is, since selfhost-personal names it as
+    read, while linkding's default is, since personal/ names it as
     `OIDC_RP_SCOPES` for this comparison; a routed service that names
     another route's host in its environment fails, which none does today but
     a future cross-link would; and a healthcheck that names no
@@ -901,7 +901,7 @@ docs/records.md; the rest are AGENTS.md's.
     are readable by code running as Dozzle, or as root on the Pi, as the
     Pi's own containers' environments already are through its socket proxy.
     The media VM's proxy refusing inspect broke the agent's view of every
-    container, health and ports included (selfhost-media AGENTS.md section
+    container, health and ports included (media/ AGENTS.md section
     5). A secret passed to a container as a file does not travel: since
     2026-10-17 the VPN's private key reaches gluetun so, a file only root
     reads on the VM, and the rest could follow where their images read one.
@@ -936,7 +936,7 @@ docs/records.md; the rest are AGENTS.md's.
     work SSID on the household's new Omada EAP723. Six are open, and nothing
     is built.
 43. **The architecture review's findings are open**
-    (docs/11-architecture-review.md, 2026-11-06). Twelve, ranked; the design
+    (docs/architecture-review.md, 2026-11-06). Twelve, ranked; the design
     itself stands. Those that reach this Pi: the host's operating system is
     outside the repository, with no unattended security updates and no SSH
     policy but the firewall's (F2); nothing runs `validate.sh` or `smoke.sh`
@@ -944,7 +944,7 @@ docs/records.md; the rest are AGENTS.md's.
     Kuma is rebuilt here at deploy (F4); the Pi is a single point of failure
     for all but DNS, its restore never timed (F6); this file mixes current
     state with its history (F7); Dozzle's and the standby's versions are held
-    equal by reading sibling checkouts (F9); status is up or down only (F10);
+    equal by reading sibling directories (F9); status is up or down only (F10);
     and secrets reach containers through the environment (F11). §5 of that
     page is the path, §6 what is the owner's to decide. Each closes as its
     remedy lands, as the gaps above do.

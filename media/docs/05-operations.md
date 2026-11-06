@@ -24,7 +24,7 @@ make smoke
 was published DAYS days ago or more, and reports a pin whose newer releases
 are all younger as waiting; `--json` prints the same as one JSON document
 and exits 0. The Pi's admin dashboard runs it that way, as
-`--json --min-age 3` from a checkout beside the gateway's, and shows which
+`--json --min-age 3` from a directory beside the gateway's, and shows which
 pins have an update at least three days old (2026-10-23).
 
 linuxserver rebuilds a release tag weekly with its base image's security
@@ -283,7 +283,7 @@ while Docker fails to start, and every twenty while it hangs.
 | `make smoke` says `VM_MEDIA_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6); the VM's **Firewall > Log** names what was dropped |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
-| `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (selfhost-gateway's AGENTS.md section 8) |
+| `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (gateway/AGENTS.md section 8) |
 | `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/dozzle-pair/..." | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
 | `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing"; or `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/wireguard_private_key" | The host step has not run since this checkout moved gluetun's key into a file, or `.env`'s `WIREGUARD_PRIVATE_KEY` is empty, which `make validate` names. `make reload` writes it and recreates gluetun on it |
 | The gateway's Dozzle lists no container of this VM, or shows it gone | The agent refuses its pair: the two `.env` files differ, or one side has not run `make reload` since the pair changed. The gateway's `make validate` compares them, and its `make smoke` asks the agent; `make smoke` here says whether the agent serves this `.env`'s pair. Or `logs` is off here and on in the gateway's `MEDIA_PROFILES` |
@@ -384,9 +384,10 @@ rm -f "${hdr}"
 
 ## Migrating from the old stack
 
-The old `compose.yml` (in this repository's history, before commit `826935d`)
-kept each app's state in `/srv/docker/data/media/<app>/config` and mounted
-`/mnt/hdd1/media` at `/data` for the \*arrs and at `/media` for Jellyfin.
+The old `compose.yml` (in this directory's history, before commit `b93374c`,
+which was `826935d` in the media VM's own repository) kept each app's state
+in `/srv/docker/data/media/<app>/config` and mounted `/mnt/hdd1/media` at
+`/data` for the \*arrs and at `/media` for Jellyfin.
 
 1. **Stop the old stack**, and back up both trees.
 2. **Library.** Mount the old disk at `DATA_ROOT`, without formatting it

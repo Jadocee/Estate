@@ -2,7 +2,7 @@
 # Reports which pinned images have moved on upstream. It changes nothing:
 # bumping a tag is a decision, recorded in AGENTS.md, not a chore.
 #
-# Ported from selfhost-media's scripts/check-tags.sh, which adapted the
+# Ported from media/scripts/check-tags.sh, which adapted the
 # gateway's: the platform asserted is linux/amd64, which the VM is; GHCR tag
 # lists are paged; a candidate on GHCR counts only once its image is dated
 # newer than the pin's; and on linuxserver only its build tags count. Three
@@ -65,7 +65,7 @@ cd "${ROOT}" || exit 1
 command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
 # The smoke test's probe is named in no stack file, so its pin is read from
-# the line scripts/smoke.sh keeps it on, as selfhost-apps reads its own.
+# the line scripts/smoke.sh keeps it on, as apps/ reads its own.
 # Without that line, the probe is reported as unverified rather than left out
 # unseen.
 probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
@@ -531,7 +531,7 @@ for entry in built_here:
         entry["note"] += ", and it does not hold"
 
 if JSON:
-    print(json.dumps({"repo": "selfhost-personal", "checked": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    print(json.dumps({"repo": "personal", "checked": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
                       "min_age_days": MIN_AGE, "pins": PINS}, indent=2))
     sys.exit(0)
 print()

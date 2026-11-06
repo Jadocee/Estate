@@ -2,7 +2,7 @@
 
 A Raspberry Pi Zero 2 W answers the LAN's DNS whenever this Pi cannot. It runs
 a second repository,
-[selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover),
+[standby/](../../standby),
 and this page is the runbook for both: the mechanism, who owns what, how to
 maintain the pair, how it fails, and the drills that prove it works. The
 standby's own README covers its install order and its make targets and points
@@ -87,7 +87,7 @@ flowchart TB
   DMZH -->|"ENFORCED by gateway.nft:<br/>the DMZ resolves here or nowhere"| PAG
   STAT -->|"configured: ${PI_LAN_IP}, never moves"| PAG
 
-  subgraph PI["Pi 4 — selfhost-gateway, ${PI_LAN_IP}"]
+  subgraph PI["Pi 4 — gateway/, ${PI_LAN_IP}"]
     direction TB
     PKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 150, preempt_delay 30<br/>adguard −120, unbound −60, clock −60, handover −100"]
     PAG["gw-adguardhome<br/>on ${PI_LAN_IP}:53 and ${DNS_VIP}:53"]
@@ -96,7 +96,7 @@ flowchart TB
     PAG -->|"upstream 172.28.1.53:53"| PUB
   end
 
-  subgraph SB["Pi Zero 2 W — selfhost-gateway-failover, ${STANDBY_LAN_IP}"]
+  subgraph SB["Pi Zero 2 W — standby/, ${STANDBY_LAN_IP}"]
     direction TB
     SKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 100, no preempt_delay<br/>adguard −90, unbound −60, clock −60"]
     SAG["sb-adguardhome<br/>on ${STANDBY_LAN_IP}:53, ${DNS_VIP}:53<br/>and HTTPS on ${STANDBY_LAN_IP}:3443"]
@@ -533,7 +533,7 @@ volumes, load the firewall with `make firewall`, and resume with
 
 The order lives in the standby's own `scripts/setup.sh`
 (`./scripts/setup.sh --list`), and its
-[README](https://github.com/Jadocee/selfhost-gateway-failover#readme) walks
+[README](../../standby#readme) walks
 through it. What surrounds it:
 
 1. **This Pi first.** `make setup` has run, with failover off, and the router
@@ -568,7 +568,7 @@ through it. What surrounds it:
 3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
    the Compose plugin **by hand, from Docker's Debian repository**. The
    standby's `host-prep.sh` prints the commands and never installs Docker
-   itself. Clone `selfhost-gateway-failover` and run `make setup`. It stops
+   itself. Clone `standby/` and run `make setup`. It stops
    after creating `.env`. `DOMAIN`, `LAN_SUBNET`, `ROUTER_IP`, `PI_LAN_IP`,
    `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET`, `IOT_SUBNET` and `TZ` can be
    copied from this Pi's `.env`, and the first eight must match it exactly,
@@ -595,11 +595,11 @@ through it. What surrounds it:
    which checks both hosts' keys, from a machine that reaches both:
 
    ```bash
-   ssh <standby> cat /opt/standby/tls/adguard.crt |
-     ssh <pi> 'cat > /opt/gateway/standby-adguard.crt && chmod 644 /opt/gateway/standby-adguard.crt'
+   ssh <standby> cat /opt/selfhost/standby/tls/adguard.crt |
+     ssh <pi> 'cat > /opt/selfhost/gateway/standby-adguard.crt && chmod 644 /opt/selfhost/gateway/standby-adguard.crt'
    ```
 
-   Set `STANDBY_ADGUARD_CERT=/opt/gateway/standby-adguard.crt`. The file is
+   Set `STANDBY_ADGUARD_CERT=/opt/selfhost/gateway/standby-adguard.crt`. The file is
    public and must stay readable by all: the sync's container reads it as
    uid 1001. `make validate` prints its SHA-256 fingerprint, which must match
    the one the standby's `adguard-setup.sh` printed; nothing else tells a
@@ -613,16 +613,15 @@ through it. What surrounds it:
    make smoke
    ```
 
-5. **Parity.** Wherever both repositories are checked out side by side, run
-   `make validate` there. That can be a workstation, or this Pi with a second
-   checkout beside `/opt/gateway`. `validate.sh` looks for it at
-   `../selfhost-gateway-failover`, where a plain `git clone` puts it, and
-   `STANDBY_REPO` overrides the path. It compares the image pins,
+5. **Parity.** Run `make validate` in a full clone, where `standby/` sits
+   beside this directory: the Pi's, at `/opt/selfhost`, or a workstation's.
+   `validate.sh` looks for it at `../standby`, and `STANDBY_REPO` overrides
+   the path. It compares the image pins,
    `gateway.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's shared
    parameters and the priority order §3 sets out, and the port the sync pushes
    to, which the standby must publish, admit from `${PI_LAN_IP}` and serve
-   HTTPS on. Without the sibling
-   checkout it reports "standby parity NOT checked", not a pass.
+   HTTPS on. Without the sibling directory, as in a sparse clone, it
+   reports "standby parity NOT checked", not a pass.
 6. **Switch the LAN over.** Lower the DHCP lease time at least one lease
    period ahead, then advertise `${DNS_VIP}` alone (docs/05-router.md §2).
    Run `client-check.sh` from a wired and a wireless client.
@@ -783,11 +782,11 @@ the same sitting**:
 
 1. On this Pi, `make failover-status`: the Pi is healthy and holds
    `${DNS_VIP}`.
-2. In `selfhost-gateway-failover`, change the tag in `compose.yaml`. On the
+2. In `standby/`, change the tag in `compose.yaml`. On the
    Zero, run `make update`. Only the standby's availability as a fallback is
    spent.
 3. In this repository, change the same tag in `stacks/dns.yaml`, then run
-   `make validate` with the sibling checkout, so the pins agree. Then
+   `make validate` with the sibling directory, so the pins agree. Then
    `make update` on the Pi hands `${DNS_VIP}` to the already-updated standby,
    recreates AdGuard and Unbound, and reclaims.
 4. `make standby-sync`. The versions now match.
@@ -874,7 +873,7 @@ its own `HEARTBEAT_URL` set in its `.env`, `make schedule` there installs
 |---|---|
 | Nothing answers on `${DNS_VIP}` | Neither node holds it. Both are down, keepalived is stopped on both, or the one holding it lost its link. `make failover-status` on the Pi; `make status` on the standby |
 | The standby holds `${DNS_VIP}` while the Pi looks healthy | `make failover-status` on the Pi says which. The flag is still 1 (`make reclaim`). The Pi recovered less than `preempt_delay` ago. One of its probes still fails, and after a boot the clock is the slow one. Or keepalived is not running there. The standby alerts after 5–10 minutes, and `make smoke` names the cause. The standby's `journalctl -u standby-watch.service` narrows it too: the Pi's Unbound not answering `alive.gw-health`, or else its clock, a handover, or VRRP not reaching it ("split-brain not confirmed") |
-| Both hold `${DNS_VIP}`: `make smoke`'s `arping -D` sees a second MAC, and the standby's watch says "split-brain CONFIRMED" | Adverts are not getting through in one direction. A firewall was loaded without the VRRP accept. Something between the two routes (TTL below 255) or filters protocol 112. A VRID or `advert_int` differs (`make validate` with the sibling checkout). Or the standby's USB adapter is dropping packets (`vcgencmd get_throttled` there). Clients follow whichever gratuitous ARP they heard last, and it heals within a minute of adverts flowing again (§4) |
+| Both hold `${DNS_VIP}`: `make smoke`'s `arping -D` sees a second MAC, and the standby's watch says "split-brain CONFIRMED" | Adverts are not getting through in one direction. A firewall was loaded without the VRRP accept. Something between the two routes (TTL below 255) or filters protocol 112. A VRID or `advert_int` differs (`make validate` with the sibling directory). Or the standby's USB adapter is dropping packets (`vcgencmd get_throttled` there). Clients follow whichever gratuitous ARP they heard last, and it heals within a minute of adverts flowing again (§4) |
 | `gateway-standby-sync.service` failed | `journalctl -u gateway-standby-sync.service -n 60` names the step (§6) |
 | The sync says "push held" | This Pi's AdGuard is not answering, or its `*.${DOMAIN}` rewrite is missing or disabled. Fix the Pi. The standby keeps its last good copy meanwhile |
 | The sync says "cannot read the standby's AdGuard" with `CERTIFICATE_VERIFY_FAILED` and `self-signed certificate`, or the tool says `certificate signed by unknown authority` | `STANDBY_ADGUARD_CERT` is not the certificate the standby serves: it made a new one, for a rebuild, `RENEW=1`, its last 30 days or a changed `${STANDBY_LAN_IP}`. Copy its `tls/adguard.crt` here (§9.6). The standby's `make smoke` says whether its file and its AdGuard agree |
@@ -1025,7 +1024,7 @@ done
     `CERTIFICATE_VERIFY_FAILED` and `self-signed certificate`, and tcpdump
     shows nothing. That read is `standby-sync.sh`'s own; to see the published
     image's pinning refuse the same certificate, run the tool alone, from
-    `/opt/gateway`, with the other certificate still named:
+    `/opt/selfhost/gateway`, with the other certificate still named:
 
     ```bash
     docker compose --profile standby-sync run --rm --no-deps adguardhome-sync

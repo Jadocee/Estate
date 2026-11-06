@@ -39,7 +39,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    five, Actual's discovery still answered from its fixed address and
    `personal_direct` still reached the internet (section 8). The template's
    own copy of the drop was not loaded there, and not run on the VM.
-   selfhost-media's template has had the same drop since 2026-10-10.
+   The media VM's template has had the same drop since 2026-10-10.
 2. ~~**The first `make setup` ends in a failing smoke test.** The smoke step
    fails until the first-run items of docs/02-install.md, section 4, are
    done - Wallos's and Monica's first accounts, Ghostfolio's sign-up
@@ -171,12 +171,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     among it, is the gateway's, ported and read here.
 12. **Proxmox's firewall was walked, not loaded.** `validate.sh` walks the
     file over 3,869 flows with the example values, and `proxmox_firewall`
-    prints byte for byte what selfhost-media's does, whose output
+    prints byte for byte what the media VM's does, whose output
     pve-firewall 6.0.6 parsed and compiled (its AGENTS.md section 8). No
     Proxmox host was in reach.
 13. ~~**`validate.sh` ran as root alone.** Its `nft -c` through an
     unprivileged user namespace or `sudo -n`, as the operator on the VM runs
-    it, is selfhost-media's code, not run here.~~ **Closed** - in the
+    it, is the media VM's code, not run here.~~ **Closed** - in the
     stand-in house it ran as the operator, its `nft -c` as that account,
     exit 0, and against Docker's live `personal_*` networks; after the live
     run the tree's ran as `nobody`, both of its nft steps through an
@@ -307,9 +307,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Ghostfolio to 3.82.0, Wallos to 5.8.3 and MariaDB to 12.3.3 the same
     day; Valkey's 9.2 was a release candidate's alias, which `check-tags.sh`
     no longer counts (section 5). ~~Whether this VM's timers clash with
-    selfhost-apps' on the same disk was not checked either.~~ **Closed** -
+    the apps VM's on the same disk was not checked either.~~ **Closed** -
     they did: the backup's window, 02:30 to 02:50, overlapped
-    selfhost-apps', 02:40 to 03:00. It now starts at 02:00, by 02:20
+    the apps VM's, 02:40 to 03:00. It now starts at 02:00, by 02:20
     (section 5).
 31. **Some of `smoke.sh`'s failures were read, not driven.** Its nine runs
     planted most faults (section 8), but none of these: Wallos's sign-in
@@ -346,9 +346,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     rule, DNS to `DNS_SERVERS` and the internet, never a private address,
     and `validate.sh` holds it there (section 5). Run with `docker0`
     simulated in scratch namespaces (section 8); not on the VM, nor the
-    household build through it (item 5). selfhost-media's template has
+    household build through it (item 5). The media VM's template has
     held `docker0` to DNS and the internet, never home, since 2026-10-10.
-34. ~~**The firewall checks shared blind spots selfhost-apps' review found
+34. ~~**The firewall checks shared blind spots the apps VM's review found
     in its own.** That review walked its firewall and found a named set of
     interfaces or protocols read as one name, a container at a fixed address
     walked from another address, IPv6 below 2^32 walked as IPv4, and a
@@ -429,8 +429,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `docker exec`, the backup and restore of `CONFIG_ROOT/opengym`, and the
     two containers' memory. `make smoke`'s checks of openGym ran against
     canned answers (section 8).
-40. **The architecture review's findings are open** (selfhost-gateway's
-    docs/11-architecture-review.md, 2026-11-06). Those that reach this VM:
+40. **The architecture review's findings are open** (the gateway's
+    docs/architecture-review.md, 2026-11-06). Those that reach this VM:
     its operating system is outside the repository, with no unattended
     security updates and no SSH policy but the firewall's (F2); nothing
     runs `validate.sh` or `smoke.sh` on a pull request (F3); images are

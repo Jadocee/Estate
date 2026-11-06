@@ -215,7 +215,7 @@ the VM's network device, outside the VM, where nothing the VM runs reaches.
 - **As itself**: only from `VM_APPS_HOST` and the VM's own MAC, and no DHCP,
   since the address is fixed (section 1).
 
-The file is selfhost-media's, with this VM's values, so the gateway's view of
+The file is the media VM's, with this VM's values, so the gateway's view of
 every VM is the same. A compromised SearXNG that escaped its container and
 took root here would then reach about what a DMZ host reaches: the internet,
 and the Pi's DNS, HTTPS and Squid. `validate.sh` walks the file over some
@@ -240,7 +240,7 @@ grant it.
    VM's file without `enable: 1` as its firewall off:
 
    ```bash
-   ssh <apps-vm> 'cd /opt/apps && make -s proxmox-firewall' > <vmid>.fw &&
+   ssh <apps-vm> 'cd /opt/selfhost/apps && make -s proxmox-firewall' > <vmid>.fw &&
      grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```

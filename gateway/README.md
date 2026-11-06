@@ -53,7 +53,7 @@ flowchart TB
     KA["keepalived — host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
-  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>selfhost-gateway-failover: AdGuard and Unbound only"]
+  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>standby/: AdGuard and Unbound only"]
   DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
   ROOT(["Root servers"])
 
@@ -96,7 +96,7 @@ only on the DMZ, the one segment the Pi actually routes.
 The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
 the Pi. keepalived, a host service rather than a container, keeps that address
 on this Pi while AdGuard, Unbound and the clock pass their probes, and a Pi
-Zero 2 W running selfhost-gateway-failover takes it over when they do not. The
+Zero 2 W running standby/ takes it over when they do not. The
 standby covers DNS and ad-blocking and nothing else. Traefik, WireGuard, the
 DMZ, Authentik and Squid all stop with the Pi. DMZ hosts, VPN peers and Squid
 keep resolving at `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
@@ -178,7 +178,7 @@ matches the resolved address.
    resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
    address that keepalived moves to a Pi
    Zero 2 W running
-   [selfhost-gateway-failover](https://github.com/Jadocee/selfhost-gateway-failover)
+   [standby/](../standby)
    whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
    same rewrite and carries the Pi's rules, allowlists and clients, pushed
    every 15 minutes and read back. It has lean blocklists of its own, because
@@ -327,15 +327,15 @@ variable must be added to `VARS` in `scripts/render.sh`. A variable that is used
 but not set fails the render rather than substituting an empty string, because
 an empty `ipAllowList` or ACL does not look like a failure until it is one.
 
-Four neighbours live in repositories of their own. Three are the Proxmox
-host's VMs, each fronted through a routes file of its own under
-`config/templates/traefik/dynamic/`:
+Four neighbours live in directories of their own beside this one, in the
+same repository. Three are the Proxmox host's VMs, each fronted through a
+routes file of its own under `config/templates/traefik/dynamic/`:
 
-| VM | Repository | Routes here | Sibling checkout |
+| VM | Directory | Routes here | Compared with |
 |---|---|---|---|
-| media, `${VM_MEDIA_HOST}` | [selfhost-media](https://github.com/Jadocee/selfhost-media): Jellyfin, Seerr, Homarr and the \*arrs | `media.yaml.tmpl` | `../selfhost-media`, or `MEDIA_REPO` |
-| apps, `${VM_APPS_HOST}` | [selfhost-apps](https://github.com/Jadocee/selfhost-apps): the household's browser utilities, SearXNG, BentoPDF, IT-Tools, CyberChef and, optionally, PrivateBin, ConvertX and changedetection.io | `apps.yaml.tmpl`, on `chain-household` | `../selfhost-apps`, or `APPS_REPO` |
-| personal, `${VM_PERSONAL_HOST}` | [selfhost-personal](https://github.com/Jadocee/selfhost-personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../selfhost-personal`, or `PERSONAL_REPO` |
+| media, `${VM_MEDIA_HOST}` | [media/](../media): Jellyfin, Seerr, Homarr and the \*arrs | `media.yaml.tmpl` | `../media`, or `MEDIA_REPO` |
+| apps, `${VM_APPS_HOST}` | [apps/](../apps): the household's browser utilities, SearXNG, BentoPDF, IT-Tools, CyberChef and, optionally, PrivateBin, ConvertX and changedetection.io | `apps.yaml.tmpl`, on `chain-household` | `../apps`, or `APPS_REPO` |
+| personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
 
 For each, `make validate` compares the routes with the ports that VM
 publishes, each Uptime Kuma monitor with the Compose service it is named
@@ -343,7 +343,7 @@ after, its profile and its healthcheck's path, `DOMAIN`, `PI_LAN_IP`, the
 VM's address and `ADMIN_SUBNET` in both `.env` files, and the VM's
 `COMPOSE_PROFILES` with its copy here (`MEDIA_PROFILES`, `APPS_PROFILES`,
 `PERSONAL_PROFILES`). It compares the OpenID clients as well: Jellyfin's and
-Homarr's with what selfhost-media configures, and the personal VM's four,
+Homarr's with what media/ configures, and the personal VM's four,
 `actual`, `ghostfolio`, `wallos` and `linkding`, with the ID, secret, issuer,
 return address and scopes each app there is given. A Dozzle agent a VM runs,
 as the media VM does under its `logs` profile, must be named in
@@ -354,13 +354,13 @@ Bring-up order: the Proxmox host ([docs/08-proxmox.md](docs/08-proxmox.md)),
 then the gateway, then — on a gateway already running — the `.env` lines of
 PLAN.md §0 step 12, then each VM from its own `docs/02-install.md`.
 
-The standby is the fourth: selfhost-gateway-failover, deployed to the Pi Zero
+The standby is the fourth: standby/, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,
 `dns-health.sh`, `lib.sh` and `render.sh`, and its VRRP parameters must match
-these. `make validate` compares them against a sibling checkout
-(`../selfhost-gateway-failover`, where `git clone` puts it, or `STANDBY_REPO`).
-Each comparison says "not checked" when its checkout is absent, and a VM's
-names what it could not compare when that checkout has no `.env`.
+these. `make validate` compares them against `standby/` beside this
+directory, or `STANDBY_REPO`. Each comparison says "not checked" when its
+directory is absent, and a VM's names what it could not compare when that
+directory has no `.env`.
 
 ## Documentation
 
@@ -373,11 +373,11 @@ names what it could not compare when that checkout has no `.env`.
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media, apps and personal VMs |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
 | [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
-| [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both repositories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
+| [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both directories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes, acceptance drills |
 | [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values, and the web UI setup, firewall included |
 | [docs/09-iot.md](docs/09-iot.md) | the IoT network: a second router as an access point for appliances, the router's rules, the vacuum, and the proof that it isolates |
 | [docs/10-work-devices.md](docs/10-work-devices.md) | work-issued laptops and phones: a network of their own, closed both ways, planned, with the decisions still open |
-| [docs/11-architecture-review.md](docs/11-architecture-review.md) | the five repositories reviewed: what holds, twelve findings ranked, the design to grow into and the path there |
+| [docs/architecture-review.md](../docs/architecture-review.md) | the estate reviewed on 2026-11-06: what holds, twelve findings ranked, the design to grow into and the path there |
 
 ## Common operations
 
@@ -423,7 +423,7 @@ The order matters — the bouncer cannot register before the LAPI is published,
 keepalived cannot hear the standby before the firewall admits VRRP, and the
 schedule needs the volumes to exist — so it lives in one script rather than in
 prose. Validation fails if a script is added without being wired into it. The
-standby has an install order of its own, in its own repository;
+standby has an install order of its own, in its own directory;
 docs/07-standby.md §8 has what surrounds it.
 
 ## Sizing and alternatives

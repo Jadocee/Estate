@@ -85,7 +85,7 @@ print(f"sqlite: {count} databases open and pass integrity_check")
 sys.exit(1 if bad else 0)
 CHECK
 
-# selfhost-media fails an archive with no database at all; here one is
+# media/ fails an archive with no database at all; here one is
 # whole without any while no optional profile is on. What stands in for that
 # check is the archive's own record of the profiles it was made with: each
 # database lib.sh's APPS_DATABASES ties to one of them must be among those

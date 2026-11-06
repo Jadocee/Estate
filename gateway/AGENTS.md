@@ -42,9 +42,9 @@ change that widens exposure *silently* is not.
 - [x] VLAN DMZ with enforced inter-segment policy
 - [x] Media stack with commercial-VPN-only egress
 - [x] The apps VM's browser utilities for the household, and the personal
-      VM's apps for the couple alone, each VM a repository of its own whose
-      ports, monitors, shared values and sign-ins `make validate` compares
-      with this one's
+      VM's apps for the couple alone, each VM a directory of its own in this
+      one repository, whose ports, monitors, shared values and sign-ins
+      `make validate` compares with this one's
 - [x] Dozzle log aggregation, the media VM's through Dozzle's agent there
 - [x] Uptime Kuma, declared rather than clicked: every route watched at its
       backend, the certificate, DNS, and every scheduled job by the success it
@@ -62,13 +62,13 @@ change that widens exposure *silently* is not.
 - [x] Postgres, CrowdSec's and wg-easy's databases backed up consistently, and
       an optional encrypted off-box copy of the whole backup
 - [x] A standby resolver, optional: a Pi Zero 2 W running
-      `selfhost-gateway-failover` takes the one advertised DNS address,
+      `standby/` takes the one advertised DNS address,
       `${DNS_VIP}`, whenever this Pi's AdGuard, Unbound or clock fail. It is
       mirrored from here and verified, and it reports its own takeovers
       (docs/07-standby.md). Off while `DNS_VIP` and `STANDBY_LAN_IP` are empty
 
 Remaining work is in §7. None of it is a hole in what is built; it is the
-next layer. `PLAN.md` orders it, with selfhost-media's, into items an agent
+next layer. `PLAN.md` orders it, with the media VM's, into items an agent
 can pick up; where the two disagree, this file wins.
 
 ---
@@ -144,10 +144,10 @@ add `${DNS_VIP}` to the host's own interface, and it has to keep advertising
 while Docker stops and restarts the very containers it is judging. Each is
 installed by a script in `scripts/`, never by hand.
 
-**Each VM is a repository of its own.** The Proxmox host runs three that this
-Pi fronts: the media VM, `${VM_MEDIA_HOST}`, runs selfhost-media; the apps VM,
-`${VM_APPS_HOST}`, runs selfhost-apps, the household's browser utilities; and
-the personal VM, `${VM_PERSONAL_HOST}`, runs selfhost-personal, the couple's
+**Each VM is a directory of its own.** The Proxmox host runs three that this
+Pi fronts: the media VM, `${VM_MEDIA_HOST}`, runs media/; the apps VM,
+`${VM_APPS_HOST}`, runs apps/, the household's browser utilities; and
+the personal VM, `${VM_PERSONAL_HOST}`, runs personal/, the couple's
 budget, investments, subscriptions, bookmarks and contacts. Each has an
 install order, a validator, backups and pins of its own, so this tree holds
 only what the Pi does for it: one routes file under
@@ -159,7 +159,10 @@ halves meet in names: the router, the monitor and the sibling's Compose service
 share one, the VM's address and `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` are
 spelled alike in both `.env` files, and its `COMPOSE_PROFILES` comes back here
 as `MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`. `make validate`
-compares each with a sibling checkout (invariant 16).
+compares each with its directory beside this one (invariant 16). Each was a
+repository of its own until 2026-11-06 — the standby's from 2026-09-26, the
+media VM's from 2026-10-03, the personal and apps VMs' from 2026-10-09 — when
+the owner chose one repository for the estate (§5).
 
 **DNS can have a standby.** It is optional, and off while `DNS_VIP` and
 `STANDBY_LAN_IP` are empty: DHCP then advertises `${PI_LAN_IP}`, and nothing
@@ -167,7 +170,7 @@ covers DNS while this Pi's AdGuard is down. With it on, DHCP advertises one
 resolver, `${DNS_VIP}`. keepalived holds it here while AdGuard, Unbound and the
 clock pass their probes, and a Pi Zero 2 W at `${STANDBY_LAN_IP}` takes it when
 they do not. The Zero runs a
-separate repository, `selfhost-gateway-failover`: the same AdGuard and Unbound
+directory of its own, `standby/`, checked out alone: the same AdGuard and Unbound
 at the same pins, with lean blocklists of its own. This Pi pushes its
 rewrites, rules and clients there every 15 minutes, over HTTPS, trusting a
 certificate the Zero made for itself. The standby covers DNS and
@@ -355,7 +358,7 @@ repositories.
     `gateway.nft`, `recovery-refused` and `lan-only` meet it there alone, and
     the parity below finds a VM's monitors by its address.
 16. **Each VM's routes, monitors, shared values and sign-ins agree with its own
-    repository.** The sibling's side of the contract: every port it publishes is
+    directory.** The sibling's side of the contract: every port it publishes is
     a short-syntax list item, `${VM_X_HOST}` or `${VM_X_HOST:?msg}` then
     `:HOST:CONTAINER`, and the set of host ports is exactly the set this tree
     routes, a Dozzle agent's apart: that one is named in `DOZZLE_REMOTE_AGENTS`
@@ -374,7 +377,7 @@ repositories.
     `<APP>_SSO_CLIENT_ID` and `_SECRET`, with the client's ID and this `.env`'s
     secret, endpoints and issuer under the client's own application, a return
     address and scopes the client allows. `validate.sh` compares all of it
-    against `../selfhost-media`, `../selfhost-apps` and `../selfhost-personal`,
+    against `../media`, `../apps` and `../personal`,
     or `MEDIA_REPO`, `APPS_REPO` and `PERSONAL_REPO`; a checkout that is absent,
     or has no `.env`, is a note saying what was not compared, never a pass.
 
@@ -627,7 +630,7 @@ updates that row in the same commit.
   option against 1.26.2, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy
   key against 15.5.0's `config.ts` and `sqlite.ts`, every keepalived option in
-  both repositories' templates against keepalived 2.3.3's source and man page
+  both directories' templates against keepalived 2.3.3's source and man page
   (Debian trixie ships 1:2.3.3-1; the package itself could not be read, so run
   `keepalived -v` on the target), with the gateway's template also run under
   2.2.7, bookworm's, built from its tag (§5), every adguardhome-sync variable
@@ -650,7 +653,7 @@ updates that row in the same commit.
   not: the socket proxy's `0.3`,
   whose upstream had moved to `v`-prefixed tags, and `mvance/unbound`, which had
   stopped publishing and had never published for the Pi. A tag that names only a
-  line counts once that line has a release — selfhost-personal found Valkey's
+  line counts once that line has a release — personal/ found Valkey's
   `9.2-alpine` to be a release candidate. A registry that could
   not be asked is counted, not passed over. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
@@ -660,10 +663,10 @@ updates that row in the same commit.
   package is whatever apt serves (docs/03-security.md). `--min-age DAYS`
   counts a newer release only once its registry dates it that old, reporting
   a younger one as waiting (`~`) instead, and `--json` prints the same as one
-  document; the admin dashboard's Updates group asks every repository's
+  document; the admin dashboard's Updates group asks every directory's
   check for three days (§5).
-  **A `stacks/dns.yaml` bump is incomplete without the standby repository.**
-  The AdGuard and Unbound tags live in `selfhost-gateway-failover`'s
+  **A `stacks/dns.yaml` bump is incomplete without the standby's directory.**
+  The AdGuard and Unbound tags live in `standby/`'s
   `compose.yaml` too, and move there first, then here, in the same sitting
   (docs/07-standby.md §9.4). Every sync in between fails on the version
   difference, and `make validate` compares the two pins whenever the sibling
@@ -696,16 +699,15 @@ make drill             # prove the newest backup still restores
 `make validate` is the gate, and `make up`, `render`, `restart`, `update` and
 `schedule` each run it first. It renders every template with the real values,
 parses the result, and enforces invariants 2, 3, 4, 5, 7, 9 and 11 to 15,
-16 for each sibling checkout it can see, and the socket proxy's half of 1,
+16 for each sibling directory it can see, and the socket proxy's half of 1,
 mechanically. It is not a formality: the drift check it originally shipped
 with was broken, so the suite had never passed and `make up` was unreachable.
-Run it with every sibling beside this checkout, or named, for any change one
-of them reads:
+Run it in a full clone, where every sibling directory is where it looks
+(`MEDIA_REPO`, `APPS_REPO`, `PERSONAL_REPO` and `STANDBY_REPO` point it
+elsewhere), for any change one of them reads:
 
 ```bash
-MEDIA_REPO=../selfhost-media APPS_REPO=../selfhost-apps \
-  PERSONAL_REPO=../selfhost-personal STANDBY_REPO=../selfhost-gateway-failover \
-  ./scripts/validate.sh
+./scripts/validate.sh
 ```
 
 A route that carries forward auth is two edits: the router, and its provider,
@@ -774,11 +776,13 @@ there. Read it when something fails that this page does not explain.
 
 ## 9. Deployment targets
 
-- **`/opt/gateway`** on the Raspberry Pi — the whole of this tree.
-- The Proxmox media VM runs selfhost-media, cloned from its own repository to
-  `/opt/media` there. This tree holds only its routes and the peer drop.
-- The apps VM runs selfhost-apps and the personal VM selfhost-personal, each
-  cloned from its own repository onto that VM, where its own docs put it.
+- **`/opt/selfhost/gateway`** on the Raspberry Pi, in a full clone of the one
+  repository at `/opt/selfhost`, so that `make validate` reads every sibling.
+- The Proxmox media VM runs media/, from a sparse clone of the repository at
+  `/opt/selfhost` holding `media/` alone. This tree holds only its routes and
+  the peer drop.
+- The apps VM runs apps/ and the personal VM personal/, each from a sparse
+  clone holding its directory alone, where its own docs put it.
   This tree holds only their routes, forward-auth providers, monitors and
   tiles, the personal VM's four OpenID clients and the group `personal`, and
   the drops and refusals that name their addresses; the client secrets live
@@ -805,7 +809,7 @@ The file `STANDBY_ADGUARD_CERT` names is outside the backup, which archives
 standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 
 - **The standby, a Pi Zero 2 W,** runs the separate repository
-  `selfhost-gateway-failover`, checked out wherever its owner puts it (§5).
+  `standby/`, checked out wherever its owner puts it (§5).
   Its scripts install, as root, and name that checkout by absolute path:
   - `standby-watch.timer`, `standby-smoke.timer` and `standby-alert@.service`,
     and `standby-heartbeat.timer` when its `HEARTBEAT_URL` is set;
@@ -817,7 +821,7 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   - the boot-partition edits, which enable the memory controller and
     switch off the radios.
 
-  Outside both repositories are its router reservation and pool exclusions,
+  Outside the repository are its router reservation and pool exclusions,
   its switch port's VLAN membership (docs/05-router.md), and Docker Engine
   itself, installed by hand from Docker's Debian repository. **Nothing on it
   is backed up**, and nothing needs to be. Rebuild it with its `setup.sh`,

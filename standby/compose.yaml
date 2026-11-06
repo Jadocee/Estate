@@ -1,7 +1,7 @@
 name: standby
 
 # The standby resolver: the gateway's AdGuard and Unbound at the gateway's pins,
-# which selfhost-gateway's make validate compares with its stacks/dns.yaml. Bump
+# which the gateway's make validate compares with its stacks/dns.yaml. Bump
 # them here first, then on the gateway, so the sync never meets a replica older
 # than its origin.
 services:

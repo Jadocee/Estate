@@ -269,16 +269,16 @@ p.write_text(s)
     Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
     UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. Two more go into
-    selfhost-media's .env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
+    media/.env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
     as JELLYFIN_SSO_CLIENT_SECRET, and HOMARR_OIDC_CLIENT_SECRET as
-    HOMARR_SSO_CLIENT_SECRET. Four go into selfhost-personal's .env when you
+    HOMARR_SSO_CLIENT_SECRET. Four go into personal/.env when you
     install that, each <APP>_OIDC_CLIENT_SECRET as <APP>_SSO_CLIENT_SECRET for
     ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. DOZZLE_AGENT_CERT and
-    DOZZLE_AGENT_KEY go into selfhost-media's .env as they are, for its logs
+    DOZZLE_AGENT_KEY go into media/.env as they are, for its logs
     profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
     (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes
-    back here: selfhost-media's as MEDIA_PROFILES, selfhost-apps' as
-    APPS_PROFILES and selfhost-personal's as PERSONAL_PROFILES.
+    back here: the media VM's as MEDIA_PROFILES, the apps VM's as
+    APPS_PROFILES and the personal VM's as PERSONAL_PROFILES.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
@@ -826,13 +826,13 @@ Reload complete. What .env also names, and no script here can change:
               DOMAIN, if peers at home should reach wg0 directly
               (docs/01-install.md, Changing .env after the install)
   Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
-              selfhost-media's .env, then its make sso
+              media/.env, then its make sso
   Homarr      DOMAIN or HOMARR_OIDC_CLIENT_SECRET: the same value in
-              selfhost-media's .env, as HOMARR_SSO_CLIENT_SECRET for the
+              media/.env, as HOMARR_SSO_CLIENT_SECRET for the
               secret, then its make reload
   Personal VM DOMAIN, or ACTUAL_, GHOSTFOLIO_, WALLOS_ or
               LINKDING_OIDC_CLIENT_SECRET: the same value in
-              selfhost-personal's .env, each as <APP>_SSO_CLIENT_SECRET for
+              personal/.env, each as <APP>_SSO_CLIENT_SECRET for
               the secret, then its make reload
   VMs         DOMAIN, PI_LAN_IP, ADMIN_SUBNET or a VM's address
               (VM_APPS_HOST, VM_MEDIA_HOST, VM_PERSONAL_HOST): the same value
@@ -878,7 +878,7 @@ Setup complete. What is not automated, because it needs a browser or a router:
                make invite adds someone to the household (docs/01-install.md)
   5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
-               selfhost-gateway-failover on a Pi Zero 2 W, put its AdGuard
+               standby/ on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and
                STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here and
                name it as STANDBY_ADGUARD_CERT, and make reload again.

@@ -5,7 +5,7 @@
 # (config/templates/homepage/services.yaml.tmpl). Run every six hours by
 # gateway-updates-summary.timer (scripts/schedule.sh).
 #
-# Each repository's own check-tags.sh decides, as check-tags.sh --json
+# Each directory's own check-tags.sh decides, as check-tags.sh --json
 # --min-age 3, so each keeps its own holds. A release counts from its
 # registry's date: one younger than three days is left off the dashboard until
 # it is that old, which a release withdrawn or replaced in its first days never
@@ -192,13 +192,13 @@ check() {
   echo "${rc}" >"${work}/${host}.rc"
 }
 
-# The VMs' checkouts where make validate looks for them: beside this one, or
+# The VMs' directories where make validate looks for them: beside this one, or
 # where MEDIA_REPO, APPS_REPO and PERSONAL_REPO say, which schedule.sh carries
 # into the unit from .env. The four run at once.
 check gateway "${ROOT}" &
-check media "${MEDIA_REPO:-${ROOT}/../selfhost-media}" &
-check apps "${APPS_REPO:-${ROOT}/../selfhost-apps}" &
-check personal "${PERSONAL_REPO:-${ROOT}/../selfhost-personal}" &
+check media "${MEDIA_REPO:-${ROOT}/../media}" &
+check apps "${APPS_REPO:-${ROOT}/../apps}" &
+check personal "${PERSONAL_REPO:-${ROOT}/../personal}" &
 wait
 
 python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${MIN_AGE}" "${work}"

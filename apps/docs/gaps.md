@@ -212,8 +212,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     delete fail2ban's table, or Docker's own under its nftables backend
     (section 8). The template has none; a change that adds one is read, not
     walked.
-28. **The architecture review's findings are open** (selfhost-gateway's
-    docs/11-architecture-review.md, 2026-11-06). Those that reach this VM:
+28. **The architecture review's findings are open** (the gateway's
+    docs/architecture-review.md, 2026-11-06). Those that reach this VM:
     its operating system is outside the repository, with no unattended
     security updates and no SSH policy but the firewall's (F2); nothing
     runs `validate.sh` or `smoke.sh` on a pull request (F3); images are

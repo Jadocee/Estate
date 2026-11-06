@@ -214,9 +214,9 @@ if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
 fi
 # Each OpenID client's secret crosses three parsers - Compose into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
-# client - and must match its VM's copy byte for byte, Jellyfin's and Homarr's
-# selfhost-media's, the other four selfhost-personal's, so each is kept to
-# characters none of them treats specially.
+# client - and must match its VM's copy byte for byte (Jellyfin's and Homarr's
+# in the media VM's .env, the other four in the personal VM's), so each is
+# kept to characters none of them treats specially.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET; do
   value="${!var:-}"
@@ -258,7 +258,7 @@ fi
 # none of that VM's optional services is watched.
 for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; do
   if ! grep -qE "^[[:space:]]*${pair%%:*}=" .env; then
-    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy selfhost-${pair#*:}'s COMPOSE_PROFILES"
+    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
   fi
 done
 # The same split for AdGuard: the standby sync receives these through Compose,
@@ -3835,7 +3835,7 @@ for label, sender in (("the LAN", (env["LAN_IF"], [lan])),
               % (label, loopback, p["oif"], to(p)))
 # The standby's drops to Traefik are its own (standby_forward), so it is not
 # one of the LAN hosts asked here. A published port is reached at one of the
-# host's addresses, loopback apart. The LAN's 80 is also selfhost-media's
+# host's addresses, loopback apart. The LAN's 80 is also the media VM's
 # proof of Proxmox's firewall around its VM, which alone must find it shut.
 lan_hosts = list(lan.address_exclude(host(standby)[0])) if standby else [lan]
 published_on = list(anyone.address_exclude(loopback))
@@ -7556,22 +7556,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# The standby is a separate repository, and every way the two drift is silent
+# The standby is a host of its own, and every way the two drift is silent
 # until the day it takes over: a different AdGuard answers differently, a
 # different Unbound validates differently, and a VRRP parameter that differs
-# gives two MASTERs rather than an error. The standby cannot see this checkout,
-# so the comparison lives here, against a sibling checkout of it.
+# gives two MASTERs rather than an error. The standby reads nothing of this
+# directory, so the comparison lives here, against standby/ beside it.
 # ---------------------------------------------------------------------------
-if [[ -z "${STANDBY_REPO:-}" ]]; then
-  STANDBY_REPO="${ROOT}/../selfhost-gateway-failover"
-  # The name these documents gave the checkout until they used the
-  # repository's own, kept so such a checkout is not silently passed over.
-  if [[ ! -f "${STANDBY_REPO}/compose.yaml" && -f "${ROOT}/../selfhost-gateway-backup/compose.yaml" ]]; then
-    STANDBY_REPO="${ROOT}/../selfhost-gateway-backup"
-  fi
-fi
+STANDBY_REPO="${STANDBY_REPO:-${ROOT}/../standby}"
 if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
-  note "standby parity NOT checked — no selfhost-gateway-failover checkout at ${STANDBY_REPO} (set STANDBY_REPO)"
+  note "standby parity NOT checked — no standby/ at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
   parity="$(IOT_SUBNET="${IOT_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
 import os, pathlib, re, sys
@@ -7633,7 +7626,7 @@ def render_core(path):
 a, b = render_core(gw / "scripts/render.sh"), render_core(sb / "scripts/render.sh")
 if a is None or b is None:
     print("FAIL could not find exactly one VARS='...' block and one is_secret() in %s scripts/render.sh"
-          % ("this repository's" if a is None else "the standby's"))
+          % ("the gateway's" if a is None else "the standby's"))
 elif a != b:
     print("FAIL the standby's scripts/render.sh differs from this one outside VARS and is_secret()")
 else:
@@ -7678,7 +7671,7 @@ ka_gw, ka_sb = keepalived(gw / tmpl), keepalived(sb / tmpl)
 if ka_sb is None:
     print("FAIL the standby has no %s" % tmpl)
 elif ka_gw is None:
-    print("FAIL this repository has no %s" % tmpl)
+    print("FAIL the gateway has no %s" % tmpl)
 else:
     diff = []
     for key in ("vrrp_version", "virtual_router_id", "advert_int", "virtual_ipaddress",
@@ -7845,15 +7838,15 @@ PARITYPY
 fi
 
 # ---------------------------------------------------------------------------
-# Each VM runs a repository of its own: the media VM selfhost-media, the apps
-# VM selfhost-apps, the personal VM selfhost-personal. A port that moves on one
+# Each VM runs a directory of its own in this repository: the media VM
+# media/, the apps VM apps/, the personal VM personal/. A port that moves on one
 # side only is a route that answers 502 or a published port nothing routes to;
 # a monitor that asks another path than the service's healthcheck is green
 # while the service is not, or red for good; a profile on one side only is an
 # optional service watched while it is off, or never; and a sign-in configured
 # there for another client, issuer, return address or secret than access.yaml
 # declares here fails only when someone signs in. Compared here, against each
-# sibling checkout, like the standby. With none at the path, nothing is
+# sibling directory, like the standby. With none at the path, nothing is
 # compared, and the note says so; with no .env there, nothing that lives only
 # in it.
 # ---------------------------------------------------------------------------
@@ -7885,7 +7878,7 @@ parity_report() {
 sibling_parity() {
   local label="$1" repo="$2" hostvar="$3" template="$4" profvar="$5" clients="$6" out
   if [[ ! -f "${repo}/compose.yaml" || ! -d "${repo}/stacks" ]]; then
-    note "${label} parity NOT checked — no selfhost-${label} checkout at ${repo} (set ${label^^}_REPO)"
+    note "${label} parity NOT checked — no ${label}/ directory at ${repo} (set ${label^^}_REPO)"
     return 1
   fi
   out="$(env LABEL="${label}" HOSTVAR="${hostvar}" PROFVAR="${profvar}" CLIENTS="${clients}" \
@@ -7893,7 +7886,7 @@ sibling_parity() {
              PI_LAN_IP="${PI_LAN_IP:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
              python3 - "${repo}" "${template}" "${TRAEFIK_MODEL}" "${RENDERED}/.authentik.json" \
              "${RENDERED}/.kuma.json" 2>&1 <<'SIBLINGPY'
-# argv: the checkout, this repository's template of the VM's routes, Traefik's
+# argv: the VM's directory, the gateway's template of its routes, Traefik's
 # model, and the declared Authentik state and monitors. The secrets the
 # clients' comparison reads are this .env's, which load_env has exported.
 import csv, json, os, pathlib, re, sys
@@ -7901,7 +7894,7 @@ from urllib.parse import urljoin, urlsplit
 
 repo, template = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 label, hostvar, profvar = os.environ["LABEL"], os.environ["HOSTVAR"], os.environ["PROFVAR"]
-name, vm, domain = "selfhost-" + label, os.environ[hostvar], os.environ["DOMAIN"].lower()
+name, vm, domain = label + "/", os.environ[hostvar], os.environ["DOMAIN"].lower()
 var = re.escape(hostvar)
 # ${DOMAIN}, bare or with the :? or :- Compose takes, as the siblings write it.
 DOMAIN_REF = r"\$\{DOMAIN(?::?[?-][^}]*)?\}"
@@ -7939,7 +7932,7 @@ for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
     try:
         doc = yaml.safe_load(stack.read_text()) or {}
     except yaml.YAMLError as exc:
-        print("FAIL %s/stacks/%s cannot be read: %s" % (name, stack.name, " ".join(str(exc).split())[:160]))
+        print("FAIL %sstacks/%s cannot be read: %s" % (name, stack.name, " ".join(str(exc).split())[:160]))
         continue
     for svc_name, svc in ((doc.get("services") or {}) if isinstance(doc, dict) else {}).items():
         svc = svc if isinstance(svc, dict) else {}
@@ -8111,7 +8104,7 @@ else:
     for w in wrong:
         print("FAIL " + w)
     if not wrong and compared:
-        print("OK   each health check Traefik runs on a %s route (%s) asks what that service's own healthcheck asks"
+        print("OK   each health check Traefik runs on a route to %s (%s) asks what that service's own healthcheck asks"
               % (name, ", ".join(sorted(compared))))
 
 # The VM's .env, where the shared values and the client secrets live. Its
@@ -8272,7 +8265,7 @@ for key, svc in sorted(theirs.items()):
     if image.split(":")[0] == "amir20/dozzle" and svc.get("command") in (["agent"], "agent"):
         agents[key] = svc
 
-# The values both .env files hold, compared as each repository's own scripts
+# The values both .env files hold, compared as each directory's own scripts
 # read them, KEY=value alone.
 if envfile.is_file():
     keys = ("DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET")
@@ -8363,7 +8356,7 @@ SIBLINGPY
 # The media VM's clients are compared by a block of their own: Jellyfin's is
 # configured in its SSO plugin, not its environment, and Homarr's also gives
 # boards by group and signs out through the outpost.
-MEDIA_REPO="${MEDIA_REPO:-${ROOT}/../selfhost-media}"
+MEDIA_REPO="${MEDIA_REPO:-${ROOT}/../media}"
 if sibling_parity media "${MEDIA_REPO}" VM_MEDIA_HOST config/templates/traefik/dynamic/media.yaml.tmpl \
      MEDIA_PROFILES 0; then
   media="$(JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
@@ -8407,7 +8400,7 @@ if homarr:
         else:
             service = (doc.get("services") or {}).get("homarr") or service
     if not yaml:
-        print("NOTE selfhost-media's Homarr groups and issuer NOT compared - PyYAML is missing")
+        print("NOTE the media VM's Homarr groups and issuer NOT compared - PyYAML is missing")
     else:
         if not wrong and not isinstance(groups, dict):
             wrong.append("config/static/homarr/dashboard.yaml has no groups: mapping, so it names no group Homarr "
@@ -8436,9 +8429,9 @@ if homarr:
             wrong.append("Homarr signs out to %r, not https://%s.${DOMAIN}/outpost.goauthentik.io/sign_out, the "
                          "outpost on the host its client returns to" % (logout, host.group(1)))
         if wrong:
-            print("FAIL selfhost-media's " + "; ".join(wrong))
+            print("FAIL the media VM's " + "; ".join(wrong))
         else:
-            print("OK   selfhost-media's Homarr gives boards to exactly the groups its client admits (%s), asks "
+            print("OK   the media VM's Homarr gives boards to exactly the groups its client admits (%s), asks "
                   "the issuer access.yaml declares, and signs out on its own host" % ", ".join(sorted(admitted)))
 
 env = repo / ".env"
@@ -8453,9 +8446,9 @@ if env.is_file():
             sso[m.group(1)] = m.group(2).strip()
     oidc = clients.get("Jellyfin")
     if not oidc:
-        print("NOTE selfhost-media's Jellyfin client NOT compared - access.yaml could not be read")
+        print("NOTE the media VM's Jellyfin client NOT compared - access.yaml could not be read")
     elif not sso.get("JELLYFIN_SSO_CLIENT_SECRET"):
-        print("NOTE selfhost-media's Jellyfin sign-in is not configured yet: its JELLYFIN_SSO_CLIENT_ID is %s,"
+        print("NOTE the media VM's Jellyfin sign-in is not configured yet: its JELLYFIN_SSO_CLIENT_ID is %s,"
               " and its JELLYFIN_SSO_CLIENT_SECRET this .env's JELLYFIN_OIDC_CLIENT_SECRET" % oidc["client_id"])
     else:
         wrong = []
@@ -8468,9 +8461,9 @@ if env.is_file():
             if sso.get(key) and sso[key] not in admitted:
                 wrong.append("%s is %s, a group Jellyfin's application does not admit" % (key, sso[key]))
         if wrong:
-            print("FAIL selfhost-media's " + "; ".join(wrong))
+            print("FAIL the media VM's " + "; ".join(wrong))
         else:
-            print("OK   selfhost-media's Jellyfin client ID, secret and groups are the ones access.yaml declares")
+            print("OK   the media VM's Jellyfin client ID, secret and groups are the ones access.yaml declares")
 
     # Homarr's client likewise. Its ID ships filled there and the homarr
     # profile ships off, so an empty secret is a sign-in not set up yet.
@@ -8480,9 +8473,9 @@ if env.is_file():
         if m:
             sso[m.group(1)] = m.group(2).strip()
     if not homarr:
-        print("NOTE selfhost-media's Homarr client NOT compared - access.yaml could not be read")
+        print("NOTE the media VM's Homarr client NOT compared - access.yaml could not be read")
     elif not sso.get("HOMARR_SSO_CLIENT_SECRET"):
-        print("NOTE selfhost-media's Homarr sign-in is not configured there yet: its HOMARR_SSO_CLIENT_SECRET is this"
+        print("NOTE the media VM's Homarr sign-in is not configured there yet: its HOMARR_SSO_CLIENT_SECRET is this"
               " .env's HOMARR_OIDC_CLIENT_SECRET")
     else:
         wrong = []
@@ -8491,18 +8484,18 @@ if env.is_file():
         if sso["HOMARR_SSO_CLIENT_SECRET"] != os.environ["HOMARR_OIDC_CLIENT_SECRET"]:
             wrong.append("HOMARR_SSO_CLIENT_SECRET is not this .env's HOMARR_OIDC_CLIENT_SECRET")
         if wrong:
-            print("FAIL selfhost-media's " + "; ".join(wrong))
+            print("FAIL the media VM's " + "; ".join(wrong))
         else:
-            print("OK   selfhost-media's Homarr client ID and secret are the ones access.yaml declares")
+            print("OK   the media VM's Homarr client ID and secret are the ones access.yaml declares")
 print("DONE")
 MEDIAPY
 )"
   parity_report media "${media}"
 fi
 
-sibling_parity apps "${APPS_REPO:-${ROOT}/../selfhost-apps}" VM_APPS_HOST \
+sibling_parity apps "${APPS_REPO:-${ROOT}/../apps}" VM_APPS_HOST \
   config/templates/traefik/dynamic/apps.yaml.tmpl APPS_PROFILES 1
-sibling_parity personal "${PERSONAL_REPO:-${ROOT}/../selfhost-personal}" VM_PERSONAL_HOST \
+sibling_parity personal "${PERSONAL_REPO:-${ROOT}/../personal}" VM_PERSONAL_HOST \
   config/templates/traefik/dynamic/personal.yaml.tmpl PERSONAL_PROFILES 1
 
 # From this host, Traefik refuses a script's own connection whatever the

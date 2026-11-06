@@ -459,7 +459,7 @@ GPU workers; a Dispatcharr stream profile whose FFmpeg arguments use
 
 Inside the VM, `backup.sh` writes a consistent copy of `CONFIG_ROOT` every
 night to `BACKUP_DEST`, on the HDD (docs/05-operations.md). That archive and
-this repository are everything the VM needs to be rebuilt.
+this directory are everything the VM needs to be rebuilt.
 
 **Proxmox's own backups are left out on this host.**
 
@@ -556,7 +556,7 @@ option, would take reach away, never grant it.
    VM's file without `enable: 1` as its firewall off:
 
    ```bash
-   ssh <media-vm> 'cd /opt/media && make -s proxmox-firewall' > <vmid>.fw &&
+   ssh <media-vm> 'cd /opt/selfhost/media && make -s proxmox-firewall' > <vmid>.fw &&
      grep -qx 'enable: 1' <vmid>.fw && tail -n 1 <vmid>.fw | grep -q '^OUT DROP ' &&
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```

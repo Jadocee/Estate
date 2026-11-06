@@ -34,7 +34,7 @@ release cannot be dated is unverified. With `--json` it prints one JSON
 document instead, each pin's status (`update`, `waiting`, `current`,
 `held` or `unverified`), the release it names and that release's date,
 and exits 0 whatever it reports. The admin dashboard on the Pi runs
-`scripts/check-tags.sh --json --min-age 3` from a checkout beside the
+`scripts/check-tags.sh --json --min-age 3` from a directory beside the
 gateway's, so a release shows there three days after it was published;
 `make check-tags` still reports it at once. A tag pushed again, as a
 rebuild or with another architecture added, is dated by its last push.
@@ -166,7 +166,7 @@ fails - the backup, the push, the drill and the smoke test - titled
 backup, never a log line, as the logs hold addresses, the pages watched and
 the names of files converted. A unit that never started is reported as one,
 with how its start job ended and each unit it needs that is not active, as
-selfhost-media's docs/05-operations.md, Alerts, describes. An answer from
+media/docs/05-operations.md, Alerts, describes. An answer from
 `ALERT_URL` other than 2xx counts as not delivered. One failed push alerts at
 once: the gateway's alert waits for a second night, this one does not. The
 next night's push sends what the failed one left.

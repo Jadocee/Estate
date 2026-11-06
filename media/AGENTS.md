@@ -3,15 +3,15 @@
 Briefing for any LLM or engineer picking this project up. Read it before
 changing anything. It records what exists and **why**, so that a decision
 already argued through is not quietly reverted by a later change optimising
-for something else. It follows the conventions of selfhost-gateway's
-AGENTS.md, which this repository serves.
+for something else. It follows the conventions of the gateway's
+AGENTS.md, which this VM serves.
 
 ---
 
 ## 1. The goal
 
 The media stack for one Proxmox VM on the LAN, behind the Raspberry Pi that
-runs selfhost-gateway. The Pi terminates TLS, authenticates and routes; this
+runs gateway/. The Pi terminates TLS, authenticates and routes; this
 VM runs Jellyfin, the \*arr apps and their helpers.
 
 The gateway's design assumes two things about the VM that only the VM can
@@ -195,10 +195,12 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 
 ## 4. Relationship to the gateway
 
-This repository was `vms/media/` inside selfhost-gateway until it outgrew it;
-the gateway now points here, as it does to `selfhost-gateway-failover` for the
-standby, and compares what it must agree with from its own `validate.sh` when
-this checkout sits beside it (`MEDIA_REPO`, default `../selfhost-media`).
+This directory was `vms/media/` inside the gateway until it outgrew it,
+then a repository of its own from 2026-10-03 to 2026-11-06, when the owner
+chose one repository for the estate. The gateway points here, as it does to
+`standby/`, and compares what it must agree with from its own `validate.sh`
+whenever this directory sits beside it, as in a full clone (`MEDIA_REPO`,
+default `../media`).
 
 The contract, all of it:
 
@@ -293,7 +295,7 @@ behaviour a row describes updates that row in the same commit.
   across tag shapes, and dates candidates so a years-old tag in the same
   shape (linuxserver's `qbittorrent:14.3.9`) is not reported as newer. A tag
   that names only a line counts once that line has a release:
-  selfhost-personal's Valkey `9.2-alpine` was a release candidate's alias. Holds
+  the personal VM's Valkey `9.2-alpine` was a release candidate's alias. Holds
   live in `HELD` in `check-tags.sh`, beside the pin and in section 5.
   `validate.sh` refuses a tag that names less than a whole release, three
   version parts or Postgres's two, since a shorter one moves with each

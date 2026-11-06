@@ -13,7 +13,7 @@
 # ALERT_URL set, each service names apps-alert@%n.service in OnFailure=; with
 # it unset, the handler is removed and no unit refers to it.
 #
-# selfhost-media's schedule less its namespace repair, which no container
+# The media VM's schedule less its namespace repair, which no container
 # here needs, and with the gateway's off-box push. The times sit apart from
 # the media VM's (backup 03:15, drill Sunday 04:40, smoke 05:30): every VM's
 # OS disk is on the Proxmox host's one SSD (local-lvm).

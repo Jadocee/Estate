@@ -7,7 +7,7 @@
 # disable a check to make a change pass; change the check, and say why in
 # AGENTS.md.
 #
-# Ported from selfhost-media's scripts/validate.sh, keeping each check that
+# Ported from media/scripts/validate.sh, keeping each check that
 # guards the same guarantee here. Its VPN, namespace, GPU, library-layout and
 # per-app checks have no counterpart and are gone. What this stack adds is
 # checked where media checks its own: the secrets' forms, SearXNG's,
@@ -25,7 +25,7 @@ bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
 # What a Python check printed, each line to its kind. A line of no kind, or
-# nothing at all, is a check that did not finish, and fails; selfhost-media's
+# nothing at all, is a check that did not finish, and fails; the media VM's
 # validate.sh reads a values check that crashed as one blank note.
 report() {
   local what="$1" output="$2" line
@@ -313,7 +313,7 @@ else
   printf '%s\n' "${render_all}" | grep ERROR | sed 's/^/      /'
 fi
 
-# A template may only use what render.sh substitutes. selfhost-media's also
+# A template may only use what render.sh substitutes. The media VM's also
 # holds container-side templates to what its config-render service is
 # given; nothing here renders inside a container.
 drift="$(python3 -I - <<'DRIFT'
@@ -1017,7 +1017,7 @@ fi
 # source filter, each rule of the direction in order, the first match
 # deciding, else the policy; a rule's addresses decide the family it exists
 # in. It holds the file to what docs/01-proxmox.md section 6 promises, and
-# smoke.sh proves the host enforces it; selfhost-media's AGENTS.md section 8
+# smoke.sh proves the host enforces it; media/AGENTS.md section 8
 # records the same file read by Proxmox's own compiler and simulator. The
 # internet the file lists is held to the complement of the set table inet
 # apps calls private, so the two firewalls agree on what is home.

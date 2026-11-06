@@ -11,7 +11,7 @@
 # never cross the forward chain. docs/04-security.md has that check, to run
 # from a LAN client.
 #
-# selfhost-media's smoke test without its tunnel, its namespace and its media
+# The media VM's smoke test without its tunnel, its namespace and its media
 # apps. What this stack adds is lateral: no container here has any business
 # with another, so a probe on each network must open none of them, by its
 # address or through a published port, and direct egress must be the web and
@@ -678,7 +678,7 @@ fi
 # --- the gateway's recovery tools -----------------------------------------------
 # Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
 # is on the LAN their chain admits, so the gateway refuses it them by its
-# address, answering 418 itself (selfhost-gateway's AGENTS.md section 5).
+# address, answering 418 itself (gateway/AGENTS.md section 5).
 refused=()
 for tool in traefik dns vpn; do
   code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
@@ -686,7 +686,7 @@ for tool in traefik dns vpn; do
   case "${code}" in
     418) refused+=("${tool}.${DOMAIN}") ;;
     000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
-    *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_APPS_HOST}, or the Pi has not run make reload since it was pulled (selfhost-gateway's AGENTS.md section 8)" ;;
+    *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_APPS_HOST}, or the Pi has not run make reload since it was pulled (gateway/AGENTS.md section 8)" ;;
   esac
 done
 [[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"

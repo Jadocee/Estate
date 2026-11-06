@@ -16,7 +16,7 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-# selfhost-media's order without its VPN and media steps: nothing here is
+# The media VM's order without its VPN and media steps: nothing here is
 # seeded before it starts, and no app is configured through its API after.
 # A first backup comes before the smoke test, which media's does not ask for.
 STEPS=(preflight env validate host firewall stack schedule backup smoke)
@@ -111,7 +111,7 @@ VER
 # breaks only the thumbnails of a results page already open;
 # CONVERTX_JWT_SECRET signs ConvertX's sign-in cookie, and a new one signs
 # everyone out. So each is generated whenever it is empty, without the check
-# selfhost-media makes for a secret an app's state was created with. A secret
+# media/ makes for a secret an app's state was created with. A secret
 # added here later that IS bound to state - a database password, a key that
 # encrypts stored data - must stop instead, as media's step_env does, naming
 # the way out.

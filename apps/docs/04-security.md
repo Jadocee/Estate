@@ -10,7 +10,8 @@ it, and the gateway's own docs/03-security.md says so: "If
 decorative." It matters more here than anywhere: SearXNG, BentoPDF,
 IT-Tools, CyberChef and PrivateBin ask nobody who they are, so on this VM
 forward authentication is the lock, not one of two. The Pi cannot enforce
-that - LAN traffic to the VM never crosses it. This repository does.
+that - LAN traffic to the VM never crosses it. This VM's firewall
+does, and this directory declares it.
 
 | Layer | Stops | Proven by |
 |---|---|---|

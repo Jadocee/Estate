@@ -1,7 +1,7 @@
-# selfhost-apps
+# apps/
 
 The household's utilities, for the Proxmox VM behind
-[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): SearXNG for
+[gateway/](../gateway): SearXNG for
 search, BentoPDF, IT-Tools and CyberChef, and, each behind a profile of its
 own, PrivateBin, ConvertX and changedetection.io. Nothing is reachable except
 through the gateway on the Pi. The gateway publishes nothing to the internet:
@@ -9,7 +9,7 @@ from outside the house, the stack is reached over WireGuard, under the
 private `${DOMAIN}`. Every route asks for an Authentik session first, with
 its second factor, and behind it most of these apps ask for nothing more.
 
-The gateway authenticates, terminates TLS and routes; this repository runs
+The gateway authenticates, terminates TLS and routes; this directory runs
 what it routes to, and enforces on the VM what the gateway's design assumes
 but cannot enforce from the Pi: that the VM answers the Pi alone, that no
 container here reaches another, and that only the two services that fetch
@@ -124,9 +124,10 @@ installed and the operator in the `docker` group, and the gateway already
 routing to it (docs/02-install.md, section 2):
 
 ```bash
-sudo mkdir -p /opt/apps && sudo chown "$USER": /opt/apps
-git clone https://github.com/Jadocee/selfhost-apps.git /opt/apps
-cd /opt/apps
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set apps   # this VM's directory alone
+cd /opt/selfhost/apps
 cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup
 ```
@@ -180,18 +181,18 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 ## Relationship to the gateway
 
 The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is selfhost-gateway's
-[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md);
+ranked and the design to grow into, is the gateway's
+[docs/architecture-review.md](../docs/architecture-review.md);
 those that reach this VM are AGENTS.md section 7, item 28.
 
 The gateway's routes, its health checks and its seven forward-auth providers
-are in selfhost-gateway's `config/templates/traefik/dynamic/apps.yaml.tmpl`
+are in the gateway's `config/templates/traefik/dynamic/apps.yaml.tmpl`
 and `config/static/authentik/blueprints/access.yaml`, and its monitors in
 `config/templates/uptime-kuma/monitors.yaml.tmpl`. Its `make validate`
 compares the ports those routes use, the paths its monitors ask and the
 profiles they wait for with what this stack publishes, whenever this
-repository is checked out beside it (`APPS_REPO`, by default
-`../selfhost-apps`). The two share four values, spelled identically in both
+directory is beside it (`APPS_REPO`, by default
+`../apps`). The two share four values, spelled identically in both
 `.env` files: `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the
 gateway's private zone, under which every route here is found; and this
 `COMPOSE_PROFILES` is its `APPS_PROFILES`.

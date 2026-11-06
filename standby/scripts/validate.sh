@@ -7,8 +7,8 @@
 #
 # What it cannot see from here is the gateway. That the image pins, gateway.conf,
 # dns-health.sh, lib.sh, render.sh and the VRRP parameters match the Pi 4's is
-# checked by the gateway's own validate.sh, against a sibling checkout of this
-# repository.
+# checked by the gateway's own validate.sh, against this directory beside it
+# in the same repository.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

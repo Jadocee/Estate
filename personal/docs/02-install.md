@@ -114,16 +114,17 @@ section 0, step 12, gives in full:
 
 Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
-values, in both repositories' `.env`. With this repository checked out beside
+values, in both directories' `.env`. With this directory beside
 the gateway's, the gateway's `make validate` also compares the ports, the
 health paths, the clients and the profiles.
 
 ## 3. Configure and install
 
 ```bash
-sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal
-git clone https://github.com/Jadocee/selfhost-personal.git /opt/personal
-cd /opt/personal
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set personal   # this VM's directory alone
+cd /opt/selfhost/personal
 cp .env.example .env && chmod 600 .env
 make check-tags
 ```

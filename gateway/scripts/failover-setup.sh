@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs keepalived, which holds DNS_VIP on this Pi while its AdGuard, Unbound
 # and clock pass their probes, and lets the standby (a Pi Zero 2 W running
-# selfhost-gateway-failover) take it when they do not. docs/07-standby.md has
+# standby/) take it when they do not. docs/07-standby.md has
 # the mechanism, the weights and the acceptance drills.
 #
 # Failover is optional. With DNS_VIP and STANDBY_LAN_IP both empty it is off:

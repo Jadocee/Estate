@@ -1,10 +1,10 @@
-# The personal VM runs selfhost-personal: the couple's budget, investments,
+# The personal VM runs personal/: the couple's budget, investments,
 # subscriptions, bookmarks, contacts and workouts. Monica and openGym are
 # optional there, under the Compose profiles people and gym, and this file
 # cannot see whether they are on, so their routes are here regardless: off, one
 # answers 502, then 503 once its health check has failed. validate.sh compares
-# these ports with the ones selfhost-personal publishes when that checkout sits
-# beside this one. Each router is named for its Compose service there, which is
+# these ports with the ones personal/ publishes, beside this directory in the
+# repository. Each router is named for its Compose service there, which is
 # its Uptime Kuma monitor's key too.
 #
 # Every route is on chain-personal, and its application in access.yaml admits

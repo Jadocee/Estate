@@ -1,8 +1,8 @@
 #!/bin/sh
 # keepalived's health probes. Byte-identical on the gateway and the standby
-# (each repository carries a copy, which the gateway's make validate compares),
-# so a given failure costs both nodes the same weight and the priority order
-# holds.
+# (gateway/ and standby/ each carry a copy, which the gateway's make validate
+# compares), so a given failure costs both nodes the same weight and the
+# priority order holds.
 #
 # Every probe answers without the WAN: the rewrite is AdGuard's own answer and
 # alive.gw-health is a TTL-0 local-data record in Unbound. A WAN outage fails

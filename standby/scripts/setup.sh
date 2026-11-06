@@ -257,7 +257,7 @@ if [[ ${status} -eq 0 ]]; then
 
 Setup complete. What is left happens on the gateway and the router:
 
-  1. Gateway   in selfhost-gateway's .env, set STANDBY_ADGUARD_USER and
+  1. Gateway   in gateway/.env, set STANDBY_ADGUARD_USER and
                STANDBY_ADGUARD_PASSWORD to this standby's ADGUARD_USER and
                ADGUARD_PASSWORD, copy tls/adguard.crt (never a key) to the
                Pi 4 and name it there as STANDBY_ADGUARD_CERT, then on the Pi 4:

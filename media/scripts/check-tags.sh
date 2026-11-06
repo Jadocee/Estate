@@ -12,7 +12,7 @@
 #                                            nothing else, exiting 0 unless the
 #                                            options are wrong or it fails
 #
-# The two options combine: the Pi's admin dashboard runs each repository's
+# The two options combine: the Pi's admin dashboard runs each directory's
 # copy as --json --min-age 3 and merges the documents (AGENTS.md section 6).
 # A release is dated by when it was published: on Docker Hub, the tag's last
 # push, from the tag listing; on GHCR, the OCI annotation
@@ -230,7 +230,7 @@ def lead(t):
 def released(t, tags, pin):
     """Whether a tag names a release. One with fewer leading parts than the
     pin is an alias that moves with its line, and names a release only once
-    the line has one, as many parts long and no pre-release: selfhost-personal
+    the line has one, as many parts long and no pre-release: personal/
     found valkey/valkey 9.2-alpine to be 9.2.0-rc1-alpine, digest for digest,
     on 2026-10-10, when 9.2 had no release."""
     if len(lead(t)) >= len(pin):
@@ -567,7 +567,7 @@ except Exception as exc:                                  # noqa: BLE001 - repor
     behind += 1
 
 if JSON:
-    print(json.dumps({"repo": "selfhost-media", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": pins},
+    print(json.dumps({"repo": "media", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": pins},
                      indent=2))
     sys.exit(0)
 print()

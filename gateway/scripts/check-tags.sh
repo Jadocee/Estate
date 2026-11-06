@@ -56,7 +56,7 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 # becoming permanently unresolvable - and therefore permanently unchecked.
 # The file is kept beside the image: stacks/ runs on the Pi, so every image
 # there must publish linux/arm64. Each VM's images are its own repository's,
-# selfhost-media's, selfhost-apps' or selfhost-personal's, which checks them
+# the media VM's, the apps VM's or the personal VM's, which checks them
 # with a check-tags.sh of its own.
 # An image built here (images/, gw-<service>:<tag> in its stack) is checked by
 # the release its Dockerfile's upstream stage builds from, which validate.sh
@@ -307,7 +307,7 @@ def released(t, tags, pin):
     is an alias that moves with its line, and names a release only once that
     line holds a release as many parts long as the pin, pre-releases aside:
     valkey/valkey 9.2-alpine was 9.2.0-rc1-alpine, digest for digest, on
-    2026-10-10, when 9.2 had no release (selfhost-personal found it)."""
+    2026-10-10, when 9.2 had no release (personal/ found it)."""
     if len(lead(t)) >= len(pin):
         return True
     return any(lead(r) and len(lead(r)) >= len(pin) and lead(r)[:len(lead(t))] == lead(t)
@@ -504,7 +504,7 @@ if os.path.exists(template):
             record(name, module, pinned, status, cand, when, major, note)
 
 if JSON:
-    print(json.dumps({"repo": "selfhost-gateway", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
+    print(json.dumps({"repo": "gateway", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
                      ensure_ascii=False, indent=1))
     sys.exit(0)
 

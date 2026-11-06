@@ -19,7 +19,7 @@ repository does.
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | `validate.sh` fails the drop missing or narrowed, and any accept ahead of it that could take a LAN packet; in the stand-in house its counter took every other LAN host's attempt |
 | Input chain: policy drop, and SSH on `LAN_IF` from `@ssh_from` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching what listens on the VM itself, SSH among it | `validate.sh` reads the input chain: policy drop, nothing accepted but replies, loopback, the listed ICMP, DHCP's answer and that SSH rule, `@ssh_from` within the Pi and `ADMIN_SUBNET`, no jump and no third chain; the check below; Proxmox's firewall as well |
 | Forward chain: every other DNAT'd connection dropped, after the LAN's rules and before anything else accepts | a container on the VM opening a port at `VM_PERSONAL_HOST`, which Docker would forward from its bridge to the app's, round the gateway's forward authentication; Proxmox never sees it, as it never leaves the VM | `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept; `validate.sh` fails it missing, narrowed to an interface or a connection state, ahead of the Pi's accept, or behind any accept but one of replies and the LAN's; smoke test: a probe on each network opens none of the published ports at the VM's own address; in the stand-in house, inserted by hand, it closed every probe that had opened one (AGENTS.md section 8) |
-| Forward auth bound to `personal`, on the gateway | every LAN device, WireGuard peer and household account that is not one of the couple | the gateway's `validate.sh` (its invariant 14), with this checkout beside it |
+| Forward auth bound to `personal`, on the gateway | every LAN device, WireGuard peer and household account that is not one of the couple | the gateway's `validate.sh` (its invariant 14), with this directory beside it |
 | Each app's own sign-in, pinned in its stack file | a way round Authentik in the app itself: a password, a token, a sign-up, a header | `validate.sh` holds every pinned setting (`PINS`) and refuses `LD_SUPERUSER_*`; the smoke test reads each app, below |
 | Actual knows OpenID alone | a password bootstrap by whoever reaches a server that started without Authentik; a password beside OpenID | smoke test: `/account/needs-bootstrap` reports OpenID alone and multi-user, and the account database's `auth` table holds `openid` and nothing else |
 | Ghostfolio: OpenID, token sign-in hidden, sign-up closed | an account made without Authentik once both partners have theirs | smoke test: `/api/v1/info` grants `enableAuthOidc`, and neither `enableAuthToken` nor `createUserAccount` |
@@ -80,13 +80,13 @@ reach the stack through Traefik and nothing else.
   it only long enough to sign in to Actual once (docs/06-household.md,
   section 3).
 - **A second factor at every sign-in**, which the gateway's Authentik
-  requires of every login. This repository relies on it and does not repeat
+  requires of every login. This VM relies on it and does not repeat
   it, but for Monica, whose own second factor each partner turns on.
 - **Each client is the gateway's.** Its blueprint declares the ID, the one
   redirect URI each may return to, matched exactly, and the scopes, and its
   `.env` holds the secret, copied here (docs/02-install.md, section 2, says
   where it comes from). The gateway's `make validate`
-  compares with this repository the IDs, the secrets, the issuers, each
+  compares with this directory the IDs, the secrets, the issuers, each
   app's own address, the redirect URI where an app's settings name it,
   Wallos's, and the scopes where they name them, Ghostfolio's, Wallos's and
   linkding's; Actual's, built in as `openid email profile`, are not read.

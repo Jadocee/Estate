@@ -9,7 +9,7 @@ behind an Authentik session. Each means something only if the VM cannot be
 reached around it, and the gateway's own docs/03-security.md says so: "If
 `192.168.0.21:8080` answers anyone on the LAN, the authentication is
 decorative." The Pi cannot enforce that - LAN traffic to the VM never crosses
-it. This repository does.
+it. This VM's firewall does, and this directory declares it.
 
 | Layer | Stops | Proven by |
 |---|---|---|

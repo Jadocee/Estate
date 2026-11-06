@@ -1,7 +1,7 @@
-# selfhost-personal
+# personal/
 
 The personal stack for the Proxmox VM behind
-[selfhost-gateway](https://github.com/Jadocee/selfhost-gateway): the
+[gateway/](../gateway): the
 couple's own apps - Actual Budget, with a household ledger between two
 private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica and
 openGym - reached through the gateway on the Pi, and by the two of them
@@ -13,7 +13,7 @@ and linkding then sign each partner in through Authentik themselves, by
 OpenID clients the gateway declares, Monica by its own password and second
 factor, and openGym by each partner's passkey.
 
-The gateway authenticates, terminates TLS and routes; this repository runs
+The gateway authenticates, terminates TLS and routes; this directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
 assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
 that the apps holding the household's finances reach nothing at home but the
@@ -192,9 +192,10 @@ docs/01-proxmox.md describes, with Docker Engine installed and the operator
 in the `docker` group:
 
 ```bash
-sudo mkdir -p /opt/personal && sudo chown "$USER": /opt/personal
-git clone https://github.com/Jadocee/selfhost-personal.git /opt/personal
-cd /opt/personal
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set personal   # this VM's directory alone
+cd /opt/selfhost/personal
 cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup
 ```
@@ -258,11 +259,11 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 ## Relationship to the gateway
 
 The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is selfhost-gateway's
-[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md);
+ranked and the design to grow into, is the gateway's
+[docs/architecture-review.md](../docs/architecture-review.md);
 those that reach this VM are AGENTS.md section 7, item 40.
 
-The gateway's routes are in selfhost-gateway's
+The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
 `chain-personal`, and its Authentik side - the group `personal`, a
 forward-auth application per route and the four OpenID clients - in its
@@ -271,8 +272,8 @@ compares the ports those routes use, its monitors' health paths, the
 clients' IDs, secrets and issuers, the redirect and scopes each app names in
 its settings - Wallos's redirect, and Ghostfolio's, Wallos's and linkding's
 scopes; Actual's built-in `openid email profile` is not read - and the
-shared values with this repository whenever it is checked out beside it
-(`PERSONAL_REPO`, by default `../selfhost-personal`). The two share four
+shared values with this directory, beside it in a full clone
+(`PERSONAL_REPO`, by default `../personal`). The two share four
 values, spelled identically in both `.env` files: `VM_PERSONAL_HOST`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
 which every app and Authentik are found. The gateway keeps a copy of

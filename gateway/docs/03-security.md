@@ -529,10 +529,10 @@ Two consequences to plan for:
   prints a login link valid for 15 minutes (the number is minutes at
   2026.8.5). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
-  administrator of its own for the same reason (selfhost-media's
+  administrator of its own for the same reason (the media VM's
   docs/04-security.md).
 
-selfhost-media's LDAP outpost, whose binds could not enrol a device, is
+The media VM's LDAP outpost, whose binds could not enrol a device, is
 retired: Jellyfin signs in through its SSO plugin, and devices by Quick
 Connect. What an install made for it in Authentik is deleted by hand
 (docs/01-install.md, Post-install, step 4).
@@ -683,9 +683,9 @@ Two conditions make that true rather than merely intended:
 1. **The VM must not be directly reachable.** If `${VM_APPS_HOST}:8080`
    answers anyone on the LAN, the authentication is decorative — anybody
    simply skips Traefik. Each VM's own firewall holds its published ports to
-   `${PI_LAN_IP}` alone: selfhost-media's
-   `config/templates/nftables/media.nft.tmpl`, selfhost-apps'
-   `apps.nft.tmpl` and selfhost-personal's `personal.nft.tmpl`, each with
+   `${PI_LAN_IP}` alone: the media VM's
+   `config/templates/nftables/media.nft.tmpl`, the apps VM's
+   `apps.nft.tmpl` and the personal VM's `personal.nft.tmpl`, each with
    Proxmox's firewall around the VM besides. The chain they use matters:
    every published port belongs to a container, the \*arrs and Jellyfin as
    much as Actual or SearXNG, so its traffic is DNAT'd and **forwarded**,
@@ -730,7 +730,7 @@ workable answers, in order of preference:
   apps, authenticate against Authentik directly as an OIDC provider. Traefik
   then applies `chain-internal` only, and the application enforces identity for
   every client type. This is the correct answer where it is available, and it
-  is this build's answer for Jellyfin: selfhost-media installs the plugin, a
+  is this build's answer for Jellyfin: media/ installs the plugin, a
   browser signs in through Authentik with its second factor, and a television
   or phone app signs in by Quick Connect, approved from that session. Homarr,
   used only in a browser, has both: its own sign-in through Authentik, and
@@ -968,7 +968,7 @@ and the proxy's socket must answer each read and refuse each write.
 Dozzle shows another host's containers through an agent there: Dozzle's own
 binary, run as `agent`, serving the container list, each container's logs,
 stats, events and inspect over gRPC on 7007. The media VM runs one, with its
-`logs` profile on (selfhost-media's docs/04-security.md). Two things make
+`logs` profile on (media/docs/04-security.md). Two things make
 that safe, and neither is the agent's doing.
 
 **A pair nobody else holds.** Hub and agent authenticate each other with one
@@ -1005,7 +1005,7 @@ network, whose ports the Pi's containers reach already.
 
 `DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
 `|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
-media checkout beside this one, `make validate` fails an agent that runs there
+media directory beside this one, `make validate` fails an agent that runs there
 and is not named here, one named here that does not run, a pair that differs
 between the two `.env` files, an agent running on another Dozzle release than
 this one, and an agent port with no Uptime Kuma monitor; `make smoke` holds the
@@ -1017,7 +1017,7 @@ What it costs: inspect carries each container's environment, so every secret
 the media VM passes as an environment variable, the \*arrs' keys and its
 databases' passwords among them, sits in Dozzle's memory here, beside the Pi's
 own. Its VPN key does not: gluetun reads it from a file only root reads there,
-and inspect shows the path (selfhost-media AGENTS.md section 5). Dozzle shows
+and inspect shows the path (media/ AGENTS.md section 5). Dozzle shows
 the names of those variables and never their values while its shell is off,
 which `make validate` holds, since the `none` provider gives every caller the
 shell's role; the values are reachable by whoever runs code as Dozzle or as
@@ -1276,9 +1276,9 @@ each pin with an update and the release it would move to, a new major version
 marked *(major)*. The standby runs two images, AdGuard Home and Unbound, which
 `make validate` holds to the gateway's own pins, so the Pi's tile covers it.
 `gateway-updates-summary.timer` runs `scripts/updates-summary.sh` every six
-hours, which runs each repository's own
+hours, which runs each directory's own
 `scripts/check-tags.sh --json --min-age 3`, from this checkout and the VMs'
-checkouts beside it, and writes what they report into `gw_dashboard_updates`,
+directories beside it, and writes what they report into `gw_dashboard_updates`,
 which Homepage mounts read-only and serves at `/updates/updates.json` as it does
 the CrowdSec summary.
 

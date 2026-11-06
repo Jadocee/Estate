@@ -1,10 +1,10 @@
-# The apps VM runs selfhost-apps: the household's browser utilities. Its
+# The apps VM runs apps/: the household's browser utilities. Its
 # optional services are Compose profiles there (paste, convert and watch), and
 # this file cannot see which are on, so every route is here: one whose service
 # is off answers 502, then 503 once its health check has failed. validate.sh
-# compares these ports with the ones selfhost-apps publishes when that
-# checkout sits beside this one. Each router is named for its Compose service
-# there, which is its Uptime Kuma monitor's key too.
+# compares these ports with the ones apps/ publishes, beside this directory in
+# the same repository. Each router is named for its Compose service there,
+# which is its Uptime Kuma monitor's key too.
 #
 # Every route is on chain-household, and its application in access.yaml is
 # bound to no group: these are the whole household's, and most have no

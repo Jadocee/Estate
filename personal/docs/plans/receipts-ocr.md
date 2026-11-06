@@ -200,7 +200,7 @@ since the statement itself arrives days later.
   - **Both fetch their code and models from public servers by default:**
     Tesseract.js from jsDelivr, PaddleOCR.js from Baidu's storage. The page
     serves every one of those files itself, from npm's packages checked
-    against a hash as the apps VM builds BentoPDF's (selfhost-apps,
+    against a hash as the apps VM builds BentoPDF's (apps/,
     images/bentopdf), and its content security policy names no other host:
     nothing in the household's stacks uses jsDelivr.
   - PaddleOCR.js's threaded WebAssembly needs the page served with

@@ -47,9 +47,9 @@ repository's `.env`.
 | `${ROUTER_IP}` | `192.168.0.1` | the ER7206 | the LAN's default gateway |
 | `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static; the LAN's resolver |
 | `${PROXMOX_HOST}` | `192.168.0.10` | the Proxmox host, on `vmbr0` | static, set in the installer |
-| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | static in the guest, and reserved on the router (selfhost-apps' docs/01-proxmox.md) |
-| `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | static in the guest, and reserved on the router (selfhost-media's docs/01-proxmox.md) |
-| `${VM_PERSONAL_HOST}` | `192.168.0.23` | the personal VM | static in the guest, and reserved on the router (selfhost-personal's docs/01-proxmox.md) |
+| `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | static in the guest, and reserved on the router (apps/docs/01-proxmox.md) |
+| `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | static in the guest, and reserved on the router (media/docs/01-proxmox.md) |
+| `${VM_PERSONAL_HOST}` | `192.168.0.23` | the personal VM | static in the guest, and reserved on the router (personal/docs/01-proxmox.md) |
 | `${ADMIN_SUBNET}` | `192.168.0.224/28` | the machines you administer from | reserved into it (docs/05-router.md §1) |
 | `${DMZ_SUBNET}` | `10.20.0.0/24` on VLAN `${DMZ_VLAN_ID}` | the DMZ's VMs | static, with `${DMZ_PI_IP}` as gateway (docs/05-router.md §4) |
 
@@ -85,7 +85,7 @@ Ryzen 5 2600 has no integrated graphics, so that card is also the only
 display the host has. The firmware, the boot menu and the installer draw on
 it, and once the media VM holds it the host's own screen stays dark from the
 moment the kernel starts: from then on the web UI, and SSH from
-`${ADMIN_SUBNET}`, are the host's console (selfhost-media's
+`${ADMIN_SUBNET}`, are the host's console (the media VM's
 docs/01-proxmox.md, section 3, sets this up, and says how to get the screen
 back for one boot). Section 10 fits every guest into the 16 GB.
 
@@ -98,12 +98,12 @@ AM4 boards; where each sits, and its exact label, varies by maker:
 - **Above 4G Decoding on**, where offered: a passed-through card's memory is
   mapped there.
 - **The card in the top full-length slot**, the one wired to the CPU, where
-  it normally has an IOMMU group of its own (selfhost-media's
+  it normally has an IOMMU group of its own (the media VM's
   docs/01-proxmox.md, section 3, checks).
 - **Restore on AC Power Loss: Power On.** The host then comes back after a
   power cut by itself, and so does every VM set to start at boot.
 - **UEFI boot, with CSM off.** The host then boots the way section 3 of
-  selfhost-media's docs/01-proxmox.md expects, on the card's UEFI firmware.
+  media/docs/01-proxmox.md expects, on the card's UEFI firmware.
   Secure Boot may stay on: Proxmox VE's boot chain is signed.
 
 **Cabling.** Connect the host's network port to a switch port, or an ER7206
@@ -121,7 +121,7 @@ installer takes it. The reservation can wait until the host's MAC is known
 (section 5).
 
 **Disks.** Disconnect the disk that holds the media library, or at least never
-select it. It goes to the media VM whole (selfhost-media's docs/01-proxmox.md,
+select it. It goes to the media VM whole (media/docs/01-proxmox.md,
 section 2), and the installer erases whatever disk it is pointed at.
 
 **The ISO.** Download the current Proxmox VE ISO from
@@ -323,7 +323,7 @@ unless an alias named `local_network` says otherwise. So:
    - The VMs are unaffected: each VM's firewall is a separate switch, off
      until its guest asks for one. Each of the three asks, once it runs:
      `make proxmox-firewall` there prints it (docs/01-proxmox.md, section 6,
-     in selfhost-media, selfhost-apps and selfhost-personal).
+     in media/, apps/ and personal/).
 5. **Prove it:**
    - in the Shell, `pve-firewall localnet` reports `local_network` as user
      defined;
@@ -338,7 +338,7 @@ If the UI stops answering you, recover at the host's own console:
 Once the media VM holds the GTX 1070 Ti, that screen is dark from the moment
 the kernel starts (section 2), so a mistake made then, at a re-check after an
 upgrade (section 11) say, has no console: bring the screen back for one boot
-with selfhost-media's GRUB edit (its docs/01-proxmox.md, section 3), and
+with the media VM's GRUB edit (its docs/01-proxmox.md, section 3), and
 correct the firewall there.
 
 ## 9. Notifications, optional
@@ -397,7 +397,7 @@ add up to a little more than the host has, and that is the design:
   writes the guest's memory directly, so every page of it is pinned: its
   6 GiB is taken whole when it starts and never handed back. That is why it
   is the smallest the media stack runs well in: the Tdarr and IPTV profiles
-  need more (selfhost-media's docs/01-proxmox.md, section 1).
+  need more (media/docs/01-proxmox.md, section 1).
 
 Cores may add up past the host's twelve threads, since an idle guest leaves
 its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
@@ -426,16 +426,16 @@ profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
   URL**. Paste the image's URL and, under the advanced options, its SHA-256.
   The host downloads it itself, so the upload limit through Traefik never
   applies.
-- **The media VM.** Follow selfhost-media's docs/01-proxmox.md:
+- **The media VM.** Follow media/docs/01-proxmox.md:
   - **Create VM** with the settings in its section 1;
   - the data disk of its section 2;
   - the GTX 1070 Ti of its section 3;
   - once it runs, Proxmox's firewall around it, its section 6, which needs
     section 8 here.
-- **The apps VM and the personal VM.** Each runs a repository of its own,
-  selfhost-apps at `${VM_APPS_HOST}` and selfhost-personal at
+- **The apps VM and the personal VM.** Each runs a directory of its own,
+  apps/ at `${VM_APPS_HOST}` and personal/ at
   `${VM_PERSONAL_HOST}`, whose docs/01-proxmox.md give the VM's settings on
-  selfhost-media's model, each with reasons of its own: a Debian 13 guest on
+  the media VM's model, each with reasons of its own: a Debian 13 guest on
   `vmbr0` with VLAN Tag 1 (section 5) and the Firewall box ticked, no
   passthrough and no data disk, its address fixed outside the DHCP pool and
   reserved on the router (docs/05-router.md §1). Once it runs, its
@@ -447,7 +447,7 @@ profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
 - **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
   returns with the host after a power cut; the media VM's only once its card
   has been passed through and the host has come back from a reboot with it
-  (selfhost-media's docs/01-proxmox.md, section 3). Set to start sooner, a
+  (media/docs/01-proxmox.md, section 3). Set to start sooner, a
   VM that hangs the host as it takes the card hangs it at every boot.
 
 ## 11. Verify

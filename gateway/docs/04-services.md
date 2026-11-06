@@ -23,7 +23,7 @@ on `chain-admin`, `personal` alone on `chain-personal`, none on
 asking the path the service's healthcheck asks, at the port the VM publishes;
 and, on the VM, the publish itself. Without the provider the route answers
 404, and `make validate` fails until every half exists, and, with the VM's
-checkout beside this one, until both repositories agree.
+directory beside this one, until both directories agree.
 
 A further VM is more: a `VM_*_HOST` in `.env.example`, `scripts/render.sh`'s
 `VARS`, `config-render`'s environment in `stacks/core.yaml`, the `vms` array
@@ -101,8 +101,8 @@ false by reading it, rather than assumed either way.
 
 ## The media VM
 
-The media VM runs [selfhost-media](https://github.com/Jadocee/selfhost-media),
-a repository of its own; its README and docs are the reference for what runs
+The media VM runs [media/](../../media),
+a directory of its own; its README and docs are the reference for what runs
 there and why. This section is the gateway's half of the contract.
 
 Its download clients egress through a commercial VPN provider, which is
@@ -118,7 +118,7 @@ flowchart TB
   TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: mediahub<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
   DOZ["Dozzle on the Pi, from gw_dozzle"] -->|"${VM_MEDIA_HOST}:7007,<br/>from ${PI_LAN_IP}"| VMFW
 
-  subgraph VM["media VM - selfhost-media"]
+  subgraph VM["media VM - media/"]
     direction TB
     VMFW["its nftables: the published ports<br/>admit ${PI_LAN_IP} alone"]
     NS["gluetun's namespace: qBittorrent, Prowlarr,<br/>the *arrs, FlareSolverr, autobrr and Dispatcharr"]
@@ -135,7 +135,7 @@ flowchart TB
   INGRESS -.->|"Homarr's sign-in, and nothing else"| AUTH
 ```
 
-| Concern | The gateway | selfhost-media |
+| Concern | The gateway | media/ |
 |---|---|---|
 | Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, and Dozzle for the agent's 7007, each as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
@@ -153,7 +153,7 @@ Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
 rate; sending playback through a commercial VPN would be pointless and slow.
 
 `make validate` checks the routes, the monitors, the shared values and both
-clients against a sibling checkout (`../selfhost-media`, or `MEDIA_REPO`), as
+clients against a sibling directory (`../media`, or `MEDIA_REPO`), as
 it does for every VM
 ([Each VM against its checkout](#each-vm-against-its-checkout)). It also
 walks `forward` from `wg0` to every VM on every port, SSH among them, and
@@ -204,7 +204,7 @@ Consequences, accepted deliberately:
   through Authentik by its SSO plugin or by Quick Connect, and Traefik puts no
   forward auth in front of it.
 - Jellyfin's **Known proxies** must hold `${PI_LAN_IP}`, or its logs and
-  session list attribute every client to the Pi. selfhost-media's `seed` step
+  session list attribute every client to the Pi. The media VM's `seed` step
   sets it.
 - The path-split router that exempted `/api` and streaming prefixes has been
   removed. It only existed to let non-browser clients past forward auth, and
@@ -218,7 +218,7 @@ Consequences, accepted deliberately:
 
 ## The apps VM
 
-The apps VM runs [selfhost-apps](https://github.com/Jadocee/selfhost-apps):
+The apps VM runs [apps/](../../apps):
 the household's browser utilities. Its README and docs are the reference for
 what runs there and why; this is the gateway's half of the contract. It
 replaced, on 2026-10-09, the placeholder route `apps.${DOMAIN}`, which sent
@@ -243,7 +243,7 @@ from every appliance on the LAN (AGENTS.md §4).
 | `convertx` | `convert.${DOMAIN}` | `8085:3000` | `/healthcheck` | `convert` |
 | `changedetection` | `watch.${DOMAIN}` | `8086:5000` | `/` | `watch` |
 
-| Concern | The gateway | selfhost-apps |
+| Concern | The gateway | apps/ |
 |---|---|---|
 | Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the seven above on `chain-household`, each forward-auth application unbound, its slug the host's first label | publishes each on `${VM_APPS_HOST}`, in short syntax, and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
@@ -265,7 +265,7 @@ suggestions, so add the engine by hand as
 ## The personal VM
 
 The personal VM runs
-[selfhost-personal](https://github.com/Jadocee/selfhost-personal): the couple's
+[personal/](../../personal): the couple's
 budget, investments, subscriptions, bookmarks, contacts and workouts. Its README
 and docs are the reference for what runs there and why; this is the gateway's
 half of the contract.
@@ -300,7 +300,7 @@ would take Monica out of the route the account is made through. openGym's
 `/api/health` passes through its nginx to its server, which answers 503 while it
 cannot write its data.
 
-| Concern | The gateway | selfhost-personal |
+| Concern | The gateway | personal/ |
 |---|---|---|
 | Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the six above on `chain-personal`; each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
@@ -330,8 +330,8 @@ A port, a monitor or a sign-in that moves on one side only fails quietly: a
 route that answers 502, a published port nothing routes to, a monitor green on
 a path the service does not treat as health or red for good, a sign-in that
 fails only when someone signs in. So `make validate` compares each VM with a
-checkout of its repository beside this one — `../selfhost-media`,
-`../selfhost-apps`, `../selfhost-personal`, or `MEDIA_REPO`, `APPS_REPO` and
+checkout of its repository beside this one — `../media`,
+`../apps`, `../personal`, or `MEDIA_REPO`, `APPS_REPO` and
 `PERSONAL_REPO` — and holds both sides to this (AGENTS.md invariant 16):
 
 - **Ports.** Every port the VM's `stacks/*.yaml` publish is a short-syntax
@@ -379,14 +379,15 @@ checkout of its repository beside this one — `../selfhost-media`,
   this `.env`'s copy; and every name in that copy is a profile some service
   there runs under.
 
-With no checkout at the path the check says `<vm> parity NOT checked`, and
-with no `.env` there it names what it did not compare; neither counts as a
-pass. Run with every sibling beside this checkout for any change one of them
-reads:
+With no directory at the path, as in a sparse clone that holds this one
+alone, the check says `<vm> parity NOT checked`, and with no `.env` there it
+names what it did not compare; neither counts as a pass. A full clone holds
+every sibling where the check looks, `../media`, `../apps` and `../personal`;
+`MEDIA_REPO`, `APPS_REPO` and `PERSONAL_REPO` point it elsewhere. Run it in a
+full clone for any change one of them reads:
 
 ```bash
-MEDIA_REPO=../selfhost-media APPS_REPO=../selfhost-apps \
-  PERSONAL_REPO=../selfhost-personal ./scripts/validate.sh
+./scripts/validate.sh
 ```
 
 **On the Pi, a checkout's `.env` holds only the lines the comparison reads.**
@@ -396,18 +397,18 @@ VM's VPN key, and the personal VM's `MONICA_APP_KEY`, its household job's
 Copied whole, all of it would sit on the one host that faces the internet,
 for a check that reads none of it. The comparison reads the four shared
 values, `COMPOSE_PROFILES` and the `*_SSO_*` lines, and each client secret
-among those is one this `.env` already holds. So each VM's repository is
-cloned beside `/opt/gateway` (`/opt/selfhost-apps` and the rest), and its
-`.env` there is cut from the VM's, at mode 600, from the admin machine, which
-reaches both:
+among those is one this `.env` already holds. So each VM's directory sits in
+the Pi's full clone beside `/opt/selfhost/gateway` (`/opt/selfhost/apps` and
+the rest), and its `.env` there is cut from the VM's, at mode 600, from the
+admin machine, which reaches both:
 
 ```bash
-ssh ${VM_APPS_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' /opt/apps/.env" |
-  ssh pi 'umask 077 && cat > /opt/selfhost-apps/.env && chmod 600 /opt/selfhost-apps/.env'
-ssh ${VM_PERSONAL_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_PERSONAL_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|[A-Z0-9_]+_SSO_CLIENT_(ID|SECRET))=' /opt/personal/.env" |
-  ssh pi 'umask 077 && cat > /opt/selfhost-personal/.env && chmod 600 /opt/selfhost-personal/.env'
-ssh ${VM_MEDIA_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_MEDIA_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|JELLYFIN_SSO_[A-Z_]+|HOMARR_SSO_CLIENT_(ID|SECRET))=' /opt/media/.env" |
-  ssh pi 'umask 077 && cat > /opt/selfhost-media/.env && chmod 600 /opt/selfhost-media/.env'
+ssh ${VM_APPS_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' /opt/selfhost/apps/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost/apps/.env && chmod 600 /opt/selfhost/apps/.env'
+ssh ${VM_PERSONAL_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_PERSONAL_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|[A-Z0-9_]+_SSO_CLIENT_(ID|SECRET))=' /opt/selfhost/personal/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost/personal/.env && chmod 600 /opt/selfhost/personal/.env'
+ssh ${VM_MEDIA_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_MEDIA_HOST|ADMIN_SUBNET|COMPOSE_PROFILES|JELLYFIN_SSO_[A-Z_]+|HOMARR_SSO_CLIENT_(ID|SECRET))=' /opt/selfhost/media/.env" |
+  ssh pi 'umask 077 && cat > /opt/selfhost/media/.env && chmod 600 /opt/selfhost/media/.env'
 ```
 
 Cut it again whenever one of those lines changes on the VM, a new

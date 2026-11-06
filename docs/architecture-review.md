@@ -4,8 +4,8 @@ The owner asked on 2026-11-06 for the architecture to be audited, and for how
 it can be improved and what the ideal architecture is to be recorded. This
 page is that record. It covers all five repositories as they stood on
 2026-11-06, after that day's pin moves: this one, the standby
-(selfhost-gateway-failover) and the three VMs (selfhost-media, selfhost-apps,
-selfhost-personal). It was written from their Compose stacks, scripts,
+(standby/) and the three VMs (media/, apps/,
+personal/). It was written from their Compose stacks, scripts,
 READMEs, AGENTS.md files and the runs of 2026-11-06 (§7w), not from memory,
 and it changes nothing by itself: each improvement below is a proposal, and
 §6 lists what is the owner's to decide.
@@ -35,12 +35,12 @@ The short answers:
 
 | Host | Role | Repository | Runs |
 |---|---|---|---|
-| Raspberry Pi 4, 8 GB | the boundary: ingress, identity, DNS, VPN, egress proxy, logs, status | selfhost-gateway | 17 images, one rebuilt here (Uptime Kuma) |
-| Raspberry Pi Zero 2 W | standby resolver, holding `DNS_VIP` when the Pi cannot | selfhost-gateway-failover | AdGuard and Unbound at the Pi's pins |
+| Raspberry Pi 4, 8 GB | the boundary: ingress, identity, DNS, VPN, egress proxy, logs, status | gateway/ | 17 images, one rebuilt here (Uptime Kuma) |
+| Raspberry Pi Zero 2 W | standby resolver, holding `DNS_VIP` when the Pi cannot | standby/ | AdGuard and Unbound at the Pi's pins |
 | Proxmox VE host | three VMs, one physical machine | — (docs/08-proxmox.md) | — |
-| media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | selfhost-media | 25 images, three rebuilt (Homarr, Tdarr, Bazarr) |
-| apps VM | the household's browser tools and search | selfhost-apps | 7 images, four rebuilt (BentoPDF, SearXNG, changedetection.io, IT-Tools) |
-| personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | selfhost-personal | 11 images, one rebuilt (Wallos) and one of its own (the household job) |
+| media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | media/ | 25 images, three rebuilt (Homarr, Tdarr, Bazarr) |
+| apps VM | the household's browser tools and search | apps/ | 7 images, four rebuilt (BentoPDF, SearXNG, changedetection.io, IT-Tools) |
+| personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | personal/ | 11 images, one rebuilt (Wallos) and one of its own (the household job) |
 
 Around them: some 47,000 lines of shell and the Python it embeds, of which
 15,902 are the five `validate.sh` and 5,559 the five `smoke.sh`; five
@@ -95,16 +95,16 @@ remedy costs. Evidence is from the repositories and the runs of 2026-11-06.
 
 ### F1 — the media VM's backups never leave the Proxmox host
 
-selfhost-media's `.env.example` says it plainly: the nightly archives on the
+The media VM's `.env.example` says it plainly: the nightly archives on the
 HDD are application state's "only other copy", and that HDD is in the same
-machine, which keeps no Proxmox backups (selfhost-media docs/01-proxmox.md,
+machine, which keeps no Proxmox backups (media/ docs/01-proxmox.md,
 section 4). The gateway, apps and personal each push their newest archive
 off-site, encrypted to a recipient they require, once `BACKUP_OFFBOX_REMOTE`
 names a remote (`backup-push.sh`, its own unit, so a failed push never
 discards the local archive); their `validate.sh` notes when none is set.
 The library stays excluded, as now; the archive without it is small.
 
-**Remedy.** Port `backup-push.sh` and its timer to selfhost-media unchanged
+**Remedy.** Port `backup-push.sh` and its timer to media/ unchanged
 in design, and extend the weekly restore drill to fetch the off-site copy
 once a month. On the other three, set `BACKUP_OFFBOX_REMOTE`, if it is not
 set already.
@@ -138,7 +138,7 @@ prove each pin move are written for the round and then discarded. On
 happened to cover them: Homarr v2.11 is built on Debian, with no `wget`, so
 the stack's healthcheck would have reported it unhealthy for good; and its
 `apiKeys.create` refuses the `null` that `homarr.sh` sent, so a first setup
-would have stopped (both fixed, selfhost-media section 8). The upgrade path
+would have stopped (both fixed, media/ section 8). The upgrade path
 passed every check; only the fresh install failed.
 
 **Remedy.** Two steps. First, a workflow per repository on every pull
@@ -335,7 +335,7 @@ fewer pull requests.
 | 1. Close the largest risks | F1: `backup-push.sh` for media. F2: the host baseline in each `host-prep.sh` and its check in `smoke.sh`; the Proxmox page. F3, first step: a workflow per repository running ShellCheck and `validate.sh` against committed fixtures | an off-site media archive restored in a drill; `make smoke` showing key-only SSH and security updates on every host; CI green on a pull request and red on a planted error | days |
 | 2. Make moves cheap | F4: digest pins, held by `validate.sh` and watched by `check-tags.sh`; Renovate, grouped per repository. F3, second step: this round's runs kept as `tests/` and run in CI. F7: the citation check | a Renovate pull request proved by CI without hands | weeks |
 | 3. Build once | F4: images built, signed and pushed by CI; `build:` gone from the stacks. F7: briefings split from records. F9: the contract file and shared library. F10: thresholds | a host updated with no outbound access but the registry | a month or two |
-| 4. Recover faster | F5: vzdump to the NAS and a quarterly VM restore. F6: a cold spare Pi and a timed restore | the times written into docs/01-install.md and selfhost-media docs/01-proxmox.md | when the owner chooses |
+| 4. Recover faster | F5: vzdump to the NAS and a quarterly VM restore. F6: a cold spare Pi and a timed restore | the times written into docs/01-install.md and media/ docs/01-proxmox.md | when the owner chooses |
 
 ## 6. For the owner to decide
 
