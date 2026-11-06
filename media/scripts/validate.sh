@@ -1453,8 +1453,12 @@ for name, s in sorted(services.items()):
     # two parts. A shorter tag (alpine:3.24, gluetun:v3) is an alias that moves
     # with each release. linuxserver's version- tag names one release and
     # follows only its rebuilds, as its plain release tags do.
+    # A pulled image is pinned by its tag and by the digest of the index that
+    # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
+    # which release, the digest that every host runs the same bytes of it.
     image = s.get("image", "")
-    repo, _, tag = image.rpartition(":")
+    ref, _, digest = image.partition("@")
+    repo, _, tag = ref.rpartition(":")
     twelve = repo == "ghcr.io/linuxserver/jellyfin" and re.match(r"(?:version-)?(\d+)\.\d+(?![\d.])", tag)
     parts = 2 if repo == "docker.io/library/postgres" or (twelve and int(twelve.group(1)) >= 12) else 3
     if name in BUILT:
@@ -1465,11 +1469,15 @@ for name, s in sorted(services.items()):
             dockerfile = ""
         up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
         base = up.group(1) if up else ""
-        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
-            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
-        elif image != f"media-{name}:{base.rpartition(':')[2]}":
-            fail(f"{where} image {image!r} is not media-{name}:{base.rpartition(':')[2]}, the release {context}/Dockerfile"
-                 " builds from")
+        base_ref, _, base_digest = base.partition("@")
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base_ref) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base_ref.rpartition(":")[2]) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry"
+                 " pinned by its digest")
+        elif image != f"media-{name}:{base_ref.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not media-{name}:{base_ref.rpartition(':')[2]}, the release"
+                 f" {context}/Dockerfile builds from")
         if s.get("pull_policy") != "never":
             fail(f"{where} may be pulled - media-{name} is built here, and a registry's image of that name is no one's here")
         build = s.get("build") or {}
@@ -1486,8 +1494,10 @@ for name, s in sorted(services.items()):
             elif not re.fullmatch(r"ADD\s+--checksum=sha256:[0-9a-f]{64}\s+" + source + r"\s+/tmp/\S+", line.strip()):
                 fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than"
                      f" {sources}: {line.strip()[:90]}")
-    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
-        fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
+    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", ref) or \
+            not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag) or \
+            not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        fail(f"{where} image {image!r} is not an exact tag on an explicit registry, pinned by its digest")
     for p in s.get("ports") or []:
         if p.get("host_ip") != vm:
             fail(f"{where} publishes {p.get('published')} on {p.get('host_ip') or 'every address'}, not VM_MEDIA_HOST")
@@ -1885,7 +1895,8 @@ SOCKET_POLICY = [
 socket_key = socket_dir = None
 if sproxy is not None:
     where = "service dozzle-socket-proxy"
-    if not re.fullmatch(r"ghcr\.io/tecnativa/docker-socket-proxy:v[0-9]+\.[0-9]+\.[0-9]+", sproxy.get("image", "")):
+    if not re.fullmatch(r"ghcr\.io/tecnativa/docker-socket-proxy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}",
+                        sproxy.get("image", "")):
         fail(f"{where} runs {sproxy.get('image')}, not docker-socket-proxy's image, whose HAProxy the policy was read against")
     if sproxy.get("network_mode") != "none" or sproxy.get("networks") or sproxy.get("ports"):
         fail(f"{where} has a network or a port: network_mode none leaves it its socket alone")
@@ -1935,8 +1946,8 @@ if sproxy is not None:
              " directives is %r, not %r" % (n + 1, lines[n] if n < len(lines) else "missing", want[n] if n < len(want) else "nothing"))
 if agent is not None:
     where, aenv = "service dozzle-agent", agent.get("environment") or {}
-    if not re.fullmatch(r"docker\.io/amir20/dozzle:v[0-9]+\.[0-9]+\.[0-9]+", agent.get("image", "")):
-        fail(f"{where} runs {agent.get('image')}, not Dozzle's image at an exact release")
+    if not re.fullmatch(r"docker\.io/amir20/dozzle:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}", agent.get("image", "")):
+        fail(f"{where} runs {agent.get('image')}, not Dozzle's image at an exact release, pinned by its digest")
     if agent.get("command") != ["agent"]:
         fail(f"{where} runs {agent.get('command')}, not Dozzle's agent alone")
     if agent.get("profiles") != ["logs"]:

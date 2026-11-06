@@ -8,7 +8,7 @@
 # sha256 here.
 # stacks/tools.yaml builds this as apps-it-tools, tagged with the release
 # upstream names: move the two together.
-FROM docker.io/sharevb/it-tools:2026.10.25 AS upstream
+FROM docker.io/sharevb/it-tools:2026.10.25@sha256:c6e68a94af10c73cb4e53eaa78726d8abbbb4ad1a89a3f127a69f85a9ae029ab AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

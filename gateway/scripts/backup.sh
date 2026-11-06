@@ -183,7 +183,7 @@ fi
 # passing through it while wg-easy writes collects pages from two transactions.
 # The tag is recorded because its schema migrates forward only.
 WG_EASY_DB_STATE='absent — no database in gw_wg_easy at backup time'
-WG_EASY_TAG="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' \
+WG_EASY_TAG="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^@[:space:]]*\)\(@sha256:[0-9a-f]\{64\}\)\{0,1\}$/\1/p' \
                "${ROOT}/stacks/access.yaml" | head -n1)"
 WG_EASY_DATA="$(volume_path gw_wg_easy)"
 if [[ -f "${WG_EASY_DATA}/wg-easy.db" ]]; then
@@ -258,7 +258,7 @@ cat > "${OUT}/MANIFEST" <<MANIFEST
 created=${STAMP}
 host=$(hostname)
 domain=${DOMAIN}
-authentik_tag=${AUTHENTIK_TAG}
+authentik_tag=$(sed -nE 's#^[[:space:]]+image:[[:space:]]+ghcr\.io/goauthentik/server:([^@[:space:]]+).*#\1#p' "${ROOT}/stacks/identity.yaml" | head -n1)
 volumes=${VOLUMES[*]}
 postgres_dump=authentik.sql.gz
 postgres_major=${pg_major}

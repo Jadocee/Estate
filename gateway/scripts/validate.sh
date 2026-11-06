@@ -51,7 +51,7 @@ required=(
   WG_HOST WG_PORT WG_ADMIN_PASSWORD
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
   LOG_RETENTION_DAYS
-  AUTHENTIK_TAG AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
+  AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
   ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
   LINKDING_OIDC_CLIENT_SECRET
@@ -69,6 +69,33 @@ done
 dupes="$(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env | sort | uniq -d | tr '\n' ' ')"
 if [[ -n "${dupes}" ]]; then
   bad ".env defines ${dupes% } more than once: Compose and the scripts read the last line alone, so an earlier one changes nothing — keep one"
+fi
+
+# Authentik's pin is stacks/identity.yaml's since 2026-11-06, as every other
+# image's is. A .env from before still says AUTHENTIK_TAG, which nothing
+# reads: left in, it reads as the version that runs when it may not be.
+authentik_pins="$(sed -nE 's#^[[:space:]]+image:[[:space:]]+ghcr\.io/goauthentik/server:([^@[:space:]]+).*#\1#p' \
+                  stacks/identity.yaml | sort -u)"
+if [[ -z "${authentik_pins}" || "${authentik_pins}" == *$'\n'* ]]; then
+  bad "Authentik's server and worker run different pins, or stacks/identity.yaml names none: ${authentik_pins//$'\n'/, }"
+else
+  pass "Authentik's server and worker run one pin, ${authentik_pins}, which backup.sh records and restore.sh holds a dump to"
+fi
+if grep -qE '^AUTHENTIK_TAG=' .env; then
+  note "AUTHENTIK_TAG in .env is read by nothing: stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}; remove the line"
+fi
+
+# Every image pulled is pinned by its tag and by the digest of the index that
+# tag named when it was chosen: the tag says which release, the digest that
+# every host runs the same bytes of it, whatever the registry later does with
+# the tag. An image built here, Uptime Kuma's, whose Dockerfile's upstream stage has both, has no registry and no digest.
+undigested="$(grep -hE '^[[:space:]]+image:' stacks/*.yaml |
+              sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+#.*$//' |
+              grep -vE '^gw-[a-z0-9-]+:' | grep -vE '@sha256:[0-9a-f]{64}$' | sort -u | xargs)"
+if [[ -n "${undigested}" ]]; then
+  bad "pulled with no digest: ${undigested} — pin each as name:tag@sha256:<index digest>, as docker buildx imagetools inspect name:tag gives it"
+else
+  pass "every image pulled is pinned by its tag and its index digest"
 fi
 
 # The VMs this gateway proxies to, each named by the address variable its own
@@ -1997,7 +2024,7 @@ except (OSError, ValueError, KeyError):
 image = svc.get("image") or ""
 print("image " + image)
 problems = []
-if image.rpartition(":")[2] != want_tag:
+if image.partition("@")[0].rpartition(":")[2] != want_tag:
     problems.append("the stack pins %s, but the template was taken from %s: copy that tag's haproxy.cfg, "
                     "put the marked block back, and record the tag and its hash in validate.sh" % (image, want_tag))
 target = "/usr/local/etc/haproxy/haproxy.cfg.template"
@@ -2216,7 +2243,7 @@ if bool(env.get("INIT_IPV4_CIDR")) != bool(env.get("INIT_IPV6_CIDR")):
     problems.append("INIT_IPV4_CIDR and INIT_IPV6_CIDR must be set together, or neither is applied")
 if env.get("INIT_IPV4_CIDR") and env.get("INIT_IPV4_CIDR") != os.environ["WG_SUBNET"]:
     problems.append("INIT_IPV4_CIDR is not WG_SUBNET - lan-only, CrowdSec and the firewall would not match the tunnel")
-tag = (svc.get("image") or "").rpartition(":")[2]
+tag = (svc.get("image") or "").partition("@")[0].rpartition(":")[2]
 if not re.fullmatch(r"\d+\.\d+\.\d+", tag):
     problems.append("image tag %r is not an exact x.y.z - the options here were verified against one release" % tag)
 print("\n".join(problems) if problems else "CLEAN")
@@ -2424,9 +2451,9 @@ env = svc.get("environment") or {}
 problems = []
 
 image = svc.get("image") or ""
-if not re.fullmatch(r"ghcr\.io/bakito/adguardhome-sync:v\d+\.\d+\.\d+", image):
-    problems.append("image %r is not ghcr.io/bakito/adguardhome-sync:vX.Y.Z - its behaviour was verified "
-                    "against one release" % image)
+if not re.fullmatch(r"ghcr\.io/bakito/adguardhome-sync:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image):
+    problems.append("image %r is not ghcr.io/bakito/adguardhome-sync:vX.Y.Z@sha256:<digest> - its behaviour was "
+                    "verified against one release" % image)
 if svc.get("profiles") != ["standby-sync"]:
     problems.append("profiles is %r, not ['standby-sync'] - make up would start it" % svc.get("profiles"))
 if env.get("API_PORT") != "0":
@@ -2566,9 +2593,9 @@ env = svc.get("environment") or {}
 problems = []
 
 image = svc.get("image") or ""
-if not re.fullmatch(r"favonia/cloudflare-ddns:\d+\.\d+\.\d+", image):
-    problems.append("image %r is not favonia/cloudflare-ddns:X.Y.Z - its behaviour was verified against "
-                    "one release" % image)
+if not re.fullmatch(r"favonia/cloudflare-ddns:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image):
+    problems.append("image %r is not favonia/cloudflare-ddns:X.Y.Z@sha256:<digest> - its behaviour was verified "
+                    "against one release" % image)
 if svc.get("profiles") != ["ddns"]:
     problems.append("profiles is %r, not ['ddns'] - every Pi would start it, with a token or not"
                     % svc.get("profiles"))
@@ -6545,9 +6572,12 @@ for name, svc in sorted(services.items()):
         dockerfile = ""
     up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
     base = up.group(1) if up else ""
-    tag = base.rpartition(":")[2]
-    if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]*:[^:@/]+", base) or not re.search(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", tag):
-        problems.append("%s/Dockerfile's upstream stage is %s, not an exact release" % (BUILT[name], base or "missing"))
+    base_ref, _, base_digest = base.partition("@")
+    tag = base_ref.rpartition(":")[2]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]*:[^:@/]+", base_ref) or \
+            not re.search(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", tag) or not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+        problems.append("%s/Dockerfile's upstream stage is %s, not an exact release pinned by its digest"
+                        % (BUILT[name], base or "missing"))
     elif image != "gw-%s:%s" % (name, tag):
         problems.append("%s runs %r, not gw-%s:%s, the release %s/Dockerfile builds from" % (name, image, name, tag, BUILT[name]))
     if svc.get("pull_policy") != "never":
@@ -7351,7 +7381,7 @@ fi
 # newer one, both reading the image line with this expression. A line it cannot
 # parse - quoted, or with a trailing comment - records an empty tag, and the
 # refusal would be skipped without a word.
-wg_tag="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' stacks/access.yaml | head -n1)"
+wg_tag="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^@[:space:]]*\)\(@sha256:[0-9a-f]\{64\}\)\{0,1\}$/\1/p' stacks/access.yaml | head -n1)"
 if [[ -z "${wg_tag}" ]]; then
   bad "could not read the wg-easy tag from stacks/access.yaml the way backup.sh and restore.sh do — restore's downgrade refusal would be skipped"
 else
@@ -7590,9 +7620,12 @@ def pins(path):
     found = {}
     text = (read(path) or b"").decode(errors="replace")
     for ref in re.findall(r"(?m)^\s*image:\s*[\"']?([^\s\"'#]+)", text):
-        repo, _, tag = ref.rpartition(":")
+        # The tag and its digest: both hosts run the same bytes, not just the
+        # same name for them.
+        bare, _, digest = ref.partition("@")
+        repo, _, tag = bare.rpartition(":")
         if repo in ("adguard/adguardhome", "klutchell/unbound"):
-            found.setdefault(repo, set()).add(tag)
+            found.setdefault(repo, set()).add(tag + ("@" + digest[:19] if digest else ""))
     return found
 
 ours, theirs = pins(gw / "stacks/dns.yaml"), pins(sb / "compose.yaml")

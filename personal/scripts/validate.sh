@@ -1238,6 +1238,7 @@ def within(path, root):
     path, root = os.path.normpath(path), os.path.normpath(root)
     return path == root or path.startswith(root + "/")
 def image_repo(image):
+    image = image.partition("@")[0]
     return image.rpartition(":")[0] if ":" in image.rpartition("/")[2] else image
 def oidc(s):
     return any(f"https://auth.{domain}/" in str(v) for v in (s.get("environment") or {}).values())
@@ -1311,8 +1312,12 @@ for name, s in sorted(services.items()):
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, whose releases have two parts. A shorter tag
     # (alpine:3.24, valkey:9) is an alias that moves with each release.
+    # A pulled image is pinned by its tag and by the digest of the index that
+    # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
+    # which release, the digest that every host runs the same bytes of it.
     image = s.get("image", "")
-    repo_, _, tag = image.rpartition(":")
+    ref, _, digest = image.partition("@")
+    repo_, _, tag = ref.rpartition(":")
     if name == "wallos":
         # Built here over upstream's image, with its logo search asking GitHub
         # rather than jsDelivr: tagged personal-wallos:<the release its
@@ -1325,11 +1330,14 @@ for name, s in sorted(services.items()):
             dockerfile = ""
         up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
         base = up.group(1) if up else ""
-        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or \
-                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
-            fail(f"tools/wallos/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
-        elif image != f"personal-wallos:{base.rpartition(':')[2]}":
-            fail(f"{where} image {image!r} is not personal-wallos:{base.rpartition(':')[2]}, the release"
+        base_ref, _, base_digest = base.partition("@")
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base_ref) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base_ref.rpartition(":")[2]) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+            fail(f"tools/wallos/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit"
+                 " registry pinned by its digest")
+        elif image != f"personal-wallos:{base_ref.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not personal-wallos:{base_ref.rpartition(':')[2]}, the release"
                  " tools/wallos/Dockerfile builds from")
         if s.get("pull_policy") != "never":
             fail(f"{where} may be pulled - personal-wallos is built here, and a registry's image of that name is no one's here")
@@ -1346,9 +1354,10 @@ for name, s in sorted(services.items()):
         pass
     else:
         parts = 2 if repo_ == "docker.io/library/postgres" else 3
-        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or \
-                not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag):
-            fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", ref) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){%d,}(?![\d.])" % (parts - 1), tag) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            fail(f"{where} image {image!r} is not an exact tag on an explicit registry, pinned by its digest")
     ports = s.get("ports") or []
     for p in ports:
         if p.get("host_ip") != vm:
@@ -1677,7 +1686,8 @@ else:
     context = os.path.realpath(str((job.get("build") or {}).get("context") or ""))
     if context != os.path.realpath(os.path.join(repo, "tools/household")):
         fail(f"the household job is built from {context or 'nowhere'}, not tools/household")
-    found = {"the server's pin": actual.get("image", "").rpartition(":")[2] if "actual-server:" in actual.get("image", "") else None}
+    server = actual.get("image", "").partition("@")[0]
+    found = {"the server's pin": server.rpartition(":")[2] if "actual-server:" in server else None}
     m = re.fullmatch(r"personal-household:([^:@/]+)", job.get("image", ""))
     found["the job's tag"] = m.group(1) if m else None
     try:
@@ -1699,9 +1709,12 @@ else:
         froms = []
         fail("the household job's Dockerfile could not be read, so the image it is built from was NOT checked")
     for base in froms:
-        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or \
-                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base.rpartition(":")[2]):
-            fail(f"the household job is built FROM {base}, which is not an exact tag on an explicit registry")
+        base_ref, _, base_digest = base.partition("@")
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base_ref) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base_ref.rpartition(":")[2]) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+            fail(f"the household job is built FROM {base}, which is not an exact tag on an explicit registry pinned"
+                 " by its digest")
     # The Shared group's categories, read as the job reads them
     # (tools/household/src/config.js, readCategories): converge refuses to
     # run on a list that is empty or names one twice.

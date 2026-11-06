@@ -8,7 +8,7 @@ services:
     <<: *hardening
     # Overseerr and Jellyseerr merged into Seerr; Jellyseerr's last release was
     # 2.7.3. Seerr migrates a Jellyseerr configuration directory in place.
-    image: ghcr.io/seerr-team/seerr:v3.5.1
+    image: ghcr.io/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
     container_name: media-seerr
     profiles: [requests]
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}

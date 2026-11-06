@@ -17,7 +17,7 @@ services:
   # fails on a one-shot that has exited unless an enabled service waits for it
   # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
   config-render:
-    image: docker.io/library/alpine:3.24.4
+    image: docker.io/library/alpine:3.24.4@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c1e2d1cc7d4
     container_name: media-config-render
     profiles: [unpack, declutter, janitorr]
     restart: "no"
@@ -54,7 +54,7 @@ services:
 
   unpackerr:
     <<: [*hardening, *rendered]
-    image: ghcr.io/unpackerr/unpackerr:1.0.1
+    image: ghcr.io/unpackerr/unpackerr:1.0.1@sha256:22b4693fbeaae4bd927905d63b59b8f67b4a1446682d965ac876c61a48976658
     container_name: media-unpackerr
     profiles: [unpack]
     user: ${PUID}:${PGID}
@@ -79,7 +79,7 @@ services:
 
   decluttarr:
     <<: *hardening
-    image: ghcr.io/manimatter/decluttarr:v2.2.0
+    image: ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78
     container_name: media-decluttarr
     profiles: [declutter]
     # A client that does not answer at start sits out the first cycle, so it
@@ -118,7 +118,7 @@ services:
     <<: *hardening
     # V1. V2 is published, and upstream calls it a closed beta that is not
     # ready for production.
-    image: docker.io/santiagosayshey/profilarr:v1.1.5
+    image: docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f
     container_name: media-profilarr
     profiles: [profilarr]
     # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
@@ -146,7 +146,7 @@ services:
     # gluetun alias with qBittorrent's API key, given once in its UI
     # (docs/02-install.md), and nothing else: on ingress and apps alone, it
     # has no way out, and what it would fetch from the internet is off.
-    image: ghcr.io/autobrr/qui:v1.35.0
+    image: ghcr.io/autobrr/qui:v1.35.0@sha256:a5b2f5faf6388cce257137c88e4b189458fd799cf9119ed476c980e5a69341b2
     container_name: media-qui
     profiles: [qui]
     # As the stack's account, its entrypoint runs the binary itself: no
@@ -226,7 +226,7 @@ services:
 
   janitorr:
     <<: [*hardening, *rendered]
-    image: ghcr.io/schaka/janitorr:v1.8.0
+    image: ghcr.io/schaka/janitorr:v1.8.0@sha256:96d4d363150995ccf07f7515062ccdf1433eee2326ea5818f117844ac8a20906
     container_name: media-janitorr
     profiles: [janitorr]
     user: ${PUID}:${PGID}

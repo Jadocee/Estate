@@ -10,7 +10,7 @@ services:
   # timer and workout-day reminders fail on the server, which logs each one.
   opengym-api:
     <<: *hardening
-    image: ghcr.io/duartesantos8/opengym-api:1.4.4
+    image: ghcr.io/duartesantos8/opengym-api:1.4.4@sha256:7508ecca4ae16a917e6e58e3fd40961fbdf7d5fbfc54b7e6f434f741ddf41402
     container_name: personal-opengym-api
     profiles: [gym]
     # The image runs as root, which it needs only for the Coach's jobs to drop
@@ -66,7 +66,7 @@ services:
   # ceremony needs the two on one origin.
   opengym:
     <<: *hardening
-    image: ghcr.io/duartesantos8/opengym-web:1.4.4
+    image: ghcr.io/duartesantos8/opengym-web:1.4.4@sha256:33575782762f6cc9181f5e33616d55bf718bcd56338b714f22cb5d01e1adc278
     container_name: personal-opengym
     profiles: [gym]
     # nginx-unprivileged, as the stack's account: its master writes nothing

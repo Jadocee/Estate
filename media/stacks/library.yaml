@@ -6,7 +6,7 @@ x-hardening: &hardening
 services:
   jellyfin:
     <<: *hardening
-    image: ghcr.io/linuxserver/jellyfin:version-12.4ubu2604
+    image: ghcr.io/linuxserver/jellyfin:version-12.4ubu2604@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
     container_name: media-jellyfin
     cap_drop:
       - ALL

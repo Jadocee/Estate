@@ -44,7 +44,7 @@ x-namespace: &namespace
 services:
   gluetun:
     <<: *hardening
-    image: ghcr.io/qdm12/gluetun:v3.41.3
+    image: ghcr.io/qdm12/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
     container_name: media-gluetun
     cap_add:
       - NET_ADMIN
@@ -129,7 +129,7 @@ services:
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/qbittorrent:5.3.0
+    image: ghcr.io/linuxserver/qbittorrent:5.3.0@sha256:05c1454f9a32967affc1f34f67f8cc0cc57dd805dca45489fe797095a6286556
     container_name: media-qbittorrent
     environment:
       <<: *lsio-env
@@ -148,7 +148,7 @@ services:
 
   prowlarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/prowlarr:2.7.0
+    image: ghcr.io/linuxserver/prowlarr:2.7.0@sha256:431d7efebcef466e56adaa40a7a2fa2b0e85159a037b8bf465eaadbf0cf5bedf
     container_name: media-prowlarr
     environment:
       <<: *lsio-env
@@ -169,7 +169,7 @@ services:
 
   flaresolverr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
     container_name: media-flaresolverr
     profiles: [flaresolverr]
     cap_drop:
@@ -186,7 +186,7 @@ services:
 
   sonarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/sonarr:4.0.20
+    image: ghcr.io/linuxserver/sonarr:4.0.20@sha256:386c962ee6e260e3a5656b25df2ed056bcc9b6410e197d075f9547fd14c23bca
     container_name: media-sonarr
     environment:
       <<: *lsio-env
@@ -207,7 +207,7 @@ services:
 
   radarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/radarr:6.4.4
+    image: ghcr.io/linuxserver/radarr:6.4.4@sha256:ade5937813c6ae415b29db729386e53fea3ecf067a019849bafbe2d2a6ec02ba
     container_name: media-radarr
     environment:
       <<: *lsio-env
@@ -226,7 +226,7 @@ services:
 
   lidarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/lidarr:3.1.6
+    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:d5707cfe084da21a3864c7ef0edd9c0543b5e26c79c551f84dad5ef8683af8c7
     container_name: media-lidarr
     profiles: [music]
     environment:
@@ -257,7 +257,7 @@ services:
     <<: [*hardening, *lsio-caps, *namespace]
     # Readarr was retired upstream in 2025; Bookshelf is its maintained fork.
     # The softcover tags take metadata from Goodreads, hardcover from Hardcover.
-    image: ghcr.io/pennydreadful/bookshelf:softcover-v0.4.21.182
+    image: ghcr.io/pennydreadful/bookshelf:softcover-v0.4.21.182@sha256:23defe59522d0591ade31b2a59c674648f43be47fae769d93d32bb1e038c7170
     container_name: media-bookshelf
     profiles: [books]
     environment:
@@ -303,7 +303,7 @@ services:
 
   autobrr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/autobrr/autobrr:v1.90.0
+    image: ghcr.io/autobrr/autobrr:v1.90.0@sha256:72bb5fe5e8c73f85660f92502d9015b21b07156495f039b55864633b9f8b7a89
     container_name: media-autobrr
     profiles: [autobrr]
     user: ${PUID}:${PGID}
@@ -326,7 +326,7 @@ services:
 
   dispatcharr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/dispatcharr/dispatcharr:0.33.0
+    image: ghcr.io/dispatcharr/dispatcharr:0.33.0@sha256:96bc548978c68e684677da7895692eeeefb7f0b2edfa38311dac2b702c61d236
     container_name: media-dispatcharr
     profiles: [iptv]
     # Its init, which makes PUID's account (docker/init/01-user-setup.sh at

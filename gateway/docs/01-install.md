@@ -1232,12 +1232,21 @@ make check-tags
 ```
 
 Every image in `stacks/` is looked up in its registry and compared with the
-pin, resolving `${AUTHENTIK_TAG}` from `.env`; each VM's images are its own
-repository's, the media VM's, the apps VM's or the personal VM's, whose
-own `make check-tags` covers them. Deliberate holds are
-reported as held, with the reason, so a clean run means "current or decided"
-rather than "nothing to see". It changes nothing on its own — bumping
-a tag is a decision, and the reason belongs in AGENTS.md §5.
+pin; each VM's images are its own directory's, the media VM's, the apps
+VM's or the personal VM's, whose own `make check-tags` covers them.
+Deliberate holds are reported as held, with the reason, so a clean run means
+"current or decided" rather than "nothing to see". It changes nothing on its
+own — moving a pin is a decision, and the reason belongs in AGENTS.md §5.
+
+A pin is a tag and a digest, `name:tag@sha256:…`, the digest of the index the
+tag named when the pin was chosen, and `make validate` refuses an image
+pulled without one. A tag that names another image now, rebuilt upstream
+under the same name, is reported as rebuilt (`~>`), with both digests, and
+as one row of the dashboard's Updates group rather than as a release.
+Renovate proposes each move as a pull request
+([renovate.json5](../../renovate.json5)): a release three days old, a
+rebuilt digest in one weekly request; by hand, `docker buildx imagetools
+inspect name:tag` gives the digest to pin.
 
 ```bash
 ./scripts/check-tags.sh --min-age 3   # a release counts once its registry dates it 3 days old

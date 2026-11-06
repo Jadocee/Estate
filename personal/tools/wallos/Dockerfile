@@ -7,7 +7,7 @@
 # branch, on GitHub's raw host. Nothing is fetched to build it.
 # stacks/subscriptions.yaml builds this as personal-wallos, tagged with the
 # release upstream names: move the two together.
-FROM docker.io/bellamy/wallos:5.10.4 AS upstream
+FROM docker.io/bellamy/wallos:5.10.4@sha256:78b73a32ae24bcca67d6f4b96ca76fe29ee8da5e8df1769df1e612a4e776c904 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the file that
 # stage changed copied over it.

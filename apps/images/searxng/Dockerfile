@@ -9,7 +9,7 @@
 # here. Nothing is fetched to build it.
 # stacks/search.yaml builds this as apps-searxng, tagged with the release
 # upstream names: move the two together.
-FROM docker.io/searxng/searxng:2026.11.5-3e95f6cd2 AS upstream
+FROM docker.io/searxng/searxng:2026.11.5-3e95f6cd2@sha256:ffad724acd87b8dd312328d18da88ddd42e5c4b1d23231594662620053c13cae AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage changed copied over it.

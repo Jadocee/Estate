@@ -8,7 +8,7 @@ services:
   unbound:
     # Multi-arch, arm64 included. FROM scratch: no shell, and no zoneinfo, so
     # TZ would do nothing here.
-    image: klutchell/unbound:1.26.2
+    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
     container_name: sb-unbound
     restart: unless-stopped
     volumes:
@@ -36,7 +36,7 @@ services:
       - no-new-privileges:true
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.80
+    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
     container_name: sb-adguardhome
     restart: unless-stopped
     depends_on:

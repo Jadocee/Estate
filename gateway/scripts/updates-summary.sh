@@ -12,8 +12,10 @@
 # is, and one that cannot be dated is listed as not checked, never as an update.
 # make check-tags still shows every release at once. Of the one document each
 # prints, this reads min_age_days, which must be the three asked for, and each
-# pin's name, status (update, waiting, current, held or unverified), pin,
-# candidate and major.
+# pin's name, status (update, waiting, current, held, rebuilt or unverified),
+# pin, candidate and major. A pin rebuilt under its tag, its tag naming another
+# image than its digest, is no release: it is counted in one row of its own,
+# for the weekly digest refresh to take, and in no figure.
 #
 # Each check runs as the user who owns its checkout, the code being theirs, with
 # no supplementary group, so not Docker's, and none of this environment: what
@@ -133,7 +135,7 @@ else:
             doc[host] = [row("Not checked", why)]
             print("%s: not checked, %s" % (host, detail), file=sys.stderr)
             continue
-        rows, later = [], []
+        rows, later, rebuilt = [], [], 0
         for p in pins:
             name, status = str(p.get("name") or "unnamed"), p.get("status")
             if status == "update":
@@ -146,6 +148,11 @@ else:
                 later.append(row(name, "not checked"))
             elif status == "waiting":
                 waiting += 1
+            elif status == "rebuilt":
+                rebuilt += 1
+        if rebuilt:
+            later.append(row("Rebuilt under their tags" if rebuilt > 1 else "Rebuilt under its tag",
+                             "%d pin%s" % (rebuilt, "s" if rebuilt > 1 else "")))
         rows += later
         if len(rows) > ROWS:
             rows = rows[:ROWS - 1] + [row("and %d more" % (len(rows) - ROWS + 1), "make check-tags")]

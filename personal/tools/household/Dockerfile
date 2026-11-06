@@ -9,7 +9,7 @@
 # loaded by any Node that offers it: the build reaches npm's registry alone
 # and the image carries no compiler. The tag is pinned to a release, as
 # every image in the stack is (AGENTS.md section 6).
-FROM docker.io/library/node:26.13.0-alpine
+FROM docker.io/library/node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
 
 WORKDIR /app
 ENV NODE_ENV=production

@@ -286,6 +286,19 @@ trap 'rm -rf "${RENDERED}"' EXIT
 # Compose would otherwise read and unescape itself. Give it a clean one.
 compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
 
+# Every image pulled is pinned by its tag and by the digest of the index that
+# tag named when it was chosen: the tag says which release, the digest that
+# every host runs the same bytes of it, whatever the registry later does with
+# the tag. An image built here (none is, here) has no registry and no digest.
+undigested="$(grep -hE '^[[:space:]]+image:' compose.yaml |
+              sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+#.*$//' |
+              grep -vE '^sb-[a-z0-9-]+:' | grep -vE '@sha256:[0-9a-f]{64}$' | sort -u | xargs)"
+if [[ -n "${undigested}" ]]; then
+  bad "pulled with no digest: ${undigested} — pin each as name:tag@sha256:<index digest>, as docker buildx imagetools inspect name:tag gives it"
+else
+  pass "every image pulled is pinned by its tag and its index digest"
+fi
+
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
   note "compose.yaml NOT checked — docker and its compose plugin are not installed (sudo ./scripts/host-prep.sh prints how)"
 elif ! compose config >/dev/null 2>&1; then

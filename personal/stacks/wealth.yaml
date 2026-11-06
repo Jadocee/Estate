@@ -6,7 +6,7 @@ x-hardening: &hardening
 services:
   ghostfolio:
     <<: *hardening
-    image: docker.io/ghostfolio/ghostfolio:3.98.0
+    image: docker.io/ghostfolio/ghostfolio:3.98.0@sha256:899698d95d07c9665c082e5db4e54d8f81c0686ed2ffa9c24d8021e9b5b7c646
     container_name: personal-ghostfolio
     # Its image runs as node (1000) and writes nothing outside /tmp, where
     # Node keeps its compile cache: migrations, seed and server all run as
@@ -107,7 +107,7 @@ services:
     <<: *hardening
     # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
     # there is data, not a tag.
-    image: docker.io/library/postgres:18.6-alpine
+    image: docker.io/library/postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
     container_name: personal-ghostfolio-db
     # The data directory belongs to the stack's account like every other
     # tree, so the backup and a restore need no second owner. As that
@@ -141,7 +141,7 @@ services:
   # written, so a restart starts it empty and Ghostfolio fills it again.
   ghostfolio-cache:
     <<: *hardening
-    image: docker.io/valkey/valkey:9.1.3-alpine
+    image: docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
     container_name: personal-ghostfolio-cache
     user: ${PUID}:${PGID}
     read_only: true

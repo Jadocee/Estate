@@ -572,18 +572,19 @@ fi
 # replays into a throwaway Postgres and never meets this, so it gates only a
 # real restore.
 dump_tag="$(manifest authentik_tag)"
-if [[ -n "${dump_tag}" && "${dump_tag}" != "${AUTHENTIK_TAG}" ]]; then
-  if [[ "$(printf '%s\n%s\n' "${dump_tag}" "${AUTHENTIK_TAG}" | sort -V | tail -n1)" == "${dump_tag}" ]]; then
-    echo "This backup's Authentik dump is from ${dump_tag}; .env pins ${AUTHENTIK_TAG}, which is older." >&2
-    echo "Authentik does not support downgrading. Set AUTHENTIK_TAG=${dump_tag} (or newer) first." >&2
+authentik_pin="$(sed -nE 's#^[[:space:]]+image:[[:space:]]+ghcr\.io/goauthentik/server:([^@[:space:]]+).*#\1#p' "${ROOT}/stacks/identity.yaml" | head -n1)"
+if [[ -n "${dump_tag}" && "${dump_tag}" != "${authentik_pin}" ]]; then
+  if [[ "$(printf '%s\n%s\n' "${dump_tag}" "${authentik_pin}" | sort -V | tail -n1)" == "${dump_tag}" ]]; then
+    echo "This backup's Authentik dump is from ${dump_tag}; stacks/identity.yaml pins ${authentik_pin}, which is older." >&2
+    echo "Authentik does not support downgrading. Move its pin there to ${dump_tag} (or newer) first." >&2
     exit 1
   fi
-  echo "Note: the dump is from Authentik ${dump_tag} and ${AUTHENTIK_TAG} will migrate it forward on start."
+  echo "Note: the dump is from Authentik ${dump_tag} and ${authentik_pin} will migrate it forward on start."
 fi
 
 # wg-easy's schema migrates forward only, and nothing in it refuses an older
 # image, so a database from a newer tag is refused here, before anything stops.
-wg_pin="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^[:space:]]*\)$/\1/p' \
+wg_pin="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^@[:space:]]*\)\(@sha256:[0-9a-f]\{64\}\)\{0,1\}$/\1/p' \
           "${ROOT}/stacks/access.yaml" | head -n1)"
 wg_dump="$(manifest wg_easy_tag)"
 if [[ -f "${FROM}/wg-easy.db" && -z "${wg_pin}" ]]; then

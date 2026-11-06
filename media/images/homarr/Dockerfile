@@ -7,7 +7,7 @@
 # Homarr for it and is answered 404, never sent to jsDelivr.
 # stacks/dashboard.yaml builds this as media-homarr, tagged with the release
 # upstream names: move the two together.
-FROM ghcr.io/homarr-labs/homarr:v2.11.1 AS upstream
+FROM ghcr.io/homarr-labs/homarr:v2.11.1@sha256:f7b31d2dee7b14cfaabd78a5e844362ccd736d09c1b5b4d498b0f2d21c0d17d0 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

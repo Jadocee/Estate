@@ -32,8 +32,10 @@ or GHCR's created date of the image. A pin whose newer releases are all
 younger is reported as waiting, marked `~`, and not counted; one whose
 release cannot be dated is unverified. With `--json` it prints one JSON
 document instead, each pin's status (`update`, `waiting`, `current`,
-`held` or `unverified`), the release it names and that release's date,
-and exits 0 whatever it reports. The admin dashboard on the Pi runs
+`held`, `rebuilt` or `unverified`), the release it names and that
+release's date, and exits 0 whatever it reports. A pin is its tag and its
+digest; `rebuilt` is a tag that now names another image than that digest,
+which the weekly digest refresh takes. The admin dashboard on the Pi runs
 `scripts/check-tags.sh --json --min-age 3` from a directory beside the
 gateway's, so a release shows there three days after it was published;
 `make check-tags` still reports it at once. A tag pushed again, as a

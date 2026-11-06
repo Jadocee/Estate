@@ -3,7 +3,7 @@ services:
     # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
     # ever published amd64, so it could not run on the Pi at all. FROM scratch:
     # no shell, and no zoneinfo, so TZ would do nothing here.
-    image: klutchell/unbound:1.26.2
+    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
     container_name: gw-unbound
     restart: unless-stopped
     volumes:
@@ -30,7 +30,7 @@ services:
       - no-new-privileges:true
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.80
+    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
     container_name: gw-adguardhome
     restart: unless-stopped
     depends_on:
@@ -104,7 +104,7 @@ services:
   # (crypto/x509 root.go L153-L204). An unset STANDBY_ADGUARD_CERT mounts an
   # empty file, so the push fails rather than trusting anything.
   adguardhome-sync:
-    image: ghcr.io/bakito/adguardhome-sync:v0.9.6
+    image: ghcr.io/bakito/adguardhome-sync:v0.9.6@sha256:157e509baeef66cd400dae96c955a1e97312670e0285a92ebe2c3465b3e22e67
     container_name: gw-adguardhome-sync
     profiles: ["standby-sync"]
     environment:

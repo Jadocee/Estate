@@ -1511,8 +1511,12 @@ for name, s in sorted(services.items()):
                  " Uptime Kuma reads it there, and asks the published port at the same path")
     # An exact release names its version whole, major.minor.patch. A shorter
     # tag (alpine:3.24, gluetun:v3) is an alias that moves with each release.
+    # A pulled image is pinned by its tag and by the digest of the index that
+    # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
+    # which release, the digest that every host runs the same bytes of it.
     image = s.get("image", "")
-    tag = image.rpartition(":")[2]
+    ref, _, digest = image.partition("@")
+    tag = ref.rpartition(":")[2]
     if name in BUILT:
         context, args = BUILT[name]
         try:
@@ -1521,11 +1525,15 @@ for name, s in sorted(services.items()):
             dockerfile = ""
         up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
         base = up.group(1) if up else ""
-        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base) or not re.search(EXACT, base.rpartition(":")[2]):
-            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry")
-        elif image != f"apps-{name}:{base.rpartition(':')[2]}":
-            fail(f"{where} image {image!r} is not apps-{name}:{base.rpartition(':')[2]}, the release {context}/Dockerfile"
-                 " builds from")
+        base_ref, _, base_digest = base.partition("@")
+        if not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", base_ref) or \
+                not re.search(EXACT, base_ref.rpartition(":")[2]) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+            fail(f"{context}/Dockerfile's upstream stage is {base or 'missing'}, not an exact tag on an explicit registry"
+                 " pinned by its digest")
+        elif image != f"apps-{name}:{base_ref.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not apps-{name}:{base_ref.rpartition(':')[2]}, the release"
+                 f" {context}/Dockerfile builds from")
         if s.get("pull_policy") != "never":
             fail(f"{where} may be pulled - apps-{name} is built here, and a registry's image of that name is no one's here")
         build = s.get("build") or {}
@@ -1544,8 +1552,9 @@ for name, s in sorted(services.items()):
                                 line.strip()):
                 fail(f"{context}/Dockerfile adds a file with no sha256 to check it against, or from elsewhere than npm's"
                      f" registry or one commit of googlefonts' Noto fonts: {line.strip()[:90]}")
-    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", image) or not re.search(EXACT, tag):
-        fail(f"{where} image {image!r} is not an exact tag on an explicit registry")
+    elif not re.match(r"^(ghcr\.io|docker\.io)/[^:@]+:[^:@]+$", ref) or not re.search(EXACT, tag) or \
+            not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        fail(f"{where} image {image!r} is not an exact tag on an explicit registry, pinned by its digest")
     for p in s.get("ports") or []:
         if p.get("host_ip") != vm:
             fail(f"{where} publishes {p.get('published')} on {p.get('host_ip') or 'every address'}, not VM_APPS_HOST")

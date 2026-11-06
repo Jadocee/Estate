@@ -6,7 +6,7 @@ x-hardening: &hardening
 services:
   linkding:
     <<: *hardening
-    image: docker.io/sissbruecker/linkding:1.47.0
+    image: docker.io/sissbruecker/linkding:1.47.0@sha256:e35cb50e0581178f245125ffaa909c565416c94c9f22ace305a7d234a4345522
     container_name: personal-linkding
     # Its bootstrap runs as root - migrations, then a chown of the data to
     # www-data (33) - before supervisord starts uWSGI and the task worker as

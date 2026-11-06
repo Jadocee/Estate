@@ -10,7 +10,7 @@ services:
     # through the API, and make smoke reports every value that disagrees. The
     # masquerade device and the default keepalive have no INIT_* variable, and
     # the same script sets them.
-    image: ghcr.io/wg-easy/wg-easy:15.5.0
+    image: ghcr.io/wg-easy/wg-easy:15.5.0@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8
     container_name: gw-wg-easy
     restart: unless-stopped
     network_mode: host
@@ -63,7 +63,7 @@ services:
     # from a commit-pinned recipe; _edge is the only risk this track publishes.
     # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
     # written by the 24.04 image belongs to proxy (13) and must be recreated.
-    image: ubuntu/squid:7.2-26.04_edge
+    image: ubuntu/squid:7.2-26.04_edge@sha256:9134914972b6119a2265fd96f694a627c68070a2a6d905d1383cd87f9c2e5cdd
     container_name: gw-squid
     restart: unless-stopped
     depends_on:
@@ -102,7 +102,7 @@ services:
   # WG_HOST. DELETE_ON_STOP false, or a make down deletes the one public
   # record. EMOJI false keeps its log plain for make smoke and the archive.
   cloudflare-ddns:
-    image: favonia/cloudflare-ddns:1.18.0
+    image: favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb
     container_name: gw-cloudflare-ddns
     profiles: ["ddns"]
     restart: unless-stopped

@@ -7,7 +7,7 @@
 # before any step runs, so no step here reaches the network.
 # stacks/automation.yaml builds this as media-tdarr, tagged with the
 # release upstream names: move the two together.
-FROM ghcr.io/haveagitgat/tdarr:3.06.00 AS upstream
+FROM ghcr.io/haveagitgat/tdarr:3.06.00@sha256:0880fd036a4ac6ef8a2fef2a7b8ddedf5d0898c9ee1a495580356dc922f54d62 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

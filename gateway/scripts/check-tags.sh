@@ -96,6 +96,31 @@ def fetch(url, headers=None):
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.load(resp)
 
+# A pin is written name:tag@sha256:<index digest>. What its tag names now is
+# what Docker Hub lists with the tag, or what GHCR answers a manifest request
+# with; a tag that names another image than the pinned one was rebuilt under
+# the same name, which the weekly digest refresh takes and no release does.
+DIGEST_ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"))
+
+
+def rebuilt(registry, repo, tag, digest):
+    """The digest the tag names now, where it is not the pinned one."""
+    if not digest:
+        return None
+    if registry == "docker.io":
+        now = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag)).get("digest")
+    else:
+        token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
+        req = urllib.request.Request("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), method="HEAD",
+                                     headers={"Authorization": "Bearer " + token, "Accept": DIGEST_ACCEPT})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            now = resp.headers.get("Docker-Content-Digest")
+    return now if now and now != digest else None
+
 
 def say(line):
     """The text report. With --json, stdout carries the document alone."""
@@ -356,18 +381,13 @@ for line in sys.stdin:
     pi = source.startswith(("stacks/", "images/"))
     image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[?+-][^}]*)?\}",
                    lambda m: env.get(m.group(1), m.group(0)), image)
+    image, _, digest = image.partition("@")
     name = short(image.rpartition(":")[0] or image)
     if "${" in image:
         # Never skip in silence: an image this cannot resolve is an image whose
         # pin nobody is checking, which is indistinguishable from a current one.
         say("  ?  %-46s unresolved variable - not checked" % image)
         record(name, image, None, "unverified", note="unresolved variable")
-        behind += 1
-        continue
-    if "@" in image:
-        # The colon inside a digest would be taken for the tag separator below.
-        say("  ?  %-46s pinned by digest - not checked" % image)
-        record(name, image, None, "unverified", note="pinned by digest")
         behind += 1
         continue
     repo, _, tag = image.rpartition(":")
@@ -443,8 +463,21 @@ for line in sys.stdin:
                       lambda c, pin=pin: lead(c)[:1] != pin[:1], "newer in another tag shape"):
                 behind += 1
         else:
-            say("  ok %-46s current" % image)
-            record(name, image, tag, "current")
+            try:
+                moved = rebuilt("ghcr.io" if ghcr else "docker.io",
+                                repo[len("ghcr.io/"):] if ghcr else hub_repo(plain), tag, digest)
+            except Exception as exc:                   # noqa: BLE001 - report, count
+                say("  ?  %-46s could not read the digest its tag names: %s" % (image, exc))
+                record(name, image, tag, "unverified", note="could not read the digest its tag names: %s" % exc)
+                behind += 1
+                continue
+            if moved:
+                say("  ~> %-46s rebuilt: the tag names %s now, not %s" % (image, moved[:19], digest[:19]))
+                record(name, image, tag, "rebuilt", tag, note="the tag now names %s" % moved)
+                behind += 1
+            else:
+                say("  ok %-46s current" % image)
+                record(name, image, tag, "current")
     elif repo in HELD:
         say("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
         record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (HELD[repo], newest))

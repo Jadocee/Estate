@@ -145,6 +145,31 @@ def fetch(url, headers=None):
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.load(resp)
 
+# A pin is written name:tag@sha256:<index digest>. What its tag names now is
+# what Docker Hub lists with the tag, or what GHCR answers a manifest request
+# with; a tag that names another image than the pinned one was rebuilt under
+# the same name, which the weekly digest refresh takes and no release does.
+DIGEST_ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"))
+
+
+def rebuilt(registry, repo, tag, digest):
+    """The digest the tag names now, where it is not the pinned one."""
+    if not digest:
+        return None
+    if registry == "docker.io":
+        now = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag)).get("digest")
+    else:
+        token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
+        req = urllib.request.Request("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), method="HEAD",
+                                     headers={"Authorization": "Bearer " + token, "Accept": DIGEST_ACCEPT})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            now = resp.headers.get("Docker-Content-Digest")
+    return now if now and now != digest else None
+
 
 def ghcr_token(repo):
     return fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
@@ -353,6 +378,7 @@ for line in (l.strip() for l in sys.stdin):
     if not line:
         continue
     image = line[len("FROM "):] if line.startswith("FROM ") else line
+    image, _, digest = image.partition("@")
     # A FROM naming an earlier stage of its own Dockerfile is no image.
     if line.startswith("FROM ") and ":" not in image and "/" not in image:
         continue
@@ -453,8 +479,20 @@ for line in (l.strip() for l in sys.stdin):
         record(image, "held", note="%s (newest beyond the %sx line: %s)" % (why, line_of, top))
         continue
     if newest == tag:
-        say("  ok %-52s current" % image)
-        record(image, "current")
+        try:
+            moved = rebuilt(registry, repo, tag, digest)
+        except Exception as exc:                          # noqa: BLE001 - report, count
+            say("  ?  %-52s could not read the digest its tag names: %s" % (image, exc))
+            record(image, "unverified", note="could not read the digest its tag names: %s" % exc)
+            behind += 1
+            continue
+        if moved:
+            say("  ~> %-52s rebuilt: the tag names %s now, not %s" % (image, moved[:19], digest[:19]))
+            record(image, "rebuilt", tag, note="the tag now names %s" % moved)
+            behind += 1
+        else:
+            say("  ok %-52s current" % image)
+            record(image, "current")
         continue
     # Newer releases, newest first, from the one the report names down to
     # the pin: under --min-age the first old enough is the update.
@@ -503,7 +541,7 @@ lockstep = {"name": "household lockstep", "pin": ""}
 try:
     budget = open("stacks/budget.yaml").read()
     found = {
-        "actual-server": re.search(r"(?m)^\s+image:\s*docker\.io/actualbudget/actual-server:(\S+)", budget).group(1),
+        "actual-server": re.search(r"(?m)^\s+image:\s*docker\.io/actualbudget/actual-server:([^\s@]+)", budget).group(1),
         "personal-household": re.search(r"(?m)^\s+image:\s*personal-household:(\S+)", budget).group(1),
         "package.json": json.load(open("tools/household/package.json"))["dependencies"]["@actual-app/api"],
         "package-lock.json": json.load(open("tools/household/package-lock.json"))

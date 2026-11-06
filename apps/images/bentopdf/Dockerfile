@@ -8,7 +8,7 @@
 # together, with the packages that release names. bentopdfteam is the Docker
 # Hub account upstream publishes to, with the digests of
 # ghcr.io/alam00000/bentopdf-simple; bentopdf/bentopdf-simple stopped at 1.x.
-FROM docker.io/bentopdfteam/bentopdf-simple:2.8.11 AS upstream
+FROM docker.io/bentopdfteam/bentopdf-simple:2.8.11@sha256:3bbab98791694b77bc70ab03bf1b2ea89e568a75ef172c27d95cbdbdf810038f AS upstream
 
 # The site stage unpacks and rewrites; the image is upstream's with only the
 # files that stage added or changed copied over it, so no tarball is a layer.

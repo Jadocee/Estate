@@ -13,7 +13,7 @@ services:
   dozzle-agent:
     <<: *hardening
     # The hub's version: the gateway's make validate holds the two equal.
-    image: docker.io/amir20/dozzle:v11.4.1
+    image: docker.io/amir20/dozzle:v11.4.1@sha256:915a5acf91b01bb4d11de1fde7e30d55646211240269e4404c03a6f71c5fc91e
     container_name: media-dozzle-agent
     profiles: [logs]
     command: ["agent"]
@@ -82,7 +82,7 @@ services:
   # network at all.
   dozzle-socket-proxy:
     <<: *hardening
-    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     container_name: media-dozzle-socket-proxy
     profiles: [logs]
     network_mode: none

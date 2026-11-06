@@ -11,7 +11,13 @@
     tools/estate.py links             fail a relative link to nothing
     tools/estate.py diagrams          fail a mermaid block outside the five
                                       directories that GitHub cannot render
-    tools/estate.py check             all four, as CI runs them
+    tools/estate.py digests           fail an image pulled, or an upstream
+                                      stage, not pinned by tag and digest
+    tools/estate.py sync-local-tags   give each image built here the tag of
+                                      the release it builds from, as every
+                                      validate.sh requires; Renovate runs it
+                                      after moving a pin
+    tools/estate.py check             all five, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
 annotation on its line; a warning is printed in the log alone.
@@ -89,8 +95,22 @@ def services(d):
     env = example_values(d)
     for f in compose_files(d):
         inside, svc = False, None
+        # Top-level x- blocks a service merges with <<: *name, and the image
+        # each sets, at its line, since a pin there is every merging service's.
+        anchors, anchor = {}, None
         lines = f.read_text(encoding="utf-8").split("\n")
         for n, line in enumerate(lines, 1):
+            m = re.match(r"^x-[A-Za-z0-9_-]+:\s*&([A-Za-z0-9_-]+)\s*$", line)
+            if m:
+                anchor = m.group(1)
+                continue
+            if anchor and re.match(r"^\S", line):
+                anchor = None
+            if anchor:
+                m = re.match(r"^  image:\s*(.+?)\s*(?:\s#.*)?$", line)
+                if m:
+                    anchors[anchor] = (interpolate(m.group(1).strip("'\""), env), n)
+                continue
             if re.match(r"^services:\s*$", line):
                 inside = True
                 continue
@@ -106,6 +126,11 @@ def services(d):
                 continue
             if svc is None:
                 continue
+            m = re.match(r"^    <<:\s*\[?([^\]#]*)\]?", line)
+            if m and not svc["image"]:
+                for ref in re.findall(r"\*([A-Za-z0-9_-]+)", m.group(1)):
+                    if ref in anchors:
+                        svc["image"], svc["image_line"] = anchors[ref]
             m = re.match(r"^    image:\s*(.+?)\s*(?:\s#.*)?$", line)
             if m:
                 svc["image"], svc["image_line"] = interpolate(m.group(1).strip("'\""), env), n
@@ -140,13 +165,18 @@ def dockerfile_bases(d, context, compose_file):
 
 
 def inventory():
+    """The services that pull an image, and those that run one built here: a
+    service with a build context, or one running the image another service
+    of its directory builds."""
     pulled, built = [], []
     for d in DIRS:
-        for s in services(d):
-            if not s["image"]:
-                continue
-            if s["context"]:
-                s["bases"] = dockerfile_bases(d, s["context"], s["file"])
+        svcs = [s for s in services(d) if s["image"]]
+        contexts = {s["image"]: s for s in svcs if s["context"]}
+        for s in svcs:
+            maker = contexts.get(s["image"])
+            if maker:
+                s["context"] = s["context"] or maker["context"]
+                s["bases"] = dockerfile_bases(d, maker["context"], maker["file"])
                 built.append(s)
             else:
                 pulled.append(s)
@@ -319,6 +349,53 @@ def cmd_links():
     print("OK    %d relative links checked" % count)
 
 
+# An image built here whose tag names another pin than its Dockerfile's
+# upstream stage: the household job is tagged with the Actual it speaks to.
+LOCKSTEP = {"personal-household": "docker.io/actualbudget/actual-server"}
+
+
+def cmd_sync_local_tags():
+    pulled, built = inventory()
+    changed = 0
+    for s in built:
+        name, tag, _ = split_ref(s["image"])
+        want = None
+        if name in LOCKSTEP:
+            want = next((split_ref(p["image"])[1] for p in pulled
+                         if p["dir"] == s["dir"] and split_ref(p["image"])[0] == LOCKSTEP[name]), None)
+        elif s["bases"]:
+            want = split_ref(s["bases"][0][0])[1]
+        if not want or want == tag:
+            continue
+        path = ROOT / s["file"]
+        lines = path.read_text(encoding="utf-8").split("\n")
+        old = lines[s["image_line"] - 1]
+        new = old.replace("%s:%s" % (name, tag), "%s:%s" % (name, want), 1)
+        if new == old:
+            report("error", s["file"], s["image_line"], "could not move %s:%s to %s" % (name, tag, want))
+            continue
+        lines[s["image_line"] - 1] = new
+        path.write_text("\n".join(lines), encoding="utf-8")
+        changed += 1
+        print("moved %s from %s to %s (%s:%d)" % (name, tag, want, s["file"], s["image_line"]))
+    print("OK    %d tags of images built here moved to the release each builds from" % changed)
+
+
+def cmd_digests():
+    pulled, built = inventory()
+    refs = [(s["image"], s["file"], s["image_line"]) for s in pulled]
+    refs += [b for s in built for b in s["bases"]]
+    seen = set()
+    for ref, f, n in refs:
+        if (f, n) in seen:
+            continue
+        seen.add((f, n))
+        name, tag, digest = split_ref(ref)
+        if not tag or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            report("error", f, n, "%s is not pinned as name:tag@sha256:<index digest>" % ref)
+    print("OK    %d image references pinned by tag and digest" % len(seen))
+
+
 RENDERABLE = {
     "flowchart", "graph", "sequenceDiagram", "stateDiagram", "stateDiagram-v2", "classDiagram",
     "erDiagram", "journey", "gantt", "pie", "gitGraph", "mindmap", "timeline", "quadrantChart",
@@ -366,7 +443,8 @@ def cmd_diagrams():
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "diagrams", "check"):
+    if not argv or argv[0] not in ("facts", "citations", "links", "diagrams", "digests", "sync-local-tags",
+                                   "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -378,6 +456,10 @@ def main(argv):
         cmd_links()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
+    if cmd in ("digests", "check"):
+        cmd_digests()
+    if cmd == "sync-local-tags":
+        cmd_sync_local_tags()
     for w in warnings:
         print("WARN  " + w)
     for p in problems:

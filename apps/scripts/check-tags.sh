@@ -144,6 +144,31 @@ def fetch(url, headers=None):
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.load(resp)
 
+# A pin is written name:tag@sha256:<index digest>. What its tag names now is
+# what Docker Hub lists with the tag, or what GHCR answers a manifest request
+# with; a tag that names another image than the pinned one was rebuilt under
+# the same name, which the weekly digest refresh takes and no release does.
+DIGEST_ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"))
+
+
+def rebuilt(registry, repo, tag, digest):
+    """The digest the tag names now, where it is not the pinned one."""
+    if not digest:
+        return None
+    if registry == "docker.io":
+        now = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag)).get("digest")
+    else:
+        token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
+        req = urllib.request.Request("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), method="HEAD",
+                                     headers={"Authorization": "Bearer " + token, "Accept": DIGEST_ACCEPT})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            now = resp.headers.get("Docker-Content-Digest")
+    return now if now and now != digest else None
+
 
 def ghcr_token(repo):
     return fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
@@ -436,6 +461,7 @@ waiting = 0
 for image in (l.strip() for l in sys.stdin):
     if not image:
         continue
+    image, _, digest = image.partition("@")
     short, pinned = parts(image)
     if "${" in image or "@" in image:
         say("  ?  %-52s not a plain tag - not checked" % image)
@@ -550,8 +576,20 @@ for image in (l.strip() for l in sys.stdin):
     # its leading version, which every run of digits would misjudge against a
     # pin whose suffix has them.
     if newest == tag:
-        say("  ok %-52s current" % image)
-        record(short, image, pinned, "current")
+        try:
+            moved = rebuilt(registry, repo, tag, digest)
+        except Exception as exc:                          # noqa: BLE001 - report, count
+            say("  ?  %-52s could not read the digest its tag names: %s" % (image, exc))
+            record(short, image, pinned, "unverified", note="could not read the digest its tag names: %s" % exc)
+            behind += 1
+            continue
+        if moved:
+            say("  ~> %-52s rebuilt: the tag names %s now, not %s" % (image, moved[:19], digest[:19]))
+            record(short, image, pinned, "rebuilt", pinned, note="the tag now names %s" % moved)
+            behind += 1
+        else:
+            say("  ok %-52s current" % image)
+            record(short, image, pinned, "current")
     elif held(name, newest):
         say("  -- %-52s held: %s (newest %s)" % (image, held(name, newest), newest))
         record(short, image, pinned, "held", newest, known(registry, repo, newest), major(newest), held(name, newest))

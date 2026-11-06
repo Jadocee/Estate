@@ -93,6 +93,31 @@ def fetch(url, headers=None):
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.load(resp)
 
+# A pin is written name:tag@sha256:<index digest>. What its tag names now is
+# what Docker Hub lists with the tag, or what GHCR answers a manifest request
+# with; a tag that names another image than the pinned one was rebuilt under
+# the same name, which the weekly digest refresh takes and no release does.
+DIGEST_ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"))
+
+
+def rebuilt(registry, repo, tag, digest):
+    """The digest the tag names now, where it is not the pinned one."""
+    if not digest:
+        return None
+    if registry == "docker.io":
+        now = fetch("https://hub.docker.com/v2/repositories/%s/tags/%s" % (repo, tag)).get("digest")
+    else:
+        token = fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
+        req = urllib.request.Request("https://ghcr.io/v2/%s/manifests/%s" % (repo, tag), method="HEAD",
+                                     headers={"Authorization": "Bearer " + token, "Accept": DIGEST_ACCEPT})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            now = resp.headers.get("Docker-Content-Digest")
+    return now if now and now != digest else None
+
 
 def ghcr_token(repo):
     return fetch("https://ghcr.io/token?scope=repository:%s:pull" % repo)["token"]
@@ -329,6 +354,7 @@ behind = waits = 0
 for image in (l.strip() for l in sys.stdin):
     if not image:
         continue
+    image, _, digest = image.partition("@")
     short, pin_as_written = parts(image)
     if "${" in image or "@" in image:
         emit("  ?  %-52s not a plain tag - not checked" % image, short, image, pin_as_written, "unverified",
@@ -408,7 +434,19 @@ for image in (l.strip() for l in sys.stdin):
     # its leading version, which every run of digits would misjudge against a
     # pin whose suffix has them: 12.4.1ubu2604-ls61 against version-12.4ubu2604.
     if newest == tag:
-        emit("  ok %-52s current" % image, short, image, tag, "current")
+        try:
+            moved = rebuilt(registry, repo, tag, digest)
+        except Exception as exc:                          # noqa: BLE001 - report, count
+            emit("  ?  %-52s could not read the digest its tag names: %s" % (image, exc), short, image, tag,
+                 "unverified", note="could not read the digest its tag names: %s" % exc)
+            behind += 1
+            continue
+        if moved:
+            emit("  ~> %-52s rebuilt: the tag names %s now, not %s" % (image, moved[:19], digest[:19]), short,
+                 image, tag, "rebuilt", tag, note="the tag now names %s" % moved)
+            behind += 1
+        else:
+            emit("  ok %-52s current" % image, short, image, tag, "current")
         continue
     # The candidates newest first, from the one judged above: on GHCR among
     # those it was judged against, each dated by its own image, and a relic
