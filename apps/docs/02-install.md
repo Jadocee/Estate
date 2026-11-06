@@ -162,9 +162,10 @@ most of these, nothing more.
    reader must be signed in to the gateway too.
 4. **changedetection.io** (`watch`) - add `watch` the same way, then
    `https://watch.${DOMAIN}`:
-   - It starts with two watches of its own, on `news.ycombinator.com` and
-     changedetection.io's `CHANGELOG.txt`: delete both, or they are fetched
-     on schedule for good.
+   - It starts with no watches: the image built here leaves out the two
+     upstream adds to a fresh datastore (`images/changedetection`). One
+     made before 2026-11-06 may still hold them, on `news.ycombinator.com`
+     and changedetection.io's `CHANGELOG.txt`: delete both.
    - It asks for no password until one is set. Set one in Settings, General,
      if more than the gateway's sign-in should stand in front of it; leave
      Settings, API, "access token" ticked, as it is, or `make smoke` fails.

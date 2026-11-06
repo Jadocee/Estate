@@ -98,10 +98,14 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Settings. Behind forward auth that is a household member, but any of
     them; `make smoke` fails until ConvertX's account exists, and nothing
     checks changedetection.io's password.
-11. **changedetection.io starts with two watches of its own** on a fresh
+11. ~~**changedetection.io starts with two watches of its own** on a fresh
     datastore, `news.ycombinator.com` and `changedetection.io`'s
     `CHANGELOG.txt`, and no setting turns that off. They fetch until
-    deleted (docs/02-install.md).
+    deleted (docs/02-install.md).~~ **Closed** - the image built here starts
+    `include_default_watches` false, which upstream sets only for a URL given
+    with `-u`, so a fresh datastore has none; its build fails if that line
+    moves (`images/changedetection`, 2026-11-06). A datastore made before
+    keeps what it has.
 12. ~~**`make check-tags` does not report the smoke test's probe image**,
     `docker.io/library/alpine:3.24.2`, pinned in `scripts/smoke.sh` and in no
     stack file. Its pin moves by hand.~~ **Closed** - `check-tags.sh` reads
@@ -190,7 +194,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Until the input chain accepted echo replies on `LAN_IF` (section 5), it
     could not have failed on a VM with table inet apps loaded.
     docs/01-proxmox.md, section 6, step 5 has an install see it fail once.
-26. **changedetection.io does not check an HTTPS page's certificate.** At
+26. ~~**changedetection.io does not check an HTTPS page's certificate.** At
     0.70.2, as at 0.60.7 to 0.60.10, every fetch passes `verify=False`
     (`content_fetchers/requests.py`, lines 104 and 124 at 0.70.2), and no
     setting changes it. Anyone on the path between the VM and a watched
@@ -200,7 +204,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     watches resolved to the stand-in's echo, which served a certificate from
     a test CA the container does not trust, and both fetched with no error
     (section 8). Upstream behaviour at the pin; what holds whatever answers
-    is the firewall, which keeps every such fetch off the addresses at home.
+    is the firewall, which keeps every such fetch off the addresses at home.~~
+    **Closed** - the image built here passes `verify=True` in both places, so
+    a page whose certificate fails is refused, saying why, and nothing it
+    served is recorded or sent; its build fails if `verify=False` appears
+    anywhere else or the two lines move (`images/changedetection`,
+    2026-11-06). A self-signed stand-in was refused, and one under a CA the
+    fetcher trusted fetched (docs/decisions.md).
 27. **`validate.sh` catches the firewall's file deleting Docker's five
     tables, and no others.** It parses the file in an empty network
     namespace, so a delete of a table missing there fails, and loads it in

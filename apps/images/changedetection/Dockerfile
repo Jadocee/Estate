@@ -6,6 +6,16 @@
 # against its sha256 before any step runs, so no step here reaches the
 # network. piexifjs ships no minified copy, which jsDelivr makes on request,
 # so its own piexif.js is served.
+#
+# Two of upstream's defaults are changed as well (the architecture review's
+# F12). Its requests fetcher, the only one here, passes verify=False on each
+# request and each redirect it follows (content_fetchers/requests.py, lines
+# 104 and 124 at 0.70.2), so whatever answered for a watched site's name was
+# recorded and notified as that site; it now checks the certificate against
+# the image's own CA bundle, and a page that fails says why. And a fresh
+# datastore no longer starts watching news.ycombinator.com and upstream's
+# CHANGELOG.txt: include_default_watches, which only a URL given with -u
+# turns off (changedetectionio/__init__.py), now starts false.
 # stacks/extras.yaml builds this as apps-changedetection, tagged with the
 # release upstream names: move the two together.
 FROM docker.io/dgtlmoon/changedetection.io:0.70.2@sha256:36ebb3586e9a6b14af6fb488c6e29b60eceb79ee414ecdb6ac2b91dd25b1c7ba AS upstream
@@ -36,6 +46,17 @@ RUN set -eu; \
       -e "s#https://cdn\.jsdelivr\.net/npm/piexifjs@1\.0\.6/piexif\.min\.js#{{url_for('static_content', group='js', filename='piexif.js')}}#" "$t"; \
     left="$(grep -rlE 'cdn\.jsdelivr\.net' --include='*.html' --include='*.js' --include='*.css' "$app" || true)"; \
     if [ -n "$left" ]; then echo "still naming jsDelivr:" >&2; echo "$left" >&2; exit 1; fi; \
+    r="$app/content_fetchers/requests.py"; \
+    if [ "$(grep -c 'verify=False,' "$r")" != 2 ] || \
+       [ "$(grep -rl --include='*.py' 'verify=False' "$app" | grep -v '/tests/' | wc -l)" != 1 ]; then \
+      echo "verify=False is no longer in $r alone, and twice: is this the release it was written for?" >&2; exit 1; \
+    fi; \
+    sed -i 's/verify=False,/verify=True,/' "$r"; \
+    i="$app/__init__.py"; \
+    if [ "$(grep -c '^    include_default_watches = True$' "$i")" != 1 ]; then \
+      echo "$i no longer starts include_default_watches true: is this the release it was written for?" >&2; exit 1; \
+    fi; \
+    sed -i 's/^    include_default_watches = True$/    include_default_watches = False/' "$i"; \
     mkdir -p /tmp/h2c /tmp/pxf; \
     tar -xzf /tmp/npm/html2canvas.tgz -C /tmp/h2c package/dist/html2canvas.min.js; \
     tar -xzf /tmp/npm/piexifjs.tgz -C /tmp/pxf package/piexif.js; \
@@ -44,6 +65,9 @@ RUN set -eu; \
     install -m 0644 /tmp/pxf/package/piexif.js "/out$app/static/js/piexif.js"; \
     chown "$(stat -c %u:%g "$app/static/js")" "/out$app/static/js/html2canvas.min.js" "/out$app/static/js/piexif.js"; \
     cp -p "$t" "/out$t"; \
+    mkdir -p "/out${r%/*}"; \
+    cp -p "$r" "/out$r"; \
+    cp -p "$i" "/out$i"; \
     cd /out; \
     find . -type d | while read -r d; do \
       o="/${d#.}"; \

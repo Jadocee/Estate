@@ -112,7 +112,7 @@
     },
     {
       matchPackageNames: ["docker.io/dgtlmoon/changedetection.io"],
-      prBodyNotes: ["Move the scripts apps/images/changedetection/Dockerfile adds to those this release's diff page names."],
+      prBodyNotes: ["Move the scripts apps/images/changedetection/Dockerfile adds to those this release's diff page names, and read its two patches against the new requests fetcher and __init__.py: certificates checked on every fetch and redirect, and no default watches. Its build fails when either line moves."],
     },
     {
       matchPackageNames: ["ghcr.io/homarr-labs/homarr"],
