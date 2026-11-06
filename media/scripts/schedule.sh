@@ -9,9 +9,10 @@
 #   media-drill.timer   weekly           scripts/restore.sh --drill
 #   media-smoke.timer   daily            scripts/smoke.sh
 #   media-backup-push.timer  nightly, after  scripts/backup-push.sh
+#   media-offbox-verify.timer  1st and 15th  ../tools/offbox-verify.sh
 #
-# The push is installed only with BACKUP_OFFBOX_REMOTE and
-# BACKUP_AGE_RECIPIENT both set, and removed when either is not.
+# The push and its read-back are installed only with BACKUP_OFFBOX_REMOTE
+# and BACKUP_AGE_RECIPIENT both set, and removed when either is not.
 #
 # With ALERT_URL set, each service names media-alert@%n.service in OnFailure=;
 # with it unset, the handler is removed and no unit refers to it.
@@ -27,6 +28,7 @@ load_env "${ROOT}/.env"
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
+tools="$(cd "${ROOT}/.." && pwd)/tools"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=media-alert@%n.service"
@@ -129,12 +131,43 @@ UNIT
   timer media-backup-push "Nightly off-box copy of the media backup" \
     "OnCalendar=*-*-* 04:15" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(media-backup-push)
+  # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
+  # which reads every byte of the newest copy and checks it against its
+  # marker: what the push checked as it uploaded, asked again weeks later.
+  # In the day, when no backup or push runs here; twice a month, as on the
+  # Pi, where Uptime Kuma waits for its own and can wait 24 days at most.
+  if [[ -x "${tools}/offbox-verify.sh" ]]; then
+    install -T -m 0644 /dev/stdin "${units}/media-offbox-verify.service" <<UNIT
+[Unit]
+Description=Read the newest off-box copy of the media backup back
+Wants=network-online.target
+After=network-online.target media-backup-push.service
+JobTimeoutSec=1h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1h
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/offbox-verify.sh ${ROOT}
+UNIT
+    timer media-offbox-verify "Twice-monthly read-back of the media backup's off-box copy" \
+      "OnCalendar=*-*-01,15 11:20" "RandomizedDelaySec=20min" "Persistent=true"
+    timers+=(media-offbox-verify)
+  else
+    systemctl disable --now media-offbox-verify.timer >/dev/null 2>&1 || true
+    rm -f "${units}/media-offbox-verify.service" "${units}/media-offbox-verify.timer"
+    echo "note: tools/ is not checked out beside this directory, so the off-box copy is never read"
+    echo "      back: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+  fi
 else
   # Removed rather than left behind: a timer still firing at a remote the
   # operator has since taken out of .env fails every night for a reason that
   # is nowhere in the configuration.
   systemctl disable --now media-backup-push.timer >/dev/null 2>&1 || true
   rm -f "${units}/media-backup-push.service" "${units}/media-backup-push.timer"
+  systemctl disable --now media-offbox-verify.timer >/dev/null 2>&1 || true
+  rm -f "${units}/media-offbox-verify.service" "${units}/media-offbox-verify.timer"
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no off-box copy"
     echo "      is installed: backup-push.sh sends nothing off the VM in the clear."

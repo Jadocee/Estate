@@ -9,3 +9,11 @@ monitors:
     # Two nights, as for the smoke test, and four hours for a push that may
     # start 20 minutes late and run for two (schedule.sh).
     interval: 187200
+  offbox-verify:
+    name: Off-box backup copy, read back
+    group: jobs
+    type: push
+    job: gateway-offbox-verify
+    # Eighteen days: the 1st and the 15th, up to 20 minutes late and bounded
+    # at an hour (schedule.sh), and 17 days from the 15th to the 1st.
+    interval: 1555200

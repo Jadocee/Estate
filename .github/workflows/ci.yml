@@ -37,8 +37,8 @@ jobs:
             echo "== ${d}"
             (cd "${d}" && git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning) || status=1
           done
-          echo "== tests"
-          git ls-files -z 'tests/*.sh' | xargs -0 -r shellcheck -x -S warning || status=1
+          echo "== tests and tools"
+          git ls-files -z 'tests/*.sh' 'tools/*.sh' | xargs -0 -r shellcheck -x -S warning || status=1
           exit "${status}"
 
       - name: Facts, citations, links and diagrams
@@ -58,7 +58,7 @@ jobs:
       - name: The tools validate.sh uses where it finds them
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age
+          sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age rclone
           python3 -m venv "${RUNNER_TEMP}/sc"
           "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
           mkdir -p "${RUNNER_TEMP}/bin"

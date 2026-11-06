@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
-        backup-push check-tags cache-report schedule adguard-filters smoke client-env \
+        backup-push backup-verify check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
         failover handover reclaim failover-status standby-sync geo
@@ -119,6 +119,10 @@ backup: ## Snapshot volumes, Postgres and a checksummed manifest
 
 backup-push: ## Copy the newest backup off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 	@sudo ./scripts/backup-push.sh
+
+backup-verify: ## Read the newest off-box copy back and check it is what left
+	@test -x ../tools/offbox-verify.sh || { echo "tools/ is not checked out beside this directory: git sparse-checkout add tools" >&2; exit 1; }
+	@sudo ../tools/offbox-verify.sh .
 
 drill: ## Prove the newest backup restores, without touching the gateway
 	@sudo ./scripts/restore.sh --drill

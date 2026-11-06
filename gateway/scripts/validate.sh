@@ -6122,6 +6122,12 @@ for path in glob.glob(os.path.join(templates, "*.tmpl")):
     jobs.update(re.findall(r"(?m)^\s+job:\s*(\S+)\s*$", open(path).read()))
 pushes = 0
 for key, m in sorted(watched.items()):
+    # Kuma 2.5.9 waits out an interval in one setTimeout, which Node runs at
+    # once beyond 2^31 - 1 ms: a longer one checks without pause, and a push
+    # monitor among them is down between every push.
+    if int(m.get("interval", 0)) * 1000 > 2**31 - 1:
+        problems.append("monitor %s waits %s seconds, past the 2147483 Node's setTimeout holds: Uptime Kuma would "
+                        "check it without pause" % (key, m["interval"]))
     if m["type"] == "push":
         pushes += 1
         if not units.get(m["job"], (False, False, False))[1]:

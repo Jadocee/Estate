@@ -478,17 +478,32 @@ archives on it outlive a mistake made in an app, not the host. With
 `BACKUP_AGE_RECIPIENT` set, `schedule.sh` installs
 `media-backup-push.timer`, and each night's archive is encrypted to that
 recipient and copied off the VM at about 04:15, after the personal VM's
-push (`make backup-push` runs it now). Give rclone a key that can write
-and list but not delete: the push writes a probe each run, tries to delete
-it, and fails if it can, since root on a compromised VM reads the same
-`rclone.conf`. On B2, an application key for the bucket without
-`deleteFiles` and without `writeBuckets`, which could set a lifecycle rule
-that deletes on its behalf. On S3, `s3:PutObject` and `s3:ListBucket`, and
-`s3:GetObject` to fetch back, without `s3:DeleteObject` or
-`s3:DeleteObjectVersion`. Each push leaves its probe,
-`.media-delete-probe-<time>`; retention is the provider's, set as lifecycle
-rules that expire old versions and the probes, since the push only ever
-adds. To prove a copy, fetch one back and drill it:
+push (`make backup-push` runs it now). `media-offbox-verify.timer` reads
+the newest copy back on the 1st and the 15th, every byte, and fails unless
+it is the size and SHA-256 that left (`make backup-verify` runs it now).
+Give rclone a key that can write, list and read but not delete: the push
+writes a probe each run, tries to delete it, and fails if it can, since
+root on a compromised VM reads the same `rclone.conf`. The key each
+provider needs, as the gateway's docs/01-install.md, "Copying it off the
+device", argues permission by permission:
+
+- **Backblaze B2:** an application key restricted to the bucket, with
+  `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
+  `deleteFiles`, `writeBuckets` or the file-lock capabilities.
+  `writeBuckets` could set a lifecycle rule that deletes on its behalf.
+- **S3:** versioning on, and a policy for the VM's user allowing
+  `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject` and
+  `s3:AbortMultipartUpload` on its objects, and nothing else: in
+  particular not `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+  `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
+  `s3:BypassGovernanceRetention`.
+
+Each push leaves its probe, `.media-delete-probe-<time>`; retention is the
+provider's, set with another credential as lifecycle rules that expire old
+versions and the probes, since the push only ever adds. The read-back
+cannot show that a copy decrypts, since the private key is never on the
+VM. To prove one restores, fetch it and decrypt it where the key is, then
+drill it on the VM, which holds the same archives in the clear:
 
 ```bash
 rclone copyto <remote>/media-<stamp>.tar.gz.age ./media-<stamp>.tar.gz.age

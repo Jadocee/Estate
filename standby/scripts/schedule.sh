@@ -9,6 +9,12 @@
 # DNS_VIP, and OnFailure= turns that into an alert; alert.sh holds the first
 # failure, so a Pi `make restart` does not page anyone.
 set -euo pipefail
+# Every unit below is written by a redirection and read by root's systemd, so
+# a new one takes this process's umask, and a caller's 000 would leave it
+# writable by any local account; one already there keeps its mode, so each is
+# set to 0644 once all are written. The VMs install theirs with an explicit
+# 0644.
+umask 022
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
@@ -188,6 +194,7 @@ else
   rm -f /etc/systemd/system/standby-alert@.service
   ALERTS="alerts not configured                 set ALERT_URL, its own ntfy topic, and re-run: until then a takeover tells nobody"
 fi
+chmod 0644 /etc/systemd/system/standby-*.service /etc/systemd/system/standby-*.timer
 systemctl daemon-reload
 
 cat <<SUMMARY

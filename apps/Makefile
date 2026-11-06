@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup reload validate up down restart pull build update logs ps smoke \
-        backup backup-push drill restore firewall firewall-check proxmox-firewall check-tags
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -50,6 +50,10 @@ backup: ## Back up CONFIG_ROOT now
 
 backup-push: ## Copy each new backup off the VM, encrypted (needs BACKUP_OFFBOX_REMOTE)
 	@sudo ./scripts/backup-push.sh
+
+backup-verify: ## Read the newest off-box copy back and check it is what left
+	@test -x ../tools/offbox-verify.sh || { echo "tools/ is not checked out beside this directory: git sparse-checkout add tools" >&2; exit 1; }
+	@sudo ../tools/offbox-verify.sh .
 
 drill: ## Prove the newest backup restores, touching nothing live
 	@sudo ./scripts/restore.sh --drill

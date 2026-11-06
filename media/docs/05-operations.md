@@ -187,9 +187,13 @@ recipient, copied with `rclone copyto` and its size checked on the remote,
 then a `.pushed` marker beside it, which the prune removes with its
 archive. It refuses to send anything in the clear, and fails when its key
 can delete; docs/01-proxmox.md section 4 says which key to give it and how
-to fetch a copy back. `make smoke` fails when the newest archive is more
-than 27 hours old, and, with a remote set, when the newest copied off the
-VM is more than 28.
+to fetch a copy back. `media-offbox-verify.timer`, installed with it,
+reads the newest copy back on the 1st and the 15th of the month at about
+11:20 and fails unless every byte is what left (`make backup-verify` runs
+it now): an object expired, replaced or truncated, or a key that can no
+longer read, shows then and not on the day it is needed. `make smoke`
+fails when the newest archive is more than 27 hours old, and, with a
+remote set, when the newest copied off the VM is more than 28.
 
 A backup, a drill and a restore take one lock,
 `/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup

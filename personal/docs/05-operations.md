@@ -212,6 +212,14 @@ which archives made it off the VM. An archive already pushed is not sent
 again unless `--force` is given. A push that finds the backup still running
 waits up to an hour for it, then takes the newest archive finished.
 
+`personal-offbox-verify.timer`, installed with the push, reads the newest
+copy back on the 1st and the 15th of the month at about 11:00, every byte,
+and fails unless it is the size and SHA-256 its marker recorded: an object
+expired, replaced or truncated, or a key that can no longer read, shows
+then and not on the day it is needed. `make backup-verify` runs it now. It
+streams the copy and writes nothing, and cannot show that the copy
+decrypts: the private key is never on the VM.
+
 **The key must not be able to delete.** `copyto` stops the push deleting
 anything, but root on a compromised VM reads the same `rclone.conf`, so what
 keeps the copies off the VM is the key's scope. Every run, after the upload
@@ -258,6 +266,7 @@ the compromise.
 |---|---|---|---|
 | `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours; it starts without Docker, which only the dumps need |
 | `personal-backup-push.timer` | nightly at 03:50, likewise; with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours; it needs the network, not Docker |
+| `personal-offbox-verify.timer` | the 1st and the 15th at 11:00, likewise; with the push | `../tools/offbox-verify.sh` | 1 hour |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
 | `personal-household.timer` | five minutes after boot, then fifteen after each run ends; with `HOUSEHOLD_MIRROR=true` | `scripts/household.sh mirror` | 10 minutes |

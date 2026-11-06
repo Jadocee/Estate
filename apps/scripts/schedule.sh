@@ -5,6 +5,7 @@
 #
 #   apps-backup.timer       nightly          scripts/backup.sh
 #   apps-backup-push.timer  nightly, after   scripts/backup-push.sh
+#   apps-offbox-verify.timer  1st and 15th   ../tools/offbox-verify.sh
 #   apps-drill.timer        weekly           scripts/restore.sh --drill
 #   apps-smoke.timer        daily            scripts/smoke.sh
 #
@@ -29,6 +30,7 @@ load_env "${ROOT}/.env"
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
+tools="$(cd "${ROOT}/.." && pwd)/tools"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=apps-alert@%n.service"
@@ -127,12 +129,43 @@ UNIT
   timer apps-backup-push "Nightly off-box copy of the apps backup" \
     "OnCalendar=*-*-* 03:30" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(apps-backup-push)
+  # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
+  # which reads every byte of the newest copy and checks it against its
+  # marker: what the push checked as it uploaded, asked again weeks later.
+  # In the day, when no backup or push runs here; twice a month, as on the
+  # Pi, where Uptime Kuma waits for its own and can wait 24 days at most.
+  if [[ -x "${tools}/offbox-verify.sh" ]]; then
+    install -T -m 0644 /dev/stdin "${units}/apps-offbox-verify.service" <<UNIT
+[Unit]
+Description=Read the newest off-box copy of the apps backup back
+Wants=network-online.target
+After=network-online.target apps-backup-push.service
+JobTimeoutSec=1h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1h
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/offbox-verify.sh ${ROOT}
+UNIT
+    timer apps-offbox-verify "Twice-monthly read-back of the apps backup's off-box copy" \
+      "OnCalendar=*-*-01,15 10:40" "RandomizedDelaySec=20min" "Persistent=true"
+    timers+=(apps-offbox-verify)
+  else
+    systemctl disable --now apps-offbox-verify.timer >/dev/null 2>&1 || true
+    rm -f "${units}/apps-offbox-verify.service" "${units}/apps-offbox-verify.timer"
+    echo "note: tools/ is not checked out beside this directory, so the off-box copy is never read"
+    echo "      back: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+  fi
 else
   # Removed rather than left behind: a timer still firing at a remote the
   # operator has since taken out of .env fails every night for a reason that
   # is nowhere in the configuration.
   systemctl disable --now apps-backup-push.timer >/dev/null 2>&1 || true
   rm -f "${units}/apps-backup-push.service" "${units}/apps-backup-push.timer"
+  systemctl disable --now apps-offbox-verify.timer >/dev/null 2>&1 || true
+  rm -f "${units}/apps-offbox-verify.service" "${units}/apps-offbox-verify.timer"
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no off-box copy"
     echo "      is installed: backup-push.sh sends nothing off the VM in the clear."

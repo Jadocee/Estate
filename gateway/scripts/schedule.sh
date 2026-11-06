@@ -12,6 +12,12 @@
 # (POST=0); pruning the archive needs the volume's real path; and a backup that
 # depends on the stack being healthy is no use when it is not.
 set -euo pipefail
+# Every unit below is written by a redirection and read by root's systemd, so
+# a new one takes this process's umask, and a caller's 000 would leave it
+# writable by any local account; one already there keeps its mode, so each is
+# set to 0644 once all are written. The VMs install theirs with an explicit
+# 0644.
+umask 022
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
@@ -368,18 +374,59 @@ PUSHTIMER
 
   systemctl daemon-reload
   systemctl enable --now gateway-backup-push.timer
+
+  # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
+  # which reads every byte of the newest copy and checks it against the
+  # marker: what the push checked as it uploaded, asked again weeks later.
+  # Twice a month, not once: its push monitor waits out the longest gap, 17
+  # days, and Uptime Kuma 2.5.9 holds a monitor's wait in one setTimeout,
+  # which Node runs at once past 24.8 days (server/model/monitor.js). The Pi's
+  # clone is whole, so tools/ is beside this directory.
+  cat >/etc/systemd/system/gateway-offbox-verify.service <<VERIFY
+[Unit]
+Description=Read the newest off-box copy of the gateway backup back
+Wants=network-online.target
+After=network-online.target gateway-backup-push.service
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=$(cd "${ROOT}/.." && pwd)/tools/offbox-verify.sh ${ROOT}
+${CLEARCOUNT}
+${KUMAPUSH}
+# Every byte of one archive down a home connection: generous, and finite.
+TimeoutStartSec=1h
+VERIFY
+
+  cat >/etc/systemd/system/gateway-offbox-verify.timer <<'VERIFYTIMER'
+[Unit]
+Description=Twice-monthly read-back of the gateway backup's off-box copy
+
+[Timer]
+OnCalendar=*-*-01,15 10:20:00
+Persistent=true
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target
+VERIFYTIMER
+
+  systemctl daemon-reload
+  systemctl enable --now gateway-offbox-verify.timer
   # Not repeated when it is a connection string, which carries the credential;
   # the push refuses one, and so the unit will fail until it is named.
   offbox_to="${BACKUP_OFFBOX_REMOTE}"
   [[ "${offbox_to}" == *:* && -n "${offbox_to%%:*}" && "${offbox_to%%:*}" != *[,=]* ]] ||
     offbox_to="a connection string, not shown, which backup-push.sh refuses"
-  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${offbox_to}"
+  OFFBOX="gateway-backup-push.timer            nightly at 03:45 to ${offbox_to}
+  gateway-offbox-verify.timer          the 1st and 15th at 10:20, the newest copy read back"
 else
   # Removed rather than left behind: a timer still firing at a remote the
   # operator has since removed from .env fails every night for a reason that is
   # nowhere in the configuration.
-  systemctl disable --now gateway-backup-push.timer >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/gateway-backup-push.{service,timer}
+  systemctl disable --now gateway-backup-push.timer gateway-offbox-verify.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-backup-push.{service,timer} /etc/systemd/system/gateway-offbox-verify.{service,timer}
   systemctl daemon-reload
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     OFFBOX="off-box copy NOT installed         BACKUP_OFFBOX_REMOTE is set but BACKUP_AGE_RECIPIENT is not"
@@ -615,6 +662,7 @@ ALERT
 else
   rm -f /etc/systemd/system/gateway-alert@.service
 fi
+chmod 0644 /etc/systemd/system/gateway-*.service /etc/systemd/system/gateway-*.timer
 systemctl daemon-reload
 
 if logrotate -d /etc/logrotate.d/gateway-traefik >/dev/null 2>&1; then

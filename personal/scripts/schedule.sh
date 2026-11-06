@@ -5,6 +5,7 @@
 #
 #   personal-backup.timer        nightly           scripts/backup.sh
 #   personal-backup-push.timer   nightly, after it scripts/backup-push.sh
+#   personal-offbox-verify.timer 1st and 15th      ../tools/offbox-verify.sh
 #   personal-drill.timer         weekly            scripts/restore.sh --drill
 #   personal-smoke.timer         daily             scripts/smoke.sh
 #   personal-household.timer     every 15 minutes  scripts/household.sh mirror
@@ -27,6 +28,7 @@ load_env "${ROOT}/.env"
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
+tools="$(cd "${ROOT}/.." && pwd)/tools"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=personal-alert@%n.service"
@@ -128,8 +130,37 @@ UNIT
   timer personal-backup-push "Nightly off-VM copy of the personal backup" \
     "OnCalendar=*-*-* 03:50" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(personal-backup-push)
+  # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
+  # which reads every byte of the newest copy and checks it against its
+  # marker: what the push checked as it uploaded, asked again weeks later.
+  # In the day, when no backup or push runs here; twice a month, as on the
+  # Pi, where Uptime Kuma waits for its own and can wait 24 days at most.
+  if [[ -x "${tools}/offbox-verify.sh" ]]; then
+    install -T -m 0644 /dev/stdin "${units}/personal-offbox-verify.service" <<UNIT
+[Unit]
+Description=Read the newest off-box copy of the personal backup back
+Wants=network-online.target
+After=network-online.target personal-backup-push.service
+JobTimeoutSec=1h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1h
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/offbox-verify.sh ${ROOT}
+UNIT
+    timer personal-offbox-verify "Twice-monthly read-back of the personal backup's off-box copy" \
+      "OnCalendar=*-*-01,15 11:00" "RandomizedDelaySec=20min" "Persistent=true"
+    timers+=(personal-offbox-verify)
+  else
+    retire personal-offbox-verify
+    echo "note: tools/ is not checked out beside this directory, so the off-box copy is never read"
+    echo "      back: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+  fi
 else
   retire personal-backup-push
+  retire personal-offbox-verify
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so nothing is copied off the VM."
   else
