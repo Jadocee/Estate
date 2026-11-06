@@ -29,7 +29,7 @@ pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
-PROBE=docker.io/library/alpine:3.24.3
+PROBE=docker.io/library/alpine:3.24.4
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
@@ -646,7 +646,7 @@ fi
 
 # openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
 # is on, and with it on even the first needs a code only an admin makes
-# (api/server.js at 1.4.3), so it goes on once both profiles exist. Its
+# (api/server.js at 1.4.4), so it goes on once both profiles exist. Its
 # health is asked through nginx, which proves the two containers together.
 if profile_on gym; then
   if url="$(app_url personal-opengym 8080)"; then
