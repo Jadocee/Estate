@@ -7,6 +7,8 @@
 #   tests/validate.sh gateway media      these
 #   tests/validate.sh --strict gateway   and fail a check skipped for want of a
 #                                        tool or a sibling, as CI runs it
+#   tests/validate.sh --pull gateway     first pull the images the gateway's
+#                                        validate.sh compares its copies with
 #
 # The copy holds what git tracks and any new file it does not ignore, so a
 # change is validated before it is committed. Every fixture is installed,
@@ -21,12 +23,14 @@ DIRS=(gateway standby media apps personal)
 ALL=(standby media apps personal gateway gateway-failover)
 
 strict=0
+pull=0
 runs=()
 for arg in "$@"; do
   case "${arg}" in
     --strict) strict=1 ;;
+    --pull) pull=1 ;;
     gateway|gateway-failover|standby|media|apps|personal) runs+=("${arg}") ;;
-    *) echo "usage: $0 [--strict] [gateway|gateway-failover|standby|media|apps|personal ...]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|standby|media|apps|personal ...]" >&2; exit 2 ;;
   esac
 done
 [[ ${#runs[@]} -gt 0 ]] || runs=("${ALL[@]}")
@@ -63,6 +67,15 @@ failover_env() {
   sed -i '/^STANDBY_ADGUARD_CERT=/d' "${work}/gateway/.env"
   printf 'STANDBY_ADGUARD_CERT=%s\n' "${cert}" >>"${work}/gateway/.env"
 }
+
+# The gateway checks its socket proxy's template against the image's own copy
+# where the image is at hand, and notes it otherwise.
+if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
+  (cd "${work}/gateway" && docker compose --profile '*' config --images) |
+    grep -E '/docker-socket-proxy:' | sort -u | while IFS= read -r image; do
+      docker pull -q "${image}" >/dev/null
+    done
+fi
 
 status=0
 for run in "${runs[@]}"; do
