@@ -7,7 +7,10 @@ there it reaches its consumer one of two ways:
   by root and readable by the consuming container's group alone, and the
   container reads it from `/run/secrets` through a setting of its own
   (`*_FILE`, or Authentik's `file://`). Nothing but root, that group and the
-  container sees it.
+  container sees it. On the Pi the writer is `scripts/secret-files.sh`, which
+  the host step runs and so does everything that starts one of its consumers:
+  `make up`, `render`, `restart` and `update`, the stack step, a restore and
+  a reinstall's backup.
 - **In the environment.** The container's environment holds it, which
   `docker inspect` shows to root, the `docker` group, and anything reading
   the Docker socket through a proxy that allows container inspect: on the Pi
@@ -15,12 +18,17 @@ there it reaches its consumer one of two ways:
   agent. It is also in `/proc/<pid>/environ`, readable by root and the
   container's own user.
 
-The review's F11 ([architecture-review.md](architecture-review.md)) asked for the first wherever
-the application supports it. Since 2026-11-06 the Pi's most valuable secrets
-go that way; the rest stay in the environment because their applications
-read them nowhere else. A secret below marked *file* is checked: the
-gateway's `make validate` fails a service whose environment carries its
-value, and `make smoke` fails a running container that does.
+The review's F11 ([architecture-review.md](architecture-review.md)) asked for
+the first wherever the application supports it. Since 2026-11-06 the Pi's most
+valuable secrets go that way; the rest stay in the environment because their
+applications read them nowhere else. A secret below marked *file* is checked:
+the gateway's `make validate` fails a service whose environment carries its
+value, and `make smoke` fails a running container that does. `make validate`
+also fails one holding a `$`, which Compose, carrying them before, expanded
+and the file holds as written, so the container would be given another value,
+and Postgres keeps the password it was made with: such a value takes a new
+one, by the procedure its row names. Quotes, blanks and comments around a
+value it fails in any key.
 
 ## The Pi (gateway/)
 
@@ -75,13 +83,15 @@ operator is in its `docker` group.
 
 ```bash
 # on the Pi, in gateway/: the new value in .env, then
-sudo ./scripts/host-prep.sh        # rewrites only the files that differ
+sudo ./scripts/secret-files.sh     # rewrites only the files that differ
 docker compose up -d --force-recreate authentik-server authentik-worker   # or: traefik
 make smoke
 ```
 
-`host-prep.sh` replaces each file by a rename, and the containers bind the
-directory, not the file, so a recreated container reads the new value.
+`secret-files.sh` replaces each file by a rename, and the containers bind
+the directory, not the file, so a recreated container reads the new value.
+`make up` writes the files too, but recreates only a container whose Compose
+configuration changed, which a new value in a file is not.
 
 ### B. A database password
 
@@ -91,16 +101,18 @@ changes first, from standard input, never an argument, which every local
 user can read in the process list:
 
 ```bash
-# Postgres, the Pi's Authentik as the example; the new value already in .env
-set -a; . ./.env; set +a
-printf "ALTER ROLE authentik PASSWORD '%s';\n" "${PG_PASS}" |
+# Postgres, the Pi's Authentik as the example; the new value already in .env.
+# Read as written, as the scripts read .env: sourcing it runs whatever any
+# value holds after a blank. Single quotes are doubled for the SQL.
+pg_pass="$(sed -n 's/^PG_PASS=//p' .env | tail -n 1)"
+printf "ALTER ROLE authentik PASSWORD '%s';\n" "${pg_pass//\'/\'\'}" |
   docker exec -i gw-authentik-postgres psql -U authentik -d authentik -q
-sudo ./scripts/host-prep.sh
+sudo ./scripts/secret-files.sh
 docker compose up -d --force-recreate authentik-postgres authentik-server authentik-worker
 ```
 
 On a VM the role, the container and the clients are the stack's own:
 Jellystat's or Dispatcharr's Postgres, Ghostfolio's, or Monica's MariaDB
 (`ALTER USER … IDENTIFIED BY …`, through `mariadb -u root -p` with the root
-password typed at its prompt), then `make reload`. A password with a single
-quote in it needs it doubled inside the SQL.
+password typed at its prompt), then `make reload`. Typed by hand, a single
+quote in the password is doubled inside the SQL.

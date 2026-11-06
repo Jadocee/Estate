@@ -19,7 +19,7 @@ services:
       # refuses to start with a mount at the old path, so a later major can
       # sit beside this one for pg_upgrade --link on the same filesystem.
       - authentik-db:/var/lib/postgresql
-      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/postgres
         target: /run/secrets
@@ -86,7 +86,7 @@ services:
         volume:
           nocopy: true
       - authentik-templates:/templates
-      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/authentik
         target: /run/secrets
@@ -164,7 +164,7 @@ services:
       # A directory, not the file: a file bind mount pins the inode, and a
       # checkout that replaces the file would leave the worker the old one.
       - ../config/static/authentik/blueprints:/blueprints/custom:ro
-      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/authentik
         target: /run/secrets

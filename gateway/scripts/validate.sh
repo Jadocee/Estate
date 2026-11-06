@@ -239,6 +239,18 @@ fi
 if [[ "${WG_ADMIN_PASSWORD:-}" == *'$'* ]]; then
   bad "WG_ADMIN_PASSWORD contains '\$': Compose interpolates it and load_env does not, so wg-easy and wg-easy-config.sh would get different passwords"
 fi
+# Authentik's key, its database password and the ACME token reach their
+# containers as files secret-files.sh writes from load_env's reading of .env.
+# Compose, which carried them until 2026-11-06, reads '$$' as '$' and expands
+# any other '$' (observed on Compose 5.6.0), so a value with one reaches its
+# file as other bytes than its container was given, and Postgres keeps the
+# password its role was made with. What else Compose reads otherwise, the
+# syntax check below fails in any key.
+for var in AUTHENTIK_SECRET_KEY PG_PASS CF_DNS_API_TOKEN; do
+  if [[ "${!var:-}" == *'$'* ]]; then
+    bad "${var} contains '\$': Compose expanded it and its file holds it as written, so its container would be given another value than before; give it a new one, as docs/secrets.md rotates it"
+  fi
+done
 # Each OpenID client's secret crosses three parsers - Compose into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
 # client - and must match its VM's copy byte for byte (Jellyfin's and Homarr's
@@ -2349,8 +2361,8 @@ fi
 # backed up, so both services mount the volume nocopy.
 # The secrets that left the environment for files (docs/secrets.md): no
 # service's environment carries their values, each consumer names its file,
-# and binds the directory host-prep.sh writes it in, read-only and never made
-# by Docker. Container inspect shows an environment to whatever reads the
+# and binds the directory secret-files.sh writes it in, read-only and never
+# made by Docker. Container inspect shows an environment to whatever reads the
 # socket through a proxy, Traefik's provider among them.
 if command -v python3 >/dev/null; then
   secretfiles="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'SECRETSPY'
@@ -2389,7 +2401,7 @@ for name, (folder, keys) in sorted(want.items()):
             binds[0].get("source") != "/etc/selfhost-gateway/secrets/" + folder or \
             not binds[0].get("read_only") or (binds[0].get("bind") or {}).get("create_host_path") is not False:
         problems.append("%s does not bind /etc/selfhost-gateway/secrets/%s read-only at /run/secrets with "
-                        "create_host_path false, where host-prep.sh writes its secrets" % (name, folder))
+                        "create_host_path false, where secret-files.sh writes its secrets" % (name, folder))
 print("\n".join(problems) if problems else "CLEAN")
 SECRETSPY
 )"

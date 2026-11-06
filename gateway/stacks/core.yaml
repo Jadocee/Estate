@@ -131,7 +131,7 @@ services:
       - traefik-acme:/var/lib/traefik
       - traefik-logs:/var/log/traefik
       - traefik-plugins:/plugins-storage
-      # Its secrets, as files host-prep.sh writes from .env (docs/secrets.md).
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/traefik
         target: /run/secrets

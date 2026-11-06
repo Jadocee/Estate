@@ -2551,7 +2551,7 @@ else
     [[ "${got}" == "${user} ${gid} ${mode}" ]] || wrong+=("${rel} (${got:-missing})")
   done
   if (( ${#wrong[@]} )); then
-    bad "a secret file is missing, or not root's and its container's group's alone: ${wrong[*]} — sudo ./scripts/host-prep.sh"
+    bad "a secret file is missing, or not root's and its container's group's alone: ${wrong[*]} — sudo ./scripts/secret-files.sh"
   else
     pass "the secret files under /etc/selfhost-gateway/secrets are root's, readable by their container's group alone"
   fi

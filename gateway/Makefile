@@ -5,7 +5,7 @@ COMPOSE := docker compose
         backup-push backup-verify check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
-        failover handover reclaim failover-status standby-sync geo
+        failover handover reclaim failover-status standby-sync geo secret-files
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -28,6 +28,15 @@ up: validate ## Start the full stack
 # Each of these applies configuration too, re-rendering it or installing units
 # from .env, so each passes the same gate as up.
 render restart update schedule: validate
+
+# Authentik, its Postgres and Traefik read their secrets from files made from
+# .env, so each target that starts them writes those first: without its
+# directory a container is not created at all, and on a file older than .env
+# it starts on the value .env used to hold (scripts/secret-files.sh).
+up render restart update: secret-files
+
+secret-files:
+	@sudo ./scripts/secret-files.sh
 
 down: ## Stop the containers alone, leaving volumes intact; make stop stops everything
 	$(COMPOSE) down
