@@ -48,9 +48,15 @@ volume, unit name and backup.
 - **One branch, one pull request**, however many directories a change
   touches. A pin the Pi and the Zero share, or a VM's port and the route to
   it, moves in one commit.
-- **Run each touched directory's `make validate`**, and the gateway's in a
-  full clone whenever a change touches what it compares (invariant 16 of
-  [gateway/AGENTS.md](gateway/AGENTS.md)).
+- **CI proves every push** ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
+  ShellCheck over every script; each directory's `validate.sh` against the
+  test values in [tests/fixtures/](tests/fixtures/), the gateway's comparing
+  itself with all four siblings, with failover off and on; and
+  [tools/estate.py](tools/estate.py), which holds
+  [docs/facts.md](docs/facts.md) to the Compose files and every image
+  reference on a page of current state to its pin. `tests/validate.sh` and
+  `python3 tools/estate.py check` run the same locally, never touching a
+  real `.env`.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
   touched. They record why as well as what.
 
@@ -61,3 +67,4 @@ volume, unit name and backup.
 | [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
 | [docs/architecture-review.md](docs/architecture-review.md) | the review of 2026-11-06: what holds, twelve findings, the design to grow into, and what was decided |
 | [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving each host from its own repository's checkout to `/opt/selfhost` |
+| [docs/facts.md](docs/facts.md) | every image each directory pulls or builds, generated from the Compose files |

@@ -16,7 +16,10 @@ host alone.
 | `gateway/` | the Raspberry Pi 4: the boundary | gateway/AGENTS.md |
 | `standby/` | the Pi Zero 2 W: DNS when the Pi cannot | standby/AGENTS.md, and the gateway's |
 | `media/`, `apps/`, `personal/` | the three VMs | each one's AGENTS.md, and the gateway's §2 and invariant 16 |
-| `docs/` | the estate's own pages: the architecture review, the move to one repository, the old repositories' commit maps | as needed |
+| `docs/` | the estate's own pages: the architecture review, the move to one repository, the facts generated from the code, the old repositories' commit maps | as needed |
+| `tests/` | `validate.sh`, which runs every directory's checks against `tests/fixtures/` on a scratch copy | before every push |
+| `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, relative links, diagrams | before every push |
+| `.github/workflows/` | CI on every push | when it fails |
 
 Each directory stands alone on its host. Its scripts find their tree from
 their own path (`ROOT="$(cd "$(dirname "$0")/.." && pwd)"`), its Compose
@@ -85,8 +88,12 @@ so a host that moves its checkout reinstalls its units from the new one
    one's `docs/decisions.md` for what the change touches, and read every
    row that names it. A change to behaviour a row describes updates that
    row in the same commit.
-3. In each directory touched, `make validate`; for anything the gateway
-   compares, the gateway's `make validate` in a full clone.
+3. Run `tests/validate.sh` and `python3 tools/estate.py check` before
+   pushing, as CI does on every push (`.github/workflows/ci.yml`). The first
+   runs each directory's `validate.sh` against `tests/fixtures/`, test values
+   that never touch a real `.env`, the gateway's twice, with failover off and
+   on; a fixture gains a variable when `.env.example` gains one. On a host,
+   `make validate` checks the host's own `.env`.
 4. A pin moves only once its release notes and source are read, its
    citations moved, and the image run; the run is recorded.
 5. A record of what was run, found and decided goes at the end of that

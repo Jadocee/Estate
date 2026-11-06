@@ -1252,7 +1252,7 @@ admin dashboard's Updates group is this, at three days, for this checkout and
 each VM's directory beside it, every six hours (below, and
 [03-security.md](03-security.md), "The Updates group, from a summary as well").
 
-It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was
+It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was <!-- not a pin -->
 one, and would have failed at first pull. And it watches the one pin that is
 not an image — the CrowdSec Traefik plugin's `version:` in the static template
 — against `proxy.golang.org`, because a Go module tag the image loop never

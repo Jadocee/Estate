@@ -1,7 +1,8 @@
 # PLAN.md
 
 Outstanding work across this directory, [media/](../media) and the
-standby's, [standby/](../standby), after [PR #28](./pull/28) was merged into
+standby's, [standby/](../standby), after
+[PR #28](https://github.com/Jadocee/selfhost-gateway/pull/28) was merged into
 `dev` as `e656b4c` on 2026-10-03. It is ordered for an agent to pick up.
 
 AGENTS.md is the design record and wins wherever the two disagree. This file
