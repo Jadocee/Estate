@@ -9,7 +9,7 @@
 # Deliberately not the gateway's set, and not mirrored from it: the standby owns
 # its blocklists. The gateway's fourteen lists were well over 2.3 million rules
 # on 25 September 2026, 2.29 million of them HaGeZi's full Threat Intelligence
-# Feeds, and AdGuard v0.107.79 builds a second filter engine beside the first at
+# Feeds, and AdGuard v0.107.80 builds a second filter engine beside the first at
 # every refresh - roughly 930 MiB at that peak, on a board with 512 MB. These
 # three are HaGeZi's own low-memory recipe (Pro mini with TIF mini) plus the
 # bypass list, which is in no HaGeZi tier: 318,975 rules on 16 October 2026,

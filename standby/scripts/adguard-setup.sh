@@ -5,7 +5,7 @@
 #
 # The gateway's AGENTS.md (§5, the row on configuring AdGuard through the API)
 # once called the wizard "a browser step nothing here can automate". At
-# v0.107.79 it is one unauthenticated POST, /control/install/configure, which
+# v0.107.80 it is one unauthenticated POST, /control/install/configure, which
 # exists only until the first account is made. Here it is automated because it
 # has to be: this host publishes AdGuard's port 3000 on the LAN, and whoever
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
@@ -83,7 +83,7 @@ FILTER_1 = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
 # 90-day file on the SD card; statistics keep AdGuard's own 24 hours.
 OWNED = {"querylog": {"enabled": True, "anonymize_client_ip": False, "interval": 6 * 3600 * 1000},
          "stats": {"enabled": True, "interval": 24 * 3600 * 1000}}
-# HTTPS for the gateway's sync, on a port of its own: AdGuard v0.107.79 refuses
+# HTTPS for the gateway's sync, on a port of its own: AdGuard v0.107.80 refuses
 # port_https equal to its web port (internal/home/web.go validatePorts). No
 # DNS-over-TLS, -QUIC or DNSCrypt, no server_name, and no forced redirect, which
 # would answer only after the credentials had crossed in plain HTTP; port 3000
@@ -453,7 +453,7 @@ elif drift:
 else:
     body = None
 if body:
-    # AdGuard v0.107.79 starts HTTPS on config.TLS.PortHTTPS (web.go L459-L467),
+    # AdGuard v0.107.80 starts HTTPS on config.TLS.PortHTTPS (web.go L459-L467),
     # which the configure handler writes only in a deferred call, after it has
     # set the restart going (web.go L778-L782, L846-L848; config.go L895-L898).
     # Turning HTTPS on, or moving it, can so bind the port it had before, 443 on

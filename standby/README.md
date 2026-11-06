@@ -24,7 +24,9 @@ It is called the *standby* in code and prose, never the *backup*, because
 decides, its timings, planned handover, the acceptance drills, split-brain, and
 the order in which to bump pins. [AGENTS.md](AGENTS.md) records this
 repository's invariants and the decisions behind them; read it before changing
-anything.
+anything. The five repositories' architecture review, findings and target
+design included, is the gateway's
+[docs/11-architecture-review.md](https://github.com/Jadocee/selfhost-gateway/blob/HEAD/docs/11-architecture-review.md).
 
 ## Hardware
 

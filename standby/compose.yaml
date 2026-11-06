@@ -36,7 +36,7 @@ services:
       - no-new-privileges:true
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.79
+    image: adguard/adguardhome:v0.107.80
     container_name: sb-adguardhome
     restart: unless-stopped
     depends_on:
@@ -44,7 +44,7 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ:?TZ must be set in .env}
-      # Memory. AdGuard v0.107.79 builds a second filter engine beside the first
+      # Memory. AdGuard v0.107.80 builds a second filter engine beside the first
       # on every list refresh and every filtering write - the gateway's sync
       # makes some - and at Go's default GOGC of 100 that peak is about three
       # times the steady heap. GOGC 20 takes about a third off the peak, for
