@@ -935,7 +935,7 @@ docs/records.md; the rest are AGENTS.md's.
     802.1Q switch where the work docks are, its model still to choose, and a
     work SSID on the household's new Omada EAP723. Six are open, and nothing
     is built.
-43. **The architecture review's findings are open**
+43. ~~**The architecture review's findings are open**
     (docs/architecture-review.md, 2026-11-06). Twelve, ranked; the design
     itself stands. Those that reach this Pi: the host's operating system is
     outside the repository, with no unattended security updates and no SSH
@@ -947,4 +947,12 @@ docs/records.md; the rest are AGENTS.md's.
     equal by reading sibling directories (F9); status is up or down only (F10);
     and secrets reach containers through the environment (F11). §5 of that
     page is the path, §6 what is the owner's to decide. Each closes as its
-    remedy lands, as the gaps above do.
+    remedy lands, as the gaps above do.~~
+    **Worked on 2026-11-06, but for what is the owner's** — the review's §8
+    gives each finding's resolution and its commit. What is left on this
+    Pi: a key in its `authorized_keys` before the next host step, and its
+    `HOST_REBOOT_TIME` (F2); `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and a
+    `read:packages` token (F4); the cold spare, and its rehearsal timed
+    (F6); `BACKUP_OFFBOX_REMOTE` set (F1); and `AUTHENTIK_BOOTSTRAP_PASSWORD`
+    and `WG_ADMIN_PASSWORD` replaced after setup with values that open
+    nothing (F11, docs/secrets.md).

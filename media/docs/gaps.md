@@ -540,7 +540,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Encrypt were not run. Nor were its time zones without tzdata, its
     hardlink cross-seeding, or its automations and backups against real
     torrents.
-45. **The architecture review's findings are open** (the gateway's
+45. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). The first is this VM's:
     its nightly archives sit on the Proxmox host's own HDD and never leave
     it, where the gateway, apps and personal can each push theirs off-site,
@@ -552,4 +552,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (F4), no whole-VM backup (F5), this file mixing current state with its
     history (F7), and Homarr's, Tdarr's and Bazarr's patches re-read by
     hand at each release (F8). Its section 5 is the path; each closes as
-    its remedy lands.
+    its remedy lands.~~
+    **Worked on 2026-11-06, but for what is the owner's** - the gateway's
+    docs/architecture-review.md, section 8, gives each finding's
+    resolution. The copy off the host (F1) waits for
+    `BACKUP_OFFBOX_REMOTE` and a scoped key, the whole-VM backup (F5)
+    for storage off the SSD, the host's baseline (F2) for a key in
+    `authorized_keys` before the next host step, and the requests that
+    would retire Homarr's, Tdarr's and Bazarr's patches (F8) for the
+    owner to file.

@@ -222,7 +222,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     delete fail2ban's table, or Docker's own under its nftables backend
     (section 8). The template has none; a change that adds one is read, not
     walked.
-28. **The architecture review's findings are open** (the gateway's
+28. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). Those that reach this VM:
     its operating system is outside the repository, with no unattended
     security updates and no SSH policy but the firewall's (F2); nothing
@@ -232,4 +232,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (F5); this file mixes current state with its history (F7); and the four
     local images' patches are re-read by hand at each release (F8).
     changedetection.io's unchecked certificates (item 26) are F12 there.
-    Its section 5 is the path; each closes as its remedy lands.
+    Its section 5 is the path; each closes as its remedy lands.~~
+    **Worked on 2026-11-06, but for what is the owner's** - the gateway's
+    docs/architecture-review.md, section 8, gives each finding's
+    resolution; changedetection.io's certificates and default watches,
+    items 11 and 26, are closed (F12). Left: `BACKUP_OFFBOX_REMOTE`
+    (F1), a key in `authorized_keys` before the next host step (F2),
+    storage off the SSD for the whole-VM backup (F5), and the requests
+    that would retire the four images' patches (F8).

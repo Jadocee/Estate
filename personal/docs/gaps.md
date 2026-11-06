@@ -429,7 +429,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `docker exec`, the backup and restore of `CONFIG_ROOT/opengym`, and the
     two containers' memory. `make smoke`'s checks of openGym ran against
     canned answers (section 8).
-40. **The architecture review's findings are open** (the gateway's
+40. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). Those that reach this VM:
     its operating system is outside the repository, with no unattended
     security updates and no SSH policy but the firewall's (F2); nothing
@@ -439,4 +439,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     state with its history (F7); Wallos's patch is re-read by hand at each
     release (F8); and the bank feeds' tokens, like every secret here, reach
     their containers through the environment (F11). Its section 5 is the
-    path; each closes as its remedy lands.
+    path; each closes as its remedy lands.~~
+    **Worked on 2026-11-06, but for what is the owner's** - the gateway's
+    docs/architecture-review.md, section 8, gives each finding's
+    resolution. Left: `BACKUP_OFFBOX_REMOTE` (F1), a key in
+    `authorized_keys` before the next host step (F2), storage off the
+    SSD for the whole-VM backup (F5), and Wallos's request upstream
+    (F8). The bank feeds' tokens stay in the environment, as Actual and
+    the household job read them nowhere else (docs/secrets.md, F11).

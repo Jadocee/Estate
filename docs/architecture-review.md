@@ -10,6 +10,11 @@ READMEs, AGENTS.md files and the runs of 2026-11-06 (§7w), not from memory,
 and it changes nothing by itself: each improvement below is a proposal, and
 §6 lists what is the owner's to decide.
 
+**Resolved the same day.** The owner decided §6's questions on 2026-11-06,
+and every finding was then worked: §8 records what each became, the commit
+that did it, and what is left that only the owner can do. The page above it
+stands as the review was written.
+
 The short answers:
 
 - **Keep the design.** One boundary that terminates TLS, authenticates and
@@ -340,15 +345,51 @@ fewer pull requests.
 ## 6. For the owner to decide
 
 - Renovate as GitHub's hosted app, or run from a scheduled workflow.
+  **Decided: a scheduled workflow**, from Renovate's own image, pinned by
+  digest (§8, F4).
 - A private registry, or public images (they hold no secrets, but show what
-  the household runs).
-- Five repositories with a contract file, or one.
-- Whether a cold spare Pi is enough, or a warm standby is wanted.
+  the household runs). **Decided: private**, this repository's packages on
+  GHCR (§8, F4).
+- Five repositories with a contract file, or one. **Decided: one**, this
+  repository, a directory per host (§8, F9).
+- Whether a cold spare Pi is enough, or a warm standby is wanted. **A cold
+  spare**, as advised; the warm standby stays declined (§8, F6).
 - Whether to keep applications that need patching where an alternative
-  needs none (changedetection.io and BentoPDF are the heaviest).
+  needs none (changedetection.io and BentoPDF are the heaviest). **Kept**:
+  each patch is a few lines its build asserts, and changedetection.io's two
+  weak defaults are now patched too (§8, F8 and F12).
 
 ## 7. What this review did not do
 
 It ran nothing beyond the day's pin-move runs (§7w), changed no topology,
 and measured no host: the Pi's memory, the SD or SSD's wear and the Proxmox
 host's disks were not read. Its counts are the repositories' on 2026-11-06.
+
+## 8. What each finding became, 2026-11-06
+
+Each row names the commit that did the work on the branch
+`ccr-0a55d086-0foxzm`, and what it ran; the last column is what only the
+owner can do. A finding is closed when that column is empty.
+
+| | Resolution | Commits | Left to the owner |
+|---|---|---|---|
+| F1 | The media VM's `backup-push.sh`, ported unchanged in design: each new archive encrypted and copied off with `rclone copyto`, a key that can delete refused, at 04:15 after the personal VM's push; on all four hosts that push, the newest copy read back twice a month, every byte, against the size and SHA-256 its marker recorded (`tools/offbox-verify.sh`). Twice a month, not monthly: Uptime Kuma 2.5.9 holds a monitor's wait in one `setTimeout`, which Node runs at once past 24.8 days, and the gateway's `validate.sh` now refuses such a monitor. The smoke tests fail an archive or a copy too old | `13e1a0c`, `2cc6dcc` | Set `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` on each host, with the scoped keys each page gives; decrypt and drill one copy, with the private key, where it is kept |
+| F2 | `tools/host-baseline.sh` from each `host-prep.sh`: unattended-upgrades on Debian's security suite and point updates, and the Raspberry Pi archive on the Pi and the Zero; a reboot at `HOST_REBOOT_TIME`; and an sshd drop-in with no passwords, no keyboard-interactive logins and no root, written only while an account that can sudo holds a key sshd would accept. Each `smoke.sh` reads `--check`: `sshd -T`, the upgrades' last run, a reboot left waiting. The Proxmox host's own steps are in gateway/docs/08-proxmox.md, section 6 | `35d71bc` | Put a key in each host's `authorized_keys` before its next host step; choose the Pi's `HOST_REBOOT_TIME`; follow the Proxmox steps |
+| F3 | CI on every push: ShellCheck over every script, `tools/estate.py check`, and `tests/validate.sh --strict` for each directory against committed fixtures, the gateway twice; a check that did not run fails | `3c6ee4e`, `705473b` | Require the CI check on the default branch |
+| F4 | Every pulled image and upstream stage pinned by tag and index digest, refused otherwise by every `validate.sh`; Renovate self-hosted on a schedule, with the estate's holds and groups; the images made here built once by CI into private GHCR packages under references their inputs give, pulled by a host with the same files, built there otherwise. No signatures: a keyless one would publish the repository's identity, and a key would be a secret nothing verifies | `3fb0a41`, `ea173e6`, `3746a3b` | Set `RENOVATE_TOKEN`; set `ESTATE_DOMAIN` for Homarr's and BentoPDF's images; give each host `GHCR_USER` and a `read:packages` token |
+| F5 | The steps for a weekly `vzdump` of each VM's system disk to storage off the SSD, `backup=0` disks left out, and a quarterly restore to a scratch ID kept off the LAN, timed | `9080893` | Provide the storage, a NAS share or a USB disk; add the job; run the first restore and record its time |
+| F6 | A cold spare: the steps to keep a second Pi imaged and current, the switch onto it with `setup.sh` around `restore.sh`, and a timed rehearsal; the warm standby declined | `9080893` | Buy the spare; rehearse once and record the time |
+| F7 | Each briefing split into current state and what it cites: `AGENTS.md`, `docs/decisions.md`, `docs/gaps.md`, `docs/records.md`, and the gateway's and standby's `docs/failure-modes.md`; `docs/facts.md` generated from the Compose files and checked; and a version beside an image's name on a page of current state failed unless it is the pin or marked as kept on purpose | `348491e`, `3c6ee4e`, `6bc3007` | — |
+| F8 | `docs/upstream.md`: the nine images that change upstream's, what each changes, how CI checks each against every release (each Dockerfile asserts what it patches, and the Images workflow builds Renovate's branches), and the request that would retire each | `9080893` | File the nine requests upstream |
+| F9 | One repository, a directory per host, every file's history kept; each host checks out its own directory and `tools/`, where the shared scripts now live; the parity checks always find their sibling in a full clone | `1148cda` to `168329d` | Move each host to the monorepo checkout (docs/monorepo-migration.md); archive the four old repositories |
+| F10 | `tools/host-health.sh` every five minutes on every host: each filesystem's space and inodes past 85 %, memory available under 10 %, a Pi's SoC at 80 °C or throttled, each in `.env`; alerted through each host's `alert.sh`, held once and then hourly, with the breach named; on the Pi each success reaches an Uptime Kuma push monitor | `977f30a` | — |
+| F11 | The Pi's `AUTHENTIK_SECRET_KEY`, `PG_PASS` and `CF_DNS_API_TOKEN` written by `host-prep.sh` as files readable by their container's group alone and read through `file://`, `POSTGRES_PASSWORD_FILE` and lego's `_FILE`, in no environment, which `validate.sh` and `smoke.sh` hold; `docs/secrets.md` gives every host's secrets, why the rest stay in environments, and the rotation of each | `873a46f` | After setup, replace `AUTHENTIK_BOOTSTRAP_PASSWORD` and `WG_ADMIN_PASSWORD` with values that open nothing |
+| F12 | changedetection.io checks certificates on every fetch and redirect, and starts with no watches of its own, each patch asserted at build; the other weak defaults stay listed in each directory's gaps with their mitigations | `0fe0e0e` | — |
+
+Found along the way and fixed: the gateway's and the standby's `schedule.sh`
+wrote root-run units under the caller's umask, so a umask of 000 left them
+writable by any local account (`2cc6dcc`); CI now ShellChecks `tools/` too.
+
+Not run anywhere but in containers and stand-ins: a Raspberry Pi, a Proxmox
+host, B2 or S3, Cloudflare, and a live rotation. Each commit's message names
+what it ran.
