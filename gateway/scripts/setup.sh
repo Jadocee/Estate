@@ -587,9 +587,11 @@ bridges_unknown() {
 step_stack() {
   local before after state_before state_after line svc seen start_ns active stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: docker compose up -d, then recreate any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
+    printf '    would run: scripts/secret-files.sh, docker compose up -d, then recreate any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
   fi
+  # The host step writes them too, but --only stack and --from stack leave it out.
+  as_root ./scripts/secret-files.sh || return 1
   unknown="$(bridges_unknown | xargs)"
   if [[ -n "${unknown}" ]]; then
     echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of their containers: the firewall step comes first"

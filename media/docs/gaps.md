@@ -557,7 +557,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     docs/architecture-review.md, section 8, gives each finding's
     resolution. The copy off the host (F1) waits for
     `BACKUP_OFFBOX_REMOTE` and a scoped key, the whole-VM backup (F5)
-    for storage off the SSD, the host's baseline (F2) for a key in
-    `authorized_keys` before the next host step, and the requests that
+    for storage off the SSD, the host's baseline (F2) for `ADMIN_SSH_KEYS` in
+    `.env` before the next host step, and the requests that
     would retire Homarr's, Tdarr's and Bazarr's patches (F8) for the
     owner to file.

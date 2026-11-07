@@ -620,6 +620,14 @@ if [[ ${fail} -ne 0 ]]; then
   exit 1
 fi
 
+# Authentik's Postgres makes the empty cluster below with the password in its
+# file, which Authentik reads too: written now, from this .env, while a refusal
+# still leaves the gateway running.
+if ! "${ROOT}/scripts/secret-files.sh"; then
+  echo "The secret files could not be written from .env (above). Nothing has been stopped." >&2
+  exit 1
+fi
+
 # Whatever stops the restore part way says where the old database is and what
 # a second run does with it, and that DNS may still be with the standby.
 restore_exit() {

@@ -15,7 +15,11 @@
 #     of the engine restarts every container, so it waits for a person.
 #   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
 #     (HH:MM, local time); empty, the host waits for a person, and --check
-#     says so, and fails once a week has passed.
+#     says so, and fails once a week has passed. A .env with no such line at
+#     all, as one made before the key existed, takes .env.example's value.
+#   - the keys ADMIN_SSH_KEYS in <dir>/.env gives, public keys as a .pub file
+#     holds each, several separated by '|', added to the authorized_keys of
+#     the account that runs setup through sudo, if missing; none is removed.
 #   - /etc/ssh/sshd_config.d/00-selfhost.conf: no passwords, no keyboard-
 #     interactive logins and no root. Written only while an account that can
 #     sudo holds a key in its authorized_keys, so it never locks its own
@@ -33,8 +37,15 @@ mode="${2:-apply}"
 # The value .env gives a key, the last line's, as each host's load_env reads it.
 env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
 reboot_at="$(env_value HOST_REBOOT_TIME)"
+# A .env made before the key existed has no line for it, and takes the
+# example's choice; a line left empty is a choice too, and keeps it.
+reboot_from=.env
+if ! grep -q '^HOST_REBOOT_TIME=' "${dir}/.env" 2>/dev/null; then
+  reboot_at="$(sed -n 's/^HOST_REBOOT_TIME=//p' "${dir}/.env.example" 2>/dev/null | tail -n1)"
+  reboot_from=.env.example
+fi
 if [[ -n "${reboot_at}" && ! "${reboot_at}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
-  echo "HOST_REBOOT_TIME is '${reboot_at}', not a time of day as HH:MM." >&2
+  echo "HOST_REBOOT_TIME, from ${reboot_from}, is '${reboot_at}', not a time of day as HH:MM." >&2
   exit 1
 fi
 
@@ -100,7 +111,7 @@ if [[ "${mode}" == --check ]]; then
     if (( ${#wrong[@]} == 0 )); then
       ok "SSH takes keys alone: no passwords, no keyboard-interactive logins and no root (sshd -T)"
     elif [[ ! -e "${DROPIN}" ]] && ! keyed_account >/dev/null; then
-      bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it - ssh-copy-id one, then make setup's host step again"
+      bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it - put yours in ADMIN_SSH_KEYS in .env, then setup's host step again"
     else
       bad "SSH still takes ${taken} - an earlier file in /etc/ssh/sshd_config.d or a Match block decides it; sshd -T shows which"
     fi
@@ -180,7 +191,7 @@ mv -f "${tmp}" "${UUCONF}"
 systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 ||
   echo "note: could not enable apt-daily-upgrade.timer, which runs unattended-upgrades" >&2
 if [[ -n "${reboot_at}" ]]; then
-  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at}."
+  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at} (HOST_REBOOT_TIME, from ${reboot_from})."
 else
   echo "Security updates: daily and unattended; a reboot they need waits for a person (HOST_REBOOT_TIME)."
 fi
@@ -189,11 +200,63 @@ if [[ ! -x "${SSHD}" ]]; then
   echo "No SSH server here: nothing to hold to a key."
   exit 0
 fi
+# ADMIN_SSH_KEYS, for the account that ran this through sudo: each key
+# checked as ssh-keygen reads a .pub file, then added to that account's
+# authorized_keys if it is not there, owner and modes as sshd's StrictModes
+# asks, removing nothing. Neither file may be a link, which root here would
+# write through.
+admin_keys="$(env_value ADMIN_SSH_KEYS)"
+if [[ -n "${admin_keys}" ]]; then
+  owner="${SUDO_USER:-}"
+  if [[ -z "${owner}" || "${owner}" == root ]]; then
+    echo "ADMIN_SSH_KEYS is set, but this was not run through sudo from your own account, so there is" >&2
+    echo "no account to give the keys to: run setup, or sudo ./scripts/host-prep.sh, as yourself." >&2
+    exit 1
+  fi
+  home="$(getent passwd "${owner}" | cut -d: -f6)"
+  group="$(id -gn "${owner}")"
+  ssh_dir="${home}/.ssh"
+  ak="${ssh_dir}/authorized_keys"
+  if [[ -z "${home}" || ! -d "${home}" || -L "${ssh_dir}" || -L "${ak}" ]]; then
+    echo "${owner}'s home is missing, or ${ssh_dir} or ${ak} is a link: no key was added." >&2
+    exit 1
+  fi
+  IFS='|' read -r -a wanted <<<"${admin_keys}"
+  checked=()
+  for key in "${wanted[@]}"; do
+    key="$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' <<<"${key}")"
+    [[ -n "${key}" ]] || continue
+    if [[ ! "${key}" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\ AAAA[0-9A-Za-z+/]+=*(\ [^|]*)?$ ]] ||
+       ! ssh-keygen -l -f /dev/stdin <<<"${key}" >/dev/null 2>&1; then
+      echo "ADMIN_SSH_KEYS holds '${key:0:32}...', which is not a public key as a .pub file holds one:" >&2
+      echo "no key was added." >&2
+      exit 1
+    fi
+    checked+=("${key}")
+  done
+  install -d -m 0700 -o "${owner}" -g "${group}" "${ssh_dir}"
+  chown "${owner}:${group}" "${ssh_dir}"
+  chmod 0700 "${ssh_dir}"
+  [[ -e "${ak}" ]] || install -m 0600 -o "${owner}" -g "${group}" /dev/null "${ak}"
+  # A last line with no newline would run into the first key added.
+  [[ -s "${ak}" && -n "$(tail -c1 "${ak}")" ]] && printf '\n' >>"${ak}"
+  added=0
+  for key in "${checked[@]}"; do
+    blob="$(cut -d' ' -f2 <<<"${key}")"
+    grep -qE "(^|[[:space:]])${blob//+/\\+}([[:space:]]|$)" "${ak}" && continue
+    printf '%s\n' "${key}" >>"${ak}"
+    added=$((added + 1))
+  done
+  chown "${owner}:${group}" "${ak}"
+  chmod 0600 "${ak}"
+  echo "ADMIN_SSH_KEYS: ${added} of ${#checked[@]} key(s) added to ${owner}'s authorized_keys, the rest already there."
+fi
+
 if ! account="$(keyed_account)"; then
   echo "WARNING: no account that can sudo has an SSH key sshd would take, in a" >&2
   echo "         ~/.ssh/authorized_keys that only it can write, so password logins stay on" >&2
-  echo "         rather than lock you out. Add one (ssh-copy-id <you>@<host>), then run" >&2
-  echo "         setup's host step again; make smoke fails until then." >&2
+  echo "         rather than lock you out. Put your public key in ADMIN_SSH_KEYS in .env, or" >&2
+  echo "         ssh-copy-id it, then run setup's host step again; make smoke fails until then." >&2
   exit 0
 fi
 tmp="$(mktemp "${DROPIN}.XXXXXX")"

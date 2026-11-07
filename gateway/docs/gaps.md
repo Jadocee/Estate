@@ -950,7 +950,7 @@ docs/records.md; the rest are AGENTS.md's.
     remedy lands, as the gaps above do.~~
     **Worked on 2026-11-06, but for what is the owner's** — the review's §8
     gives each finding's resolution and its commit. What is left on this
-    Pi: a key in its `authorized_keys` before the next host step, and its
+    Pi: `ADMIN_SSH_KEYS` in its `.env` before the next host step, and its
     `HOST_REBOOT_TIME` (F2); `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and a
     `read:packages` token (F4); the cold spare, and its rehearsal timed
     (F6); `BACKUP_OFFBOX_REMOTE` set (F1); and `AUTHENTIK_BOOTSTRAP_PASSWORD`

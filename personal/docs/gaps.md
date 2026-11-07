@@ -442,8 +442,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     path; each closes as its remedy lands.~~
     **Worked on 2026-11-06, but for what is the owner's** - the gateway's
     docs/architecture-review.md, section 8, gives each finding's
-    resolution. Left: `BACKUP_OFFBOX_REMOTE` (F1), a key in
-    `authorized_keys` before the next host step (F2), storage off the
+    resolution. Left: `BACKUP_OFFBOX_REMOTE` (F1), `ADMIN_SSH_KEYS` in
+    `.env` before the next host step (F2), storage off the
     SSD for the whole-VM backup (F5), and Wallos's request upstream
     (F8). The bank feeds' tokens stay in the environment, as Actual and
     the household job read them nowhere else (docs/secrets.md, F11).

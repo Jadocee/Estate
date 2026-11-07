@@ -385,6 +385,9 @@ newest_backup() {
 ensure_postgres() {
   [[ "$(docker inspect -f '{{.State.Running}}' gw-authentik-postgres 2>/dev/null)" == true ]] && return 0
   note "starting gw-authentik-postgres alone, for the dump"
+  as_root ./scripts/secret-files.sh ||
+    refuse "" "Postgres's password file could not be written from .env (above), so nothing has been" \
+           "backed up or changed."
   compose up -d --no-deps authentik-postgres ||
     refuse "" "Postgres did not start (above), so nothing has been backed up or changed. Name an" \
            "earlier backup with FROM=, or go without one with NO_BACKUP=1."
