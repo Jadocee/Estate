@@ -42,7 +42,10 @@ later command as you could not read it.
 
 The first run stops after `env`, because the values only you know — domain,
 addresses, Cloudflare token, WireGuard host, the security contact — cannot be
-generated. Fill them in and resume.
+generated. Fill them in and resume, with your SSH public key in
+`ADMIN_SSH_KEYS`: the `host` step adds it to your `authorized_keys`, then
+turns password logins off, and without a key there they stay on and
+`make smoke` fails.
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
 from, and `chain-admin` accepts nothing else on the LAN: leave it at the

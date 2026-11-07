@@ -362,7 +362,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     rules loaded around a running VM, which `make smoke` on the VM is the
     proof of, and Proxmox's nftables backend, `proxmox-firewall`, which a
     host may run instead and which reads the same file through its own
-    parser.
+    parser. On 2026-11-07 those hosts answered, and pve-firewall had
+    reached 6.0.7: its changes since 6.0.6 are to the ARP filter's
+    handling of aliases, `!` entries and containers' addresses in an
+    `ipfilter-net<N>` set, and a refusal of an interface on a rule of
+    direction forward. The file section 6 prints holds one address in that
+    set and no such rule, so the run of 6.0.6 stands for it, read and not
+    run (section 8).
 28. **A restore that fails after moving `CONFIG_ROOT` aside leaves the
     half-restored tree in its place**, and the next backup, nightly or
     `make backup`, archives it as the newest, which the drill then checks

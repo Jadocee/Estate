@@ -93,8 +93,11 @@ $EDITOR .env
 ```
 
 Fill in the addresses, the paths and `COMPOSE_PROFILES`, and, if you want a
-copy off the VM, the backup section (docs/01-proxmox.md, section 4). Leave
-the two secrets empty: the `env` step generates each one.
+copy off the VM, the backup section (docs/01-proxmox.md, section 4). Put your
+public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it: the `host` step
+adds it to your `authorized_keys`, then turns password logins off, and
+without a key there they stay on and `make smoke` fails. Leave the two
+secrets empty: the `env` step generates each one.
 
 ```bash
 make setup

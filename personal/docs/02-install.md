@@ -143,8 +143,10 @@ $EDITOR .env
 ```
 
 Fill in the addresses, `DOMAIN`, the paths, `COMPOSE_PROFILES`,
-`MONICA_MAIL_FROM_ADDRESS` and `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md,
-section 3), and copy the gateway's four secrets: its
+`MONICA_MAIL_FROM_ADDRESS`, `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md,
+section 3) and `ADMIN_SSH_KEYS`, your public key as your `.pub` file holds
+it, which the `host` step adds to your `authorized_keys` before it turns
+password logins off, and copy the gateway's four secrets: its
 `ACTUAL_OIDC_CLIENT_SECRET` into `ACTUAL_SSO_CLIENT_SECRET`, and so on for
 `GHOSTFOLIO_`, `WALLOS_` and `LINKDING_`. The four `<APP>_SSO_CLIENT_ID`
 values ship filled and must stay as they are. Leave the other secrets empty:

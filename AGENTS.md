@@ -126,7 +126,8 @@ so a host that moves its checkout reinstalls its units from the new one
   the argument for a choice goes in `docs/decisions.md`, the evidence in
   `docs/records.md`, each cited from where it matters.
 - **A version on a page of current state is its pin.** An image's reference,
-  or a version beside its name, that is not what the stacks pin fails
+  a version beside its name, or a tag named alone in a shape only that
+  image's pins have, that is not what the stacks pin fails
   `tools/estate.py check`, so a pull request that moves a pin fails until
   the prose naming the old one moves too. A version kept on purpose, the one
   a test ran against or a pin that never existed, carries `<!-- not a pin -->`

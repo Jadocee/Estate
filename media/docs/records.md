@@ -4110,3 +4110,40 @@ model `COMPOSE_FILE` starts.
     its two notes.
   - Not run: a VM; Tdarr's editor behind the gateway; Homarr's sign-in
     through a real Authentik.
+
+- The Proxmox VM's page checked on 2026-11-07, on the owner's request that
+  the Proxmox VM setup be verified, in a Debian 13.7 container with
+  trixie's own archive:
+  - Every package docs/01-proxmox.md and docs/02-install.md install exists
+    at trixie's version, `qemu-guest-agent` 10.0.13, `nftables` 1.1.3,
+    `python3-yaml` 6.0.2, `age` 1.2.1 and `linux-headers-amd64` 6.12.115
+    among them. With `contrib non-free non-free-firmware`, NVIDIA's are
+    550.163.01-2, `nvidia-kernel-dkms`, `nvidia-driver`, `nvidia-smi`,
+    `libcuda1`, `libnvcuvid1` and `libnvidia-encode1` alike, the branch and
+    the version section 3 gives, and `firmware-misc-nonfree` and
+    `firmware-intel-graphics` are 20250410-2.
+  - DKMS 3.2.2's `dkms generate_mok` wrote `/var/lib/dkms/mok.pub`, the
+    file section 3's `mokutil --import` names.
+  - Section 2a, steps 3 and 4, on a 300 GiB sparse stand-in: the `sfdisk`
+    script made a GPT disk of a 200 GiB `backup` and the rest as `media`;
+    both took ext4 by label, `mount -a` with the two `fstab` lines mounted
+    each, a hardlink from `torrents/` to `media/` worked, and one into the
+    archives failed with EXDEV, as two filesystems are meant to.
+  - NVIDIA's toolkit list, through section 3's `sed`, gives `deb
+    [signed-by=...]` lines for its stable repository, and its key is NVIDIA's
+    open-source projects' key, C95B321B61E88C1809C4F759DDCAE044F796ECB0.
+  - `qemu-guest-agent` is a static unit, bound to the agent's port and
+    started by udev: `systemctl enable --now` printed that it is not meant
+    to be enabled, so the page now starts it, and says why.
+  - `sysfb_init` is still a `device_initcall` in Linux 7.4-rc1, so
+    `initcall_blacklist=sysfb_init` still names it on Proxmox VE 9.2's 7.0
+    kernel.
+  - pve-firewall had reached 6.0.7 (section 7, item 27): read, not run.
+  - Changed with it: section 4 and its decisions row, which said the host
+    takes no Proxmox backups, now follow the gateway's docs/08-proxmox.md,
+    section 12, a weekly dump of the OS disk with the HDD left out, and the
+    restore after a lost SSD starts from it; docs/02-install.md names
+    `ADMIN_SSH_KEYS`. `tools/estate.py check` now fails a tag named alone
+    in a shape only one image's pins have, which found AGENTS.md naming
+    Jellyfin's `version-12.3ubu2604`, a move behind its pin.
+  - Not run: a Proxmox host, the card and the HDD.

@@ -8,7 +8,7 @@ image, the `FROM` line of `tools/household/Dockerfile`, as a pin like any
 other, and passes over the job's own image, which is built here and is on no
 registry. A release published only in another tag shape is reported as newer
 in another tag shape. A tag that names only a line, such as Valkey's
-`9.2-alpine`, counts once that line has a release: one that points at a
+`9.2-alpine`, counts once that line has a release: one that points at a <!-- not a pin -->
 release candidate alone is not newer. A pin moves by editing its stack file,
 reading the release notes first when the leading version changes (marked
 `!`), and recording anything surprising in AGENTS.md. Then:
