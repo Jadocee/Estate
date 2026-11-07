@@ -1449,3 +1449,12 @@ Read, not run:
 - BentoPDF and IT-Tools behind the gateway; BentoPDF's editor writing text
   in each script, and its service worker, whose script the test's routing
   did not reach; and any of it in Safari.
+
+- **The Proxmox VM's page checked, on 2026-11-07**, as the owner asked,
+  beside the media VM's, whose docs/records.md has the run: every package
+  docs/01-proxmox.md installs exists at Debian 13.7's version, and
+  `qemu-guest-agent`'s unit is static, started by udev, so the page now
+  starts it rather than enabling it. Section 4 and its decisions row now
+  follow the host's weekly dump of the whole VM (the gateway's
+  docs/08-proxmox.md, section 12), and docs/02-install.md names
+  `ADMIN_SSH_KEYS`. Not run: a Proxmox host.

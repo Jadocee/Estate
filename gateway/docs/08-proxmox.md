@@ -462,7 +462,11 @@ profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
 - **ISO images.** On storage **local**, open **ISO Images > Download from
   URL**. Paste the image's URL and, under the advanced options, its SHA-256.
   The host downloads it itself, so the upload limit through Traefik never
-  applies.
+  applies. The VMs install from Debian's netinst image, the newest point
+  release's `debian-13.<n>.0-amd64-netinst.iso` under
+  `https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/`, whose
+  SHA-256 is that file's line of `SHA256SUMS` in the same directory, signed
+  beside it as `SHA256SUMS.sign`.
 - **The media VM.** Follow media/docs/01-proxmox.md:
   - **Create VM** with the settings in its section 1;
   - the data disk of its section 2;
@@ -546,17 +550,26 @@ write to it. Use a NAS share or a USB disk of the host's own:
 |---|---|
 | Storage | `vmbackup` |
 | Schedule | `sat 23:30`, clear of every VM's nightly backup and push (02:00 to 04:35) |
-| Selection mode | Include selected VMs: the three LAN VMs, and the DMZ's |
+| Selection mode | Include selected VMs: the media and apps VMs, and the DMZ's; the personal VM too, but only to the USB disk, never a NAS share |
 | Mode | Snapshot: the VM keeps running, and QEMU copies its disk as it stood |
 | Compression | ZSTD |
 | Retention | Keep Last 2, Keep Weekly 4, Keep Monthly 3 |
 | Notification | the notification system, so a failure reaches section 9's target |
 
+A dump is the VM's disk as it stands, unencrypted: the personal VM's holds
+the couple's finances and its `.env` in the clear, and that VM's data leaves
+it encrypted or not at all (personal/AGENTS.md, §1). On the host's own USB
+disk it is no more exposed than the VM's disk already is to the host's root;
+on a NAS share it would sit on another machine, so with a NAS the personal VM
+stays out of the job, and its recovery is the rebuild of its own page.
+
 A disk marked `backup=0` is left out of the dump: the media VM's library HDD
 is (media/docs/01-proxmox.md, section 2), and so must be any other passed-
 through disk. `qm config <vmid> | grep -E '^(scsi|sata|virtio)'` shows each
 disk and its flags. **Run now** once, and check that each VM's dump is there
-and its size is the system disk's, not the library's.
+and its size is the system disk's, not the library's: the job's log names
+`exclude disk 'scsi1'` for the media VM. Snapshot mode is QEMU's own copy of
+a running VM, which neither the passed-through card nor that disk stops.
 
 **Restore one each quarter, to a scratch ID.** A dump that has never been
 restored is not yet a backup. The copy must never meet the LAN: it carries
@@ -564,16 +577,55 @@ the original's address, and the media VM's copy its GPU.
 
 ```bash
 # in the host's Shell; 9<vmid> is a scratch ID nothing else uses
-qmrestore /mnt/vmbackup/dump/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
+pvesm list vmbackup --content backup | grep "vzdump-qemu-<vmid>-"   # the newest is last
+qmrestore vmbackup:backup/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
   --storage local-lvm --unique 1
-qm set 9<vmid> --net0 "$(qm config 9<vmid> | sed -n 's/^net0: //p'),link_down=1"
+qm set 9<vmid> --onboot 0 --net0 "$(qm config 9<vmid> | sed -n 's/^net0: //p'),link_down=1"
 qm set 9<vmid> --delete hostpci0     # the media VM's copy alone: its card is in use
-time qm start 9<vmid>                # then its console: it boots to a login
+time qm start 9<vmid>                # then its console: a login, or for the media VM's copy emergency mode
 qm stop 9<vmid> && qm destroy 9<vmid> --purge
 ```
 
+The volume ID serves both kinds of storage, where a path would not: Proxmox
+mounts a NAS share at `/mnt/pve/vmbackup`, not `/mnt/vmbackup`. A restore
+keeps the original's **Start at boot**, which `--onboot 0` turns off, so a
+reboot before the destroy cannot start the copy beside the original. It
+writes a `backup=0` disk's line back commented out (`restore_update_config_line`
+in qemu-server's `QemuServer.pm`, read on 2026-11-07), so the media VM's copy
+never meets the library HDD: it waits for the two filesystems its `fstab`
+mounts and, about 90 seconds on, stops in emergency mode, which proves its
+system disk as a login would. Its firewall file comes back with the copy and
+goes with `qm destroy`.
+
 Write down how long the restore and the boot took, with the date, in the
 VM's `docs/records.md`: that is the number a lost SSD will cost.
+
+**After a lost SSD.** What the dumps are for:
+
+1. Install the host again, sections 2 to 9, the firewall's `local_network`
+   alias and `management` set among them.
+2. Add the `vmbackup` storage again, as above: the same NAS share, or the
+   same USB disk, with **Is Mountpoint**.
+3. Before the media VM, the host's half of its passthrough, from
+   media/docs/01-proxmox.md, section 3: the IOMMU, `vfio-pci` for both of the
+   card's functions and `initcall_blacklist=sysfb_init`, then a reboot. Its
+   dump keeps `hostpci0`, which would fail on a host that does not yet give
+   the card up.
+4. Restore each VM to its own ID, from its newest dump:
+
+   ```bash
+   qmrestore vmbackup:backup/vzdump-qemu-<vmid>-<stamp>.vma.zst <vmid> --storage local-lvm
+   ```
+
+   Without `--unique` each keeps its MAC, which the router's reservation
+   names, and its firewall file comes back with it.
+5. The media VM's library: its `scsi1` line came back commented out, so pass
+   the HDD to it again, media/docs/01-proxmox.md, section 2a, step 2, then
+   start it.
+6. Start the others. On each VM, restore its newest nightly archive over the
+   dump, for the nights since it was taken, then `sudo make smoke`: each VM's
+   docs/01-proxmox.md has its archive's place and the restore, under "After
+   a lost SSD" or "Rebuilding the VM".
 
 A Proxmox Backup Server would add deduplication, verification and a
 restore of single files, at the cost of one more machine to keep; weekly

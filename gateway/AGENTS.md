@@ -654,7 +654,7 @@ updates that row in the same commit.
   whose upstream had moved to `v`-prefixed tags, and `mvance/unbound`, which had
   stopped publishing and had never published for the Pi. A tag that names only a
   line counts once that line has a release — personal/ found Valkey's
-  `9.2-alpine` to be a release candidate. A registry that could
+  `9.2-alpine` to be a release candidate. A registry that could <!-- not a pin -->
   not be asked is counted, not passed over. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
   the check reports "current or deliberately held" rather than a standing list

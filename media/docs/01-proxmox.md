@@ -68,7 +68,9 @@ Then, in the VM:
 
 ```bash
 apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping git make
-systemctl enable --now qemu-guest-agent
+# a static unit, never enabled: udev starts it at each boot while the
+# VM's Qemu Agent option is on
+systemctl start qemu-guest-agent
 ```
 
 Give the VM a fixed address - `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
@@ -142,9 +144,9 @@ step is a command, in the same Shell:
 qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0
 ```
 
-`backup=0` keeps the multi-terabyte disk out of any Proxmox backup of the VM,
-should you ever take one (section 4 says why this host does not). An HDD has
-no TRIM, so `discard=on` buys nothing here; add it for an SSD.
+`backup=0` keeps the multi-terabyte disk out of the host's weekly dump of
+the VM, which copies its OS disk alone (section 4). An HDD has no TRIM, so
+`discard=on` buys nothing here; add it for an SSD.
 
 **3. In the VM, the disk is `/dev/sdb`.** Give it two partitions: 200 GiB for
 the nightly archives, and the rest for the library. This erases the disk.
@@ -461,12 +463,13 @@ Inside the VM, `backup.sh` writes a consistent copy of `CONFIG_ROOT` every
 night to `BACKUP_DEST`, on the HDD (docs/05-operations.md). That archive and
 this directory are everything the VM needs to be rebuilt.
 
-**Proxmox's own backups are left out on this host.**
-
-- The only storage that could hold them, `local`, is on the SSD they would
-  protect, in the host's small root filesystem.
-- A VM with a whole disk passed through cannot be snapshotted either, since
-  Proxmox snapshots only when every disk can be.
+**The host's weekly dump holds this VM's OS disk**, as the gateway's
+docs/08-proxmox.md, section 12, sets it up for every LAN VM: to storage off
+the SSD, never `local`, which is on it, with the HDD left out by its
+`backup=0`. The dump is QEMU's own copy of the running VM, which neither the
+card nor the passed-through disk stops, though that disk does stop a Proxmox
+snapshot, taken only when every disk can be. The library needs no dump: it
+is on the disk that outlives the SSD.
 
 **Keep `.env` where a lost SSD cannot take it with it:** in your password
 manager, or set `BACKUP_AGE_RECIPIENT` so that each archive carries it
@@ -511,7 +514,10 @@ age -d -i <private-key> -o media-<stamp>.tar.gz media-<stamp>.tar.gz.age
 sudo ./scripts/restore.sh --drill ./media-<stamp>.tar.gz
 ```
 
-**After a lost SSD:**
+**After a lost SSD**, with a dump of this VM on the host's backup storage,
+restore the VM rather than rebuild it: the gateway's docs/08-proxmox.md,
+section 12, "After a lost SSD", then the newest archive over it, as step 4
+below restores it, for the nights since the dump. Without a dump:
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).
 2. Create this VM again (section 1) and pass the HDD to it: section 2a,

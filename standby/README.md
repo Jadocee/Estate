@@ -166,7 +166,10 @@ Leave the advertised DNS server alone until the end.
    `HEARTBEAT_URL` is optional too: a healthchecks.io check of this host's
    own, never the gateway's, with a 5-minute period and a 10-minute grace,
    which pages when this host goes quiet (the gateway's docs/07-standby.md
-   §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`.
+   §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`. Put
+   your SSH public key in `ADMIN_SSH_KEYS`: the `host` step adds it to your
+   `authorized_keys`, then turns password logins off, and without a key there
+   they stay on and `make smoke` fails.
 5. **Install Docker Engine and the Compose plugin** from Docker's Debian
    repository (Debian's own `docker.io` is accepted too), never from
    get.docker.com. Nothing here installs them: `setup.sh` stops at `preflight`

@@ -298,8 +298,20 @@ def cmd_citations():
     # neither a fourth nor a unit.
     prose = re.compile(r"(?i)(?<![\w/.-])(" + "|".join(sorted(map(re.escape, short), key=len, reverse=True))
                        + r")(?:'s)?[  ]+(?:\*\*|`)?v?(\d+(?:\.\d+){1,2})(?![.\d])(?!\s*[KMGT]i?B\b)")
+    # A tag named alone, backticked, in a shape that one image's pins alone
+    # have, letters and all: a briefing named Jellyfin's linuxserver tag a
+    # move had passed, with no image name beside it for the two checks above.
+    def shape(tag):
+        return re.sub(r"\d+", "#", tag)
+    owners = {}
+    for name, entries in pins().items():
+        for t, _ in entries:
+            owners.setdefault(shape(t), {}).setdefault(name, set()).add(t)
+    shapes = {s: next(iter(o.items())) for s, o in owners.items()
+              if len(o) == 1 and re.search(r"[A-Za-uw-z]", s.replace("#", ""))}
+    bare = re.compile(r"`([A-Za-z0-9][A-Za-z0-9._-]*)`")
     pages = [p for p in tracked("*.md") if not HISTORY.search(p)]
-    checked = prosed = 0
+    checked = prosed = alone = 0
     for page in pages:
         for n, line in enumerate((ROOT / page).read_text(encoding="utf-8").split("\n"), 1):
             if NOT_A_PIN in line:
@@ -320,8 +332,16 @@ def cmd_citations():
                     report("error", page, n, "%s %s beside the image's name, which is pinned at %s: move "
                            "it, or mark a version kept as evidence with %s on its line" % (
                                m.group(1), version, " or ".join(sorted(short[name])), NOT_A_PIN))
-    print("OK    %d image references and %d versions beside an image's name, on %d pages of current state, "
-          "checked against their pins" % (checked, prosed, len(pages)))
+            for m in bare.finditer(line):
+                hit = shapes.get(shape(m.group(1)))
+                if hit:
+                    alone += 1
+                    if m.group(1) not in hit[1]:
+                        report("error", page, n, "`%s` has the shape of %s's tag, which is pinned at %s: move "
+                               "it, or mark a version kept as evidence with %s on its line" % (
+                                   m.group(1), hit[0], " or ".join(sorted(hit[1])), NOT_A_PIN))
+    print("OK    %d image references, %d versions beside an image's name and %d tags named alone, on %d pages "
+          "of current state, checked against their pins" % (checked, prosed, alone, len(pages)))
 
 
 def cmd_links():

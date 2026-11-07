@@ -2207,3 +2207,50 @@ Run, on a test host with Docker 29.8.2, removed afterwards:
 Not run: either release on the Pi's or the Zero's own Docker, and
 `adguard-setup.sh` and `adguard-filters.sh` end to end.
 
+
+## 7x. The Proxmox pages checked against Proxmox VE 9.2 — what was run, 2026-11-07
+
+The owner asked on 2026-11-07 for the outstanding issues to be found and
+resolved, and the Proxmox VMs' setup verified. Proxmox's own hosts answered
+this time (`pve.proxmox.com`, `git.proxmox.com`), so docs/08-proxmox.md was
+read against the release and the code it relies on: Proxmox VE 9.2 of
+2026-05-21, its manuals at 9.2.13, and qemu-server at its commit of
+2026-11-05.
+
+Read:
+
+- **A dump's restore** (`restore_update_config_line` in qemu-server's
+  `src/PVE/QemuServer.pm`): a drive marked `backup=0` comes back as a
+  commented line, so the media VM's scratch copy never attaches the library
+  HDD, and a VM restored for real needs the disk passed again. Its `onboot`
+  and `hostpci` lines come back as they were, its MACs new only with
+  `--unique`. `restore_vma_archive` writes the dump's `qemu-server.fw` back
+  as `/etc/pve/firewall/<vmid>.fw`, and the API's destroy removes it
+  (`remove_vmfw_conf`), purge or not.
+- **`qmrestore`** hands its archive to the VM create call, which takes a
+  storage volume ID as well as a path, so `vmbackup:backup/<file>` serves a
+  directory storage and a NAS share alike, where `/mnt/vmbackup/dump/` named
+  only the first: Proxmox mounts a NAS share at `/mnt/pve/<id>`.
+- **The dump** (`src/PVE/VZDump/QemuServer.pm`): snapshot mode treats a VM
+  with a PCI device like any other, and logs each disk it leaves out as
+  `exclude disk '<name>'`.
+- **The manuals** of `qm`, `qmrestore` and `pvesm`: every option §12 and the
+  VMs' pages use exists as they use it — `--balloon`, `--hostpci[n]`'s
+  `pcie`, `--net[n]`'s `link_down`, `--onboot`, `--scsi[n]`'s `backup`,
+  `qm set --delete`, `qmrestore --storage` and `--unique`,
+  `qm destroy --purge` and `pvesm list --content`.
+- **9.2's release notes**: its nftables firewall is still opt-in, so §8's
+  firewall builds the `fwpr<vmid>p0` ports the VMs' pages check, and nothing
+  else in them changes a step here.
+- **Debian's current netinst** is 13.7.0, with `SHA256SUMS` and
+  `SHA256SUMS.sign` beside it, which §10 now names.
+
+Changed: §10 says where the VMs' installer and its checksum come from. §12
+keeps the personal VM's dump to the host's own USB disk, since a dump is
+unencrypted and that VM's data leaves it encrypted or not at all; restores by
+volume ID; turns the copy's **Start at boot** off; says the media VM's copy
+stops in emergency mode for want of its library, which still proves its
+system disk; and gains the restore after a lost SSD. docs/01-install.md
+names `ADMIN_SSH_KEYS` among the values to fill in.
+
+Not run: any of it on a Proxmox host.

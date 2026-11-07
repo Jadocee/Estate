@@ -300,8 +300,8 @@ behaviour a row describes updates that row in the same commit.
   `validate.sh` refuses a tag that names less than a whole release, three
   version parts or Postgres's two, since a shorter one moves with each
   release. Jellyfin's from 12 have two as well, and its pin is linuxserver's
-  `version-12.3ubu2604`, which follows one release's rebuilds as a plain
-  tag does (section 5). Since 2026-10-23 `check-tags.sh --min-age DAYS`
+  `version-<release>ubu<Ubuntu release>` tag, which follows one release's
+  rebuilds as a plain tag does (section 5). Since 2026-10-23 `check-tags.sh --min-age DAYS`
   counts a newer release only once it was published DAYS days ago,
   reporting a pin whose newer releases are all younger as waiting, and
   `--json` prints one document, which the Pi's admin dashboard reads as

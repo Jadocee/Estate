@@ -36,7 +36,9 @@ Then, in the VM:
 
 ```bash
 apt install qemu-guest-agent nftables python3 curl sudo iputils-ping git make age
-systemctl enable --now qemu-guest-agent
+# a static unit, never enabled: udev starts it at each boot while the
+# VM's Qemu Agent option is on
+systemctl start qemu-guest-agent
 ```
 
 Give the VM a fixed address - `VM_PERSONAL_HOST`, `192.168.0.23` in the
@@ -108,10 +110,13 @@ empty. Make the key away from this VM and keep its private half there:
 age-keygen -o ~/.age/personal.key     # on your own machine; prints the public key, age1...
 ```
 
-**Proxmox's own backups are left out on this host.** The only storage that
-could hold them, `local`, is on the SSD they would protect, in the host's
-small root filesystem; a snapshot sits in the same thin pool as the disk it
-copies.
+**The host's weekly dump takes this VM only to the host's own USB disk**,
+never to a NAS share (the gateway's docs/08-proxmox.md, section 12). A dump
+is the VM's disk unencrypted, the finances and `.env` in the clear, and this
+VM's data leaves it encrypted or not at all. On a USB disk of the host's it
+is no more exposed than this disk already is to the host's root; never on
+`local`, which is on the SSD it would protect. With a NAS, or no dump, the
+rebuild in section 4 is the recovery.
 
 **Keep `.env` where a lost disk cannot take it with it:** in your password
 manager. Every archive carries it as well, as `env.age`, which the private
@@ -119,8 +124,13 @@ key opens.
 
 ## 4. Rebuilding the VM
 
-After a lost SSD, or this VM's disk alone, the newest archive off the VM and
-this directory are everything the VM needs:
+With a dump of this VM on the host's USB disk (section 3), restore the VM
+rather than rebuild it: the gateway's docs/08-proxmox.md, section 12, "After
+a lost SSD", then the newest archive over it for the nights since the dump,
+fetched and put in place as steps 3 and 4 below do, and restored by step 6.
+
+Without one, after a lost SSD, or this VM's disk alone, the newest archive
+off the VM and this directory are everything the VM needs:
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md);
    skip this after losing the VM alone.

@@ -319,7 +319,7 @@ behaviour a row describes updates that row in the same commit.
   tag by its date (section 5), the smoke test's probe included, which it
   reads from `scripts/smoke.sh`'s `PROBE=` line. A tag that names only a
   line counts once that line has a release: the personal VM's Valkey
-  `9.2-alpine` was a release candidate's alias. Holds live in `HELD` in
+  `9.2-alpine` was a release candidate's alias. Holds live in `HELD` in <!-- not a pin -->
   `check-tags.sh`, beside the pin and in section 5; there are none today,
   SearXNG's over the builds of 2026-10-09 having ended with its move on
   2026-10-17. A hold names the newest tag it covers, a dated one by its day,

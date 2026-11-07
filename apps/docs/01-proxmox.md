@@ -35,7 +35,9 @@ Then, in the VM:
 
 ```bash
 apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping git make
-systemctl enable --now qemu-guest-agent
+# a static unit, never enabled: udev starts it at each boot while the
+# VM's Qemu Agent option is on
+systemctl start qemu-guest-agent
 ```
 
 Give the VM a fixed address - `VM_APPS_HOST`, `192.168.0.21` in the examples -
@@ -121,9 +123,10 @@ account and a day's files, and the list of pages watched. `make validate`
 notes while the remote is empty. The decision is recorded in AGENTS.md
 section 5.
 
-**Proxmox's own backups are left out on this host.** The only storage that
-could hold them, `local`, is on the SSD they would protect, in the host's
-small root filesystem.
+**The host's weekly dump holds this whole VM**, as the gateway's
+docs/08-proxmox.md, section 12, sets it up: to storage off the SSD, never
+`local`, which is on it. A lost SSD is then a restore rather than a
+rebuild, with the newest archive over it for the nights since the dump.
 
 **Setting up the off-box copy:**
 
@@ -169,7 +172,11 @@ manager, or set `BACKUP_AGE_RECIPIENT` so that each archive carries it
 encrypted. Its two secrets can be made again at no cost, but its addresses
 and settings are yours.
 
-**After a lost VM or SSD:**
+**After a lost VM or SSD**, with a dump of this VM on the host's backup
+storage, restore the VM rather than rebuild it: the gateway's
+docs/08-proxmox.md, section 12, "After a lost SSD", then the newest archive,
+fetched back as above, over it, as step 4 below restores it, for the nights
+since the dump. Without a dump:
 
 1. Reinstall Proxmox VE if the SSD went (the gateway's docs/08-proxmox.md),
    then create this VM again (section 1).
