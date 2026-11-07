@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup validate up down restart logs ps smoke firewall failover schedule adguard \
+.PHONY: help setup packages validate up down restart logs ps smoke firewall failover schedule adguard \
         status pull update
 
 help:
@@ -9,6 +9,9 @@ help:
 
 setup: ## Install or resume the whole standby (scripts/setup.sh --list for steps)
 	@./scripts/setup.sh
+
+packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+	@./scripts/setup.sh --only packages
 
 validate: ## Pre-flight checks: variables, addresses, rendering, Compose, nftables, keepalived
 	@./scripts/validate.sh

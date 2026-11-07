@@ -25,8 +25,9 @@ later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
+| `packages` | yes | `../tools/host-packages.sh`: Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's Debian repository under the key in `../tools/apt-keys/`, and held there; CrowdSec's distribution-neutral source for the bouncer step; Debian's packages at or above their floors, PyYAML, dig, logrotate, age and rclone among them, and keepalived and arping while `DNS_VIP` is set. First because the env step asks Docker for an earlier install's volumes; again at each `make reload`, so a pin moved in the repository reaches the Pi at its next reload. Refuses a package past its pin, and Debian's `docker.io` unless you confirm its replacement |
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`; refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML (`sudo apt install python3-yaml`, which Raspberry Pi OS leaves out); that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
+| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML, which the packages step installed; that you reach the Docker daemon without sudo, offering the `docker` group if not; that `.env` is mode 600, narrowing it if not; that Docker is 64-bit; and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Docker daemon; then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, and SSH by key alone once an account that can sudo holds a key — without one, password logins stay on and `make smoke` fails |
 | `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations; first, the firewall step, when the loaded ruleset does not name every bridge the host step made |
@@ -607,8 +608,8 @@ through the router, as `ALERT_URL`'s alerts do, and resolves through the
 host's own resolver list, whose last line is public, so a Pi whose AdGuard has
 died can still say so.
 
-It needs `dig` (`sudo apt install bind9-dnsutils`), which `make failover`
-installs, `setup.sh`'s preflight warns of, and `schedule.sh` asks for. It asks
+It needs `dig`, from `bind9-dnsutils`, which the packages step installs and
+`schedule.sh` asks for. It asks
 AdGuard the names keepalived's probe asks, `vrrp-probe.<domain>` and
 `alive.gw-health`, and `make failover` keeps those out of AdGuard's query log
 and statistics only with failover on: with it off, both appear there every
@@ -1061,9 +1062,12 @@ the plan. A cold spare is:
 
 1. **A second Pi of the same model**, with a card or SSD of its own,
    Raspberry Pi OS Lite (trixie) on it as in [Bring-up](#bring-up), your key
-   in its `authorized_keys`, Docker installed and this repository cloned to
-   `/opt/selfhost`. Keep it off the LAN and powered down; once a month, boot
-   it on its own, `sudo apt full-upgrade`, `git pull`, and shut it down.
+   in its `authorized_keys`, this repository cloned to `/opt/selfhost` and
+   `make packages` run in `gateway/`, which installs Docker and the rest at
+   their pins. Keep it off the LAN and powered down; once a month, boot it on
+   its own, `sudo apt full-upgrade`, `git pull`, `make packages`, and shut it
+   down: the holds keep the upgrade off Docker, and the step moves it to the
+   pins the pull brought.
 2. **What it needs from the live Pi is elsewhere already:** `.env`, from your
    password manager or the newest off-box copy's encrypted `.env`, and the
    newest generation, from that copy ([Copying it off the
@@ -1106,8 +1110,7 @@ BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf
 ```
 
 ```bash
-sudo apt install rclone age
-sudo rclone config                        # as root: the timer runs as root
+sudo rclone config                        # as root: the timer runs as root; make packages installed it
 sudo ./scripts/schedule.sh                # installs the timer
 make backup-push                          # send the newest one now
 make backup-verify                        # read the newest copy back

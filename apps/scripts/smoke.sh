@@ -787,4 +787,21 @@ else
   bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked - git -C ${ROOT}/.. sparse-checkout add tools"
 fi
 
+# The packages under the stack, at ../tools/host-packages.txt's versions:
+# Docker's engine and plugins at their pins and held there, and
+# Debian's at their floors, which unattended-upgrades keeps them above.
+pkgcheck="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+if [[ -x "${pkgcheck}" ]]; then
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      *) bad "tools/host-packages.sh --check: ${line}" ;;
+    esac
+  done < <("${pkgcheck}" "${ROOT}" --check 2>&1)
+  (( checked )) || bad "tools/host-packages.sh --check printed nothing, so the host's packages are unchecked"
+fi
+
 exit "${fail}"

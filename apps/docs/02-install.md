@@ -18,14 +18,23 @@ rest of `.env` has working defaults, or is generated.
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_APPS_HOST`
-on `LAN_IF`, its kernel with IPv6. Then, as root:
+on `LAN_IF`, its kernel with IPv6.
 
-```bash
-apt install nftables python3 python3-yaml curl sudo iproute2 kmod procps iputils-ping \
-  qemu-guest-agent age rclone git make
-```
+Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
+installs every package the VM runs outside its containers at the version
+`../tools/host-packages.txt` gives it, each listed in the estate's
+[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
+Compose and Buildx plugins from Docker's own Debian repository, signed by
+the key in `../tools/apt-keys/`, each at an exact version and held there;
+and Debian's own, nftables, Python and PyYAML, curl, sudo, iproute2, kmod,
+procps, the guest agent, age, rclone and the rest, each at least the release
+the list names, newer as unattended-upgrades brings it. `make reload` runs
+it again, so a pin moved in the repository reaches the VM at its next
+reload, and `make smoke` fails a package that is not at its version.
+Debian's `docker.io` is replaced, and its containerd with it, only when you
+say so at the step's prompt.
 
-Each has its use: `nft` loads the firewall; `python3-yaml` lets
+Of Debian's, each has its use: `nft` loads the firewall; `python3-yaml` lets
 `make validate` refuse a key given twice in SearXNG's settings, which
 SearXNG would read as the last, and without it or `yq` those settings go
 unchecked, which `make validate` notes; `ip`, `modprobe` and `sysctl` are
@@ -34,12 +43,6 @@ with; `ping` is the smoke test's IPv6 check; `age` encrypts `.env` into
 each archive once `BACKUP_AGE_RECIPIENT` is set, and `rclone` copies the
 archives off the VM once `BACKUP_OFFBOX_REMOTE` is (docs/01-proxmox.md,
 section 4).
-
-Docker Engine comes from Docker's own Debian repository, not Debian's
-`docker.io` package, and is installed by hand like the gateway's: follow
-<https://docs.docker.com/engine/install/debian/>. The stack needs Compose
-2.20.3 or later for `compose.yaml`'s `include:`, the release Docker's guide to
-it names, which that repository's `docker-compose-plugin` provides.
 
 The operator - the account that runs `setup.sh` and owns `.env` - needs the
 Docker socket. Membership of the `docker` group is root-equivalent, so nothing
@@ -105,6 +108,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
+| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there; Debian's packages the VM needs at or above their floors; refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
 | `preflight` | you | tools, Compose 2.20.3+, the socket, and that `LAN_IF` really holds `VM_APPS_HOST`; makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
@@ -206,6 +210,12 @@ profile switched off has its containers removed by the stack step of
 `make reload` or `make setup`: Compose itself leaves them running, `make up`
 included. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
 it changes.
+
+After a `git pull` that moves a pin in `../tools/host-packages.txt`,
+`make reload` moves the package with it in its first step. Docker's engine
+moving within a minor release leaves the containers running, through the
+`live-restore` `host-prep.sh` sets; across one, which Docker does not
+support it through, the step stops them first and starts them again after.
 
 `config/static` is mounted file by file, so a container keeps the file it
 started with when an edit or a `git pull` writes a new one in its place, and

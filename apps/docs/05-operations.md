@@ -198,6 +198,7 @@ not running.
 
 | Symptom | Likely cause |
 |---|---|
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone; the gateway's docs/failure-modes.md has a row for each |
 | A LAN host other than the Pi reaches a UI directly | `table inet apps` is not loaded: `make firewall-check`, then `make firewall` |
 | `make smoke` says the firewall, as loaded or as persisted, is not what `.env` renders | `.env` or `config/templates/nftables/apps.nft.tmpl` changed since the table was loaded, as a `git pull` that changes the template does, or a rule was changed by hand: `make firewall-check` shows the difference, and `make reload` or `make firewall` loads the table `.env` renders |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |

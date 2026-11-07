@@ -639,7 +639,8 @@ updates that row in the same commit.
   `openapi.yaml`, every key of the host bouncer's template against
   crowdsec-firewall-bouncer v0.0.36 and go-cs-bouncer v0.0.21, which
   `make validate` now holds it to, while `make smoke` fails an installed
-  release other than v0.0.36 or v0.0.38, the logrotate stanza against
+  release other than the one `../tools/host-packages.txt` pins, the logrotate
+  stanza against
   logrotate 3.22.0, trixie's, every favonia/cloudflare-ddns setting against
   1.18.0's source and a Cloudflare API stand-in, and every Traefik static and
   dynamic option against v3.7.17, run as well as read; an option the software
@@ -658,9 +659,14 @@ updates that row in the same commit.
   not be asked is counted, not passed over. Pins held back on purpose are listed in the
   script with their reason, next to the pin in the stack file, and in §5, so
   the check reports "current or deliberately held" rather than a standing list
-  of things to ignore. Pinning covers images: CrowdSec's hub content moves
-  under a tag `make check-tags` reports as current (§5), and the host bouncer's
-  package is whatever apt serves (docs/03-security.md). `--min-age DAYS`
+  of things to ignore. Pinning covers images and, in
+  `../tools/host-packages.txt`, the packages under them: Docker's engine,
+  containerd, plugins and the host bouncer at exact versions, held, and
+  Debian's at floors, installed by setup, the bouncer in its own step and
+  the rest in the first, `packages`, and each again at the next
+  `make reload` once its pin moves (docs/03-security.md).
+  CrowdSec's hub content moves under a tag `make check-tags` reports as
+  current (§5). `--min-age DAYS`
   counts a newer release only once its registry dates it that old, reporting
   a younger one as waiting (`~`) instead, and `--json` prints the same as one
   document; the admin dashboard's Updates group asks every directory's
@@ -825,8 +831,9 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
     switch off the radios.
 
   Outside the repository are its router reservation and pool exclusions,
-  its switch port's VLAN membership (docs/05-router.md), and Docker Engine
-  itself, installed by hand from Docker's Debian repository. **Nothing on it
+  its switch port's VLAN membership (docs/05-router.md). Docker Engine comes
+  from Docker's Debian repository at the pins in `../tools/host-packages.txt`,
+  installed by its own packages step. **Nothing on it
   is backed up**, and nothing needs to be. Rebuild it with its `setup.sh`,
   then run `make standby-sync` from here. The sync's `last.json` still
   describes the old standby, but a rebuilt one holds only `adguard-setup.sh`'s

@@ -34,11 +34,14 @@ Leave the kernel's IPv6 alone during the install and after it: section 3.
 Then, in the VM:
 
 ```bash
-apt install qemu-guest-agent nftables python3 python3-yaml curl sudo iputils-ping git make
+apt install qemu-guest-agent sudo git make ca-certificates
 # a static unit, never enabled: udev starts it at each boot while the
 # VM's Qemu Agent option is on
 systemctl start qemu-guest-agent
 ```
+
+Those clone the repository and run `make setup`, whose first step installs
+the rest, Docker included (docs/02-install.md, section 1).
 
 Give the VM a fixed address - `VM_APPS_HOST`, `192.168.0.21` in the examples -
 outside the router's DHCP pool. The gateway expects it there (its `.env`
@@ -132,8 +135,8 @@ rebuild, with the newest archive over it for the nights since the dump.
 
 1. **A key pair, its private half off the VM.** On a machine of your own,
    `age-keygen -o apps.key`; keep `apps.key` in your password manager, and
-   put the public key it prints, `age1...`, in `BACKUP_AGE_RECIPIENT`. On
-   the VM, `apt install age rclone`.
+   put the public key it prints, `age1...`, in `BACKUP_AGE_RECIPIENT`. The
+   VM has `age` and `rclone` once setup's packages step has run.
 2. **A remote, named in root's configuration**: `sudo rclone config`, as the
    push runs as root. `BACKUP_OFFBOX_REMOTE` is that name and a path,
    `b2:house-backups/apps` say. A connection string written into the value

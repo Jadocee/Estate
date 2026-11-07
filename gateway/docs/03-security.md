@@ -313,14 +313,18 @@ If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
 enforcing regardless of what `cscli bouncers list` reports — registration and
 enforcement are different things.
 
-The repository fixes the bouncer's package name, not its version:
-`bouncer-setup.sh` installs whatever `crowdsec-firewall-bouncer-nftables` the
-CrowdSec apt source serves (0.0.36 for `any/any` and bookworm on 2026-10-03),
-and `make check-tags`, which reads image tags, does not watch it. Its option
-names and its fatal first pull (AGENTS.md §5) were read at 0.0.36; after an
-upgrade, `crowdsec-firewall-bouncer -version` and `-T` show what is running.
-The Debian packages the host relies on — Docker, nftables, keepalived,
-logrotate — are likewise whatever the distribution ships.
+The repository fixes the bouncer's version as well as its name:
+`../tools/host-packages.txt` pins `crowdsec-firewall-bouncer-nftables`, and
+`bouncer-setup.sh` installs that release from CrowdSec's distribution-neutral
+source, which the packages step writes under the key committed in
+`../tools/apt-keys/`, and holds it there, so no `apt upgrade` moves it. Renovate
+proposes each new release from packagecloud's arm64 index; its option names
+and its first pull are read against the template before the pin moves, and
+`make smoke` fails any other release installed, or one not held. The same list
+holds the host's other packages: Docker's engine, containerd and plugins at
+exact versions, held, and Debian's, nftables, keepalived, logrotate and the
+rest, at their floors, newer as unattended-upgrades brings them. The estate's
+[docs/facts.md](../../docs/facts.md) lists every one.
 
 ## Geoblocking WireGuard
 

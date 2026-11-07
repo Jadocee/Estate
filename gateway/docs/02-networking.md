@@ -487,8 +487,7 @@ proxying path is unaffected.
 ### Applying it safely
 
 ```bash
-sudo apt install nftables
-sudo ./scripts/dmz-setup.sh
+sudo ./scripts/dmz-setup.sh                 # nftables comes from make packages
 sudo nft list ruleset
 ```
 

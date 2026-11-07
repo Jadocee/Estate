@@ -1,0 +1,53 @@
+# The packages each host runs outside its containers, at the version each
+# must be. tools/host-packages.sh installs them in each setup.sh's packages
+# step, its first and also a step of make reload, and each smoke.sh fails a
+# host that is not at them.
+#
+#   <source> <package> <version> <hosts> [when=<VAR>] [by=<step>]
+#
+# source   docker or crowdsec: that vendor's apt repository, which
+#          host-packages.sh adds with the key committed beside this file in
+#          apt-keys/. The version is exact (=): installed, then held with
+#          apt-mark, so that neither unattended-upgrades nor an upgrade by
+#          hand moves it. Renovate proposes each move (renovate.json5), and
+#          the next make reload on each host takes it.
+#          debian: the host's own archive, Debian's or Raspberry Pi OS's. The
+#          version is a floor (>=), trixie's release when it was written,
+#          without a rebuild's +bN, which differs between amd64 and arm64;
+#          unattended-upgrades keeps each above it (tools/host-baseline.sh).
+# hosts    the directories that run it, comma-separated, or all
+# when     only while that variable is set in the host's .env
+# by       installed by that step of setup.sh, not the packages step, which
+#          adds its source; --check holds it to its version all the same
+
+docker   docker-ce                           =5:29.9.3-1~debian.13~trixie   all
+docker   docker-ce-cli                       =5:29.9.3-1~debian.13~trixie   all
+docker   docker-ce-rootless-extras           =5:29.9.3-1~debian.13~trixie   all
+docker   containerd.io                       =2.4.2-3~debian.13~trixie      all
+docker   docker-buildx-plugin                =0.38.1-1~debian.13~trixie     all
+docker   docker-compose-plugin               =5.7.0-1~debian.13~trixie      all
+
+crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
+
+debian   ca-certificates                     >=20250419+deb13u1             all
+debian   curl                                >=8.14.1-2+deb13u7             all
+debian   git                                 >=1:2.47.3-0+deb13u1           all
+debian   iproute2                            >=6.15.0-1                     all
+debian   iputils-ping                        >=3:20240905-3                 all
+debian   make                                >=4.4.1-2                      all
+debian   nftables                            >=1.1.3-1                      all
+debian   python3                             >=3.13.5-1                     all
+debian   sudo                                >=1.9.16p2-3+deb13u2           all
+debian   python3-yaml                        >=6.0.2-1                      gateway,standby,media,apps
+debian   bind9-dnsutils                      >=1:9.20.30-1~deb13u1          gateway,standby
+debian   openssl                             >=3.5.7-1~deb13u3              gateway,standby
+debian   logrotate                           >=3.22.0-1                     gateway
+debian   keepalived                          >=1:2.3.3-1                    standby
+debian   keepalived                          >=1:2.3.3-1                    gateway  when=DNS_VIP
+debian   iputils-arping                      >=3:20240905-3                 standby
+debian   iputils-arping                      >=3:20240905-3                 gateway  when=DNS_VIP
+debian   age                                 >=1.2.1-1                      gateway,media,apps,personal
+debian   rclone                              >=1.60.1+dfsg-4                gateway,media,apps,personal
+debian   qemu-guest-agent                    >=1:10.0.13+ds-0+deb13u1       media,apps,personal
+debian   kmod                                >=34.2-2                       apps
+debian   procps                              >=2:4.0.4-9                    apps

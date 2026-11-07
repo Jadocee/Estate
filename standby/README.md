@@ -33,7 +33,7 @@ design included, is the gateway's
 | | |
 |---|---|
 | Board | Raspberry Pi Zero 2 W, 512 MB |
-| OS | 64-bit Raspberry Pi OS Lite (trixie). Docker Engine comes from Docker's Debian arm64 packages; its 32-bit raspbian repository no longer receives Docker 29 |
+| OS | 64-bit Raspberry Pi OS Lite (trixie). Docker Engine comes from Docker's Debian arm64 packages, which the packages step installs at their pins; its 32-bit raspbian repository no longer receives Docker 29 |
 | Network | a USB Ethernet adapter — the Zero has no Ethernet port, and `host-prep.sh` switches its Wi-Fi and Bluetooth off. It must share the Pi 4's LAN segment, untagged, never in VLAN 20: VRRP adverts at TTL 255 and gratuitous ARP for `DNS_VIP` do not cross a router |
 | Power | its own supply, not the Pi 4's — ideally a UPS that also carries the router and the switch |
 
@@ -150,7 +150,7 @@ Leave the advertised DNS server alone until the end.
    git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
    git -C /opt/selfhost sparse-checkout set standby tools   # standby/ and the shared tools/
    cd /opt/selfhost/standby
-   ./scripts/setup.sh                           # creates .env, then stops
+   ./scripts/setup.sh                           # installs the packages, creates .env, then stops
    ```
 
 4. **Edit `.env`.** The first run of `setup.sh` created it at mode 600 from
@@ -170,11 +170,15 @@ Leave the advertised DNS server alone until the end.
    your SSH public key in `ADMIN_SSH_KEYS`: the `host` step adds it to your
    `authorized_keys`, then turns password logins off, and without a key there
    they stay on and `make smoke` fails.
-5. **Install Docker Engine and the Compose plugin** from Docker's Debian
-   repository (Debian's own `docker.io` is accepted too), never from
-   get.docker.com. Nothing here installs them: `setup.sh` stops at `preflight`
-   without them, and `sudo ./scripts/host-prep.sh` prints the exact commands
-   and exits while they are missing. Join the `docker` group and log in again.
+5. **Join the `docker` group** and log in again. The first run's packages
+   step installed Docker Engine and its plugins from Docker's Debian
+   repository, signed by the key in `../tools/apt-keys/`, at the versions
+   `../tools/host-packages.txt` pins and held there, with keepalived, dig,
+   arping and the rest of what this host runs; the estate's
+   [docs/facts.md](../docs/facts.md) lists them. Never get.docker.com, and
+   Debian's own `docker.io` is replaced only when you say so at the step's
+   prompt. `make setup` runs the step again, so a pin moved in the repository
+   reaches this host at its next run, the standby before the Pi.
 6. **Run the rest:** `./scripts/setup.sh --from preflight`.
 
 `scripts/setup.sh` is the install order, and the only place it exists
@@ -182,6 +186,7 @@ Leave the advertised DNS server alone until the end.
 
 | Step | Root | What it does |
 |---|---|---|
+| `packages` | yes | `../tools/host-packages.sh`: Docker Engine, containerd and the Compose and Buildx plugins at their pins, from Docker's repository under the key in `../tools/apt-keys/`, and held there; keepalived, dig, arping, PyYAML and the rest at or above their floors. Refuses a package past its pin, and Debian's `docker.io` unless you confirm its replacement |
 | `env` | no | Creates `.env` from `.env.example` with a generated AdGuard password, then stops for you to edit it |
 | `preflight` | no | Requires docker, the Compose plugin, python3, curl and openssl; warns if nft or dig is missing |
 | `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, Compose, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |

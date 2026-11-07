@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
+.PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
@@ -12,6 +12,9 @@ help:
 
 setup: ## Install or resume the whole gateway (scripts/setup.sh --list for steps)
 	@./scripts/setup.sh
+
+packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+	@./scripts/setup.sh --only packages
 
 # setup.sh's own order with the install-only steps left out, so the order stays
 # in one place. RENUMBER=1 also moves wg-easy's peers to WG_SUBNET, which breaks

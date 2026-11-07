@@ -32,22 +32,25 @@ up, and docs/06-household.md, section 3, describes it.
 ## 1. The VM
 
 A Debian 13 VM built as docs/01-proxmox.md describes, holding
-`VM_PERSONAL_HOST` on `LAN_IF`. Then, as root:
+`VM_PERSONAL_HOST` on `LAN_IF`.
 
-```bash
-apt install nftables python3 curl sudo qemu-guest-agent iputils-ping age git make
-apt install rclone          # only with BACKUP_OFFBOX_REMOTE, the copy off the VM
-```
+Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
+installs every package the VM runs outside its containers at the version
+`../tools/host-packages.txt` gives it, each listed in the estate's
+[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
+Compose and Buildx plugins from Docker's own Debian repository, signed by
+the key in `../tools/apt-keys/`, each at an exact version and held there;
+and Debian's own, nftables, Python, curl, sudo, the guest agent, age, rclone
+and the rest, each at least the release the list names, newer as
+unattended-upgrades brings it. `make reload` runs it again, so a pin moved
+in the repository reaches the VM at its next reload, and `make smoke` fails
+a package that is not at its version. Debian's `docker.io` is replaced, and
+its containerd with it, only when you say so at the step's prompt.
 
 `age` is required: every archive carries `.env` encrypted with it, and
 `setup.sh`'s preflight stops without it. `shellcheck`, where installed, is
 run by `make validate`, which otherwise notes that the scripts were only
 parsed.
-
-Docker Engine comes from Docker's own Debian repository, not Debian's
-`docker.io` package, and is installed by hand like the gateway's: follow
-<https://docs.docker.com/engine/install/debian/>. The stack needs Compose 2.20
-or later, which that repository's `docker-compose-plugin` provides.
 
 The operator - the account that runs `setup.sh` and owns `.env` - needs the
 Docker socket. Membership of the `docker` group is root-equivalent, so nothing
@@ -160,6 +163,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
+| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there; Debian's packages the VM needs at or above their floors; refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
 | `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
@@ -370,6 +374,11 @@ would load, builds the household job's image, and lets Compose recreate
 whatever the change touched. A change to Docker's `daemon.json`, which a new
 `DNS_SERVERS` makes, recreates every container: one that kept running
 through Docker's restart keeps the DNS servers it started with.
+After a `git pull` that moves a pin in `../tools/host-packages.txt`,
+`make reload` moves the package with it in its first step. Docker's engine
+moving within a minor release leaves the containers running, through the
+`live-restore` `host-prep.sh` sets; across one, which Docker does not
+support it through, the step stops them first and starts them again after.
 `host-prep.sh` owns five keys of `/etc/docker/daemon.json`,
 `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, and
 sets each whole; it merges them into what is there, keeping every other key,

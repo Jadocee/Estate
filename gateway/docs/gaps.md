@@ -183,9 +183,9 @@ docs/records.md; the rest are AGENTS.md's.
    in a network namespace against a stand-in LAPI, and the stanza run by
    trixie's logrotate against Traefik v3.7.13. Every key in the bouncer's
    template is one it reads, and `validate.sh` now fails one it does not;
-   nothing pins the release apt installs, so `smoke.sh` fails any but v0.0.36
-   and v0.0.38, the cue to read the next before that key check is trusted
-   again; the table, chains, sets, priority and drop are as `smoke.sh` and the
+   since 2026-11-07 `../tools/host-packages.txt` pins the release apt
+   installs, 0.0.38, and `make smoke` fails any other, so the next is read
+   before its pin moves and that key check is trusted again; the table, chains, sets, priority and drop are as `smoke.sh` and the
    docs expect; every directive in the stanza does what it is there for, and
    Traefik reopens its log on `USR1` (§5, the rotation row). Fixed:
    `validate.sh` refuses a `$` in either bouncer key: Compose interpolates it

@@ -198,8 +198,7 @@ BACKUP_OFFBOX_REMOTE=b2:house-backups/personal   # a remote named in root's rclo
 ```
 
 ```bash
-sudo apt install rclone
-sudo rclone config                # as root: the timer runs as root
+sudo rclone config                # as root: the timer runs as root; the packages step installed rclone
 make reload                       # its schedule step installs the timer
 make backup-push                  # send the newest archive now
 ```
@@ -324,6 +323,7 @@ reminder at most hourly until a run succeeds, which clears the count
 
 | Symptom | Likely cause |
 |---|---|
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone; the gateway's docs/failure-modes.md has a row for each |
 | `make smoke` says Actual is not bootstrapped, or its account database holds no sign-in method | Actual's first start could not reach Authentik, and whoever reaches it first could set a password and own it. docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database has no tables | `account.sqlite` was removed and `CONFIG_ROOT/actual/.migrate` kept, so Actual ran no migration to make them again: every sign-in fails while its health check passes. Start it afresh with both removed, docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database holds `password` | Actual ran with a password once, and sessions it made still sign in: docs/02-install.md, section 4, step 1, with the budgets exported first |

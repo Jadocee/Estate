@@ -1458,3 +1458,16 @@ Read, not run:
   follow the host's weekly dump of the whole VM (the gateway's
   docs/08-proxmox.md, section 12), and docs/02-install.md names
   `ADMIN_SSH_KEYS`. Not run: a Proxmox host.
+
+- **The VM's own packages pinned and installed by setup, on 2026-11-07**, as
+  the owner asked for every host: `setup.sh`'s first step, `packages`, and
+  each `make reload` run `../tools/host-packages.sh`, which installs Docker's
+  engine, containerd and plugins at the exact versions
+  `../tools/host-packages.txt` names, held there, and Debian's packages at
+  their floors; `make smoke` fails one not at its version. docs/02-install.md
+  and docs/01-proxmox.md install nothing by hand but what cloning needs.
+  Run as the gateway's docs/records.md, section 7y, records, on Debian 13.7
+  as the media VM: a fresh install, a second run with nothing to move, the
+  engine moved within a minor release and across one under running
+  containers, each refusal, and Debian's `docker.io` replaced on request.
+  Not run: on this VM.
