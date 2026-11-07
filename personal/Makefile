@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: help setup reload validate up down restart pull update logs ps smoke \
+.PHONY: help setup packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags \
         household household-check settle mirror feeds
 
@@ -10,6 +10,9 @@ help:
 
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
+
+packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 	@./scripts/setup.sh --reload

@@ -2254,3 +2254,108 @@ system disk; and gains the restore after a lost SSD. docs/01-install.md
 names `ADMIN_SSH_KEYS` among the values to fill in.
 
 Not run: any of it on a Proxmox host.
+
+## 7y. Every host's own packages pinned, required and installed by setup — what was run, 2026-11-07
+
+The owner asked on 2026-11-07 for the dependencies that run on each machine,
+the Pi's first, to be pinned to their latest versions, required, and
+installed and updated by the hosts themselves. Until then Docker's engine was
+whatever its guide installed the day each host was built, the bouncer
+whatever packagecloud served, Debian's packages a line of `apt install` per
+page, and nothing moved any of them again but a person.
+
+Built: `tools/host-packages.txt`, the list, and `tools/host-packages.sh`,
+which every `setup.sh` runs as its first step, `packages`, and every
+`make reload` again (the standby's `make setup`); each `smoke.sh` reads its
+`--check`, and `bouncer-setup.sh` its `--pin`. The keys are committed in
+`tools/apt-keys/`; `tools/estate.py packages` holds their fingerprints, the
+list's shape, Docker's engine packages at one version, and CI's Compose at
+the hosts' pin, which `sync-compose` moves after Renovate does. Renovate reads
+both vendors' arm64 indexes through its deb datasource.
+
+Read:
+
+- **Docker's index for trixie**, arm64 and amd64 alike on 2026-11-07:
+  docker-ce, its CLI and rootless extras at 5:29.9.3-1~debian.13~trixie,
+  containerd.io 2.4.2-3, buildx 0.38.1-1 and Compose 5.7.0-1, each the
+  newest. docker-ce depends on `iptables` and `nftables`, recommends
+  `docker-ce-rootless-extras`, which the list therefore pins with the
+  engine, and conflicts with `docker.io`. Compose 5.7.0's own
+  `docker-compose-linux-x86_64.sha256`, which CI now checks, is
+  `7758048a…cc12a2`.
+- **packagecloud's `any` index**, arm64 and amd64: the bouncer at 0.0.38, the
+  newest, and 0.0.36 before it. Its maintainer scripts at 0.0.38
+  (`postinst`, `prerm`, `_bouncer.sh`): `prerm` stops the bouncer on every
+  upgrade, and `postinst` starts it on any configuration whose key is not
+  the placeholder, so a move on a key the LAPI no longer takes fails in
+  `postinst`; `set_local_port` returns at once without a local `cscli`, so it
+  never touches the rendered file here.
+- **Both keys**, by `gpg --show-keys`: Docker's primary is
+  `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`, the fingerprint
+  docs.docker.com publishes, and packagecloud's for CrowdSec
+  `6A89E3C2303A901A889971D3376ED5326E93CD0C`; neither key nor subkey expires.
+- **Debian 13.7's archive**, through `apt-cache policy` for both
+  architectures: every floor in the list is trixie's release that day, and a
+  rebuild's `+bN` differs between them (logrotate 3.22.0-1 on amd64,
+  3.22.0-1+b2 on arm64), so the floors leave it out.
+- **Renovate's deb datasource** at 44.206.2: it reads `Packages.gz`, which
+  both repositories serve with a signed `InRelease`, and dates no release,
+  so `minimumReleaseAge` needs `minimumReleaseAgeBehaviour:
+  "timestamp-optional"` or nothing is ever proposed.
+- **Docker's live-restore**: supported through a patch release, not across a
+  minor one, where the daemon may not reconnect to its containers.
+
+Run, in Debian 13.7 under systemd, as the media VM and the gateway, amd64:
+
+- A fresh host: the key and the source written, the six Docker packages at
+  their pins and held, thirteen Debian packages to their floors, the engine
+  started where the package's own start was blocked; a second run in 0.9 s,
+  with no `apt-get update`. `--check` before: one FAIL per missing package
+  and the missing key; after: seven OK.
+- The engine at 29.8.2 and containerd at 2.3.6, with two containers running,
+  one in the other's network namespace: the move across the minor release
+  stopped both, installed, and started both again, the member on the second
+  pass, still in its parent's namespace. From 29.9.2 to 29.9.3, within the
+  minor release, both ran on, their start times unchanged.
+- Refused, nothing installed: the list pinning 29.9.2 while 29.9.3 was
+  installed; a source file naming Docker's repository and another; a Docker
+  line in `sources.list`; a floor no source meets; and each of six malformed
+  lines, with its line number. A hold lifted by hand failed `--check` and
+  came back at the next run.
+- An earlier `docker.list`, as the standby's old instructions wrote it, an
+  upstream installer's trixie source for CrowdSec and the bouncer step's
+  hand-made `.list`: each moved to `/var/backups/selfhost-apt`, after which
+  `apt-get update` printed no warning, CrowdSec's `InRelease` verifying
+  against the committed key. A key replaced by another was put back.
+- The gateway with no `.env` left keepalived and arping out, and with
+  `DNS_VIP` set asked for both.
+- The bouncer step's install, extracted from `bouncer-setup.sh`, against a
+  stand-in LAPI on 127.0.0.1:808 that took only the current key: a fresh
+  install kept the rendered file through dpkg's conffile question and
+  started on it once; a move from 0.0.36 on a key changed in between
+  succeeded, the file written first; a package its `postinst` had left
+  half configured was finished by `dpkg --configure`, where apt's reinstall
+  failed with `Internal Error, No file name`. Each ended at 0.0.38, held.
+  The order before this change, the package first, failed that move.
+- A host on Debian's `docker.io` 26.1.5, a container and its volume on it:
+  refused without a terminal; at one, answered `y`, Debian's five packages
+  were removed and Docker's installed at their pins, and the container came
+  back on 29.9.3 with its volume. The first attempt, which did not remove
+  Debian's first, failed half way: `docker-buildx-plugin` overwrites Debian's
+  `docker-buildx` without declaring it. A host left so was recovered by the
+  step as it now is.
+- Renovate 44.206.2 in local mode on the list: all seven pins extracted from
+  both indexes, none with an update; with two set back, Compose's moved on
+  the grouped branch and the bouncer's on its own, neither held for age.
+- `tools/estate.py check`, ShellCheck over every script, and
+  `tests/validate.sh --strict` for all six runs, under Compose 5.7.0.
+
+Changed with it: every install page names no package to install by hand but
+`git`, `make`, `sudo` and the guest agent to clone with; the bouncer's
+decision and security pages, its gap and two failure modes; the standby's
+Docker decision row; the estate briefing's layout and a decision row.
+
+Not run: any of it on a Raspberry Pi, arm64 or Raspberry Pi OS, or with the
+real LAPI. NVIDIA's packages on the media VM stay out of the list: they need
+the card, Secure Boot's enrolment and a reboot, which its docs/01-proxmox.md,
+section 3, leaves to a person.

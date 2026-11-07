@@ -44,7 +44,7 @@ jobs:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: required
-          RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|facts --write)$"]'
+          RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|sync-compose|facts --write)$"]'
           LOG_LEVEL: info
         run: |
           docker run --rm \

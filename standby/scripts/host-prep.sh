@@ -26,24 +26,16 @@ reboot_needed=()
 # --- Docker, and where it came from ------------------------------------------
 # Only from a package archive, never get.docker.com: that is a remote script run
 # as root, installing whatever is newest rather than something anyone chose.
+# The packages step installs Docker's, at the pins in ../tools/host-packages.txt.
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
   cat >&2 <<'DOCKER'
-Docker Engine and the Compose plugin are not both installed.
+Docker Engine and the Compose plugin are not both installed. setup.sh's first
+step installs them from Docker's Debian repository, at the versions
+../tools/host-packages.txt pins, then re-run this script:
 
-Install them from Docker's Debian repository - 64-bit Raspberry Pi OS uses the
-Debian arm64 packages - and re-run this script:
+  ./scripts/setup.sh --only packages
 
-  sudo install -m 0755 -d /etc/apt/keyrings
-  sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
-  sudo chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "${VERSION_CODENAME}") stable" |
-    sudo tee /etc/apt/sources.list.d/docker.list
-  sudo apt-get update
-  sudo apt-get install docker-ce docker-ce-cli containerd.io docker-compose-plugin
-  sudo usermod -aG docker "${USER}"     # then log out and in again
-
-Debian's own docker.io and docker-compose packages are acceptable too. Never
-pipe get.docker.com into a shell here.
+Never pipe get.docker.com into a shell here.
 DOCKER
   exit 1
 fi
@@ -57,8 +49,8 @@ if [[ -n "${dockerd_path}" ]]; then
 fi
 if [[ -z "${engine_pkg}" ]]; then
   echo "dockerd (${dockerd_path:-not on PATH}) belongs to no installed package: a static" >&2
-  echo "binary, a snap or a hand install. Remove it and install from Docker's Debian" >&2
-  echo "repository or Debian's archive; re-run this script for the steps." >&2
+  echo "binary, a snap or a hand install. Remove it, and let ./scripts/setup.sh --only" >&2
+  echo "packages install Docker's from its Debian repository at its pins." >&2
   exit 1
 fi
 # The archive that supplied the installed version, from apt's own records.
@@ -73,7 +65,7 @@ case "${engine_pkg}|${engine_src}" in
     echo "Docker Engine: ${engine_pkg} ${engine_ver}, from ${engine_src}." ;;
   docker-ce\||docker.io\|)
     echo "WARNING: ${engine_pkg} ${engine_ver} is installed, but no configured apt source" >&2
-    echo "         offers it, so it will never be updated. Restore the repository." >&2 ;;
+    echo "         offers it, so its pin cannot move: make packages writes the source again." >&2 ;;
   *)
     echo "Docker Engine is ${engine_pkg} ${engine_ver} from '${engine_src:-unknown}', which is" >&2
     echo "neither Docker's Debian repository nor Debian's archive. Docker's raspbian" >&2

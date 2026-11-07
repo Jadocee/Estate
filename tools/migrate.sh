@@ -236,6 +236,7 @@ case "${DIR}" in
     ;;
   standby)
     step make validate
+    step ./scripts/setup.sh --only packages
     step ./scripts/setup.sh --only host
     step make up
     step make schedule

@@ -65,14 +65,16 @@ jobs:
           ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      # The Compose the checks were last run with. Older releases leave
-      # create_host_path: false out of `docker compose config`, which the
-      # gateway's and the media VM's bind checks read. The checksum is the
-      # release's own docker-compose-linux-x86_64.sha256; move both together.
-      - name: Docker Compose v5.6.0, at its release's checksum
+      # The Compose the hosts run: the release tools/host-packages.txt pins
+      # docker-compose-plugin at, which tools/estate.py fails this apart from,
+      # and sync-compose, which Renovate runs, moves this with, the checksum
+      # the release's own docker-compose-linux-x86_64.sha256. Older releases
+      # leave create_host_path: false out of `docker compose config`, which
+      # the gateway's and the media VM's bind checks read.
+      - name: Docker Compose v5.7.0, at its release's checksum
         env:
-          COMPOSE_VERSION: v5.6.0
-          COMPOSE_SHA256: 40343e21ca777173e69cff5dbafeb37c6f81f3b0d57d9e597f036e95eb63e76a
+          COMPOSE_VERSION: v5.7.0
+          COMPOSE_SHA256: 7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2
         run: |
           mkdir -p "${HOME}/.docker/cli-plugins"
           cd "${RUNNER_TEMP}"

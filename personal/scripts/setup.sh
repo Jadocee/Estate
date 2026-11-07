@@ -16,8 +16,9 @@ cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-STEPS=(preflight env validate host firewall stack household schedule backup smoke)
+STEPS=(packages preflight env validate host firewall stack household schedule backup smoke)
 declare -A WHAT=(
+  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds"
   [validate]="scripts/validate.sh"
@@ -29,7 +30,7 @@ declare -A WHAT=(
   [backup]="an archive now, which smoke requires and the first drill reads (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall stack household schedule)
+RELOAD_STEPS=(packages env validate host firewall stack household schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -53,13 +54,25 @@ fi
 as_root() { sudo "$@"; }
 
 # --- steps ------------------------------------------------------------------
+# First: every later step runs something this installs. A changed pin moves
+# at the next make reload (../tools/host-packages.txt).
+step_packages() {
+  local tool
+  tool="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+  if [[ ! -x "${tool}" ]]; then
+    echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2
+    return 1
+  fi
+  as_root "${tool}" "${ROOT}"
+}
+
 step_preflight() {
   local missing=()
   for tool in docker nft python3 curl sudo ip age; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
-    echo "Missing: ${missing[*]}. docs/02-install.md, section 1, installs them." >&2
+    echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
     return 1
   fi
   local v
@@ -99,7 +112,7 @@ VER
     return 1
   fi
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]] && ! command -v rclone >/dev/null; then
-    echo "BACKUP_OFFBOX_REMOTE is set, and rclone, which copies each archive there, is missing: apt install rclone." >&2
+    echo "BACKUP_OFFBOX_REMOTE is set, and rclone, which copies each archive there, is missing: ./scripts/setup.sh --only packages installs it." >&2
     return 1
   fi
   echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_PERSONAL_HOST}."

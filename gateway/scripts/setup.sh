@@ -37,6 +37,7 @@ source "${ROOT}/scripts/trusted-admin.sh"
 
 # name|needs root|description
 STEPS=(
+  "packages|yes|Docker's engine and plugins at their pins, held, and Debian's packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the secrets it needs"
   "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
@@ -129,6 +130,19 @@ run() {
 }
 
 # --- steps ------------------------------------------------------------------
+
+# First: the env step asks Docker for an earlier install's volumes, and every
+# step after it runs something this installs. A changed pin moves at the next
+# make reload (../tools/host-packages.txt).
+step_packages() {
+  local tool
+  tool="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+  if [[ ! -x "${tool}" ]]; then
+    echo "    tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2
+    return 1
+  fi
+  run as_root "${tool}" "${ROOT}"
+}
 
 step_env() {
   if [[ -f .env ]]; then

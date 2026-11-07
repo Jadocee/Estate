@@ -99,8 +99,9 @@ make migrate
 
 It copies `.env` and `tls/`, the certificate the Pi's sync trusts, then
 runs, from `/opt/selfhost/standby`: `make validate`;
-`./scripts/setup.sh --only host`, the OS baseline the smoke test now
-checks; `make up`, which recreates `sb-unbound` on the new path;
+`./scripts/setup.sh --only packages`, Docker and the rest at the pins in
+`tools/host-packages.txt`, which the smoke test now checks;
+`./scripts/setup.sh --only host`, the OS baseline it checks too; `make up`, which recreates `sb-unbound` on the new path;
 `make schedule`, after which every unit runs from the new checkout; and
 `make smoke`.
 
@@ -121,8 +122,9 @@ make migrate
 
 It copies `.env`, then runs `make validate`, `make reload` and `make smoke`
 from `/opt/selfhost/<vm>`. `make reload` applies the tree as it applies a
-changed `.env`: its schedule step rewrites every unit to run from the new
-checkout, and its firewall step leaves a ruleset that already matches alone.
+changed `.env`: its packages step moves Docker and the rest to their pins,
+its schedule step rewrites every unit to run from the new checkout, and its
+firewall step leaves a ruleset that already matches alone.
 On the media VM it also recreates gluetun, so the VPN reconnects and the
 downloads pause for that long; `make heal` rejoins any namespace member left
 behind. The media VM's WireGuard key, Dozzle pair and qui's session secret

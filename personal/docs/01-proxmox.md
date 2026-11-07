@@ -35,11 +35,14 @@ gateway's docs/08-proxmox.md, section 10).
 Then, in the VM:
 
 ```bash
-apt install qemu-guest-agent nftables python3 curl sudo iputils-ping git make age
+apt install qemu-guest-agent sudo git make ca-certificates
 # a static unit, never enabled: udev starts it at each boot while the
 # VM's Qemu Agent option is on
 systemctl start qemu-guest-agent
 ```
+
+Those clone the repository and run `make setup`, whose first step installs
+the rest, Docker included (docs/02-install.md, section 1).
 
 Give the VM a fixed address - `VM_PERSONAL_HOST`, `192.168.0.23` in the
 examples. The gateway expects it there (its `.env` carries the same value),

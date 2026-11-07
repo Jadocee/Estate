@@ -294,6 +294,7 @@ while Docker fails to start, and every twenty while it hangs.
 
 | Symptom | Likely cause |
 |---|---|
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone; the gateway's docs/failure-modes.md has a row for each |
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
 | `media-heal` fails with "no stack file declares its service" | An orphan, the container of a service since retired or renamed, which `make down`, `make restore` and a plain `docker compose up -d` leave running, was stranded when gluetun restarted. The other members have rejoined. `docker rm -f` the container it names, or `make up`, which removes orphans |
 | `media-drill` fails with "docker could not run pg_restore" | Docker could not pull `postgres:18.6-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls; or it could not reach its daemon. The line before says which. The archive was not judged: `make drill` once Docker answers |

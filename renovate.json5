@@ -25,10 +25,16 @@
 
   // Each image built here is named for the release it builds from; every
   // validate.sh holds the two together, and this moves the name with the pin.
-  // docs/facts.md is generated from the files, and CI fails it stale.
+  // CI runs the Compose the hosts' docker-compose-plugin pin names, which
+  // sync-compose moves with it, at the release's own checksum. docs/facts.md
+  // is generated from the files, and CI fails it stale.
   postUpgradeTasks: {
-    commands: ["python3 tools/estate.py sync-local-tags", "python3 tools/estate.py facts --write"],
-    fileFilters: ["**/stacks/*.yaml", "docs/facts.md"],
+    commands: [
+      "python3 tools/estate.py sync-local-tags",
+      "python3 tools/estate.py sync-compose",
+      "python3 tools/estate.py facts --write",
+    ],
+    fileFilters: ["**/stacks/*.yaml", ".github/workflows/ci.yml", "docs/facts.md"],
     executionMode: "branch",
   },
 
@@ -46,6 +52,26 @@
       managerFilePatterns: ["/^\\.github/workflows/renovate\\.yml$/"],
       matchStrings: ["(?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
       datasourceTemplate: "docker",
+    },
+    {
+      // The packages each host runs outside its containers, from their
+      // vendors' repositories: tools/host-packages.sh installs each at the
+      // version given and holds it there. arm64's index, the Pi's and the
+      // Zero's; Docker publishes each version for amd64 at once.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\ndocker[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>[^ \\t\\n]+)"],
+      datasourceTemplate: "deb",
+      versioningTemplate: "deb",
+      registryUrlTemplate: "https://download.docker.com/linux/debian?suite=trixie&components=stable&binaryArch=arm64",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\ncrowdsec[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>[^ \\t\\n]+)"],
+      datasourceTemplate: "deb",
+      versioningTemplate: "deb",
+      registryUrlTemplate: "https://packagecloud.io/crowdsec/crowdsec/any?suite=any&components=main&binaryArch=arm64",
     },
     {
       // The ShellCheck CI runs, the version the scripts were last checked with.
@@ -68,6 +94,25 @@
       matchUpdateTypes: ["digest"],
       groupName: "digests of images rebuilt under their tags",
       schedule: ["* 0-5 * * 1"],
+    },
+    {
+      description: "A Debian archive dates no release, so the three days' age cannot be counted: the request is proposed at once, and waits for a person, who merges it.",
+      matchDatasources: ["deb"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
+      description: "Docker's engine, its containerd and its plugins, on every host, in one request: tools/estate.py fails the engine's three packages apart.",
+      matchDatasources: ["deb"],
+      matchPackageNames: ["docker-ce", "docker-ce-cli", "docker-ce-rootless-extras", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"],
+      groupName: "Docker Engine and its plugins, on every host",
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["Every host moves at its next make reload, the standby at its make setup, which tools/host-packages.sh makes: within a minor release the containers run on through live-restore, and across one they are stopped and started again. Read the release notes first, and move the standby before the Pi, which holds DNS while it does."],
+    },
+    {
+      matchDatasources: ["deb"],
+      matchPackageNames: ["crowdsec-firewall-bouncer-nftables"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["The gateway's validate.sh holds the bouncer's template to the keys one release reads: read this release's source against config/templates/bouncer/ before merging. The bouncer step installs the pin at the next make reload."],
     },
     {
       description: "A major release is asked for on the dashboard before it is proposed.",

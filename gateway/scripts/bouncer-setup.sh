@@ -6,7 +6,7 @@
 # WireGuard, SSH, Squid — is untouched by a decision until the ruleset enforces
 # it, which a container cannot do on the host's behalf. This closes that gap.
 #
-# Idempotent: safe to re-run after changing a key or upgrading the package.
+# Idempotent: safe to re-run after changing a key or moving the package's pin.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -169,78 +169,12 @@ REREGISTERED=0
 converge_key firewall CROWDSEC_FIREWALL_BOUNCER_KEY
 converge_key traefik CROWDSEC_BOUNCER_KEY
 
-# dpkg -s also answers for a package removed but not purged, whose unit
-# survives as a conffile under /etc/systemd/system while its binary does not.
-if ! dpkg-query -W -f='${Status}' "${PACKAGE}" 2>/dev/null | grep -q 'install ok installed' ||
-   [[ ! -x /usr/bin/crowdsec-firewall-bouncer ]]; then
-  # A source added by hand, or by an earlier run, means nothing to apt-cache
-  # until its index has been fetched.
-  if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1 &&
-     grep -rqsF packagecloud.io/crowdsec/crowdsec /etc/apt/sources.list /etc/apt/sources.list.d; then
-    apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} anyway." >&2
-  fi
-  if ! apt-cache show "${PACKAGE}" >/dev/null 2>&1; then
-    # The key stays armoured: apt reads a .asc keyring itself, through sqv or
-    # gpgv (methods/sqv.cc and apt-pkg/contrib/gpgv.cc at apt 3.0.3), so the
-    # steps need no gpg, which trixie's apt only suggests. The key is read as
-    # _apt (sources.list(5)), so its mode cannot be left to root's umask.
-    cat <<HAND
-
-apt finds no ${PACKAGE}: the CrowdSec package repository is not
-configured on this host, or its index for this release is empty. To add it by
-hand, with the distribution-neutral source, and then re-run this script:
-
-  sudo install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey |
-    sudo tee /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc >/dev/null
-  sudo chmod 0644 /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc
-  echo 'deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc] https://packagecloud.io/crowdsec/crowdsec/any/ any main' |
-    sudo tee /etc/apt/sources.list.d/crowdsec_crowdsec.list
-HAND
-    # Upstream's installer writes a source naming this host's release. For
-    # trixie packagecloud's index is empty and its InRelease answers 404
-    # (observed 2026-10-02), so that source installs nothing and fails every
-    # apt-get update after it, host-prep.sh's included.
-    if [[ "$(. /etc/os-release 2>/dev/null && echo "${VERSION_CODENAME:-}")" == trixie ]]; then
-      cat <<'TRIXIE'
-
-Upstream's installer is not offered on Debian 13: the source it writes names
-trixie, whose index is empty. The last command above replaces that source if
-an earlier run of the installer left one.
-TRIXIE
-      exit 1
-    fi
-    # Upstream's documented method is to pipe a script from the network into a
-    # root shell. That is a real supply-chain step, so it is never taken
-    # silently: confirm it, or add the repository as above.
-    cat <<'ASK'
-
-Or add it upstream's way, which runs a remote script as root:
-
-    curl -fsSL https://install.crowdsec.net | bash
-ASK
-    if [[ "${BOUNCER_ASSUME_YES:-}" != "1" ]]; then
-      read -r -p "Run it now? [y/N] " reply
-      [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
-    fi
-    curl -fsSL https://install.crowdsec.net | bash
-  fi
-  # The name is fixed above; the version is whatever the CrowdSec source serves,
-  # with no apt pin, and AGENTS.md §5 read the bouncer's behaviour at 0.0.36.
-  # --reinstall also puts back a binary deleted from an installed package.
-  # A package removed but not purged keeps this script's configuration; when
-  # the new version ships a changed default, dpkg asks which to keep and,
-  # without a terminal, fails ("end of file on stdin at conffile prompt", dpkg
-  # 1.22.22). Ours is kept, and is installed again below in any case.
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall \
-    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${PACKAGE}"
-  [[ -x /usr/bin/crowdsec-firewall-bouncer ]] ||
-    { echo "${PACKAGE} is installed, but /usr/bin/crowdsec-firewall-bouncer is not." >&2; exit 1; }
-fi
-
 # The package's own registration attempt looks for a local cscli and fails,
 # because CrowdSec runs in a container. The key comes from .env instead, the one
-# converge_key has just made sure the LAPI holds.
+# converge_key has just made sure the LAPI holds. Written before the package is
+# installed or moved: its postinst starts the bouncer on any configuration that
+# holds a key (debian/postinst at v0.0.38), and on a stale one, whose key the
+# LAPI no longer takes, that start fails and leaves the package unconfigured.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" bouncer >/dev/null
@@ -249,6 +183,63 @@ mkdir -p "$(dirname "${BOUNCER_CONF}")" /var/log/crowdsec
 CHANGED=1
 cmp -s "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}" 2>/dev/null && CHANGED=0
 install -m 0600 -o root -g root "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}"
+
+# The release is the one ../tools/host-packages.txt pins, which validate.sh
+# holds the template's keys to, moved only once that release's source is read;
+# held there, so that neither unattended-upgrades nor an upgrade by hand moves
+# it. Installed here rather than in the packages step, once the LAPI is up, the
+# .local refused and the configuration written, because the postinst starts
+# the bouncer. The packages step adds CrowdSec's repository.
+PIN="$("${ROOT}/../tools/host-packages.sh" "${ROOT}" --pin "${PACKAGE}")" ||
+  { echo "../tools/host-packages.txt names no release of ${PACKAGE} to install." >&2; exit 1; }
+# dpkg -s also answers for a package removed but not purged, whose unit
+# survives as a conffile under /etc/systemd/system while its binary does not.
+installed="$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "${PACKAGE}" 2>/dev/null || true)"
+# A start its postinst could not make leaves the package unpacked or half
+# configured, which apt cannot install again ("Internal Error, No file name",
+# apt 3.0.3): dpkg finishes it, on the configuration just written.
+if [[ "${installed}" == ?[FU]?" ${PIN}" ]]; then
+  echo "Finishing ${PACKAGE} ${PIN}, which an earlier run left unconfigured."
+  dpkg --configure --force-confdef --force-confold "${PACKAGE}"
+  installed="$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "${PACKAGE}" 2>/dev/null || true)"
+fi
+INSTALLED=0
+if [[ "${installed}" != "ii  ${PIN}" && "${installed}" != "hi  ${PIN}" ]] ||
+   [[ ! -x /usr/bin/crowdsec-firewall-bouncer ]]; then
+  # A source written by an earlier packages step means nothing to apt-cache
+  # until its index has been fetched.
+  if ! apt-cache show "${PACKAGE}=${PIN}" >/dev/null 2>&1; then
+    apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} ${PIN} anyway." >&2
+  fi
+  if ! apt-cache show "${PACKAGE}=${PIN}" >/dev/null 2>&1; then
+    cat >&2 <<NOSOURCE
+apt offers no ${PACKAGE} ${PIN}. The packages step adds CrowdSec's repository,
+signed by the key in ../tools/apt-keys, and this host's lists should then
+hold it:
+
+  make packages
+NOSOURCE
+    exit 1
+  fi
+  echo "Installing ${PACKAGE} ${PIN}, its pin (installed: ${installed:-none})."
+  # --reinstall also puts back a binary deleted from an installed package, and
+  # --allow-downgrades takes back to its pin one installed by hand past it: the
+  # template is read against the pin alone. The configuration is a conffile:
+  # dpkg asks which to keep when the package's differs from ours and, without
+  # a terminal, fails ("end of file on stdin at conffile prompt", dpkg
+  # 1.22.22). Ours, written above, is kept.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --allow-downgrades \
+    --allow-change-held-packages \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${PACKAGE}=${PIN}"
+  [[ -x /usr/bin/crowdsec-firewall-bouncer ]] ||
+    { echo "${PACKAGE} is installed, but /usr/bin/crowdsec-firewall-bouncer is not." >&2; exit 1; }
+  INSTALLED=1
+fi
+apt-mark hold "${PACKAGE}" >/dev/null
+# Its postinst has just started the bouncer on the configuration written above.
+if (( INSTALLED )) && systemctl is-active --quiet "${SERVICE}"; then
+  CHANGED=0 REREGISTERED=0
+fi
 
 # A restart empties the bouncer's table and fills it again from the LAPI, so
 # for that moment no ban is enforced in the kernel. It is paid for a changed

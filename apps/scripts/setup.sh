@@ -19,8 +19,9 @@ source "${ROOT}/scripts/lib.sh"
 # The media VM's order without its VPN and media steps: nothing here is
 # seeded before it starts, and no app is configured through its API after.
 # A first backup comes before the smoke test, which media's does not ask for.
-STEPS=(preflight env validate host firewall stack schedule backup smoke)
+STEPS=(packages preflight env validate host firewall stack schedule backup smoke)
 declare -A WHAT=(
+  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
   [preflight]="the tools, the docker group, and that .env describes this host"
   [env]="generate every empty secret in .env"
   [validate]="scripts/validate.sh"
@@ -31,7 +32,7 @@ declare -A WHAT=(
   [backup]="the first archive, so the smoke test finds one (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(env validate host firewall stack schedule)
+RELOAD_STEPS=(packages env validate host firewall stack schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -55,13 +56,25 @@ fi
 as_root() { sudo "$@"; }
 
 # --- steps ------------------------------------------------------------------
+# First: every later step runs something this installs. A changed pin moves
+# at the next make reload (../tools/host-packages.txt).
+step_packages() {
+  local tool
+  tool="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+  if [[ ! -x "${tool}" ]]; then
+    echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2
+    return 1
+  fi
+  as_root "${tool}" "${ROOT}"
+}
+
 step_preflight() {
   local missing=()
   for tool in docker nft python3 curl sudo ip; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
-    echo "Missing: ${missing[*]}. docs/02-install.md, section 1, installs them." >&2
+    echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
     return 1
   fi
   local v

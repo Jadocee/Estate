@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The standby's install order, in one place.
 #
-# Bringing the standby up means running ten steps in an order that matters:
-# Docker and the sb_dns bridge must exist before the firewall names the bridge;
+# Bringing the standby up means running eleven steps in an order that matters:
+# Docker's packages and the rest come first, at their pinned versions; Docker
+# and the sb_dns bridge must exist before the firewall names the bridge;
 # the firewall comes BEFORE the stack, the reverse of the gateway's order, so
 # that AdGuard's first-run setup wizard - which hands the resolver to whoever
 # completes it, with no login - is never reachable from the LAN, and the
@@ -29,6 +30,7 @@ source "${ROOT}/scripts/lib.sh"
 
 # name|needs root|description
 STEPS=(
+  "packages|yes|Docker's engine and plugins at their pins, held, and Debian's packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the AdGuard password"
   "preflight|no|Check for docker, compose, python3, curl and openssl; warn if nft or dig is missing"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
@@ -101,6 +103,18 @@ run() {
 }
 
 # --- steps ------------------------------------------------------------------
+
+# First: every later step runs something this installs. A changed pin moves
+# at the next make setup (../tools/host-packages.txt).
+step_packages() {
+  local tool
+  tool="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+  if [[ ! -x "${tool}" ]]; then
+    echo "    tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2
+    return 1
+  fi
+  run as_root "${tool}" "${ROOT}"
+}
 
 step_env() {
   if [[ -f .env ]]; then
