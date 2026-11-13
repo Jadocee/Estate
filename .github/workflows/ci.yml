@@ -17,10 +17,10 @@ concurrency:
 jobs:
   checks:
     name: ShellCheck and the estate's checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: ShellCheck 0.11.0, the version the scripts were last checked with
         run: |
@@ -46,14 +46,14 @@ jobs:
 
   validate:
     name: validate ${{ matrix.run }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         run: [standby, media, apps, personal, gateway, gateway-failover]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The tools validate.sh uses where it finds them
         run: |
@@ -71,10 +71,10 @@ jobs:
       # the release's own docker-compose-linux-x86_64.sha256. Older releases
       # leave create_host_path: false out of `docker compose config`, which
       # the gateway's and the media VM's bind checks read.
-      - name: Docker Compose v5.7.0, at its release's checksum
+      - name: Docker Compose v5.7.1, at its release's checksum
         env:
-          COMPOSE_VERSION: v5.7.0
-          COMPOSE_SHA256: 7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2
+          COMPOSE_VERSION: v5.7.1
+          COMPOSE_SHA256: af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
         run: |
           mkdir -p "${HOME}/.docker/cli-plugins"
           cd "${RUNNER_TEMP}"

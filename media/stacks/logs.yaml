@@ -8,12 +8,12 @@ services:
   # list, logs, stats and events, over mutual TLS on a pair only the gateway
   # and this VM hold. The agent does whatever a hub holding the pair asks,
   # start, stop, remove, exec, pull and prune among it, and checks nothing
-  # itself (internal/container/agent/server.go at v11.4.1), so it reaches
+  # itself (internal/container/agent/server.go at v11.4.2), so it reaches
   # Docker through dozzle-socket-proxy alone, which refuses every write.
   dozzle-agent:
     <<: *hardening
     # The hub's version: the gateway's make validate holds the two equal.
-    image: docker.io/amir20/dozzle:v11.4.1@sha256:915a5acf91b01bb4d11de1fde7e30d55646211240269e4404c03a6f71c5fc91e
+    image: docker.io/amir20/dozzle:v11.4.2@sha256:08cd5230e21e364241f3dcf26191f293166f7835654eb7e41168b9c685f0947b
     container_name: media-dozzle-agent
     profiles: [logs]
     command: ["agent"]

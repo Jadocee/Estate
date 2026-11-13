@@ -20,3 +20,18 @@ install by hand, its decision row says why the engine is pinned, and
 
 Run as the gateway's docs/records.md §7y records, in Debian 13.7 on amd64.
 Not run: on the Zero, on arm64 or on Raspberry Pi OS.
+
+## 2. Docker's packages moved with every host's — what was run, 2026-11-13
+
+The owner asked for everything at its newest release. The standby's AdGuard
+Home v0.107.80 and Unbound 1.26.2 are still current; its packages moved with
+every host's, containerd.io to 2.4.2-4, Buildx to 0.39.0 and Compose to 5.7.1
+(`../tools/host-packages.txt`), and its next `make setup` moves them, before
+the Pi's reload.
+
+Run as the gateway's docs/records.md §7z records, in Debian 13 on amd64: from
+empty, and from the previous pins, each moved in one run and held.
+`tests/validate.sh --strict --pull standby` under Compose 5.7.1 in Ubuntu
+26.04, as CI now runs it: exit 0, 18 OK, no FAIL.
+
+Not run: on the Zero, on arm64 or on Raspberry Pi OS.

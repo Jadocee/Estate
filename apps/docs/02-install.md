@@ -13,6 +13,7 @@ rest of `.env` has working defaults, or is generated.
 | An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted; without it, as its variable names alone, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
 | An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk; `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
 | An ntfy topic, or another alert URL, that someone is subscribed to | a failed backup, off-box push, drill or smoke test is reported there; while it is empty, only the VM's journal records one | `ALERT_URL` |
+| A way Wikimedia can reach whoever runs this SearXNG: an email address, as `mailto:`, or a web address | from 2026.11.12 SearXNG loads its Wikipedia, Wikidata and map engines only with one, which goes to Wikipedia and Wikidata alone in their User-Agent (docs/decisions.md); `make validate` fails while it is empty | `SEARXNG_CONTACT_URL` |
 | The VM's address, `192.168.0.21` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it; Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_APPS_HOST`; the router (the gateway's docs/05-router.md, section 1); the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
 
 ## 1. The VM
@@ -95,9 +96,10 @@ cp .env.example .env && chmod 600 .env
 $EDITOR .env
 ```
 
-Fill in the addresses, the paths and `COMPOSE_PROFILES`, and, if you want a
-copy off the VM, the backup section (docs/01-proxmox.md, section 4). Put your
-public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it: the `host` step
+Fill in the addresses, the paths, `COMPOSE_PROFILES` and
+`SEARXNG_CONTACT_URL`, and, if you want a copy off the VM, the backup
+section (docs/01-proxmox.md, section 4). Put your public key in
+`ADMIN_SSH_KEYS` as your `.pub` file holds it: the `host` step
 adds it to your `authorized_keys`, then turns password logins off, and
 without a key there they stay on and `make smoke` fails. Leave the two
 secrets empty: the `env` step generates each one.

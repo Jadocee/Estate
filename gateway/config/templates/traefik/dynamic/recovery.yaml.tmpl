@@ -3,7 +3,7 @@
 # the internet, the media VM's download clients above all, and need none of
 # the tools, so their requests are refused here by the connection's own
 # address: ClientIP reads it as home-only does, never from a header
-# (pkg/muxer/http/matcher.go L40-59 at v3.7.17). noop@internal answers 418.
+# (pkg/muxer/http/matcher.go L42-61 at v3.7.18). noop@internal answers 418.
 # Above the tools' own routers, whose priority is their rule's length, and
 # below the outpost's 1000, whose prefix leads to Authentik.
 http:

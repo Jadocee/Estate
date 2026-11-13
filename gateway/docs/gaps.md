@@ -169,7 +169,8 @@ docs/records.md; the rest are AGENTS.md's.
    plugin and Vector were re-verified at CrowdSec v1.8.1, v11.3.4, 2026.8.5,
    v3.7.16, plugin v1.8.1 and 0.60.0 when those pins moved (§7j), Dozzle
    again at v11.3.5 (§7q), the agent, Dozzle and Vector at v1.8.2, v11.4.0
-   and 0.61.0 (§7t), Traefik at v3.7.17 (§7u), and Dozzle at v11.4.1 (§7w);
+   and 0.61.0 (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and
+   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z);
    `check-tags.sh` watches each for its next stable release.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
@@ -680,7 +681,10 @@ docs/records.md; the rest are AGENTS.md's.
     from empty (§7q). At 2.5.9 (2026-11-03) `server/server.js` and the socket
     handlers changed only the module their response cache comes from;
     `server/client.js` is 2.5.8's, and the walk passed again, over 2.5.8's
-    data and from empty (§7u).
+    data and from empty (§7u). At 2.5.11 (2026-11-13) nothing under
+    `server/` changed but the embedded MariaDB's stop and its password
+    reset, which SQLite never reaches, and the walk passed again, over
+    2.5.9's data and from empty (§7z).
 27. **Squid's entrypoint repeats the end of its logs at every start.** The
     rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
     `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and

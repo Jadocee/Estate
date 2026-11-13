@@ -17,7 +17,7 @@ http:
           # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
           # browser sends it, and Homarr and Seerr are Next.js too, so it is
           # taken off every request here: an empty value deletes the header
-          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.17).
+          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.18).
           X-Prerender-Revalidate: ""
         customResponseHeaders:
           Server: ""
@@ -154,7 +154,7 @@ http:
     # and a policy that takes fonts from Kuma alone. Its page adds a font of
     # country flags from cdn.jsdelivr.net wherever the system draws none,
     # Windows above all (country-flag-emoji-polyfill 0.1.10's default
-    # address, called with none in dist/assets/index-KKUg83qb.js at 2.5.9),
+    # address, called with none in dist/assets/index-Drdrfx21.js at 2.5.11),
     # and no browser here reaches jsDelivr. There a flag shows as its two
     # letters.
     chain-status:

@@ -15,7 +15,9 @@
   semanticCommits: "disabled",
   commitMessageAction: "Move",
   labels: ["pins"],
-  dependencyDashboardTitle: "Pins: what Renovate proposes, and what waits",
+  dependencyDashboard: {
+    title: "Pins: what Renovate proposes, and what waits",
+  },
 
   // The stacks are included by each directory's compose.yaml, and named for
   // their concern, not compose*.yaml.

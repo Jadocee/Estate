@@ -65,7 +65,7 @@ CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/li
 KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
 # Rotation, not truncation: Traefik reopens its access log on USR1
-# (listenSignals and the access log's Rotate at v3.7.17), and copytruncate
+# (listenSignals and the access log's Rotate at v3.7.18), and copytruncate
 # loses whatever it writes between the copy and the truncation. Vector drains
 # the renamed file to its end; CrowdSec moves to the new file at the rename and
 # never reads what Traefik writes there before the USR1, so the postrotate
@@ -415,7 +415,7 @@ PUSHTIMER
   # which reads every byte of the newest copy and checks it against the
   # marker: what the push checked as it uploaded, asked again weeks later.
   # Twice a month, not once: its push monitor waits out the longest gap, 17
-  # days, and Uptime Kuma 2.5.9 holds a monitor's wait in one setTimeout,
+  # days, and Uptime Kuma 2.5.11 holds a monitor's wait in one setTimeout,
   # which Node runs at once past 24.8 days (server/model/monitor.js). The Pi's
   # clone is whole, so tools/ is beside this directory.
   cat >/etc/systemd/system/gateway-offbox-verify.service <<VERIFY

@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.17 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.7.18 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -671,7 +671,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:300` at v3.7.17). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:300` at v3.7.18). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application; anything else gets a redirect to sign in, a 401 or an error. The
@@ -1180,7 +1180,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.9 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.11 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-status`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the
@@ -1322,7 +1322,7 @@ traffic when the state is selected. Homepage asks Docker for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
 `GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
 which serves it to Dozzle, and its `Config.Env`
-is every container's environment, secrets included. Homepage v2.7.0 needs only
+is every container's environment, secrets included. Homepage v2.8.0 needs only
 the container list, whose health filters give each state, and one-shot stats. So
 the dashboard's proxy answers `GET /containers/json` and
 `GET /containers/{id}/stats?stream=false` and 403 to everything else
@@ -1354,7 +1354,7 @@ at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges`, and `gw_edge` alone with no published port. It answers
 `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
 gives any other `Host` 400 on the page and every API route (observed from v2.4.0
-to v2.7.0), which is what keeps a name some site rebinds to the Pi from
+to v2.8.0), which is what keeps a name some site rebinds to the Pi from
 reaching it from a browser at home. Up to v2.5.0 that check lived only in
 middleware, which Next.js skips for a request carrying the preview key every
 copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
@@ -1363,9 +1363,10 @@ repeats the check in each page and API handler, so the same request got 404
 and 400 there, and only the public files, the banner and the two summaries
 among them, still answered it. v2.7.0 runs that middleware as Next.js's
 proxy, in Node.js rather than the Edge sandbox, with the same check, and
-answered alike. Traefik takes `X-Prerender-Revalidate` off
-every request as well (`security-headers`), so such a request reaches no
-Next.js application behind it, Homarr's and Seerr's included. Its update
+answered alike; v2.8.0's `src/proxy.js` is v2.7.0's. Traefik takes
+`X-Prerender-Revalidate` off every request as well (`security-headers`), so
+such a request reaches no Next.js application behind it, Homarr's and
+Seerr's included. Its update
 check is off, since on, page loads ask `api.github.com` for its releases, at
 most every five minutes; `make check-tags` does that on demand. Its MCP
 endpoint stays off, as it is by default. `make smoke` asks for the tiles as
@@ -1378,8 +1379,8 @@ page once per start, and each rebuild, which the read-only root would not let
 it write back, logged one `Failed to update prerender cache for /en` warning.
 From v2.6.0 the page is rendered per request from the configuration, which a
 start reads into memory, so the health check asks only `/api/healthcheck`.
-Run at v2.6.0 and v2.7.0 with that check, the first request after a start, a
-restart and a kill read "Gateway", and no warning was logged. After
+Run at v2.6.0, v2.7.0 and v2.8.0 with that check, the first request after a
+start, a restart and a kill read "Gateway", and no warning was logged. After
 `make reload` changes a setting, a browser that has visited before finds the
 configuration's hash changed, has Homepage drop what it read, and reloads once
 by itself; a changed tile shows at the next request.

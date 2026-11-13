@@ -4162,3 +4162,49 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM. NVIDIA's packages stay out of the list: they need
   the card, Secure Boot's enrolment and a reboot (docs/01-proxmox.md,
   section 3).
+
+- **Every pin at its newest release, on 2026-11-13**, as the owner asked
+  for everything at its latest version. Moved: Tdarr to 3.08.00, built
+  upstream on 2026-11-13; Homarr to v2.12.0 of 2026-11-06; Seerr to v3.5.2
+  of 2026-11-12; Dozzle's agent to v11.4.2 with the gateway's hub;
+  Jellystat's Postgres to 18.7 of 2026-11-12; `config-render`'s Alpine to
+  its build of 2026-11-05; and to the newest builds under their tags,
+  Jellyfin 12.4.0, qBittorrent 5.3.0, Prowlarr 2.7.0, Radarr 6.4.4, Sonarr
+  4.0.20, Lidarr 3.1.6 and the base of the Bazarr 1.6.2 built here. Docker's
+  packages moved with every host's (the gateway's docs/records.md, section
+  7z). Tdarr, Seerr and Postgres are younger than the three days
+  `make check-tags` waits, and moved now as asked. `check-tags.sh` now holds
+  Postgres and Profilarr within their lines, as the personal VM's does
+  (docs/decisions.md). Read: each release's commits, or for Tdarr its
+  images (docs/decisions.md, each one's row), and every citation here
+  moved. Run, on a test host with Docker 29.9.2, removed afterwards, each
+  with the stack's flags:
+  - Tdarr 3.08.00 as built here, fresh: anonymous API calls refused 401 and
+    the key taken, the internal node registered, its status 3.08.00 on the
+    Rust server, its page's script naming no jsDelivr and Monaco's loader
+    answered as JavaScript. It logged errors only for the plugin
+    repository, which the test host could not fetch.
+  - Homarr v2.12.0 as built here: the build's test render now fills
+    `NGINX_USER`, which v2.12.0's `run.sh` substitutes, and the build
+    passed; from empty, healthy in 2 seconds through Node, as the stack
+    asks, a stranger sent to `/init`, its tree owned by 2000.
+  - Seerr v3.5.1 from empty, then v3.5.2 over its configuration: healthy,
+    as 2000 with no capability, nothing logged as an error or a warning.
+  - Jellystat 1.1.12 on Postgres 18.6 from empty, then on 18.7 over the same
+    data: 103 migrations at both, `isConfigured` answered, no error; among
+    the schema's 20 indexes none of the kinds 18.7's notes ask to be
+    rebuilt. Postgres's entrypoint is 18.6's byte for byte, and
+    `restore.sh`'s parse check now names 18.7.
+  - Each rebuilt linuxserver image, and Bazarr, from an empty `/config` as
+    2000 until the stack's health check passed: Jellyfin in 2 seconds,
+    qBittorrent in 2, Prowlarr in 3, Radarr in 5, Sonarr in 4, Lidarr in 4
+    and Bazarr in 16, each tree owned by 2000. Radarr and Lidarr logged only
+    that they could not reach servarr.com through the test host.
+  - Dozzle's agent v11.4.2 behind its proxy, beside the gateway's hub (the
+    gateway's docs/records.md, section 7z).
+  - `check-tags.sh`: Postgres 18.6 reported as an update to 18.7, Profilarr
+    v1.1.5 current.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    now runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM, its card or its disks; `homarr.sh` against v2.12.0,
+  the stand-in house and Jellyfin's plugins.

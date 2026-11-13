@@ -6,7 +6,7 @@ x-hardening: &hardening
 services:
   ghostfolio:
     <<: *hardening
-    image: docker.io/ghostfolio/ghostfolio:3.98.0@sha256:899698d95d07c9665c082e5db4e54d8f81c0686ed2ffa9c24d8021e9b5b7c646
+    image: docker.io/ghostfolio/ghostfolio:3.99.0@sha256:6aeba7b9df7a18bc4f39810444b1f18af012a7fe323cec20640b7c28661fc47c
     container_name: personal-ghostfolio
     # Its image runs as node (1000) and writes nothing outside /tmp, where
     # Node keeps its compile cache: migrations, seed and server all run as
@@ -15,7 +15,7 @@ services:
     # As upstream's own Compose file runs it: tini as PID 1 reaps whatever
     # the entrypoint's npx leaves and hands the stop signal on. From 3.79.0
     # Node also handles SIGTERM itself, letting open requests and the queue's
-    # running jobs finish (main.ts at 3.98.0); a minute for that, as upstream
+    # running jobs finish (main.ts at 3.99.0); a minute for that, as upstream
     # asks, where Docker's ten seconds would end a long job in SIGKILL.
     init: true
     stop_grace_period: 1m
@@ -47,7 +47,7 @@ services:
       # Sign-in through Authentik. The three endpoints are given, so nothing
       # is discovered: from the issuer alone, every release asks for
       # discovery at start and exits when the Pi does not answer (auth.module
-      # at 3.98.0), though since 3.75.0 it no longer doubles the issuer's
+      # at 3.99.0), though since 3.75.0 it no longer doubles the issuer's
       # trailing slash. OIDC_ISSUER is still needed: the ID token's iss must
       # equal it exactly, slash included.
       ENABLE_FEATURE_AUTH_OIDC: "true"
@@ -69,11 +69,16 @@ services:
       # service's paywall in front of this one.
       ENABLE_FEATURE_STATISTICS: "false"
       ENABLE_FEATURE_SUBSCRIPTION: "false"
-      # Off by default at 3.98.0, and written down because upstream means to
+      # Off by default at 3.99.0, and written down because upstream means to
       # turn it on once it leaves experimental (configuration.service.ts): on,
       # /mcp takes an access a member grants as a lasting key to the
       # portfolio.
       ENABLE_FEATURE_MCP: "false"
+      # New at 3.99.0, off by default, and written down for the same reason
+      # (configuration.service.ts): on, /.well-known serves OAuth's discovery
+      # documents for /mcp, naming Ghostfolio as an authorisation server of
+      # its own (oauth-metadata.controller.ts).
+      ENABLE_FEATURE_MCP_OAUTH: "false"
     ports:
       - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:3333:3333
     # Pinned rather than resolved, so the token exchange goes to the Pi
@@ -107,7 +112,7 @@ services:
     <<: *hardening
     # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
     # there is data, not a tag.
-    image: docker.io/library/postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+    image: docker.io/library/postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73
     container_name: personal-ghostfolio-db
     # The data directory belongs to the stack's account like every other
     # tree, so the backup and a restore need no second owner. As that

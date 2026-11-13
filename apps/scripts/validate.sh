@@ -128,6 +128,18 @@ for k, v in env.items():
     if "example.com" in v:
         fail(f"{k} still holds the example's placeholder")
 
+# Wikimedia's policy asks every client for a way to reach its operator, and
+# SearXNG loads its Wikipedia engine only with one (setup() in
+# searx/engines/wikipedia.py at 2026.11.12-de722ab1b), which the smoke test
+# searches through. It strips a mailto: before sending it.
+contact = env.get("SEARXNG_CONTACT_URL", "")
+if not contact:
+    fail("SEARXNG_CONTACT_URL is empty - SearXNG loads its Wikipedia engine only with a contact for Wikimedia:"
+         " mailto:<address> or an https:// address (.env.example)")
+elif not re.fullmatch(r"mailto:[^@\s]+@[^@\s]+\.[^@\s]+|https://[^\s]+", contact):
+    fail(f"SEARXNG_CONTACT_URL is {contact!r}, neither mailto:<address> nor an https:// address - Wikimedia"
+         " reads it as the way to reach whoever runs this instance")
+
 # SearXNG and changedetection.io write it into the links they hand out,
 # https://search.<DOMAIN>/ and https://watch.<DOMAIN>/, and the gateway routes
 # those names: a scheme, a path or a port in it breaks every one.
@@ -461,6 +473,15 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
             if key == "secret_key":
                 fail(f"{SETTINGS} sets {path} - a secret in git; SEARXNG_SECRET in .env is SearXNG's, and wins over"
                      " the file")
+        # A space, which searxng_useragent takes before general.contact_url and
+        # then strips (searx/utils.py at 2026.11.12-de722ab1b). Empty, the
+        # User-Agent of every engine that names itself carries
+        # SEARXNG_CONTACT_URL; any other value names this instance to them all.
+        outgoing = settings.get("outgoing") if isinstance(settings.get("outgoing"), dict) else {}
+        if outgoing.get("useragent_suffix") != " ":
+            fail(f"{SETTINGS} sets outgoing.useragent_suffix to {outgoing.get('useragent_suffix')!r}, not a single"
+                 " space - SearXNG would send SEARXNG_CONTACT_URL, or that suffix, to every engine that names"
+                 " itself, not the contact to Wikipedia and Wikidata alone")
 
 # PrivateBin: a PHP INI file, read by parse_ini_file. PHP 8.5, in the pinned
 # image, keeps the last of a key given twice, which this parser refuses, and

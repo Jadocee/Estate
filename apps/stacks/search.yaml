@@ -14,7 +14,7 @@ services:
     # images/searxng/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled; setup.sh's stack step and
     # make build build it, in seconds when nothing changed.
-    image: apps-searxng:2026.11.5-3e95f6cd2
+    image: apps-searxng:2026.11.12-de722ab1b
     build:
       context: ../images/searxng
     pull_policy: never
@@ -45,6 +45,9 @@ services:
       # The address the household's browsers use, so the links SearXNG
       # writes - its OpenSearch description among them - name it and https.
       SEARXNG_BASE_URL: https://search.${DOMAIN:?DOMAIN must be set in .env}/
+      # Wikimedia's contact for this instance, which its Wikipedia engine
+      # needs to load; .env.example says where it goes.
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:?SEARXNG_CONTACT_URL must be set in .env}
       # Its entrypoint would chown both directories as root; as 977 it only
       # warns, and this says it should not try.
       FORCE_OWNERSHIP: "false"
