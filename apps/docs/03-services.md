@@ -116,6 +116,11 @@ relies on, spelled out:
   Tor alone, which this VM does not run.
 - Its key, `SEARXNG_SECRET`, signs the image proxy's links. It comes from
   `.env`, and the file holds no secret.
+- Its contact, `SEARXNG_CONTACT_URL`, also from `.env`, is the address
+  Wikimedia's User-Agent policy asks for: Wikipedia and Wikidata are sent
+  it, and every other engine that names itself SearXNG's name and version
+  alone, since `outgoing.useragent_suffix` is a single space. Without it
+  SearXNG loads neither engine, nor OpenStreetMap's.
 
 Every member's preferences live in a cookie of that browser's, and SearXNG
 logs no query; the gateway's `searxng` router writes no access log. The

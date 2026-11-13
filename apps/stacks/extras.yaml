@@ -138,7 +138,7 @@ services:
     # two together. Compose never pulls it by this name: make build and
     # setup's stack step take it from the estate's registry where CI built it
     # from these files, or build it (../tools/images.sh).
-    image: apps-changedetection:0.70.2
+    image: apps-changedetection:0.70.3
     build:
       context: ../images/changedetection
     pull_policy: never
@@ -146,7 +146,7 @@ services:
     profiles: [watch]
     # Root in its image, with no account of its own and no PUID. As the
     # stack's account it needs to write the datastore and nothing else
-    # (tested at 0.70.2).
+    # (tested at 0.70.2 and 0.70.3).
     user: ${PUID}:${PGID}
     init: true
     read_only: true
@@ -177,7 +177,7 @@ services:
       # for it, at /.well-known/oauth-* and /oauth/*, are not registered at
       # all. Without this both are one switch in its settings from open,
       # with a read-only mode that asks no sign-in (flask_app.py and
-      # blueprint/mcp at 0.70.2).
+      # blueprint/mcp at 0.70.3).
       DISABLE_MCP: "true"
       # Its default is DEBUG.
       LOGGER_LEVEL: INFO
@@ -187,11 +187,12 @@ services:
       - ${VM_APPS_HOST}:8086:5000
     # It fetches the pages it watches, plainly, without a browser: a page
     # that needs JavaScript would need a Playwright browser beside it, which
-    # this stack does not run. At 0.70.2 it also fetches without checking an
-    # HTTPS page's certificate (verify=False in content_fetchers/requests.py,
-    # which no setting changes), so a page served by anyone on the path, or
-    # by whatever answers for the site's name, is recorded, and notified, as
-    # the site's (AGENTS.md section 7).
+    # this stack does not run. Upstream's fetcher takes any HTTPS page's
+    # certificate at 0.70.3 (verify=False in content_fetchers/requests.py,
+    # which no setting changes); the image built here checks it against its
+    # own CA bundle, so a page served by anyone on the path, or by whatever
+    # answers for the site's name, is refused rather than recorded and
+    # notified as the site's (images/changedetection).
     networks:
       - direct
     # The image has no wget or curl. / answers, or redirects to the sign-in

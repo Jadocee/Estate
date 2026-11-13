@@ -1471,3 +1471,35 @@ Read, not run:
   engine moved within a minor release and across one under running
   containers, each refusal, and Debian's `docker.io` replaced on request.
   Not run: on this VM.
+
+- **Every pin at its newest release, on 2026-11-13**, as the owner asked:
+  SearXNG to 2026.11.12-de722ab1b of 2026-11-12 and changedetection.io to
+  0.70.3 of 2026-11-09, each rebuilt here. Docker's packages moved with
+  every host's (the gateway's docs/records.md, section 7z); PrivateBin,
+  ConvertX and the three tools are current. SearXNG is younger than the
+  three days `make check-tags` waits, and moved now as asked. From
+  2026.11.12 its Wikipedia, Wikidata and OpenStreetMap engines need
+  `general.contact_url`: `SEARXNG_CONTACT_URL` in `.env`, required, with
+  `outgoing.useragent_suffix` a single space so that Wikimedia alone is sent
+  it, as the owner chose (docs/decisions.md). Two statements that
+  changedetection.io takes any certificate, in `stacks/extras.yaml` and
+  docs/04-security.md, had been wrong since the image built here began
+  checking them on 2026-11-06, and now say what it does. Run, on a test host
+  with Docker 29.9.2, removed afterwards, each with the stack's flags:
+  - SearXNG as built here, with `mailto:household@example.org`: healthy in
+    2 seconds and every engine loaded; Wikipedia's and Wikidata's
+    User-Agent `SearXNG/2026.11.12+de722ab1b household@example.org`, every
+    other engine that names itself `SearXNG/2026.11.12+de722ab1b` alone; its
+    first fetch of the tracker rules asked GitHub. Without the contact, the
+    Wikipedia, Wikidata and OpenStreetMap engines refused to load, which
+    `validate.sh` now fails first. No search reached Wikimedia: it would have
+    carried the test's contact.
+  - changedetection.io 0.70.3 as built here, from empty as 2000: healthy in
+    2 seconds, no watch of its own, `/mcp/v1` and the OAuth discovery 404,
+    `verify=True` twice in its fetcher, and a watch on an HTTPS stand-in
+    under a self-signed certificate refused, `CERTIFICATE_VERIFY_FAILED`,
+    with nothing recorded. `ALLOW_IANA_RESTRICTED_ADDRESSES` was true for
+    that run alone, since the stand-in's address is private.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    now runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search through Wikipedia.

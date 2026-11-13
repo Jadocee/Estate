@@ -1927,3 +1927,34 @@ every run.
   engine moved within a minor release and across one under running
   containers, each refusal, and Debian's `docker.io` replaced on request.
   Not run: on this VM.
+
+- **Every pin at its newest release, on 2026-11-13**, as the owner asked:
+  Ghostfolio to 3.99.0 of 2026-11-07 and its Postgres to 18.7 of
+  2026-11-12; Wallos to 5.11.1 of 2026-11-07, rebuilt here; the household
+  job's Node to 26.13.1 of 2026-11-11, a security release, and its lock file
+  to the newest releases its ranges admit, better-sqlite3 13.1.1,
+  @bufbuild/protobuf 2.17.0 and es-toolkit 1.53.2. Docker's packages moved
+  with every host's (the gateway's docs/records.md, section 7z); Actual,
+  linkding, Monica, its MariaDB, Valkey and openGym are current. Postgres and
+  Node are younger than the three days `make check-tags` waits, and moved
+  now as asked. Ghostfolio's new `ENABLE_FEATURE_MCP_OAUTH` is written down
+  as false, and `validate.sh` holds it there. Run, on a test host with
+  Docker 29.9.2, removed afterwards, each with the stack's flags:
+  - Ghostfolio 3.98.0 on Postgres 18.6 from empty, 132 migrations, then
+    3.99.0 on 18.7 over the same data: its one migration applied, healthy in
+    7 seconds, `/.well-known/oauth-authorization-server` and `/mcp` 404, no
+    warning or error logged; among the schema's 73 indexes none of the kinds
+    18.7's notes ask to be rebuilt.
+  - Wallos 5.10.4 as built at HEAD from empty, an account registered, then
+    5.11.1 as built here over its database: the migrations to 000068
+    applied, folders and a paid date among them; at both the sign-in page
+    offered Authentik alone, with no password field, and a posted password
+    was refused; the logo search asks GitHub; the database is 2000's. Only
+    the update check failed, for want of the internet.
+  - The household job's image, `personal-household:26.11.0`, on Node
+    26.13.1 with better-sqlite3 13.1.1 and SQLite 3.54.1, built with the
+    test host's proxy certificate added for `npm ci` alone: the harness's 52
+    tests passed.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    now runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM.

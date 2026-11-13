@@ -164,13 +164,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.11.1). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.12.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.11.1 has none
+  switch and the snapshot download from Homarr's search, and v2.12.0 has none
   of them; `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -220,7 +220,7 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would; `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware, as v2.11.1's, loads only the
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.12.0's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
   here; the stack still grants none, the global permission being all the
   owner's split needs. It also refuses that permission for any other group,

@@ -114,11 +114,13 @@ docker run --rm docker.io/library/alpine:3.24.4 nc -z -w 5 192.168.0.2 443  # mu
   naming it reaches the router from inside; what refuses the VM there is
   the router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
   docs/05-router.md, section 11).
-- **changedetection.io takes any certificate.** At its pin it fetches HTTPS
-  without checking the certificate, so whoever is on the path to a watched
-  site, or answers for its name, can serve a page it records and notifies
-  as the site's (AGENTS.md section 7). The firewall still keeps that fetch
-  off every address at home.
+- **changedetection.io checks certificates only as built here.** Upstream's
+  fetcher takes any certificate at its pin; the image built here checks
+  each against the CA bundle it carries, so a page whose certificate fails
+  is refused and nothing it served is recorded or sent
+  (images/changedetection; docs/gaps.md, item 26). Upstream's image run
+  instead would take any certificate again. The firewall keeps every fetch
+  off every address at home either way.
 - **The search engines see the home's address**, and a household is small.
   SearXNG keeps the devices out of it, not the house (AGENTS.md section 5).
   A search typed with no Authentik session may be logged once on the

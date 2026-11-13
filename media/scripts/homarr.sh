@@ -97,7 +97,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.11.1: the
+# What this script can converge, from Homarr's own definitions at v2.12.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -665,7 +665,7 @@ def load():
                     place[layout] = [x + n % per * w, y + n // per * h, w, h]
                 # From v2.9.0 an app opens by openIn, and a save rewrites the
                 # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app.ts at v2.11.1).
+                # (packages/validation/src/app.ts at v2.12.0).
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
@@ -890,7 +890,7 @@ def bootstrap():
         api.m("apiKeys.delete", {"apiKeyId": key["id"]})
     # A key that writes, as the converge does. From v2.11 the call takes an
     # object or nothing, and refuses the null a call without one sends
-    # (packages/api/src/router/apiKeys.ts at v2.11.1); before, it took none.
+    # (packages/api/src/router/apiKeys.ts at v2.12.0); before, it took none.
     key = (api.m("apiKeys.create", {"readOnly": False}) or {}).get("apiKey", "")
     if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
         fail("Homarr made no API key of the form it should")
@@ -1002,7 +1002,7 @@ def header_part(api, want):
         fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
         return None, []
     # Each file uploaded, as {id, url} from v2.9.0, its ID alone before
-    # (packages/api/src/router/medias/media-router.ts at v2.11.1).
+    # (packages/api/src/router/medias/media-router.ts at v2.12.0).
     ids = api.upload(want["media"], want["type"], content) or []
     made = ids[0]["id"] if len(ids) == 1 and isinstance(ids[0], dict) and isinstance(ids[0].get("id"), str) else ""
     # The ID goes into the CSS, so it must be what createId makes.
@@ -1073,7 +1073,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.11.1), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.12.0), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
@@ -1090,7 +1090,7 @@ def assistant_part(api):
 
 def widgets_part(api):
     # Homarr seeds its sample custom widgets by id and puts back any that is
-    # missing at each start (seedDefaultCustomWidgetsAsync at v2.11.1). A copy
+    # missing at each start (seedDefaultCustomWidgetsAsync at v2.12.0). A copy
     # stored by upstream's image names jsDelivr, so it is removed, and the
     # next start seeds it again from the image built here, its addresses
     # Homarr's own (images/homarr). One someone made that names jsDelivr is

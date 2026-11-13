@@ -545,13 +545,13 @@ unless one is added by hand like the other partner (§5).
 `fonts-self`, a `Content-Security-Policy` of `font-src 'self' data:`. Kuma's
 page adds a font of country flags wherever the system draws none, Windows
 above all, from `cdn.jsdelivr.net` (country-flag-emoji-polyfill 0.1.10's
-default address, called with none in `dist/assets/index-KKUg83qb.js` at
-2.5.9), and no browser here reaches jsDelivr. So Kuma is built here
+default address, called with none in `dist/assets/index-Drdrfx21.js` at
+2.5.11), and no browser here reaches jsDelivr. So Kuma is built here
 (`images/uptime-kuma`, §5) with that address made its own
 `/assets/TwemojiCountryFlags.woff2`, the copy upstream's image carries in
 `node_modules`, and the policy stays as the guard: a font from anywhere
 else is refused before it is asked for. Verified on 2026-11-03 in Chromium
-with Windows's emoji drawing simulated, through Traefik v3.7.17: upstream's
+with Windows's emoji drawing simulated, through Traefik v3.7.17: upstream's <!-- not a pin -->
 image had its font refused, with nothing sent, and asked jsDelivr on Kuma's
 own port; the image built here drew its flags from Kuma, no other host
 asked and nothing refused. `validate.sh` fails the `status` router on any
@@ -625,7 +625,7 @@ updates that row in the same commit.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.8.1 source, every Vector key against 0.61,
-  every Dozzle key against v11.4.1's `internal/cli/args.go`, the CrowdSec agent's against
+  every Dozzle key against v11.4.2's `internal/cli/args.go`, the CrowdSec agent's against
   v1.8.2, Authentik's forward-auth surface against 2026.8.5, every Unbound
   option against 1.26.2, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy
@@ -643,7 +643,7 @@ updates that row in the same commit.
   stanza against
   logrotate 3.22.0, trixie's, every favonia/cloudflare-ddns setting against
   1.18.0's source and a Cloudflare API stand-in, and every Traefik static and
-  dynamic option against v3.7.17, run as well as read; an option the software
+  dynamic option against v3.7.18, run as well as read; an option the software
   silently ignores is indistinguishable from one that works — which is how a
   Redis container ran here for a version of Authentik that had stopped using
   one.

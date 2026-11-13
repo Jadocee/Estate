@@ -85,7 +85,7 @@ for dump in "${scratch}"/postgres/*.dump; do
   # (docker/cli v29.6.2, run.go). Any other status, pg_restore missing or
   # killed among them, leaves the dump unread.
   rc=0
-  docker run --rm -v "${dump}:/dump:ro" --network none docker.io/library/postgres:18.6-alpine \
+  docker run --rm -v "${dump}:/dump:ro" --network none docker.io/library/postgres:18.7-alpine \
     sh -c 'pg_restore --file=/dev/null /dump; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' || rc=$?
   case "${rc}" in
     0) echo "postgres: $(basename "${dump}") parses" ;;

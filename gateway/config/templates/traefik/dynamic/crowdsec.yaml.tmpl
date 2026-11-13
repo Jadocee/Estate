@@ -72,7 +72,7 @@ http:
           # forwardedHeadersTrustedIPs is deliberately absent. No entry point
           # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
           # caller before any middleware runs (forwarded_header.go:117-120 at
-          # v3.7.17) and the plugin judges the TCP peer, as lan-only does. The
+          # v3.7.18) and the plugin judges the TCP peer, as lan-only does. The
           # option names X-Forwarded-For entries to skip, not callers allowed
           # to send one (pkg/ip/ip.go:96-116 at plugin v1.8.1): were the header
           # ever let through, any caller could name a WG_SUBNET address and pass

@@ -2359,3 +2359,126 @@ Not run: any of it on a Raspberry Pi, arm64 or Raspberry Pi OS, or with the
 real LAPI. NVIDIA's packages on the media VM stay out of the list: they need
 the card, Secure Boot's enrolment and a reboot, which its docs/01-proxmox.md,
 section 3, leaves to a person.
+
+## 7z. Every pin at its newest release — what was run, 2026-11-13
+
+The owner asked on 2026-11-13 for everything to be updated to its latest
+version, and every pin in the estate was surveyed against its newest release.
+This repository's moved: Traefik to v3.7.18 of 2026-11-09, Dozzle to v11.4.2
+of 2026-11-08, Homepage to v2.8.0 of 2026-11-11 and Uptime Kuma to 2.5.11 of
+2026-11-12, each publishing linux/arm64, and three tags to their newest
+builds: `postgres:18-alpine`, now PostgreSQL 18.7 of 2026-11-12,
+`alpine:3.24`, built 2026-11-05, and `ubuntu/squid:7.2-26.04_edge`, built
+2026-11-13. The standby's AdGuard Home and Unbound are still current. For
+every host `../tools/host-packages.txt` moved containerd.io to 2.4.2-4, 2.4.2
+rebuilt on Go 1.27.4 on 2026-11-12, and Buildx and Compose to 0.39.0 and
+5.7.1 of 2026-11-11, CI's Compose with them; CI's `actions/checkout` moved
+from the floating `v5` to v7.0.1, pinned by its commit; every workflow's
+runner from Ubuntu 24.04 to 26.04, generally available since 2026-09-17; and
+Renovate to 44.237.3, built on 2026-11-13. Eight of these are younger than
+the three days Renovate waits — Homepage, Kuma, PostgreSQL 18.7, Squid's
+build, containerd.io, Buildx, Compose and Renovate itself — and moved now
+because the owner asked for every pin now. The VMs' moves are in their own
+records.
+
+Read:
+
+- **Traefik v3.7.18**, §5's row: a `Host` argument is now held to a name or
+  an address, path parameters on dot-segments are cleaned before routing, and
+  `compress` reads an upper-case weight and bounds zstd's window; the rest
+  needs what this stack does not run. Every citation was re-read and moved,
+  `matcher.go`'s two lines down, and `validate.sh` reads the outpost's `Host`
+  arguments by the matcher's new pattern.
+- **Dozzle v11.4.2**, §5's row: one new setting, which Dozzle ignores here,
+  and a Docker config's registry login for pulls and the image check, both
+  off; no new Docker call.
+- **Homepage v2.8.0**, §5's row: widget fixes and options; its `Host` check,
+  icon resolution and health check are v2.7.0's.
+- **Uptime Kuma 2.5.10 and 2.5.11**, §5's row: dependency updates and the
+  embedded MariaDB's, which SQLite never reaches; no migration.
+- **PostgreSQL 18.7**: 53 CVEs fixed, use-after-frees, buffer overruns in
+  text search and privilege checks among them, and index fixes whose notes
+  ask for a `REINDEX` of btree indexes on unbounded `bpchar` columns, of
+  `gist_trgm_ops` indexes, and of any GIN index a multi-pass `VACUUM` may
+  have left pointing at the wrong rows. The image's entrypoint is 18.6's byte
+  for byte, so what `restore.sh`'s notes record of 18.6 holds.
+- **Docker's packages**: containerd.io 2.4.2-4 is 2.4.2 rebuilt on Go 1.27.4
+  (its packaging changelog); Compose 5.7.1 checks the OCI manifests it
+  fetches against their digests, keeps a cache entry whole when replacing it
+  fails and checks a Git commit out aside, on Go 1.27.4; Buildx 0.39.0 fixes
+  Bake's filesystem entitlement checks and carries BuildKit 0.34.2.
+- **`actions/checkout` v7.0.1**: v6 keeps the token it persists in a file of
+  its own rather than `.git/config`, and v7 refuses a fork's pull request
+  under `pull_request_target` and `workflow_run`; no workflow here reads the
+  token from `.git/config` or runs on either event.
+- **Renovate 44.237.3**: `--strict` validation asked for one migration,
+  `dependencyDashboardTitle` to `dependencyDashboard.title`, now made.
+- **Ubuntu 26.04's runner image**: nftables 1.1.6, keepalived 2.3.4, Python
+  3.14 and PyYAML 6.0.3, nearer the hosts' Debian 13 than 24.04's.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Traefik v3.7.17, then v3.7.18**, on this tree's configuration rendered
+  from `tests/fixtures/gateway.env`, on the host's network so that the plugin
+  came from `plugins.traefik.io`, with stand-ins for CrowdSec's LAPI, a ban
+  on 127.0.0.2 in its stream, for its AppSec component, refusing one path,
+  and for a backend. Test-only: the API on loopback, an entry point with
+  three routers to the backend, through `compress`, through `crowdsec` and
+  through nothing, and ACME pointed at a closed port. Each tag: 45 routers,
+  39 services and 20 middlewares, every one enabled with no error; the plugin
+  loaded; the same error and warning lines, the Docker provider's and ACME's
+  for want of either. Gzip, Brotli and zstd each answered, a zstd body
+  decoded, and weights of 0 in either case gave none; 127.0.0.1 passed the
+  bouncer, 127.0.0.2 got 403, and AppSec's refusal 403. A search on
+  `searxng`'s router, refused by `lan-only`, wrote no line, while the
+  redirect and the test routers wrote theirs, and no ping wrote one. One
+  answer differed: `/x/..;/big.txt` and `/;/big.txt` reached the backend as
+  sent on v3.7.17, 404, and as `/big.txt` on v3.7.18, 200.
+- **Dozzle v11.4.1, then v11.4.2**, as the hub beside the media VM's agent,
+  each behind its own proxy with this tree's allowlist, logging at info for
+  the run, the agent given a host id of its own, since both shared the test
+  host's daemon: both healthy, both hosts listed with their containers, a
+  ticking container's log read through each, its inspection 200, and from
+  each proxy the same calls with the same answers, `/networks` and
+  `/system/df` refused 403 among them.
+- **Homepage v2.8.0** with the stack's flags on its rendered configuration:
+  healthy; "Gateway" on the first request after a start, a restart and a
+  kill; no warning logged; a foreign `Host` 400 on the page and the API.
+- **Uptime Kuma**, from scratch copies of HEAD's tree and this one with the
+  contract `.env`, the service alone under Compose: 2.5.9 as built at HEAD
+  converged from empty and checked clean; 2.5.11 over its volume converged
+  with nothing to change and checked clean, after a `--check` sent before it
+  had started exited 2, as the script says it does; a push for
+  `gateway-backup` exited 0 and one for a job nothing declares 1; Node
+  22.23.5, uid 1000, nothing logged as an error. From empty, 2.5.11 converged
+  and checked clean, the volume taken over by uid 1000.
+- **Authentik 2026.8.5 on PostgreSQL 18.7**, from empty with the stack's
+  variables: ready in 91 s after 777 migrations, and among 827 indexes none
+  of the kinds 18.7 asks to be rebuilt — no btree on an unbounded `bpchar`
+  column, no GIN and no `gist_trgm_ops` index.
+- **`alpine:3.24`'s new build** ran `scripts/render.sh` as `config-render`
+  does: 26 files, those of a render on the host but for comments.
+- **`ubuntu/squid:7.2-26.04_edge`'s new build**, Squid 7.7 as before, parsed
+  the rendered configuration with the old build's 11 warnings and no other.
+- **`tools/host-packages.sh`** for the media VM, in Debian 13: from empty,
+  the six pins installed and held and the floors met; from HEAD's pins,
+  containerd.io, Buildx and Compose moved in one run and held, a second run
+  moved nothing, and `--check` gave seven OK lines.
+- **Renovate 44.237.3** on a copy of this tree: `--strict` validation passed
+  after the migration; a local extract resolved the dashboard enabled under
+  its title, and found 56 images in 25 Compose files, ten Dockerfiles, seven
+  Actions references, the household job's two npm entries, and eleven by this
+  repository's own managers: the plugin, Renovate's image, the seven host
+  packages and ShellCheck twice.
+- **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
+  workflow installs: ShellCheck over every script, clean;
+  `tools/estate.py check`, every check OK; and `tests/validate.sh --strict
+  --pull` for all six runs under Compose 5.7.1, each exit 0 with no FAIL,
+  this one 110 OK and with failover 113.
+
+Changed with it: §5's rows for each, the gaps that name the versions their
+audits reached, and the citations of every file that moved.
+
+Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
+Authentik's sign-in, Let's Encrypt and HTTP/3 through Traefik; Kuma's walk
+through the UI's own socket events, and `heartbeat.sh`.

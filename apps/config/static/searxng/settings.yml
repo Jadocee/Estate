@@ -5,7 +5,7 @@
 # relies on, the latter spelled out so that an upstream change of default
 # cannot quietly undo it.
 # Option names are the pinned release's (searx/settings_defaults.py and
-# searx/settings.yml at 2026.10.23-629368e40).
+# searx/settings.yml at 2026.11.12-de722ab1b).
 #
 # No secret lives here. server.secret_key comes from SEARXNG_SECRET and
 # server.base_url from SEARXNG_BASE_URL, which Compose sets from .env and
@@ -23,6 +23,19 @@ use_default_settings:
       - devicons
       - lucide
       - selfhst icons
+
+outgoing:
+  # A single space. general.contact_url, SEARXNG_CONTACT_URL in .env, is the
+  # contact Wikimedia's policy asks for, and SearXNG puts it in the
+  # User-Agent of every engine that names itself unless this suffix is set,
+  # taking the suffix first and then stripping it (searxng_useragent in
+  # searx/utils.py at 2026.11.12-de722ab1b). Set to a space, those engines,
+  # Marginalia, BASE, Unsplash, Photon, Sourcehut, the Arch wiki, Reader
+  # Funded and Keenable, send SearXNG's name and version alone, as before
+  # 2026.11.12, and the contact reaches Wikipedia and Wikidata alone, whose
+  # engines pass it themselves. OpenStreetMap's needs it set to load, and
+  # sends the usual browser User-Agent.
+  useragent_suffix: " "
 
 search:
   # 0 none, 1 moderate, 2 strict. Each browser can choose its own in

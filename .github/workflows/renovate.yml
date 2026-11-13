@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   renovate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - name: RENOVATE_TOKEN is set
@@ -50,4 +50,4 @@ jobs:
           docker run --rm \
             -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_REPOSITORIES -e RENOVATE_ONBOARDING \
             -e RENOVATE_REQUIRE_CONFIG -e RENOVATE_ALLOWED_COMMANDS -e LOG_LEVEL \
-            ghcr.io/renovatebot/renovate:44.206.2@sha256:d515a99f5d14d1c62b792ee61339d165dd9d20ee82ca9d5379daf639050bab51
+            ghcr.io/renovatebot/renovate:44.237.3@sha256:2f8e7e452e276cf21fa644a6aee470f720f3351b26e423625113fed06d3a65ef

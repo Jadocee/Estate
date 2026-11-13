@@ -71,11 +71,13 @@ MIN_AGE = int(sys.argv[2])
 NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 CREATED = "org.opencontainers.image.created"
 
-# Pins held on purpose. The reason is also beside the pin in its stack file
-# and in AGENTS.md section 5.
+# Pins held on purpose, each within a release line: a candidate in it is
+# reported like any other, and one beyond it is shown and not counted, as
+# personal/ holds its pins and renovate.json5 its majors. The reason is also
+# beside the pin in its stack file and in AGENTS.md section 5.
 HELD = {
-    "docker.io/library/postgres": "a major is a pg_upgrade once there is data, not a tag",
-    "docker.io/santiagosayshey/profilarr": "V2 is published but upstream calls it a closed beta",
+    "docker.io/library/postgres": ("18.", "a major is a pg_upgrade once there is data, not a tag"),
+    "docker.io/santiagosayshey/profilarr": ("v1.", "V2 is published but upstream calls it a closed beta"),
 }
 
 # What else must move with a pin, said beside it when it is behind.
@@ -413,6 +415,12 @@ for image in (l.strip() for l in sys.stdin):
                     and released(t, tags, pin)
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
+    # A held pin is judged within its line alone; what lies beyond it is
+    # shown, not counted.
+    line_of, why = HELD.get(name, ("", ""))
+    beyond = [c for c in newer + cross if not release(c).startswith(line_of)]
+    newer = [c for c in newer if release(c).startswith(line_of)]
+    cross = [c for c in cross if release(c).startswith(line_of)]
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
@@ -433,6 +441,12 @@ for image in (l.strip() for l in sys.stdin):
     # Each candidate above was judged newer already, one in another shape by
     # its leading version, which every run of digits would misjudge against a
     # pin whose suffix has them: 12.4.1ubu2604-ls61 against version-12.4ubu2604.
+    if newest == tag and beyond:
+        top = max(beyond, key=lambda t: (lead(t) or (), version(t)))
+        emit("  -- %-52s current in %sx, held there: %s (newest %s)" % (image, line_of, why, top), short, image,
+             tag, "held", top, None, version(top)[:1] != version(tag)[:1],
+             "%s (newest beyond the %sx line: %s)" % (why, line_of, top))
+        continue
     if newest == tag:
         try:
             moved = rebuilt(registry, repo, tag, digest)
@@ -465,10 +479,6 @@ for image in (l.strip() for l in sys.stdin):
     except ValueError:
         known = None
     major = version(newest)[:1] != version(tag)[:1]
-    if name in HELD:
-        emit("  -- %-52s held: %s (newest %s)" % (image, HELD[name], newest), short, image, tag, "held",
-             newest, known, major, HELD[name])
-        continue
     if not MIN_AGE:
         emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, newest, " - " + WITH[name] if name in WITH else ""),
              short, image, tag, "update", newest, known, major, WITH.get(name, ""))
