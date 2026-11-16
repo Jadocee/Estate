@@ -2563,3 +2563,63 @@ and the citations of every file that moved.
 Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
 Authentik's sign-in, Let's Encrypt and HTTP/3, whose quic-go moved, through
 Traefik.
+
+## 7ab. The estate's security audited — what was run, 2026-11-16
+
+The owner asked on 2026-11-16 for the estate's security to be audited once
+§7aa's round was made. The findings, their evidence and their options are
+`../docs/security-audit-2026-11-16.md`; this records what was run for it. One
+finding was this tree's own and is closed: eleven services here kept Docker's
+default capabilities, `NET_RAW` among them, and `config-render` ran without
+`no-new-privileges` (§5, the `NET_RAW` row). The rest are open, each with its
+options there and in gap 44.
+
+Read: every directory's Compose model with every profile on, a line per
+service of its user, root, capabilities, privileges, namespaces, devices,
+socket mounts, ports, limits and health check; the three workflows' triggers,
+permissions and Actions; every Dockerfile's downloads; the TLS options and
+headers; and every script and Makefile for a password, token or key passed
+on a command line, of which none was found. wg-easy 15.5.0's image links
+`iptables` to `iptables-legacy`, which opens a raw socket for its masquerade
+hooks, so it keeps `NET_RAW`.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Trivy 0.76.2** over every image the five directories pin, 58
+  references, each pulled by digest from its registry, for HIGH and CRITICAL
+  findings with a fix: arm64 for the Pi's and the Zero's, amd64 for the VMs'.
+  Clean: Traefik, Squid, Unbound, AdGuard Home, adguardhome-sync, Dozzle,
+  Vector, Alpine and BusyBox here, and SearXNG, BentoPDF, Homarr,
+  qBittorrent, Valkey, openGym and Wallos there. The most were FlareSolverr's
+  39 CRITICAL and 2,030 HIGH, Chromium 152's, and the audit's page ranks the
+  rest.
+- **Traefik v3.7.19 with every capability dropped but `NET_BIND_SERVICE`**,
+  through §7aa's harness: its 25 answers, the plugin, routers, compression,
+  bans, AppSec, forged headers and access log, the same as with Docker's set.
+- **Dozzle v11.4.3's hub with every capability dropped**, through §7aa's
+  harness beside the agent: healthy, both hosts listed, a container's logs
+  read through each, the proxies' answers as before; only the counts of
+  calls differed, for the scans' containers then running on the test host.
+- **`docker-socket-proxy` v0.5.0 with this tree's template and environment**:
+  with Docker's set, with every capability dropped, and with every
+  capability dropped on a read-only root with `/tmp` and `/run` on tmpfs,
+  `/_ping`, `/version`, `/containers/json` and `/events` answered 200 and
+  `/images/json`, `/networks`, `/info` and a `POST` 403. Read-only with `/tmp`
+  alone, HAProxy could not write its pid file and exited.
+- **AdGuard Home, Postgres 18, CrowdSec v1.8.2, Unbound 1.26.2 and Vector
+  0.61.0**, each with Docker's set and with `NET_RAW` dropped, asked what the
+  stack's health check asks: each passed the same either way, Unbound on this
+  tree's `unbound.conf`. CrowdSec first exited at both, wanting its data
+  volume, then found 127.0.0.1:8080 held by §7aa's stand-ins, and passed
+  once given the one and freed of the other.
+- **`tests/validate.sh --strict --pull`** in Ubuntu 26.04, as CI runs it: this
+  one 111 OK, 114 with failover, and the standby 19, each with the new check;
+  with Traefik's `cap_drop` taken out here, and Unbound's there, `--strict`
+  failed each on that check alone.
+
+Changed with it: the stacks of both, §5's rows for wg-easy and the `NET_RAW`
+rule, `docs/03-security.md`'s Capabilities, gap 44, and the standby's own row
+and records.
+
+Not run: any of it on the Pi or the Zero, or on arm64; wg-easy with any
+capability dropped.

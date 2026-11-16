@@ -2415,6 +2415,44 @@ SECRETSPY
   fi
 fi
 
+# Docker's default capabilities include NET_RAW, which crafts packets on every
+# network a container shares, ARP on gw_edge among them. wg-easy keeps it: its
+# hooks run legacy iptables, which opens a raw socket, in the host's namespace
+# where NET_ADMIN already reaches further (docs/decisions.md, its row).
+if command -v python3 >/dev/null; then
+  capabilities="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
+import json, sys
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+for name, svc in sorted(services.items()):
+    caps = {key: {str(c).upper().removeprefix("CAP_") for c in svc.get(key) or []} for key in ("cap_drop", "cap_add")}
+    if name != "wg-easy" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
+        problems.append("%s keeps NET_RAW, one of Docker's default capabilities: drop ALL, or NET_RAW" % name)
+    for cap in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
+        if (name, cap) != ("wg-easy", "NET_ADMIN"):
+            problems.append("%s adds %s, which reaches past the container into the network or the host" % (name, cap))
+    if "no-new-privileges:true" not in (svc.get("security_opt") or []):
+        problems.append("%s lacks no-new-privileges:true" % name)
+    if svc.get("privileged"):
+        problems.append("%s is privileged" % name)
+print("\n".join(problems) if problems else "CLEAN")
+CAPSPY
+)"
+  if [[ "${capabilities}" == CLEAN ]]; then
+    pass "every service drops NET_RAW, wg-easy aside, none adds a capability that reaches the network or the host but wg-easy's NET_ADMIN, and each has no-new-privileges"
+  elif [[ "${capabilities}" == UNREADABLE ]]; then
+    bad "could not read the services from 'docker compose config' — their capabilities are unverified"
+  else
+    bad "a service keeps or adds a capability it should not:"
+    printf '%s\n' "${capabilities}" | sed 's/^/      /'
+  fi
+fi
+
 if command -v python3 >/dev/null; then
   akmedia="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'AKMEDIAPY'
 import json, sys

@@ -566,4 +566,17 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     for storage off the SSD, the host's baseline (F2) for `ADMIN_SSH_KEYS` in
     `.env` before the next host step, and the requests that
     would retire Homarr's, Tdarr's and Bazarr's patches (F8) for the
-    owner to file.
+    owner to file.46. **FlareSolverr's browser is behind, and the \*arrs' runtimes**
+    (the gateway's ../docs/security-audit-2026-11-16.md, findings 2 and 4).
+    FlareSolverr v3.5.2, its newest release, was built on 2026-09-12 with
+    Debian 12's Chromium 152, where Debian carries 156, and Trivy names
+    code-execution CVEs among its CRITICAL findings; it loads indexers'
+    pages, untrusted content, inside gluetun's namespace, where every
+    neighbour asks for a login. The options: its profile off where no
+    indexer needs it, which is recommended first; an image built here with
+    Debian's current Chromium over upstream's; a solver on a maintained
+    browser; or waiting for upstream. Prowlarr 2.7.0's and Lidarr 3.1.6's
+    bundled ASP.NET Core runtime carries CVE-2026-70188 and CVE-2026-88092,
+    and Sonarr 4.0.20 runs on .NET 6.0.13, out of support; each moves with
+    its next release, behind `chain-admin` and its own Forms sign-in until
+    then.

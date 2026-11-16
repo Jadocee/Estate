@@ -9,26 +9,26 @@ so it is never stale.
 
 | Directory | Service | Image | Tag | Digest | Profiles | Pinned at |
 |---|---|---|---|---|---|---|
-| gateway | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | gateway/stacks/dns.yaml:33 |
-| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.9.6` | `sha256:157e509baeef` | standby-sync | gateway/stacks/dns.yaml:107 |
+| gateway | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | gateway/stacks/dns.yaml:35 |
+| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.9.6` | `sha256:157e509baeef` | standby-sync | gateway/stacks/dns.yaml:111 |
 | gateway | authentik-postgres | `postgres` | `18-alpine` | `sha256:b6972e1115a4` | always | gateway/stacks/identity.yaml:6 |
-| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:44 |
-| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:113 |
-| gateway | cloudflare-ddns | `favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:105 |
+| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:46 |
+| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.5` | `sha256:602227a86455` | always | gateway/stacks/identity.yaml:117 |
+| gateway | cloudflare-ddns | `favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:107 |
 | gateway | config-render | `alpine` | `3.24` | `sha256:f59abe656b69` | always | gateway/stacks/core.yaml:3 |
 | gateway | crowdsec | `crowdsecurity/crowdsec` | `v1.8.2` | `sha256:65b74942f7e7` | always | gateway/stacks/security.yaml:3 |
-| gateway | dashboard-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:307 |
-| gateway | docker-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/core.yaml:64 |
+| gateway | dashboard-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:311 |
+| gateway | docker-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/core.yaml:68 |
 | gateway | dozzle | `amir20/dozzle` | `v11.4.3` | `sha256:244f218c876d` | always | gateway/stacks/observability.yaml:3 |
-| gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:329 |
-| gateway | homepage | `gethomepage/homepage` | `v2.8.0` | `sha256:019d8f063a72` | always | gateway/stacks/observability.yaml:220 |
-| gateway | security-txt | `busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:176 |
+| gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:333 |
+| gateway | homepage | `gethomepage/homepage` | `v2.8.0` | `sha256:019d8f063a72` | always | gateway/stacks/observability.yaml:224 |
+| gateway | security-txt | `busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:193 |
 | gateway | squid | `ubuntu/squid` | `7.2-26.04_edge` | `sha256:42decc7f79b4` | always | gateway/stacks/access.yaml:66 |
-| gateway | traefik | `traefik` | `v3.7.19` | `sha256:aa942a00bce0` | always | gateway/stacks/core.yaml:110 |
+| gateway | traefik | `traefik` | `v3.7.19` | `sha256:aa942a00bce0` | always | gateway/stacks/core.yaml:121 |
 | gateway | unbound | `klutchell/unbound` | `1.26.2` | `sha256:50cbeb32b583` | always | gateway/stacks/dns.yaml:6 |
-| gateway | vector | `timberio/vector` | `0.61.0-alpine` | `sha256:3bb7ed515291` | always | gateway/stacks/observability.yaml:126 |
+| gateway | vector | `timberio/vector` | `0.61.0-alpine` | `sha256:3bb7ed515291` | always | gateway/stacks/observability.yaml:128 |
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
-| standby | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | standby/compose.yaml:39 |
+| standby | adguardhome | `adguard/adguardhome` | `v0.107.80` | `sha256:e2e1b48c832f` | always | standby/compose.yaml:41 |
 | standby | unbound | `klutchell/unbound` | `1.26.2` | `sha256:50cbeb32b583` | always | standby/compose.yaml:11 |
 | media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.90.0` | `sha256:72bb5fe5e8c7` | autobrr | media/stacks/vpn.yaml:307 |
 | media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:260 |

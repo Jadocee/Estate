@@ -36,6 +36,8 @@ services:
       start_period: 30s
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - NET_RAW
 
   authentik-server:
     # Pinned here, as every other image is, and the worker at the same pin:
@@ -98,6 +100,8 @@ services:
       - identity
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - NET_RAW
     labels:
       traefik.enable: "true"
       traefik.docker.network: gw_edge
@@ -175,6 +179,8 @@ services:
       - identity
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - NET_RAW
 
 networks:
   edge:

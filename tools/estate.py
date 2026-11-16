@@ -62,7 +62,7 @@ ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
 # Pages that record what was so on a date rather than what is so now. A
 # version quoted there is evidence, not a claim about the pin.
-HISTORY = re.compile(r"(^|/)(records|decisions|gaps|failure-modes)\.md$|^docs/architecture-review\.md$"
+HISTORY = re.compile(r"(^|/)(records|decisions|gaps|failure-modes)\.md$|^docs/(architecture-review|security-audit-[0-9-]+)\.md$"
                      r"|^docs/history/|/docs/plans/|(^|/)PLAN\.md$")
 # A line on a page of current state may quote another version on purpose: an
 # example of a pin that never existed, or the version a test ran against. It

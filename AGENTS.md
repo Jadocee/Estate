@@ -16,7 +16,7 @@ host alone.
 | `gateway/` | the Raspberry Pi 4: the boundary | gateway/AGENTS.md |
 | `standby/` | the Pi Zero 2 W: DNS when the Pi cannot | standby/AGENTS.md, and the gateway's |
 | `media/`, `apps/`, `personal/` | the three VMs | each one's AGENTS.md, and the gateway's §2 and invariant 16 |
-| `docs/` | the estate's own pages: the architecture review, the move to one repository, the facts generated from the code, the old repositories' commit maps | as needed |
+| `docs/` | the estate's own pages: the architecture review, the security audit, the move to one repository, the facts generated from the code, the old repositories' commit maps | as needed |
 | `tests/` | `validate.sh`, which runs every directory's checks against `tests/fixtures/` on a scratch copy | before every push |
 | `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, diagrams, the host packages' list and keys, and CI's Compose at the hosts' pin; and the tags of images built here kept at their upstream release | before every push |
 | `tools/images.sh` | each host's images made from its own Dockerfiles: pulled from the estate's registry where CI built them from the same files, else built there | when an image is made here |

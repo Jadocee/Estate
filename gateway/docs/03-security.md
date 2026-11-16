@@ -664,6 +664,19 @@ prompt. The link is spent when it is first opened, so a preview that fetched
 it would spend it - but the flow's page is a script that fetches nothing until
 a browser runs it, and no one outside the house can resolve its name.
 
+## Capabilities
+
+Every container runs with `no-new-privileges`, and none keeps `NET_RAW`, the
+capability in Docker's default set that crafts packets on every network a
+container shares, but wg-easy, whose legacy iptables opens a raw socket in the
+host's namespace (§5). Traefik, Dozzle and the main `docker-socket-proxy`
+drop every capability, Traefik keeping `NET_BIND_SERVICE` for 80 and 443; the
+other two socket proxies, Homepage, Uptime Kuma, the DDNS updater, security.txt
+and adguardhome-sync already did. AdGuard Home, Unbound, CrowdSec, Vector,
+Postgres and `config-render` run as root on the rest of Docker's set, which
+their entrypoints use, and Authentik and Squid run unprivileged. `make
+validate` holds the rule service by service (§5; §7ab for the runs).
+
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the

@@ -84,6 +84,8 @@ services:
       - edge
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - NET_RAW
 
   # Keeps WG_HOST's A record at this connection's WAN address, where that
   # address is not static (AGENTS.md §5). Optional: it runs while

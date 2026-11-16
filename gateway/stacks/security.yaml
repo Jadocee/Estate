@@ -75,6 +75,8 @@ services:
       start_period: 60s
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - NET_RAW
 
 networks:
   security:
