@@ -442,8 +442,9 @@ the query log.
 
 `gateway-health.timer` runs `../tools/host-health.sh` every five minutes:
 each filesystem's space and inodes past `HEALTH_DISK_PCT`, the memory
-available under `HEALTH_MEM_PCT` of the total, the SoC at `HEALTH_TEMP_C`
-and the firmware's throttling, 85, 10 and 80 unless `.env` says otherwise.
+available under `HEALTH_MEM_PCT` of the total, the SoC at `HEALTH_TEMP_C`,
+the firmware's throttling, and any container's tasks past `HEALTH_PIDS_PCT`
+of its PID limit, 85, 10, 80 and 75 unless `.env` says otherwise.
 `alert.sh` holds its first failure and reports the second, naming what it
 crossed, then reminds hourly; each success tells Uptime Kuma's push monitor,
 which pages when twenty minutes pass silent. On 8 GB, with Authentik alone

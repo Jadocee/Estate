@@ -418,6 +418,43 @@ SVCPY
     bad "the Compose services are wrong, or the check itself failed:"
     printf '%s\n' "${svc}" | sed 's/^/      /'
   fi
+  # Docker's default capabilities include NET_RAW, which crafts packets on
+  # every network a container shares; neither service opens a raw socket.
+  # Each has a PID limit, at most 2048, as every service on the Pi does.
+  caps="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
+import json, sys
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+for name, svc in sorted(services.items()):
+    caps = {key: {str(c).upper().removeprefix("CAP_") for c in svc.get(key) or []} for key in ("cap_drop", "cap_add")}
+    if not caps["cap_drop"] & {"ALL", "NET_RAW"}:
+        problems.append("%s keeps NET_RAW, one of Docker's default capabilities: drop ALL, or NET_RAW" % name)
+    for cap in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
+        problems.append("%s adds %s, which reaches past the container into the network or the host" % (name, cap))
+    if "no-new-privileges:true" not in (svc.get("security_opt") or []):
+        problems.append("%s lacks no-new-privileges:true" % name)
+    if svc.get("privileged"):
+        problems.append("%s is privileged" % name)
+    limit = svc.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        problems.append("%s has no PID limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+                        " process the Zero can start" % name)
+print("\n".join(problems) if problems else "CLEAN")
+CAPSPY
+)"
+  if [[ "${caps}" == CLEAN ]]; then
+    pass "every service drops NET_RAW, adds no capability that reaches the network or the host, and has no-new-privileges and a PID limit of at most 2048"
+  elif [[ "${caps}" == UNREADABLE ]]; then
+    bad "could not read the services from 'docker compose config' — their capabilities are unverified"
+  else
+    bad "a service keeps or adds a capability it should not:"
+    printf '%s\n' "${caps}" | sed 's/^/      /'
+  fi
 fi
 
 # ---------------------------------------------------------------------------

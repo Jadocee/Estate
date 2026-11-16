@@ -3,7 +3,7 @@ services:
     # A major is a pg_upgrade once there is data, not a tag. restore.sh spins
     # its drill instance from this image line and this volume's mount target,
     # so the two cannot diverge.
-    image: postgres:18-alpine@sha256:1018733457011bf88d81db98cf43aac6d5150afc18787dbe204771fedf80ff95
+    image: postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
     container_name: gw-authentik-postgres
     restart: unless-stopped
     environment:
@@ -36,6 +36,9 @@ services:
       start_period: 30s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
 
   authentik-server:
     # Pinned here, as every other image is, and the worker at the same pin:
@@ -98,6 +101,9 @@ services:
       - identity
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
     labels:
       traefik.enable: "true"
       traefik.docker.network: gw_edge
@@ -175,6 +181,9 @@ services:
       - identity
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
 
 networks:
   edge:

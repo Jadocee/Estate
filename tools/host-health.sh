@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # A host's resources against thresholds: each local filesystem's space and
-# inodes, the memory available and, where there is a sensor, the SoC's
-# temperature, with a Raspberry Pi's throttling (docs/architecture-review.md,
-# F10). Up or down said nothing of a disk at 97% until Postgres failed on it.
+# inodes, the memory available, each container's tasks against its PID limit
+# and, where there is a sensor, the SoC's temperature, with a Raspberry Pi's
+# throttling (docs/architecture-review.md, F10). Up or down said nothing of a
+# disk at 97% until Postgres failed on it, and a container held at its PID
+# limit stays up while it can start nothing.
 #
 #   tools/host-health.sh <dir>            what <host>-health.timer runs
 #   tools/host-health.sh <dir> --check    the same, and the timer itself; each
@@ -17,6 +19,8 @@
 #                         any mount=per-cent pairs, such as /srv/media=95
 #   HEALTH_MEM_PCT=10     memory available, per cent of the total, at least
 #   HEALTH_TEMP_C=80      the hottest thermal zone, in degrees Celsius
+#   HEALTH_PIDS_PCT=75    a container's tasks, threads included, per cent of
+#                         its PID limit, at most
 # The breaches go to /run/selfhost-health/<dir>.breaches for the alert, and
 # the file goes when all is well.
 #
@@ -34,18 +38,20 @@ env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
 read -r -a disk_spec <<<"$(env_value HEALTH_DISK_PCT)"
 mem_pct="$(env_value HEALTH_MEM_PCT)"
 temp_c="$(env_value HEALTH_TEMP_C)"
+pids_pct="$(env_value HEALTH_PIDS_PCT)"
 disk_pct="${disk_spec[0]:-85}"
 mem_pct="${mem_pct:-10}"
 temp_c="${temp_c:-80}"
+pids_pct="${pids_pct:-75}"
 declare -A disk_at=()
 for pair in "${disk_spec[@]:1}"; do
   [[ "${pair}" =~ ^(/[^=]*)=([0-9]{1,3})$ ]] ||
     { echo "HEALTH_DISK_PCT: '${pair}' is not a mount and a per cent, as /srv/media=95." >&2; exit 2; }
   disk_at["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
 done
-for value in "${disk_pct}" "${mem_pct}" "${temp_c}"; do
+for value in "${disk_pct}" "${mem_pct}" "${temp_c}" "${pids_pct}"; do
   [[ "${value}" =~ ^[0-9]{1,3}$ ]] ||
-    { echo "HEALTH_DISK_PCT, HEALTH_MEM_PCT and HEALTH_TEMP_C take whole numbers; one is '${value}'." >&2; exit 2; }
+    { echo "HEALTH_DISK_PCT, HEALTH_MEM_PCT, HEALTH_TEMP_C and HEALTH_PIDS_PCT take whole numbers; one is '${value}'." >&2; exit 2; }
 done
 
 breaches=()
@@ -90,6 +96,34 @@ if [[ "${total}" =~ ^[0-9]+$ && "${avail}" =~ ^[0-9]+$ ]] && (( total > 0 )); th
   fi
 else
   bad "/proc/meminfo gives no MemAvailable, so the memory available is unknown"
+fi
+
+# Every running container's tasks, threads included, against the PID limit
+# its stack gives it (each validate.sh holds one on every service): one held
+# there by a fork bomb or a thread leak keeps running, and can start nothing.
+if command -v docker >/dev/null; then
+  if mapfile -t ids < <(docker ps -q 2>/dev/null) && docker info >/dev/null 2>&1; then
+    declare -A pid_limit=()
+    if (( ${#ids[@]} )); then
+      while IFS=$'\t' read -r cname climit; do
+        pid_limit["${cname#/}"]="${climit}"
+      done < <(docker inspect --format '{{.Name}}{{"\t"}}{{.HostConfig.PidsLimit}}' "${ids[@]}" 2>/dev/null)
+    fi
+    seen_pids=0
+    near=0
+    while IFS=$'\t' read -r cname cpids; do
+      climit="${pid_limit[${cname}]:-}"
+      [[ "${cpids}" =~ ^[0-9]+$ && "${climit}" =~ ^[0-9]+$ ]] && (( climit > 0 )) || continue
+      seen_pids=$(( seen_pids + 1 ))
+      if (( cpids * 100 > climit * pids_pct )); then
+        bad "${cname} runs ${cpids} tasks, past ${pids_pct}% of its PID limit of ${climit}: a fork bomb, a thread leak, or a limit too low for it"
+        near=1
+      fi
+    done < <( (( ${#ids[@]} )) && docker stats --no-stream --format '{{.Name}}\t{{.PIDs}}' 2>/dev/null)
+    (( near )) || ok "${seen_pids} containers' tasks within ${pids_pct}% of their PID limits"
+  else
+    note "Docker did not answer, so no container's tasks were read against its PID limit"
+  fi
 fi
 
 hottest=""

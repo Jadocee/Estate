@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.18 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.7.19 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -213,7 +213,7 @@ Three properties of that drop are easy to miss:
   add --range`, a console blocklist, the image's `default_range_remediation`
   profile — is cut at its `/` into its first address (`normalizedDecisions`,
   `nftables.go:280`, into a set with no interval flag), and the Traefik plugin
-  looks a request up by its exact address (`bouncer.go:387` at v1.8.1), so
+  looks a request up by its exact address (`bouncer.go:391` at v1.8.2), so
   neither bouncer enforces the rest of the range. Ban the addresses that matter
   one by one, or refuse a range in `gateway.nft`.
 
@@ -664,6 +664,25 @@ prompt. The link is spent when it is first opened, so a preview that fetched
 it would spend it - but the flow's page is a script that fetches nothing until
 a browser runs it, and no one outside the house can resolve its name.
 
+## Capabilities
+
+Every container runs with `no-new-privileges`, and none keeps `NET_RAW`, the
+capability in Docker's default set that crafts packets on every network a
+container shares, but wg-easy, whose legacy iptables opens a raw socket in the
+host's namespace (§5). Traefik, Dozzle and the main `docker-socket-proxy`
+drop every capability, Traefik keeping `NET_BIND_SERVICE` for 80 and 443; the
+other two socket proxies, Homepage, Uptime Kuma, the DDNS updater, security.txt
+and adguardhome-sync already did. AdGuard Home, Unbound, CrowdSec, Vector,
+Postgres and `config-render` run as root on the rest of Docker's set, which
+their entrypoints use, and Authentik and Squid run unprivileged. `make
+validate` holds the rule service by service (§5; §7ab for the runs).
+
+Every container also has a PID limit of 2048, its processes and threads
+together, so a fork bomb or a thread leak in one stops there rather than at
+the Pi's own limit, where sshd, Docker and DNS could start nothing more.
+`make validate` holds it on every service, and `gateway-health.timer` names
+any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit (§5; §7ac).
+
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the
@@ -671,7 +690,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:300` at v3.7.18). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:300` at v3.7.19). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application; anything else gets a redirect to sign in, a 401 or an error. The

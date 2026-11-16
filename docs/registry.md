@@ -1,9 +1,10 @@
 # The estate's registry
 
-Ten images are made here, each upstream's with this tree's changes over it:
-Uptime Kuma's on the Pi; Homarr's, Tdarr's and Bazarr's on the media VM;
-BentoPDF's, SearXNG's, changedetection.io's and IT-Tools' on the apps VM;
-Wallos's and the household job's on the personal VM ([facts.md](facts.md)).
+Eleven images are made here, each upstream's with this tree's changes over
+it: Uptime Kuma's on the Pi; Homarr's, Tdarr's, Bazarr's and FlareSolverr's
+on the media VM; BentoPDF's, SearXNG's, changedetection.io's and IT-Tools'
+on the apps VM; Wallos's and the household job's on the personal VM
+([facts.md](facts.md)).
 Until 2026-11-06 each host built its own at every deploy, which needed npm's
 registry and GitHub to answer and, for BentoPDF, minutes and 1.39 GB of the
 apps VM's disk (the review's F4). Now CI builds each once, into this
@@ -33,11 +34,14 @@ is not checked out, they build as before.
 ## What each side needs
 
 - **CI** ([.github/workflows/images.yml](../.github/workflows/images.yml))
-  publishes with the workflow's own token and needs no secret. Homarr's and
-  BentoPDF's images carry the household's origin, `https://mediahub.<DOMAIN>`
-  and `https://pdf.<DOMAIN>`, so CI publishes those two only once the
-  repository variable `ESTATE_DOMAIN` holds `DOMAIN` as the hosts' `.env`
-  files have it; until then those hosts build them.
+  publishes from `dev` and `main` alone, with the workflow's own token, and
+  needs no secret. Any other branch builds the same images with a token that
+  reads packages and writes none, so a branch's build checks its patches and
+  never becomes what the hosts pull. Homarr's and BentoPDF's images carry
+  the household's origin, `https://mediahub.<DOMAIN>` and
+  `https://pdf.<DOMAIN>`, so CI publishes those two only once the repository
+  variable `ESTATE_DOMAIN` holds `DOMAIN` as the hosts' `.env` files have
+  it; until then those hosts build them.
 - **Each host** pulls with `GHCR_USER` and `GHCR_TOKEN` in its `.env`: a
   classic personal access token with `read:packages` and no other scope.
   `tools/images.sh` hands it to `docker login` on stdin, and Docker keeps it
@@ -49,7 +53,11 @@ is not checked out, they build as before.
 It signs nothing. A keyless signature would publish this repository's
 identity to a public transparency log, and a key would be one more secret
 that nothing on the hosts verifies. What binds an image to its source is the
-reference: only CI writes to the packages, and a reference names its inputs.
-A token that can write packages, CI's or another, could still replace an
-image under its reference; the packages' access, the repository's, is what
-guards that.
+reference: only CI on `dev` and `main` writes to the packages, and a
+reference names its inputs. A token that can write packages, CI's or
+another, could still replace an image under its reference, and a branch
+whose own copy of the workflow asked for `packages: write` would get it,
+since a push runs the workflow file it carries; who may push a change to a
+workflow, the owner, Renovate's token and agent sessions, and the packages'
+access, the repository's, are what guard that
+([security-audit-2026-11-16.md](security-audit-2026-11-16.md), finding 3).

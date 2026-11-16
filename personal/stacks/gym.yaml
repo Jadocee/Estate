@@ -2,6 +2,7 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 services:
   # openGym's server: each profile, its passkeys, its workouts and body weight,
@@ -10,11 +11,11 @@ services:
   # timer and workout-day reminders fail on the server, which logs each one.
   opengym-api:
     <<: *hardening
-    image: ghcr.io/duartesantos8/opengym-api:1.4.4@sha256:7508ecca4ae16a917e6e58e3fd40961fbdf7d5fbfc54b7e6f434f741ddf41402
+    image: ghcr.io/duartesantos8/opengym-api:1.4.5@sha256:397c83e9ac33a413bc8f21e66b2e55038100fc7f9da900d80be28b30fbb12ea8
     container_name: personal-opengym-api
     profiles: [gym]
     # The image runs as root, which it needs only for the Coach's jobs to drop
-    # to an account of their own (api/coach/adapters/spawn.js at 1.4.4), and
+    # to an account of their own (api/coach/adapters/spawn.js at 1.4.5), and
     # the Coach is off.
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
     read_only: true
@@ -41,16 +42,29 @@ services:
       # admin makes one, so it goes on once both of you have a profile
       # (docs/02-install.md); make smoke fails while it is off.
       INVITE_ONLY: ${OPENGYM_INVITE_ONLY:?OPENGYM_INVITE_ONLY must be set in .env}
-      # Whom the admin dashboard admits: every profile's workouts, invite
-      # codes, accounts disabled. Empty, nobody; the first profile is made
-      # admin by nothing (FIRST_USER_ADMIN is off).
+      # Whom the admin dashboard admits: invite codes, accounts disabled, and
+      # each profile's counts, storage and roles. Empty, nobody; the first
+      # profile is made admin by nothing (FIRST_USER_ADMIN is off).
       ADMIN_UIDS: ${OPENGYM_ADMIN_UIDS:-}
+      # Off, as by default from 1.4.5: on, the dashboard would show an admin
+      # every profile's workouts and body weight too (api/server.js at 1.4.5).
+      ADMIN_DATA_VIEW: "0"
       # The AI Coach would hand workouts to a model's provider; this outranks
       # the admin dashboard's switch.
       COACH_DISABLED: "1"
       # Only the web container reaches it, and it overwrites X-Forwarded-For
       # with its own peer, the Pi.
       TRUST_PROXY: "1"
+      # New at 1.4.5, and on unless set: scoped tokens a member makes in
+      # Settings, each a bearer key to their workouts that outlives the
+      # session and the passkey that made it. Off, the routes answer 404.
+      API_TOKENS: "0"
+      # Off by default, and written down for the same reason as Ghostfolio's:
+      # on, openGym serves OAuth sign-in and discovery for an AI assistant's
+      # connector, and trainer and gym accounts that members share their
+      # data with (api/server.js at 1.4.5).
+      MCP: "0"
+      TRAINERS: "0"
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
     networks:
@@ -66,7 +80,7 @@ services:
   # ceremony needs the two on one origin.
   opengym:
     <<: *hardening
-    image: ghcr.io/duartesantos8/opengym-web:1.4.4@sha256:33575782762f6cc9181f5e33616d55bf718bcd56338b714f22cb5d01e1adc278
+    image: ghcr.io/duartesantos8/opengym-web:1.4.5@sha256:e621677554302a0e1745e3b8c90acddc7d7149e118c4d683d51c13aa88f47d27
     container_name: personal-opengym
     profiles: [gym]
     # nginx-unprivileged, as the stack's account: its master writes nothing

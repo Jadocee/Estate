@@ -1418,7 +1418,10 @@ for net in gluetun.get("networks") or {}:
 # build arguments, and where each file a Dockerfile adds may come from. Each
 # is tagged media-<service>:<the release its Dockerfile's upstream stage
 # builds from>, is never pulled, since a registry's image of that name is no
-# one's here, and fetches each file it adds against a sha256.
+# one's here, and fetches each file it adds against a sha256. FlareSolverr's
+# packages come through apt instead, which checks each against Debian's
+# signed index, at least the Chromium its CHROMIUM_FLOOR names, which
+# check-tags.sh reads.
 BUILT = {
     "homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"},
                r"https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+",
@@ -1426,9 +1429,18 @@ BUILT = {
     "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
               "the npm registry's monaco-editor"),
     "bazarr": ("images/bazarr", {}, None, None),
+    "flaresolverr": ("images/flaresolverr", {}, None, None),
 }
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
+try:
+    floor = re.findall(r"(?m)^ARG CHROMIUM_FLOOR=(\S*)$", open("images/flaresolverr/Dockerfile", encoding="utf-8").read())
+except OSError as exc:
+    fail(f"FlareSolverr's Chromium floor is unchecked: {exc}")
+else:
+    if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
+        fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
+             " 156.0.8078.79-1~deb12u1 - its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.
@@ -1454,6 +1466,12 @@ for name, s in sorted(services.items()):
         fail(f"{where} uses network_mode {mode}")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
+    # A PID limit, at most 2048, so a fork bomb or a thread leak in one
+    # service stops there rather than at the VM's own (docs/decisions.md).
+    limit = s.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        fail(f"{where} has no pids_limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+             " process the VM can start")
     if s.get("privileged"):
         fail(f"{where} is privileged")
     # Docker's defaults include NET_RAW, which crafts packets on any network a
@@ -1842,7 +1860,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.12.0 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.13.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
@@ -1855,7 +1873,7 @@ if "homarr" in services and (htest[:2] != ["CMD", "node"] or "/api/health/live" 
          " has no curl, and wget only from v2.12.0")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.12.0 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.13.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1864,7 +1882,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.12.0), around the five values above.
+# v2.13.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
@@ -1976,8 +1994,12 @@ if agent is not None:
             or agent.get("cap_add") or agent.get("privileged") or agent.get("user") not in (None, "", "0", "0:0", "root"):
         fail(f"{where} is not root in its image, read-only with every capability dropped - root for Docker's socket and"
              " the pair's files, nothing more")
+    # Set to false, the agent itself refuses actions and the shell from any
+    # hub; unset, it does what the hub asks (internal/cli/agent_command.go at
+    # v11.4.3).
     want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
-                "DOZZLE_KEY": "/run/dozzle-pair/key.pem"}
+                "DOZZLE_KEY": "/run/dozzle-pair/key.pem", "DOZZLE_ENABLE_ACTIONS": "false",
+                "DOZZLE_ENABLE_SHELL": "false"}
     amounts = agent.get("volumes") or []
     asock = [v for v in amounts if v.get("type") == "volume" and v.get("source") == socket_key]
     if socket_key and (len(asock) != 1 or not asock[0].get("read_only")):
@@ -2109,7 +2131,7 @@ d = json.load(open(sys.argv[1]))
 h = d.get("header")
 if h:
     n = lambda s: len(s.encode("utf-16-le")) // 2
-    css = n(d["settings"]["branding"]["customCss"] or "") + n(h["rule"].replace("<id>", "x" * 32))
+    css = n((d["settings"]["branding"]["customTheme"] or {}).get("customCss") or "") + n(h["rule"].replace("<id>", "x" * 32))
     kind = {"image/png": "a PNG", "image/jpeg": "a JPEG", "image/webp": "a WebP", "image/gif": "a GIF",
             "image/svg+xml": "an SVG"}[h["type"]]
     print("config/static/homarr/%s, the header image, is %s of %s bytes, as Homarr takes, and with the rule naming it"

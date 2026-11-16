@@ -287,8 +287,9 @@ fifteen minutes after its own bound, and its alert says so.
 
 `personal-health.timer` runs `../tools/host-health.sh` every five minutes:
 each filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a
-mount its own figure, and the memory available under `HEALTH_MEM_PCT` of the
-total, 85 and 10 unless `.env` says otherwise. Its first failure is held,
+mount its own figure, the memory available under `HEALTH_MEM_PCT` of the
+total, and any container's tasks past `HEALTH_PIDS_PCT` of its PID limit, 85,
+10 and 75 unless `.env` says otherwise. Its first failure is held,
 since an import or a nightly job can cross a threshold for a moment; the
 second in a row is reported, naming what it crossed in sizes and per cents,
 and then a reminder hourly while it lasts. A success clears the count, and

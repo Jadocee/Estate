@@ -4,6 +4,12 @@
 # only when it has exactly the files and the domain it was built from, and
 # builds it itself otherwise, as before; a reference is written once.
 #
+# Only dev and main publish. Any other branch, Renovate's included, builds the
+# same images with a token that reads packages and writes none, so a release
+# that breaks a patch still fails its pull request, and no branch writes a
+# reference first that a reviewed change would then find published and every
+# host would pull (docs/security-audit-2026-11-16.md, finding 3).
+#
 # Homarr's and BentoPDF's images carry the household's own origin, so they are
 # published only once the repository variable ESTATE_DOMAIN holds DOMAIN as
 # the hosts' .env files have it; until then the hosts build those two.
@@ -23,7 +29,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: images-${{ github.ref }}
@@ -32,6 +37,10 @@ concurrency:
 jobs:
   publish:
     name: publish ${{ matrix.dir }}'s images
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
@@ -67,3 +76,45 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           DIR: ${{ matrix.dir }}
         run: IMAGE_REGISTRY="ghcr.io/${REPOSITORY,,}" tools/images.sh "${DIR}" --push
+
+  build:
+    name: build ${{ matrix.dir }}'s images
+    if: github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [gateway, media, apps, personal]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The gateway's run on the Pi, linux/arm64.
+      - name: QEMU for linux/arm64
+        if: matrix.dir == 'gateway'
+        run: docker run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+
+      - name: The fixtures' .env, with the household's domain where it is set
+        env:
+          ESTATE_DOMAIN: ${{ vars.ESTATE_DOMAIN }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          install -m 600 "tests/fixtures/${DIR}.env" "${DIR}/.env"
+          if [ -n "${ESTATE_DOMAIN}" ]; then
+            sed -i "s/^DOMAIN=.*/DOMAIN=${ESTATE_DOMAIN}/" "${DIR}/.env"
+          fi
+
+      - name: Sign in to GHCR as this workflow, to read what is published
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+
+      - name: Build what dev or main would publish, publishing nothing
+        env:
+          REPOSITORY: ${{ github.repository }}
+          DIR: ${{ matrix.dir }}
+        run: IMAGE_REGISTRY="ghcr.io/${REPOSITORY,,}" tools/images.sh "${DIR}" --build

@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.4.2@sha256:08cd5230e21e364241f3dcf26191f293166f7835654eb7e41168b9c685f0947b
+    image: amir20/dozzle:v11.4.3@sha256:244f218c876d6ed766277e71a537f34bfb2c01829e1927737e3673a8327deeb8
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -86,6 +86,9 @@ services:
       start_period: 15s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
     read_only: true
     tmpfs:
       - /tmp
@@ -99,7 +102,7 @@ services:
     volumes:
       # Comments only, and read-only. Every write to dozzle.yml is a setup
       # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.4.2).
+      # setup_agents.go at v11.4.3).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -154,6 +157,9 @@ services:
       start_period: 20s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
 
   uptime-kuma:
     # Upstream's image with the flag font its page adds served by Kuma
@@ -187,6 +193,7 @@ services:
       - "auth.${DOMAIN}:${PI_LAN_IP}"
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true
@@ -276,6 +283,7 @@ services:
       start_period: 20s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true
@@ -314,6 +322,7 @@ services:
       - dashboard-socket:/socket
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true
@@ -336,6 +345,7 @@ services:
       - dozzle-socket:/socket
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true

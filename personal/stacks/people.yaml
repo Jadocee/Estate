@@ -2,13 +2,14 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 # Monica's web server and its scheduler: one image, one account, one set of
 # settings, so the two cannot disagree on the database, the key or the mail.
 x-monica: &monica
   # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
   # beta upstream abandoned, with its sign-up bypass.
-  image: docker.io/library/monica:4.1.2-apache@sha256:5cc0f1a10decf289df5043402b8c72a47ae326fbf2ccc68d8e6dfe4954e94e92
+  image: docker.io/library/monica:4.1.2-apache@sha256:9319157715ef21ce4206b7efcc66a74ce4ae0eed8859905e69e1be6105e4ecef
   profiles: [people]
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
   # fails as any other account, so the image's own account it is, and its

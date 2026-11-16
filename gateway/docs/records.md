@@ -2482,3 +2482,209 @@ audits reached, and the citations of every file that moved.
 Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
 Authentik's sign-in, Let's Encrypt and HTTP/3 through Traefik; Kuma's walk
 through the UI's own socket events, and `heartbeat.sh`.
+
+## 7aa. Every pin at its newest release again — what was run, 2026-11-16
+
+The owner asked on 2026-11-16, once §7z's round had merged, for everything to
+be updated again and the estate's security then audited (§7ab). This
+repository's moved: Traefik to v3.7.19 of 2026-11-12, Dozzle to v11.4.3 of
+2026-11-13, and the CrowdSec plugin to v1.8.2 of 2026-11-14; two tags named
+newer builds, `postgres:18-alpine`'s index, of 2026-11-12, and
+`ubuntu/squid:7.2-26.04_edge`, of 2026-11-15; and Renovate moved to 44.240.0,
+built 2026-11-16. The standby's AdGuard Home and Unbound, and every host
+package in `../tools/host-packages.txt`, are still current. Three are younger
+than the three days Renovate waits — the plugin, Squid's build and Renovate
+itself — and moved now because the owner asked for every pin now. The VMs'
+moves, the media VM's Dozzle agent among them, are in their own records.
+
+Read:
+
+- **Traefik v3.7.19**, §5's row: golang.org/x/crypto to v0.59.0,
+  klauspost/compress to v1.20.4 under `compress`, and quic-go to v0.65.0 for
+  HTTP/3, with two pages of documentation; no file this tree cites changed.
+- **Dozzle v11.4.3**, §5's row: an agent now refuses a hub's container
+  actions and shell when its own `DOZZLE_ENABLE_ACTIONS` and
+  `DOZZLE_ENABLE_SHELL` are set to false, which the media VM's now are;
+  agents and remote hosts unreachable at start are retried; and an interval
+  for the automatic image check, which is off here.
+- **The plugin v1.8.2**, §5's rows: `forwardedHeadersTrustedIPs` names the
+  peers whose forwarded header it reads, every peer's while unset, which
+  Traefik's deletion of `X-Forwarded-For` keeps inert here; AppSec's
+  `http_status` decides its answer, a 401 or any status but 200 and 403 falls
+  to `crowdsecAppsecFailureBlock`, and 502, 503 and 504 count as unreachable;
+  `crowdsecAppsecExcludedLocations`, unset; and an IPv6 zone stripped from the
+  client's address. Every citation in `crowdsec.yaml.tmpl`, `validate.sh`,
+  `setup.sh`, `smoke.sh` and the rows moved to v1.8.2.
+- **PostgreSQL's and Squid's builds**: Postgres's new index names the amd64
+  and arm64 manifests the old one named, `fa1b61f5…` and `aea69253…`, so
+  nothing the Pi runs changed; Squid is 7.7 still.
+- **Renovate 44.240.0**: `--strict` validation asked for no migration.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Traefik v3.7.19 with the plugin at v1.8.2**, as v3.7.18 was (§7z), the
+  stand-in LAPI banning 192.168.0.50 as well, an address of `LAN_SUBNET` held
+  on the test host's loopback, and four requests more. The same 45 routers,
+  39 services and 20 middlewares, every one enabled; the plugin loaded; the
+  same error and warning lines; compression, the ban, AppSec's refusal, the
+  dot-segment paths and the access log's lines as at v3.7.18. The banned
+  192.168.0.50, inside `clientTrustedIPs`, passed, 200, and AppSec's refused
+  path from it reached the backend, 404. 127.0.0.2, banned, naming 127.0.0.1
+  in `X-Forwarded-For`, got 403; 127.0.0.1 naming 127.0.0.2 in
+  `X-Forwarded-For` or `X-Real-Ip` got 200; and 127.0.0.1 naming
+  192.168.0.50 on AppSec's refused path got 403. A forged header moved no
+  verdict either way.
+- **Dozzle v11.4.3**, as v11.4.2 was: both healthy, both hosts listed with
+  their containers, a ticking container's log read through each, and from
+  each proxy the same calls with the same answers, `/networks` and
+  `/system/df` refused 403 among them. Then an agent reaching Docker's socket
+  directly, behind a hub with actions on: with the two settings false the
+  hub's restart answered 500, `PermissionDenied`, "actions are disabled on
+  this agent", and the container did not restart; with them unset it
+  answered 204 and the container restarted.
+- **`ubuntu/squid:7.2-26.04_edge`'s new build and the one before it**, each
+  parsing the configuration rendered from `tests/fixtures/gateway.env`: exit
+  0, the same five warnings, the four ranges the fixture's subnets overlap
+  and `Via` off, and no error.
+- **Renovate 44.240.0** on a copy of this tree: `--strict` validation passed;
+  a local extract found what 44.237.3's did, 56 images in 25 Compose files,
+  ten Dockerfiles, seven Actions references, the household job's two npm
+  entries, and eleven by this repository's own managers.
+
+- **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
+  workflow installs, apt through the session's proxy over HTTPS alone:
+  ShellCheck over every script, clean; `tools/estate.py check`, every check
+  OK; and `tests/validate.sh --strict --pull` for all six runs under Compose
+  5.7.1, each exit 0 with no FAIL, this one 110 OK and with failover 113.
+
+Changed with it: §5's rows for each, gap 8's list of what was re-verified,
+and the citations of every file that moved.
+
+Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
+Authentik's sign-in, Let's Encrypt and HTTP/3, whose quic-go moved, through
+Traefik.
+
+## 7ab. The estate's security audited — what was run, 2026-11-16
+
+The owner asked on 2026-11-16 for the estate's security to be audited once
+§7aa's round was made. The findings, their evidence and their options are
+`../docs/security-audit-2026-11-16.md`; this records what was run for it. One
+finding was this tree's own and is closed: eleven services here kept Docker's
+default capabilities, `NET_RAW` among them, and `config-render` ran without
+`no-new-privileges` (§5, the `NET_RAW` row). The rest are open, each with its
+options there and in gap 44.
+
+Read: every directory's Compose model with every profile on, a line per
+service of its user, root, capabilities, privileges, namespaces, devices,
+socket mounts, ports, limits and health check; the three workflows' triggers,
+permissions and Actions; every Dockerfile's downloads; the TLS options and
+headers; and every script and Makefile for a password, token or key passed
+on a command line, of which none was found. wg-easy 15.5.0's image links
+`iptables` to `iptables-legacy`, which opens a raw socket for its masquerade
+hooks, so it keeps `NET_RAW`.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Trivy 0.76.2** over every image the five directories pin, 58
+  references, each pulled by digest from its registry, for HIGH and CRITICAL
+  findings with a fix: arm64 for the Pi's and the Zero's, amd64 for the VMs'.
+  Clean: Traefik, Squid, Unbound, AdGuard Home, adguardhome-sync, Dozzle,
+  Vector, Alpine and BusyBox here, and SearXNG, BentoPDF, Homarr,
+  qBittorrent, Valkey, openGym and Wallos there. The most were FlareSolverr's
+  39 CRITICAL and 2,030 HIGH, Chromium 152's, and the audit's page ranks the
+  rest.
+- **Traefik v3.7.19 with every capability dropped but `NET_BIND_SERVICE`**,
+  through §7aa's harness: its 25 answers, the plugin, routers, compression,
+  bans, AppSec, forged headers and access log, the same as with Docker's set.
+- **Dozzle v11.4.3's hub with every capability dropped**, through §7aa's
+  harness beside the agent: healthy, both hosts listed, a container's logs
+  read through each, the proxies' answers as before; only the counts of
+  calls differed, for the scans' containers then running on the test host.
+- **`docker-socket-proxy` v0.5.0 with this tree's template and environment**:
+  with Docker's set, with every capability dropped, and with every
+  capability dropped on a read-only root with `/tmp` and `/run` on tmpfs,
+  `/_ping`, `/version`, `/containers/json` and `/events` answered 200 and
+  `/images/json`, `/networks`, `/info` and a `POST` 403. Read-only with `/tmp`
+  alone, HAProxy could not write its pid file and exited.
+- **AdGuard Home, Postgres 18, CrowdSec v1.8.2, Unbound 1.26.2 and Vector
+  0.61.0**, each with Docker's set and with `NET_RAW` dropped, asked what the
+  stack's health check asks: each passed the same either way, Unbound on this
+  tree's `unbound.conf`. CrowdSec first exited at both, wanting its data
+  volume, then found 127.0.0.1:8080 held by §7aa's stand-ins, and passed
+  once given the one and freed of the other.
+- **`tests/validate.sh --strict --pull`** in Ubuntu 26.04, as CI runs it: this
+  one 111 OK, 114 with failover, and the standby 19, each with the new check;
+  with Traefik's `cap_drop` taken out here, and Unbound's there, `--strict`
+  failed each on that check alone.
+
+Changed with it: the stacks of both, §5's rows for wg-easy and the `NET_RAW`
+rule, `docs/03-security.md`'s Capabilities, gap 44, and the standby's own row
+and records.
+
+Not run: any of it on the Pi or the Zero, or on arm64; wg-easy with any
+capability dropped.
+
+## 7ac. The audit's open choices decided — what was run, 2026-11-16
+
+The owner left the security audit's open choices to this session on
+2026-11-16, asking it to decide. Decided, on
+`../docs/security-audit-2026-11-16.md` and in gap 44: FlareSolverr rebuilt
+over Debian's current Chromium, its browser checking certificates (finding
+2, the media VM's records); images published from `dev` and `main` alone,
+any other branch building them (finding 3); and a PID limit of 2048 on
+every service of the estate, memory limits decided against until each is
+measured on its host (finding 7; §5, its row). Two errors of §7ab's page
+are corrected there: Debian's Chromium was 156.0.8078.79, not 156.0.8078.73,
+the release Trivy names as the first to fix some findings; and finding 3's
+recommended branch filter would have stopped the branch builds that fail a
+Renovate request whose release breaks a patch (`../docs/upstream.md`), and
+binds no branch that edits the workflow, since a push runs the workflow
+file it carries, `permissions` included. Gap 44 here and the media VM's gap
+46, which §7ab's round ran onto the item before each, are split.
+
+Run, on the test host, Docker started for each run and stopped after it,
+the daemon §7aa and §7ab ran on having been stopped at its two-hour limit:
+
+- **`tools/images.sh`'s modes**, on a scratch directory whose stack builds
+  one image, against a registry that does not answer: `--build` built it
+  and tagged it with its reference, publishing nothing, exit 0; `--push`
+  built it and failed to publish, exit 1; `--list` named it; an unknown
+  mode gave the usage, exit 2. The workflow parses with its two jobs,
+  `publish` on `dev` and `main` with `packages: write`, and `build`
+  elsewhere with `packages: read`. Neither ran on GitHub, which has started
+  none of this repository's jobs since 22:07 UTC on 2026-11-15, Renovate's
+  scheduled run among them.
+- **Task counts**, processes and threads together, of the estate's busiest
+  images, each started with Docker's defaults and the least each needs on a
+  test host with 4 vCPUs, as the Pi has, and read six to eight times over
+  about half a minute: at rest, Dispatcharr 65, Tdarr 56, Jellyfin 29, Sonarr
+  25, Seerr 22, qBittorrent, Homarr, Authentik's worker and its Postgres 20,
+  Authentik's server 18, MariaDB 13, Ghostfolio 11, Traefik, CrowdSec and
+  Ghostfolio's Postgres 9, AdGuard Home, Valkey, ConvertX and SearXNG 8,
+  FlareSolverr 7, Vector and Monica 6, Unbound 2 on this tree's
+  `unbound.conf`; and FlareSolverr 128 while it loaded a page, the most seen.
+  Dispatcharr, CrowdSec, Vector and SearXNG first exited for want of a volume,
+  the hub, a configuration and an IPv4 bind, and were read once given each;
+  Authentik was read once its server answered ready, 97 seconds after it
+  started on an empty database, its worker having reached 26 while it
+  migrated. 2048 is Podman's default for every container, sixteen times the
+  most seen.
+- **`tools/host-health.sh`** beside two BusyBox containers: it named the one
+  at 9 tasks of its PID limit of 10, past 75 per cent, and passed the one
+  at 1 of 2048; with Docker stopped, a note, not a breach.
+- **Each `validate.sh`** with one limit taken out, Traefik's here,
+  Unbound's on the standby, and an `x-hardening`'s on each VM: each failed
+  on that check alone, naming the services it left without one.
+- **`tests/validate.sh --strict --pull`** in Ubuntu 26.04, as CI runs it,
+  with ShellCheck and `tools/estate.py check` clean: the standby 19 OK, the
+  media VM 17, apps 16, personal 16, this one 111 and 114 with failover,
+  none failing. Its container needs root's capabilities, as a runner's root
+  has them: without, netlink refused `nft -c` and `keepalived -t`.
+
+Changed with it: §5's row, `docs/03-security.md`'s Capabilities, gap 44,
+`.github/workflows/images.yml`, `tools/images.sh`, `tools/host-health.sh`
+and each host's `HEALTH_PIDS_PCT`, the standby's row and records, and the
+root's registry, upstream and README pages.
+
+Not run: any of it on the Pi or the Zero, or on arm64; the workflow on
+GitHub; a service under its peak load.

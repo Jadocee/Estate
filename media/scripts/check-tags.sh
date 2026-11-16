@@ -87,6 +87,7 @@ WITH = {
     "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
                                  " images/tdarr/Dockerfile the Monaco release its page asks for",
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
+    "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
 }
 
 
@@ -611,6 +612,53 @@ try:
            "move INTRO_SKIPPER_VERSION, INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI together")
 except Exception as exc:                                  # noqa: BLE001 - report, count
     emit("  ?  %-52s could not query: %s" % (label, exc), "intro-skipper", label, pinned, "unverified",
+         note="could not query: %s" % exc)
+    behind += 1
+
+# Chromium in images/flaresolverr is the newest the Debian security archive
+# holds at build, and no older than CHROMIUM_FLOOR, which is among the image
+# inputs: a newer Chromium in the archive is a rebuild that waits for the
+# floor to move. The archive dates no package, so one is dated by when its
+# file was written there. renovate.json5 says why Renovate does not ask.
+label, pinned = "chromium (images/flaresolverr/Dockerfile)", None
+try:
+    import email.utils, lzma
+    pinned = re.search(r"(?m)^ARG CHROMIUM_FLOOR=(\S+)$", open("images/flaresolverr/Dockerfile").read()).group(1)
+    codename = {"12": "bookworm", "13": "trixie"}[re.search(r"~deb(\d+)u\d+$", pinned).group(1)]
+    archive = "https://deb.debian.org/debian-security/"
+    with urllib.request.urlopen(archive + "dists/%s-security/main/binary-amd64/Packages.xz" % codename,
+                                timeout=TIMEOUT) as resp:
+        index = lzma.decompress(resp.read()).decode("utf-8", "replace")
+    stanza = next((s for s in index.split("\n\n") if re.search(r"(?m)^Package: chromium$", s)), None)
+    if stanza is None:
+        raise LookupError("Debian %s-security lists no chromium" % codename)
+    current = re.search(r"(?m)^Version: (\S+)$", stanza).group(1)
+    filename = re.search(r"(?m)^Filename: (\S+)$", stanza).group(1)
+
+    def debian_date(_):
+        head = urllib.request.Request(archive + filename, method="HEAD")
+        with urllib.request.urlopen(head, timeout=TIMEOUT) as resp:
+            return iso(email.utils.parsedate_to_datetime(resp.headers["Last-Modified"]))
+
+    subject = "%s %s" % (label, pinned)
+    move = "move CHROMIUM_FLOOR to it, which rebuilds the image, and run a solve"
+    if current == pinned:
+        emit("  ok %-52s current" % subject, "chromium", label, pinned, "current")
+    elif not MIN_AGE:
+        emit("  -> %-52s newer: %s - %s" % (subject, current, move), "chromium", label, pinned, "update", current)
+        behind += 1
+    else:
+        status, candidate, t = settle([current], debian_date)
+        if status == "waiting":
+            emit(waiting(subject, candidate, t), "chromium", label, pinned, "waiting", candidate, t, False,
+                 "%s is %.1f days old, under --min-age %d" % (candidate, days(t), MIN_AGE))
+            waits += 1
+        else:
+            emit("  -> %-52s newer: %s - %s" % (subject, stamped(candidate, t), move), "chromium", label, pinned,
+                 "update", candidate, t)
+            behind += 1
+except Exception as exc:                                  # noqa: BLE001 - report, count
+    emit("  ?  %-52s could not query: %s" % (label, exc), "chromium", label, pinned, "unverified",
          note="could not query: %s" % exc)
     behind += 1
 

@@ -2,6 +2,7 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 services:
   actual:
@@ -106,6 +107,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     environment:
       TZ: ${TZ}
       # Over personal_apps to the server's own port: a session token is
@@ -176,6 +178,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     entrypoint: ["node", "/app/src/up-fetch.js"]
     environment:
       TZ: ${TZ}

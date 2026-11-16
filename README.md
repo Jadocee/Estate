@@ -63,11 +63,12 @@ volume, unit name and backup.
   reference on a page of current state to its pin. `tests/validate.sh` and
   `python3 tools/estate.py check` run the same locally, never touching a
   real `.env`.
-- **Images made here are built once**, by CI
+- **Images made here are built once**, by CI on `dev` and `main`
   ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
-  repository's private packages on GHCR. A host with a token that reads
-  packages pulls the one built from exactly its own files, and builds any
-  other itself ([tools/images.sh](tools/images.sh)).
+  repository's private packages on GHCR; any other branch builds them and
+  publishes nothing. A host with a token that reads packages pulls the one
+  built from exactly its own files, and builds any other itself
+  ([tools/images.sh](tools/images.sh)).
 - **Renovate proposes each pin's move** as a pull request
   ([renovate.json5](renovate.json5)), a release three days old, and CI
   proves it; a person reads what CI cannot judge, and merges.

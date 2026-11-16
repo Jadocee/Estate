@@ -65,7 +65,7 @@ CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/li
 KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
 # Rotation, not truncation: Traefik reopens its access log on USR1
-# (listenSignals and the access log's Rotate at v3.7.18), and copytruncate
+# (listenSignals and the access log's Rotate at v3.7.19), and copytruncate
 # loses whatever it writes between the copy and the truncation. Vector drains
 # the renamed file to its end; CrowdSec moves to the new file at the rename and
 # never reads what Traefik writes there before the USR1, so the postrotate
@@ -712,7 +712,7 @@ cat <<SUMMARY
 Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations
   gateway-smoke.timer                   daily at 07:30, --strict
-  gateway-health.timer                  every 5 minutes: disks, memory, temperature (HEALTH_*)
+  gateway-health.timer                  every 5 minutes: disks, memory, PIDs, temperature (HEALTH_*)
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
   gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group

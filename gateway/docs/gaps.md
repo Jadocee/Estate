@@ -170,7 +170,8 @@ docs/records.md; the rest are AGENTS.md's.
    v3.7.16, plugin v1.8.1 and 0.60.0 when those pins moved (§7j), Dozzle
    again at v11.3.5 (§7q), the agent, Dozzle and Vector at v1.8.2, v11.4.0
    and 0.61.0 (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and
-   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z);
+   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z), and Traefik, Dozzle and
+   the plugin at v3.7.19, v11.4.3 and v1.8.2 (§7aa);
    `check-tags.sh` watches each for its next stable release.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
@@ -203,7 +204,7 @@ docs/records.md; the rest are AGENTS.md's.
    kernel's `net/netfilter/core.c`), and that `copytruncate` leaves a sparse
    file. Recorded rather than fixed: a range decision is enforced at its first
    address alone, which the host bouncer drops, because the Traefik plugin
-   matches exact addresses only (v1.7.1, run; plugin v1.8.1 `bouncer.go:387`,
+   matches exact addresses only (v1.7.1, run; plugin v1.8.2 `bouncer.go:391`,
    read), and a v6 one not at all while IPv6 is off; a bouncer that starts while
    the LAPI is down exits, and holds no table until it answers; and `-t` run by
    hand removes the live table, and an upgrade stops the bouncer, which a
@@ -960,3 +961,16 @@ docs/records.md; the rest are AGENTS.md's.
     (F6); `BACKUP_OFFBOX_REMOTE` set (F1); and `AUTHENTIK_BOOTSTRAP_PASSWORD`
     and `WG_ADMIN_PASSWORD` replaced after setup with values that open
     nothing (F11, docs/secrets.md).
+44. **The security audit's open findings reach the estate**
+    (../docs/security-audit-2026-11-16.md). Those this Pi holds: a branch
+    that edits the images workflow to ask for `packages: write` can still
+    publish under a reference a reviewed change will compute, which only
+    the owner's settings close (finding 3; since 2026-11-16 only `dev` and
+    `main` publish, and a branch's own `images.sh` cannot, §7ac); no service
+    but the standby's AdGuard has a memory limit (finding 7, decided against
+    until each is measured on its host; every service has a PID limit since
+    2026-11-16, §7ac); wg-easy keeps Docker's default set in the host's
+    namespace, waiting for a run on the Pi (finding 8); and Uptime Kuma
+    2.5.11's jsonata and protobufjs carry code-execution CVEs on input only
+    its declared monitors give (finding 5). Its capability finding is closed
+    (§5, the `NET_RAW` row; §7ab). The page gives each one's options.

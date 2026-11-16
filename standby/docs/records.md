@@ -35,3 +35,37 @@ empty, and from the previous pins, each moved in one run and held.
 26.04, as CI now runs it: exit 0, 18 OK, no FAIL.
 
 Not run: on the Zero, on arm64 or on Raspberry Pi OS.
+
+## 3. Both services drop `NET_RAW` — what was run, 2026-11-16
+
+The security audit of 2026-11-16 (../docs/security-audit-2026-11-16.md,
+finding 1; the gateway's records, §7aa and §7ab) found this host's two
+services on Docker's default capabilities, `NET_RAW` among them, as the
+gateway's were. Both now drop it, and `validate.sh` fails either without it,
+without `no-new-privileges`, privileged, or adding a capability that reaches
+the network or the host (docs/decisions.md, its row). No pin moved here: the
+round of 2026-11-16 found AdGuard Home and Unbound current.
+
+Run, on a test host with Docker 29.9.2, removed afterwards, as the gateway's,
+which are these images at these pins: AdGuard Home v0.107.80 answered its
+page, and Unbound 1.26.2 on the gateway's `unbound.conf` answered `drill`,
+with `NET_RAW` dropped as with Docker's set. `tests/validate.sh --strict
+standby` in Ubuntu 26.04 passed with 19 OK, the new check among them, and
+failed with Unbound's `cap_drop` taken out, on that check alone.
+
+Not run: on the Zero itself, or on arm64.
+
+## 4. Both services given a PID limit — what was run, 2026-11-16
+
+The owner left the security audit's open choices to the session that made
+it (../docs/security-audit-2026-11-16.md, finding 7; the gateway's records,
+§7ac). Both services now have a PID limit of 2048, which `validate.sh`
+holds (docs/decisions.md, its row), and `standby-health.timer` names either
+past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
+
+Run as the gateway's, which are these images at these pins: AdGuard Home
+v0.107.80 ran 8 tasks, threads included, at rest, and Unbound 1.26.2 on the
+gateway's `unbound.conf` 2. `tests/validate.sh standby` passed with 19 OK,
+and failed with Unbound's limit taken out, on that check alone.
+
+Not run: on the Zero itself, or on arm64.

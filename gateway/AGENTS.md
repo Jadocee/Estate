@@ -624,8 +624,8 @@ updates that row in the same commit.
   render showed edges that read as a chain, or labels overlapping each other.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
-  checked against the plugin's v1.8.1 source, every Vector key against 0.61,
-  every Dozzle key against v11.4.2's `internal/cli/args.go`, the CrowdSec agent's against
+  checked against the plugin's v1.8.2 source, every Vector key against 0.61,
+  every Dozzle key against v11.4.3's `internal/cli/args.go`, the CrowdSec agent's against
   v1.8.2, Authentik's forward-auth surface against 2026.8.5, every Unbound
   option against 1.26.2, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy
@@ -643,7 +643,7 @@ updates that row in the same commit.
   stanza against
   logrotate 3.22.0, trixie's, every favonia/cloudflare-ddns setting against
   1.18.0's source and a Cloudflare API stand-in, and every Traefik static and
-  dynamic option against v3.7.18, run as well as read; an option the software
+  dynamic option against v3.7.19, run as well as read; an option the software
   silently ignores is indistinguishable from one that works — which is how a
   Redis container ran here for a version of Authentik that had stopped using
   one.

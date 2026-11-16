@@ -289,6 +289,22 @@ if profile_on subtitles; then
   fi
 fi
 
+# FlareSolverr's browser is Debian's, no older than the floor, and checks
+# certificates (images/flaresolverr).
+if profile_on flaresolverr; then
+  chromium_floor="$(sed -n 's/^ARG CHROMIUM_FLOOR=//p' images/flaresolverr/Dockerfile)"
+  chromium_have="$(docker exec media-flaresolverr dpkg-query -W -f='${Version}' chromium 2>/dev/null)"
+  if [[ -z "${chromium_have}" ]]; then
+    bad "FlareSolverr has no chromium package to read: is it running?"
+  elif ! dpkg --compare-versions "${chromium_have}" ge "${chromium_floor}"; then
+    bad "FlareSolverr runs Chromium ${chromium_have}, older than ${chromium_floor} - it runs an image not built from images/flaresolverr: make build, then make up"
+  elif docker exec media-flaresolverr grep -qE 'ignore-(certificate|ssl)-errors' /app/utils.py; then
+    bad "FlareSolverr's browser ignores certificate errors - it runs an image not built from images/flaresolverr: make build, then make up"
+  else
+    pass "FlareSolverr runs Chromium ${chromium_have}, no older than images/flaresolverr's floor, and its browser checks certificates"
+  fi
+fi
+
 qbt="http://${VM_MEDIA_HOST}:8080/api/v2/app/preferences"
 qbt_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${qbt}")"
 qbt_prefs="$(curl -fsS -m 10 -H @- "${qbt}" <<<"Authorization: Bearer ${QBITTORRENT_API_KEY}" 2>/dev/null)"

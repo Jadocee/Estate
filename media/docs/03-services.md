@@ -223,6 +223,12 @@ the page asks Tdarr for it.
 GitHub for its announcements, four times a day, where upstream's asks
 jsDelivr first.
 
+**FlareSolverr** runs one too (images/flaresolverr): upstream's with
+Debian's current packages over it, Chromium among them, and a browser that
+checks certificates, where upstream's takes any. `make check-tags` names a
+newer Chromium in Debian's security archive; moving the Dockerfile's
+`CHROMIUM_FLOOR` to it rebuilds the image.
+
 **Janitorr** deletes media. Its policy is `config/templates/janitorr/`, in this
 repository, where a change is versioned; it runs in dry-run mode until
 `JANITORR_DRY_RUN=false`.

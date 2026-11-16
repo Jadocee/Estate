@@ -1503,3 +1503,35 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     now runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia.
+- **Every pin at its newest release again, on 2026-11-16**, as the owner
+  asked once the round of 2026-11-13 had merged: SearXNG to
+  2026.11.15-2d500cb6b of 2026-11-15, rebuilt here; the rest is current.
+  It is younger than the three days `make check-tags` waits, and moved now
+  as asked. Read: its 8 commits (docs/decisions.md, its row), none touching
+  the contact, the User-Agent or the tracker list, and every citation here
+  moved. Run, on a test host with Docker 29.9.2, removed afterwards, with
+  the stack's flags:
+  - SearXNG as built here, with `mailto:household@example.org`: healthy in
+    3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
+    Wikidata's User-Agent `SearXNG/2026.11.15+2d500cb6b
+    household@example.org`, every other engine that names itself
+    `SearXNG/2026.11.15+2d500cb6b` alone; its first fetch of the tracker
+    rules asked GitHub, then ClearURLs' two hosts, each refused by the
+    test host's proxy. Without the contact, the Wikipedia, Wikidata and
+    OpenStreetMap engines refused to load, as before.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search through Wikipedia or DuckDuckGo.
+- **Every service given a PID limit, on 2026-11-16**, the security
+  audit's finding 7 (../docs/security-audit-2026-11-16.md), as the owner
+  left it to the session that made it: 2048 on all seven, from each stack
+  file's `x-hardening`, held by `validate.sh` (docs/decisions.md, its
+  row), with `apps-health.timer` naming any container past
+  `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured first on a test
+  host with 4 vCPUs, each image started with Docker's defaults and the
+  least each needs, its tasks, threads included, read six to eight times
+  over about half a minute (the gateway's docs/records.md, section 7ac, gives
+  the estate's): ConvertX 8 at rest, and SearXNG 8 once its server was
+  bound to IPv4. `validate.sh` failed with the limit taken out of
+  `tools.yaml`'s `x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
+  Not run: on this VM, or ConvertX converting.

@@ -4208,3 +4208,128 @@ model `COMPOSE_FILE` starts.
     now runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks; `homarr.sh` against v2.12.0,
   the stand-in house and Jellyfin's plugins.
+- **Every pin at its newest release again, on 2026-11-16**, as the owner
+  asked once the round of 2026-11-13 had merged. Moved: Homarr to v2.13.1
+  of 2026-11-14, with v2.13.0 of 2026-11-13 between; Radarr to 7.0.3,
+  linuxserver's build of 7.0.3.10918 of 2026-11-16, its first major since
+  6; Dozzle's agent to v11.4.3 with the gateway's hub, now set to refuse a
+  hub's actions and shell itself; and to the newest builds under their
+  tags, Sonarr 4.0.20, linuxserver's ls5 of 2026-11-14, and Jellystat's
+  Postgres 18.7, whose new index names the images the old one named.
+  Homarr v2.13.1, Radarr's build and Sonarr's are younger than the three
+  days `make check-tags` waits, and moved now as asked. Read: Homarr's 65
+  commits and Radarr's 109 from 6.4.4.10685 (docs/decisions.md, the rows
+  for Homarr, its look, the agent and the \*arrs' authentication). Radarr 7
+  runs on .NET 10, adds `DisabledForLocalhost` and OIDC sign-in, keeps API
+  v3, and its migration 243 rewrites every file's media info into lists of
+  audio and subtitle streams, keeping the old fields in the API, and marks
+  every movie's metadata stale, so the first hours after the upgrade
+  refresh the whole library through the tunnel. Every citation here moved.
+  Run, on a test host with Docker 29.9.2, removed afterwards, each with the
+  stack's flags:
+  - Homarr: from scratch copies of HEAD's tree and this one with the
+    fixture's `.env`, the service alone under Compose, a stand-in on
+    `media_apps` answering as Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr,
+    qBittorrent and Jellyfin, each checking its key as Homarr's test of it
+    sends it, and one on `media_ingress` serving Authentik's discovery
+    document under a test CA, which an override gave Homarr as
+    `NODE_EXTRA_CA_CERTS`, with `PI_LAN_IP` its address. The old
+    `homarr.sh` set v2.12.0 up from empty in 23 seconds, the header image,
+    the seven integrations, both boards and their viewers with it, and its
+    `--check` passed. Compose recreated it on v2.13.1, healthy in 6
+    seconds; the new `--check` passed on v2.12.0's data, the custom CSS
+    read from the theme v2.13.1 made of it, and two converges changed
+    nothing. From empty, v2.13.1 took the whole declaration in 24 seconds,
+    the boards' colours and radius set over the theme's; a second converge
+    changed nothing and its `--check` passed. Homarr logged no error but
+    `invite.getAll`, refused as `homarr.sh` expects. Before the stand-ins,
+    the first converge on v2.12.0 waited on integrations it could not
+    test, and the old `homarr.sh`'s `--check` on v2.13.1 named as null the
+    five branding fields v2.13.0 took out; the second is what moved
+    `homarr.sh` to the theme.
+  - Radarr 6.4.4 from an empty `/config`: healthy in 4 seconds, Forms
+    sign-in, 401 without the key, the UI sent to `/login`, its database at
+    migration 242. A movie and its file, with media info as 6.4.4 writes
+    it, two audio streams and two subtitle languages, were put in its
+    database, and its API served them. Radarr 7.0.3 over that `/config`:
+    healthy in 4 seconds on .NET 10.0.15, migration 243 applied, the file's
+    media info rewritten into streams, the first carrying the codec, and
+    the API's old fields as 6.4.4 gave them, `eng/jpn`, `DTS-HD MA`, 5.1
+    and `eng/fre`. 401 without the key and with a wrong one, from the
+    bridge and from loopback; `/login/sso` sent to `/login`; the host
+    settings `forms` and `enabled`, OIDC's empty. With `Required` set to
+    `DisabledForLocalhost`, `/initialize.json` on loopback answered 200
+    with the API key and no session, and with `Enabled` again 302.
+  - Prowlarr 2.7.0 beside it: its test of a Radarr application against
+    Radarr 7 answered 200, the application was made, 201, and a sync was
+    accepted; with a wrong key the test answered 400. Both logged errors
+    only for servers the test network could not reach.
+  - Sonarr 4.0.20's new build from an empty `/config`: healthy in 4
+    seconds, Forms sign-in, 401 without the key; on .NET 6.0.13, as the
+    build before it.
+  - Dozzle's agent v11.4.3, as the gateway's docs/records.md, section
+    7aa, records: behind its proxy beside the hub, and with the two
+    settings refusing the hub's restart.
+  - Postgres 18.7's new index and the old one name the same amd64 and
+    arm64 images, so nothing Jellystat runs changed.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM, its card or its disks; Radarr 7 against a real
+  library, its metadata refresh or its indexers through the tunnel; and
+  the views of members in each of Homarr's groups.
+- **FlareSolverr rebuilt over Debian's current packages, on 2026-11-16**,
+  the owner having left the security audit's open choices to this round
+  (../docs/security-audit-2026-11-16.md, finding 2). `images/flaresolverr`
+  is upstream's v3.5.2 with `apt-get upgrade` from Debian's archive,
+  Chromium and ChromeDriver installed at Debian's newest, and the two
+  switches by which upstream's browser takes any certificate removed
+  (docs/decisions.md, the FlareSolverr row). Debian's security archive
+  carried 156.0.8078.79-1~deb12u1, written there on 2026-11-03; the
+  audit's 156.0.8078.73-1~deb12u1 was the release Trivy names as the first
+  to fix some of the findings, not the archive's newest, and the audit's
+  page now says so. Run on the test host, Docker started for each run and
+  stopped after it, with the stack's flags, `cap_drop: ALL` and
+  `no-new-privileges`, gluetun's namespace aside:
+  - The build: 17 packages moved, Chromium, chromium-common and
+    ChromeDriver from 152.0.7977.82-1~deb12u1 to 156.0.8078.79-1~deb12u1,
+    and with them OpenSSL 3.0.22, libexpat, libpng, libbrotli, liblzma,
+    PCRE2, SASL, perl-base, apt, tzdata and ca-certificates; ChromeDriver
+    156.0.8078.79 beside Chromium, and `utils.py` without the two
+    switches. The test host's apt reached Debian through its proxy over
+    HTTPS, the one change from the Dockerfile here.
+  - Upstream's image and this one side by side on a test network, nginx
+    serving a page over HTTP, one under a certificate from a test CA that
+    each browser's NSS store trusted, and one under a self-signed
+    certificate: upstream's served all three, the forged page's content
+    included; this one served the first two and answered the third with
+    Chromium's `ERR_CERT_AUTHORITY_INVALID` page. Both were healthy, with
+    7 tasks, threads included, when idle and at most 128 while a page
+    loaded.
+  - Trivy 0.76.2 over the image, as the audit ran it: 2 CRITICAL and 7
+    HIGH with fixes, against upstream's 39 and 2,030. None is reached
+    here: certifi's bundle, which FlareSolverr points Python's TLS at
+    though its Python fetches nothing while the image's driver is in
+    place; urllib3, which speaks only to ChromeDriver on loopback;
+    setuptools' vendored jaraco.context and wheel; and selenium-manager's
+    zip crate, which runs only to download a driver.
+  - `check-tags.sh`'s new line: current at the floor; with the floor moved
+    back to 156.0.8078.73-1~deb12u1, an update naming
+    156.0.8078.79-1~deb12u1, published 2026-11-03, and under
+    `--min-age 30` the same update waiting.
+  Not run: on this VM, in gluetun's namespace, or against a Cloudflare
+  challenge through the tunnel.
+- **Every service given a PID limit, on 2026-11-16**, the audit's finding
+  7, as the owner left it to this round: 2048 on all 25, from each stack
+  file's `x-hardening` and on `config-render`, held by `validate.sh`
+  (docs/decisions.md, its row), with `media-health.timer` naming any
+  container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured
+  first on the test host, 4 vCPUs, each image started with Docker's
+  defaults and the least each needs, its tasks, threads included, read
+  six to eight times over about half a minute (the gateway's docs/records.md,
+  section 7ac, gives the estate's): at rest, Dispatcharr 65 once given its
+  `/data` volume, Tdarr 56, Jellyfin 29, Sonarr 25, Seerr 22, qBittorrent
+  and Homarr 20, and FlareSolverr 7, and 128 while it loaded a page.
+  `validate.sh` failed with the limit taken out of `library.yaml`'s
+  `x-hardening`, naming Jellyfin, and `host-health.sh` named a container
+  at 9 tasks of its 10 and passed one at 1 of 2048.
+  Not run: on this VM, or under a transcode, a scan or an import.

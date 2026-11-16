@@ -130,7 +130,7 @@ for k, v in env.items():
 
 # Wikimedia's policy asks every client for a way to reach its operator, and
 # SearXNG loads its Wikipedia engine only with one (setup() in
-# searx/engines/wikipedia.py at 2026.11.12-de722ab1b), which the smoke test
+# searx/engines/wikipedia.py at 2026.11.15-2d500cb6b), which the smoke test
 # searches through. It strips a mailto: before sending it.
 contact = env.get("SEARXNG_CONTACT_URL", "")
 if not contact:
@@ -474,7 +474,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
                 fail(f"{SETTINGS} sets {path} - a secret in git; SEARXNG_SECRET in .env is SearXNG's, and wins over"
                      " the file")
         # A space, which searxng_useragent takes before general.contact_url and
-        # then strips (searx/utils.py at 2026.11.12-de722ab1b). Empty, the
+        # then strips (searx/utils.py at 2026.11.15-2d500cb6b). Empty, the
         # User-Agent of every engine that names itself carries
         # SEARXNG_CONTACT_URL; any other value names this instance to them all.
         outgoing = settings.get("outgoing") if isinstance(settings.get("outgoing"), dict) else {}
@@ -1491,6 +1491,12 @@ for name, s in sorted(services.items()):
                  + " fetch anything themselves; a service that starts no connection goes on apps_ingress")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
+    # A PID limit, at most 2048, so a fork bomb or a thread leak in one
+    # service stops there rather than at the VM's own (docs/decisions.md).
+    limit = s.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        fail(f"{where} has no pids_limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+             " process the VM can start")
     for opt in s.get("security_opt") or []:
         if re.search(r"unconfined|label[=:]disable", opt):
             fail(f"{where} sets {opt}, lifting a confinement Docker applies to every container")

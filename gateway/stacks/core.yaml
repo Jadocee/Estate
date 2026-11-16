@@ -11,6 +11,11 @@ services:
     # `external: true` networks) and the firewall used to accept blindly
     # through `br-*`. Declaring none is what makes the bridge list closed.
     network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
     environment:
       # Only what the container-side trees consume. The nftables, network and
       # bouncer templates are rendered on the host, by the scripts that own
@@ -78,7 +83,7 @@ services:
       CONTAINERS: 1
       # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
       # a proxy of its own now, and only Traefik's Swarm provider, not run
-      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.18).
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.19).
       NETWORKS: 0
       INFO: 0
       IMAGES: 0
@@ -97,6 +102,14 @@ services:
       - socket
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # The policy the entrypoint renders at each start, and HAProxy's pid file.
+      - /tmp
+      - /run
 
   traefik:
     # Exact, not the floating v3.7: a cached older 3.7 patch would keep running
@@ -107,7 +120,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.18@sha256:9c437ac4f09ce6f4980a8544902d3475fdf70a1a7c578729581d2535dfa7d635
+    image: traefik:v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:
@@ -152,6 +165,13 @@ services:
       start_period: 20s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
+    # Root in its image, which needs only to bind 80 and 443: with every other
+    # capability dropped it answered as with Docker's set (docs/records.md, §7ab).
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     labels:
       traefik.enable: "true"
       traefik.docker.network: gw_edge
@@ -193,6 +213,7 @@ services:
       start_period: 10s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true
