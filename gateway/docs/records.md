@@ -2482,3 +2482,84 @@ audits reached, and the citations of every file that moved.
 Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
 Authentik's sign-in, Let's Encrypt and HTTP/3 through Traefik; Kuma's walk
 through the UI's own socket events, and `heartbeat.sh`.
+
+## 7aa. Every pin at its newest release again — what was run, 2026-11-16
+
+The owner asked on 2026-11-16, once §7z's round had merged, for everything to
+be updated again and the estate's security then audited (§7ab). This
+repository's moved: Traefik to v3.7.19 of 2026-11-12, Dozzle to v11.4.3 of
+2026-11-13, and the CrowdSec plugin to v1.8.2 of 2026-11-14; two tags named
+newer builds, `postgres:18-alpine`'s index, of 2026-11-12, and
+`ubuntu/squid:7.2-26.04_edge`, of 2026-11-15; and Renovate moved to 44.240.0,
+built 2026-11-16. The standby's AdGuard Home and Unbound, and every host
+package in `../tools/host-packages.txt`, are still current. Three are younger
+than the three days Renovate waits — the plugin, Squid's build and Renovate
+itself — and moved now because the owner asked for every pin now. The VMs'
+moves, the media VM's Dozzle agent among them, are in their own records.
+
+Read:
+
+- **Traefik v3.7.19**, §5's row: golang.org/x/crypto to v0.59.0,
+  klauspost/compress to v1.20.4 under `compress`, and quic-go to v0.65.0 for
+  HTTP/3, with two pages of documentation; no file this tree cites changed.
+- **Dozzle v11.4.3**, §5's row: an agent now refuses a hub's container
+  actions and shell when its own `DOZZLE_ENABLE_ACTIONS` and
+  `DOZZLE_ENABLE_SHELL` are set to false, which the media VM's now are;
+  agents and remote hosts unreachable at start are retried; and an interval
+  for the automatic image check, which is off here.
+- **The plugin v1.8.2**, §5's rows: `forwardedHeadersTrustedIPs` names the
+  peers whose forwarded header it reads, every peer's while unset, which
+  Traefik's deletion of `X-Forwarded-For` keeps inert here; AppSec's
+  `http_status` decides its answer, a 401 or any status but 200 and 403 falls
+  to `crowdsecAppsecFailureBlock`, and 502, 503 and 504 count as unreachable;
+  `crowdsecAppsecExcludedLocations`, unset; and an IPv6 zone stripped from the
+  client's address. Every citation in `crowdsec.yaml.tmpl`, `validate.sh`,
+  `setup.sh`, `smoke.sh` and the rows moved to v1.8.2.
+- **PostgreSQL's and Squid's builds**: Postgres's new index names the amd64
+  and arm64 manifests the old one named, `fa1b61f5…` and `aea69253…`, so
+  nothing the Pi runs changed; Squid is 7.7 still.
+- **Renovate 44.240.0**: `--strict` validation asked for no migration.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Traefik v3.7.19 with the plugin at v1.8.2**, as v3.7.18 was (§7z), the
+  stand-in LAPI banning 192.168.0.50 as well, an address of `LAN_SUBNET` held
+  on the test host's loopback, and four requests more. The same 45 routers,
+  39 services and 20 middlewares, every one enabled; the plugin loaded; the
+  same error and warning lines; compression, the ban, AppSec's refusal, the
+  dot-segment paths and the access log's lines as at v3.7.18. The banned
+  192.168.0.50, inside `clientTrustedIPs`, passed, 200, and AppSec's refused
+  path from it reached the backend, 404. 127.0.0.2, banned, naming 127.0.0.1
+  in `X-Forwarded-For`, got 403; 127.0.0.1 naming 127.0.0.2 in
+  `X-Forwarded-For` or `X-Real-Ip` got 200; and 127.0.0.1 naming
+  192.168.0.50 on AppSec's refused path got 403. A forged header moved no
+  verdict either way.
+- **Dozzle v11.4.3**, as v11.4.2 was: both healthy, both hosts listed with
+  their containers, a ticking container's log read through each, and from
+  each proxy the same calls with the same answers, `/networks` and
+  `/system/df` refused 403 among them. Then an agent reaching Docker's socket
+  directly, behind a hub with actions on: with the two settings false the
+  hub's restart answered 500, `PermissionDenied`, "actions are disabled on
+  this agent", and the container did not restart; with them unset it
+  answered 204 and the container restarted.
+- **`ubuntu/squid:7.2-26.04_edge`'s new build and the one before it**, each
+  parsing the configuration rendered from `tests/fixtures/gateway.env`: exit
+  0, the same five warnings, the four ranges the fixture's subnets overlap
+  and `Via` off, and no error.
+- **Renovate 44.240.0** on a copy of this tree: `--strict` validation passed;
+  a local extract found what 44.237.3's did, 56 images in 25 Compose files,
+  ten Dockerfiles, seven Actions references, the household job's two npm
+  entries, and eleven by this repository's own managers.
+
+- **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
+  workflow installs, apt through the session's proxy over HTTPS alone:
+  ShellCheck over every script, clean; `tools/estate.py check`, every check
+  OK; and `tests/validate.sh --strict --pull` for all six runs under Compose
+  5.7.1, each exit 0 with no FAIL, this one 110 OK and with failover 113.
+
+Changed with it: §5's rows for each, gap 8's list of what was re-verified,
+and the citations of every file that moved.
+
+Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
+Authentik's sign-in, Let's Encrypt and HTTP/3, whose quic-go moved, through
+Traefik.

@@ -65,7 +65,7 @@ CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/li
 KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
 # Rotation, not truncation: Traefik reopens its access log on USR1
-# (listenSignals and the access log's Rotate at v3.7.18), and copytruncate
+# (listenSignals and the access log's Rotate at v3.7.19), and copytruncate
 # loses whatever it writes between the copy and the truncation. Vector drains
 # the renamed file to its end; CrowdSec moves to the new file at the rename and
 # never reads what Traefik writes there before the USR1, so the postrotate

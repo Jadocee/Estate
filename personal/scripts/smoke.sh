@@ -646,7 +646,7 @@ fi
 
 # openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
 # is on, and with it on even the first needs a code only an admin makes
-# (api/server.js at 1.4.4), so it goes on once both profiles exist. Its
+# (api/server.js at 1.4.5), so it goes on once both profiles exist. Its
 # health is asked through nginx, which proves the two containers together.
 if profile_on gym; then
   if url="$(app_url personal-opengym 8080)"; then

@@ -1503,3 +1503,22 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     now runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia.
+- **Every pin at its newest release again, on 2026-11-16**, as the owner
+  asked once the round of 2026-11-13 had merged: SearXNG to
+  2026.11.15-2d500cb6b of 2026-11-15, rebuilt here; the rest is current.
+  It is younger than the three days `make check-tags` waits, and moved now
+  as asked. Read: its 8 commits (docs/decisions.md, its row), none touching
+  the contact, the User-Agent or the tracker list, and every citation here
+  moved. Run, on a test host with Docker 29.9.2, removed afterwards, with
+  the stack's flags:
+  - SearXNG as built here, with `mailto:household@example.org`: healthy in
+    3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
+    Wikidata's User-Agent `SearXNG/2026.11.15+2d500cb6b
+    household@example.org`, every other engine that names itself
+    `SearXNG/2026.11.15+2d500cb6b` alone; its first fetch of the tracker
+    rules asked GitHub, then ClearURLs' two hosts, each refused by the
+    test host's proxy. Without the contact, the Wikipedia, Wikidata and
+    OpenStreetMap engines refused to load, as before.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search through Wikipedia or DuckDuckGo.

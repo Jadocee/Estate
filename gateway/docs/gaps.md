@@ -170,7 +170,8 @@ docs/records.md; the rest are AGENTS.md's.
    v3.7.16, plugin v1.8.1 and 0.60.0 when those pins moved (§7j), Dozzle
    again at v11.3.5 (§7q), the agent, Dozzle and Vector at v1.8.2, v11.4.0
    and 0.61.0 (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and
-   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z);
+   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z), and Traefik, Dozzle and
+   the plugin at v3.7.19, v11.4.3 and v1.8.2 (§7aa);
    `check-tags.sh` watches each for its next stable release.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
@@ -203,7 +204,7 @@ docs/records.md; the rest are AGENTS.md's.
    kernel's `net/netfilter/core.c`), and that `copytruncate` leaves a sparse
    file. Recorded rather than fixed: a range decision is enforced at its first
    address alone, which the host bouncer drops, because the Traefik plugin
-   matches exact addresses only (v1.7.1, run; plugin v1.8.1 `bouncer.go:387`,
+   matches exact addresses only (v1.7.1, run; plugin v1.8.2 `bouncer.go:391`,
    read), and a v6 one not at all while IPv6 is off; a bouncer that starts while
    the LAPI is down exits, and holds no table until it answers; and `-t` run by
    hand removes the live table, and an upgrade stops the bouncer, which a

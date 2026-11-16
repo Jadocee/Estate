@@ -1958,3 +1958,40 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     now runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM.
+- **Every pin at its newest release again, on 2026-11-16**, as the owner
+  asked once the round of 2026-11-13 had merged: Ghostfolio to 3.100.0 of
+  2026-11-15; openGym's two images to 1.4.5 of 2026-11-14; the household
+  job's lock file to better-sqlite3 13.2.0 of 2026-11-14; and to the newest
+  indexes under their tags, Postgres 18.7 and Monica 4.1.2, each naming the
+  amd64 and arm64 images it named before. Actual, linkding, Wallos, MariaDB,
+  Valkey and Node are current. All three moves are younger than the three
+  days `make check-tags` waits, and moved now as asked. openGym 1.4.5 turns
+  on, unless told otherwise, scoped API tokens that outlive the session and
+  the passkey that made them; the stack now sets `API_TOKENS`, `MCP`,
+  `TRAINERS` and `ADMIN_DATA_VIEW` off, and `validate.sh` holds each
+  (docs/decisions.md, its row). Read: each release's commits, and every
+  citation here moved. Run, on a test host with Docker 29.9.2, removed
+  afterwards, each with the stack's flags:
+  - Ghostfolio 3.99.0 from empty on Postgres 18.7 as its tag stood on
+    2026-11-13, then 3.100.0 over the same data on the tag's new index:
+    healthy in 11 seconds, 133 migrations at both,
+    `/.well-known/oauth-authorization-server` and `/mcp` 404, no warning or
+    error logged; among the schema's 73 indexes none of the kinds 18.7's
+    notes ask to be rebuilt.
+  - openGym's server 1.4.4 from empty, then 1.4.5 over its `/data`, as 2000
+    with a read-only root and no capability: healthy in 2 seconds, and
+    `GET /api/tokens`, `POST /api/tokens/revoke`, both OAuth discovery
+    documents and `POST /api/oauth/register` 404. With 1.4.5's own defaults
+    the two token routes answered 401, present and asking for a session,
+    and with `MCP` on as well the discovery documents answered 200 and the
+    registration 400. The web container 1.4.5 before the stack's server:
+    `/api/health` and the app 200 through nginx, `/api/tokens` 404.
+  - The household job's image, `personal-household:26.11.0`, on Node
+    26.13.1 with better-sqlite3 13.2.0 and SQLite 3.54.1, built with the
+    test host's proxy certificate added for `npm ci` alone: the harness's 52
+    tests passed from source and again through the image.
+  - Postgres's and Monica's new indexes and the old ones name the same
+    amd64 and arm64 images, so nothing they run changed.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; openGym with a passkey.

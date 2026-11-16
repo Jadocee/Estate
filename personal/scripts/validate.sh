@@ -418,7 +418,7 @@ if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
 
 # --- openGym ------------------------------------------------------------------
 # openGym reads 1, true, yes or on as on and anything else as off
-# (api/server.js at 1.4.4); 0 and 1 alone here, so the file says which.
+# (api/server.js at 1.4.5); 0 and 1 alone here, so the file says which.
 if env.get("OPENGYM_INVITE_ONLY") and env["OPENGYM_INVITE_ONLY"] not in ("0", "1"):
     fail(f"OPENGYM_INVITE_ONLY is {env['OPENGYM_INVITE_ONLY']!r}, not 0 or 1")
 elif env.get("OPENGYM_INVITE_ONLY") == "0" and "gym" in profiles:
@@ -1797,6 +1797,10 @@ PINS["opengym-api"] = {
     "ALLOW_GUEST": ("0", "a guest's workouts would live in one browser, out of the backup's reach"),
     "COACH_DISABLED": ("1", "an admin could switch on the AI Coach, which sends workouts to a model's provider"),
     "TRUST_PROXY": ("1", "its sign-in throttle would count the web container rather than the address nginx passes"),
+    "ADMIN_DATA_VIEW": ("0", "an admin would see every profile's workouts and body weight"),
+    "API_TOKENS": ("0", "a member could make a bearer key to their workouts that outlives the session and the passkey"),
+    "MCP": ("0", "openGym would serve OAuth sign-in for an AI assistant's connector"),
+    "TRAINERS": ("0", "openGym would let trainer and gym accounts read and change what a member shares"),
 }
 for app in ("monica", "monica-scheduler"):
     PINS[app] = {
@@ -1815,7 +1819,7 @@ for app, pins in PINS.items():
             fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r} - {why}")
 # openGym's first profile is made admin by nothing, nobody signs in by
 # password, and its server answers its web container alone (api/server.js and
-# web/nginx.conf.template at 1.4.4).
+# web/nginx.conf.template at 1.4.5).
 for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be admin, seeing every profile's workouts"),
                ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
                                   " address here is the Pi's")):

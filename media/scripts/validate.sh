@@ -1842,7 +1842,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.12.0 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.13.1 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
@@ -1855,7 +1855,7 @@ if "homarr" in services and (htest[:2] != ["CMD", "node"] or "/api/health/live" 
          " has no curl, and wget only from v2.12.0")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.12.0 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.13.1 reads no such switch; it
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -1864,7 +1864,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.12.0), around the five values above.
+# v2.13.1), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
@@ -1976,8 +1976,12 @@ if agent is not None:
             or agent.get("cap_add") or agent.get("privileged") or agent.get("user") not in (None, "", "0", "0:0", "root"):
         fail(f"{where} is not root in its image, read-only with every capability dropped - root for Docker's socket and"
              " the pair's files, nothing more")
+    # Set to false, the agent itself refuses actions and the shell from any
+    # hub; unset, it does what the hub asks (internal/cli/agent_command.go at
+    # v11.4.3).
     want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
-                "DOZZLE_KEY": "/run/dozzle-pair/key.pem"}
+                "DOZZLE_KEY": "/run/dozzle-pair/key.pem", "DOZZLE_ENABLE_ACTIONS": "false",
+                "DOZZLE_ENABLE_SHELL": "false"}
     amounts = agent.get("volumes") or []
     asock = [v for v in amounts if v.get("type") == "volume" and v.get("source") == socket_key]
     if socket_key and (len(asock) != 1 or not asock[0].get("read_only")):
@@ -2109,7 +2113,7 @@ d = json.load(open(sys.argv[1]))
 h = d.get("header")
 if h:
     n = lambda s: len(s.encode("utf-16-le")) // 2
-    css = n(d["settings"]["branding"]["customCss"] or "") + n(h["rule"].replace("<id>", "x" * 32))
+    css = n((d["settings"]["branding"]["customTheme"] or {}).get("customCss") or "") + n(h["rule"].replace("<id>", "x" * 32))
     kind = {"image/png": "a PNG", "image/jpeg": "a JPEG", "image/webp": "a WebP", "image/gif": "a GIF",
             "image/svg+xml": "an SVG"}[h["type"]]
     print("config/static/homarr/%s, the header image, is %s of %s bytes, as Homarr takes, and with the rule naming it"

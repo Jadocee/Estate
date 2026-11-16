@@ -97,7 +97,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.12.0: the
+# What this script can converge, from Homarr's own definitions at v2.13.1: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -134,17 +134,23 @@ LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
 # other field is held to them. The analytics identity is Homarr's own, which
-# no call sets.
+# no call sets, and so is the last release an administrator was shown as new,
+# which with NO_EXTERNAL_CONNECTION Homarr never learns of
+# (packages/request-handler/src/update-checker.ts at v2.13.1).
 DEFAULTS = {"analytics": {"enableGeneral": True},
             "crawlingAndIndexing": {"noIndex": True, "noFollow": True, "noTranslate": True, "noSiteLinksSearchBox": False},
             "board": {"homeBoardId": None, "mobileHomeBoardId": None, "enableStatusByDefault": True, "forceDisableStatus": False},
             "user": {"enableGravatar": True}, "appearance": {"defaultColorScheme": "auto"},
-            "branding": {"appName": "Homarr", "greeting": "", "logoImageUrl": None, "faviconImageUrl": None,
-                         "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "lockPrimaryColor": False,
-                         "signInBackgroundImageUrl": None, "signInBackgroundOverlay": 0.55, "showSignInMarquee": True,
-                         "authBranding": {"showAppName": True, "showLogo": True, "showGreeting": True},
-                         "defaultRadius": "md", "customCss": ""},
-            "culture": {"defaultLocale": "en"}, "search": {"defaultSearchEngineId": None}}
+            "branding": {"themeId": "default", "customTheme": None, "appName": "Homarr", "greeting": "",
+                         "logoImageUrl": None, "faviconImageUrl": None, "signInBackgroundImageUrl": None,
+                         "signInBackgroundOverlay": 0.55, "showSignInMarquee": True,
+                         "authBranding": {"showAppName": True, "showLogo": True, "showGreeting": True}},
+            "culture": {"defaultLocale": "en"}, "search": {"defaultSearchEngineId": None},
+            "whatsNew": {"enabled": True}}
+# The custom CSS is a custom theme's from v2.13.0, served while that theme is
+# the one chosen: Homarr's own beneath it, as v2.13.0 made of the CSS it found
+# (packages/validation/src/theme.ts, apps/nextjs/src/theme/branding.ts).
+THEME = lambda css: {"preset": "default", "theme": {}, "customCss": css}
 # The background jobs an administrator may switch off or reschedule, with the
 # schedules Homarr gives them (packages/cron-jobs/src/jobs; cron-jobs-core/
 # src/expressions.ts): ping lights the apps' status on the boards, and the
@@ -152,8 +158,12 @@ DEFAULTS = {"analytics": {"enableGeneral": True},
 # is listed by no call.
 JOBS = {"iconsUpdater": "0 0 * * 1", "ping": "* * * * *"}
 LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCount": 3, "breakpoint": 0}}
-# A board's settings as createBoard leaves them (packages/db/schema/sqlite.ts,
-# boards; definitions/src/board.ts for the background's).
+# A board's settings as createBoard left them up to v2.12.0 (packages/db/
+# schema/sqlite.ts, boards; definitions/src/board.ts for the background's).
+# From v2.13.0 it leaves the colours and the item radius unset, to follow the
+# theme, whose radius is md, and keeps them on the boards it finds
+# (migrations/sqlite/0054_board_theme_inheritance.sql): every board is held to
+# these, so one made now looks as one made before.
 BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconImageUrl": None,
          "backgroundImageUrl": None, "backgroundImageAttachment": "fixed", "backgroundImageRepeat": "no-repeat",
          "backgroundImageSize": "cover", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "opacity": 100,
@@ -323,8 +333,8 @@ def load():
 
     # The custom CSS lives in its own file beside the declaration, read as it
     # is but for a byte-order mark, which would void its first rule. Homarr
-    # keeps 16,384 characters (packages/server-settings/src/index.ts) and puts
-    # the text in a <style>.
+    # keeps 16,384 characters (packages/validation/src/theme.ts at v2.13.1)
+    # and puts the text in a <style>.
     css = None
     if "css" in top:
         name = top["css"]
@@ -344,8 +354,11 @@ def load():
                 bad("css's %s is %s characters, and Homarr keeps 16,384 at most" % (name, format(size, ",")))
             if "</" in css:
                 bad("css's %s holds </, which could end Homarr's <style> early" % name)
-        if isinstance(settings.get("branding"), dict) and "customCss" in settings["branding"]:
-            bad("settings.branding.customCss and css both declare the custom CSS: keep it in the file css names")
+        branding = settings.get("branding") if isinstance(settings.get("branding"), dict) else {}
+        for field in ("themeId", "customTheme"):
+            if css is not None and field in branding:
+                bad("settings.branding.%s and css both declare the theme: css makes it a custom one, Homarr's own with"
+                    " the file's CSS" % field)
 
     # The header image, a file beside the declaration, which a converge
     # uploads and the custom CSS draws. Its rule, which names it by an ID of
@@ -639,7 +652,7 @@ def load():
                                       "description": None} for k, e in engines.items()},
                "apps": {}, "integrations": {}, "boards": {}}
         if css is not None:
-            out["settings"]["branding"]["customCss"] = css
+            out["settings"]["branding"].update(themeId="custom", customTheme=THEME(css))
         out["header"] = header
         for key, a in apps.items():
             if enabled(a):
@@ -665,7 +678,7 @@ def load():
                     place[layout] = [x + n % per * w, y + n // per * h, w, h]
                 # From v2.9.0 an app opens by openIn, and a save rewrites the
                 # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app.ts at v2.12.0).
+                # (packages/validation/src/app.ts at v2.13.1).
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
@@ -890,7 +903,7 @@ def bootstrap():
         api.m("apiKeys.delete", {"apiKeyId": key["id"]})
     # A key that writes, as the converge does. From v2.11 the call takes an
     # object or nothing, and refuses the null a call without one sends
-    # (packages/api/src/router/apiKeys.ts at v2.12.0); before, it took none.
+    # (packages/api/src/router/apiKeys.ts at v2.13.1); before, it took none.
     key = (api.m("apiKeys.create", {"readOnly": False}) or {}).get("apiKey", "")
     if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
         fail("Homarr made no API key of the form it should")
@@ -912,10 +925,13 @@ def settings_part(api, want, unknown=()):
         say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s%s"
             % (listed(want), "; %s not compared" % listed("%s.%s" % kf for kf in unknown) if unknown else ""))
         return
-    # A long text, as the custom CSS is, is shown by its length and digest.
+    # A long text, as the custom CSS is, is shown by its length and digest,
+    # within the theme that holds it too.
     def brief(v):
         if isinstance(v, str) and len(v) > 60:
             return "%s characters (sha256 %s)" % (format(js_len(v), ","), hashlib.sha256(v.encode()).hexdigest()[:12])
+        if isinstance(v, dict):
+            return "{%s}" % ", ".join("%s: %s" % (json.dumps(k), brief(x)) for k, x in v.items())
         return json.dumps(v)
     shown = ", ".join("%s.%s is %s, not %s" % (k, f, brief(v), brief(want[k][f])) for (k, f), v in sorted(off.items()))
     if drift("the server settings differ: %s" % shown):
@@ -933,6 +949,11 @@ def settings_part(api, want, unknown=()):
 # at that address: the bytes themselves, but for an SVG, which Homarr rewrites
 # as it serves it (DOMPurify), every element the file draws with. Those it
 # replaces are removed only once the CSS has moved off them, by header_prune.
+def stored_css(api):
+    """The custom CSS Homarr holds, whichever theme is chosen."""
+    branding = (api.q("serverSettings.getAll") or {}).get("branding") or {}
+    return (branding.get("customTheme") or {}).get("customCss") or ""
+
 def header_medias(api):
     found, page = [], 1
     while True:
@@ -964,7 +985,7 @@ def header_part(api, want):
                 "<%s> (%d of %d)" % (n, want["elements"][n] - served.get(n.lower(), 0), want["elements"][n]) for n in lost)
         return None
     have = header_medias(api)
-    css = ((api.q("serverSettings.getAll") or {}).get("branding") or {}).get("customCss") or ""
+    css = stored_css(api)
     good, why = None, []
     if want:
         # The one the stored CSS names first, so that a second copy never
@@ -1002,7 +1023,7 @@ def header_part(api, want):
         fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
         return None, []
     # Each file uploaded, as {id, url} from v2.9.0, its ID alone before
-    # (packages/api/src/router/medias/media-router.ts at v2.12.0).
+    # (packages/api/src/router/medias/media-router.ts at v2.13.1).
     ids = api.upload(want["media"], want["type"], content) or []
     made = ids[0]["id"] if len(ids) == 1 and isinstance(ids[0], dict) and isinstance(ids[0].get("id"), str) else ""
     # The ID goes into the CSS, so it must be what createId makes.
@@ -1022,7 +1043,7 @@ def header_prune(api, stale):
         return
     # Read back, not taken from the save: one Homarr acknowledged and did not
     # keep leaves the CSS naming the image it replaced.
-    css = ((api.q("serverSettings.getAll") or {}).get("branding") or {}).get("customCss") or ""
+    css = stored_css(api)
     held = [m for m in stale if m["id"] in css]
     if held:
         fail("Homarr's custom CSS still names the header images %s, so they stay: make dashboard again"
@@ -1073,7 +1094,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.12.0), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.13.1), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
@@ -1090,7 +1111,7 @@ def assistant_part(api):
 
 def widgets_part(api):
     # Homarr seeds its sample custom widgets by id and puts back any that is
-    # missing at each start (seedDefaultCustomWidgetsAsync at v2.12.0). A copy
+    # missing at each start (seedDefaultCustomWidgetsAsync at v2.13.1). A copy
     # stored by upstream's image names jsDelivr, so it is removed, and the
     # next start seeds it again from the image built here, its addresses
     # Homarr's own (images/homarr). One someone made that names jsDelivr is
@@ -1398,7 +1419,7 @@ def boards_part(api, want, app_ids, integration_ids, group_ids):
             out.append("it is public")
         changed = sorted(k for k, v in BOARD.items() if (board.get(k) if board.get(k) != "" else None) != v)
         if changed:
-            out.append("its settings %s are not a new board's" % listed(changed))
+            out.append("its settings %s are not those every board is held to" % listed(changed))
         roles = {}
         for l in board["layouts"]:
             roles.setdefault(l["role"], []).append(l)
@@ -1454,7 +1475,7 @@ def boards_part(api, want, app_ids, integration_ids, group_ids):
         ids[name] = board["id"]
         off = wrong(name, board)
         if not off:
-            say("OK", "the %s board is private, a new board's settings, %d items as declared" % (name, len(w["items"])))
+            say("OK", "the %s board is private, with the settings every board is held to, %d items as declared" % (name, len(w["items"])))
             continue
         if not drift("the %s board differs: %s" % (name, "; ".join(off))):
             continue
@@ -1634,10 +1655,10 @@ def converge(want):
     media_id, stale = header_part(api, want["header"])
     settings, unknown = want["settings"], ()
     if want["header"] and media_id:
-        settings = dict(settings, branding=dict(settings["branding"],
-                                                customCss=settings["branding"]["customCss"] + HEADER_RULE % media_id))
+        css = settings["branding"]["customTheme"]["customCss"] + HEADER_RULE % media_id
+        settings = dict(settings, branding=dict(settings["branding"], customTheme=THEME(css)))
     elif want["header"]:
-        unknown = (("branding", "customCss"),)
+        unknown = (("branding", "customTheme"),)
     settings_part(api, settings, unknown)
     header_prune(api, stale)
     jobs_part(api)

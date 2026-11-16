@@ -4208,3 +4208,72 @@ model `COMPOSE_FILE` starts.
     now runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks; `homarr.sh` against v2.12.0,
   the stand-in house and Jellyfin's plugins.
+- **Every pin at its newest release again, on 2026-11-16**, as the owner
+  asked once the round of 2026-11-13 had merged. Moved: Homarr to v2.13.1
+  of 2026-11-14, with v2.13.0 of 2026-11-13 between; Radarr to 7.0.3,
+  linuxserver's build of 7.0.3.10918 of 2026-11-16, its first major since
+  6; Dozzle's agent to v11.4.3 with the gateway's hub, now set to refuse a
+  hub's actions and shell itself; and to the newest builds under their
+  tags, Sonarr 4.0.20, linuxserver's ls5 of 2026-11-14, and Jellystat's
+  Postgres 18.7, whose new index names the images the old one named.
+  Homarr v2.13.1, Radarr's build and Sonarr's are younger than the three
+  days `make check-tags` waits, and moved now as asked. Read: Homarr's 65
+  commits and Radarr's 109 from 6.4.4.10685 (docs/decisions.md, the rows
+  for Homarr, its look, the agent and the \*arrs' authentication). Radarr 7
+  runs on .NET 10, adds `DisabledForLocalhost` and OIDC sign-in, keeps API
+  v3, and its migration 243 rewrites every file's media info into lists of
+  audio and subtitle streams, keeping the old fields in the API, and marks
+  every movie's metadata stale, so the first hours after the upgrade
+  refresh the whole library through the tunnel. Every citation here moved.
+  Run, on a test host with Docker 29.9.2, removed afterwards, each with the
+  stack's flags:
+  - Homarr: from scratch copies of HEAD's tree and this one with the
+    fixture's `.env`, the service alone under Compose, a stand-in on
+    `media_apps` answering as Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr,
+    qBittorrent and Jellyfin, each checking its key as Homarr's test of it
+    sends it, and one on `media_ingress` serving Authentik's discovery
+    document under a test CA, which an override gave Homarr as
+    `NODE_EXTRA_CA_CERTS`, with `PI_LAN_IP` its address. The old
+    `homarr.sh` set v2.12.0 up from empty in 23 seconds, the header image,
+    the seven integrations, both boards and their viewers with it, and its
+    `--check` passed. Compose recreated it on v2.13.1, healthy in 6
+    seconds; the new `--check` passed on v2.12.0's data, the custom CSS
+    read from the theme v2.13.1 made of it, and two converges changed
+    nothing. From empty, v2.13.1 took the whole declaration in 24 seconds,
+    the boards' colours and radius set over the theme's; a second converge
+    changed nothing and its `--check` passed. Homarr logged no error but
+    `invite.getAll`, refused as `homarr.sh` expects. Before the stand-ins,
+    the first converge on v2.12.0 waited on integrations it could not
+    test, and the old `homarr.sh`'s `--check` on v2.13.1 named as null the
+    five branding fields v2.13.0 took out; the second is what moved
+    `homarr.sh` to the theme.
+  - Radarr 6.4.4 from an empty `/config`: healthy in 4 seconds, Forms
+    sign-in, 401 without the key, the UI sent to `/login`, its database at
+    migration 242. A movie and its file, with media info as 6.4.4 writes
+    it, two audio streams and two subtitle languages, were put in its
+    database, and its API served them. Radarr 7.0.3 over that `/config`:
+    healthy in 4 seconds on .NET 10.0.15, migration 243 applied, the file's
+    media info rewritten into streams, the first carrying the codec, and
+    the API's old fields as 6.4.4 gave them, `eng/jpn`, `DTS-HD MA`, 5.1
+    and `eng/fre`. 401 without the key and with a wrong one, from the
+    bridge and from loopback; `/login/sso` sent to `/login`; the host
+    settings `forms` and `enabled`, OIDC's empty. With `Required` set to
+    `DisabledForLocalhost`, `/initialize.json` on loopback answered 200
+    with the API key and no session, and with `Enabled` again 302.
+  - Prowlarr 2.7.0 beside it: its test of a Radarr application against
+    Radarr 7 answered 200, the application was made, 201, and a sync was
+    accepted; with a wrong key the test answered 400. Both logged errors
+    only for servers the test network could not reach.
+  - Sonarr 4.0.20's new build from an empty `/config`: healthy in 4
+    seconds, Forms sign-in, 401 without the key; on .NET 6.0.13, as the
+    build before it.
+  - Dozzle's agent v11.4.3, as the gateway's docs/records.md, section
+    7aa, records: behind its proxy beside the hub, and with the two
+    settings refusing the hub's restart.
+  - Postgres 18.7's new index and the old one name the same amd64 and
+    arm64 images, so nothing Jellystat runs changed.
+  - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM, its card or its disks; Radarr 7 against a real
+  library, its metadata refresh or its indexers through the tunnel; and
+  the views of members in each of Homarr's groups.

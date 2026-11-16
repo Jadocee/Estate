@@ -13,7 +13,7 @@ services:
     # setup's stack step take it from the estate's registry where CI built it
     # from these files, or build it (../tools/images.sh), in seconds when
     # nothing changed.
-    image: media-homarr:v2.12.0
+    image: media-homarr:v2.13.1
     build:
       context: ../images/homarr
       args:
@@ -22,7 +22,7 @@ services:
     container_name: media-homarr
     profiles: [homarr]
     # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
-    # then drops to PUID with setpriv (scripts/entrypoint.sh at v2.12.0).
+    # then drops to PUID with setpriv (scripts/entrypoint.sh at v2.13.1).
     cap_drop:
       - ALL
     cap_add:
@@ -56,7 +56,7 @@ services:
       # v2.7.0 Homarr's own cache is on unless this is false: it asks DNS
       # before /etc/hosts, so before extra_hosts below, and keeps an address
       # five minutes at least, past a recreated service's new one
-      # (packages/core/src/infrastructure/dns at v2.12.0).
+      # (packages/core/src/infrastructure/dns at v2.13.1).
       ENABLE_DNS_CACHING: "false"
       LOG_LEVEL: info
     volumes:
