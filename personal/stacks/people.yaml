@@ -2,6 +2,7 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 # Monica's web server and its scheduler: one image, one account, one set of
 # settings, so the two cannot disagree on the database, the key or the mail.

@@ -712,7 +712,7 @@ cat <<SUMMARY
 Installed:
   /etc/logrotate.d/gateway-traefik      daily, 7 generations
   gateway-smoke.timer                   daily at 07:30, --strict
-  gateway-health.timer                  every 5 minutes: disks, memory, temperature (HEALTH_*)
+  gateway-health.timer                  every 5 minutes: disks, memory, PIDs, temperature (HEALTH_*)
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
   gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group

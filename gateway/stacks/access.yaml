@@ -57,6 +57,7 @@ services:
       - NET_ADMIN
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
 
   squid:
     # Canonical's chiselled rock on the 26.04 LTS base, rebuilt every few days
@@ -84,6 +85,7 @@ services:
       - edge
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - NET_RAW
 
@@ -127,6 +129,7 @@ services:
       - ddns
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - ALL
     read_only: true

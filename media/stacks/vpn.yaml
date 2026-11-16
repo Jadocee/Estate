@@ -9,6 +9,7 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 # The linuxserver init chowns /config and drops to PUID, and needs nothing
 # beyond this to do it. NET_RAW is the notable absence: nothing in the
@@ -169,7 +170,16 @@ services:
 
   flaresolverr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
+    # Upstream's image with Debian's current packages over it, Chromium among
+    # them, and its browser checking certificates (images/flaresolverr).
+    # Tagged with the release images/flaresolverr/Dockerfile builds from: move
+    # the two together. Compose never pulls it by this name: make build and
+    # setup's stack step take it from the estate's registry where CI built it
+    # from these files, or build it (../tools/images.sh).
+    image: media-flaresolverr:v3.5.2
+    build:
+      context: ../images/flaresolverr
+    pull_policy: never
     container_name: media-flaresolverr
     profiles: [flaresolverr]
     cap_drop:

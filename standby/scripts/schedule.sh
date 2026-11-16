@@ -153,7 +153,7 @@ HEALTHTIMER
 
   systemctl daemon-reload
   systemctl enable --now standby-health.timer
-  HEALTHLINE="standby-health.timer                  every 5 minutes: disks, memory, temperature (HEALTH_*)"
+  HEALTHLINE="standby-health.timer                  every 5 minutes: disks, memory, PIDs, temperature (HEALTH_*)"
 else
   systemctl disable --now standby-health.timer >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/standby-health.{service,timer}

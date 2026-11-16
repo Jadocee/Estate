@@ -677,6 +677,12 @@ Postgres and `config-render` run as root on the rest of Docker's set, which
 their entrypoints use, and Authentik and Squid run unprivileged. `make
 validate` holds the rule service by service (§5; §7ab for the runs).
 
+Every container also has a PID limit of 2048, its processes and threads
+together, so a fork bomb or a thread leak in one stops there rather than at
+the Pi's own limit, where sshd, Docker and DNS could start nothing more.
+`make validate` holds it on every service, and `gateway-health.timer` names
+any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit (§5; §7ac).
+
 ## Authenticating services on the Proxmox host
 
 Yes — forward auth works across machines, because it does not run where the

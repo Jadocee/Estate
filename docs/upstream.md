@@ -1,19 +1,23 @@
 # Upstream: what each image made here changes, and what would retire it
 
-Ten images are made here ([registry.md](registry.md)). One, the personal VM's
-household job, is this tree's own; the other nine are upstream's image with
-a change over it, each for the same reason: a page or a job that asked a
-third party for a file told it the household's address and when it was in
-use, so the file is served from the household's own origin instead, or asked
-of the publisher itself. changedetection.io's also checks certificates and
-starts with no watches of its own.
+Eleven images are made here ([registry.md](registry.md)). One, the personal
+VM's household job, is this tree's own; nine of the other ten are upstream's
+image with a change over it, each for the same reason: a page or a job that
+asked a third party for a file told it the household's address and when it
+was in use, so the file is served from the household's own origin instead,
+or asked of the publisher itself. changedetection.io's also checks
+certificates and starts with no watches of its own. The tenth,
+FlareSolverr's, is for its browser: Debian's current packages over
+upstream's, Chromium among them, and certificates checked
+([security-audit-2026-11-16.md](security-audit-2026-11-16.md), finding 2).
 
 **How a release is checked.** Each Dockerfile asserts the exact shape it
 changes, a line, a URL or a count, and its build fails when upstream's moves.
 The Images workflow ([.github/workflows/images.yml](../.github/workflows/images.yml))
 builds every image whose inputs a push changes, on any branch, Renovate's
-included, so a release that moves what a patch expects fails CI on the pull
-request that moves its pin, before anyone reads the release
+included, and publishes from `dev` and `main` alone, so a release that moves
+what a patch expects fails CI on the pull request that moves its pin, before
+anyone reads the release
 ([renovate.json5](../renovate.json5) names, on each such request, what to
 read). The inventory is this page, and the assertions are in each
 Dockerfile, read at the line its header names.
@@ -29,6 +33,7 @@ for each.
 | media/images/homarr | every icon address its code gives jsDelivr, moved to `/icons/` on Homarr's origin, and the boards' icons served from there | a setting for the icons' base address | "Make the dashboard-icons base URL configurable, so a self-hosted Homarr can serve its icons." |
 | media/images/tdarr | Monaco, its plugin and flow editor, served from Tdarr's public folder rather than jsDelivr | Monaco in Tdarr's own build, or a setting for the loader's path | "Bundle Monaco with the web UI, or let @monaco-editor/loader's path be set." |
 | media/images/bazarr | its announcements asked of GitHub first, where it already falls back | the order reversed upstream, or a setting for the address | "Fetch the announcements from GitHub first, the copy jsDelivr mirrors." |
+| media/images/flaresolverr | Debian's current packages over upstream's, Chromium among them and no older than the Dockerfile's `CHROMIUM_FLOOR`; the two switches by which its browser takes any certificate removed | a release at each Debian Chromium update, and certificate checks on by default | "Rebuild on each Debian Chromium security update, and make --ignore-certificate-errors a setting, off by default." |
 | apps/images/bentopdf | every engine, worker and font its tools fetch from jsDelivr, githack and Google Fonts, served from the image | a self-hosted build with its assets local | "Offer a build of the self-hosted image whose engines and fonts ship inside it." |
 | apps/images/changedetection | html2canvas and piexifjs, its diff page's two scripts, served from its own static files; certificates checked on every fetch; no default watches on a fresh datastore | the two scripts bundled; certificate checks on by default or as a setting; a setting for the default watches | "Verify TLS certificates in the requests fetcher, or make it a setting; and let a fresh install start without the example watches." |
 | apps/images/it-tools | My IP's country data served beside the page rather than from jsDelivr | a setting for the lookup data's base address | "Let the iplookup data's URL be configured, or ship the data with the build." |

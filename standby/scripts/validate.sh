@@ -420,6 +420,7 @@ SVCPY
   fi
   # Docker's default capabilities include NET_RAW, which crafts packets on
   # every network a container shares; neither service opens a raw socket.
+  # Each has a PID limit, at most 2048, as every service on the Pi does.
   caps="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
 import json, sys
 
@@ -439,11 +440,15 @@ for name, svc in sorted(services.items()):
         problems.append("%s lacks no-new-privileges:true" % name)
     if svc.get("privileged"):
         problems.append("%s is privileged" % name)
+    limit = svc.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        problems.append("%s has no PID limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+                        " process the Zero can start" % name)
 print("\n".join(problems) if problems else "CLEAN")
 CAPSPY
 )"
   if [[ "${caps}" == CLEAN ]]; then
-    pass "every service drops NET_RAW, adds no capability that reaches the network or the host, and has no-new-privileges"
+    pass "every service drops NET_RAW, adds no capability that reaches the network or the host, and has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${caps}" == UNREADABLE ]]; then
     bad "could not read the services from 'docker compose config' — their capabilities are unverified"
   else

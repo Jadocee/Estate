@@ -1418,7 +1418,10 @@ for net in gluetun.get("networks") or {}:
 # build arguments, and where each file a Dockerfile adds may come from. Each
 # is tagged media-<service>:<the release its Dockerfile's upstream stage
 # builds from>, is never pulled, since a registry's image of that name is no
-# one's here, and fetches each file it adds against a sha256.
+# one's here, and fetches each file it adds against a sha256. FlareSolverr's
+# packages come through apt instead, which checks each against Debian's
+# signed index, at least the Chromium its CHROMIUM_FLOOR names, which
+# check-tags.sh reads.
 BUILT = {
     "homarr": ("images/homarr", {"ORIGIN": "https://mediahub.{DOMAIN}"},
                r"https://raw\.githubusercontent\.com/homarr-labs/dashboard-icons/[0-9a-f]{40}/\S+",
@@ -1426,9 +1429,18 @@ BUILT = {
     "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
               "the npm registry's monaco-editor"),
     "bazarr": ("images/bazarr", {}, None, None),
+    "flaresolverr": ("images/flaresolverr", {}, None, None),
 }
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
+try:
+    floor = re.findall(r"(?m)^ARG CHROMIUM_FLOOR=(\S*)$", open("images/flaresolverr/Dockerfile", encoding="utf-8").read())
+except OSError as exc:
+    fail(f"FlareSolverr's Chromium floor is unchecked: {exc}")
+else:
+    if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
+        fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
+             " 156.0.8078.79-1~deb12u1 - its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.
@@ -1454,6 +1466,12 @@ for name, s in sorted(services.items()):
         fail(f"{where} uses network_mode {mode}")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
+    # A PID limit, at most 2048, so a fork bomb or a thread leak in one
+    # service stops there rather than at the VM's own (docs/decisions.md).
+    limit = s.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        fail(f"{where} has no pids_limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+             " process the VM can start")
     if s.get("privileged"):
         fail(f"{where} is privileged")
     # Docker's defaults include NET_RAW, which crafts packets on any network a

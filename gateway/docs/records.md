@@ -2623,3 +2623,68 @@ and records.
 
 Not run: any of it on the Pi or the Zero, or on arm64; wg-easy with any
 capability dropped.
+
+## 7ac. The audit's open choices decided — what was run, 2026-11-16
+
+The owner left the security audit's open choices to this session on
+2026-11-16, asking it to decide. Decided, on
+`../docs/security-audit-2026-11-16.md` and in gap 44: FlareSolverr rebuilt
+over Debian's current Chromium, its browser checking certificates (finding
+2, the media VM's records); images published from `dev` and `main` alone,
+any other branch building them (finding 3); and a PID limit of 2048 on
+every service of the estate, memory limits decided against until each is
+measured on its host (finding 7; §5, its row). Two errors of §7ab's page
+are corrected there: Debian's Chromium was 156.0.8078.79, not 156.0.8078.73,
+the release Trivy names as the first to fix some findings; and finding 3's
+recommended branch filter would have stopped the branch builds that fail a
+Renovate request whose release breaks a patch (`../docs/upstream.md`), and
+binds no branch that edits the workflow, since a push runs the workflow
+file it carries, `permissions` included. Gap 44 here and the media VM's gap
+46, which §7ab's round ran onto the item before each, are split.
+
+Run, on the test host, Docker started for each run and stopped after it,
+the daemon §7aa and §7ab ran on having been stopped at its two-hour limit:
+
+- **`tools/images.sh`'s modes**, on a scratch directory whose stack builds
+  one image, against a registry that does not answer: `--build` built it
+  and tagged it with its reference, publishing nothing, exit 0; `--push`
+  built it and failed to publish, exit 1; `--list` named it; an unknown
+  mode gave the usage, exit 2. The workflow parses with its two jobs,
+  `publish` on `dev` and `main` with `packages: write`, and `build`
+  elsewhere with `packages: read`. Neither ran on GitHub, which has started
+  none of this repository's jobs since 22:07 UTC on 2026-11-15, Renovate's
+  scheduled run among them.
+- **Task counts**, processes and threads together, of the estate's busiest
+  images, each started with Docker's defaults and the least each needs on a
+  test host with 4 vCPUs, as the Pi has, and read six to eight times over
+  about half a minute: at rest, Dispatcharr 65, Tdarr 56, Jellyfin 29, Sonarr
+  25, Seerr 22, qBittorrent, Homarr, Authentik's worker and its Postgres 20,
+  Authentik's server 18, MariaDB 13, Ghostfolio 11, Traefik, CrowdSec and
+  Ghostfolio's Postgres 9, AdGuard Home, Valkey, ConvertX and SearXNG 8,
+  FlareSolverr 7, Vector and Monica 6, Unbound 2 on this tree's
+  `unbound.conf`; and FlareSolverr 128 while it loaded a page, the most seen.
+  Dispatcharr, CrowdSec, Vector and SearXNG first exited for want of a volume,
+  the hub, a configuration and an IPv4 bind, and were read once given each;
+  Authentik was read once its server answered ready, 97 seconds after it
+  started on an empty database, its worker having reached 26 while it
+  migrated. 2048 is Podman's default for every container, sixteen times the
+  most seen.
+- **`tools/host-health.sh`** beside two BusyBox containers: it named the one
+  at 9 tasks of its PID limit of 10, past 75 per cent, and passed the one
+  at 1 of 2048; with Docker stopped, a note, not a breach.
+- **Each `validate.sh`** with one limit taken out, Traefik's here,
+  Unbound's on the standby, and an `x-hardening`'s on each VM: each failed
+  on that check alone, naming the services it left without one.
+- **`tests/validate.sh --strict --pull`** in Ubuntu 26.04, as CI runs it,
+  with ShellCheck and `tools/estate.py check` clean: the standby 19 OK, the
+  media VM 17, apps 16, personal 16, this one 111 and 114 with failover,
+  none failing. Its container needs root's capabilities, as a runner's root
+  has them: without, netlink refused `nft -c` and `keepalived -t`.
+
+Changed with it: §5's row, `docs/03-security.md`'s Capabilities, gap 44,
+`.github/workflows/images.yml`, `tools/images.sh`, `tools/host-health.sh`
+and each host's `HEALTH_PIDS_PCT`, the standby's row and records, and the
+root's registry, upstream and README pages.
+
+Not run: any of it on the Pi or the Zero, or on arm64; the workflow on
+GitHub; a service under its peak load.

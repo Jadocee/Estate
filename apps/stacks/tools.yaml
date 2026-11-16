@@ -12,6 +12,7 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  pids_limit: 2048
 
 # Each is nginx on nginx-unprivileged's base, already uid 101 in its image;
 # pinned here as well, so a later image that started as root would still not

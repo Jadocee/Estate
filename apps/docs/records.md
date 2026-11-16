@@ -1522,3 +1522,16 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia or DuckDuckGo.
+- **Every service given a PID limit, on 2026-11-16**, the security
+  audit's finding 7 (../docs/security-audit-2026-11-16.md), as the owner
+  left it to the session that made it: 2048 on all seven, from each stack
+  file's `x-hardening`, held by `validate.sh` (docs/decisions.md, its
+  row), with `apps-health.timer` naming any container past
+  `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured first on a test
+  host with 4 vCPUs, each image started with Docker's defaults and the
+  least each needs, its tasks, threads included, read six to eight times
+  over about half a minute (the gateway's docs/records.md, section 7ac, gives
+  the estate's): ConvertX 8 at rest, and SearXNG 8 once its server was
+  bound to IPv4. `validate.sh` failed with the limit taken out of
+  `tools.yaml`'s `x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
+  Not run: on this VM, or ConvertX converting.

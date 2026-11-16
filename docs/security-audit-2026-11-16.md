@@ -23,23 +23,26 @@ The short answers:
   `NET_RAW` among them, which the VMs had dropped since 2026-10-08. Now every
   service drops it but wg-easy, three drop every capability, and both
   `validate.sh` files hold the rule (finding 1).
-- **The rest is upstream's, or the owner's to choose**: FlareSolverr's
-  browser is four Chromium majors behind and renders untrusted pages
-  (finding 2); the images workflow publishes from any branch, first writer
-  wins (finding 3); and a handful of upstream images ship stale runtimes or
-  packages (findings 4 to 6).
+- **The rest was upstream's, or the owner's to choose**, and the owner left
+  the choices to this session the same day (each finding's section below
+  says what was decided): FlareSolverr is rebuilt over Debian's current Chromium, its
+  browser checking certificates (finding 2, fixed); only `dev` and `main`
+  publish images, a branch building them to check its patches (finding 3,
+  narrowed); and every service has a PID limit (finding 7, PIDs fixed,
+  memory decided against for now). A handful of upstream images still ship
+  stale runtimes or packages (findings 4 to 6).
 
 ## Findings
 
 | # | Severity | Where | Finding | Status |
 |---|---|---|---|---|
 | 1 | Medium | gateway, standby | Services kept Docker's default capabilities, `NET_RAW` among them | **Fixed** |
-| 2 | High | media | FlareSolverr's Chromium is 152, Debian's is 156, with code-execution CVEs | Open: the owner's choice |
-| 3 | Medium | `.github/workflows/images.yml` | Any branch publishes images under references the hosts trust | Open: the owner's choice |
+| 2 | High | media | FlareSolverr's Chromium is 152, Debian's is 156, with code-execution CVEs; its browser takes any certificate | **Fixed** |
+| 3 | Medium | `.github/workflows/images.yml` | Any branch publishes images under references the hosts trust | **Narrowed**: a branch that edits the workflow remains |
 | 4 | Medium | media | Prowlarr's and Lidarr's bundled ASP.NET Core runtime; Sonarr on .NET 6 | Open: upstream's |
 | 5 | Low | gateway | Uptime Kuma's jsonata and protobufjs, both code execution on crafted input | Open: upstream's |
 | 6 | Low | every VM | Distribution packages and libraries behind in other images | Open: upstream's |
-| 7 | Low | every host | No service but the standby's AdGuard has a memory or PID limit | Open: the owner's choice |
+| 7 | Low | every host | No service but the standby's AdGuard has a memory or PID limit | **PIDs fixed**; memory decided against for now |
 | 8 | Info | gateway | wg-easy keeps Docker's default set in the host's namespace | Open: needs a run on the Pi |
 | 9 | Info | gateway | Credentials in URLs stay in the local access log (gap 34) | Open, as recorded |
 
@@ -69,17 +72,25 @@ the network or the host but wg-easy's `NET_ADMIN`, one without
 `no-new-privileges` and one that is privileged; the standby's holds its two.
 Both checks were seen to fail with one service's `cap_drop` removed.
 
-### 2. FlareSolverr's browser — open
+### 2. FlareSolverr's browser — fixed
 
 FlareSolverr v3.5.2, the newest release, was built on 2026-09-12 with
-Debian 12's Chromium `152.0.7977.82-1~deb12u1`; Debian now carries
-`156.0.8078.73-1~deb12u1`. Trivy names 39 CRITICAL and 2,030 HIGH findings
-with fixes, almost all Chromium's, among them arbitrary code execution in
-ANGLE and through use-after-free (CVE-2026-87500, -87512, -87621, -87654,
--91729), and its certifi still trusts emSign's compromised intermediates
-(GHSA-6q48-6c7w-9gw2). FlareSolverr exists to load the pages of indexer
-sites, which is to say untrusted content, and it does so inside gluetun's
-namespace.
+Debian 12's Chromium `152.0.7977.82-1~deb12u1`; Debian's security archive
+carries `156.0.8078.79-1~deb12u1`, written there on 2026-11-03. (This page
+first gave `156.0.8078.73-1~deb12u1`, the release Trivy names as the first
+to fix some of the findings, not the archive's newest.) Trivy names 39
+CRITICAL and 2,030 HIGH findings with fixes, almost all Chromium's, among
+them arbitrary code execution in ANGLE and through use-after-free
+(CVE-2026-87500, -87512, -87621, -87654, -91729), and its certifi still
+trusts emSign's compromised intermediates (GHSA-6q48-6c7w-9gw2).
+FlareSolverr exists to load the pages of indexer sites, which is to say
+untrusted content, and it does so inside gluetun's namespace.
+
+Upstream's `utils.py` also starts Chromium with `--ignore-certificate-errors`
+and `--ignore-ssl-errors`, so whoever is on the tunnel's path could answer
+for any page or script it loads, and with
+`--disable-features=LocalNetworkAccessChecks`, so a page it loads can reach
+the namespace's loopback.
 
 What already limits it: every neighbour on that loopback asks for a login —
 qBittorrent's localhost authentication is on, the \*arrs require Forms and
@@ -102,7 +113,25 @@ The options:
   same reading and runs any image gets here.
 - **Wait for upstream**, which has released nothing since 2026-09-12.
 
-### 3. The images workflow publishes from any branch — open
+**Decided on 2026-11-16: the second, and more.** `media/images/flaresolverr`
+is upstream's image with `apt-get upgrade` from Debian's signed archive, Chromium and
+ChromeDriver at Debian's newest and no older than the Dockerfile's
+`CHROMIUM_FLOOR`, and the two certificate switches removed, since Prowlarr
+makes each request itself first, its certificate checked, and asks
+FlareSolverr only for a Cloudflare challenge. The local-network switch
+stays: its prompt is what upstream turned it off for, and every neighbour
+on that loopback asks for a login. Run: 17 packages moved; upstream's image
+served a page under a forged certificate and this one refused it, a trusted
+page and a plain one loading in both; Trivy then found 2 CRITICAL and 7 HIGH,
+none reached (certifi's bundle, left as upstream's since nothing of
+FlareSolverr's Python fetches over TLS here, urllib3 to ChromeDriver on
+loopback, setuptools' vendored copies, selenium-manager's zip crate). The media VM's
+`check-tags.sh` names a newer Chromium in the archive, which Renovate cannot
+read; moving the floor rebuilds the image (media/'s docs/decisions.md and
+docs/records.md). The profile stays the owner's to switch off where no
+indexer needs it, which removes the browser altogether.
+
+### 3. The images workflow publishes from any branch — narrowed
 
 `images.yml` runs on a push to any branch, with `packages: write`, and runs
 that branch's own `tools/images.sh`; a reference is the hash of an image's
@@ -122,6 +151,30 @@ The options:
 - **A protected environment** with a required reviewer for the publishing
   job: closes it the same way, at a click per merge.
 - **Keep it**: the risk is the push access, and the record of every push.
+
+Two corrections to these, made the same day. A branch filter alone would
+have stopped the branch builds that docs/upstream.md relies on: Renovate's
+pull requests fail when a release moves what a patch expects because the
+workflow builds the images on them. And neither option binds a branch that
+changes the workflow: a push runs the workflow file it carries,
+`permissions` included, and an environment guards its own secrets, not the
+workflow's token.
+
+**Decided on 2026-11-16**: two jobs. On `dev` and `main`, `publish`, with
+`packages: write`, runs `tools/images.sh --push`; on any other branch,
+`build`, with `packages: read`, runs the new `--build`, which builds what
+`--push` would and publishes nothing. A branch's own `images.sh` can no
+longer write a reference, and its build still checks its patches. What
+remains is a branch that also edits the workflow to ask for
+`packages: write`: it needs a token that may push workflows, which the
+owner's, Renovate's and agent sessions' tokens are, and the edit is in the
+branch's history. Closing that is the owner's, outside the tree: protect
+`dev` and `main`, then give this repository read access alone in each
+package's Actions settings and publish with a token that only an
+environment restricted to those two branches holds, so the workflow's own
+token can write no package (for a private repository, protected branches
+and environments need a paid plan); or have the hosts build every image,
+as before 2026-11-06.
 
 ### 4. Stale .NET runtimes in the \*arrs — open, upstream's
 
@@ -156,7 +209,7 @@ Monica, unmaintained, whose exit plan stands (personal/'s decisions). Each
 answers the Pi or its own network alone. Each moves with a rebuild upstream;
 the weekly digest refresh brings a rebuilt tag in.
 
-### 7. No resource limits — open
+### 7. No resource limits — PIDs fixed
 
 No service but the standby's AdGuard (300 MB) has a memory or PID limit. A
 runaway process, a fork bomb from a converter fed a hostile file in ConvertX,
@@ -166,6 +219,21 @@ options: a `pids_limit` on every service, generous enough for the busiest,
 measured first (Jellyfin, Tdarr and the \*arrs run many threads, which count);
 memory limits on the Pi's services, measured, as the standby's AdGuard has;
 or neither, as now.
+
+**Decided on 2026-11-16, the first**: a PID limit of 2048 on all 67
+services, processes and threads together. Measured first, each image
+started with Docker's defaults on a test host with 4 vCPUs (the gateway's
+records, §7ac): the most at rest was Dispatcharr's 65, its Postgres, Redis,
+uWSGI, Daphne and Celery in one container, then Tdarr's 56; the most seen
+at all was FlareSolverr's 128 while it loaded a page. 2048 is Podman's
+default for every container, sixteen times that. Every `validate.sh` fails
+a service without a limit from 1 to 2048, and `tools/host-health.sh` names
+a container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit, so a fork
+bomb held there is reported, not only contained. Memory limits are decided
+against until each service's peak is read on its own host, at its busiest,
+from `docker stats` or cgroup v2's `memory.peak`: a limit under a peak is an
+OOM kill of DNS, Authentik, Postgres or a transcode, where the kernel's own
+OOM killer already takes the largest process.
 
 ### 8. wg-easy's capabilities — open
 
@@ -200,7 +268,8 @@ concerned, remains the owner's.
 - **Supply chain**: 65 references pinned by tag and digest; every `ADD` from
   the network checksum-pinned; the one `npm ci` from a lock file with no
   install scripts; workflows on push and dispatch alone, `contents: read`
-  but the images job's `packages: write`, every Action pinned by commit.
+  but the images job's `packages: write`, since finding 3's decision the
+  publishing job's on `dev` and `main` alone, every Action pinned by commit.
 - **Secrets**: no script found putting a password, token or key in argv;
   Authentik's key and database password and the ACME token reach their
   containers as files; `.env` is mode 600, which every `validate.sh` checks.

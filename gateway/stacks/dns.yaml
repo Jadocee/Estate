@@ -28,6 +28,7 @@ services:
       start_period: 30s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - NET_RAW
 
@@ -76,6 +77,7 @@ services:
       start_period: 30s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - NET_RAW
     labels:
@@ -149,6 +151,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
 
 networks:
   edge:

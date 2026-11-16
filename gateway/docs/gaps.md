@@ -960,14 +960,17 @@ docs/records.md; the rest are AGENTS.md's.
     `read:packages` token (F4); the cold spare, and its rehearsal timed
     (F6); `BACKUP_OFFBOX_REMOTE` set (F1); and `AUTHENTIK_BOOTSTRAP_PASSWORD`
     and `WG_ADMIN_PASSWORD` replaced after setup with values that open
-    nothing (F11, docs/secrets.md).44. **The security audit's open findings reach the estate**
-    (../docs/security-audit-2026-11-16.md). Those this Pi holds: the images
-    workflow publishes from any branch, first writer wins, so a branch whose
-    `images.sh` builds other bytes under a reference a reviewed change will
-    compute wins it (finding 3); no service but the standby's AdGuard has a
-    memory or PID limit (finding 7); wg-easy keeps Docker's default set in
-    the host's namespace, waiting for a run on the Pi (finding 8); and
-    Uptime Kuma 2.5.11's jsonata and protobufjs carry code-execution CVEs on
-    input only its declared monitors give (finding 5). Its capability
-    finding is closed (§5, the `NET_RAW` row; §7ab). The page gives each
-    one's options; the first two are the owner's to choose.
+    nothing (F11, docs/secrets.md).
+44. **The security audit's open findings reach the estate**
+    (../docs/security-audit-2026-11-16.md). Those this Pi holds: a branch
+    that edits the images workflow to ask for `packages: write` can still
+    publish under a reference a reviewed change will compute, which only
+    the owner's settings close (finding 3; since 2026-11-16 only `dev` and
+    `main` publish, and a branch's own `images.sh` cannot, §7ac); no service
+    but the standby's AdGuard has a memory limit (finding 7, decided against
+    until each is measured on its host; every service has a PID limit since
+    2026-11-16, §7ac); wg-easy keeps Docker's default set in the host's
+    namespace, waiting for a run on the Pi (finding 8); and Uptime Kuma
+    2.5.11's jsonata and protobufjs carry code-execution CVEs on input only
+    its declared monitors give (finding 5). Its capability finding is closed
+    (§5, the `NET_RAW` row; §7ab). The page gives each one's options.

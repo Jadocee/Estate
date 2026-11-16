@@ -2418,7 +2418,9 @@ fi
 # Docker's default capabilities include NET_RAW, which crafts packets on every
 # network a container shares, ARP on gw_edge among them. wg-easy keeps it: its
 # hooks run legacy iptables, which opens a raw socket, in the host's namespace
-# where NET_ADMIN already reaches further (docs/decisions.md, its row).
+# where NET_ADMIN already reaches further (docs/decisions.md, its row). Every
+# service has a PID limit, at most 2048, so a fork bomb or a thread leak in
+# one stops there rather than at the Pi's own (docs/decisions.md, its row).
 if command -v python3 >/dev/null; then
   capabilities="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
 import json, sys
@@ -2440,11 +2442,15 @@ for name, svc in sorted(services.items()):
         problems.append("%s lacks no-new-privileges:true" % name)
     if svc.get("privileged"):
         problems.append("%s is privileged" % name)
+    limit = svc.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        problems.append("%s has no PID limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+                        " process the Pi can start" % name)
 print("\n".join(problems) if problems else "CLEAN")
 CAPSPY
 )"
   if [[ "${capabilities}" == CLEAN ]]; then
-    pass "every service drops NET_RAW, wg-easy aside, none adds a capability that reaches the network or the host but wg-easy's NET_ADMIN, and each has no-new-privileges"
+    pass "every service drops NET_RAW, wg-easy aside, none adds a capability that reaches the network or the host but wg-easy's NET_ADMIN, and each has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${capabilities}" == UNREADABLE ]]; then
     bad "could not read the services from 'docker compose config' — their capabilities are unverified"
   else

@@ -4277,3 +4277,59 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM, its card or its disks; Radarr 7 against a real
   library, its metadata refresh or its indexers through the tunnel; and
   the views of members in each of Homarr's groups.
+- **FlareSolverr rebuilt over Debian's current packages, on 2026-11-16**,
+  the owner having left the security audit's open choices to this round
+  (../docs/security-audit-2026-11-16.md, finding 2). `images/flaresolverr`
+  is upstream's v3.5.2 with `apt-get upgrade` from Debian's archive,
+  Chromium and ChromeDriver installed at Debian's newest, and the two
+  switches by which upstream's browser takes any certificate removed
+  (docs/decisions.md, the FlareSolverr row). Debian's security archive
+  carried 156.0.8078.79-1~deb12u1, written there on 2026-11-03; the
+  audit's 156.0.8078.73-1~deb12u1 was the release Trivy names as the first
+  to fix some of the findings, not the archive's newest, and the audit's
+  page now says so. Run on the test host, Docker started for each run and
+  stopped after it, with the stack's flags, `cap_drop: ALL` and
+  `no-new-privileges`, gluetun's namespace aside:
+  - The build: 17 packages moved, Chromium, chromium-common and
+    ChromeDriver from 152.0.7977.82-1~deb12u1 to 156.0.8078.79-1~deb12u1,
+    and with them OpenSSL 3.0.22, libexpat, libpng, libbrotli, liblzma,
+    PCRE2, SASL, perl-base, apt, tzdata and ca-certificates; ChromeDriver
+    156.0.8078.79 beside Chromium, and `utils.py` without the two
+    switches. The test host's apt reached Debian through its proxy over
+    HTTPS, the one change from the Dockerfile here.
+  - Upstream's image and this one side by side on a test network, nginx
+    serving a page over HTTP, one under a certificate from a test CA that
+    each browser's NSS store trusted, and one under a self-signed
+    certificate: upstream's served all three, the forged page's content
+    included; this one served the first two and answered the third with
+    Chromium's `ERR_CERT_AUTHORITY_INVALID` page. Both were healthy, with
+    7 tasks, threads included, when idle and at most 128 while a page
+    loaded.
+  - Trivy 0.76.2 over the image, as the audit ran it: 2 CRITICAL and 7
+    HIGH with fixes, against upstream's 39 and 2,030. None is reached
+    here: certifi's bundle, which FlareSolverr points Python's TLS at
+    though its Python fetches nothing while the image's driver is in
+    place; urllib3, which speaks only to ChromeDriver on loopback;
+    setuptools' vendored jaraco.context and wheel; and selenium-manager's
+    zip crate, which runs only to download a driver.
+  - `check-tags.sh`'s new line: current at the floor; with the floor moved
+    back to 156.0.8078.73-1~deb12u1, an update naming
+    156.0.8078.79-1~deb12u1, published 2026-11-03, and under
+    `--min-age 30` the same update waiting.
+  Not run: on this VM, in gluetun's namespace, or against a Cloudflare
+  challenge through the tunnel.
+- **Every service given a PID limit, on 2026-11-16**, the audit's finding
+  7, as the owner left it to this round: 2048 on all 25, from each stack
+  file's `x-hardening` and on `config-render`, held by `validate.sh`
+  (docs/decisions.md, its row), with `media-health.timer` naming any
+  container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured
+  first on the test host, 4 vCPUs, each image started with Docker's
+  defaults and the least each needs, its tasks, threads included, read
+  six to eight times over about half a minute (the gateway's docs/records.md,
+  section 7ac, gives the estate's): at rest, Dispatcharr 65 once given its
+  `/data` volume, Tdarr 56, Jellyfin 29, Sonarr 25, Seerr 22, qBittorrent
+  and Homarr 20, and FlareSolverr 7, and 128 while it loaded a page.
+  `validate.sh` failed with the limit taken out of `library.yaml`'s
+  `x-hardening`, naming Jellyfin, and `host-health.sh` named a container
+  at 9 tasks of its 10 and passed one at 1 of 2048.
+  Not run: on this VM, or under a transcode, a scan or an import.

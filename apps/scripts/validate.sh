@@ -1491,6 +1491,12 @@ for name, s in sorted(services.items()):
                  + " fetch anything themselves; a service that starts no connection goes on apps_ingress")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
+    # A PID limit, at most 2048, so a fork bomb or a thread leak in one
+    # service stops there rather than at the VM's own (docs/decisions.md).
+    limit = s.get("pids_limit")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 < limit <= 2048:
+        fail(f"{where} has no pids_limit from 1 to 2048, so a fork bomb or a thread leak in it could take every"
+             " process the VM can start")
     for opt in s.get("security_opt") or []:
         if re.search(r"unconfined|label[=:]disable", opt):
             fail(f"{where} sets {opt}, lifting a confinement Docker applies to every container")

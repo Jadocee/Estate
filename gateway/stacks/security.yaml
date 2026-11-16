@@ -75,6 +75,7 @@ services:
       start_period: 60s
     security_opt:
       - no-new-privileges:true
+    pids_limit: 2048
     cap_drop:
       - NET_RAW
 

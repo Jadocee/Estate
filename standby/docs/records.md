@@ -54,3 +54,18 @@ standby` in Ubuntu 26.04 passed with 19 OK, the new check among them, and
 failed with Unbound's `cap_drop` taken out, on that check alone.
 
 Not run: on the Zero itself, or on arm64.
+
+## 4. Both services given a PID limit — what was run, 2026-11-16
+
+The owner left the security audit's open choices to the session that made
+it (../docs/security-audit-2026-11-16.md, finding 7; the gateway's records,
+§7ac). Both services now have a PID limit of 2048, which `validate.sh`
+holds (docs/decisions.md, its row), and `standby-health.timer` names either
+past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
+
+Run as the gateway's, which are these images at these pins: AdGuard Home
+v0.107.80 ran 8 tasks, threads included, at rest, and Unbound 1.26.2 on the
+gateway's `unbound.conf` 2. `tests/validate.sh standby` passed with 19 OK,
+and failed with Unbound's limit taken out, on that check alone.
+
+Not run: on the Zero itself, or on arm64.

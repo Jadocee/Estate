@@ -1995,3 +1995,18 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; openGym with a passkey.
+- **Every service given a PID limit, on 2026-11-16**, the security
+  audit's finding 7 (../docs/security-audit-2026-11-16.md), as the owner
+  left it to the session that made it: 2048 on all 13, from each stack
+  file's `x-hardening` and on the household job's two services, held by
+  `validate.sh` (docs/decisions.md, its row), with `personal-health.timer`
+  naming any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
+  Measured first on a test host with 4 vCPUs, each image started with
+  Docker's defaults and the least each needs, its tasks, threads included,
+  read six times over about half a minute (the gateway's docs/records.md,
+  section 7ac, gives the estate's): Ghostfolio 11 at rest, its Postgres 9
+  and its Valkey 8, Monica's MariaDB 13, and Monica 6, Apache's parent and
+  five children. `validate.sh` failed with the limit taken out of
+  `wealth.yaml`'s `x-hardening`, naming Ghostfolio, its Postgres and its
+  Valkey.
+  Not run: on this VM, or under load.
