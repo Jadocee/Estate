@@ -4,11 +4,16 @@
 # only when it has exactly the files and the domain it was built from, and
 # builds it itself otherwise, as before; a reference is written once.
 #
-# Only dev and main publish. Any other branch, Renovate's included, builds the
-# same images with a token that reads packages and writes none, so a release
-# that breaks a patch still fails its pull request, and no branch writes a
-# reference first that a reviewed change would then find published and every
-# host would pull (docs/security-audit-2026-11-16.md, finding 3).
+# Only a push to main publishes: the merge of a pull request into main, which
+# CI checked. That pull request builds the same images with a token that
+# reads packages and writes none, so a release that breaks a patch fails
+# there, and no branch writes a reference first that a reviewed change would
+# then find published and every host would pull
+# (docs/security-audit-2026-11-16.md, finding 3). No other push or pull
+# request starts it, since Actions minutes are counted (2026-11-17, the
+# owner's; AGENTS.md §6); a build can be started by hand on any other branch.
+# The hosts deploy dev, so a host whose files main has not published since
+# builds that image itself, as before 2026-11-06.
 #
 # Homarr's and BentoPDF's images carry the household's own origin, so they are
 # published only once the repository variable ESTATE_DOMAIN holds DOMAIN as
@@ -17,6 +22,17 @@ name: Images
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "*/images/**"
+      - "personal/tools/**"
+      - "*/stacks/**"
+      - "*/.env.example"
+      - "tests/fixtures/**"
+      - "tools/images.sh"
+      - ".github/workflows/images.yml"
+  pull_request:
+    branches: [main]
     paths:
       - "*/images/**"
       - "personal/tools/**"
@@ -37,7 +53,7 @@ concurrency:
 jobs:
   publish:
     name: publish ${{ matrix.dir }}'s images
-    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -79,7 +95,7 @@ jobs:
 
   build:
     name: build ${{ matrix.dir }}'s images
-    if: github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     permissions:
       contents: read
       packages: read
@@ -113,7 +129,7 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: printf '%s' "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
 
-      - name: Build what dev or main would publish, publishing nothing
+      - name: Build what main would publish, publishing nothing
         env:
           REPOSITORY: ${{ github.repository }}
           DIR: ${{ matrix.dir }}

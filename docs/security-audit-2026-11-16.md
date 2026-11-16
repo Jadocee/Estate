@@ -176,6 +176,11 @@ token can write no package (for a private repository, protected branches
 and environments need a paid plan); or have the hosts build every image,
 as before 2026-11-06.
 
+On 2026-11-17, the month's Actions minutes spent, the owner had CI run on a
+pull request into `main` alone, and this build with it, and publishing on a
+push to `main` alone: no other branch's push starts the workflow, `dev`'s
+included (the gateway's records, §7ad).
+
 ### 4. Stale .NET runtimes in the \*arrs — open, upstream's
 
 Prowlarr 2.7.0 and Lidarr 3.1.6 ship self-contained runtimes whose ASP.NET

@@ -54,24 +54,28 @@ volume, unit name and backup.
 - **One branch, one pull request**, however many directories a change
   touches. A pin the Pi and the Zero share, or a VM's port and the route to
   it, moves in one commit.
-- **CI proves every push** ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
-  ShellCheck over every script; each directory's `validate.sh` against the
-  test values in [tests/fixtures/](tests/fixtures/), the gateway's comparing
-  itself with all four siblings, with failover off and on; and
+- **CI proves each pull request into `main`**
+  ([.github/workflows/ci.yml](.github/workflows/ci.yml)), and nothing else
+  starts it, since Actions minutes are counted: ShellCheck over every
+  script; each directory's `validate.sh` against the test values in
+  [tests/fixtures/](tests/fixtures/), the gateway's comparing itself with
+  all four siblings, with failover off and on; and
   [tools/estate.py](tools/estate.py), which holds
   [docs/facts.md](docs/facts.md) to the Compose files and every image
-  reference on a page of current state to its pin. `tests/validate.sh` and
-  `python3 tools/estate.py check` run the same locally, never touching a
-  real `.env`.
-- **Images made here are built once**, by CI on `dev` and `main`
+  reference on a page of current state to its pin.
+  `tests/validate.sh --strict` and `python3 tools/estate.py check` run the
+  same locally, never touching a real `.env`, and are what a pull request
+  into `dev` is checked by.
+- **Images made here are built once**, by CI on a push to `main`
   ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
-  repository's private packages on GHCR; any other branch builds them and
-  publishes nothing. A host with a token that reads packages pulls the one
-  built from exactly its own files, and builds any other itself
+  repository's private packages on GHCR; a pull request into `main` builds
+  them and publishes nothing. A host with a token that reads packages pulls
+  the one built from exactly its own files, and builds any other itself
   ([tools/images.sh](tools/images.sh)).
-- **Renovate proposes each pin's move** as a pull request
-  ([renovate.json5](renovate.json5)), a release three days old, and CI
-  proves it; a person reads what CI cannot judge, and merges.
+- **Renovate proposes each pin's move** once a week, on Monday mornings, as
+  a pull request into `dev` ([renovate.json5](renovate.json5)), a release
+  three days old; the checks run locally prove it, and CI at the next pull
+  request into `main`. A person reads what neither can judge, and merges.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
   touched. They record why as well as what.
 

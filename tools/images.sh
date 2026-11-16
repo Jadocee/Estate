@@ -5,19 +5,19 @@
 #
 #   tools/images.sh <dir>           pull each enabled one, or build it
 #   tools/images.sh <dir> --list    name each one, with the reference its inputs give
-#   tools/images.sh <dir> --push    CI on dev and main: build and publish each one
-#                                   not yet published
-#   tools/images.sh <dir> --build   CI on any other branch: build the ones --push
-#                                   would, and publish none
+#   tools/images.sh <dir> --push    CI on main: build and publish each one not yet
+#                                   published
+#   tools/images.sh <dir> --build   CI on a pull request into main: build the
+#                                   ones --push would, and publish none
 #
 # An image's reference is IMAGE_REGISTRY/<name>:<tag>-<inputs>, where <inputs>
 # is a hash of its Dockerfile's directory, file by file, its build arguments as
 # Compose resolves them from .env, and the platform it runs on. The same inputs
 # give the same reference wherever it is worked out, so a host pulls only what
 # CI built from the files the host has; anything else is built here. A
-# reference is written once, by CI on dev or main, and never replaced; a
-# branch builds what it would publish, so a release that breaks a patch fails
-# its pull request.
+# reference is written once, by CI on main, and never replaced; a pull
+# request into main builds what it would publish, so a release that breaks a
+# patch fails there.
 #
 # .env may set IMAGE_REGISTRY (ghcr.io/jadocee/selfhost-gateway unless it
 # does), and GHCR_USER and GHCR_TOKEN, a token that reads packages and nothing
