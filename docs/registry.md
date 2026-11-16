@@ -34,11 +34,12 @@ is not checked out, they build as before.
 ## What each side needs
 
 - **CI** ([.github/workflows/images.yml](../.github/workflows/images.yml))
-  publishes from `dev` and `main` alone, with the workflow's own token, and
-  needs no secret. Any other branch builds the same images with a token that
-  reads packages and writes none, so a branch's build checks its patches and
-  never becomes what the hosts pull. Homarr's and BentoPDF's images carry
-  the household's origin, `https://mediahub.<DOMAIN>` and
+  publishes on a push to `dev` or `main` alone, with the workflow's own
+  token, and needs no secret. A pull request into `main` builds the same
+  images with a token that reads packages and writes none, so it checks the
+  patches and never becomes what the hosts pull; no other branch starts the
+  workflow, since Actions minutes are counted. Homarr's and BentoPDF's
+  images carry the household's origin, `https://mediahub.<DOMAIN>` and
   `https://pdf.<DOMAIN>`, so CI publishes those two only once the repository
   variable `ESTATE_DOMAIN` holds `DOMAIN` as the hosts' `.env` files have
   it; until then those hosts build them.

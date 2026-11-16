@@ -1,10 +1,15 @@
-# Every push, to any branch: ShellCheck over every script, the estate's own
-# checks, and each directory's validate.sh against tests/fixtures. A pull
-# request shows the result of its head's push; there are no forks to run for.
+# Each pull request into main: ShellCheck over every script, the estate's own
+# checks, and each directory's validate.sh against tests/fixtures, on the
+# merge of the request into main. Nothing else starts it, since Actions
+# minutes are counted (2026-11-17, the owner's; AGENTS.md §6): a pull request
+# into dev, Renovate's included, is checked by the same commands run locally,
+# tests/validate.sh --strict and python3 tools/estate.py check, and a run can
+# be started by hand on any branch. There are no forks to run for.
 name: CI
 
 on:
-  push:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

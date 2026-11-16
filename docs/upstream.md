@@ -13,14 +13,16 @@ upstream's, Chromium among them, and certificates checked
 
 **How a release is checked.** Each Dockerfile asserts the exact shape it
 changes, a line, a URL or a count, and its build fails when upstream's moves.
-The Images workflow ([.github/workflows/images.yml](../.github/workflows/images.yml))
-builds every image whose inputs a push changes, on any branch, Renovate's
-included, and publishes from `dev` and `main` alone, so a release that moves
-what a patch expects fails CI on the pull request that moves its pin, before
-anyone reads the release
-([renovate.json5](../renovate.json5) names, on each such request, what to
-read). The inventory is this page, and the assertions are in each
-Dockerfile, read at the line its header names.
+The Images workflow
+([.github/workflows/images.yml](../.github/workflows/images.yml)) builds every
+image whose inputs change on a pull request into `main`, and publishes on a push
+to `dev` or `main`, so a release that moves what a patch expects fails there.
+Renovate's pull requests into `dev` start no workflow, since Actions minutes are
+counted (the root AGENTS.md §6), and such a release shows when `dev` publishes
+or a host builds it, which stops before anything is replaced
+([renovate.json5](../renovate.json5) names, on each request, what to read). The
+inventory is this page, and the assertions are in each Dockerfile, read at the
+line its header names.
 
 **What would retire each.** The review's F8 asked for the request upstream
 that would let a patch go. None has been filed: an issue on another

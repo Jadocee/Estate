@@ -6,8 +6,8 @@
 #
 # It needs one secret, RENOVATE_TOKEN: a fine-grained token on this
 # repository alone, or a GitHub App's, with Contents, Pull requests, Issues
-# and Workflows read and write. GITHUB_TOKEN cannot stand in: a push made with
-# it starts no workflow, so CI would never prove what Renovate proposes.
+# and Workflows read and write. GITHUB_TOKEN cannot stand in: Renovate moves
+# the Actions' pins in the workflows, which that token may not change.
 name: Renovate
 
 on:

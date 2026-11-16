@@ -2688,3 +2688,30 @@ root's registry, upstream and README pages.
 
 Not run: any of it on the Pi or the Zero, or on arm64; the workflow on
 GitHub; a service under its peak load.
+
+## 7ad. CI on a pull request into `main` alone — what was run, 2026-11-17
+
+The owner merged §7ac's round and, with the account's Actions minutes for
+the month spent, asked for CI to run only on a pull request into `main`
+(the root AGENTS.md §6, its row). `.github/workflows/ci.yml` now starts on a
+pull request into `main`, and by hand; the Images workflow builds on a pull
+request into `main`, publishes on a push to `dev` or `main` as §7ac left it,
+and starts on no other push. Every push to every branch had run CI's seven
+jobs, and the minutes were spent by 15 November: from 22:07 UTC that day no
+job started, Renovate's nightly run among them. A pull request into `dev`,
+Renovate's included, is now proved by `tests/validate.sh --strict` and
+`python3 tools/estate.py check` run locally, and the pages that said CI ran
+on every push say so: the root README, AGENTS.md §4, the registry and
+upstream pages, `renovate.json5`, `renovate.yml`'s token note, whose reason
+is now that `GITHUB_TOKEN` may not change a workflow, and `tools/images.sh`.
+
+Run: both workflows parsed, and actionlint 1.7.12 found nothing in their
+triggers, conditions or permissions, naming only the `ubuntu-26.04` label,
+which it predates and on which CI ran green on 2026-11-13. On a pull
+request into `main` the `publish` job's condition is false and `build`'s
+true; on a push to `dev` or `main` the reverse; by hand on another branch,
+`build` alone. `tests/validate.sh --strict` and `tools/estate.py check` as
+§7ac ran them.
+
+Not run: either workflow on GitHub, whose jobs start again when the minutes
+reset or the limit is raised.
