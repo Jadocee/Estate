@@ -34,15 +34,17 @@ is not checked out, they build as before.
 ## What each side needs
 
 - **CI** ([.github/workflows/images.yml](../.github/workflows/images.yml))
-  publishes on a push to `dev` or `main` alone, with the workflow's own
-  token, and needs no secret. A pull request into `main` builds the same
+  publishes on a push to `main` alone, the merge of a pull request that CI
+  checked, with the workflow's own token, and needs no secret. The hosts
+  deploy `dev`, so between releases a host builds itself any image whose
+  inputs `main` has not published. A pull request into `main` builds the same
   images with a token that reads packages and writes none, so it checks the
   patches and never becomes what the hosts pull; no other branch starts the
-  workflow, since Actions minutes are counted. Homarr's and BentoPDF's
-  images carry the household's origin, `https://mediahub.<DOMAIN>` and
+  workflow, since Actions minutes are counted. Homarr's and BentoPDF's images
+  carry the household's origin, `https://mediahub.<DOMAIN>` and
   `https://pdf.<DOMAIN>`, so CI publishes those two only once the repository
-  variable `ESTATE_DOMAIN` holds `DOMAIN` as the hosts' `.env` files have
-  it; until then those hosts build them.
+  variable `ESTATE_DOMAIN` holds `DOMAIN` as the hosts' `.env` files have it;
+  until then those hosts build them.
 - **Each host** pulls with `GHCR_USER` and `GHCR_TOKEN` in its `.env`: a
   classic personal access token with `read:packages` and no other scope.
   `tools/images.sh` hands it to `docker login` on stdin, and Docker keeps it
@@ -51,14 +53,13 @@ is not checked out, they build as before.
 
 ## What it does not do
 
-It signs nothing. A keyless signature would publish this repository's
-identity to a public transparency log, and a key would be one more secret
-that nothing on the hosts verifies. What binds an image to its source is the
-reference: only CI on `dev` and `main` writes to the packages, and a
-reference names its inputs. A token that can write packages, CI's or
-another, could still replace an image under its reference, and a branch
-whose own copy of the workflow asked for `packages: write` would get it,
-since a push runs the workflow file it carries; who may push a change to a
-workflow, the owner, Renovate's token and agent sessions, and the packages'
-access, the repository's, are what guard that
+It signs nothing. A keyless signature would publish this repository's identity
+to a public transparency log, and a key would be one more secret that nothing on
+the hosts verifies. What binds an image to its source is the reference: only CI
+on `main` writes to the packages, and a reference names its inputs. A token that
+can write packages, CI's or another, could still replace an image under its
+reference, and a branch whose own copy of the workflow asked for
+`packages: write` would get it, since a push runs the workflow file it carries;
+who may push a change to a workflow, the owner, Renovate's token and agent
+sessions, and the packages' access, the repository's, are what guard that
 ([security-audit-2026-11-16.md](security-audit-2026-11-16.md), finding 3).

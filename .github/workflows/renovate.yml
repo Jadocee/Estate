@@ -1,4 +1,4 @@
-# Renovate, self-hosted: each night it reads renovate.json5 and opens or
+# Renovate, self-hosted: each week it reads renovate.json5 and opens or
 # refreshes a pull request to dev for each pin with a release at least three
 # days old. It runs from its own image, pinned by digest and moved by itself
 # like any other pin, so no third-party action and no app holds a token to
@@ -12,8 +12,11 @@ name: Renovate
 
 on:
   schedule:
-    # 03:47 in Brisbane, after the night's backups have started.
-    - cron: "47 17 * * *"
+    # Mondays at 03:47 in Brisbane, Sunday 17:47 UTC: after the night's
+    # backups have started, and inside the hours renovate.json5 gives the
+    # week's digest refresh. Weekly since 2026-11-17, Actions minutes being
+    # counted (AGENTS.md §6).
+    - cron: "47 17 * * 0"
   workflow_dispatch:
 
 permissions:

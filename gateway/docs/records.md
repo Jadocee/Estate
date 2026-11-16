@@ -2689,7 +2689,7 @@ root's registry, upstream and README pages.
 Not run: any of it on the Pi or the Zero, or on arm64; the workflow on
 GitHub; a service under its peak load.
 
-## 7ad. CI on a pull request into `main` alone — what was run, 2026-11-17
+## 7ad. CI, publishing and Renovate within the month's Actions minutes — what was run, 2026-11-17
 
 The owner merged §7ac's round and, with the account's Actions minutes for
 the month spent, asked for CI to run only on a pull request into `main`
@@ -2713,5 +2713,22 @@ true; on a push to `dev` or `main` the reverse; by hand on another branch,
 `build` alone. `tests/validate.sh --strict` and `tools/estate.py check` as
 §7ac ran them.
 
-Not run: either workflow on GitHub, whose jobs start again when the minutes
-reset or the limit is raised.
+Then, the same day, the owner asked for Renovate weekly and publishing
+from `main` alone. `renovate.yml` runs on Mondays at 03:47 in Brisbane,
+Sunday 17:47 UTC, inside the hours `renovate.json5` gives the week's digest
+refresh, Monday's first six; a run outside them would never propose it. The
+Images workflow publishes on a push to `main` alone, the merge of a pull
+request CI checked, and builds on that pull request, or by hand on any
+other branch. The hosts deploy `dev`, so between releases a host builds
+itself any image whose inputs `main` has not published, as before
+2026-11-06, and pulls again once `dev` is released.
+
+Run: the cron's next three firings, read in Brisbane's zone, fell on
+Mondays at 03:47, each inside the digest window. Each job's condition, for
+a pull request into `main`, a push to `main`, and a run by hand on `main`,
+`dev` and another branch: `publish` on the push and the hand's run on `main`
+alone, `build` on the rest. actionlint again, as above, and
+`tools/estate.py check`; nothing any `validate.sh` reads changed.
+
+Not run: any of the three workflows on GitHub, whose jobs start again when
+the minutes reset or the limit is raised.

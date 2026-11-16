@@ -66,16 +66,16 @@ volume, unit name and backup.
   `tests/validate.sh --strict` and `python3 tools/estate.py check` run the
   same locally, never touching a real `.env`, and are what a pull request
   into `dev` is checked by.
-- **Images made here are built once**, by CI on a push to `dev` or `main`
+- **Images made here are built once**, by CI on a push to `main`
   ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
   repository's private packages on GHCR; a pull request into `main` builds
   them and publishes nothing. A host with a token that reads packages pulls
   the one built from exactly its own files, and builds any other itself
   ([tools/images.sh](tools/images.sh)).
-- **Renovate proposes each pin's move** as a pull request into `dev`
-  ([renovate.json5](renovate.json5)), a release three days old; the checks
-  run locally prove it, and CI at the next pull request into `main`. A
-  person reads what neither can judge, and merges.
+- **Renovate proposes each pin's move** once a week, on Monday mornings, as
+  a pull request into `dev` ([renovate.json5](renovate.json5)), a release
+  three days old; the checks run locally prove it, and CI at the next pull
+  request into `main`. A person reads what neither can judge, and merges.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
   touched. They record why as well as what.
 
