@@ -16,8 +16,19 @@
   internalChecksFilter: "strict",
   prHourlyLimit: 0,
   prConcurrentLimit: 15,
-  semanticCommits: "disabled",
-  commitMessageAction: "Move",
+  // Commits and pull requests in Conventional Commits' form, as the estate
+  // writes its own (AGENTS.md §5): build(deps) for a pin's move and ci(deps)
+  // for an Action's, typed by the first two package rules. The action is
+  // written in lower case and the line left as it is, since Renovate would
+  // otherwise lower all of it, a name's capitals too
+  // (lib/workers/repository/updates/generate.ts L117-L120 at 44.252.8). The
+  // scope is not a directory: a branch takes its scope from whichever move
+  // sorts first by its place in its own file (L388-L417), so a pin two
+  // directories share, AdGuard's or Postgres's, would carry either name.
+  semanticCommits: "enabled",
+  semanticCommitScope: "deps",
+  commitMessageAction: "move",
+  commitMessageLowerCase: "never",
   labels: ["pins"],
   dependencyDashboard: {
     title: "Pins: what Renovate proposes, and what waits",
@@ -87,6 +98,16 @@
   ],
 
   packageRules: [
+    {
+      description: "Every move is build(deps), not config:recommended's chore or fix (its :semanticPrefixFixDepsChoreOthers): a pin is what the hosts run.",
+      matchPackageNames: ["*"],
+      semanticCommitType: "build",
+    },
+    {
+      description: "An Action's move changes CI alone, so ci(deps).",
+      matchManagers: ["github-actions"],
+      semanticCommitType: "ci",
+    },
     {
       description: "Images built here are on no registry; their upstream stages are pinned in their Dockerfiles.",
       matchDatasources: ["docker"],
