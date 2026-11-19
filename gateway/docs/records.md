@@ -2901,3 +2901,46 @@ Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
 Docker 29.10.0's engine itself, the test host running 29.9.2; Kuma's
 JSON-query monitors, none of which is declared here; and Renovate with a
 token, on GitHub or on a host.
+
+## 7af. Renovate on a VM of its own — what was run, 2026-11-19
+
+The owner answered §7ae's assessment the same day: Renovate on a VM of its
+own, and the workflow kept for runs by hand. The VM is a sixth directory,
+`renovate/`, built as the other VMs are, and its own records hold what was
+run on it (renovate/docs/records.md, item 1). What changed across the
+estate:
+
+- **Renovate's pin moved into `renovate/compose.yaml`**, as a service under
+  a profile of its own that only `docker compose run` starts, so
+  `tools/estate.py` holds its tag and digest, `docs/facts.md` lists it, and
+  `renovate.json5`'s Compose manager moves it; the regular expression that
+  found it in `renovate.yml` is gone. `renovate/scripts/run.sh` runs it,
+  the token from the VM's `.env`, or from the workflow's environment there.
+- **The workflow runs by hand alone**, through that script on that file,
+  its schedule gone, since a second Renovate beside the VM's would push
+  over its branches. `renovate/`'s `validate.sh` fails it with a schedule,
+  an image of its own, or another script, and holds the VM's run, Monday
+  04:47 in Sydney in either season, to `renovate.json5`'s timezone and
+  digest schedule.
+- **The token's permissions are Renovate's own list at its pin**
+  (`lib/modules/platform/github/readme.md` at 44.252.8): Commit statuses
+  and Dependabot alerts beside the four the workflow's comment named.
+- **The host's budget**: §10's table and media/docs/01-proxmox.md carry the
+  VM, 1 core, 1.5 GiB ballooning down to 512 MiB, and 8 GiB of the thin
+  pool, which takes the guests' maxima further past the host's memory and
+  the pool (renovate/docs/gaps.md, item 2).
+- **The root's pages**: the layout, the Renovate row and the CI row of
+  AGENTS.md, the README, the architecture review's §6, `docs/secrets.md`,
+  `tests/validate.sh`, CI's ShellCheck loop and matrix, `tools/estate.py`
+  and `tools/host-packages.sh` and its list, each naming the sixth
+  directory.
+
+Run: CI on Ubuntu 26.04, as §7ae ran it, with `renovate/` in its ShellCheck
+loop and matrix: ShellCheck clean; `tools/estate.py check`, every check OK,
+66 image references pinned and `docs/facts.md` listing Renovate's; and
+`tests/validate.sh --strict --pull` for all seven runs, each exit 0 with no
+FAIL, `renovate/`'s 13 OK. The VM itself, in Debian 13 under systemd beside
+stand-ins: renovate/docs/records.md, item 1.
+
+Not run: Renovate against GitHub, for want of the owner's token, here or
+on GitHub's runner.

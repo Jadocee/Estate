@@ -414,13 +414,16 @@ they run, which nothing here decides: add theirs.
 | media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its section 3), so no minimum | 64 GiB; its library is a disk of its own (its section 2) |
 | apps VM | 2 | 2 GiB, minimum 1 GiB; 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
 | personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
-| **The three LAN VMs** | **8** | **11 GiB, minimum 9 GiB; 12 GiB, minimum 10 GiB, with `convert`** | **128 GiB** |
+| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB (renovate/docs/01-proxmox.md) | 8 GiB |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB; 13.5 GiB, minimum 10.5 GiB, with `convert`** | **136 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and
-`ext4` (section 3) adds no ZFS cache to that. So Proxmox and the three LAN
-VMs take 13 GiB at most (14 with `convert`) and 11 GiB at least (12), which
-leaves the DMZ's VMs about 1 GiB each, with ballooning on. The maxima then
-add up to a little more than the host has, and that is the design:
+`ext4` (section 3) adds no ZFS cache to that. So Proxmox and the four LAN
+VMs take 14.5 GiB at most (15.5 with `convert`) and 11.5 GiB at least
+(12.5), which leaves the DMZ's VMs about 1 GiB each only while the balloons
+have been drawn down, and less while every LAN VM is at its most. The maxima
+add up to more than the host has, by more since the Renovate VM came on
+2026-11-19 (renovate/docs/gaps.md, item 2), and that is the design:
 
 - **Ballooning.** A VM with *Ballooning Device* ticked and a *Minimum
   memory* below its *Memory* starts with its most. When the host's memory
@@ -440,7 +443,7 @@ Cores may add up past the host's twelve threads, since an idle guest leaves
 its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
 may add up past the pool with no warning but LVM's, in the log of the task
 that made the disk: a full pool fails every guest's writes at once. Before
-creating the apps VM or the personal VM, in the Shell:
+creating the apps VM, the personal VM or the Renovate VM, in the Shell:
 
 ```bash
 free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep; every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
@@ -450,8 +453,10 @@ lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is h
 Judge memory by the table, not by `free`'s *available*: a guest's memory is
 taken as it is touched, so a VM that has run only briefly looks small. On the
 250 GB SSD the installer's defaults leave the pool about 137 GiB (worked out
-from those defaults, not seen on this host), so the three LAN VMs' 128 GiB
-leaves about 9 GiB for the DMZ's.
+from those defaults, not seen on this host), so the four LAN VMs' 136 GiB
+leave about 1 GiB for the DMZ's: their disks then rest on thin provisioning
+alone, which holds while what every guest writes fits the pool, the Renovate
+VM's some 5 GB of its 8 GiB among it.
 
 **The cheaper fix is memory.** 32 GB of DDR4, two 16 GB modules or two more
 8 GB ones where the board has free slots, is the least costly change to the

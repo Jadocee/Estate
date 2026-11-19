@@ -1,0 +1,44 @@
+# 7. Known gaps
+
+An item keeps its number, so a reference such as "section 7, item 2" reads
+here. A gap closes here, struck through, with what closed it; a new one
+takes the next number. Section numbers are the briefing's: section 5
+docs/decisions.md, section 7 docs/gaps.md and section 8 docs/records.md;
+the rest are AGENTS.md's.
+
+1. **No run against GitHub has been made.** The VM was built and run in a
+   test of Debian 13 under systemd, its run reaching a stand-in for GitHub,
+   and Renovate's container ran a whole lookup of the repository with no
+   token (section 8). The token is the owner's to make, and until it is
+   set, here or in the workflow, Renovate has not opened a pull request.
+   The first run with it is worth reading whole: `make run`, then
+   `make logs`.
+2. **Its memory is reckoned, not measured on a run that pushes.** 1.5 GiB
+   comes from a lookup's 688 MiB in the container; a run that clones,
+   branches and runs `tools/estate.py` after each move may need more. With
+   it, the guests' maxima pass the host's 16 GB by more than before, and
+   their disks the thin pool's, which ballooning, KSM and thin provisioning
+   carry until one of them is used in full (the gateway's
+   docs/08-proxmox.md, section 10). More memory for the host closes the
+   first and a larger SSD the second. Read the first run's peak on the VM's
+   memory graph in Proxmox
+   (docs/01-proxmox.md, section 2) and set the VM's memory from it.
+3. **Nothing outside the VM notices it is off.** It serves nothing, so the
+   Pi's Uptime Kuma has no monitor for it; its own alerts report a failed
+   run, smoke test or resources check, and none of them can report a VM
+   that is not running. A week without a pull request, or the dashboard's
+   updates going unanswered, is then the sign.
+4. **Its checkout moves only when the operator pulls.** A merged move of
+   Renovate's own pin, or of anything here, reaches the VM at its next
+   `git pull` and `make reload`, as on every host; until then it runs the
+   release it has.
+5. **The firewall is held to its text and order, not walked.** The apps
+   VM's `validate.sh` walks its table over every flow; this one checks that
+   the input chain accepts nothing but SSH from the Pi and the admin range,
+   and that docker0's rules come in the order that refuses home before HTTPS
+   is accepted. `make smoke` proves the same from docker0, against a
+   control.
+6. **The token's Workflows permission is not checked.** GitHub's answer for
+   the repository says whether the token may push, not whether it may
+   change a workflow, which Renovate needs to move the Actions' pins. A
+   token without it fails on that move alone, in the run's log.

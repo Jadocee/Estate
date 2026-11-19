@@ -1,11 +1,12 @@
-// Renovate, run weekly by .github/workflows/renovate.yml, on Monday mornings,
-// from its own image, pinned by digest: a pull request to dev for each pin
-// with a release at least three days old, the rule the dashboard's Updates
-// group keeps. CI runs on a pull
-// request into main alone, so each is proved by the checks run locally until
-// it reaches one (AGENTS.md §4 and §6). It merges nothing. The holds here are
-// those each check-tags.sh keeps, and docs/architecture-review.md says why it
-// runs here rather than as an app.
+// Renovate, run weekly on a VM of its own (renovate/), on Monday mornings in
+// Sydney, and by hand from .github/workflows/renovate.yml when that VM
+// cannot, each from renovate/compose.yaml's image, pinned by digest: a pull
+// request to dev for each pin with a release at least three days old, the
+// rule the dashboard's Updates group keeps. CI runs on a pull request into
+// main alone, so each is proved by the checks run locally until it reaches
+// one (AGENTS.md §4 and §6). It merges nothing. The holds here are those each
+// check-tags.sh keeps, and docs/architecture-review.md, §6, says why it runs
+// there rather than as GitHub's app or on GitHub's runners.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
@@ -23,7 +24,8 @@
   },
 
   // The stacks are included by each directory's compose.yaml, and named for
-  // their concern, not compose*.yaml.
+  // their concern, not compose*.yaml. Renovate's own image is
+  // renovate/compose.yaml's, so it moves itself like any other pin.
   "docker-compose": {
     managerFilePatterns: ["/(^|/)stacks/[^/]+\\.yaml$/", "/(^|/)compose\\.yaml$/"],
   },
@@ -50,13 +52,6 @@
       managerFilePatterns: ["/^gateway/config/templates/traefik/traefik\\.yaml\\.tmpl$/"],
       matchStrings: ["moduleName: (?<depName>github\\.com/maxlerebourg/crowdsec-bouncer-traefik-plugin)\\s+version: (?<currentValue>v\\S+)"],
       datasourceTemplate: "go",
-    },
-    {
-      // Renovate itself, in the workflow that runs it.
-      customType: "regex",
-      managerFilePatterns: ["/^\\.github/workflows/renovate\\.yml$/"],
-      matchStrings: ["(?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
-      datasourceTemplate: "docker",
     },
     {
       // The packages each host runs outside its containers, from their
@@ -99,7 +94,7 @@
       enabled: false,
     },
     {
-      description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning renovate.yml runs.",
+      description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning Renovate's VM runs it.",
       matchUpdateTypes: ["digest"],
       groupName: "digests of images rebuilt under their tags",
       schedule: ["* 0-5 * * 1"],

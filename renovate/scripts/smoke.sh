@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Proves the VM is ready for its next run of Renovate, from the VM itself.
+# Daily, by renovate-smoke.timer: a token that expires, or a firewall or a
+# timer that changed, shows here days before the Monday it would fail on.
+#
+# As on every VM, each "must not reach" probe is paired with a "must reach"
+# control run the same way, so a probe that could reach nothing at all
+# cannot pass every negative test and prove nothing, and a check that could
+# not run says so and counts as a failure, never as a pass. The probes run
+# Renovate's own image, which is pinned and already here, so nothing else
+# is pulled to test with.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+cd "${ROOT}" || exit 1
+# Every request below means to arrive directly: a proxy in the caller's
+# environment - the Pi's Squid, say, set for apt - would answer in their
+# place, and Renovate's container uses none.
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+
+# 1.1.1.1 answers HTTPS and DNS to anyone, which makes it the control for
+# HTTPS and the canary for every other port; GitHub's API is what Renovate
+# asks first. Overridable only to test this script against stand-ins.
+INTERNET="${SMOKE_INTERNET:-1.1.1.1}"
+GITHUB_API="${SMOKE_GITHUB_API:-https://api.github.com}"
+
+fail=0
+pass() { printf 'OK    %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+note() { printf 'note  %s\n' "$1"; }
+host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
+
+# --- Docker -----------------------------------------------------------------
+if ! docker info >/dev/null 2>&1; then
+  bad "Docker is not answering, so nothing below that runs a container was checked"
+  docker_ok=0
+else
+  docker_ok=1
+  daemon="$(DNS_SERVERS="${DNS_SERVERS}" RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" python3 -I - <<'DAEMON'
+import ipaddress, json, os
+try:
+    have = json.load(open("/etc/docker/daemon.json"))
+except (OSError, ValueError) as e:
+    print("FAIL /etc/docker/daemon.json cannot be read (%s): setup's host step writes it" % e)
+    raise SystemExit
+bridge = ipaddress.ip_network(os.environ["RENOVATE_BRIDGE_RANGE"])
+want = {"userland-proxy": False, "live-restore": True,
+        "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
+        "bip": "%s/%d" % (next(bridge.hosts()), bridge.prefixlen)}
+wrong = ["%s is %s, not %s" % (k, json.dumps(have.get(k)), json.dumps(v)) for k, v in want.items() if have.get(k) != v]
+print("FAIL daemon.json differs from what host-prep.sh writes: " + "; ".join(wrong) if wrong
+      else "OK daemon.json resolves through DNS_SERVERS and keeps docker0 at %s" % bridge)
+DAEMON
+)"
+  case "${daemon}" in OK\ *) pass "${daemon#OK }" ;; *) bad "${daemon#FAIL }" ;; esac
+  bridge_addr="$(ip -4 -o addr show dev docker0 2>/dev/null | awk '{print $4}')"
+  if [[ "${bridge_addr}" == "${RENOVATE_BRIDGE_RANGE%.0.0/16}.0.1/16" ]]; then
+    pass "docker0 is ${bridge_addr}, as the firewall's values assume"
+  else
+    bad "docker0 is ${bridge_addr:-absent}, not the first address of ${RENOVATE_BRIDGE_RANGE}: restart Docker once daemon.json is right"
+  fi
+fi
+
+image="$(docker compose --profile job config --images 2>/dev/null | head -n1)"
+if [[ -z "${image}" ]]; then
+  bad "compose.yaml names no image Compose could resolve, so Renovate cannot run (make validate says why)"
+  docker_ok=0
+elif ! docker image inspect "${image}" >/dev/null 2>&1; then
+  bad "Renovate's image ${image} is not pulled here: setup's pull step, or make reload"
+  docker_ok=0
+else
+  pass "Renovate's image is here as compose.yaml pins it"
+fi
+
+# --- the VM's firewall ----------------------------------------------------------
+if ./scripts/firewall.sh --check >/dev/null 2>&1; then
+  pass "table inet renovate is loaded as .env renders it, and loads at boot"
+else
+  bad "table inet renovate differs from what .env renders, or does not load at boot: make firewall-check says how"
+fi
+
+# What Renovate's container reaches from docker0, as the template allows it:
+# the resolvers' 53, then HTTPS to public addresses, and nothing at home and
+# no other port. The controls first: without them, a probe that could reach
+# nothing would pass every refusal below.
+probe() {
+  docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --network bridge \
+    --entrypoint bash "${image}" -c "$1" 2>/dev/null | tail -n1
+}
+first_resolver="${DNS_SERVERS%%,*}"
+if (( docker_ok )); then
+  rc="$(probe 'getent hosts api.github.com >/dev/null; echo $?')"
+  if [[ "${rc}" == 0 ]]; then
+    pass "Renovate's container resolves api.github.com through DNS_SERVERS"
+  else
+    bad "Renovate's container cannot resolve api.github.com (${rc:-it did not start}): check DNS_SERVERS and the resolvers"
+  fi
+  rc="$(probe "timeout 6 bash -c \"exec 3<>/dev/tcp/${INTERNET}/443\"; echo \$?")"
+  if [[ "${rc}" == 0 ]]; then
+    pass "Renovate's container reaches HTTPS on the internet, the control for the refusals below"
+    for target in "${INTERNET} 53 a port other than 443 on the internet" \
+                  "${PI_LAN_IP} 443 the Pi, which is home" \
+                  "${first_resolver} 443 a resolver on any port but 53"; do
+      read -r addr port what <<<"${target}"
+      rc="$(probe "timeout 6 bash -c \"exec 3<>/dev/tcp/${addr}/${port}\"; echo \$?")"
+      case "${rc}" in
+        0) bad "Renovate's container reached ${addr}:${port}, ${what}: the forward chain no longer refuses it" ;;
+        '') bad "the probe for ${addr}:${port} did not run, so it was NOT checked" ;;
+        *) pass "Renovate's container is refused ${addr}:${port}, ${what}" ;;
+      esac
+    done
+  else
+    bad "Renovate's container cannot reach ${INTERNET}:443 (${rc:-it did not start}), so the refusals were NOT checked and the next run would fail"
+  fi
+fi
+
+# --- Proxmox's firewall around the VM ------------------------------------------
+# Nothing on this VM filters what the host itself sends, so from here only
+# Proxmox's file refuses the Pi's 80, which Traefik answers, while its 443
+# stays open: the other VMs' canary and control (docs/01-proxmox.md, section
+# 5).
+if [[ "$(host_connect "${PI_LAN_IP}" 443)" == 0 ]]; then
+  if [[ "$(host_connect "${PI_LAN_IP}" 80)" == 0 ]]; then
+    bad "this VM reached the Pi's 80, which Proxmox's firewall refuses it: make proxmox-firewall, then write the file (docs/01-proxmox.md, section 5)"
+  else
+    pass "Proxmox's firewall refuses this VM the Pi's 80 and passes its 443"
+  fi
+else
+  bad "this VM cannot reach the Pi's 443, the control for Proxmox's firewall, so the canary was NOT checked"
+fi
+
+# --- the token -------------------------------------------------------------------
+# GitHub is asked as Renovate would ask it: the token in a header on curl's
+# standard input, never on its command line, where every local account could
+# read it. A token GitHub gives an expiry carries it in a header of each
+# answer.
+if [[ -z "${RENOVATE_TOKEN:-}" ]]; then
+  bad "RENOVATE_TOKEN is empty in .env, so the next run fails at once (docs/02-install.md, section 2)"
+elif [[ ! "${RENOVATE_TOKEN}" =~ ${RENOVATE_TOKEN_FORM} ]]; then
+  bad "RENOVATE_TOKEN is not a GitHub token as GitHub writes one"
+else
+  headers="$(mktemp)"
+  body="$(printf 'header = "Authorization: Bearer %s"\n' "${RENOVATE_TOKEN}" |
+    curl -K - -sS -m 20 -D "${headers}" -H 'Accept: application/vnd.github+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' "${GITHUB_API}/repos/${RENOVATE_REPOSITORY}" 2>/dev/null)"
+  code="$(awk 'toupper($1) ~ /^HTTP\// {c=$2} END {print c}' "${headers}")"
+  expires="$(tr -d '\r' <"${headers}" | sed -n 's/^[Gg]ithub-[Aa]uthentication-[Tt]oken-[Ee]xpiration: *//p' | tail -n1)"
+  rm -f "${headers}"
+  case "${code}" in
+    200)
+      push="$(python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("permissions", {}).get("push"))' <<<"${body}" 2>/dev/null)"
+      if [[ "${push}" == True ]]; then
+        pass "GitHub accepts RENOVATE_TOKEN for ${RENOVATE_REPOSITORY}, and it may push there"
+      else
+        bad "GitHub accepts RENOVATE_TOKEN but it may not push to ${RENOVATE_REPOSITORY}: give it Contents read and write"
+      fi
+      ;;
+    401) bad "GitHub refuses RENOVATE_TOKEN (401): it has expired or been revoked - make a new one (docs/02-install.md, section 2)" ;;
+    403|404) bad "RENOVATE_TOKEN cannot see ${RENOVATE_REPOSITORY} (${code}): it is another account's, or not given this repository" ;;
+    '') bad "GitHub did not answer, so RENOVATE_TOKEN was NOT checked" ;;
+    *) bad "GitHub answered ${code} for ${RENOVATE_REPOSITORY}, so RENOVATE_TOKEN was NOT checked" ;;
+  esac
+  if [[ "${code}" == 200 ]]; then
+    if [[ -z "${expires}" ]]; then
+      note "RENOVATE_TOKEN has no expiry GitHub reports"
+    elif left="$(( ( $(date -d "${expires}" +%s) - $(date +%s) ) / 86400 ))" 2>/dev/null; then
+      if (( left < 7 )); then
+        bad "RENOVATE_TOKEN expires in ${left} days, on ${expires}: make its successor now (docs/02-install.md, section 2)"
+      elif (( left < 30 )); then
+        note "RENOVATE_TOKEN expires in ${left} days, on ${expires}"
+      else
+        pass "RENOVATE_TOKEN expires in ${left} days"
+      fi
+    else
+      bad "GitHub gave RENOVATE_TOKEN's expiry as '${expires}', which could not be read"
+    fi
+  fi
+fi
+
+# --- the run --------------------------------------------------------------------
+if [[ "$(systemctl is-enabled renovate-run.timer 2>/dev/null)" == enabled &&
+      "$(systemctl is-active renovate-run.timer 2>/dev/null)" == active ]]; then
+  next="$(systemctl show -p NextElapseUSecRealtime --value renovate-run.timer 2>/dev/null)"
+  pass "renovate-run.timer runs Renovate next at ${next:-a time systemd did not give}"
+else
+  bad "renovate-run.timer is not enabled and running, so Renovate never runs: setup's schedule step installs it"
+fi
+if [[ "$(systemctl is-enabled renovate-smoke.timer 2>/dev/null)" == enabled ]]; then
+  pass "renovate-smoke.timer is enabled"
+else
+  bad "renovate-smoke.timer is not enabled: setup's schedule step installs it"
+fi
+stamp=/var/lib/selfhost-renovate/last-success
+result="$(systemctl show -p Result --value renovate-run.service 2>/dev/null)"
+if [[ "$(systemctl show -p ActiveState --value renovate-run.service 2>/dev/null)" == failed ]]; then
+  bad "the last run of Renovate failed (${result}): journalctl -u renovate-run.service says why"
+fi
+if [[ -f "${stamp}" ]]; then
+  age="$(( ($(date +%s) - $(stat -c %Y "${stamp}")) / 86400 ))"
+  if (( age > 8 )); then
+    bad "Renovate last ran to the end ${age} days ago: a week's run was missed or failed"
+  else
+    pass "Renovate last ran to the end ${age} days ago"
+  fi
+else
+  note "no run of Renovate has ended well on this VM yet; make run starts one now"
+fi
+
+# --- the operating system, the packages and the resources -----------------------
+tools="$(cd "${ROOT}/.." && pwd)/tools"
+# Each prints OK, FAIL and note lines; a line of no kind, or none at all, is
+# a check that did not finish, as on every VM.
+for check in host-baseline.sh host-packages.sh host-health.sh; do
+  if [[ ! -x "${tools}/${check}" ]]; then
+    bad "tools/${check} is not checked out beside this directory, so it was NOT checked - git -C ${ROOT}/.. sparse-checkout add tools"
+    continue
+  fi
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "tools/${check} --check: ${line}" ;;
+    esac
+  done < <("${tools}/${check}" "${ROOT}" --check 2>&1)
+  (( checked )) || bad "tools/${check} --check printed nothing, so it was NOT checked"
+done
+
+if (( fail )); then
+  echo "Smoke test FAILED."
+  exit 1
+fi
+echo "Smoke test passed."

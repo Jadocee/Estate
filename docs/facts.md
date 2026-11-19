@@ -64,6 +64,7 @@ so it is never stale.
 | personal | monica-scheduler | `docker.io/library/monica` | `4.1.2-apache` | `sha256:9319157715ef` | always | personal/stacks/people.yaml:12 |
 | personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.5` | `sha256:e62167755430` | gym | personal/stacks/gym.yaml:83 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.5` | `sha256:397c83e9ac33` | gym | personal/stacks/gym.yaml:14 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `44.252.8` | `sha256:be84f632bdf6` | job | renovate/compose.yaml:14 |
 
 ## Images built here
 
@@ -122,7 +123,7 @@ unattended-upgrades brings it.
 | iputils-arping | debian | `>=3:20240905-3` | gateway (while `DNS_VIP` is set) | packages step |
 | age | debian | `>=1.2.1-1` | gateway, media, apps, personal | packages step |
 | rclone | debian | `>=1.60.1+dfsg-4` | gateway, media, apps, personal | packages step |
-| qemu-guest-agent | debian | `>=1:10.0.13+ds-0+deb13u1` | media, apps, personal | packages step |
+| qemu-guest-agent | debian | `>=1:10.0.13+ds-0+deb13u1` | media, apps, personal, renovate | packages step |
 | kmod | debian | `>=34.2-2` | apps | packages step |
 | procps | debian | `>=2:4.0.4-9` | apps | packages step |
 
@@ -135,4 +136,5 @@ unattended-upgrades brings it.
 | media | 21 | 4 |
 | apps | 3 | 4 |
 | personal | 10 | 3 |
-| all | 55 | 12 |
+| renovate | 1 | 0 |
+| all | 56 | 12 |

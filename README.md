@@ -1,10 +1,10 @@
 # The household's estate
 
-One repository for the five machines that serve the household: a
+One repository for the six machines that serve the household: a
 Raspberry Pi 4 at the boundary, a Pi Zero 2 W that stands by for its DNS,
-and three VMs on one Proxmox host. Each machine's stack is a directory of
-its own, with its own Compose project, scripts, checks, documentation and
-records. What crosses between them, routes, sign-in clients, monitors,
+three VMs on one Proxmox host, and a fourth there for Renovate alone. Each
+machine's stack is a directory of its own, with its own Compose project,
+scripts, checks, documentation and records. What crosses between them, routes, sign-in clients, monitors,
 shared addresses and the resolver's pins, is held equal by the gateway's
 `make validate`, which reads each sibling directory beside it.
 
@@ -15,6 +15,7 @@ shared addresses and the resolver's pins, is held equal by the gateway's
 | [media/](media/) | the media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | [README](media/README.md), [install](media/docs/02-install.md) |
 | [apps/](apps/) | the apps VM | the household's browser tools and search | [README](apps/README.md), [install](apps/docs/02-install.md) |
 | [personal/](personal/) | the personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | [README](personal/README.md), [install](personal/docs/02-install.md) |
+| [renovate/](renovate/) | the Renovate VM | Renovate, weekly: a pull request into `dev` for each pin's move | [README](renovate/README.md), [install](renovate/docs/02-install.md) |
 
 The Proxmox host itself is configured by hand, from
 [gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md); no directory runs
@@ -38,8 +39,9 @@ git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set standby tools
 
-# each VM: <dir> is media, apps or personal, with tools/, the scripts the
-# hosts share, among them the one that pulls or builds the images made here
+# each VM: <dir> is media, apps, personal or renovate, with tools/, the
+# scripts the hosts share, among them the one that pulls or builds the
+# images made here
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set <dir> tools
 ```
@@ -72,10 +74,11 @@ volume, unit name and backup.
   them and publishes nothing. A host with a token that reads packages pulls
   the one built from exactly its own files, and builds any other itself
   ([tools/images.sh](tools/images.sh)).
-- **Renovate proposes each pin's move** once a week, on Monday mornings, as
-  a pull request into `dev` ([renovate.json5](renovate.json5)), a release
-  three days old; the checks run locally prove it, and CI at the next pull
-  request into `main`. A person reads what neither can judge, and merges.
+- **Renovate proposes each pin's move** once a week, on Monday mornings,
+  from a VM of its own ([renovate/](renovate/)), as a pull request into
+  `dev` ([renovate.json5](renovate.json5)), a release three days old; the
+  checks run locally prove it, and CI at the next pull request into `main`.
+  A person reads what neither can judge, and merges.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory
   touched. They record why as well as what.
 

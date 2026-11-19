@@ -1,0 +1,48 @@
+# Renovate, the one service this VM runs, as a job rather than a daemon: once
+# a week renovate-run.timer starts it through scripts/run.sh, and `make run`
+# starts that same unit by hand. Its profile keeps every `docker compose up`
+# from starting it, run.sh hands it its token for the length of one run, and
+# the container is removed when the run ends. The GitHub workflow's manual
+# fallback runs this same file through the same script
+# (../.github/workflows/renovate.yml), so the two cannot drift apart.
+name: renovate
+
+services:
+  renovate:
+    # Moved by Renovate itself, like any other pin here, through
+    # renovate.json5's Compose manager.
+    image: ghcr.io/renovatebot/renovate:44.252.8@sha256:be84f632bdf6c89a1cf8bc611056ff43ec944dd80617fd93c6039577102e79c7
+    profiles: [job]
+    init: true
+    # Docker's default bridge, which the firewall lets reach the resolvers'
+    # 53 and HTTPS on the internet, and nothing at home
+    # (config/templates/nftables/renovate.nft.tmpl).
+    network_mode: bridge
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 2048
+    environment:
+      # From run.sh's environment, which takes it from .env: never written
+      # here, and never on a command line.
+      RENOVATE_TOKEN:
+      RENOVATE_PLATFORM: github
+      RENOVATE_REPOSITORIES: ${RENOVATE_REPOSITORY:?RENOVATE_REPOSITORY must be set in .env}
+      RENOVATE_ONBOARDING: "false"
+      RENOVATE_REQUIRE_CONFIG: required
+      # The three tasks renovate.json5 runs after a move, and nothing else.
+      RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|sync-compose|facts --write)$$"]'
+      LOG_LEVEL: ${RENOVATE_LOG_LEVEL:-info}
+      TZ: ${TZ:-UTC}
+    volumes:
+      # Its lookups' cache, kept between runs so that each week's run
+      # fetches only what changed, and its clone of the repository, whose
+      # remote carries the token (lib/util/git/url.ts at 44.252.8) and
+      # which Renovate deletes as each run ends (lib/workers/repository/
+      # index.ts L204-L206); a run killed partway leaves it here, root's
+      # alone, until the next run's end. Nothing in it needs a backup.
+      - cache:/tmp/renovate
+
+volumes:
+  cache:

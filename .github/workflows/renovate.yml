@@ -1,23 +1,20 @@
-# Renovate, self-hosted: each week it reads renovate.json5 and opens or
-# refreshes a pull request to dev for each pin with a release at least three
-# days old. It runs from its own image, pinned by digest and moved by itself
-# like any other pin, so no third-party action and no app holds a token to
-# this repository; it merges nothing.
+# Renovate's fallback, by hand alone. Renovate runs weekly on a VM of its
+# own (renovate/, since 2026-11-19, the owner's choice; AGENTS.md section 6)
+# from renovate/compose.yaml through renovate/scripts/run.sh, and this runs
+# that same file and script on GitHub's runner when the VM cannot, started
+# from the Actions tab. It has no schedule: a second Renovate beside the
+# VM's would push over its work, and the account's Actions minutes are
+# counted.
 #
-# It needs one secret, RENOVATE_TOKEN: a fine-grained token on this
-# repository alone, or a GitHub App's, with Contents, Pull requests, Issues
-# and Workflows read and write. GITHUB_TOKEN cannot stand in: Renovate moves
-# the Actions' pins in the workflows, which that token may not change.
+# It needs one secret, RENOVATE_TOKEN, the kind the VM's .env holds: a
+# fine-grained token on this repository alone, with Contents, Pull
+# requests, Issues, Workflows and Commit statuses read and write, and
+# Dependabot alerts read (renovate/docs/02-install.md, section 2).
+# GITHUB_TOKEN cannot stand in: Renovate moves the Actions' pins in the
+# workflows, which that token may not change.
 name: Renovate
 
 on:
-  schedule:
-    # Sunday 17:47 UTC: Monday 04:47 in Sydney under daylight saving and 03:47
-    # without, after the night's backups have started and inside the hours
-    # renovate.json5 gives the week's digest refresh, Monday's first six in
-    # Sydney. Weekly since 2026-11-17, Actions minutes being counted
-    # (AGENTS.md §6).
-    - cron: "47 17 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -41,17 +38,15 @@ jobs:
             exit 1
           fi
 
-      - name: Renovate, from its image pinned by digest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: renovate
+
+      # The VM's run, from the same compose.yaml, image and settings; the
+      # repository is this one, as the VM's .env names it.
+      - name: Renovate, as its VM runs it
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
-          RENOVATE_PLATFORM: github
-          RENOVATE_REPOSITORIES: ${{ github.repository }}
-          RENOVATE_ONBOARDING: "false"
-          RENOVATE_REQUIRE_CONFIG: required
-          RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|sync-compose|facts --write)$"]'
-          LOG_LEVEL: info
-        run: |
-          docker run --rm \
-            -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_REPOSITORIES -e RENOVATE_ONBOARDING \
-            -e RENOVATE_REQUIRE_CONFIG -e RENOVATE_ALLOWED_COMMANDS -e LOG_LEVEL \
-            ghcr.io/renovatebot/renovate:44.252.8@sha256:be84f632bdf6c89a1cf8bc611056ff43ec944dd80617fd93c6039577102e79c7
+          RENOVATE_REPOSITORY: ${{ github.repository }}
+        run: renovate/scripts/run.sh

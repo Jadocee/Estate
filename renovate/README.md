@@ -1,0 +1,111 @@
+# renovate/
+
+Renovate for the estate, on a VM of its own on the Proxmox host. Once a
+week, on Monday morning in Sydney, it reads the repository's
+[renovate.json5](../renovate.json5) and opens or refreshes a pull request
+into `dev` for each pin with a release at least three days old. It merges
+nothing: a person reads each and merges it, and the hosts take it at their
+next `make reload`.
+
+It holds one secret, a GitHub token that pushes to the branch every host
+deploys, so the VM runs nothing else. Nothing reaches it but SSH from the Pi
+and the admin range, and Renovate's container reaches the resolvers and
+HTTPS on the internet, and nothing at home.
+
+It replaced the scheduled GitHub workflow on 2026-11-19, at the owner's
+choice. The workflow stays as its fallback, started by hand
+([../.github/workflows/renovate.yml](../.github/workflows/renovate.yml)),
+and runs this directory's `compose.yaml` through the same script, so the two
+runs cannot differ.
+
+## What runs
+
+| Unit | When | What |
+|---|---|---|
+| `renovate-run.timer` | Monday 04:47 in Sydney, in either season | `scripts/run.sh`: one run of Renovate's container, from `compose.yaml`'s image, removed when it ends |
+| `renovate-smoke.timer` | daily at 06:15 | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
+| `renovate-health.timer` | every five minutes | `../tools/host-health.sh`, as on every host |
+
+Each reports its failure to `ALERT_URL` through `scripts/alert.sh`. The
+run's time sits inside Monday's first six hours in Sydney, where
+`renovate.json5` schedules the week's digest refresh; `make validate` holds
+the two together.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  ADMIN(["the Pi and ADMIN_SUBNET"]) -->|"SSH"| VM
+  LAN(["any other LAN host"]) -.->|"dropped"| VM
+
+  subgraph VM["the Renovate VM, VM_RENOVATE_HOST"]
+    direction LR
+    TIMER["renovate-run.timer<br/>Monday 04:47, Sydney"] --> RUN["scripts/run.sh<br/>the token from .env"]
+    RUN --> C["Renovate's container<br/>docker0, no capability"]
+  end
+
+  C -->|"53"| DNS(["DNS_SERVERS"])
+  C -->|"HTTPS"| NET(["GitHub, the registries,<br/>the package indexes"])
+  C -.->|"dropped"| HOME(["the rest of home"])
+  NET -->|"pull requests into dev"| REPO(["the repository"])
+```
+
+## Quick start
+
+On a Debian 13 VM made as [docs/01-proxmox.md](docs/01-proxmox.md) says,
+as an account that can sudo:
+
+```bash
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set renovate tools
+cd /opt/selfhost/renovate
+cp .env.example .env && chmod 600 .env
+nano .env          # the addresses, and the token: docs/02-install.md, section 2
+make setup
+```
+
+[docs/02-install.md](docs/02-install.md) has each step, the token's
+permissions among them.
+
+## Day to day
+
+```bash
+make status        # when Renovate runs next, and how its last run ended
+make run           # run it now: the same unit the timer starts
+make logs          # the last run's log
+make smoke         # ready for the next run?
+make reload        # after a git pull or a changed .env
+```
+
+## Repository layout
+
+```
+compose.yaml                  Renovate, pinned, as a job: no capability, port or socket
+.env.example                  every setting, with why
+config/templates/nftables/    table inet renovate
+scripts/
+  setup.sh                    the install order, and the only place it exists
+  run.sh                      one run, here and in the workflow alike
+  host-prep.sh                Docker's daemon.json and the OS baseline
+  firewall.sh                 renders, applies and keeps table inet renovate
+  proxmox-firewall.sh         prints Proxmox's file around the VM
+  schedule.sh                 the three timers and the alert handler
+  smoke.sh                    the daily readiness check
+  validate.sh                 the checks before any change
+  alert.sh, lib.sh, render.sh
+docs/
+  01-proxmox.md               the VM, its memory and disk, Proxmox's firewall
+  02-install.md               the checkout, the token, setup, the first run
+  decisions.md, gaps.md, records.md
+```
+
+## Relationship to the rest of the estate
+
+- **The repository**: Renovate reads `renovate.json5` from GitHub, not
+  from this checkout, and runs `tools/estate.py` there after each move.
+- **The gateway** names nothing of this VM, which serves nothing. The VM
+  resolves through the Pi's AdGuard, as every LAN host does.
+- **The token**: [../docs/secrets.md](../docs/secrets.md) says where it
+  lives and how to rotate it.
+- **Read [AGENTS.md](AGENTS.md) before changing anything here.**

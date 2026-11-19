@@ -57,8 +57,8 @@ case "${mode}" in
 esac
 host="${dir##*/}"
 case "${host}" in
-  gateway | standby | media | apps | personal) ;;
-  *) echo "${dir} is not a host's directory: gateway, standby, media, apps or personal." >&2; exit 2 ;;
+  gateway | standby | media | apps | personal | renovate) ;;
+  *) echo "${dir} is not a host's directory: gateway, standby, media, apps, personal or renovate." >&2; exit 2 ;;
 esac
 
 # The value .env gives a key, the last line's, as each host's load_env reads it.
@@ -79,7 +79,7 @@ while read -r src pkg ver hosts extra; do
   IFS=, read -ra named <<<"${hosts}"
   for h in "${named[@]}"; do
     case "${h}" in
-      all | gateway | standby | media | apps | personal) ;;
+      all | gateway | standby | media | apps | personal | renovate) ;;
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done

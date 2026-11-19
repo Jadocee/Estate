@@ -38,7 +38,7 @@ jobs:
       - name: Every script, at warning level, from its own directory
         run: |
           status=0
-          for d in gateway standby media apps personal; do
+          for d in gateway standby media apps personal renovate; do
             echo "== ${d}"
             (cd "${d}" && git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning) || status=1
           done
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [standby, media, apps, personal, gateway, gateway-failover]
+        run: [standby, media, apps, personal, renovate, gateway, gateway-failover]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

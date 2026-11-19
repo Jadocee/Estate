@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Installs the host timers, the apps VM's way: each unit 0644, each oneshot
+# bounded, and each naming renovate-alert@%n.service in OnFailure= while
+# ALERT_URL is set.
+#
+#   renovate-run.timer     Monday 04:47 in Sydney  scripts/run.sh
+#   renovate-health.timer  every 5 minutes         ../tools/host-health.sh
+#   renovate-smoke.timer   daily                   scripts/smoke.sh
+#
+# Renovate's time is lib.sh's RENOVATE_RUN_AT, written in Sydney's zone
+# whatever TZ says, since renovate.json5 reads its own schedule there; a
+# zone in OnCalendar= has been systemd's since 235. Nothing here is backed
+# up (docs/01-proxmox.md, section 3), so there is no backup, push or drill.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+
+require_root
+load_env "${ROOT}/.env"
+
+units=/etc/systemd/system
+tools="$(cd "${ROOT}/.." && pwd)/tools"
+on_failure=""
+if [[ -n "${ALERT_URL:-}" ]]; then
+  on_failure="OnFailure=renovate-alert@%n.service"
+  install -T -m 0644 /dev/stdin "${units}/renovate-alert@.service" <<UNIT
+[Unit]
+Description=Report the failure of %i
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=${ROOT}/scripts/alert.sh %i
+UNIT
+else
+  rm -f "${units}/renovate-alert@.service"
+fi
+
+timer() {
+  local name="$1" description="$2"
+  shift 2
+  {
+    printf '[Unit]\nDescription=%s\n\n[Timer]\n' "${description}"
+    printf '%s\n' "$@"
+    printf '\n[Install]\nWantedBy=timers.target\n'
+  } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
+}
+
+# The weekly run. The workflow allowed a run 45 minutes, and so does this;
+# the job's bound, from its queueing, adds fifteen for Docker, whose unit
+# gives dockerd none of its own (the apps VM's schedule.sh says why). The
+# network must be up: Renovate does nothing but ask GitHub and the
+# registries. A run that ended well leaves a stamp, which smoke.sh and
+# alert.sh read for how long ago Renovate last ran to the end. Persistent=
+# runs a week the VM slept through at its next boot; outside Monday's first
+# six hours that run proposes everything but the week's digests, which wait
+# for the next Monday.
+install -T -m 0644 /dev/stdin "${units}/renovate-run.service" <<UNIT
+[Unit]
+Description=Run Renovate against the repository
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+JobTimeoutSec=45min 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=45min
+WorkingDirectory=${ROOT}
+StateDirectory=selfhost-renovate
+ExecStart=${ROOT}/scripts/run.sh
+ExecStartPost=/usr/bin/touch /var/lib/selfhost-renovate/last-success
+UNIT
+timer renovate-run "Weekly Renovate run, Monday morning in Sydney" \
+  "OnCalendar=${RENOVATE_RUN_AT}" "Persistent=true" "AccuracySec=1min"
+timers=(renovate-run)
+
+service() {
+  local name="$1" timeout="$2" exec="$3" description="$4"
+  install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
+[Unit]
+Description=${description}
+After=docker.service
+Wants=docker.service
+JobTimeoutSec=${timeout} 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=${timeout}
+WorkingDirectory=${ROOT}
+ExecStart=${exec}
+UNIT
+}
+
+# Daily, at an hour no run of Renovate holds: what keeps the weekly run from
+# failing unseen is this, which asks GitHub whether the token still works
+# and how long it has left.
+service renovate-smoke 15min "${ROOT}/scripts/smoke.sh" "Prove the Renovate VM is ready for its next run"
+timer renovate-smoke "Daily Renovate VM smoke test" \
+  "OnCalendar=*-*-* 06:15" "RandomizedDelaySec=20min" "Persistent=true"
+timers+=(renovate-smoke)
+
+# Resources every five minutes, by the estate's tools/host-health.sh, as on
+# every host. alert.sh holds its first failure and reports the second.
+if [[ -x "${tools}/host-health.sh" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/renovate-health.service" <<UNIT
+[Unit]
+Description=Check the Renovate VM's disks and memory against their thresholds
+JobTimeoutSec=2min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+WorkingDirectory=${ROOT}
+ExecStart=${tools}/host-health.sh ${ROOT}
+ExecStartPost=-/bin/rm -f /var/lib/renovate-alert/%n.failures /var/lib/renovate-alert/%n.sent
+UNIT
+  timer renovate-health "Every five minutes, the Renovate VM's disks and memory" \
+    "OnBootSec=5min" "OnUnitActiveSec=5min" "AccuracySec=30s"
+  timers+=(renovate-health)
+else
+  systemctl disable --now renovate-health.timer >/dev/null 2>&1 || true
+  rm -f "${units}/renovate-health.service" "${units}/renovate-health.timer"
+  echo "note: tools/ is not checked out beside this directory, so nothing watches the disks and"
+  echo "      memory: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+fi
+
+systemctl daemon-reload
+for t in "${timers[@]}"; do
+  systemctl enable --now "${t}.timer" >/dev/null
+done
+systemctl list-timers 'renovate-*' --no-pager

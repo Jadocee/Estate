@@ -2,7 +2,7 @@
 # Runs each directory's scripts/validate.sh against tests/fixtures/<dir>.env,
 # on a scratch copy of the tree, so a real .env is never read or touched.
 #
-#   tests/validate.sh                    all five, and the gateway again with
+#   tests/validate.sh                    all six, and the gateway again with
 #                                        failover on
 #   tests/validate.sh gateway media      these
 #   tests/validate.sh --strict gateway   and fail a check skipped for want of a
@@ -19,8 +19,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIRS=(gateway standby media apps personal)
-ALL=(standby media apps personal gateway gateway-failover)
+DIRS=(gateway standby media apps personal renovate)
+ALL=(standby media apps personal renovate gateway gateway-failover)
 
 strict=0
 pull=0
@@ -29,8 +29,8 @@ for arg in "$@"; do
   case "${arg}" in
     --strict) strict=1 ;;
     --pull) pull=1 ;;
-    gateway|gateway-failover|standby|media|apps|personal) runs+=("${arg}") ;;
-    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|standby|media|apps|personal ...]" >&2; exit 2 ;;
+    gateway|gateway-failover|standby|media|apps|personal|renovate) runs+=("${arg}") ;;
+    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|standby|media|apps|personal|renovate ...]" >&2; exit 2 ;;
   esac
 done
 [[ ${#runs[@]} -gt 0 ]] || runs=("${ALL[@]}")
