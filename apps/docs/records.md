@@ -1535,3 +1535,38 @@ Read, not run:
   bound to IPv4. `validate.sh` failed with the limit taken out of
   `tools.yaml`'s `x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
   Not run: on this VM, or ConvertX converting.
+- **Every pin at its newest release a third time, on 2026-11-19**, as the
+  owner asked: SearXNG to 2026.11.19-368baa340 of that day, rebuilt here,
+  and PrivateBin 2.1.1 to its rebuild of 2026-11-19, new images for amd64
+  and arm64 under the same tag. Docker Engine 29.10.0 and Compose 5.8.0
+  come with the VM's next `make reload` (the gateway's docs/records.md,
+  section 7ae). SearXNG's build is younger than the three days
+  `make check-tags` waits, and moved now as asked; Renovate, which could
+  never have proposed one, now orders its builds by their date (the same
+  record). Read: SearXNG's 7 commits (docs/decisions.md, its rows), none
+  touching the contact, the User-Agent, the limiter or the tracker list,
+  and every citation here moved. Run, on a test host with Docker 29.9.2,
+  removed afterwards, with the stack's flags:
+  - SearXNG as built here, with `mailto:household@example.org`: healthy in
+    3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
+    Wikidata's User-Agent `SearXNG/2026.11.19+368baa340
+    household@example.org`, every other engine that names itself
+    `SearXNG/2026.11.19+368baa340` alone; a search page answered 200 with
+    no network. Its first fetch of the tracker rules asked GitHub, then
+    ClearURLs' two hosts, each refused by the test host's proxy. Without
+    the contact, the Wikipedia, Wikidata and OpenStreetMap engines refused
+    to load, as before.
+  - PrivateBin's rebuild under Compose from this tree, `VM_APPS_HOST`
+    127.0.0.1, `apps_ingress` and `apps_direct` made bare, and an override
+    mounting, read-only over `/etc/nginx/http.d/site.conf`, the image's own
+    file with its one `listen [::]:8080` line taken out, which this test
+    kernel lacks (section 7, item 8): healthy in 6 seconds as 2000:2000,
+    `conf.php` readable, its page `privatebin.js?2.1.1`. A paste was made,
+    its files written as 2000:2000, the next at once refused, "Please wait
+    10 seconds between each post.", and one eleven seconds later taken.
+    Without the override nginx stopped at start, as section 7, item 8 has
+    it.
+  - Trivy 0.76.2, HIGH and CRITICAL with a fix: none in either.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search through Wikipedia or DuckDuckGo.

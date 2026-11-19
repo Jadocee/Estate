@@ -136,7 +136,7 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Screen | Set | Why |
 |---|---|---|
 | Target Harddisk | the OS SSD. **Options**: `ext4` | the VMs' OS disks live here, thin on `local-lvm`. ZFS's mirror of two identical disks would survive a dead one, but the installer gives its cache up to a tenth of the host's memory, some 1.6 GiB of 16, which section 10 has already given to the guests. With 32 GB, `zfs (RAID1)` on two disks is the better choice |
-| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
+| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Sydney`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
 | Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
 | Management Network Configuration | the table below | |
 | Summary | tick *Automatically reboot after successful installation*, then *Install* | |

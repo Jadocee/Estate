@@ -347,6 +347,21 @@ fewer pull requests.
 - Renovate as GitHub's hosted app, or run from a scheduled workflow.
   **Decided: a scheduled workflow**, from Renovate's own image, pinned by
   digest (§8, F4).
+- Renovate on one of the estate's own hosts instead of GitHub's runners, asked
+  on 2026-11-19. **Open**, assessed that day (the gateway's docs/records.md,
+  §7ae). It can: the same pinned image runs on amd64 and arm64, a lookup of the
+  whole repository took 44 s and at most 0.7 GB, and with no token it found
+  every pin but those on GitHub, the Actions' digests and the CrowdSec plugin's
+  module. It saves little, a run of a few minutes a week, and it moves the one
+  secret either way needs, a token that pushes branches and opens pull requests,
+  workflows among them, from a repository secret lent to one job onto a host
+  that deploys `dev` and runs other services. Neither place has run it yet: the
+  workflow's nine runs from 2026-11-06 to 2026-11-14 each stopped at its check
+  that `RENOVATE_TOKEN` is set, and the tenth found no runner, the month's
+  minutes spent. Advised: the workflow, with the token set. On a host, a small
+  VM of its own on Proxmox, the token in a root-only file and a systemd timer in
+  place of the cron; between moves, each host's `make check-tags` already
+  reports what is behind, with no token at all.
 - A private registry, or public images (they hold no secrets, but show what
   the household runs). **Decided: private**, this repository's packages on
   GHCR (§8, F4).

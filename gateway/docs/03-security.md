@@ -1199,7 +1199,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.11 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.12 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-status`; on `gw_edge`, any
 container there, which reaches Kuma already. Its title and which monitors it
 lists are the file's, and `make smoke` compares them daily; its look is the

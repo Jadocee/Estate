@@ -1124,7 +1124,7 @@ generation's `.pushed-offbox`: an object expired, replaced or truncated,
 or a key that can no longer read, shows then and not on the day it is
 needed. It streams the copy through `sha256sum` and writes nothing
 (`tools/offbox-verify.sh`, which each VM's timer runs too). Twice a month,
-not once, because Uptime Kuma waits for it: 2.5.11 holds a monitor's wait in
+not once, because Uptime Kuma waits for it: 2.5.12 holds a monitor's wait in
 one `setTimeout`, which Node runs at once past 24.8 days, and `make
 validate` refuses a monitor that would wait longer. It cannot show that the
 copy decrypts, since the private key is never on the Pi.

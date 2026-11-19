@@ -170,9 +170,9 @@ docs/records.md; the rest are AGENTS.md's.
    v3.7.16, plugin v1.8.1 and 0.60.0 when those pins moved (§7j), Dozzle
    again at v11.3.5 (§7q), the agent, Dozzle and Vector at v1.8.2, v11.4.0
    and 0.61.0 (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and
-   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z), and Traefik, Dozzle and
-   the plugin at v3.7.19, v11.4.3 and v1.8.2 (§7aa);
-   `check-tags.sh` watches each for its next stable release.
+   Traefik and Dozzle at v3.7.18 and v11.4.2 (§7z), Traefik, Dozzle and the
+   plugin at v3.7.19, v11.4.3 and v1.8.2 (§7aa), and Vector at 0.62.0
+   (§7ae); `check-tags.sh` watches each for its next stable release.
    Three findings were confirmed against
    primary source and fixed: `crowdsecLapiKeyFile` exists (see §5),
    `dns_v4_first` is `TYPE: obsolete` in Squid 6.6, and Vector's default
@@ -685,7 +685,10 @@ docs/records.md; the rest are AGENTS.md's.
     data and from empty (§7u). At 2.5.11 (2026-11-13) nothing under
     `server/` changed but the embedded MariaDB's stop and its password
     reset, which SQLite never reaches, and the walk passed again, over
-    2.5.9's data and from empty (§7z).
+    2.5.9's data and from empty (§7z). At 2.5.12 (2026-11-19) jsonata runs
+    in a sandbox of its own and nothing else under `server/` changed but
+    where it comes from, and the walk passed again, over 2.5.11's data and
+    from empty (§7ae).
 27. **Squid's entrypoint repeats the end of its logs at every start.** The
     rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
     `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
@@ -970,7 +973,8 @@ docs/records.md; the rest are AGENTS.md's.
     standby's AdGuard has a memory limit (finding 7, decided against until
     each is measured on its host; every service has a PID limit since
     2026-11-16, §7ac); wg-easy keeps Docker's default set in the host's
-    namespace, waiting for a run on the Pi (finding 8); and Uptime Kuma
-    2.5.11's jsonata and protobufjs carry code-execution CVEs on input only
-    its declared monitors give (finding 5). Its capability finding is closed
+    namespace, waiting for a run on the Pi (finding 8); and Uptime Kuma's
+    jsonata 2.2.0 and protobufjs 7.2.6 carry code-execution CVEs on input
+    only its declared monitors give, though since 2.5.12 jsonata runs in a
+    sandbox of its own (finding 5; §7ae). Its capability finding is closed
     (§5, the `NET_RAW` row; §7ab). The page gives each one's options.

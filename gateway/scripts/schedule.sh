@@ -415,7 +415,7 @@ PUSHTIMER
   # which reads every byte of the newest copy and checks it against the
   # marker: what the push checked as it uploaded, asked again weeks later.
   # Twice a month, not once: its push monitor waits out the longest gap, 17
-  # days, and Uptime Kuma 2.5.11 holds a monitor's wait in one setTimeout,
+  # days, and Uptime Kuma 2.5.12 holds a monitor's wait in one setTimeout,
   # which Node runs at once past 24.8 days (server/model/monitor.js). The Pi's
   # clone is whole, so tools/ is beside this directory.
   cat >/etc/systemd/system/gateway-offbox-verify.service <<VERIFY

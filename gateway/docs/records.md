@@ -2732,3 +2732,172 @@ alone, `build` on the rest. actionlint again, as above, and
 
 Not run: any of the three workflows on GitHub, whose jobs start again when
 the minutes reset or the limit is raised.
+
+## 7ae. Every pin a third time, Sydney's time, and Renovate on a host weighed — what was run, 2026-11-19
+
+The owner asked on 2026-11-19, once §7ad's changes had merged, for another
+update of everything, for Sydney's time in place of Brisbane's as the
+default, and for whether Renovate could be moved onto the estate's own
+hosts. This repository's moved: Uptime Kuma to 2.5.12 of 2026-11-17, Vector
+to 0.62.0 of 2026-11-16, and Renovate to 44.252.8 of 2026-11-19; on every
+host, Docker Engine, its CLI and rootless extras to 29.10.0 of 2026-11-16
+and Compose to 5.8.0 of 2026-11-17, which CI now runs at its own checksum;
+and two tags named newer indexes, `traefik:v3.7.19`'s, naming the amd64 and
+arm64 images it named before, and Authentik's `postgres:18-alpine`, rebuilt
+on 2026-11-18. The standby's AdGuard Home and Unbound, the CrowdSec agent,
+its bouncer, containerd and buildx are current. Kuma, Compose and Renovate
+are younger than the three days Renovate waits, and moved now as asked. The
+VMs' moves are in their own records.
+
+Read:
+
+- **Uptime Kuma 2.5.12**, §5's rows: its 3 commits. jsonata, which the
+  JSON-query monitors evaluate, now runs in a `node:vm` context of its own,
+  a second, 500 frames and 10,000 items to an expression
+  (`server/jsonata-sandbox.js`), as jsonata 2.2.2 and older reach the
+  host's `Function` from one (jsonata#859); jsonata stays 2.2.0, as
+  protobufjs 7.2.6 and node-tar 6.2.1 do, and liquidjs moves to 10.30.1.
+  Nothing else under `server/` changed but where `evaluateJsonQuery` comes
+  from; no migration, setting or socket.io event the script uses; Node
+  stays 22.23.5. Its page's script is now `index-Jx5YQFgc.js`, still asking
+  jsDelivr for the flag font alone. Every citation of 2.5.11 moved.
+- **Vector 0.62.0**: of six breaking changes, one touches a configuration
+  file, which is now parsed before any variable is substituted; this stack
+  substitutes none in Vector, `render.sh` writing the values, and the rest
+  are metrics nothing here reads and a MongoDB source. A sink that keeps
+  failing now logs at error every tenth retry, so a remote log host that is
+  down shows in Vector's log. The default fingerprint
+  (`src/sources/file.rs:317-332`), the four Docker calls
+  (`src/sources/docker_logs/mod.rs:444-803`, bollard 0.20.2), how it
+  resumes a followed container a second before its last line (`log_since`
+  and `new_event`, L1028-L1033 and L1069) and the file sink's offset
+  (`src/sinks/util/mod.rs`, `timezone_to_offset`) are 0.61.0's; §5's two
+  rows and the template's citations moved.
+- **The two new indexes**: Traefik's names `44b61e76…` and `c9913a1d…`, the
+  amd64 and arm64 images of 2026-11-13 it named before, so nothing the Pi
+  runs changed. Postgres's names images built on 2026-11-18, Alpine 3.24.4
+  and PostgreSQL 18.7 as before, with the same packages but the build's own
+  marker.
+- **Docker Engine 29.10.0**, its notes and the source of what changed for
+  this estate. Loopback registries stop being insecure once
+  `insecure-registries` is set, which no host sets. The default seccomp
+  profile now refuses twelve old socket families, AX.25 to CAIF, and
+  AppArmor's the eleven it can name; every container here keeps UNIX,
+  INET, INET6, NETLINK and PACKET. The embedded DNS falls back to the
+  host's loopback when the host's `resolv.conf` names no server
+  (`daemon/libnetwork/internal/resolvconf/resolvconf.go`), which never
+  applies here, every host's `daemon.json` naming `dns`. The nftables
+  backend's fixes touch no host, each keeping iptables, and the API's move
+  to 1.57 no client here, each negotiating down. It crosses a minor
+  release, so each host's `make reload` stops and starts its containers
+  (§7y).
+- **Compose 5.8.0**: its 54 commits. `--wait` no longer implies `--detach`,
+  and every `--wait` here passes `-d` with it, so nothing streams logs;
+  `up` recreates a stopped container whose network was removed; `down -v`
+  with services named keeps volumes others use; and jobs, for an engine
+  extension nothing here enables. Its own
+  `docker-compose-linux-x86_64.sha256`, which CI checks, is `b8840f50…baf6`.
+- **Renovate 44.252.8**: its deb datasource still asks for `Packages.gz`
+  alone (`lib/modules/datasource/deb/packages.ts`), so Chromium's floor
+  stays with the media VM's `check-tags.sh`, as `renovate.json5` says.
+
+**Sydney's time.** The gateway's and the standby's `.env.example` and their
+fixtures named `Australia/Brisbane`, and the VMs' `Australia/Sydney`; all
+five now name Sydney, and `renovate.json5` reads its schedule there.
+Sydney keeps daylight saving, UTC+11 from the first Sunday in October to
+the first Sunday in April and UTC+10 otherwise, where Brisbane keeps
+UTC+10. What follows from it:
+
+- Renovate's cron is UTC, Sunday 17:47: Monday 04:47 in Sydney under
+  daylight saving and 03:47 without, each inside the digest group's
+  `* 0-5 * * 1`. `renovate.yml`'s comment and the root AGENTS.md row say
+  so, and keep the run inside Monday's first six hours in either season.
+- Vector cuts the archive's days at the offset it read when it built the
+  sink, so after each change of season, until it next starts, a day
+  directory turns at 23:00 or 01:00; `vector.yaml.tmpl` says so.
+- A host's `.env` keeps its own `TZ` until edited, and each host's clock its
+  own zone: the example is what a new host starts from, and docs/08-proxmox.md
+  names Sydney for the Proxmox installer.
+
+**Renovate on a host**, weighed for the owner in the architecture review's
+§6. Renovate has not yet run here: the workflow's nine runs from 2026-11-06
+to 2026-11-14 each stopped at its check that `RENOVATE_TOKEN` is set, and
+the tenth, on 2026-11-15, found no runner, the month's minutes spent. Run
+from its own image as a host would run it, `--platform=local` and
+`--dry-run=lookup`, with no token: 44.240.0 over dev's tree in 44 s, at
+most 686 MiB and 13 processes, proposing twenty of this round's
+twenty-one moves, Prowlarr's major among them for the dashboard; 44.252.8
+over this tree in 46 s, at most 688 MiB, reading 91 pins and proposing
+none, its image 2.01 GB, for amd64 and arm64 alike. Without a token it
+skips only what lives on GitHub: the Actions' digests and the CrowdSec
+plugin's module. A host would need the token all the same, pushing branches
+and opening pull requests, workflows among them, held there between runs
+rather than lent to one job; it would save a run of a few minutes a week.
+
+The move it missed, SearXNG's, it could never have proposed: Docker
+versioning reads the commit after SearXNG's date as a flavour, so no later
+build is ever in the pin's shape. Nor can it read Jellyfin's
+`version-12.4ubu2604` or Bookshelf's `softcover-v0.4.21.182` as versions, so
+it would only ever refresh their digests. `renovate.json5` now orders the
+three by regular expressions, as their `check-tags.sh` does: 44.252.8's
+validator passed the file, its lookup of dev's tree proposed SearXNG's
+2026.11.19-368baa340 beside the other twenty and read the other two tags,
+and its lookup of this tree proposed nothing.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Uptime Kuma 2.5.12**, built here as `images/uptime-kuma` builds it, its
+  bundle naming jsDelivr nowhere: 2.5.11 converged from empty, then 2.5.12
+  over its volume, where the converge changed nothing and `--check` and a
+  push passed once Kuma answered, and 2.5.12 from empty, where the converge
+  made the status page and `--check` passed; §7 item 26's walk passed, and
+  Kuma logged no error.
+- **Vector 0.62.0**, as 0.61.0 was (§7t), on this tree's rendering of
+  `vector.yaml` and, with a test `LOG_REMOTE_URL`, `remote.yaml`, behind the
+  socket proxy as `core.yaml` runs it, its policy and environment:
+  `vector validate` passed at both releases, and 0.61.0, 0.62.0, 0.61.0 and
+  0.62.0 took over the access log's checkpoint in turn, each healthy, while
+  the log grew five lines a second throughout. Run twice: of the 518 and
+  515 lines written, none was missing, and one, written about when 0.62.0
+  stopped, was archived twice in the second run, which the file source's
+  delivery at least once allows. Of three containers, 300 lines written at
+  once were archived once each, a line written twice a second apart twice,
+  and a container that wrote three lines a second apart and exited ten
+  seconds later had each archived once. Over ten sample lines in Traefik's
+  JSON, `&` as `\u0026`, the log host's copy carried none of nine
+  credentials, each `REDACTED` (`api_key`, `itoken`, `code`, `state`,
+  `token`, Ghostfolio's `/auth/eyJ…`, `id_token_hint`, `token_type_hint`,
+  and a later `token`), and `q=tokenomics`, `/api/v1/auth/anonymous` and
+  `/en/authors/eyJunk` whole; the local archive kept all nine. The host saw
+  `LOG_REMOTE_TOKEN` as `Authorization`. In the second run neither release
+  logged anything at warn; in the first, containers made and removed beside
+  it by another test left Docker errors in its log while they lasted.
+- **Traefik v3.7.19's new index** through §7aa's harness on this tree's
+  rendering: the same 45 routers, 39 services and 20 middlewares, every one
+  enabled; the plugin loaded; compression, the ban, AppSec's refusal, the
+  forged headers, the dot-segment paths and the access log's lines as at
+  §7aa. The banned address inside `LAN_SUBNET` was not tried: 192.168.0.50
+  was not on the test host's loopback, and its two requests did not connect.
+- **Authentik 2026.8.5 on the rebuilt Postgres**, with the stack's
+  variables: ready in 87 s after 777 migrations, and among 827 indexes none
+  of the kinds 18.7's notes ask to be rebuilt; it logged nothing at error.
+- **The host packages**, in Debian 13 under systemd as the media VM: dev's
+  pins installed and held, then this tree's: docker-ce, its CLI and
+  rootless extras from 29.9.3 to 29.10.0 and Compose from 5.7.1 to 5.8.0,
+  each held; a second run moved nothing, and `--check` passed, seven OK.
+- **Renovate**, as above.
+- **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
+  workflow installs and Compose 5.8.0 at its checksum: ShellCheck 0.11.0
+  over every script, clean; `tools/estate.py check`, every check OK; and
+  `tests/validate.sh --strict --pull` for all six runs, each exit 0 with no
+  FAIL, this one 111 OK and with failover 114.
+
+Changed with it: §5's rows for Kuma and Vector, gap 8's list, gap 26's walk
+and gap 44's Kuma clause, the security audit's findings 4 and 5, the
+architecture review's §6, `renovate.json5`'s versioning of the three tag
+shapes, and the citations of every file that moved.
+
+Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
+Docker 29.10.0's engine itself, the test host running 29.9.2; Kuma's
+JSON-query monitors, none of which is declared here; and Renovate with a
+token, on GitHub or on a host.

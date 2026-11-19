@@ -545,8 +545,8 @@ unless one is added by hand like the other partner (§5).
 `fonts-self`, a `Content-Security-Policy` of `font-src 'self' data:`. Kuma's
 page adds a font of country flags wherever the system draws none, Windows
 above all, from `cdn.jsdelivr.net` (country-flag-emoji-polyfill 0.1.10's
-default address, called with none in `dist/assets/index-Drdrfx21.js` at
-2.5.11), and no browser here reaches jsDelivr. So Kuma is built here
+default address, called with none in `dist/assets/index-Jx5YQFgc.js` at
+2.5.12), and no browser here reaches jsDelivr. So Kuma is built here
 (`images/uptime-kuma`, §5) with that address made its own
 `/assets/TwemojiCountryFlags.woff2`, the copy upstream's image carries in
 `node_modules`, and the policy stays as the guard: a font from anywhere

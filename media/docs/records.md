@@ -4333,3 +4333,48 @@ model `COMPOSE_FILE` starts.
   `x-hardening`, naming Jellyfin, and `host-health.sh` named a container
   at 9 tasks of its 10 and passed one at 1 of 2048.
   Not run: on this VM, or under a transcode, a scan or an import.
+- **Every pin at its newest release a third time, on 2026-11-19**, as the
+  owner asked once the round of 2026-11-16 and the changes after it had
+  merged. Moved: Dispatcharr to 0.34.1 of 2026-11-17, by way of 0.34.0;
+  Prowlarr to 3.0.2, linuxserver's build of 3.0.2.5780 of 2026-11-16, its
+  first major since 2; and to the newest builds under their tags, Lidarr
+  3.1.6's ls49 and Bazarr 1.6.2's ls373, under the image built here, both
+  of 2026-11-18, Jellyfin's ls60 of 2026-11-17, and Jellystat's Postgres
+  18.7, rebuilt on 2026-11-18 with the same packages. Docker Engine
+  29.10.0 and Compose 5.8.0 come with the VM's next `make reload`, which
+  stops and starts its containers once (the gateway's docs/records.md,
+  section 7ae). Dispatcharr 0.34.1 is younger than the three days
+  `make check-tags` waits, and moved now as asked. Read: Dispatcharr's 78
+  commits and Prowlarr 3's notes and authentication (docs/decisions.md,
+  their rows), and FlareSolverr's part in Prowlarr's requests, the same at
+  3.0.2.5780 as at 2.7.0.5723. Every citation here moved. Run, on a test
+  host with Docker 29.9.2, removed afterwards, each with the stack's flags:
+  - Dispatcharr 0.33.0 from empty as the stack runs it, `PUID` 2000 and the
+    Pi as its trusted proxy, then 0.34.1 over its `/data`, then 0.34.1 from
+    empty. 0.33.0 recorded 184 migrations, 0.34.1 over it 189, the five of
+    0.34 among them, and 189 from empty. Each time Postgres refused `secret`
+    over TCP and took the generated password, and 5432, 5656, 6379, 8001 and
+    9191 listened on every interface, read from the namespace's own
+    `/proc/net/tcp`, the image having no `ss`. Its errors were nginx's,
+    asked before uwsgi's socket existed, and the update check the test
+    network refused.
+  - Prowlarr 2.7.0 as the stack runs it, then 3.0.2 over its `/config`, then
+    3.0.2 from empty: on .NET 10.0.15, Forms sign-in, 401 without the key
+    and with a wrong one, 200 with it, a browser's `/` sent to `/login` and
+    an XHR answered 401, and over 2.7.0's database no migration but the
+    engine's version check. A FlareSolverr proxy could not be added to
+    2.7.0 first, its test answering 400 with no FlareSolverr on the test
+    network, so its carrying over was not seen. It logged errors only for
+    servers the test network could not reach.
+  - Lidarr's, Jellyfin's and Bazarr's new builds from an empty `/config`,
+    each healthy in 2 to 13 seconds; Bazarr's announcements asked of
+    GitHub's raw host.
+  - Trivy 0.76.2 with its database of that morning, HIGH and CRITICAL with
+    a fix: Prowlarr 3.0.2 none, which closes its part of section 7, item
+    46; Lidarr's build 10 CRITICAL and 165 HIGH, its .NET runtime's;
+    Dispatcharr and Jellyfin none; Bazarr's 1 and 10, in its Python
+    libraries.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM, its card or its disks; Prowlarr 3 against its
+  indexers or through FlareSolverr; Dispatcharr's streams.

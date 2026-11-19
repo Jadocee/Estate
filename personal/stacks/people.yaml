@@ -152,7 +152,7 @@ services:
     <<: *hardening
     # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line; 13 is a
     # rolling release.
-    image: docker.io/library/mariadb:12.3.3@sha256:d46e102fa8b9b72bfcdeb56f9dd538742092119dc8b11f31fe662605cd234cd9
+    image: docker.io/library/mariadb:12.3.3@sha256:4ebbcf100a3ba320766dfa0e1af008df12261301db6ef72798c7650f70794aed
     container_name: personal-monica-db
     profiles: [people]
     # As the stack's account, like the other trees, so the backup and a

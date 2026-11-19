@@ -10,7 +10,7 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
   baseBranchPatterns: ["dev"],
-  timezone: "Australia/Brisbane",
+  timezone: "Australia/Sydney",
   minimumReleaseAge: "3 days",
   internalChecksFilter: "strict",
   prHourlyLimit: 0,
@@ -88,7 +88,7 @@
     // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile.
     // Debian's security archive publishes Packages.xz alone, and the deb
     // datasource asks for Packages.gz (lib/modules/datasource/deb/packages.ts
-    // at 44.240.0), so the media VM's check-tags.sh reports it instead.
+    // at 44.252.8), so the media VM's check-tags.sh reports it instead.
   ],
 
   packageRules: [
@@ -199,6 +199,23 @@
       description: "Not releases: Lidarr's 8.1.2135 is a relic of 2021 in the shape of today's tags.",
       matchPackageNames: ["ghcr.io/linuxserver/lidarr"],
       allowedVersions: "/^[1-7]\\.\\d+\\.\\d+$/",
+    },
+    // Three tag shapes Docker versioning cannot order, so it proposed none of
+    // their releases; each check-tags.sh orders them as these do.
+    {
+      description: "SearXNG tags each build with its date and commit; the commit is not a flavour, and the date orders them.",
+      matchPackageNames: ["docker.io/searxng/searxng"],
+      versioning: "regex:^(?<major>\\d{4})\\.(?<minor>\\d{1,2})\\.(?<patch>\\d{1,2})-[0-9a-f]{7,40}$",
+    },
+    {
+      description: "Jellyfin's release behind linuxserver's version- prefix, on the Ubuntu its tag names.",
+      matchPackageNames: ["ghcr.io/linuxserver/jellyfin"],
+      versioning: "regex:^version-(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?<compatibility>ubu\\d{4})$",
+    },
+    {
+      description: "Bookshelf's softcover build, its four-part release behind the flavour's name.",
+      matchPackageNames: ["ghcr.io/pennydreadful/bookshelf"],
+      versioning: "regex:^softcover-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
     },
     {
       description: "Held at 12.3, the long-term line; 13 is a rolling release.",

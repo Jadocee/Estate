@@ -580,8 +580,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     2026-11-16** - the image built here (images/flaresolverr) runs Debian's
     current packages, Chromium 156 when built, and its browser checks
     certificates (docs/decisions.md, the FlareSolverr row; docs/records.md,
-    the item of that day). Prowlarr 2.7.0's and Lidarr 3.1.6's
-    bundled ASP.NET Core runtime carries CVE-2026-70188 and CVE-2026-88092,
-    and Sonarr 4.0.20 runs on .NET 6.0.13, out of support; each moves with
-    its next release, behind `chain-admin` and its own Forms sign-in until
+    the item of that day). **Closed for Prowlarr on 2026-11-19** - 3.0.2
+    runs on .NET 10.0.15, and Trivy found no HIGH or CRITICAL finding with a
+    fix in it (docs/records.md, the item of that day). Lidarr 3.1.6's
+    bundled ASP.NET Core runtime still carries CVE-2026-70188 and
+    CVE-2026-88092, rebuilt by linuxserver on 2026-11-18 as before, and
+    Sonarr 4.0.20 runs on .NET 6.0.13, out of support; each moves with its
+    next release, behind `chain-admin` and its own Forms sign-in until
     then.

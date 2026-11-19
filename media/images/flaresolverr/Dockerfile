@@ -22,7 +22,7 @@ ARG CHROMIUM_FLOOR=156.0.8078.79-1~deb12u1
 # each request itself first, its certificate checked, and asks FlareSolverr
 # only when the answer is a Cloudflare challenge
 # (src/NzbDrone.Core/IndexerProxies/FlareSolverr/FlareSolverr.cs at
-# v2.7.0.5723), so the two switches go. The build fails if utils.py no
+# v3.0.2.5780), so the two switches go. The build fails if utils.py no
 # longer gives them as written, or any of FlareSolverr's Python still does.
 USER root
 RUN set -eu; \

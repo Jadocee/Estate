@@ -12,10 +12,11 @@ name: Renovate
 
 on:
   schedule:
-    # Mondays at 03:47 in Brisbane, Sunday 17:47 UTC: after the night's
-    # backups have started, and inside the hours renovate.json5 gives the
-    # week's digest refresh. Weekly since 2026-11-17, Actions minutes being
-    # counted (AGENTS.md §6).
+    # Sunday 17:47 UTC: Monday 04:47 in Sydney under daylight saving and 03:47
+    # without, after the night's backups have started and inside the hours
+    # renovate.json5 gives the week's digest refresh, Monday's first six in
+    # Sydney. Weekly since 2026-11-17, Actions minutes being counted
+    # (AGENTS.md §6).
     - cron: "47 17 * * 0"
   workflow_dispatch:
 
@@ -53,4 +54,4 @@ jobs:
           docker run --rm \
             -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_REPOSITORIES -e RENOVATE_ONBOARDING \
             -e RENOVATE_REQUIRE_CONFIG -e RENOVATE_ALLOWED_COMMANDS -e LOG_LEVEL \
-            ghcr.io/renovatebot/renovate:44.240.0@sha256:e33a3330128949311ebc9c4c2ffda7452ab58da8a04e17216a03755ca3449949
+            ghcr.io/renovatebot/renovate:44.252.8@sha256:be84f632bdf6c89a1cf8bc611056ff43ec944dd80617fd93c6039577102e79c7

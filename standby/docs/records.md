@@ -69,3 +69,19 @@ gateway's `unbound.conf` 2. `tests/validate.sh standby` passed with 19 OK,
 and failed with Unbound's limit taken out, on that check alone.
 
 Not run: on the Zero itself, or on arm64.
+
+## 5. Sydney's time the default — what was run, 2026-11-19
+
+The owner asked on 2026-11-19 for Sydney's time in place of Brisbane's as
+the estate's default (the gateway's records, §7ae). `.env.example` and
+`tests/fixtures/standby.env` now name `Australia/Sydney`. AdGuard Home is the
+one service here that reads `TZ`, Unbound having no zoneinfo, and a Zero
+already set up keeps its `.env`'s zone until it is edited. No pin moved
+here: the round of that day found AdGuard Home and Unbound current. Docker
+Engine 29.10.0 and Compose 5.8.0 come with its next `make setup`, as the
+gateway's own packages do (§7ae).
+
+Run: `tests/validate.sh --strict --pull standby` in Ubuntu 26.04, as CI runs
+it: exit 0, 19 OK, no FAIL.
+
+Not run: on the Zero itself, or on arm64.
