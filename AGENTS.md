@@ -127,6 +127,19 @@ so a host that moves its checkout reinstalls its units from the new one
 
 ## 5. Conventions
 
+- **Commits** follow Conventional Commits, `type(scope): summary`
+  ([the specification](https://www.conventionalcommits.org/en/v1.0.0/)).
+  The type is `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
+  `chore` or `revert`. The scope is what the change is about: a directory
+  (`gateway`, `standby`, `media`, `apps`, `personal`, `renovate`), `tools`,
+  `tests` or `docs`, or `estate` for one across several; a pin's move is
+  `build(deps)` and an Action's `ci(deps)`, as Renovate writes them
+  (`renovate.json5`). The summary is imperative and lower case with no full
+  stop, the subject line at most 72 characters, and the body says why. A change
+  a host cannot take by `make reload` alone, a new `.env` value, a router
+  setting or a step by hand, adds `!` before the colon and a `BREAKING CHANGE:`
+  footer that says what to do. Commits before 2026-11-19 keep their own form;
+  history is never rewritten for it.
 - **Typography.** In `gateway/`, `standby/`, this page and `docs/`: em
   dashes and `§` allowed, lines wrapped at 80. In `media/`, `apps/`,
   `personal/` and `renovate/`: no em dash and no `§` ("section N"), lines
