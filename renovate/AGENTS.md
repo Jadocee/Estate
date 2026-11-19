@@ -80,17 +80,18 @@ after a changed `.env` or checkout.
 1. **The token is in `.env` alone**, mode 600, and reaches Renovate in the
    environment of one run: `run.sh` exports it, `compose.yaml` names it as
    a bare key, and the container goes with the run; the clone Renovate
-   makes, whose remote carries it, Renovate deletes as each run ends, and
-   a run killed partway leaves in the cache volume, root's alone, until the
-   next one (`compose.yaml` cites the source). `validate.sh` fails an
+   makes, whose remote carries it, sits on a tmpfs and goes with the
+   container too, a run killed partway included (`compose.yaml` cites the
+   source). `validate.sh` fails an
    `.env` anyone but its owner can read, a token not shaped as GitHub
-   writes one, a `compose.yaml` that names it with a value, and its value
-   in any file of this directory git holds. Nothing puts it on a command
-   line: `smoke.sh` gives it to curl on standard input.
+   writes one, a `compose.yaml` that names it with a value or keeps the
+   clone off its tmpfs, and its value in any file of this directory git
+   holds. Nothing puts it on a command line: `smoke.sh` gives it to curl on
+   standard input.
 2. **Renovate's container holds nothing it does not need**: `cap_drop:
    ALL`, `no-new-privileges`, a PID limit, no port, no privilege, and no
-   mount but its cache volume, so never the Docker socket. `validate.sh`
-   fails each from `docker compose config`.
+   mount but its cache volume and its clone's tmpfs, so never the Docker
+   socket. `validate.sh` fails each from `docker compose config`.
 3. **One run a week, inside the digest window**: `RENOVATE_RUN_AT` in
    `scripts/lib.sh`, which `schedule.sh` writes into the timer and
    `validate.sh` holds to `renovate.json5`'s timezone and its digest

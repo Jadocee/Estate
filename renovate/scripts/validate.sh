@@ -334,7 +334,8 @@ fi
 # --- compose.yaml -------------------------------------------------------------
 # The service as Compose resolves it, and the line that keeps the token out
 # of the file. Renovate needs no capability, no port, no Docker socket and no
-# file of the host's: its clone and cache are a volume of its own.
+# file of the host's: its cache is a volume of its own, and its clone, which
+# carries the token, a tmpfs over the volume's repos/, never on the disk.
 if ! grep -qxE '      RENOVATE_TOKEN:' compose.yaml; then
   bad "compose.yaml does not take RENOVATE_TOKEN from run.sh's environment as a bare key, so the token would be written somewhere"
 fi
@@ -367,9 +368,20 @@ if not isinstance(s.get("pids_limit"), int) or s.get("pids_limit", 0) <= 0:
     out.append("FAIL Renovate has no PID limit, as every service in the estate has")
 if s.get("ports"):
     out.append("FAIL Renovate publishes a port")
+clone_in_memory = False
 for v in s.get("volumes") or []:
-    if v.get("type") != "volume" or v.get("source") != "cache" or v.get("target") != "/tmp/renovate":
-        out.append("FAIL Renovate mounts %s at %s: its cache volume is all it may hold" % (v.get("source"), v.get("target")))
+    if v.get("type") == "volume" and v.get("source") == "cache" and v.get("target") == "/tmp/renovate":
+        continue
+    if v.get("type") == "tmpfs" and v.get("target") == "/tmp/renovate/repos":
+        clone_in_memory = True
+        if (v.get("tmpfs") or {}).get("mode") != 0o1777:
+            out.append("FAIL the clone'"'"'s tmpfs is not mode 1777: it then takes the root-owned mountpoint'"'"'s, and every run after the first is refused its clone")
+        continue
+    out.append("FAIL Renovate mounts %s at %s: its cache volume and its clone'"'"'s tmpfs are all it may hold" % (v.get("source") or v.get("type"), v.get("target")))
+if s.get("tmpfs"):
+    out.append("FAIL Renovate has tmpfs mounts outside its volumes, %s" % ", ".join(s["tmpfs"]))
+if not clone_in_memory:
+    out.append("FAIL Renovate'"'"'s clone, whose remote carries the token, is not on a tmpfs at /tmp/renovate/repos, so a run killed partway leaves the token on the disk")
 env = s.get("environment") or {}
 want = {"RENOVATE_PLATFORM": "github", "RENOVATE_ONBOARDING": "false", "RENOVATE_REQUIRE_CONFIG": "required",
         "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|sync-compose|facts --write)$\"]"}
@@ -379,7 +391,7 @@ for k, v in want.items():
         out.append("FAIL Renovate'"'"'s %s is %r, not %r" % (k, env.get(k), v))
 if "RENOVATE_TOKEN" not in env:
     out.append("FAIL Renovate is not given RENOVATE_TOKEN")
-print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on docker0, with no capability, port, socket or host file, and with the workflow'"'"'s settings")
+print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on docker0, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
 ' <<<"${config}" 2>&1)" || composecheck="FAIL the check of compose.yaml stopped: ${composecheck}"
     report "the check of compose.yaml" "${composecheck}"
   else

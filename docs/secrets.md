@@ -84,7 +84,7 @@ nowhere else.
 
 | `.env` key | Read by | How | Rotating it |
 |---|---|---|---|
-| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it and `compose.yaml` names it as a bare key, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone, and after a run killed partway also in the remote of Renovate's clone in its cache volume, root's alone, until the next run ends and deletes it. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead: a new fine-grained token on this repository alone with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists; `.env`; `make smoke`; then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
+| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it and `compose.yaml` names it as a bare key, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead: a new fine-grained token on this repository alone with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists; `.env`; `make smoke`; then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
 
 ## Procedures
 
