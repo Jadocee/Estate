@@ -70,11 +70,13 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-step_names() { local e; for e in "${STEPS[@]}"; do echo "${e%%|*}"; done; }
-if [[ -n "${ONLY}" ]] && ! step_names | grep -qx "${ONLY}"; then
+# A loop, not a pipe into 'grep -q': under pipefail grep's early exit could
+# fail the writer with SIGPIPE, rejecting a real step now and then.
+is_step() { local e; for e in "${STEPS[@]}"; do [[ "${e%%|*}" == "$1" ]] && return 0; done; return 1; }
+if [[ -n "${ONLY}" ]] && ! is_step "${ONLY}"; then
   echo "No such step: ${ONLY}" >&2; list_steps >&2; exit 1
 fi
-if [[ -n "${FROM}" ]] && ! step_names | grep -qx "${FROM}"; then
+if [[ -n "${FROM}" ]] && ! is_step "${FROM}"; then
   echo "No such step: ${FROM}" >&2; list_steps >&2; exit 1
 fi
 
