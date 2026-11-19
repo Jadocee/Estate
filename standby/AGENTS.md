@@ -23,6 +23,11 @@ router's DHCP advertises — only while keepalived has moved that address here,
 and gives it back when the Pi recovers. Nothing else moves: Traefik, Authentik,
 CrowdSec, WireGuard, Squid and the DMZ stay on the Pi.
 
+The whole host is optional. With the gateway's `DNS_VIP` and `STANDBY_LAN_IP`
+empty, failover is off and the Pi reads, runs, monitors and waits for nothing
+of this directory; the root AGENTS.md §2 holds that, and CI proves it. So a
+change here never makes the gateway need it.
+
 The objective is the gateway's — default-deny at every layer, each exception
 written down — plus one of its own: **ready without being trusted.** The
 standby holds no credential of the Pi's, is configured from the Pi, and while
@@ -306,8 +311,10 @@ make smoke                  # on the Zero, after the change is live
 
 Then, in the gateway directory beside this one, run
 `STANDBY_REPO=../standby make validate`: parity with the
-gateway is checked only there, and a run that finds no checkout at
-`STANDBY_REPO` only notes that it did not check, which fails nothing. Firewall
+gateway is checked only there, and only while the gateway's failover is on;
+a run that finds no checkout at `STANDBY_REPO` only notes that it did not
+check, which fails nothing. From any clone, whatever its `.env`,
+`tests/validate.sh gateway-failover` checks it with the test values. Firewall
 changes go through `make firewall`, which auto-reverts after 120 seconds
 unless confirmed; never apply nftables to this host by any other route.
 

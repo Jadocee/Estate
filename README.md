@@ -1,17 +1,25 @@
 # The household's estate
 
-One repository for the six machines that serve the household: a
-Raspberry Pi 4 at the boundary, a Pi Zero 2 W that stands by for its DNS,
-three VMs on one Proxmox host, and a fourth there for Renovate alone. Each
-machine's stack is a directory of its own, with its own Compose project,
-scripts, checks, documentation and records. What crosses between them, routes, sign-in clients, monitors,
-shared addresses and the resolver's pins, is held equal by the gateway's
-`make validate`, which reads each sibling directory beside it.
+One repository for the machines that serve the household: a Raspberry Pi 4
+at the boundary, three VMs on one Proxmox host and a fourth there for
+Renovate alone, and, if wanted, a Pi Zero 2 W that stands by for the Pi's
+DNS. Each machine's stack is a directory of its own, with its own Compose
+project, scripts, checks, documentation and records. What crosses between
+them, routes, sign-in clients, monitors, shared addresses and the
+resolver's pins, is held equal by the gateway's `make validate`, which reads
+each sibling directory beside it.
+
+**The standby is optional.** The estate runs whole without it: failover is
+off while the gateway's `DNS_VIP` and `STANDBY_LAN_IP` are empty, as its
+`.env.example` ships, and then the Pi needs nothing of `standby/`, which CI
+proves on each pull request into `main`. The cost is DNS: while the Pi's
+AdGuard is down, the LAN resolves nothing. Turning it on later is
+[gateway/docs/07-standby.md](gateway/docs/07-standby.md) §8.
 
 | Directory | Host | Runs | Start with |
 |---|---|---|---|
 | [gateway/](gateway/) | Raspberry Pi 4 | the boundary: Traefik, CrowdSec, AdGuard and Unbound, Authentik, WireGuard, Squid, Dozzle and Vector, Uptime Kuma, Homepage | [README](gateway/README.md), [install](gateway/docs/01-install.md) |
-| [standby/](standby/) | Raspberry Pi Zero 2 W | AdGuard and Unbound at the gateway's pins, holding `DNS_VIP` when the Pi cannot | [README](standby/README.md), [runbook](gateway/docs/07-standby.md) |
+| [standby/](standby/) | Raspberry Pi Zero 2 W, optional | AdGuard and Unbound at the gateway's pins, holding `DNS_VIP` when the Pi cannot | [README](standby/README.md), [runbook](gateway/docs/07-standby.md) |
 | [media/](media/) | the media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | [README](media/README.md), [install](media/docs/02-install.md) |
 | [apps/](apps/) | the apps VM | the household's browser tools and search | [README](apps/README.md), [install](apps/docs/02-install.md) |
 | [personal/](personal/) | the personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | [README](personal/README.md), [install](personal/docs/02-install.md) |
@@ -25,9 +33,9 @@ on it.
 
 Every host clones this repository to `/opt/selfhost` and runs from its own
 directory. The Pi holds the whole estate, since its `make validate` and its
-dashboard's update summary read every sibling; the Zero holds its own
-directory alone, and each VM its own and `tools/`, so no host carries
-another's configuration.
+dashboard's update summary read every sibling; the Zero, where there is one,
+holds its own directory alone, and each VM its own and `tools/`, so no host
+carries another's configuration.
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -35,7 +43,7 @@ sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 # the Pi
 git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 
-# the Zero: standby/, with tools/, the scripts the hosts share
+# the Zero, if there is one: standby/, with tools/, the scripts the hosts share
 git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set standby tools
 
@@ -60,8 +68,9 @@ volume, unit name and backup.
   ([.github/workflows/ci.yml](.github/workflows/ci.yml)), and nothing else
   starts it, since Actions minutes are counted: ShellCheck over every
   script; each directory's `validate.sh` against the test values in
-  [tests/fixtures/](tests/fixtures/), the gateway's comparing itself with
-  all four siblings, with failover off and on; and
+  [tests/fixtures/](tests/fixtures/), the gateway's twice: with failover
+  off and no `standby/` beside it, and with failover on, comparing itself
+  with all four siblings; and
   [tools/estate.py](tools/estate.py), which holds
   [docs/facts.md](docs/facts.md) to the Compose files and every image
   reference on a page of current state to its pin.

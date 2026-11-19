@@ -110,7 +110,7 @@
       matchPackageNames: ["docker-ce", "docker-ce-cli", "docker-ce-rootless-extras", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"],
       groupName: "Docker Engine and its plugins, on every host",
       labels: ["pins", "read-the-notes"],
-      prBodyNotes: ["Every host moves at its next make reload, the standby at its make setup, which tools/host-packages.sh makes: within a minor release the containers run on through live-restore, and across one they are stopped and started again. Read the release notes first, and move the standby before the Pi, which holds DNS while it does."],
+      prBodyNotes: ["Every host moves at its next make reload, the standby at its make setup, which tools/host-packages.sh makes: within a minor release the containers run on through live-restore, and across one they are stopped and started again. Read the release notes first, and with failover on, move the standby before the Pi, which holds DNS while it does."],
     },
     {
       matchDatasources: ["deb"],
@@ -149,7 +149,7 @@
     },
     {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],
-      prBodyNotes: ["The Pi and the standby run this pin, and the gateway's validate.sh holds the two equal: on the hosts, move the standby first, then the Pi (gateway/docs/07-standby.md)."],
+      prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on; CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
     },
     {
       matchPackageNames: ["ghcr.io/tecnativa/docker-socket-proxy"],

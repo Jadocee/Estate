@@ -7715,9 +7715,15 @@ fi
 # different Unbound validates differently, and a VRRP parameter that differs
 # gives two MASTERs rather than an error. The standby reads nothing of this
 # directory, so the comparison lives here, against standby/ beside it.
+# With failover off there is no keepalived, no sync and no standby to drift
+# from, so this Pi is not held to the Zero's files: turning failover on runs
+# the comparison before anything takes the address, and CI runs it with the
+# failover fixture on every pull request.
 # ---------------------------------------------------------------------------
 STANDBY_REPO="${STANDBY_REPO:-${ROOT}/../standby}"
-if [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
+if [[ -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
+  note "standby parity not needed — failover is off, so no standby runs these pins; turning it on compares them"
+elif [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
   note "standby parity NOT checked — no standby/ at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
   parity="$(IOT_SUBNET="${IOT_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'

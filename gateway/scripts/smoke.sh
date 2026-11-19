@@ -533,9 +533,14 @@ fi
 # The standby sync. The tool it runs exits 0 whatever happened, so the unit's
 # result means something only because standby-sync.sh judges the run itself.
 # ---------------------------------------------------------------------------
-if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+if [[ ${FAILOVER} -eq 0 ]]; then
+  # No standby, so nothing to mirror: the failover note above says it once.
+  # validate.sh refuses the standby's account without STANDBY_LAN_IP.
+  :
+elif [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   # Unconfigured is a state the operator chose, not a check that could not run,
-  # so it must not fail the daily --strict run of every Pi without a standby yet.
+  # so it must not fail the daily --strict run of a Pi whose standby is not yet
+  # built.
   note "standby sync — STANDBY_ADGUARD_USER/PASSWORD unset, so nothing mirrors this Pi's rewrites and rules to the standby"
 elif ! need systemctl; then
   skip "standby sync — systemctl is not available"
@@ -566,7 +571,7 @@ fi
 # so its last 30 days fail here, daily, while there is time to renew it. The
 # file is held to validate.sh's shape first: openssl reads DER, which the sync
 # cannot, and only the first of several certificates, where the sync trusts each.
-if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+if [[ ${FAILOVER} -eq 0 || -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   :
 elif [[ -z "${STANDBY_ADGUARD_CERT:-}" || ! -r "${STANDBY_ADGUARD_CERT}" ]]; then
   bad "STANDBY_ADGUARD_CERT is unset or unreadable — the sync cannot verify the standby (docs/07-standby.md §8)"

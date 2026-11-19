@@ -675,8 +675,9 @@ updates that row in the same commit.
   The AdGuard and Unbound tags live in `standby/`'s
   `compose.yaml` too, and move there first, then here, in the same sitting
   (docs/07-standby.md §9.4). Every sync in between fails on the version
-  difference, and `make validate` compares the two pins whenever the sibling
-  checkout is present. The same goes for anything else the parity check reads:
+  difference, and `make validate` compares the two pins whenever failover is
+  on and the sibling checkout is present, and CI on every pull request into
+  `main`. The same goes for anything else the parity check reads:
   `unbound.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's VRRP
   parameters, and the port the sync pushes to.
 - **Comments**: configuration files carry only comments that convey operator

@@ -17,7 +17,8 @@
 # gateway-updates-summary.timer writes every six hours from each checkout's own
 # check-tags.sh, a release left off until it is three days old by its
 # registry's date (scripts/updates-summary.sh). The standby's two pins are the
-# gateway's, which make validate holds them to, so its tile covers both.
+# gateway's, which CI holds them to, and make validate with failover on, so
+# its tile covers any standby too.
 #
 # Then every container the gateway runs, by its Compose service, with its
 # state from Docker through dashboard-socket-proxy; select a state for its
@@ -156,7 +157,7 @@
               label: Checked
               format: relativeDate
     - Gateway:
-        description: This Pi, and the standby with it
+        description: This Pi, and any standby, which shares its pins
         widget:
           type: customapi
           url: http://homepage:3000/updates/updates.json

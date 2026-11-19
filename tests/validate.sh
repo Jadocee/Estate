@@ -12,10 +12,13 @@
 #
 # The copy holds what git tracks and any new file it does not ignore, so a
 # change is validated before it is committed. Every fixture is installed,
-# whichever directories run, since the gateway compares itself with all four.
-# gateway-failover is the gateway with tests/fixtures/gateway-failover.env set
-# over its fixture, and a certificate for the standby made for the run, as
-# the standby's adguard-setup.sh makes one.
+# whichever directories run, since the gateway compares itself with its
+# siblings. The gateway's own run, failover off, goes without standby/ beside
+# it: a Pi without a standby must need none, and whatever still reads it
+# shows. gateway-failover is the gateway with
+# tests/fixtures/gateway-failover.env set over its fixture and a certificate
+# for the standby made for the run, as the standby's adguard-setup.sh makes
+# one, and compares itself with standby/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -84,12 +87,18 @@ for run in "${runs[@]}"; do
     failover_env
   elif [[ "${run}" == gateway ]]; then
     install -m 600 "${ROOT}/tests/fixtures/gateway.env" "${work}/gateway/.env"
+    if [[ -d "${work}/standby" ]]; then
+      mv "${work}/standby" "${work}/.standby-aside"
+    fi
   fi
   echo "== ${run}"
   out="${work}/${run}.out"
   rc=0
   (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO \
     ./scripts/validate.sh) >"${out}" 2>&1 || rc=$?
+  if [[ -d "${work}/.standby-aside" ]]; then
+    mv "${work}/.standby-aside" "${work}/standby"
+  fi
   cat "${out}"
   if [[ ${rc} -ne 0 ]]; then
     echo "== ${run}: validate.sh exited ${rc}"

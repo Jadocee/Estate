@@ -148,8 +148,9 @@ It copies `.env`; the standby's certificate where `STANDBY_ADGUARD_CERT`
 names one in `/opt/gateway`, with that line moved to the copy; and the three
 VMs' cut-down `.env` files from `/opt/selfhost-<vm>/.env`. Then, from
 `/opt/selfhost/gateway`, it runs `make validate`, which should report each
-of `media`, `apps`, `personal` and `standby` compared, with no
-`parity NOT checked`; `make handover`, with failover on; `make reload`,
+of `media`, `apps` and `personal` compared, and `standby` with failover on,
+with no `parity NOT checked`; `make handover`, with failover on;
+`make reload`,
 for the containers, wg-easy, the firewall, keepalived and the units;
 `make smoke`; and `make reclaim`. A move that stops after the handover
 leaves DNS with the standby and says so. For a standby that does not

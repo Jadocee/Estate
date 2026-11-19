@@ -11,9 +11,10 @@ no second copy to drift.
 
 **It is optional.** With `DNS_VIP` and `STANDBY_LAN_IP` both empty in `.env`,
 which is how `.env.example` ships, failover is off. The router then advertises
-`${PI_LAN_IP}`, and there is no keepalived, no floating address and none of the
-Pi's firewall rules for the standby. §8 turns it on, and says how to turn it
-off again.
+`${PI_LAN_IP}`, and there is no keepalived, no floating address, none of the
+Pi's firewall rules for the standby, no sync, no monitor and no parity check:
+this Pi needs nothing of `standby/`, and CI runs it without one. §8 turns it
+on, and says how to turn it off again.
 
 Everything below was written against the code in both trees. The pair has not
 yet run on hardware, and §11 is the list of what has to be seen before any of
@@ -621,7 +622,9 @@ through it. What surrounds it:
    parameters and the priority order §3 sets out, and the port the sync pushes
    to, which the standby must publish, admit from `${PI_LAN_IP}` and serve
    HTTPS on. Without the sibling directory, as in a sparse clone, it
-   reports "standby parity NOT checked", not a pass.
+   reports "standby parity NOT checked", not a pass. With failover off it
+   compares nothing and says the comparison is not needed, which is why
+   step 1's `make validate` comes after both addresses are set.
 6. **Switch the LAN over.** Lower the DHCP lease time at least one lease
    period ahead, then advertise `${DNS_VIP}` alone (docs/05-router.md §2).
    Run `client-check.sh` from a wired and a wireless client.

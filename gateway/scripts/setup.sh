@@ -908,7 +908,8 @@ Then confirm the parts that fail silently:
                         every route, service and scheduled job, alerting
                         through ALERT_URL
   make smoke            does the running deployment actually work
-  make failover-status  who holds <DNS_VIP>, and does the standby answer
+  make failover-status  with failover on: who holds <DNS_VIP>, and does the
+                        standby answer
   make cache-report     is anything using the proxy
   make drill            does the newest backup actually restore
   systemctl list-timers 'gateway-*'
