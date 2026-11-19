@@ -2944,3 +2944,77 @@ stand-ins: renovate/docs/records.md, item 1.
 
 Not run: Renovate against GitHub, for want of the owner's token, here or
 on GitHub's runner.
+
+## 7ag. The standby made optional, the installers' progress bar and Conventional Commits — what was run, 2026-11-19
+
+The owner asked the same evening for the DNS fallback, the Zero, to be
+optional, for a progress bar in the installer, for commits in Conventional
+Commits' form, and for the items left open to be followed up. What changed:
+
+- **The standby is optional across the estate** (the root AGENTS.md, §2 and
+  §6). Failover was already off while `DNS_VIP` and `STANDBY_LAN_IP` are
+  empty, and keepalived, the standby's firewall rules, the sync, its
+  monitors and the hand-offs were already gated on them. Three things still
+  leaned on the Zero: `make validate` compared this directory with
+  `standby/` whenever it sat beside it, so a Pi without a standby was held
+  to files no host ran; `make smoke` noted daily that nothing mirrored this
+  Pi to a standby that did not exist; and the root's pages counted the Zero
+  among the machines. With failover off the parity check now compares
+  nothing and says it is not needed, the smoke note goes, and the pages say
+  the Zero is optional; with failover on nothing changed. The dashboard's
+  tile and `renovate.json5`'s notes ask for nothing of a standby that is
+  not there. `tests/validate.sh` runs the gateway with failover off and no
+  `standby/` beside it, so a change that makes the Pi need the Zero fails;
+  the failover run compares the two as before (decision row "The standby
+  is a directory of its own", amended).
+- **Each installer draws a progress bar**, `tools/progress.sh`, sourced by
+  all six `setup.sh`: each step's heading carries its number among the
+  run's, a bar of the steps done and the time taken, with what the step
+  does on the line below, and the run ends with the bar full or where it
+  stopped. It prints whole lines alone, so scrollback, prompts and logs are
+  as they were, and ASCII off a terminal. The standby's driver now selects
+  its steps before it runs them, as this one does, and its check of a
+  step's name is this directory's loop: it piped into `grep -q`, whose
+  early exit under `pipefail` could reject a real step now and then.
+- **Commits in Conventional Commits' form** (the root AGENTS.md, §5), and
+  Renovate's with them: `build(deps): move …`, `ci(deps)` for an Action,
+  its first word in lower case and the names' capitals kept.
+- **Renovate's clone in memory**, so a run killed partway leaves no token
+  on its VM's disk (renovate/docs/records.md, item 2).
+
+Run, on a test host:
+
+- **`tests/validate.sh gateway gateway-failover`** on this tree: the first,
+  failover off and `standby/` moved aside, passed with the note that
+  parity is not needed, 102 OK; the second compared every line of the
+  parity check, 112 OK.
+- **Each installer's `--dry-run`**, as an account that is not root, through
+  a pseudo-terminal in `C.UTF-8` and through a pipe: the bar in block
+  characters and bold, then in ASCII with no escape sequence; the
+  gateway's from its bouncer step, five steps, the standby's from failover,
+  three. A failing step, the Renovate VM's validate with no `.env` and the
+  standby's, ended with the bar where it stood and the command to resume
+  from; a checkout without `tools/` stopped before any step, naming the
+  command that adds it. The standby refused a step that does not exist.
+- **Traefik v3.7.19's new index, the trusted and banned LAN address** §7ae
+  could not try, through its harness with 192.168.0.50 held on the test
+  host's loopback, banned by the stand-in LAPI and inside
+  `clientTrustedIPs`: 200, and AppSec's refused path from it reached the
+  backend, 404, without AppSec being asked; the same as §7aa found before
+  the image was rebuilt under its tag. The rest as at §7ae: 45 routers, 39
+  services and 20 middlewares, every one enabled, the plugin loaded, and
+  the same error and warning lines.
+- **Renovate's validator and a lookup** of the tree: renovate/docs/records.md,
+  item 2. The lookup found AdGuard Home v1.0.0, a major release of that
+  day, which the Pi and the standby pin together: Monday's run proposes it
+  once it is three days old, and its notes want reading before it moves.
+- **CI on Ubuntu 26.04**, as §7af ran it: ShellCheck clean, `tools/progress.sh`
+  among the scripts; `tools/estate.py check`, every check OK; and
+  `tests/validate.sh --strict --pull` for all seven runs, each exit 0 with
+  no FAIL under Compose 5.8.0: this directory's 103 OK with failover off
+  and no `standby/` beside it, noting that parity was not needed, and 114
+  with it on, eight of them the standby's parity; `renovate/`'s 13, the
+  clone's tmpfs and its mode among them.
+
+Not run: either change on a host; Renovate against GitHub, for want of the
+owner's token.

@@ -57,3 +57,36 @@ references to section 8 read here. New records go at the end.
      GitHub's runner has. ShellCheck over the scripts found nothing.
    Not run: on Proxmox, or with its firewall around the VM; Renovate
    against GitHub with a real token (section 7, item 1).
+2. **Run on 2026-11-19, later that day**, with the round of the gateway's
+   docs/records.md, section 7ag: Renovate's clone moved into memory, and
+   its commits put in Conventional Commits' form.
+   - On the test host's Docker, the service as `compose.yaml` defines it,
+     with a shell in place of Renovate and this tree mounted to clone from:
+     Renovate's account, uid 12021, cloned it into `/tmp/renovate/repos`, a
+     tmpfs of 256 MiB mounted `nosuid`, `nodev` and `noexec`, 13 MiB, set a
+     stand-in token in the remote, and wrote a file into the cache beside
+     it. Then a run killed partway: the stand-in token in the clone's
+     `.git/config`, `docker kill`, and the container removed. The volume
+     held the cache, the file written before included, and an empty
+     `repos/`, and no file in it named the token.
+   - Without a mode, the tmpfs took 1777 on a new volume and 755, root's,
+     on every run after it: the mode of the mountpoint Docker had left in
+     the volume. Renovate's account could not make its clone there, so
+     every run after the first would have failed. With `mode: 0o1777`,
+     three runs in a row on one volume each could.
+   - A blobless clone of `dev` from GitHub, as Renovate makes one
+     (`lib/util/git/index.ts` L567-L572 at 44.252.8): 12 MiB, 642 commits.
+   - `validate.sh` against three changes to `compose.yaml`: the tmpfs
+     removed, `/etc` mounted beside it, and a tmpfs outside the volumes.
+     Each failed, its line saying why; the tree as committed passed.
+   - `renovate-config-validator --strict` from the pinned image, on
+     `renovate.json5` read as a repository's configuration: valid. Then
+     item 1's lookup again, with trace logs: exit 0 after 112 seconds, and
+     the commits its eight branches would carry, among them "build(deps):
+     move Dozzle, the hub and the media VM's agent to v11.5.0", "build(deps):
+     move digests of images rebuilt under their tags" and "build(deps): move
+     ghcr.io/renovatebot/renovate Docker tag to v44.255.1". It also found
+     AdGuard Home v1.0.0, a major release published that day, waiting out
+     its three days.
+   Not run: Renovate cloning from GitHub into the tmpfs, for want of the
+   token (section 7, item 1).
