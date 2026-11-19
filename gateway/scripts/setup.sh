@@ -34,6 +34,9 @@ cd "${ROOT}" || exit 1
 source "${ROOT}/scripts/lib.sh"
 # shellcheck source=scripts/trusted-admin.sh
 source "${ROOT}/scripts/trusted-admin.sh"
+# shellcheck source=../tools/progress.sh
+source "${ROOT}/../tools/progress.sh" ||
+  { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
 
 # name|needs root|description
 STEPS=(
@@ -105,7 +108,6 @@ resume_at() {
   if [[ -n "${ONLY}" ]]; then echo "${RESUME} --only $1"; else echo "${RESUME} --from $1"; fi
 }
 
-say()  { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 skip() { printf '    skipped: %s\n' "$1"; }
 
 # Root steps escalate individually rather than the whole script running as
@@ -803,30 +805,30 @@ if [[ ${RELOAD} -eq 1 ]]; then
 fi
 status=0
 
+progress_start "${#SELECTED[@]}"
 for entry in "${SELECTED[@]}"; do
   IFS='|' read -r name needs_root desc <<<"${entry}"
 
-  if [[ "${needs_root}" == "yes" ]]; then
-    say "${name} (needs root): ${desc}"
-  else
-    say "${name}: ${desc}"
-  fi
+  label="${name}"
+  [[ "${needs_root}" == "yes" ]] && label+=" (needs root)"
+  progress_step "${label}" "${desc}"
   "step_${name}"
   rc=$?
 
   if [[ ${rc} -eq 10 ]]; then
-    echo
+    progress_end "paused after ${name}"
     echo "Stopping here — the next step needs your input."
     exit 0
   fi
   if [[ ${rc} -ne 0 ]]; then
-    echo
+    progress_fail "stopped at ${name}"
     echo "Step '${name}' failed (exit ${rc}). Fix it, then resume with:" >&2
     echo "  $(resume_at "${name}")" >&2
     status=1
     break
   fi
 done
+[[ ${status} -eq 0 ]] && progress_end "done"
 
 if [[ ${status} -eq 0 && ${RELOAD} -eq 1 ]]; then
   cat <<'RELOADED'

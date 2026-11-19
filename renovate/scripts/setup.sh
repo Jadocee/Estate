@@ -16,6 +16,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=../tools/progress.sh
+source "${ROOT}/../tools/progress.sh" ||
+  { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
 
 # No stack starts here: Renovate is a job, which the schedule step's timer
 # runs. Nothing is generated either: the one secret is a GitHub token, which
@@ -140,10 +143,12 @@ elif [[ -n "${from}" ]]; then
 fi
 
 step_failed() {
+  progress_fail "stopped at ${s}"
   echo "Step '${s}' failed. Fix it, then: ./scripts/setup.sh --from ${s}$([[ "${mode}" == reload ]] && echo ' --reload')" >&2
 }
+progress_start "${#run[@]}"
 for s in "${run[@]}"; do
-  echo "==> ${s}: ${WHAT[${s}]}"
+  progress_step "${s}" "${WHAT[${s}]}"
   ${dry} && continue
   # Called bare: as a condition, set -e would be off for the whole step, and
   # a command failing part-way through it would pass unnoticed.
@@ -151,4 +156,4 @@ for s in "${run[@]}"; do
   "step_${s}"
   trap - EXIT
 done
-echo "Done."
+progress_end "done"
