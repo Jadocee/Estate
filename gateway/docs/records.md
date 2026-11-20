@@ -3144,3 +3144,97 @@ the standby's 19, the media VM's 17, the apps and personal VMs' 16 each and
 Not run: on the Pi or the Zero, on arm64; AdGuard v1.0.0's lists through a
 night of real queries; the Renovate VM against GitHub, for want of the
 owner's token; the tiles against a real Renovate VM.
+
+## 7ai. The robot vacuum's names in AdGuard, and the hosts' floors kept moving — what was run, 2026-11-20
+
+The owner asked for a blocklist for the Roborock Qrevo in AdGuard, and for
+the hosts' other machine-level dependencies, ufw named, to be required up to
+date. Asked how, they chose to allow the robot's cloud and block the rest,
+for the robot alone, and to have the floors raised to Debian's newest
+builds, `make reload` upgrading a host under one, `make smoke` failing it,
+and the updates check reporting newer builds so that the floors move again.
+No host runs ufw: each firewall here is an nftables table of its own, which
+ufw's tables would fight.
+
+**The vacuum's rules, read at v1.0.0.** A rule of Custom filtering rules is
+matched against the client's own address (`internal/filtering/filtering.go`
+L897–L904), so a rule naming the robot's reserved address reaches it alone,
+the phones running the app untouched, and the standby sync mirrors it.
+urlfilter v0.23.4, which v1.0.0 builds with, loads a pattern of `*` only with
+a restriction such as `$client` (`rules/network.go` L295–L327), and ranks
+an important rule over one without and an important exception over an
+important block (L440–L495). Two ways to write "everything but these":
+`$denyallow` on one blocking rule, or exceptions beside it. AdGuard checks
+the CNAMEs in an answer against the rules unless an exception allowed the
+question (`internal/dnsforward/process.go` L562–L564, `filter.go`
+L116–L169), and Roborock's MQTT brokers resolve through CNAMEs to AWS load
+balancers, so exceptions. `check_host` takes a `client` and applies that
+client's own settings, a persistent client's filtering switched off among
+them (`internal/filtering/http.go` L505–L594, `filter.go` L708–L723,
+`internal/client/storage.go` L774–L810); `set_rules` replaces the list and
+rebuilds the engine in the background (`http.go` L344–L358); the query log
+matches a quoted term whole (`internal/querylog/searchcriterion.go`
+L66–L79) and pages from its oldest entry (`search.go` L145–L172).
+
+Run against AdGuard Home at this tree's pin on one Docker bridge standing in
+for the IoT network: AdGuard at `.53`, a test upstream at `.5` answering
+every name under `roborock.com` as a CNAME for an AWS load balancer, the
+robot at `.20` and a phone at `.21`, each asking from its own address, and
+`adguard-filters.sh` from this tree with `IOT_VACUUM_HOST` set:
+
+- **Before the rules**, `make vacuum-report`'s run listed the robot's five
+  names, its two outside `vacuum.txt` among them, and wrote nothing.
+- **`--rules`** added the block after the owner's three rules, which stayed
+  as they were, a blank line included, and proved it: a name outside the
+  list refused the robot, each name in it allowed, nobody else touched.
+- **Asked again**: the robot's `euiot.roborock.com` and
+  `mqtt-eu-3.roborock.com` answered with their CNAMEs and addresses,
+  `0.pool.ntp.org` and `time.google.com` answered, and
+  `telemetry.example.net` and `www.google.com` answered `0.0.0.0` — the
+  second although the owner's rules hold `@@||google.com^`. The phone had
+  all of them answered.
+- **The `$denyallow` way**, for the record: the robot's
+  `euiot.roborock.com` answered `0.0.0.0`, logged as refused by that rule at
+  its CNAME, and `0.pool.ntp.org`, which has none, answered.
+- **Run again**, `present`. An exception deleted inside the block, as in
+  AdGuard's UI: `--check` failed it, and `--rules` replaced the block. Two
+  BEGIN marks: refused, the owner's rules untouched. A persistent client for
+  the robot with settings of its own and filtering off: the proof failed and
+  named the client; filtering on, it passed. A `vacuum.txt` with a name in
+  capitals, one listed twice and one under another: each refused by line.
+- **`IOT_VACUUM_HOST` emptied**: the block removed and the owner's rules
+  kept; the robot's `telemetry.example.net` answered again.
+
+**The floors, against the archive.** `tools/estate.py floors` reads trixie,
+its point updates and its security suite at `deb.debian.org`, for amd64 and
+arm64, and counts a build only once both architectures have it. Its version
+comparison, dpkg's own algorithm, agreed with `dpkg --compare-versions` on
+3,024 pairs, 3,000 of them random. At 11:51 UTC every one of the twenty
+floors already stood at the archive's newest build, the security suite's
+index last changed at 23:52 UTC the day before, so there was nothing to
+raise. Three floors joined them, for what the estate configures or calls on
+every host: `openssh-server` 1:10.0p1-7+deb13u4, which
+`tools/host-baseline.sh` holds to keys alone, `unattended-upgrades` 2.12,
+which it installs and checks, and `util-linux` 2.41.5-0+deb13u1, for
+`setpriv` and `unshare`. On a copy of the list with three floors lowered,
+keepalived's two lines among them, the tool named the three and `--write`
+raised them to the archive's builds, the columns kept. The summary's code
+read its answers — the floors at the archive, three passed, one with a
+version too long for its tile, nine passed, the archive not read, a check
+that failed or timed out, and no tool — each as the Host packages tile shows
+it. `make reload` already upgraded a host under a floor and `make smoke`
+already failed one, on every host.
+
+**CI on Ubuntu 26.04**, as §7ah ran it: ShellCheck clean;
+`tools/estate.py check`, every check OK, 32 packages listed; and
+`tests/validate.sh --strict --pull` for all eight runs, each exit 0 with no
+FAIL under Compose 5.8.0: this directory's 106 OK with failover off, the
+vacuum's names among them; 119 with failover on, whose fixture now sets the
+IoT network and the vacuum, so `iot.nft`, its walk and the vacuum's rules
+are checked there; and 80 with no Proxmox host; the standby's 19, the media
+VM's 17, the apps and personal VMs' 16 each and `renovate/`'s 13.
+
+Not run: on the Pi or the Zero, or on arm64; against a Roborock, so the
+names it asks beyond Roborock's and the time servers' are its report's to
+find; the Host packages tile in Homepage itself, a dynamic list like the
+gateway's beside it; the three new floors installed on a host.
