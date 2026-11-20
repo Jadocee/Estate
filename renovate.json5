@@ -91,10 +91,12 @@
       matchStrings: ["(?<depName>shellcheck-py)==(?<currentValue>[\\d.]+)"],
       datasourceTemplate: "pypi",
     },
-    // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile.
-    // Debian's security archive publishes Packages.xz alone, and the deb
-    // datasource asks for Packages.gz (lib/modules/datasource/deb/packages.ts
-    // at 44.255.2), so the media VM's check-tags.sh reports it instead.
+    // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile,
+    // nor Debian's floors in tools/host-packages.txt. Debian's security
+    // archive publishes Packages.xz alone, and the deb datasource asks for
+    // Packages.gz (lib/modules/datasource/deb/packages.ts at 44.255.2), so
+    // the media VM's check-tags.sh reports the first, and tools/estate.py
+    // floors, on the dashboard, the rest.
   ],
 
   packageRules: [

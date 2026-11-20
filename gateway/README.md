@@ -461,10 +461,11 @@ Every image carries an explicit tag, and `make check-tags` reports which have
 moved on upstream — including deliberately held pins and their reasons, so the
 output stays actionable rather than perpetually noisy. The admin dashboard's
 Updates group shows the same for this Pi and each VM, a release only once it is
-three days old. Every image under
-`stacks/` publishes linux/arm64, and `make check-tags` reports any pin that
-does not. Unbound is `klutchell/unbound`, a multi-architecture build of each
-NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
+three days old, and in its Host packages tile each of Debian's floors in
+`../tools/host-packages.txt` that the archive has a newer build of. Every image
+under `stacks/` publishes linux/arm64, and `make check-tags` reports any pin
+that does not. Unbound is `klutchell/unbound`, a multi-architecture build of
+each NLnet Labs release: `mvance/unbound`, used before, stopped at 1.22.0 with
 amd64-only tags, so the resolver could not have run on the Pi. A 64-bit
 Raspberry Pi OS is required: wg-easy 15 and Authentik publish no 32-bit ARM
 image. On a 32-bit OS their pulls fail as `no match for platform in manifest:

@@ -675,7 +675,9 @@ updates that row in the same commit.
   of things to ignore. Pinning covers images and, in
   `../tools/host-packages.txt`, the packages under them: Docker's engine,
   containerd, plugins and the host bouncer at exact versions, held, and
-  Debian's at floors, installed by setup, the bouncer in its own step and
+  Debian's at floors, which `../tools/estate.py floors --write` raises to the
+  archive's newest builds and the dashboard's Host packages tile watches,
+  installed by setup, the bouncer in its own step and
   the rest in the first, `packages`, and each again at the next
   `make reload` once its pin moves (docs/03-security.md).
   CrowdSec's hub content moves under a tag `make check-tags` reports as
