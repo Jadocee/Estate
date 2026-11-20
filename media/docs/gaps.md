@@ -23,7 +23,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 3. **`media_direct` allows any public destination on any port.** Narrowing it
    would break metadata sources and live TV on non-web ports.
 4. **Not run here, only read**: images that could not be pulled in the test
-   environment - autobrr, Decluttarr, Bookshelf and Janitorr. Their options
+   environment - Decluttarr, Bookshelf and Janitorr, and autobrr until
+   v1.91.0, which pulled and ran on 2026-11-19 (section 8). Their options
    were verified against their source at the pinned tags; run `make smoke`
    after enabling each. autobrr's API was run from its v1.89.0 source
    instead, for the seeding check, and Decluttarr v2.2.0 built from its tag,

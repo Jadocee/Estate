@@ -216,7 +216,7 @@ def autobrr_pushes():
     return (pushes, {d.get("id"): d for d in autobrr("/indexer")},
             {f.get("indexer", {}).get("id"): f.get("url") or "" for f in autobrr("/feeds")})
 
-# autobrr v1.90.0 adds a torrent to qBittorrent with its action's limits, and
+# autobrr v1.91.0 adds a torrent to qBittorrent with its action's limits, and
 # sends a ratio or a seeding time only above 0, the ratio to two places
 # (internal/action/run_qbittorrent.go; go-qbittorrent v1.19.0, domain.go). A
 # limit sent none, and the inactive one always, comes from the torrent's
@@ -341,6 +341,11 @@ def attempt(app, key, step):
         return step()
     except urllib.error.HTTPError as exc:
         print("FAIL  %s answered HTTP %d%s" % (app, exc.code, " - %s is refused" % key if exc.code in (401, 403) else ""))
+        # From v1.91.0 each autobrr key holds scopes, and the move gave a key
+        # made before it filters and lists alone (its migration 101).
+        if app == "autobrr" and exc.code == 403:
+            print("      make a key in autobrr (Settings, API keys) with filters:read, indexers:read and"
+                  " feeds:read, put it in .env and delete the old one")
     except (urllib.error.URLError, OSError, ValueError) as exc:
         print("FAIL  %s's API could not be used: %s" % (app, exc))
     down.add(app)

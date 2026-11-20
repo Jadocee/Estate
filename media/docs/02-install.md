@@ -247,7 +247,8 @@ Authentik session first and then for the app's own login.
    address one app is given for another, always a name and never
    `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every
    container. Once autobrr's account exists, make a key in its Settings, API
-   keys, put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
+   keys, with `filters:read`, `indexers:read` and `feeds:read` and no more,
+   put it in `AUTOBRR_API_KEY` and run `make seeding`: from then on the
    check fails without it, since it reads each action's seeding limits
    (docs/03-services.md, seeding).
 12. **Janitorr** - only once the tokens it needs exist: set `JELLYFIN_API_KEY`,
