@@ -1382,10 +1382,11 @@ ahead of the code.
 
    - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
      `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
-     resolves an upstream *name* through its bootstrap servers, Quad9 by
-     default, and never through Docker's DNS, so the service name does not
-     resolve (AGENTS.md §5). The standby's Unbound has the same address, so
-     the value is right there too when the sync copies it;
+     resolves an upstream *name* through its bootstrap servers, Cloudflare's
+     by default from v1.0.0 (Quad9's before), and never through Docker's DNS,
+     so the service name does not resolve (AGENTS.md §5). The standby's
+     Unbound has the same address, so the value is right there too when the
+     sync copies it;
    - **`ratelimit_subnet_len_ipv4` 32**, the IPv4 prefix length AdGuard's rate
      limit counts by. At the default of 24, every device on the LAN shares one
      budget of 20 queries a second;
@@ -1410,7 +1411,7 @@ ahead of the code.
    retrying, since AdGuard refuses this Pi for 15 minutes after five failed
    logins. A forgotten password is set anew in AdGuard's own file, which keeps
    each account as a name and a bcrypt hash (`users` in `AdGuardHome.yaml`;
-   `internal/home/auth.go` at v0.107.80):
+   `internal/home/auth.go` at v1.0.0):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd

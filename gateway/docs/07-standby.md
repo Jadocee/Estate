@@ -386,7 +386,7 @@ a single defect, and fails unless each defect is caught. That is the check
 that proves this verdict can fail. `make smoke` fails if the last run was not
 a success or is more than an hour old.
 
-Two costs are worth knowing. AdGuard v0.107.80 rebuilds its whole filter
+Two costs are worth knowing. AdGuard v1.0.0 rebuilds its whole filter
 engine on every filtering write, so a push that changes the custom rules, the
 filtering switch or the interval makes the standby rebuild within 15 minutes.
 Its memory limit is sized for that. A changed DNS-settings object also
@@ -796,7 +796,13 @@ the same sitting**:
 
 Every sync between steps 2 and 3 fails on the version difference, and the
 second consecutive failure alerts about 30 minutes in, then hourly. That is
-the reason for one sitting. The same applies to anything the parity check
+the reason for one sitting. From v0.107.x to v1.0.0 the divergence guard holds
+those syncs first, with `dns_info.upstream_mode` read as `"load_balance"` on
+the standby against the `""` the last push recorded: v1.0.0 reports the mode
+it always meant, and refuses the empty value v0.107.x still sends. Leave it,
+and move the Pi: the next sync passes (observed, docs/records.md §7ah).
+`FORCE=1` in between would push that empty value, which v1.0.0 refuses
+(`internal/dnsforward/http.go` L261-L276). The same applies to anything the parity check
 compares:
 
 - `config/static/unbound/unbound.conf` here and `gateway.conf` there;

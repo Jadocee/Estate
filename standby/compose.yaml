@@ -17,9 +17,10 @@ services:
     networks:
       # The gateway's address on the gateway's subnet. AdGuard's upstream is an
       # address, not the service name - it resolves an upstream hostname through
-      # its bootstrap servers (Quad9 by default), never through Docker's DNS -
-      # and the gateway's sync mirrors that upstream here, so 172.28.1.53:53 has
-      # to be Unbound on both hosts. keepalived's unbound probe asks it directly.
+      # its bootstrap servers (Cloudflare's by default from v1.0.0), never
+      # through Docker's DNS - and the gateway's sync mirrors that upstream
+      # here, so 172.28.1.53:53 has to be Unbound on both hosts. keepalived's
+      # unbound probe asks it directly.
       dns:
         ipv4_address: 172.28.1.53
     healthcheck:
@@ -39,7 +40,7 @@ services:
       - NET_RAW
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    image: adguard/adguardhome:v1.0.0@sha256:f00a586f0d1caa74f149340bfb225014960310488ffa838406b89256900a96c2
     container_name: sb-adguardhome
     restart: unless-stopped
     depends_on:
@@ -47,7 +48,7 @@ services:
         condition: service_started
     environment:
       TZ: ${TZ:?TZ must be set in .env}
-      # Memory. AdGuard v0.107.80 builds a second filter engine beside the first
+      # Memory. AdGuard v1.0.0 builds a second filter engine beside the first
       # on every list refresh and every filtering write - the gateway's sync
       # makes some - and at Go's default GOGC of 100 that peak is about three
       # times the steady heap. GOGC 20 takes about a third off the peak, for
