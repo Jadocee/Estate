@@ -3018,3 +3018,129 @@ Run, on a test host:
 
 Not run: either change on a host; Renovate against GitHub, for want of the
 owner's token.
+
+## 7ah. AdGuard Home v1.0.0, every pin again, the Proxmox host made optional and Renovate on the dashboard — what was run, 2026-11-19 and 2026-11-20
+
+The owner asked for AdGuard Home's update and every other pin's, for the
+Proxmox PC to be optional at setup and added later, for Renovate on the
+admin dashboard, and for whatever was still open to be followed up. Each
+release below is younger than the three days `make check-tags` waits, and
+moved now as asked; a survey on 2026-11-20 found every pin current or held.
+
+**AdGuard Home v1.0.0**, a major release of 2026-11-19, on this Pi and the
+standby together. Read at its tag against v0.107.80, for every call the
+scripts make: the APIs it removes are none they call; `/control/dns_config`
+now refuses an empty `upstream_mode` (`internal/dnsforward/http.go`
+L261–L276) and `dns_info` reads `"load_balance"`; Cloudflare's resolvers
+are the default upstream and bootstrap (`dnsforward.go` L49–L51 and L56–L61,
+`config.go` L474–L475), a configuration written earlier keeping Quad9's;
+`ratelimit_whitelist`, read and ignored before, is applied
+(`dnsforward/config.go` L400–L416); the schema is 35, with default DoH
+routes (`home/config.go` L249–L254); dnsproxy is v0.86.0, its fall-back to
+the system resolver unchanged (`upstream/upstream.go` L393–L419); the login
+page and `ADGUARD_HOME_DEFAULT_WEB_PORT` are as they were (`home.go` L753).
+adguardhome-sync v0.9.6 reads it: it never calls `QueryLog()`, and asks for
+v0.107.68 at least. Every citation moved, and the pages saying Quad9 is the
+default now say Cloudflare's. Run, on a test host, both AdGuards beside each
+other with this tree's scripts, the standby's `sb_dns` on a subnet of its
+own joined to `gw_dns` without the service's alias, as two hosts are:
+
+- **v0.107.80 on both, from nothing**: the gateway's wizard as the owner
+  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice
+  and the first push, which found the standby matching this Pi in every
+  mirrored section; both healthy, schema 34.
+- **The standby moved first**, as docs/07-standby.md orders: the sync held,
+  `dns_info.upstream_mode` read as `"load_balance"` there against the `""`
+  the last push recorded, the guard's own message. **Then this Pi**: ready in
+  5.06 s, where v0.107.80 took 3.5 to 3.8, `filtering/status` answering 404
+  and DNS nothing until then, as at v0.107.80; `http_proxy` kept on both;
+  the push passed without `FORCE`, the standby matching in every section, on
+  v1.0.0, schema 35, both healthy. Its login answered 302 before the wizard,
+  403 to a wrong password and 200 to the right one.
+- **A standby rebuilt from nothing at v1.0.0**: the sync held on
+  `dns_info.bootstrap_dns`, Cloudflare's four on the new standby against
+  Quad9's in the last push, and `FORCE=1`, as a rebuilt standby's first
+  push is, passed and matched.
+- **The allowlist, by a burst of 40 queries**: v0.107.80 answered 5 whether
+  the client was in `ratelimit_whitelist` or not; v1.0.0 answered 40 to the
+  listed client and 5 to the other.
+- **The standby's certificate**, as `adguard-setup.sh` sets it: the same at
+  both releases — the two-step configure 200 each time, a self-signed
+  certificate kept with a warning, port 3000 refused with 400 and
+  `duplicated values: [3000]`, an Ed25519 key refused as `valid_key` false,
+  and DoH served on 3443 with DDR advertising it.
+
+**The Samsung blocklist moved.** NextDNS's `native-tracking-domains` list
+for Samsung answers 404, so `adguard-filters.sh` failed it on both
+releases in the runs above. HaGeZi's native Samsung tracker list replaces it
+in `config/static/adguard/filters.tsv`, 201 rules when fetched; it was not
+added through AdGuard in a run.
+
+**Unbound 1.26.2 rebuilt under its tag** (its decision row): both digests,
+with this Pi's file and with the standby's, passed `unbound-checkconf`,
+answered `alive.gw-health` from inside and from a client on the network,
+and gave no version, ran as 101:102 with `CapEff` 0 and logged no error.
+**Dozzle v11.5.0**, the hub here and the media VM's agent (its decision
+row): both healthy, both hosts listed, a container's logs read through
+each, and the same Docker calls from each proxy with the same answers as at
+v11.4.3, `/networks/bridge` and `/system/df` refused 403 as before.
+
+**The Proxmox host optional** (docs/08-proxmox.md §13; the decision rows
+"The Proxmox host and each of its guests are optional" and "Optional parts
+of one file are `render.sh` blocks"). `PROXMOX_HOST`, each `VM_*_HOST` and
+the DMZ's two hosts may each be empty, as `.env.example` now ships them.
+Each routes file opens with `# requires:` on its address, the DMZ's split
+in two for it; the dashboard's tiles and Uptime Kuma's groups, monitors and
+refusals sit in `render.sh` blocks; `render.sh` derives `VM_HOSTS` and
+`VM_CLIENT_IPS` from the VMs set, for `gateway.nft`'s new `vm_hosts` set,
+empty with none, and `recovery-refused`, absent with none; `validate.sh`
+requires none of them and judges each that is set; the updates summary
+checks and counts only the VMs set; and `make smoke` asks Squid about the
+router where it asked about Proxmox. Authentik's providers and clients stay
+declared for a guest added later. Run:
+
+- **`validate.sh`** on this tree in three shapes, failover off and no
+  `standby/` beside it: with every guest set, 105 OK; with none, 79 OK,
+  each VM's directory noted as not compared; with the media VM alone,
+  89 OK. Before the change, the second failed 78 checks.
+- **`nft -c`** on `gateway.nft` rendered with every VM, none and the media
+  VM alone: each passed. **The blocks** rendered alike under the hosts'
+  mawk 1.3.4 and busybox's awk in `config-render`'s Alpine 3.24: no Servers
+  group with no guest, and the media VM's tile and pins with it alone.
+  Uptime Kuma's declared monitors fall from 49 to 16 with no guest.
+
+**Renovate on the dashboard** (docs/04-services.md, "Renovate on the
+dashboard"; its decision row): two tiles in the Updates group, read every
+six hours by `updates-summary.sh` over SSH from the Renovate VM's
+`scripts/status.sh`, as `renovate-status`, with `RENOVATE_STATUS_KEY` made
+by `make renovate-key` and no host key but `RENOVATE_HOST_KEY` trusted; and
+a port monitor on that VM's SSH, which closes its gap 3. The VM is in every
+list of VMs now, so dropped from sshd and wg-easy's API and refused the
+recovery tools. Run, the VM as renovate/docs/records.md, item 3, records:
+SSH from the Pi's address brought its document, the same document whatever
+command was asked; a terminal and a forward were refused, the forward's
+channel "administratively prohibited"; a host key that differs was
+refused, and so was the key on another account. The summary's code read
+each answer: a run that never happened, one that failed, with its end in
+Sydney's time and the next run on Monday at 04:47, a refresh that GitHub
+refused, and a host key that differs, each as its tile says it. Homepage
+v2.8.0, in Chromium, drew both tiles from a summary of the fixture's.
+
+**Monica's password check, found while its rebuild ran**: its default
+rules look each new password up at `api.pwnedpasswords.com`, which the
+personal VM's firewall drops, so every password set waited 10 seconds and
+passed unchecked (personal/docs/records.md, its item of 2026-11-20).
+
+**CI on Ubuntu 26.04**, as §7af ran it, now with an eighth run,
+`gateway-pi`: ShellCheck clean, `renovate-key.sh` and the VM's `status.sh`
+among the scripts; `tools/estate.py check`, every check OK; and
+`tests/validate.sh --strict --pull` for all eight runs, each exit 0 with no
+FAIL under Compose 5.8.0: this directory's 105 OK with failover off and no
+`standby/` beside it, 116 with it on, the standby's copy of `render.sh`
+compared, and 79 with no Proxmox host, its notes naming each guest not set;
+the standby's 19, the media VM's 17, the apps and personal VMs' 16 each and
+`renovate/`'s 13.
+
+Not run: on the Pi or the Zero, on arm64; AdGuard v1.0.0's lists through a
+night of real queries; the Renovate VM against GitHub, for want of the
+owner's token; the tiles against a real Renovate VM.

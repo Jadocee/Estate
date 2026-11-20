@@ -4378,3 +4378,29 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks; Prowlarr 3 against its
   indexers or through FlareSolverr; Dispatcharr's streams.
+- **Every pin at its newest release a fourth time, on 2026-11-19 and
+  2026-11-20**, as the owner asked: autobrr to v1.91.0 and Dozzle's agent to
+  v11.5.0, each of 2026-11-19 and younger than the three days
+  `make check-tags` waits, moved now as asked; a survey on 2026-11-20 found
+  the rest current or held. Read: autobrr's scoped keys and its migration
+  101, and Dozzle's agent beside the gateway's hub (docs/decisions.md,
+  their rows), every citation here moved.
+  **autobrr's key wants replacing on this VM**: one made before v1.91.0
+  keeps `filters:write` and `lists:invoke` alone, so `make seeding`'s check
+  is refused the indexers and the feeds. Make a key in autobrr (Settings,
+  API keys) with `filters:read`, `indexers:read` and `feeds:read`, put it
+  in `.env` as `AUTOBRR_API_KEY`, and delete the old one; on a 403 the check
+  now says so. And the gateway now ships `VM_MEDIA_HOST` empty, so on a
+  gateway installed fresh this VM is set there by hand (docs/02-install.md,
+  section 2). Run, on a test host with Docker 29.9.2, removed afterwards:
+  - autobrr v1.90.0 from empty as the stack runs it, a key made there, then
+    v1.91.0 over its database: the old key read the filters, 200, and was
+    refused the indexers and the feeds, 403; a key with the three scopes
+    read all three and was refused a write and `/api/keys`, 403; asked for
+    with no scope, autobrr refused to make one, 400.
+  - Dozzle's agent v11.5.0 beside the hub, as the gateway's
+    docs/records.md, section 7ah, records: healthy, its host listed, a
+    container's logs read through it, the same Docker calls as v11.4.3.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM; autobrr against its trackers.

@@ -85,3 +85,25 @@ Run: `tests/validate.sh --strict --pull standby` in Ubuntu 26.04, as CI runs
 it: exit 0, 19 OK, no FAIL.
 
 Not run: on the Zero itself, or on arm64.
+
+## 6. AdGuard Home v1.0.0, Unbound rebuilt and the renderer's copy — what was run, 2026-11-19 and 2026-11-20
+
+The owner asked for AdGuard Home's update and every other pin's. AdGuard
+Home moved to v1.0.0, a major release, and Unbound 1.26.2 to its rebuild
+under the same tag, here and on the Pi together; `adguard-setup.sh` and the
+pages citing v0.107.80 moved with them (docs/decisions.md, their rows). From
+v1.0.0, AdGuard's default bootstrap is Cloudflare's rather than Quad9's, so a
+standby rebuilt now differs there from a Pi set up earlier until its first
+push, `FORCE=1` as ever, carries the Pi's. And since the gateway's
+`render.sh` gained blocks and two derived lists, this copy took both, its
+`VARS` and `is_secret()` its own as before.
+
+Run as the gateway's docs/records.md §7ah records: the standby moved first,
+the sync holding on `dns_info.upstream_mode` until the Pi moved, then
+passing without `FORCE`; a standby rebuilt at v1.0.0, matched by `FORCE=1`;
+its certificate set the same way at both releases; Unbound's two digests
+with this directory's files. `tests/validate.sh --strict --pull standby` in
+Ubuntu 26.04: exit 0, 19 OK, no FAIL; `gateway-failover`, comparing this
+copy of `render.sh` with the Pi's, passed.
+
+Not run: on the Zero itself, or on arm64.

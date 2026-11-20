@@ -90,3 +90,39 @@ references to section 8 read here. New records go at the end.
      its three days.
    Not run: Renovate cloning from GitHub into the tmpfs, for want of the
    token (section 7, item 1).
+3. **Run on 2026-11-19 and 2026-11-20**, with the round of the gateway's
+   docs/records.md, section 7ah: Renovate to 44.255.2, and this VM's state
+   on the gateway's dashboard (docs/02-install.md, section 5).
+   - Renovate 44.255.2, of 2026-11-19, was its newest release on
+     2026-11-20; `url.ts`, `generate.ts` and `deb/packages.ts`, which
+     `renovate.json5` and docs/decisions.md cite, were read at it. Its
+     image ran a whole lookup of a copy of this tree, with no token, as
+     44.252.8's did: exit 0 in 50 seconds, at most 728 MiB, its one
+     warning that no token was given, and three moves found, Postgres 19
+     for the gateway's Authentik, Jellystat and Ghostfolio, each a major
+     its dashboard holds for approval.
+   - The VM as setup's host, firewall and schedule steps make it, in
+     Debian 13 under systemd, beside a stand-in at the Pi's address for
+     the Pi, its resolvers and GitHub's API. The host step made
+     `renovate-status`, password `*`, shell `/bin/sh`, its home and
+     `.ssh` root's at 755 and its one key root's at 644, with `restrict` and
+     the command `scripts/status.sh`; the schedule step installed
+     `renovate-status.timer`, every six hours, and the run's
+     `ExecStopPost=` refresh.
+   - `status.sh` as `renovate-status` printed its document before any
+     refresh, saying so. `--refresh` as root asked the stand-in for the
+     open pull requests and issues, and kept two of four: the two on
+     `renovate/` branches into `dev`, leaving the owner's branch and one
+     into `main`; one with `read-the-notes`; and two approvals waiting,
+     the ticked one and another issue's left out. Refused by GitHub, 401,
+     it kept the error and exited 0; run as another account, it refused.
+   - Over SSH from the Pi's address with the gateway's key: the document;
+     the same document asked to run anything else; a terminal refused; a
+     forward's channel refused, "administratively prohibited", nothing
+     through it; a host key that differs refused by the client; the key
+     refused on another account. A run that failed then read as failed,
+     with its times, and the next run as Monday 04:47 in Sydney.
+   - `smoke.sh` passed the account and the document, and `validate.sh`
+     the key's form. Under Compose 5.8.0 in Ubuntu 26.04, as CI runs it:
+     exit 0, 13 OK, no FAIL.
+   Not run: on Proxmox; against GitHub with a real token.
