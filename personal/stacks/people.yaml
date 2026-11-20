@@ -69,6 +69,12 @@ x-monica: &monica
     ENABLE_GEOLOCATION: "false"
     ENABLE_WEATHER: "false"
     ALLOW_STATISTICS_THROUGH_PUBLIC_API_ACCESS: "false"
+    # Its default adds uncompromised: each new password's hash prefix sent
+    # to api.pwnedpasswords.com, which the firewall drops, so every password
+    # set would wait 10 seconds on the connection, then pass unchecked with
+    # an error logged. The other four are its defaults, as is its minimum of
+    # 8 characters (config/app.php at 4.1.2).
+    APP_PASSWORD_RULES: mixedCase,letters,numbers,symbols
     MFA_ENABLED: "true"
     DAV_ENABLED: "true"
     # log writes each mail to the container's log, an invitation's link

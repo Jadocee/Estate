@@ -1814,6 +1814,9 @@ for app in ("monica", "monica-scheduler"):
         "APP_DEBUG": ("false", "an error page would show the environment, APP_KEY and the database password with it"),
         "APP_FORCE_URL": ("true", "a password reset's link would name whatever Host the request carried (CVE-2026-26747)"),
         "CHECK_VERSION": ("false", "Monica would post its ID and count of contacts to version.monicahq.com daily"),
+        "APP_PASSWORD_RULES": ("mixedCase,letters,numbers,symbols",
+                               "each password set would wait 10 seconds on api.pwnedpasswords.com, which the"
+                               " firewall drops, then pass unchecked with an error logged"),
     }
 for app, pins in PINS.items():
     if app not in services:
