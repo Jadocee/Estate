@@ -312,7 +312,7 @@ matches the resolved address.
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
 │   ├── check-tags.sh         registry drift for every pinned image; --min-age DAYS, --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
-│   ├── adguard-filters.sh    apply the default blocklists, idempotently
+│   ├── adguard-filters.sh    apply the default blocklists, idempotently, and the vacuum's rules
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works

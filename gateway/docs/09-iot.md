@@ -29,7 +29,9 @@ The short answers:
   while it holds `${DNS_VIP}`, and `make validate` checks the range (§7).
 - **The vacuum** joins a visible 2.4 GHz WPA2 SSID with band steering off. Its
   control path is the vendor's cloud, so nothing it needs crosses the
-  boundary.
+  boundary. Once `IOT_VACUUM_HOST` names it, AdGuard lets it resolve
+  Roborock's names and the time servers' and refuses it every other, while
+  the phones keep the app as they are (§8.3).
 - **The access point shares a wall port through an 802.1Q switch.** The
   router's four LAN-capable ports are full, and both wall ports feed
   unmanaged switches, which cannot keep it apart from the LAN devices beside
@@ -397,12 +399,14 @@ own address. One address answering for the whole segment means the access
 point is still relaying DNS, or still routing.
 
 **Give each appliance a persistent client** in AdGuard, named for the device
-and identified by its reserved address, with filtering on. When a blocklist
-breaks an appliance's app, write a per-client exception in **Custom filtering
-rules** with `$client` rather than turning filtering off for anyone
-(06-segments.md §3.5). A blocklist that covers a vendor's connectivity-check
-hostname makes an appliance declare the network dead, which is
-indistinguishable from a real fault (06-segments.md §5).
+and identified by its reserved address, with filtering on. A client given
+settings of its own with filtering off escapes every rule, the vacuum's of
+§8.3 among them, and `make reload` and `make smoke` name it then. When a
+blocklist breaks an appliance's app, write a per-client exception in
+**Custom filtering rules** with `$client` rather than turning filtering off
+for anyone (06-segments.md §3.5). A blocklist that covers a vendor's
+connectivity-check hostname makes an appliance declare the network dead,
+which is indistinguishable from a real fault (06-segments.md §5).
 
 **Failover needs the same line on the standby.** Its firewall,
 `table inet standby`, answers DNS from its `dns_clients` set, which is
@@ -470,7 +474,7 @@ manual describes separately.
    registered with the cloud.
 6. On the router, reserve `192.168.30.20` to the robot's MAC address, from the
    IoT network's client list, and restart the robot so it takes that address.
-   Then the AdGuard client of §7.
+   Then the AdGuard client of §7, and its names (§8.3).
 7. Return the phone to the household SSID and **forget the IoT network on
    it**, or it may prefer it later and lose the household's services. The app
    keeps working through the cloud.
@@ -479,6 +483,70 @@ manual describes separately.
 9. Watch the robot's queries in AdGuard for a day. Queries appearing is the
    proof it uses the resolver; their absence is ambiguous (06-segments.md
    §2.2).
+
+### 8.3 Its names: Roborock's cloud and time, nothing else
+
+While `IOT_VACUUM_HOST` gives the robot's reserved address in the Pi's
+`.env`, AdGuard refuses that one address every name but the ones in
+`config/static/adguard/vacuum.txt`, each with the names under it:
+`roborock.com`, whose API and MQTT brokers are the robot's control path, and
+the NTP pool and five public time services, which its clock needs before any
+certificate verifies, its cloud's included. Anything else it asks, telemetry
+under another name, a connectivity check, a vendor's SDK, is answered
+`0.0.0.0`, as every blocked name is. The rules name the robot's address
+alone, so the phones keep the Roborock app, and the app keeps the robot,
+through the cloud.
+
+```bash
+IOT_VACUUM_HOST=192.168.30.20
+```
+
+1. Set it, then run `make vacuum-report`. It reads AdGuard's query log for
+   that address, seven days or `DAYS=`, and sorts what the robot asked into
+   the names `vacuum.txt` allows and the names it would refuse, with how
+   often and when it last asked each. It changes nothing, so it runs before
+   the rules exist, on what the robot asked while it was refused nothing.
+2. Add each name the robot needs to `vacuum.txt`, one a line. Nothing here
+   tells a name the robot needs from telemetry; the robot does. A name under
+   `roborock.com` needs no line.
+3. `make reload`. Its filters step writes the rules and proves them: a name
+   outside the list refused the robot, each name in it allowed, nobody else
+   touched. `make smoke` proves the same every day, and the standby sync
+   carries the rules to the standby.
+4. Watch the app for a day: the map, a clean started remotely, the
+   notifications. If it loses the robot, `make vacuum-report` again; a name
+   refused that the robot asks every minute is the first suspect. To take the
+   rules away, empty `IOT_VACUUM_HOST` and `make reload`.
+
+**How the rules are written.** One block of AdGuard's Custom filtering rules,
+between `! BEGIN selfhost-gateway vacuum` and `! END selfhost-gateway
+vacuum`, which `./scripts/adguard-filters.sh --print-rules` prints as:
+
+```text
+*$client=192.168.30.20,important
+@@||roborock.com^$client=192.168.30.20,important
+@@||pool.ntp.org^$client=192.168.30.20,important
+...
+```
+
+The first refuses the robot every name, ahead of any exception the
+household's own rules make, because `important` outranks a rule without it.
+Each of the rest is an important exception, which outranks the first. An
+exception, and not `$denyallow` on the first rule, because AdGuard checks
+every CNAME in an answer against the rules unless an exception allowed the
+question, and Roborock's brokers are CNAMEs for AWS load balancers: written
+with `$denyallow`, the robot's question passes and its answer is refused at
+the CNAME (docs/records.md §7ai). The rules around the block are the
+owner's, which nothing here touches; an edit inside it is undone at the next
+reload, and `make smoke` fails it until then.
+
+**What they cannot do.** They filter names, so an address the firmware
+carries needs no lookup and meets none. They name the robot's IPv4 address,
+so a query from another address, or over IPv6, escapes them. They let through
+everything under `roborock.com`, Roborock's own telemetry with its cloud. A
+blocklist's entry for a Roborock name no longer reaches the robot, since its
+exception outranks one. An allowlist subscribed in **Filters, DNS
+allowlists** outranks them all: AdGuard asks those first.
 
 ## 9. Which devices belong here
 
@@ -583,6 +651,7 @@ forgets it afterwards.
 | The access point still bridges, with DHCP, relay, WPS and remote management off | the access point | every firmware update or reset of it: re-run §10.1's first block |
 | The household passphrase has changed since the last appliance left the LAN | the EAP723's household SSID | once, and again if an appliance ever goes back |
 | `IOT_SUBNET` is the segment's subnet, the same on the Pi and the standby | both `.env` files; `make validate` on each, then `make dmz` and the standby's `make firewall` | a renumbering of the segment, and a rebuild of either host from `.env.example` |
+| `IOT_VACUUM_HOST` is the robot's reserved address, and AdGuard holds its rules as `vacuum.txt` gives them | the Pi's `.env` and `config/static/adguard/vacuum.txt`; `make smoke` daily, `make vacuum-report` | a new reservation, a new robot, an edit to Custom filtering rules in AdGuard's UI, and the app losing the robot |
 
 Export the router's configuration after the change, encrypted, as
 05-router.md §11 describes. The access point's configuration is in no backup
@@ -591,7 +660,9 @@ manager.
 
 ## 13. What this does not do
 
-- **Touch telemetry.** The vacuum's traffic to its vendor leaves the house as
+- **Stop telemetry under the vendor's own name.** With `IOT_VACUUM_HOST` set
+  the vacuum resolves nothing outside `vacuum.txt` (§8.3), but what it sends
+  under `roborock.com`, and to any address it carries, leaves the house as
   it did before (06-segments.md §1).
 - **Validate the router.** `make validate` checks `IOT_SUBNET` and what the
   Pi does with it, and passes identically with the router's rules present,

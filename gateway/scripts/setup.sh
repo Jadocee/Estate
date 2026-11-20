@@ -20,9 +20,10 @@
 #                                      and move wg-easy's peers to WG_SUBNET
 #
 # A reload is the same order with the install-only steps left out: it never
-# writes .env, skips the preflight and the blocklists, and runs the firewall
-# step only when what it would install differs from what is loaded. Changing a
-# value after the install is otherwise the same as installing it.
+# writes .env, skips the preflight and the blocklists, though not the robot
+# vacuum's AdGuard rules, which follow .env, and runs the firewall step only
+# when what it would install differs from what is loaded. Changing a value
+# after the install is otherwise the same as installing it.
 #
 # Steps needing root call sudo themselves, so run this as the user who owns
 # the checkout rather than as root.
@@ -53,7 +54,7 @@ STEPS=(
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
-  "filters|no|Apply the default AdGuard blocklists (scripts/adguard-filters.sh)"
+  "filters|no|Apply the default AdGuard blocklists, and the robot vacuum's rules (scripts/adguard-filters.sh)"
   "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
@@ -757,17 +758,21 @@ step_firewall() {
 # Blocklists need AdGuard's admin account, which only exists once the setup
 # wizard has been run - and that is a browser step this script cannot do. So
 # this never fails the install; it either applies them or explains when to.
+# A reload leaves the blocklists as the owner keeps them and writes only the
+# vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
 step_filters() {
+  local args=() what="blocklists and the vacuum's rules"
+  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the vacuum's rules"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
     skip "AdGuard credentials not in .env — run 'make adguard-filters' after the wizard"
     return 0
   fi
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: ./scripts/adguard-filters.sh\n'
+    printf '    would run: ./scripts/adguard-filters.sh%s\n' "${args[*]/#/ }"
     return 0
   fi
-  ./scripts/adguard-filters.sh ||
-    echo "    blocklists not applied, for the reason above — make adguard-filters applies them once it is put right"
+  ./scripts/adguard-filters.sh "${args[@]}" ||
+    echo "    ${what} not applied, for the reason above — make adguard-filters applies them once it is put right"
   return 0
 }
 
@@ -798,13 +803,13 @@ for entry in "${STEPS[@]}"; do
   [[ -n "${FROM}" && "${name}" == "${FROM}" ]] && started=1
   [[ ${started} -eq 1 ]] || continue
   [[ -z "${ONLY}" || "${ONLY}" == "${name}" ]] || continue
-  [[ ${RELOAD} -eq 1 && " env preflight filters " == *" ${name} "* ]] && continue
+  [[ ${RELOAD} -eq 1 && " env preflight " == *" ${name} "* ]] && continue
   SELECTED+=("${entry}")
 done
 
 if [[ ${RELOAD} -eq 1 ]]; then
-  echo "Applying .env to the running install. The env, preflight and filters steps"
-  echo "belong to an install and are left out."
+  echo "Applying .env to the running install. The env and preflight steps belong to an"
+  echo "install and are left out, and the filters step writes the vacuum's rules alone."
 fi
 status=0
 
@@ -881,7 +886,8 @@ Setup complete. What is not automated, because it needs a browser or a router:
                dns.<domain> yet: put "<PI_LAN_IP> dns.<domain>" in your
                computer's hosts file, or tunnel to it (docs/01-install.md)
                then: put its account in .env as ADGUARD_USER/ADGUARD_PASSWORD,
-                     make adguard-filters            (default blocklists)
+                     make adguard-filters            (default blocklists, and
+                                                      the vacuum's rules)
                      sudo ./scripts/failover-setup.sh (with failover on: probe
                                                        names out of the log)
                      make smoke                      (DNS should pass now)

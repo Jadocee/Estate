@@ -628,7 +628,11 @@ onboarding. Two things to know before writing policy for it:
   What it cannot do is enable one blocklist for one client — filter lists are
   global, and the per-client fields are the filtering, parental, safe-browsing
   and safe-search toggles, blocked services, upstreams and tags. So the
-  reservation buys a rule-level lever, not a per-device list.
+  reservation buys a rule-level lever, not a per-device list. The vacuum's
+  has been pulled since 2026-11-20 the other way: every name refused its
+  address but Roborock's and the time servers', which the robot's cloud and
+  clock need, while the phones running the app are untouched (09-iot.md
+  §8.3).
 - **Onboarding needs layer 2.** Setting up a new device generally requires the
   phone on the same segment, over SoftAP or Bluetooth. Any future IoT segment
   needs an onboarding procedure written next to it, or the segment gets
