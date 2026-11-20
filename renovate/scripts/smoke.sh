@@ -211,6 +211,50 @@ else
   note "no run of Renovate has ended well on this VM yet; make run starts one now"
 fi
 
+# --- the gateway's view -----------------------------------------------------------
+# What the gateway's dashboard reads: renovate-status holding the gateway's key
+# for status.sh alone, the document it prints, and proposals refreshed within
+# the six hours renovate-status.timer allows, with an hour's room.
+status_keys=/var/lib/renovate-status/.ssh/authorized_keys
+if [[ -z "${GATEWAY_STATUS_KEY:-}" ]]; then
+  note "GATEWAY_STATUS_KEY is empty, so the gateway's dashboard reads nothing of this VM"
+  [[ ! -s "${status_keys}" ]] || bad "renovate-status still holds a key though GATEWAY_STATUS_KEY is empty: setup's host step removes it"
+else
+  want="restrict,command=\"${ROOT}/scripts/status.sh\" ${GATEWAY_STATUS_KEY}"
+  if [[ "$(cat "${status_keys}" 2>/dev/null)" == "${want}" ]]; then
+    pass "renovate-status holds the gateway's key alone, bound to scripts/status.sh"
+  else
+    bad "renovate-status's authorized_keys is not the gateway's key bound to scripts/status.sh: setup's host step writes it"
+  fi
+  if doc="$(runuser -u renovate-status -- "${ROOT}/scripts/status.sh" 2>&1)" &&
+     verdict="$(python3 -I -c 'import datetime, json, sys
+d = json.loads(sys.argv[1])
+p = d.get("proposals") or {}
+if d.get("version") != 1:
+    print("FAIL it printed a document of version %r, not 1" % d.get("version")); sys.exit()
+if p.get("error"):
+    print("FAIL the last refresh of what Renovate proposes failed: %s" % p["error"]); sys.exit()
+when = p.get("refreshed")
+if not when:
+    print("NOTE what Renovate proposes has not been refreshed yet; renovate-status.timer does it within ten minutes of a boot"); sys.exit()
+age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(when.replace("Z", "+00:00"))
+if age > datetime.timedelta(hours=7):
+    print("FAIL what Renovate proposes was last refreshed %d hours ago: renovate-status.timer refreshes it every six" % (age.total_seconds() // 3600)); sys.exit()
+print("OK status.sh, as renovate-status, says the last run %s and %d proposals are open, refreshed %d minutes ago"
+      % (d["run"]["state"], p.get("open") or 0, age.total_seconds() // 60))' "${doc}" 2>&1)"; then
+    case "${verdict}" in
+      OK*) pass "${verdict#OK }" ;;
+      NOTE*) note "${verdict#NOTE }" ;;
+      *) bad "${verdict#FAIL }" ;;
+    esac
+  else
+    bad "status.sh did not print its document as renovate-status: ${doc:0:200}"
+  fi
+  if [[ "$(systemctl is-enabled renovate-status.timer 2>/dev/null)" != enabled ]]; then
+    bad "renovate-status.timer is not enabled, so what Renovate proposes is never refreshed: setup's schedule step installs it"
+  fi
+fi
+
 # --- the operating system, the packages and the resources -----------------------
 tools="$(cd "${ROOT}/.." && pwd)/tools"
 # Each prints OK, FAIL and note lines; a line of no kind, or none at all, is

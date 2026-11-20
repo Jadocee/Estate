@@ -31,7 +31,16 @@
 #
 # A VM whose address .env leaves empty is not set up yet (docs/08-proxmox.md
 # §13): its directory is not checked and its pins are in no figure, so the
-# totals are this Pi's and the VMs' it fronts. A checkout that is missing, or
+# totals are this Pi's and the VMs' it fronts.
+#
+# Renovate's tiles, while .env names its VM: its weekly run and what it
+# proposes, from the VM's scripts/status.sh, read over SSH as renovate-status
+# with RENOVATE_STATUS_KEY, trusting no host key but RENOVATE_HOST_KEY. That
+# account runs status.sh and nothing else, whatever is asked of it. Its
+# answer is the VM's, read as untrusted: only the fields known here, of the
+# types expected, cut to a tile's width, and a VM that does not answer shows
+# as not reached, with why (docs/04-services.md, "Renovate on the
+# dashboard"). A checkout that is missing, or
 # whose check fails, shows as not checked, with why, and the rest are written
 # all the same. The file is replaced by a rename,
 # never rewritten in place, so Homepage serves either the old summary or the
@@ -60,7 +69,7 @@ FILE="${OUT}/updates.json"
 chmod 0755 "${OUT}"
 
 SUMMARY_PY="$(cat <<'PY'
-import datetime, json, os, sys
+import datetime, json, os, re, sys
 
 mode, path, min_age = sys.argv[1], sys.argv[2], int(sys.argv[3])
 now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
@@ -124,11 +133,84 @@ def read(host, work):
     return [p for p in pins if isinstance(p, dict)], "", ""
 
 
+RENOVATE_FIELDS = ("renovate_state", "renovate_ended", "renovate_next", "renovate_open", "renovate_awaiting")
+
+
+def when(raw):
+    """A time the VM gave, in this host's zone, short for a tile; a dash for
+    none or for anything that is not one."""
+    try:
+        t = datetime.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            raise ValueError
+    except ValueError:
+        return DASH
+    return t.astimezone().strftime("%a %d %b, %H:%M")
+
+
+def renovate(work):
+    """Renovate's two tiles, from the VM's answer or why there is none."""
+    def text(suffix):
+        try:
+            return open(os.path.join(work, "renovate" + suffix), encoding="utf-8", errors="replace").read().strip()
+        except OSError:
+            return ""
+    blank = {k: DASH for k in RENOVATE_FIELDS}
+    rc = text(".rc")
+    if rc != "0":
+        err = (text(".err").splitlines() or ["exit status " + (rc or "unknown")])[-1]
+        low = " ".join(text(".err").lower().split())
+        if rc == "124":
+            why = "timed out"
+        elif "host key verification failed" in low or "identification has changed" in low:
+            why = "host key differs"
+        elif "permission denied" in low:
+            why = "refused the key"
+        else:
+            why = "not reached"
+        print("renovate: %s, %s" % (why, err[:200]), file=sys.stderr)
+        return dict(blank, renovate_state=why.capitalize()), [row("Not read", why)]
+    try:
+        doc = json.loads(text(".json"))
+        if not isinstance(doc, dict) or doc.get("version") != 1:
+            raise ValueError
+        run, props = doc.get("run") or {}, doc.get("proposals") or {}
+        if not isinstance(run, dict) or not isinstance(props, dict):
+            raise ValueError
+    except ValueError:
+        print("renovate: its answer is not status.sh's document, version 1", file=sys.stderr)
+        return dict(blank, renovate_state="Unreadable"), [row("Not read", "its answer")]
+    state = run.get("state") if run.get("state") in ("never", "running", "succeeded", "failed") else "unknown"
+    count = lambda v: "{:,}".format(v) if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10 ** 6 else DASH
+    fields = {"renovate_state": state.capitalize(), "renovate_ended": when(run.get("ended") or run.get("started")),
+              "renovate_next": when(doc.get("next")), "renovate_open": count(props.get("open")),
+              "renovate_awaiting": count(props.get("awaiting"))}
+    if props.get("error"):
+        error = str(props["error"])
+        print("renovate: its last refresh failed: %s" % error[:200], file=sys.stderr)
+        code = re.match(r"GitHub answered (\d{3})", error)
+        why = ("GitHub said %s" % code.group(1)) if code else "no token" if "TOKEN is empty" in error else "on the VM"
+        return fields, [row("Not refreshed", why)]
+    rows = []
+    for p in props.get("pulls") or []:
+        if isinstance(p, dict) and isinstance(p.get("number"), int):
+            # Its Conventional Commits type and Renovate's verb say nothing a
+            # tile has room for: "build(deps): move traefik to v3.7.20" is
+            # shown as "traefik to v3.7.20".
+            title = " ".join(str(p.get("title") or "untitled").split())
+            title = re.sub(r"^[a-z]+(\([^)]*\))?!?:\s*(move\s+)?", "", title) or title
+            rows.append(row(title, "#%d" % p["number"]))
+    if len(rows) > ROWS:
+        rows = rows[:ROWS - 1] + [row("and %d more" % (len(rows) - ROWS + 1), "on GitHub")]
+    return fields, rows or [row("Nothing proposed", "refreshed " + when(props.get("refreshed")))]
+
+
 if mode == "seed":
     doc = {"generated": iso(now), "available": DASH, "major": DASH, "unchecked": DASH}
     doc.update({h: [{"name": "Not checked yet", "label": ""}] for h in HOSTS})
+    doc.update({k: DASH for k in RENOVATE_FIELDS}, renovate=[{"name": "Not read yet", "label": ""}])
 else:
-    work, fronted = sys.argv[4], set(sys.argv[5].split())
+    work, fronted, watched = sys.argv[4], set(sys.argv[5].split()), sys.argv[6] == "1"
     doc = {"generated": iso(now)}
     available = major = unchecked = waiting = 0
     for host in HOSTS:
@@ -165,6 +247,8 @@ else:
         doc[host] = rows or [row("Up to date", "%d pins" % len(pins))]
     doc.update({"available": "{:,}".format(available), "major": "{:,}".format(major),
                 "unchecked": "{:,}".format(unchecked)})
+    fields, rows = renovate(work) if watched else ({k: DASH for k in RENOVATE_FIELDS}, [row("No VM yet", "not set")])
+    doc.update(fields, renovate=rows)
     print("%d update(s), %d of them major; %d newer release(s) under %d days, not shown; %d not checked"
           % (available, major, waiting, min_age, unchecked))
 
@@ -219,6 +303,26 @@ for vm in media apps personal; do
   repo_var="${vm^^}_REPO"
   check "${vm}" "${!repo_var:-${ROOT}/../${vm}}" &
 done
+
+# Renovate's VM, while .env names it, its host key and this Pi's key, all
+# three: the key written for ssh alone, at 600, gone with the run.
+watched=0
+renovate_host="$(env_value VM_RENOVATE_HOST)"
+renovate_hostkey="$(env_value RENOVATE_HOST_KEY)"
+renovate_key="$(env_value RENOVATE_STATUS_KEY)"
+if [[ -n "${renovate_host}" && -n "${renovate_hostkey}" && -n "${renovate_key}" ]]; then
+  watched=1
+  ( umask 077; printf '%s' "${renovate_key}" | base64 -d >"${work}/renovate.key" ) 2>/dev/null || true
+  printf '%s %s\n' "${renovate_host}" "${renovate_hostkey}" >"${work}/renovate.known_hosts"
+  # -F /dev/null: no ssh_config of root's or the system's decides any of it.
+  timeout 60 ssh -F /dev/null -n -T -i "${work}/renovate.key" -o IdentitiesOnly=yes -o BatchMode=yes \
+    -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${work}/renovate.known_hosts" \
+    -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o ClearAllForwardings=yes \
+    -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no -o ControlPath=none -o LogLevel=ERROR \
+    "renovate-status@${renovate_host}" 2>"${work}/renovate.err" </dev/null |
+    head -c 65536 >"${work}/renovate.json" && rc="${PIPESTATUS[0]}" || rc="${PIPESTATUS[0]}"
+  echo "${rc}" >"${work}/renovate.rc"
+fi
 wait
 
-python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${MIN_AGE}" "${work}" "${fronted}"
+python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${MIN_AGE}" "${work}" "${fronted}" "${watched}"

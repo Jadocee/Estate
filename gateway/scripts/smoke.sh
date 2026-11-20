@@ -1409,6 +1409,27 @@ else
   fi
 fi
 
+# Renovate's tiles, while .env names its VM: what the summary last read there
+# over SSH, from the file Homepage serves (docs/04-services.md, "Renovate on
+# the dashboard").
+if [[ -n "${VM_RENOVATE_HOST:-}" ]]; then
+  renovate_state="$(docker compose exec -T homepage cat /app/public/updates/updates.json 2>/dev/null |
+                    python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("renovate_state", ""))' 2>/dev/null)" ||
+    renovate_state=ERR
+  case "${renovate_state}" in
+    Succeeded|Running|Never)
+      pass "the dashboard reads the Renovate VM, whose last run ${renovate_state,,}" ;;
+    Failed)
+      bad "the dashboard reads the Renovate VM, whose last run failed: journalctl -u renovate-run.service there says why" ;;
+    ""|"–")
+      note "the dashboard has not read the Renovate VM yet: sudo systemctl start gateway-updates-summary.service" ;;
+    ERR)
+      bad "the summary of the pins could not be read from Homepage, so whether the dashboard reads the Renovate VM is unverified" ;;
+    *)
+      bad "the dashboard cannot read the Renovate VM: ${renovate_state,,}, at the summary's last run (docs/04-services.md, \"Renovate on the dashboard\")" ;;
+  esac
+fi
+
 # ---------------------------------------------------------------------------
 # CrowdSec, and the host bouncer that enforces its decisions in the kernel.
 # The bouncer's table is `ip crowdsec`, not `inet`, and with set-only false it

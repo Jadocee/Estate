@@ -166,6 +166,18 @@ elif alert.startswith("http://"):
 elif not alert:
     note("ALERT_URL is empty, so a failed run tells nobody until make smoke is read")
 
+# The gateway's key, as an authorized_keys line takes one after its options:
+# an Ed25519 key, the only kind the gateway's make renovate-key makes, and a
+# comment of one word. Anything more would be read by sshd as more options or
+# keys, under the forced command or around it.
+status_key = env.get("GATEWAY_STATUS_KEY", "")
+if status_key and not re.fullmatch(r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}( [A-Za-z0-9._@-]{1,64})?",
+                                   status_key):
+    fail("GATEWAY_STATUS_KEY is not one Ed25519 public key as the gateway's make renovate-key SHOW=1 prints it "
+         "(ssh-ed25519 AAAA... gateway-renovate-status)")
+elif not status_key:
+    note("GATEWAY_STATUS_KEY is empty, so the gateway's dashboard shows nothing of this VM's runs")
+
 for k in ("HEALTH_DISK_PCT", "HEALTH_MEM_PCT", "HEALTH_PIDS_PCT"):
     v = env.get(k, "")
     if v and not re.fullmatch(r"[0-9]{1,3}( /[^ =]+=[0-9]{1,3})*", v):

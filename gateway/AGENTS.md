@@ -51,7 +51,8 @@ change that widens exposure *silently* is not.
       reports
 - [x] An admin dashboard at `admin.${DOMAIN}`: every admin tool's link and live
       status, Uptime Kuma's tally, a Security group summarising CrowdSec, an
-      Updates group naming the pins with a release three days old, every
+      Updates group naming the pins with a release three days old and, with
+      the Renovate VM set, Renovate's last run and open pull requests, every
       container's state, and the Pi's own figures, holding no credential
 - [x] The router hardened and checked: nothing on the Pi can administer it or
       open a port through it, and `make smoke` proves it daily
@@ -111,7 +112,9 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    ├── gateway-crowdsec-summary.timer (host) ──► gw_dashboard_security, which
    │                                             Homepage serves to itself
    ├── gateway-updates-summary.timer (host) ──► gw_dashboard_updates, likewise,
-   │                                            from each checkout's check-tags
+   │                                            from each checkout's check-tags,
+   │                                            and the Renovate VM's status.sh
+   │                                            over SSH, when it is set
    └── wg-easy (host netns)
 ```
 

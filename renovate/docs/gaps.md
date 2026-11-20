@@ -23,11 +23,12 @@ the rest are AGENTS.md's.
    first and a larger SSD the second. Read the first run's peak on the VM's
    memory graph in Proxmox
    (docs/01-proxmox.md, section 2) and set the VM's memory from it.
-3. **Nothing outside the VM notices it is off.** It serves nothing, so the
-   Pi's Uptime Kuma has no monitor for it; its own alerts report a failed
-   run, smoke test or resources check, and none of them can report a VM
-   that is not running. A week without a pull request, or the dashboard's
-   updates going unanswered, is then the sign.
+3. ~~**Nothing outside the VM notices it is off.**~~ Closed on 2026-11-20:
+   with `VM_RENOVATE_HOST` in the gateway's `.env`, the Pi's Uptime Kuma asks
+   whether this VM's SSH answers, and pages when it does not, and the
+   dashboard's Renovate tiles show its last run and say when it was not
+   reached (docs/02-install.md, section 5). Its own alerts still report a
+   failed run, smoke test or resources check.
 4. **Its checkout moves only when the operator pulls.** A merged move of
    Renovate's own pin, or of anything here, reaches the VM at its next
    `git pull` and `make reload`, as on every host; until then it runs the

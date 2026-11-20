@@ -46,6 +46,9 @@ groups:
   # block requires: VM_PERSONAL_HOST
   personal: Personal VM
   # end block
+  # block requires: VM_RENOVATE_HOST
+  renovate: Renovate
+  # end block
   # block requires-any: DMZ_WEB_HOST DMZ_API_HOST
   dmz: DMZ
   # end block
@@ -330,6 +333,18 @@ monitors:
     routers: [opengym]
 
   # end block
+  # The Renovate VM serves nothing, so its SSH is what is asked: it answers
+  # while the VM runs, and nothing else here would notice it off
+  # (renovate/docs/gaps.md, item 3). Its runs are on the dashboard.
+  # block requires: VM_RENOVATE_HOST
+  renovate-vm:
+    name: Renovate VM
+    group: renovate
+    type: port
+    hostname: ${VM_RENOVATE_HOST}
+    port: 22
+  # end block
+
   # The DMZ's hosts run on the Proxmox host too, each optional likewise.
   # block requires: DMZ_WEB_HOST
   dmz-web:

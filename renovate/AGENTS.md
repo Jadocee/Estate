@@ -136,13 +136,21 @@ after a changed `.env` or checkout.
   `run.sh` on GitHub's runner, by hand, with `RENOVATE_TOKEN` from the
   repository's secrets, which the owner sets there too if they want the
   fallback to work.
-- **The gateway** names nothing of this VM: it serves nothing, so it has no
-  route, monitor or tile. The VM uses the Pi's DNS, as every LAN host does,
-  and may use its Squid for its own packages.
+- **The gateway** routes nothing here: this VM serves nothing. It is in the
+  gateway's lists of VMs all the same, by `VM_RENOVATE_HOST`, the same in
+  both `.env` files: the Pi drops it from its sshd and wg-easy's API, refuses
+  it the recovery tools, and Uptime Kuma asks whether its SSH answers. With
+  `GATEWAY_STATUS_KEY` set, the gateway's dashboard reads this VM's state
+  over SSH, as `renovate-status`, whose one key runs `scripts/status.sh` and
+  nothing else (docs/02-install.md, section 5). The VM uses the Pi's DNS, as
+  every LAN host does, and may use its Squid for its own packages.
 - **Proxmox** holds it as a guest beside the three others (the gateway's
   docs/08-proxmox.md, section 10, and docs/01-proxmox.md here).
-- **The dashboard's Updates group** reads no report from here: the one pin
-  is Renovate's own, which Renovate proposes itself (section 5).
+- **The dashboard's Updates group** reads no `check-tags.sh` report from
+  here: the one pin is Renovate's own, which Renovate proposes itself
+  (section 5). Its two Renovate tiles read `status.sh`: the last run, the
+  next, and the pull requests open, refreshed from GitHub every six hours by
+  `renovate-status.timer`.
 
 ---
 

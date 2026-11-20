@@ -642,7 +642,7 @@ dumps of three system disks need neither.
 
 The Pi needs nothing of this host. The host's address, each VM's and each of
 the DMZ's two hosts' are optional in the gateway's `.env`, and `.env.example`
-ships all six empty, so a Pi installed first is whole by itself: routes,
+ships them all empty, so a Pi installed first is whole by itself: routes,
 sign-in, DNS, WireGuard, the logs, the monitors and the dashboard all work,
 and nothing names a guest that does not exist yet.
 
@@ -651,7 +651,7 @@ While an address is empty, the gateway leaves out everything that names it:
 - **its routes**, the file under `config/templates/traefik/dynamic/` whose
   first line requires that address: `proxmox.yaml.tmpl`, `media.yaml.tmpl`,
   `apps.yaml.tmpl`, `personal.yaml.tmpl`, `dmz-web.yaml.tmpl` and
-  `dmz-api.yaml.tmpl`;
+  `dmz-api.yaml.tmpl`, the Renovate VM having none;
 - **its monitors and tiles**: its Uptime Kuma group and monitors, and its
   dashboard tiles under Servers and Updates, each in a block `render.sh`
   keeps only while the address is set, and its pins in no figure of the
@@ -678,7 +678,9 @@ later needs nothing changed there: its routes find their providers waiting.
    its `logs` profile, is named in `DOZZLE_REMOTE_AGENTS` too
    (docs/03-security.md, "Dozzle's agents").
 3. For each of the DMZ's hosts, once it runs on VLAN `${DMZ_VLAN_ID}`, set
-   `DMZ_WEB_HOST` or `DMZ_API_HOST`.
+   `DMZ_WEB_HOST` or `DMZ_API_HOST`. For the Renovate VM, `VM_RENOVATE_HOST`,
+   and for its tiles on the dashboard its host key and this Pi's key
+   (renovate/docs/02-install.md, section 5).
 4. `make validate`, which now compares each VM's directory, then
    `make reload`. Its firewall step loads the new `vm_hosts` and asks for
    `keep` within 120 seconds; its stack step renders the new routes, which
@@ -689,5 +691,5 @@ later needs nothing changed there: its routes find their providers waiting.
 Each address can be set alone and in any order, a VM at a time. Emptied
 again, what names it goes at the next `make reload`, its monitors removed
 from Uptime Kuma with it. `tests/validate.sh gateway-pi` checks the gateway
-with all six empty, as CI does on each pull request into `main`, so a change
+with them all empty, as CI does on each pull request into `main`, so a change
 that makes the Pi need the host fails there.

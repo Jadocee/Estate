@@ -328,6 +328,48 @@ until the page is reloaded. And Actual's sign-in ends at
 and the local access log and its archive keep them, as they keep every
 credential in a URL.
 
+## The Renovate VM, and Renovate on the dashboard
+
+The Renovate VM, `${VM_RENOVATE_HOST}`, runs renovate/: Renovate, weekly, and
+nothing else. It serves nothing, so nothing here routes to it, and
+`make validate` holds no directory to it but its key (below). It is a VM all
+the same, in every list of them (AGENTS.md invariant 15): `gateway.nft` drops
+it from sshd and wg-easy's API, `recovery-refused` refuses it the recovery
+tools, since it reads the registries' answers with a token that pushes to
+the branch every host deploys, and Uptime Kuma asks whether its SSH answers,
+the one thing that notices the VM off (renovate/docs/gaps.md, item 3).
+
+**The Updates group's two Renovate tiles** say how its last run went and
+when, when it runs next, how many pull requests it has open and how many
+major moves its dashboard issue holds for approval, then the open pull
+requests themselves. `scripts/updates-summary.sh`, every six hours with the
+rest of the group, reads them from the VM over SSH:
+
+| Part | Where | What it holds |
+|---|---|---|
+| `RENOVATE_STATUS_KEY` | this `.env`, made by `make renovate-key` | an Ed25519 key, the base64 of its OpenSSH file; the backup carries it encrypted with `.env` |
+| `GATEWAY_STATUS_KEY` | the VM's `.env`, from `make renovate-key SHOW=1` | its public half, which the VM's host step gives the account `renovate-status` with `restrict` and the command `scripts/status.sh`: no terminal, forwarding or agent, and whatever is asked, that script runs |
+| `RENOVATE_HOST_KEY` | this `.env` | the VM's `/etc/ssh/ssh_host_ed25519_key.pub`, its first two words: the only host key ssh trusts there, from a file of the run's own |
+| `scripts/status.sh` | the VM | prints one JSON document: the run's state and times from systemd, its next run, and the proposals `status.sh --refresh` kept, which holds no secret |
+| `renovate-status.timer` | the VM | `status.sh --refresh`, as root, every six hours and after each run: the open pull requests on Renovate's branches into `dev`, and the unticked approvals on its dashboard issue, asked of GitHub with `RENOVATE_TOKEN` in a header, as Renovate asks |
+
+So the token never leaves the VM, the Pi holds a key that can read one
+document, and Homepage holds nothing: it serves the summary to itself, as it
+does every other. The answer is the VM's and is read as untrusted: the
+summary takes the fields it knows, of the types it expects, cut to a tile's
+width. A VM that does not answer shows on the tiles as timed out, not
+reached, refusing the key or with a host key that differs, and `make smoke`
+fails while it does. `make validate` fails `VM_RENOVATE_HOST` without both
+keys, a key in another form, and, with renovate/'s `.env` beside this
+checkout, a `GATEWAY_STATUS_KEY` that is not `RENOVATE_STATUS_KEY`'s public
+half.
+
+Turning it on: on the Pi, `make renovate-key`, then set `VM_RENOVATE_HOST`
+and `RENOVATE_HOST_KEY`; on the VM, `GATEWAY_STATUS_KEY` and `make reload`;
+then `make reload` here. Rebuilt, the VM has a new host key, and the tiles
+say so until `RENOVATE_HOST_KEY` is the new one. A new key here,
+`make renovate-key RENEW=1`, needs its public half on the VM again.
+
 ## Each VM against its checkout
 
 A port, a monitor or a sign-in that moves on one side only fails quietly: a

@@ -4,6 +4,7 @@
 # ALERT_URL is set.
 #
 #   renovate-run.timer     Monday 04:47 in Sydney  scripts/run.sh
+#   renovate-status.timer  every 6 hours           scripts/status.sh --refresh
 #   renovate-health.timer  every 5 minutes         ../tools/host-health.sh
 #   renovate-smoke.timer   daily                   scripts/smoke.sh
 #
@@ -73,10 +74,35 @@ WorkingDirectory=${ROOT}
 StateDirectory=selfhost-renovate
 ExecStart=${ROOT}/scripts/run.sh
 ExecStartPost=/usr/bin/touch /var/lib/selfhost-renovate/last-success
+# What the run proposed, for the gateway's dashboard, whether it ended well
+# or not; a refresh that fails changes nothing about the run's result.
+ExecStopPost=-${ROOT}/scripts/status.sh --refresh
 UNIT
 timer renovate-run "Weekly Renovate run, Monday morning in Sydney" \
   "OnCalendar=${RENOVATE_RUN_AT}" "Persistent=true" "AccuracySec=1min"
 timers=(renovate-run)
+
+# What Renovate proposes, refreshed from GitHub every six hours for the
+# gateway's dashboard, which reads it as often (status.sh). It holds no
+# secret and alerts on nothing: the daily smoke test is what tells of a
+# token GitHub refuses, and the dashboard shows the refresh's own error.
+install -T -m 0644 /dev/stdin "${units}/renovate-status.service" <<UNIT
+[Unit]
+Description=Refresh what Renovate proposes, for the gateway's dashboard
+Wants=network-online.target
+After=network-online.target
+JobTimeoutSec=3min 15min
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3min
+WorkingDirectory=${ROOT}
+StateDirectory=selfhost-renovate
+ExecStart=${ROOT}/scripts/status.sh --refresh
+UNIT
+timer renovate-status "Every six hours, what Renovate proposes, for the gateway's dashboard" \
+  "OnBootSec=10min" "OnUnitActiveSec=6h" "AccuracySec=5min"
+timers+=(renovate-status)
 
 service() {
   local name="$1" timeout="$2" exec="$3" description="$4"

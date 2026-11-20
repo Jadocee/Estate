@@ -97,8 +97,10 @@ else
   pass "every image pulled is pinned by its tag and its index digest"
 fi
 
-# The VMs this gateway proxies to, each named by the address variable its own
-# repository's .env shares with this one. Every check below that judges the
+# The VMs on the LAN this gateway fronts or watches, each named by the address
+# variable its own directory's .env shares with this one: the three it proxies
+# to, and Renovate's, which serves nothing but runs what reads the registries,
+# and so is dropped and refused as they are. Every check below that judges the
 # VMs — the firewall's drops, the recovery tools' refusal, the address and
 # range checks — reads this list, so a VM missing from it is one whose drops
 # and refusals nobody proves, while every check still passes. Each VM_*_HOST
@@ -106,7 +108,7 @@ fi
 # list, the VMs whose addresses it insists are dotted quads before it loads
 # the drops that name them, since nft reads a leading zero as octal and
 # resolves a name; one missing there is loaded unchecked.
-vms=(VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST)
+vms=(VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST VM_RENOVATE_HOST)
 vm_env=()
 for var in "${vms[@]}"; do
   vm_env+=("${var}=${!var:-}")
@@ -146,6 +148,40 @@ elif ((${#proxmox_absent[@]} == ${#vms[@]} + 3)); then
 else
   absent_list="$(printf '%s, ' "${proxmox_absent[@]}")"
   note "${absent_list%, } empty, so nothing here routes to, watches or names each until it is set (docs/08-proxmox.md §13)"
+fi
+
+# Renovate's tiles read its VM over SSH (docs/04-services.md, "Renovate on the
+# dashboard"): with VM_RENOVATE_HOST set, the VM's host key, the one ssh
+# trusts there, and this Pi's own key, which renovate-key.sh reads without
+# ssh-keygen. Its public half must be the one the VM's .env gives
+# renovate-status, where that checkout is beside this one with a .env.
+renovate_dir="${RENOVATE_REPO:-${ROOT}/../renovate}"
+renovate_public=""
+if [[ -n "${RENOVATE_STATUS_KEY:-}" ]] && ! renovate_public="$(scripts/renovate-key.sh --show 2>&1)"; then
+  bad "${renovate_public}: make renovate-key RENEW=1 makes one"
+  renovate_public=""
+fi
+if [[ -n "${RENOVATE_HOST_KEY:-}" ]] &&
+   [[ ! "${RENOVATE_HOST_KEY}" =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}(\ [^[:space:]]+)?$ ]]; then
+  bad "RENOVATE_HOST_KEY is not one Ed25519 host key, as the Renovate VM's /etc/ssh/ssh_host_ed25519_key.pub begins: ssh-ed25519 AAAA..."
+fi
+if [[ -z "${VM_RENOVATE_HOST:-}" ]]; then
+  [[ -z "${RENOVATE_HOST_KEY:-}${RENOVATE_STATUS_KEY:-}" ]] ||
+    note "RENOVATE_HOST_KEY or RENOVATE_STATUS_KEY is set and VM_RENOVATE_HOST is empty, so the dashboard reads no Renovate VM until it is set"
+elif [[ -z "${RENOVATE_HOST_KEY:-}" || -z "${RENOVATE_STATUS_KEY:-}" ]]; then
+  bad "VM_RENOVATE_HOST is set without RENOVATE_HOST_KEY and RENOVATE_STATUS_KEY, so the dashboard's Renovate tiles say not read: make renovate-key makes the second, and .env.example says where the first comes from"
+elif [[ -n "${renovate_public}" ]]; then
+  theirs="$( [[ -f "${renovate_dir}/.env" ]] && sed -n 's/^GATEWAY_STATUS_KEY=//p' "${renovate_dir}/.env" | tail -n 1)"
+  their_host="$( [[ -f "${renovate_dir}/.env" ]] && sed -n 's/^VM_RENOVATE_HOST=//p' "${renovate_dir}/.env" | tail -n 1)"
+  if [[ ! -f "${renovate_dir}/.env" ]]; then
+    note "renovate/.env is not beside this checkout, so whether the Renovate VM holds this Pi's key is read by make smoke, from the tile, instead"
+  elif [[ "$(cut -d' ' -f1,2 <<<"${theirs}")" != "$(cut -d' ' -f1,2 <<<"${renovate_public}")" ]]; then
+    bad "renovate/.env's GATEWAY_STATUS_KEY is not RENOVATE_STATUS_KEY's public half, so the VM refuses this Pi: make renovate-key SHOW=1 prints the one to give it"
+  elif [[ "${their_host}" != "${VM_RENOVATE_HOST}" ]]; then
+    bad "VM_RENOVATE_HOST differs between this .env and renovate/'s: ${VM_RENOVATE_HOST} here, ${their_host:-nothing} there"
+  else
+    pass "the Renovate VM holds this Pi's key, and both .env files give it ${VM_RENOVATE_HOST}"
+  fi
 fi
 
 # A value still as .env.example ships it is a placeholder, whatever it looks
@@ -8813,7 +8849,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

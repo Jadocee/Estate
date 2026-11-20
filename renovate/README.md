@@ -104,8 +104,11 @@ docs/
 
 - **The repository**: Renovate reads `renovate.json5` from GitHub, not
   from this checkout, and runs `tools/estate.py` there after each move.
-- **The gateway** names nothing of this VM, which serves nothing. The VM
-  resolves through the Pi's AdGuard, as every LAN host does.
+- **The gateway** routes nothing here, since this VM serves nothing, but
+  watches its SSH and, with `GATEWAY_STATUS_KEY` set, shows its runs and
+  what Renovate proposes on the admin dashboard, read over SSH by a key
+  bound to `scripts/status.sh` alone (docs/02-install.md, section 5). The
+  VM resolves through the Pi's AdGuard, as every LAN host does.
 - **The token**: [../docs/secrets.md](../docs/secrets.md) says where it
   lives and how to rotate it.
 - **Read [AGENTS.md](AGENTS.md) before changing anything here.**

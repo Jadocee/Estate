@@ -102,7 +102,7 @@ for run in "${runs[@]}"; do
   echo "== ${run}"
   out="${work}/${run}.out"
   rc=0
-  (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO \
+  (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO -u RENOVATE_REPO \
     ./scripts/validate.sh) >"${out}" 2>&1 || rc=$?
   if [[ -d "${work}/.standby-aside" ]]; then
     mv "${work}/.standby-aside" "${work}/standby"

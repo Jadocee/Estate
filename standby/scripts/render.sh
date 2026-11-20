@@ -24,7 +24,7 @@ LAN_IF LAN_SUBNET PI_LAN_IP STANDBY_LAN_IP DNS_VIP ROUTER_IP ADMIN_SUBNET DNS_CL
 # well as the gateway's validate.sh vms (its invariant 15).
 VM_HOSTS=""
 VM_CLIENT_IPS=""
-for v in VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST; do
+for v in VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST VM_RENOVATE_HOST; do
   eval "a=\${${v}-}"
   # shellcheck disable=SC2154  # a is assigned by the eval above
   [ -n "${a}" ] || continue

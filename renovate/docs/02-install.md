@@ -85,7 +85,26 @@ opens, or finds, the Dependency Dashboard issue, then proposes each pin
 with a release at least three days old, each as a pull request into `dev`.
 Nothing merges by itself.
 
-## 5. Changing things later
+## 5. On the gateway's dashboard
+
+The gateway's admin dashboard shows this VM's runs and what Renovate
+proposes, read over SSH every six hours (the gateway's docs/04-services.md,
+"Renovate on the dashboard"). Optional, and in three halves:
+
+1. On the Pi, `make renovate-key`, then `make renovate-key SHOW=1`, which
+   prints the line to copy.
+2. Here, that line as `GATEWAY_STATUS_KEY` in `.env`, then `make reload`:
+   the host step gives it to the account `renovate-status`, bound to
+   `scripts/status.sh` and nothing else.
+3. On the Pi, `VM_RENOVATE_HOST`, this VM's address, and
+   `RENOVATE_HOST_KEY`, the first two words of this VM's
+   `/etc/ssh/ssh_host_ed25519_key.pub`, then `make reload` there.
+
+`sudo make smoke` here proves the account and the document it prints, and
+the gateway's `make smoke` that the Pi reads it. A VM rebuilt has a new host
+key, which the Pi then refuses until `RENOVATE_HOST_KEY` is the new one.
+
+## 6. Changing things later
 
 - **A new checkout**, after `git pull`: `make reload`. A merged move of
   Renovate's own pin reaches the VM this way.

@@ -82,6 +82,31 @@ else
 fi
 rm -f "${candidate}"
 
+# --- the gateway's view ------------------------------------------------------
+# The gateway's dashboard reads this VM's state over SSH as renovate-status,
+# whose one authorized key is the Pi's, GATEWAY_STATUS_KEY, written with
+# restrict and as the key's command, scripts/status.sh: no terminal, no
+# forwarding, no agent, and whatever the Pi asks for, that script runs,
+# reading systemd and the proposals it keeps, no secret. The firewall
+# admits SSH from the Pi and the admin range alone already. A password of
+# '*' matches none, and, unlike a locked one, refuses no key whether or not
+# sshd uses PAM. Without the key the account keeps none, and nothing logs in
+# as it.
+status_home=/var/lib/renovate-status
+if ! getent passwd renovate-status >/dev/null; then
+  useradd --system --user-group --home-dir "${status_home}" --no-create-home --shell /bin/sh renovate-status
+fi
+usermod -p '*' renovate-status
+install -d -m 0755 -o root -g root "${status_home}" "${status_home}/.ssh"
+if [[ -n "${GATEWAY_STATUS_KEY:-}" ]]; then
+  printf 'restrict,command="%s" %s\n' "${ROOT}/scripts/status.sh" "${GATEWAY_STATUS_KEY}" |
+    install -T -m 0644 -o root -g root /dev/stdin "${status_home}/.ssh/authorized_keys"
+  echo "renovate-status takes the gateway's key, for scripts/status.sh alone."
+else
+  rm -f "${status_home}/.ssh/authorized_keys"
+  echo "renovate-status holds no key: GATEWAY_STATUS_KEY is empty, so the gateway's dashboard reads nothing here."
+fi
+
 # --- the operating system ----------------------------------------------------
 # Security updates applied unattended, and SSH by key alone once an account
 # that can sudo holds one: the estate's tools/host-baseline.sh, which every

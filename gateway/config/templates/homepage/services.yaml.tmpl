@@ -18,7 +18,8 @@
 # check-tags.sh, a release left off until it is three days old by its
 # registry's date (scripts/updates-summary.sh). The standby's two pins are the
 # gateway's, which CI holds them to, and make validate with failover on, so
-# its tile covers any standby too.
+# its tile covers any standby too. With the Renovate VM set, two tiles more:
+# its last run and what it proposes, from that VM, through the same file.
 #
 # Then every container the gateway runs, by its Compose service, with its
 # state from Docker through dashboard-socket-proxy; select a state for its
@@ -220,6 +221,41 @@
           display: dynamic-list
           mappings:
             items: personal
+            name: name
+            label: label
+            limit: 6
+    # end block
+    # Renovate's two, while its VM's address is set: its weekly run, and the
+    # pull requests it has open, from that VM's scripts/status.sh, which the
+    # same summary reads over SSH (scripts/updates-summary.sh).
+    # block requires: VM_RENOVATE_HOST
+    - Renovate:
+        description: Its weekly run, on the Renovate VM
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: list
+          mappings:
+            - field: renovate_state
+              label: Last run
+            - field: renovate_ended
+              label: Ended
+            - field: renovate_next
+              label: Next run
+            - field: renovate_open
+              label: Pull requests open
+            - field: renovate_awaiting
+              label: Awaiting approval
+    - Proposed:
+        description: Renovate's open pull requests into dev
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: renovate
             name: name
             label: label
             limit: 6
