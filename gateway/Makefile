@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
-        backup-push backup-verify check-tags cache-report schedule adguard-filters smoke client-env \
+        backup-push backup-verify check-tags cache-report schedule adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
         failover handover reclaim failover-status standby-sync geo secret-files renovate-key
@@ -79,8 +79,11 @@ logs: ## Follow logs for all services
 ps: ## Show service status and health
 	$(COMPOSE) ps
 
-adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent)
+adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the vacuum's rules
 	@./scripts/adguard-filters.sh
+
+vacuum-report: ## What the robot vacuum asked AdGuard, name by name, against vacuum.txt: make vacuum-report [DAYS=7]
+	@$(if $(DAYS),DAYS='$(DAYS)') ./scripts/adguard-filters.sh --report
 
 cache-report: ## Show who is using Squid and what the cache is actually saving
 	@./scripts/cache-report.sh

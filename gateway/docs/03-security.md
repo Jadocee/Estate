@@ -322,8 +322,10 @@ proposes each new release from packagecloud's arm64 index; its option names
 and its first pull are read against the template before the pin moves, and
 `make smoke` fails any other release installed, or one not held. The same list
 holds the host's other packages: Docker's engine, containerd and plugins at
-exact versions, held, and Debian's, nftables, keepalived, logrotate and the
-rest, at their floors, newer as unattended-upgrades brings them. The estate's
+exact versions, held, and Debian's, nftables, keepalived, logrotate, sshd and
+the rest, at their floors, the archive's newest builds when last raised,
+newer as unattended-upgrades brings them; the dashboard's Host packages tile
+names each floor the archive has passed (below). The estate's
 [docs/facts.md](../../docs/facts.md) lists every one.
 
 ## Geoblocking WireGuard
@@ -1305,6 +1307,22 @@ directories beside it, and writes what they report into `gw_dashboard_updates`,
 which Homepage mounts read-only and serves at `/updates/updates.json` as it does
 the CrowdSec summary.
 
+**Host packages, every host's, in one tile.** Debian's packages in
+`../tools/host-packages.txt` take floors, which `make reload` installs and
+`make smoke` fails a host under (above). The tile names each floor Debian's
+archive has passed, with the build that passed it: the same run of the
+summary runs `python3 ../tools/estate.py floors --json`, as the clone's owner,
+which reads trixie, its point updates and its security suite on amd64 and
+arm64 and counts a build only once both architectures have it, since a floor
+one of them cannot meet would stop that architecture's hosts at the packages
+step. `python3 tools/estate.py floors --write` raises the floors the tile
+names, in a commit like any pin's, and each host's next `make reload`
+installs them. Its indexes are kept in `/var/cache/gateway-floors`, that
+user's, and asked again only whether they changed, so the main suite's
+10 MB an architecture is fetched again at a point release alone. Renovate
+cannot do this: its deb datasource asks for `Packages.gz`, which the security
+suite does not publish (`renovate.json5`).
+
 - **Three days, by the registry's date.** A release counts from the date its
   registry gives it: Docker Hub's last push of the tag, the image's own
   creation time on GHCR, and a Go module's publication by its proxy. One
@@ -1325,8 +1343,10 @@ the CrowdSec summary.
 - **It asks nothing new.** The same public endpoints `make check-tags` asks,
   with no credential: Docker Hub's tag listing, GHCR's anonymous token and
   manifests, the Go module proxy for the Traefik plugin and, for one media pin,
-  GitHub's raw files. Docker Hub's pull limit counts manifest requests to its
-  registry, which none of this makes.
+  GitHub's raw files; and for the floors, Debian's archive at
+  `deb.debian.org`, which media's check reads for Chromium too. Docker
+  Hub's pull limit counts manifest requests to its registry, which none of
+  this makes.
 
 A checkout that is missing, a check that fails or runs past ten minutes, and
 a check-tags.sh that predates `--json` or `--min-age` each show on that

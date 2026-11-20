@@ -7748,6 +7748,65 @@ if [[ -f "${FILTERS}" ]]; then
   fi
 fi
 
+# The robot vacuum's rules (docs/09-iot.md §8.3), asked of adguard-filters.sh
+# as make reload asks it, which refuses a vacuum.txt it cannot write rules
+# from and an address that is not four plain numbers. Where the address may
+# be is judged here: on LAN_SUBNET or IOT_SUBNET, where AdGuard meets the
+# robot by its own address, and at none of the estate's own, whose lookups
+# the rules would cut to Roborock's and the time servers'. Inside
+# ADMIN_SUBNET the robot would pass admin-only too.
+if ! vacuum_rules="$(./scripts/adguard-filters.sh --print-rules 2>&1)"; then
+  bad "the vacuum's rules cannot be written: ${vacuum_rules}"
+elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
+  pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
+elif ! placed="$(IOT_VACUUM_HOST="${IOT_VACUUM_HOST}" LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" \
+                 DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'VACPY'
+import ipaddress, os
+
+env = os.environ
+host = ipaddress.ip_address(env["IOT_VACUUM_HOST"])
+out = []
+nets = {}
+for name in ("LAN_SUBNET", "IOT_SUBNET", "ADMIN_SUBNET"):
+    try:
+        nets[name] = ipaddress.ip_network(env.get(name, ""), strict=False) if env.get(name) else None
+    except ValueError:
+        nets[name] = None
+home = [n for n in ("IOT_SUBNET", "LAN_SUBNET") if nets[n] is not None and host in nets[n]]
+if not home:
+    out.append("FAIL IOT_VACUUM_HOST %s is a host of neither LAN_SUBNET nor IOT_SUBNET - AdGuard meets the "
+               "robot by its own address, on one of the two, and the rules would name no device" % host)
+elif host in (nets[home[0]].network_address, nets[home[0]].broadcast_address):
+    out.append("FAIL IOT_VACUUM_HOST %s is the network or broadcast address of %s" % (host, home[0]))
+if nets["ADMIN_SUBNET"] is not None and host in nets["ADMIN_SUBNET"]:
+    out.append("FAIL IOT_VACUUM_HOST %s is inside ADMIN_SUBNET %s - membership of that range is the "
+               "credential chain-admin accepts, and an appliance is no administrator" % (host, nets["ADMIN_SUBNET"]))
+for name in ("PI_LAN_IP", "ROUTER_IP", "DNS_VIP", "STANDBY_LAN_IP", "PROXMOX_HOST") + tuple(env["VMS"].split()):
+    try:
+        if env.get(name) and ipaddress.ip_address(env[name]) == host:
+            out.append("FAIL IOT_VACUUM_HOST is %s's address, %s - the rules would refuse that host every name "
+                       "but Roborock's and the time servers'" % (name, host))
+    except ValueError:
+        pass
+if not out:
+    out.append("OK %s" % (home[0] if home else ""))
+print("\n".join(out))
+VACPY
+)"; then
+  bad "the vacuum's address could not be judged - unverified, not passed"
+elif [[ "${placed}" == OK* ]]; then
+  pass "the vacuum's rules are written for IOT_VACUUM_HOST ${IOT_VACUUM_HOST}, a host of ${placed#OK } and none of the estate's own, which may resolve $(grep -c '^@@||' <<<"${vacuum_rules}") names of vacuum.txt and those under them"
+  if [[ "${placed#OK }" == LAN_SUBNET && -n "${IOT_SUBNET:-}" ]]; then
+    note "the vacuum is on the LAN, not the IoT network: docs/09-iot.md section 8.2 moves it, and IOT_VACUUM_HOST with it"
+  fi
+else
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && bad "${line#FAIL }"
+  done <<<"${placed}"
+fi
+
 # ---------------------------------------------------------------------------
 # The diagrams are documentation that can break silently. A mermaid block that
 # does not parse renders as a red error box on GitHub, and a diagram naming a

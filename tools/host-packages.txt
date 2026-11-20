@@ -12,9 +12,14 @@
 #          hand moves it. Renovate proposes each move (renovate.json5), and
 #          the next make reload on each host takes it.
 #          debian: the host's own archive, Debian's or Raspberry Pi OS's. The
-#          version is a floor (>=), trixie's release when it was written,
-#          without a rebuild's +bN, which differs between amd64 and arm64;
-#          unattended-upgrades keeps each above it (tools/host-baseline.sh).
+#          version is a floor (>=): the archive's newest build when it was
+#          last raised, in trixie, its point updates or its security suite,
+#          on amd64 and arm64 both, without a rebuild's +bN, which differs
+#          between them. unattended-upgrades keeps each host above it
+#          (tools/host-baseline.sh), make reload upgrades a host under it,
+#          and make smoke fails one. python3 tools/estate.py floors names
+#          each the archive has passed, as the dashboard's Host packages tile
+#          does, and with --write raises them.
 # hosts    the directories that run it, comma-separated, or all
 # when     only while that variable is set in the host's .env
 # by       installed by that step of setup.sh, not the packages step, which
@@ -38,6 +43,9 @@ debian   make                                >=4.4.1-2                      all
 debian   nftables                            >=1.1.3-1                      all
 debian   python3                             >=3.13.5-1                     all
 debian   sudo                                >=1.9.16p2-3+deb13u2           all
+debian   openssh-server                      >=1:10.0p1-7+deb13u4           all
+debian   unattended-upgrades                 >=2.12                         all
+debian   util-linux                          >=2.41.5-0+deb13u1             all
 debian   python3-yaml                        >=6.0.2-1                      gateway,standby,media,apps
 debian   bind9-dnsutils                      >=1:9.20.30-1~deb13u1          gateway,standby
 debian   openssl                             >=3.5.7-1~deb13u3              gateway,standby

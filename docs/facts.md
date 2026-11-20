@@ -113,6 +113,9 @@ unattended-upgrades brings it.
 | nftables | debian | `>=1.1.3-1` | all | packages step |
 | python3 | debian | `>=3.13.5-1` | all | packages step |
 | sudo | debian | `>=1.9.16p2-3+deb13u2` | all | packages step |
+| openssh-server | debian | `>=1:10.0p1-7+deb13u4` | all | packages step |
+| unattended-upgrades | debian | `>=2.12` | all | packages step |
+| util-linux | debian | `>=2.41.5-0+deb13u1` | all | packages step |
 | python3-yaml | debian | `>=6.0.2-1` | gateway, standby, media, apps | packages step |
 | bind9-dnsutils | debian | `>=1:9.20.30-1~deb13u1` | gateway, standby | packages step |
 | openssl | debian | `>=3.5.7-1~deb13u3` | gateway, standby | packages step |

@@ -33,6 +33,15 @@
 # §13): its directory is not checked and its pins are in no figure, so the
 # totals are this Pi's and the VMs' it fronts.
 #
+# The Host packages tile: each of Debian's floors in ../tools/host-packages.txt
+# that the archive has a newer build of, on both architectures the hosts run,
+# from the estate's own python3 tools/estate.py floors --json, as the
+# checkout's owner too. Its indexes are kept in /var/cache/gateway-floors,
+# that user's, and asked again only whether they changed, so the main suite's
+# 10 MB each is fetched again at a point release alone. A floor listed there
+# is one tools/estate.py floors --write raises, and make reload on each host
+# then installs.
+#
 # Renovate's tiles, while .env names its VM: its weekly run and what it
 # proposes, from the VM's scripts/status.sh, read over SSH as renovate-status
 # with RENOVATE_STATUS_KEY, trusting no host key but RENOVATE_HOST_KEY. That
@@ -136,6 +145,53 @@ def read(host, work):
 RENOVATE_FIELDS = ("renovate_state", "renovate_ended", "renovate_next", "renovate_open", "renovate_awaiting")
 
 
+def newer(name, floor, build):
+    """A floor the archive has passed, its build cut, at a separator, to what
+    differs from the floor where the tile has no room for all of it."""
+    label = build.split(":", 1)[-1]
+    if len(name) + len(label) > WIDTH:
+        base = floor.split(":", 1)[-1]
+        same = 0
+        while same < min(len(base), len(label)) and base[same] == label[same]:
+            same += 1
+        cut = max(label.rfind(c, 0, same) for c in "-+~.")
+        if cut > 0:
+            label = "\u2026" + label[cut:]
+    return row(name, label)
+
+
+def floors(work):
+    """The Host packages tile's rows, and whether the check ran."""
+    def text(suffix):
+        try:
+            return open(os.path.join(work, "floors" + suffix), encoding="utf-8", errors="replace").read().strip()
+        except OSError:
+            return ""
+    if text(".why"):
+        return [row("Not checked", text(".why"))], False
+    rc = text(".rc")
+    try:
+        doc = json.loads(text(".json"))
+        if not isinstance(doc, dict) or doc.get("version") != 1:
+            raise ValueError
+    except ValueError:
+        err = (text(".err").splitlines() or ["exit status " + (rc or "unknown")])[-1]
+        print("floors: not checked, %s" % ("estate.py ran past ten minutes" if rc == "124" else err[:200]),
+              file=sys.stderr)
+        return [row("Not checked", "timed out" if rc == "124" else "check failed")], False
+    if doc.get("error"):
+        print("floors: %s" % str(doc["error"])[:200], file=sys.stderr)
+        return [row("Not checked", "archive not read")], False
+    rows = [row(str(a.get("package") or "?"), "above the archive") for a in doc.get("above") or []
+            if isinstance(a, dict)]
+    rows += [newer(str(b.get("package") or "?"), str(b.get("floor") or ""), str(b.get("archive") or "?"))
+             for b in doc.get("behind") or [] if isinstance(b, dict)]
+    if len(rows) > ROWS:
+        rows = rows[:ROWS - 1] + [row("and %d more" % (len(rows) - ROWS + 1), "estate.py floors")]
+    count = doc.get("floors") if isinstance(doc.get("floors"), int) else 0
+    return rows or [row("At Debian's newest", "%d floors" % count)], True
+
+
 def when(raw):
     """A time the VM gave, in this host's zone, short for a tile; a dash for
     none or for anything that is not one."""
@@ -209,6 +265,7 @@ if mode == "seed":
     doc = {"generated": iso(now), "available": DASH, "major": DASH, "unchecked": DASH}
     doc.update({h: [{"name": "Not checked yet", "label": ""}] for h in HOSTS})
     doc.update({k: DASH for k in RENOVATE_FIELDS}, renovate=[{"name": "Not read yet", "label": ""}])
+    doc["floors"] = [{"name": "Not checked yet", "label": ""}]
 else:
     work, fronted, watched = sys.argv[4], set(sys.argv[5].split()), sys.argv[6] == "1"
     doc = {"generated": iso(now)}
@@ -245,6 +302,8 @@ else:
         if len(rows) > ROWS:
             rows = rows[:ROWS - 1] + [row("and %d more" % (len(rows) - ROWS + 1), "make check-tags")]
         doc[host] = rows or [row("Up to date", "%d pins" % len(pins))]
+    doc["floors"], checked = floors(work)
+    unchecked += not checked
     doc.update({"available": "{:,}".format(available), "major": "{:,}".format(major),
                 "unchecked": "{:,}".format(unchecked)})
     fields, rows = renovate(work) if watched else ({k: DASH for k in RENOVATE_FIELDS}, [row("No VM yet", "not set")])
@@ -303,6 +362,24 @@ for vm in media apps personal; do
   repo_var="${vm^^}_REPO"
   check "${vm}" "${!repo_var:-${ROOT}/../${vm}}" &
 done
+
+# Debian's floors, from the estate's tool beside this directory, as the owner
+# of the clone it is in, in a cache of that user's.
+floors() {
+  local tool="${ROOT}/../tools/estate.py" cache=/var/cache/gateway-floors owner rc
+  if [[ ! -f "${tool}" ]]; then
+    echo "no tools/estate.py" >"${work}/floors.why"
+    return 0
+  fi
+  owner="$(stat -c '%u:%g' "${ROOT}/..")"
+  install -d -m 0700 -o "${owner%:*}" -g "${owner#*:}" "${cache}"
+  timeout 600 setpriv --reuid="${owner%:*}" --regid="${owner#*:}" --clear-groups --no-new-privs \
+    env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 HOME=/nonexistent \
+    python3 -I "${tool}" floors --json --cache "${cache}" \
+    </dev/null >"${work}/floors.json" 2>"${work}/floors.err" && rc=0 || rc=$?
+  echo "${rc}" >"${work}/floors.rc"
+}
+floors &
 
 # Renovate's VM, while .env names it, its host key and this Pi's key, all
 # three: the key written for ssh alone, at 600, gone with the run.

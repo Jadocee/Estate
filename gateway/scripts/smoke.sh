@@ -695,6 +695,20 @@ AGHPY
           esac
         done <<<"${verdict}"
       fi
+      # The robot vacuum's rules, which make reload writes from IOT_VACUUM_HOST
+      # and vacuum.txt: held as those give them, and applied (docs/09-iot.md
+      # §8.3). A check that says nothing while the vacuum is named failed.
+      said=0
+      while IFS= read -r line; do
+        case "${line}" in
+          OK*)   pass "AdGuard: ${line#OK    }"; said=1 ;;
+          FAIL*) bad "AdGuard: ${line#FAIL  }"; said=1 ;;
+          note*) note "AdGuard: ${line#note  }"; said=1 ;;
+        esac
+      done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
+      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}" ]]; then
+        bad "AdGuard: the vacuum's rules were not checked - ./scripts/adguard-filters.sh --check says why"
+      fi
     fi
     rm -rf "${agh_dir}"
   fi

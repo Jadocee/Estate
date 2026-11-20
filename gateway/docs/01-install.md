@@ -1406,7 +1406,7 @@ ahead of the code.
    with a `$` — and run:
 
    ```bash
-   make adguard-filters                # the default blocklists
+   make adguard-filters                # the default blocklists, and the vacuum's rules once IOT_VACUUM_HOST names it (09-iot.md §8.3)
    sudo ./scripts/failover-setup.sh    # with failover on: keeps keepalived's probe names out of the query log and statistics
    make smoke                          # its DNS lines should pass now
    ```

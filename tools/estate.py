@@ -27,18 +27,35 @@
                                       hosts' docker-compose-plugin pin names,
                                       at that release's own checksum; Renovate
                                       runs it after moving a pin
+    tools/estate.py floors [--write] [--json] [--cache DIR]
+                                      Debian's floors in tools/host-packages.txt
+                                      against Debian's archive, trixie, its
+                                      point updates and its security suite, on
+                                      both architectures the hosts run: name
+                                      each floor under the archive's newest
+                                      build, or with --write raise it there;
+                                      fail one the archive cannot meet. --json
+                                      is the dashboard's, and --cache keeps
+                                      each index to ask again only whether it
+                                      changed. It asks the network, so check
+                                      does not run it
     tools/estate.py check             all six checks, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
 annotation on its line; a warning is printed in the log alone.
 """
 import base64
+import datetime
+import functools
 import hashlib
+import json
+import lzma
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -58,6 +75,16 @@ KEY_FINGERPRINTS = {
 # Docker releases these three together, at one version.
 ENGINE = ("docker-ce", "docker-ce-cli", "docker-ce-rootless-extras")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
+# What the hosts' Debian packages come from: trixie as its last point release
+# left it, its point updates, and its security suite, each on the two
+# architectures the hosts run, the Pis' arm64 and the VMs' amd64. Raspberry
+# Pi OS adds an archive of its own, which rebuilds none of these packages.
+DEBIAN_SUITES = (
+    ("trixie", "https://deb.debian.org/debian/dists/trixie/main/binary-%s/Packages.xz"),
+    ("trixie-updates", "https://deb.debian.org/debian/dists/trixie-updates/main/binary-%s/Packages.xz"),
+    ("trixie-security", "https://deb.debian.org/debian-security/dists/trixie-security/main/binary-%s/Packages.xz"),
+)
+DEBIAN_ARCHES = ("amd64", "arm64")
 ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
 # Pages that record what was so on a date rather than what is so now. A
@@ -657,6 +684,179 @@ def cmd_packages():
               % (rel, len(entries), sum(1 for e in entries if e["rel"] == "=")))
 
 
+def _order(c):
+    """dpkg's weight of one character of a version: '~' below the end, letters
+    below everything else (lib/dpkg/version.c, order())."""
+    if c == "~":
+        return -1
+    if c.isdigit() or not c:
+        return 0
+    if c.isalpha():
+        return ord(c)
+    return ord(c) + 256
+
+
+def _verrevcmp(a, b):
+    """dpkg's comparison of two upstream versions or two revisions
+    (lib/dpkg/version.c, verrevcmp())."""
+    i = j = 0
+    while i < len(a) or j < len(b):
+        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
+            ac = _order(a[i]) if i < len(a) else 0
+            bc = _order(b[j]) if j < len(b) else 0
+            if ac != bc:
+                return ac - bc
+            i, j = i + 1, j + 1
+        while i < len(a) and a[i] == "0":
+            i += 1
+        while j < len(b) and b[j] == "0":
+            j += 1
+        first = 0
+        while i < len(a) and a[i].isdigit() and j < len(b) and b[j].isdigit():
+            first = first or ord(a[i]) - ord(b[j])
+            i, j = i + 1, j + 1
+        if i < len(a) and a[i].isdigit():
+            return 1
+        if j < len(b) and b[j].isdigit():
+            return -1
+        if first:
+            return first
+    return 0
+
+
+def deb_compare(a, b):
+    """Below zero, zero or above as Debian version a sorts below, with or
+    above b, as dpkg --compare-versions does."""
+    def split(v):
+        epoch, _, rest = v.partition(":") if ":" in v else ("0", "", v)
+        upstream, _, revision = rest.rpartition("-") if "-" in rest else (rest, "", "")
+        return int(epoch), upstream, revision
+    ea, ua, ra = split(a)
+    eb, ub, rb = split(b)
+    return (ea - eb) or _verrevcmp(ua, ub) or _verrevcmp(ra, rb)
+
+
+def unrebuilt(ver):
+    """A version without a rebuild's +bN, which differs between amd64 and
+    arm64 and which the source's own build sorts below."""
+    return re.sub(r"\+b\d+$", "", ver)
+
+
+def fetch_index(url, cache):
+    """One Packages.xz, decompressed. With a cache directory, kept there with
+    its ETag and asked again only whether it changed."""
+    key = hashlib.sha256(url.encode()).hexdigest()[:24]
+    body = meta = None
+    req = urllib.request.Request(url, headers={"User-Agent": "selfhost-estate-floors/1"})
+    if cache:
+        body, meta = cache / (key + ".xz"), cache / (key + ".etag")
+        if body.is_file() and meta.is_file():
+            req.add_header("If-None-Match", meta.read_text(encoding="ascii").strip())
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read(64 * 1024 * 1024)
+            etag = r.headers.get("ETag") or ""
+    except urllib.error.HTTPError as e:
+        if e.code != 304 or not body:
+            raise
+        raw, etag = body.read_bytes(), None
+    data = lzma.decompress(raw)
+    if cache and etag:
+        tmp = cache / (key + ".tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(body)
+        meta.write_text(etag, encoding="ascii")
+    return data.decode("utf-8", "replace")
+
+
+def archive_newest(wanted, cache):
+    """Each wanted package's newest build in DEBIAN_SUITES that every one of
+    DEBIAN_ARCHES has, without a rebuild's +bN: what a floor can be raised to
+    with every host still able to meet it."""
+    per_arch = {a: {} for a in DEBIAN_ARCHES}
+    for arch in DEBIAN_ARCHES:
+        for _, url in DEBIAN_SUITES:
+            pkg = None
+            for line in fetch_index(url % arch, cache).split("\n"):
+                if line.startswith("Package: "):
+                    pkg = line[9:].strip()
+                elif line.startswith("Version: ") and pkg in wanted:
+                    ver = unrebuilt(line[9:].strip())
+                    have = per_arch[arch].get(pkg)
+                    if have is None or deb_compare(ver, have) > 0:
+                        per_arch[arch][pkg] = ver
+                elif not line:
+                    pkg = None
+    out = {}
+    for pkg in wanted:
+        vers = [per_arch[a].get(pkg) for a in DEBIAN_ARCHES]
+        if all(vers):
+            out[pkg] = min(vers, key=functools.cmp_to_key(deb_compare))
+    return out
+
+
+def cmd_floors(write, as_json, cache):
+    rel = "tools/host-packages.txt"
+    floors = [e for e in host_packages() if e["src"] == "debian"]
+    if cache:
+        cache = pathlib.Path(cache)
+        cache.mkdir(parents=True, exist_ok=True)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    try:
+        newest = archive_newest({e["pkg"] for e in floors}, cache)
+    except (OSError, ValueError, lzma.LZMAError) as exc:
+        if as_json:
+            print(json.dumps({"version": 1, "checked": now, "error": "the archive was not read: %s" % exc}))
+        report("error", rel, 1, "Debian's archive was not read: %s" % exc)
+        return
+    behind, above, current = [], [], 0
+    for e in floors:
+        have = newest.get(e["pkg"])
+        if have is None:
+            report("error", rel, e["line"], "%s is in no index of %s for %s" % (
+                e["pkg"], ", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES)))
+            above.append({"package": e["pkg"], "floor": e["ver"], "archive": None})
+        elif deb_compare(e["ver"], have) > 0:
+            report("error", rel, e["line"], "%s's floor, %s, is above the archive's newest build on every "
+                   "architecture, %s, so no host can meet it" % (e["pkg"], e["ver"], have))
+            above.append({"package": e["pkg"], "floor": e["ver"], "archive": have})
+        elif deb_compare(e["ver"], have) < 0:
+            behind.append(dict(e, archive=have))
+        else:
+            current += 1
+    # One package listed for two sets of hosts, keepalived's way, is one
+    # move: its lines rise together.
+    names = sorted({b["pkg"] for b in behind})
+    if as_json:
+        print(json.dumps({"version": 1, "checked": now, "error": None, "floors": len({e["pkg"] for e in floors}),
+                          "behind": [{"package": n, "floor": next(b["ver"] for b in behind if b["pkg"] == n),
+                                      "archive": newest[n]} for n in names],
+                          "above": above}, sort_keys=True))
+        return
+    if write and behind:
+        lines = PACKAGES.read_text(encoding="utf-8").split("\n")
+        for b in behind:
+            raw = lines[b["line"] - 1]
+            m = re.search(r"(>=%s)(\s+)" % re.escape(b["ver"]), raw)
+            new = ">=" + b["archive"]
+            pad = max(1, len(m.group(1)) + len(m.group(2)) - len(new))
+            lines[b["line"] - 1] = raw[:m.start()] + new + " " * pad + raw[m.end():]
+        PACKAGES.write_text("\n".join(lines), encoding="utf-8")
+    for n in names:
+        b = next(x for x in behind if x["pkg"] == n)
+        print("%-6s  %-18s %s -> %s" % ("raised" if write else "behind", n, b["ver"], b["archive"]))
+    where = "%s on %s" % (", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES))
+    if write and behind:
+        print("OK    %s: %d floors raised to the archive's newest build in %s; make reload on each host "
+              "installs them" % (rel, len(names), where))
+    elif behind:
+        print("OK    %s: %d of Debian's %d floors under the archive's newest build in %s: python3 "
+              "tools/estate.py floors --write raises them" % (rel, len(names), len({e["pkg"] for e in floors}), where))
+    elif not above:
+        print("OK    %s: every one of Debian's %d floors at the archive's newest build in %s"
+              % (rel, len({e["pkg"] for e in floors}), where))
+
+
 def cmd_sync_compose():
     plugin = next((e for e in host_packages() if e["pkg"] == "docker-compose-plugin"), None)
     if not plugin:
@@ -685,7 +885,7 @@ def cmd_sync_compose():
 
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "diagrams", "digests", "packages",
-                                   "sync-local-tags", "sync-compose", "check"):
+                                   "sync-local-tags", "sync-compose", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -705,6 +905,12 @@ def main(argv):
         cmd_sync_local_tags()
     if cmd == "sync-compose":
         cmd_sync_compose()
+    if cmd == "floors":
+        args = argv[1:]
+        cache = args[args.index("--cache") + 1] if "--cache" in args[:-1] else None
+        cmd_floors("--write" in args, "--json" in args, cache)
+        if "--json" in args:
+            return 0
     for w in warnings:
         print("WARN  " + w)
     for p in problems:
