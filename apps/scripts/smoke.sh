@@ -613,7 +613,7 @@ fi
 
 # changedetection.io's API takes its key while the access-token check in its
 # Settings is ticked, as it is on a new datastore; unticked, it takes any
-# request at all (api/auth.py at 0.70.3).
+# request at all (api/auth.py at 0.70.4).
 if [[ -n "${published[changedetection]:-}" ]]; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_APPS_HOST}:${published[changedetection]}/api/v1/watch")"
   case "${code}" in

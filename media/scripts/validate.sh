@@ -1996,7 +1996,7 @@ if agent is not None:
              " the pair's files, nothing more")
     # Set to false, the agent itself refuses actions and the shell from any
     # hub; unset, it does what the hub asks (internal/cli/agent_command.go at
-    # v11.4.3).
+    # v11.5.0).
     want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
                 "DOZZLE_KEY": "/run/dozzle-pair/key.pem", "DOZZLE_ENABLE_ACTIONS": "false",
                 "DOZZLE_ENABLE_SHELL": "false"}

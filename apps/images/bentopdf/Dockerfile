@@ -8,7 +8,7 @@
 # together, with the packages that release names. bentopdfteam is the Docker
 # Hub account upstream publishes to, with the digests of
 # ghcr.io/alam00000/bentopdf-simple; bentopdf/bentopdf-simple stopped at 1.x.
-FROM docker.io/bentopdfteam/bentopdf-simple:2.8.11@sha256:3bbab98791694b77bc70ab03bf1b2ea89e568a75ef172c27d95cbdbdf810038f AS upstream
+FROM docker.io/bentopdfteam/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44 AS upstream
 
 # The site stage unpacks and rewrites; the image is upstream's with only the
 # files that stage added or changed copied over it, so no tarball is a layer.
@@ -18,7 +18,7 @@ FROM upstream AS site
 # replaces jsDelivr's in every address its scripts load from.
 ARG ORIGIN
 
-# The PDF engines (src/js/utils/wasm-provider.ts at 2.8.11).
+# The PDF engines (src/js/utils/wasm-provider.ts at 2.8.12).
 ADD --checksum=sha256:cd093f8824761031cae51a5f4f7b47e34030e7a000e09030b7871a11a52e73a0 https://registry.npmjs.org/@bentopdf/pymupdf-wasm/-/pymupdf-wasm-0.11.16.tgz /tmp/npm/@bentopdf/pymupdf-wasm@0.11.16.tgz
 ADD --checksum=sha256:b6f60fa98798d422f9eee421134c158bb8840fb705b6f3e1a29bf1f9dcd983f3 https://registry.npmjs.org/@bentopdf/gs-wasm/-/gs-wasm-0.1.1.tgz /tmp/npm/@bentopdf/gs-wasm@0.1.1.tgz
 ADD --checksum=sha256:5ab11947165b4e19111931f30593528f73253c09732f5f3deb4608fd524574de https://registry.npmjs.org/coherentpdf/-/coherentpdf-2.5.5.tgz /tmp/npm/coherentpdf@2.5.5.tgz
@@ -30,7 +30,7 @@ ADD --checksum=sha256:ba584355515eaff877552022853c0e71f2cb70466e759d1d6940484929
 ADD --checksum=sha256:c9bddf2e2f0a214ac7918f3f4a3caf45e09ce8674fe26662ae7787ac8927f7bb https://registry.npmjs.org/@tesseract.js-data/eng/-/eng-1.0.0.tgz /tmp/npm/@tesseract.js-data/eng.tgz
 
 # The editor: EmbedPDF's PDFium and the Noto fonts it falls back to, every
-# weight of each script (src/js/config/editor-fonts.ts at 2.8.11).
+# weight of each script (src/js/config/editor-fonts.ts at 2.8.12).
 ADD --checksum=sha256:ba712c7734292b0196d3530eac89fc067a38d9604679c0ea0acce84121db7173 https://registry.npmjs.org/@embedpdf/pdfium/-/pdfium-2.9.1.tgz /tmp/npm/@embedpdf/pdfium@2.9.1.tgz
 ADD --checksum=sha256:474d091abd00f943422546462277ad3a3f29fdb4f44019a575888d5d8b763f18 https://registry.npmjs.org/@embedpdf/fonts-latin/-/fonts-latin-1.0.0.tgz /tmp/npm/@embedpdf/fonts-latin@1.0.0.tgz
 ADD --checksum=sha256:589e6a5f2168430b4ae5a46bfdc4606f1798f5c06be5a2369ab89f75b804a0ad https://registry.npmjs.org/@embedpdf/fonts-sc/-/fonts-sc-1.0.0.tgz /tmp/npm/@embedpdf/fonts-sc@1.0.0.tgz
@@ -41,7 +41,7 @@ ADD --checksum=sha256:6877696b89128ba8c488c96456f80dc0a5154d6ea9530148e0ba515fb6
 ADD --checksum=sha256:af0780c63bf2058337fddce3059722811f992137e66537383881a0da3923aac2 https://registry.npmjs.org/@embedpdf/fonts-hebrew/-/fonts-hebrew-1.0.0.tgz /tmp/npm/@embedpdf/fonts-hebrew@1.0.0.tgz
 
 # The Noto fonts its OCR writes a text layer in and its editors draw text
-# with, one for each script (assets/font-loader-*.js at 2.8.11), which it
+# with, one for each script (assets/font-loader-*.js at 2.8.12), which it
 # asks rawcdn.githack.com for at two commits of googlefonts' noto-cjk and
 # noto-fonts (SIL Open Font License 1.1). The same files at the same
 # commits, from GitHub's raw host, 67 MB.

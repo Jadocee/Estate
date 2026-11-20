@@ -185,7 +185,7 @@ done
 # began with. That is the copy this backup means to take; 2 is a failure.
 # PrivateBin writes each paste once, and changedetection.io replaces its
 # JSON by renaming a whole new file over it (save_json_atomic,
-# store/file_saving_datastore.py at 0.70.3), so neither is read half-written.
+# store/file_saving_datastore.py at 0.70.4), so neither is read half-written.
 tar_rc=0
 tar -C "${CONFIG_ROOT}" "${tar_excludes[@]}" \
     --no-wildcards --exclude-from="${stage}/live.list" \

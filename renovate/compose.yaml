@@ -11,7 +11,7 @@ services:
   renovate:
     # Moved by Renovate itself, like any other pin here, through
     # renovate.json5's Compose manager.
-    image: ghcr.io/renovatebot/renovate:44.252.8@sha256:be84f632bdf6c89a1cf8bc611056ff43ec944dd80617fd93c6039577102e79c7
+    image: ghcr.io/renovatebot/renovate:44.255.2@sha256:220e3d5fef67369d6c3c20676a62095d097002e0ca10a97396c24b8800b0ee20
     profiles: [job]
     init: true
     # Docker's default bridge, which the firewall lets reach the resolvers'
@@ -40,7 +40,7 @@ services:
       # fetches only what changed. Nothing in it needs a backup.
       - cache:/tmp/renovate
       # Its clone of the repository, whose remote carries the token
-      # (lib/util/git/url.ts at 44.252.8), in memory alone: Renovate clones
+      # (lib/util/git/url.ts at 44.255.2), in memory alone: Renovate clones
       # under repos/ (lib/workers/global/index.ts L97-L101) and deletes the
       # clone as each run ends (lib/workers/repository/index.ts L204-L210),
       # and a run killed partway, or a VM that loses power, takes it with

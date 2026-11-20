@@ -42,15 +42,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    built with none: upstream's worker serves bentopdf.com alone, since
    2.8.9. So here a signature whose chain must be fetched fails, as does
    every timestamp, the page's own Content-Security-Policy refusing the
-   direct request. Read in the code at 2.8.8, 2.8.10 and 2.8.11, not run in
-   a browser; until 2026-10-22 these docs said both were reached. BentoPDF's
-   first Office conversion downloads some 77 MB through the Pi, cached a
-   year after. SearXNG fetches every thumbnail itself, but a map a member
-   opens loads its tiles from `tile.openstreetmap.org`, sent the search
-   page's origin; a video or track a member opens plays from its provider's
-   site; and a Music results page fetches its Wikimedia Commons audio as it
-   shows: read in the pinned image's templates and scripts, not seen in a
-   browser.
+   direct request. Read in the code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not
+   run in a browser; until 2026-10-22 these docs said both were reached.
+   BentoPDF's first Office conversion downloads some 77 MB through the Pi,
+   cached a year after. SearXNG fetches every thumbnail itself, but a map a
+   member opens loads its tiles from `tile.openstreetmap.org`, sent the
+   search page's origin; a video or track a member opens plays from its
+   provider's site; and a Music results page fetches its Wikimedia Commons
+   audio as it shows: read in the pinned image's templates and scripts, not
+   seen in a browser.
 4. **SearXNG's one-click OpenSearch add and the address bar's suggestions
    fail behind forward auth.** Firefox fetches an OpenSearch description and
    suggestions without the page's cookies, so the outpost answers each with

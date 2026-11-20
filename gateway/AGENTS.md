@@ -625,7 +625,7 @@ updates that row in the same commit.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.8.2 source, every Vector key against 0.61,
-  every Dozzle key against v11.4.3's `internal/cli/args.go`, the CrowdSec agent's against
+  every Dozzle key against v11.5.0's `internal/cli/args.go`, the CrowdSec agent's against
   v1.8.2, Authentik's forward-auth surface against 2026.8.5, every Unbound
   option against 1.26.2, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy

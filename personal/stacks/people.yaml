@@ -9,7 +9,7 @@ x-hardening: &hardening
 x-monica: &monica
   # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
   # beta upstream abandoned, with its sign-up bypass.
-  image: docker.io/library/monica:4.1.2-apache@sha256:9319157715ef21ce4206b7efcc66a74ce4ae0eed8859905e69e1be6105e4ecef
+  image: docker.io/library/monica:4.1.2-apache@sha256:4e39d3401ebae1bb95393d7d79bbfebade3e2573cda6f86a86fce2c8c5f68053
   profiles: [people]
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
   # fails as any other account, so the image's own account it is, and its
