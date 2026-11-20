@@ -56,8 +56,13 @@ usermod -aG docker <you>          # then log out and in again
 ## 2. The gateway side
 
 Install the gateway first: this VM is reached through it alone, and its
-routes, Authentik and DNS are in place before anything here answers. On a
-gateway pulled since 2026-10-09 the apps VM's side is already there:
+routes, Authentik and DNS are in place before anything here answers. On the
+Pi, set the gateway's `VM_APPS_HOST` to this VM's address and its
+`APPS_PROFILES` to a copy of `COMPOSE_PROFILES` here, then `make reload`
+there: the gateway ships its VMs' addresses empty, and while this one is, it
+routes nothing here and watches none of it (the gateway's
+docs/08-proxmox.md, section 13). With the address set, on a gateway pulled
+since 2026-10-09, the apps VM's side is there:
 
 - **Seven routes**, one per service, in its
   `config/templates/traefik/dynamic/apps.yaml.tmpl`: `search`, `pdf`,

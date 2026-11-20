@@ -29,8 +29,11 @@
 #                               404 for one written later, so host-prep.sh
 #                               makes sure the file is there first
 #
-# A checkout that is missing, or whose check fails, shows as not checked, with
-# why, and the rest are written all the same. The file is replaced by a rename,
+# A VM whose address .env leaves empty is not set up yet (docs/08-proxmox.md
+# §13): its directory is not checked and its pins are in no figure, so the
+# totals are this Pi's and the VMs' it fronts. A checkout that is missing, or
+# whose check fails, shows as not checked, with why, and the rest are written
+# all the same. The file is replaced by a rename,
 # never rewritten in place, so Homepage serves either the old summary or the
 # new one, never half of one.
 set -euo pipefail
@@ -125,10 +128,13 @@ if mode == "seed":
     doc = {"generated": iso(now), "available": DASH, "major": DASH, "unchecked": DASH}
     doc.update({h: [{"name": "Not checked yet", "label": ""}] for h in HOSTS})
 else:
-    work = sys.argv[4]
+    work, fronted = sys.argv[4], set(sys.argv[5].split())
     doc = {"generated": iso(now)}
     available = major = unchecked = waiting = 0
     for host in HOSTS:
+        if host not in fronted:
+            doc[host] = [row("No VM yet", "not set")]
+            continue
         pins, why, detail = read(host, work)
         if pins is None:
             unchecked += 1
@@ -201,11 +207,18 @@ check() {
 
 # The VMs' directories where make validate looks for them: beside this one, or
 # where MEDIA_REPO, APPS_REPO and PERSONAL_REPO say, which schedule.sh carries
-# into the unit from .env. The four run at once.
+# into the unit from .env. Each only while .env gives its VM an address, read
+# here as that one value: nothing else in .env reaches this script or the
+# checks. Those it runs run at once.
+env_value() { sed -n "s/^${1}=//p" "${ROOT}/.env" 2>/dev/null | tail -n 1; }
+fronted="gateway"
 check gateway "${ROOT}" &
-check media "${MEDIA_REPO:-${ROOT}/../media}" &
-check apps "${APPS_REPO:-${ROOT}/../apps}" &
-check personal "${PERSONAL_REPO:-${ROOT}/../personal}" &
+for vm in media apps personal; do
+  [[ -n "$(env_value "VM_${vm^^}_HOST")" ]] || continue
+  fronted+=" ${vm}"
+  repo_var="${vm^^}_REPO"
+  check "${vm}" "${!repo_var:-${ROOT}/../${vm}}" &
+done
 wait
 
-python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${MIN_AGE}" "${work}"
+python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${MIN_AGE}" "${work}" "${fronted}"

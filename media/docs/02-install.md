@@ -28,8 +28,12 @@ usermod -aG docker <you>          # then log out and in again
 
 ## 2. The gateway side
 
-Nothing on the Pi needs to change for the core stack: `media`, `qbit`,
-`prowlarr`, `sonarr` and `radarr` are already routed to `VM_MEDIA_HOST`, and
+On the Pi, set the gateway's `VM_MEDIA_HOST` to this VM's address and its
+`MEDIA_PROFILES` to a copy of `COMPOSE_PROFILES` here, then `make reload`
+there. The gateway ships its VMs' addresses empty, and while this one is, it
+routes nothing here and watches none of it (the gateway's
+docs/08-proxmox.md, section 13). Once it is set, `media`, `qbit`,
+`prowlarr`, `sonarr` and `radarr` are routed to `VM_MEDIA_HOST`, and
 AdGuard's `*.${DOMAIN}` rewrite already sends every name to the Pi. The
 optional services have routes of their own in the gateway's
 `config/templates/traefik/dynamic/media.yaml.tmpl`; a route whose service is

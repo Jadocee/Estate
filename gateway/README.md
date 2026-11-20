@@ -350,9 +350,14 @@ as the media VM does under its `logs` profile, must be named in
 `DOZZLE_REMOTE_AGENTS` exactly while it runs, with a port monitor, on
 Dozzle's release here and holding this `.env`'s pair.
 
-Bring-up order: the Proxmox host ([docs/08-proxmox.md](docs/08-proxmox.md)),
-then the gateway, then — on a gateway already running — the `.env` lines of
-PLAN.md §0 step 12, then each VM from its own `docs/02-install.md`.
+Bring-up order: the gateway, then the Proxmox host
+([docs/08-proxmox.md](docs/08-proxmox.md)), whenever it comes, then — on a
+gateway already running — the `.env` lines of PLAN.md §0 step 12, then each
+VM from its own `docs/02-install.md`. The host and each of its guests are
+optional: while a VM's address is empty in `.env`, as `.env.example` ships
+it, nothing here routes to it, watches it or compares its directory, and
+setting it then `make reload` brings all of that in (docs/08-proxmox.md
+§13).
 
 The standby is the fourth: standby/, deployed to the Pi Zero
 2 W. Its AdGuard and Unbound pins, its copies of `unbound.conf`,

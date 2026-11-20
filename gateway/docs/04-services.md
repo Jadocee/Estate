@@ -26,13 +26,17 @@ and, on the VM, the publish itself. Without the provider the route answers
 directory beside this one, until both directories agree.
 
 A further VM is more: a `VM_*_HOST` in `.env.example`, `scripts/render.sh`'s
-`VARS`, `config-render`'s environment in `stacks/core.yaml`, the `vms` array
-in `scripts/validate.sh`, `scripts/dmz-setup.sh`'s loop, `gateway.nft.tmpl`'s
-drop of the VMs from sshd and wg-easy's API and its accept of Dozzle's bridge to
-their 7007 and 2375, and `recovery-refused`'s `ClientIP` list, all in one
-change; its own routes file, its monitor group and profile variable, a tile
-under Homepage's Servers group, and one under Updates, with its checkout's check
-in `scripts/updates-summary.sh`.
+`VARS` and the loop that derives `VM_HOSTS` and `VM_CLIENT_IPS` from the VMs
+set, `config-render`'s environment in `stacks/core.yaml` with `:-`, the `vms`
+array in `scripts/validate.sh` and `scripts/dmz-setup.sh`'s loop, all in one
+change: `gateway.nft`'s `vm_hosts`, which drops the VMs from sshd and
+wg-easy's API and lets Dozzle's bridge reach their 7007 and 2375, and
+`recovery-refused`'s `ClientIP` list follow from `render.sh`. Then its own
+routes file, its first line `# requires:` on its address, its monitor group
+and profile variable, a tile under Homepage's Servers group and one under
+Updates, each in a block on its address, and its checkout's check in
+`scripts/updates-summary.sh`. Each address is optional, and a VM left out is
+in none of it ([08-proxmox.md](08-proxmox.md) §13).
 `make validate` fails the VM lists out of step (AGENTS.md invariant 15). It needs
 no line in `forward`: a VM that admits only `${PI_LAN_IP}` would admit every
 WireGuard peer with it, and `forward` already drops `wg0` to every private

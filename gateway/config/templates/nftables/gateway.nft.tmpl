@@ -40,6 +40,17 @@ table inet gateway {
     elements = { ${DOCKER_SUBNET} }
   }
 
+  # The VMs whose addresses .env sets, each optional (docs/08-proxmox.md §13):
+  # empty with none, when the rules below that name it match nothing.
+  # VM_HOSTS is render.sh's, from VM_MEDIA_HOST, VM_APPS_HOST and
+  # VM_PERSONAL_HOST.
+  set vm_hosts {
+    type ipv4_addr
+    # block requires: VM_HOSTS
+    elements = { ${VM_HOSTS} }
+    # end block
+  }
+
   # The standby resolver's rules, which standby.nft fills when DNS_VIP and
   # STANDBY_LAN_IP are set and which stay empty while failover is off. Each is
   # jumped to exactly where its rules must be judged; they hold only accepts
@@ -124,7 +135,7 @@ table inet gateway {
 
     # So do the VMs, which run what answers the internet, the media VM's
     # download clients above all, and administer nothing.
-    ip saddr { ${VM_MEDIA_HOST}, ${VM_APPS_HOST}, ${VM_PERSONAL_HOST} } tcp dport { 22, 51821 } drop comment "the VMs are not administrators"
+    ip saddr @vm_hosts tcp dport { 22, 51821 } drop comment "the VMs are not administrators"
 
     ip saddr @trusted_admin tcp dport 22 accept comment "SSH, a host service"
     ip saddr @trusted_admin tcp dport 51821 accept comment "wg-easy UI, host namespace"
@@ -200,7 +211,7 @@ table inet gateway {
     # to sign in, and with the internet it would link Dozzle Cloud for whoever
     # reached it, or send its notifications anywhere. Above the wg0 and bridge
     # accepts, which would admit what these drop.
-    iifname "gw-dozzle" oifname "${LAN_IF}" ip daddr { ${VM_MEDIA_HOST}, ${VM_APPS_HOST}, ${VM_PERSONAL_HOST} } tcp dport { 7007, 2375 } accept comment "Dozzle dials its agents and remote hosts on the VMs"
+    iifname "gw-dozzle" oifname "${LAN_IF}" ip daddr @vm_hosts tcp dport { 7007, 2375 } accept comment "Dozzle dials its agents and remote hosts on the VMs"
     iifname "gw-dozzle" drop comment "and does nothing else"
 
     # Egress is an allowlist by exclusion: everything private is dropped first,

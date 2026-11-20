@@ -83,6 +83,13 @@ keeps keepalived's probe names out of AdGuard's query log and statistics. On a
 fresh install AdGuard's wizard has not run yet, so that part is left as a note
 rather than failing the step; run `make failover` again after the wizard.
 
+**The Proxmox host is optional too, and absent from `.env.example`.** With
+`PROXMOX_HOST`, each `VM_*_HOST`, `DMZ_WEB_HOST` and `DMZ_API_HOST` empty,
+this Pi routes to, watches, tiles and names none of the host's guests, and
+`make validate` holds no VM's directory to it. Set each as it comes up and
+`make reload`; [08-proxmox.md](08-proxmox.md) §13 has the steps, and what
+waits until then.
+
 Individual steps, when something needs redoing:
 
 ```bash

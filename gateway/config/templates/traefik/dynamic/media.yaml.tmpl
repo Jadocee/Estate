@@ -1,3 +1,8 @@
+# requires: VM_MEDIA_HOST
+#
+# Rendered only while the media VM's address is set: without it, none of
+# these routes exists (docs/08-proxmox.md §13).
+#
 # The media VM runs media/. Its optional services are Compose
 # profiles there, and this file cannot see which are on, so every route is
 # here: one whose service is off answers 502. validate.sh compares these ports

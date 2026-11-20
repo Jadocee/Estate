@@ -32,15 +32,18 @@ services:
       # same way on the host, and validate.sh holds the two equal.
       ADMIN_PEERS: ${WG_ADMIN_SUBNET:-${ADMIN_SUBNET}}
       DMZ_SUBNET: ${DMZ_SUBNET:?DMZ_SUBNET must be set in .env}
-      DMZ_WEB_HOST: ${DMZ_WEB_HOST:?DMZ_WEB_HOST must be set in .env}
-      DMZ_API_HOST: ${DMZ_API_HOST:?DMZ_API_HOST must be set in .env}
+      # The DMZ's hosts, on the Proxmox host, each optional as its guests are.
+      DMZ_WEB_HOST: ${DMZ_WEB_HOST:-}
+      DMZ_API_HOST: ${DMZ_API_HOST:-}
       DOCKER_SUBNET: ${DOCKER_SUBNET:?DOCKER_SUBNET must be set in .env}
       SQUID_CACHE_MB: ${SQUID_CACHE_MB:?SQUID_CACHE_MB must be set in .env}
       SQUID_MAX_OBJECT_MB: ${SQUID_MAX_OBJECT_MB:?SQUID_MAX_OBJECT_MB must be set in .env}
-      PROXMOX_HOST: ${PROXMOX_HOST:?PROXMOX_HOST must be set in .env}
-      VM_APPS_HOST: ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}
-      VM_MEDIA_HOST: ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}
-      VM_PERSONAL_HOST: ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}
+      # Each optional, and empty with no Proxmox host: what names one renders
+      # only while it is set (docs/08-proxmox.md §13).
+      PROXMOX_HOST: ${PROXMOX_HOST:-}
+      VM_APPS_HOST: ${VM_APPS_HOST:-}
+      VM_MEDIA_HOST: ${VM_MEDIA_HOST:-}
+      VM_PERSONAL_HOST: ${VM_PERSONAL_HOST:-}
       CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       LOG_REMOTE_URL: ${LOG_REMOTE_URL:-}
       LOG_REMOTE_TOKEN: ${LOG_REMOTE_TOKEN:-}

@@ -16,6 +16,14 @@ proves on each pull request into `main`. The cost is DNS: while the Pi's
 AdGuard is down, the LAN resolves nothing. Turning it on later is
 [gateway/docs/07-standby.md](gateway/docs/07-standby.md) §8.
 
+**So is the Proxmox host.** The Pi can be installed first and run alone: while
+the gateway's `PROXMOX_HOST`, each VM's address and the DMZ's hosts' are empty,
+as its `.env.example` ships them, nothing on the Pi routes to, watches or
+compares a guest that is not there, which CI proves as it does for the
+standby. Each guest comes in later by its address and `make reload`, one at a
+time if wanted
+([gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md) §13).
+
 | Directory | Host | Runs | Start with |
 |---|---|---|---|
 | [gateway/](gateway/) | Raspberry Pi 4 | the boundary: Traefik, CrowdSec, AdGuard and Unbound, Authentik, WireGuard, Squid, Dozzle and Vector, Uptime Kuma, Homepage | [README](gateway/README.md), [install](gateway/docs/01-install.md) |

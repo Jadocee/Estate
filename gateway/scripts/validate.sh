@@ -45,8 +45,7 @@ fi
 required=(
   TZ DOMAIN ACME_EMAIL CF_DNS_API_TOKEN
   LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP WG_SUBNET DOCKER_SUBNET ADMIN_SUBNET
-  DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
-  PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST VM_PERSONAL_HOST
+  DMZ_VLAN_ID DMZ_IF DMZ_SUBNET DMZ_PI_IP
   SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
   WG_HOST WG_PORT WG_ADMIN_PASSWORD
   CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
@@ -116,14 +115,37 @@ example_vms="$(sed -n 's/^\(VM_[A-Z0-9_]*_HOST\)=.*/\1/p' .env.example 2>/dev/nu
 listed_vms="$(printf '%s\n' "${vms[@]}" | sort -u | xargs)"
 dmz_vms="$(sed -n 's/^[[:space:]]*for vm in \([A-Z0-9_ ]*\); do.*/\1/p' scripts/dmz-setup.sh 2>/dev/null |
            tr ' ' '\n' | sed '/^$/d' | sort -u | xargs)"
+render_vms="$(sed -n 's/^for v in \(VM_[A-Z0-9_ ]*\); do.*/\1/p' scripts/render.sh 2>/dev/null |
+              tr ' ' '\n' | sed '/^$/d' | sort -u | xargs)"
 if [[ -z "${example_vms}" ]]; then
   bad ".env.example defines no VM_*_HOST, so which VMs the checks below must judge cannot be read from it"
 elif [[ "${example_vms}" != "${listed_vms}" ]]; then
   bad "the VMs validate.sh judges (${listed_vms}) are not the ones .env.example defines (${example_vms}): a VM left out of either is one whose drops and refusals nothing proves"
 elif [[ "${dmz_vms}" != "${listed_vms}" ]]; then
   bad "dmz-setup.sh checks ${dmz_vms:-no VM address} before loading the firewall, not ${listed_vms}: a VM it leaves out has its drop loaded with whatever nft makes of its address"
+elif [[ "${render_vms}" != "${listed_vms}" ]]; then
+  bad "render.sh derives VM_HOSTS and VM_CLIENT_IPS from ${render_vms:-no VM}, not ${listed_vms}: a VM it leaves out is in neither the firewall's vm_hosts nor recovery-refused"
 else
-  pass "validate.sh and dmz-setup.sh judge the same VMs .env.example defines: ${listed_vms}"
+  pass "validate.sh, dmz-setup.sh and render.sh's VM_HOSTS judge the same VMs .env.example defines: ${listed_vms}"
+fi
+
+# The Proxmox host, each VM and each of the DMZ's hosts, its guests too, are
+# optional, so the Pi can be installed first and the Proxmox host set up later
+# (docs/08-proxmox.md §13). An empty address leaves out what names it: its
+# routes, monitors, tiles, its place in the firewall's vm_hosts and
+# recovery-refused, and the parity with its directory. One that is set is held
+# to an address by the checks below.
+proxmox_absent=()
+for var in PROXMOX_HOST "${vms[@]}" DMZ_WEB_HOST DMZ_API_HOST; do
+  [[ -n "${!var:-}" ]] || proxmox_absent+=("${var}")
+done
+if ((${#proxmox_absent[@]} == 0)); then
+  pass "the Proxmox host, every VM and both DMZ hosts have an address"
+elif ((${#proxmox_absent[@]} == ${#vms[@]} + 3)); then
+  note "no Proxmox host yet: PROXMOX_HOST, every VM_*_HOST and both DMZ hosts are empty, so nothing here routes to, watches or names one until each is set (docs/08-proxmox.md §13)"
+else
+  absent_list="$(printf '%s, ' "${proxmox_absent[@]}")"
+  note "${absent_list%, } empty, so nothing here routes to, watches or names each until it is set (docs/08-proxmox.md §13)"
 fi
 
 # A value still as .env.example ships it is a placeholder, whatever it looks
@@ -677,6 +699,9 @@ for name in ("DNS_VIP", "STANDBY_LAN_IP"):
 # Proxmox.
 for name in vms:
     raw = env.get(name, "")
+    # Not there yet (docs/08-proxmox.md §13): nothing names it.
+    if not raw:
+        continue
     try:
         addr = ipaddress.ip_address(raw)
     except ValueError:
@@ -832,6 +857,10 @@ for key, role in (("DMZ_PI_IP", "the DMZ's gateway, this Pi's address on DMZ_IF"
                   ("DMZ_WEB_HOST", "reached by Traefik through DMZ_IF"),
                   ("DMZ_API_HOST", "reached by Traefik through DMZ_IF")):
     raw = env.get(key, "")
+    # The DMZ's hosts, Proxmox guests, are each optional (docs/08-proxmox.md
+    # §13); its gateway, this Pi's own address there, is not.
+    if not raw and key != "DMZ_PI_IP":
+        continue
     try:
         addr = ipaddress.ip_address(raw)
     except ValueError:
@@ -851,7 +880,7 @@ else
   dmzvals="${dmzvals%DONE}"
 fi
 if [[ -z "${dmzvals//[[:space:]]/}" ]]; then
-  pass "DMZ_VLAN_ID ${DMZ_VLAN_ID:-} is a VLAN apart from the LAN's, DMZ_IF a valid name on LAN_IF, and DMZ_SUBNET a /24 holding DMZ_PI_IP and both DMZ hosts"
+  pass "DMZ_VLAN_ID ${DMZ_VLAN_ID:-} is a VLAN apart from the LAN's, DMZ_IF a valid name on LAN_IF, and DMZ_SUBNET a /24 holding DMZ_PI_IP and each DMZ host set"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -3211,9 +3240,14 @@ except (IndexError, OSError) as e:
 CHAINS = gateway["chains"]
 # A set's elements as the file declares them, or None where the file cannot
 # say: one with no elements here, or a dynamic or timeout one, is filled at
-# run time, so a rule naming it may or may not match.
-SETS = {n: (None if s["filled"] or not s["elements"] or any(e.startswith("$") for e in s["elements"])
-            else s["elements"]) for n, s in gateway["sets"].items()}
+# run time, so a rule naming it may or may not match. vm_hosts is the
+# exception: render.sh writes it whole, the VMs whose addresses are set, and
+# nothing adds to it at run time, so with none set it is empty, matching
+# nothing (docs/08-proxmox.md §13).
+WHOLE = {"vm_hosts"}
+SETS = {n: (None if s["filled"] or (not s["elements"] and n not in WHOLE) or
+            any(e.startswith("$") for e in s["elements"]) else s["elements"])
+        for n, s in gateway["sets"].items()}
 
 
 class Rules(list):
@@ -3805,7 +3839,7 @@ print("\n".join(dict.fromkeys("ORDER " + o for o in out)))
 # for Traefik, so only this Pi can tell a peer from a route. SSH too: a key on
 # a phone carries no second factor.
 media = []
-for vm in env["VMS"].split():
+for vm in [v for v in env["VMS"].split() if env.get(v)]:
     must_drop(media, "forward", fwd, packets(peers, host(env[vm]), "tcp", ["1-65535"]) +
               packets(peers, host(env[vm]), "udp", ["1-65535"]),
               lambda p: "%s to %s, around Traefik and chain-admin" % (who(p), to(p)))
@@ -3861,7 +3895,7 @@ for label, senders, ports, daddr in (
         must_drop(services, "input", inp, packets(senders, daddr, "tcp", [port]),
                   lambda p: "%s to the host's tcp %d" % (label or who(p), port))
 with cleared():
-    for vm in env["VMS"].split():
+    for vm in [v for v in env["VMS"].split() if env.get(v)]:
         for port in (22, 51821):
             must_drop(services, "input", inp, packets([(env["LAN_IF"], host(env[vm]))], [anyone], "tcp", [port]),
                       lambda p: "%s (%s) to the host's tcp %d%s" % (vm, env[vm], port, later))
@@ -4129,7 +4163,11 @@ else:
                  every(internet, env["LAN_IF"], senders=dozzle), every(private, "docker0", senders=dozzle),
                  [p for b, _ in bridges for p in every(docker, b, senders=dozzle)]]:
         must_drop(dozzled, "forward", fwd, pkts, lambda p: "Dozzle to %s via %s" % (to(p), p["oif"]))
-    for pkt in packets(dozzle, vm_hosts, "tcp", [7007], dnat=False) + packets(dozzle, vm_hosts, "tcp", [2375], dnat=False):
+    # With no VM's address set there is nothing for Dozzle to dial, and
+    # packets() would read the empty list as any address.
+    grants = (packets(dozzle, vm_hosts, "tcp", [7007], dnat=False) + packets(dozzle, vm_hosts, "tcp", [2375], dnat=False)
+              if vm_hosts else [])
+    for pkt in grants:
         verdict, at = walk(fwd, pkt, grant=True)
         if verdict != "accept":
             dozzled.append("forward %s Dozzle's %s to the VMs%s" % (
@@ -5174,6 +5212,7 @@ if python3 -c 'import yaml' 2>/dev/null; then
     access_rc=0
     access="$(DOMAIN="${DOMAIN}" LAN_SUBNET="${LAN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
                 HOMEPAGE_SERVICES="${RENDERED}/homepage/services.yaml" KUMA_MONITORS="${RENDERED}/uptime-kuma" \
+                PROXMOX_HOST="${PROXMOX_HOST:-}" DMZ_WEB_HOST="${DMZ_WEB_HOST:-}" DMZ_API_HOST="${DMZ_API_HOST:-}" \
                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${RENDERED}/.authentik.json" "${TRAEFIK_MODEL}" \
                 config/static/authentik/blueprints scripts/authentik-blueprints.sh stacks/*.yaml 2>&1 <<'ACCESSPY'
 import glob, ipaddress, json, os, re, sys, yaml
@@ -5189,6 +5228,22 @@ http = json.load(open(sys.argv[2]))["http"]
 middlewares = {k.rsplit("@", 1)[0]: v for k, v in http["middlewares"].items() if k.endswith("@file")}
 routers = {k.rsplit("@", 1)[0]: (str(r.get("rule") or ""), [str(m) for m in r.get("middlewares") or []])
            for k, r in http["routers"].items()}
+
+# The Proxmox host and each VM are optional (docs/08-proxmox.md §13). While
+# one's address is empty, its routes file, guarded by '# requires:' on that
+# address, is not rendered, and the hosts it names wait for it: Authentik keeps
+# their providers and clients ready, so adding the VM later needs nothing
+# there, and every check below of what Traefik does on such a host waits too.
+# What Authentik itself holds is checked either way.
+waiting = set()
+for path in sorted(glob.glob("config/templates/traefik/dynamic/*.tmpl")):
+    with open(path) as f:
+        guard = re.match(r"#\s*requires:\s*(.*)", f.readline())
+        text = f.read()
+    names = guard.group(1).split() if guard else []
+    if any(re.fullmatch(r"PROXMOX_HOST|VM_[A-Z0-9_]+_HOST|DMZ_(WEB|API)_HOST", n) and not os.environ.get(n)
+           for n in names):
+        waiting |= {h.replace("${DOMAIN}", domain).lower() for h in re.findall(r"Host\(`([^`]+)`\)", text)}
 
 
 def leaves(name, seen=()):
@@ -5392,8 +5447,11 @@ for host, routes in sorted(guarded.items()):
     if (p.get("skip_path_regex") or "").strip() or (p.get("cookie_domain") or "").strip() or p.get("authentication_flow"):
         problems.append("%s sets skip_path_regex, cookie_domain or authentication_flow: a path through with no "
                         "session, a cookie shared across names, or a sign-in without the brand's second factor" % pname)
+waiting_providers = 0
 for host, (pname, p) in sorted(providers.items()):
-    if host not in guarded:
+    if host not in guarded and host in waiting:
+        waiting_providers += 1
+    elif host not in guarded:
         problems.append("access.yaml has a provider for %s (%s), and no router with forward auth answers for it"
                         % (host, pname))
 
@@ -5426,9 +5484,9 @@ for name in sorted(n for n, c in chain_of.items() if c == ["chain-personal"]):
             problems.append("router %s is on chain-personal, and %s's application admits %s, not the personal group "
                             "alone" % (name, providers[host][0], ", ".join(providers[host][1]["bindings"])
                                        or "anyone who can sign in"))
-if not personal_vm:
-    problems.append("VM_PERSONAL_HOST is empty, so which routes reach the personal VM, and on which chain, is "
-                    "unverified")
+# With no personal VM no router forwards to it: its routes file is not
+# rendered, and a route left elsewhere to an address it no longer has is
+# another host's, judged as that host's.
 for name in sorted(to_personal):
     if chain_of[name] not in (["chain-personal"], ["chain-admin"]):
         problems.append("router %s forwards to the personal VM (%s) on %s, not chain-personal or chain-admin: the "
@@ -5572,7 +5630,7 @@ oidc, enrol = declared["oidc"].get("Jellyfin") or {}, declared["enrollment"]
 if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authentik" % domain]:
     problems.append("Jellyfin's redirect URI is %s, not the SSO plugin's strict https://media.%s/sso/OID/redirect/authentik"
                     % (oidc.get("redirect_uris"), domain))
-if not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
+if "media.%s" % domain not in waiting and not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
     problems.append("no router answers for media.%s, where Jellyfin's sign-in returns" % domain)
 if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
     problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
@@ -5585,7 +5643,7 @@ homarr = declared["oidc"].get("Homarr") or {}
 if homarr.get("redirect_uris") != ["strict https://%s/api/auth/callback/oidc" % homarr_host]:
     problems.append("Homarr's redirect URI is %s, not strict https://%s/api/auth/callback/oidc, where Homarr's "
                     "sign-in returns" % (homarr.get("redirect_uris"), homarr_host))
-if not any("Host(`%s`)" % homarr_host in rule for rule, _ in routers.values()):
+if homarr_host not in waiting and not any("Host(`%s`)" % homarr_host in rule for rule, _ in routers.values()):
     problems.append("no router answers for %s, where Homarr's sign-in returns" % homarr_host)
 if not any(b.startswith("group:") for b in homarr.get("bindings", [])):
     problems.append("Homarr's application is bound to no group: everyone who can sign in would get a Homarr account")
@@ -5693,6 +5751,8 @@ for method, path, header, refused in (
         ("GET", "/api/trpc/board.getAllBoards", ("Authorization", "Bearer 0.0"), True),
         ("GET", "/", None, False), ("GET", "/boards/media", None, False),
         ("GET", "/api/trpc/board.getAllBoards", None, False), ("GET", "/api/auth/callback/oidc", None, False)):
+    if homarr_host in waiting:
+        break
     what = "%s %s on %s%s" % (method, path, homarr_host, " with an %s header" % header[0] if header else "")
     winner, why = taken({"host": homarr_host, "path": path, "method": method,
                          "headers": {header[0].lower(): [header[1]]} if header else {}})
@@ -5721,6 +5781,8 @@ for sub, app, path, refused in (
         ("iptv", "Dispatcharr", "/api/schema/", False), ("iptv", "Dispatcharr", "/api/swagger.json", False),
         ("iptv", "Dispatcharr", "/api/channels/channels/", False)):
     host = "%s.%s" % (sub, domain)
+    if host in waiting:
+        continue
     winner, why = taken({"host": host, "path": path, "method": "GET", "headers": {}})
     if winner is None:
         problems.append("whether GET %s on %s is %s cannot be read from Traefik's routers: %s"
@@ -5744,6 +5806,8 @@ RECOVERY = (("dashboard", "Traefik's dashboard", "nothing"), ("adguard", "AdGuar
             ("wireguard", "wg-easy", "no second factor"))
 vms = []
 for var in os.environ["VMS"].split():
+    if not os.environ.get(var):
+        continue
     try:
         vms.append((var, ipaddress.IPv4Address(os.environ.get(var, ""))))
     except ValueError:
@@ -6013,6 +6077,8 @@ for cname, client in sorted(declared["oidc"].items()):
         if mode != "strict":
             problems.append("OpenID client %s returns to %s by %s matching, which admits whatever else the pattern "
                             "matches: each of the couple's clients returns to one exact address" % (cname, url, mode))
+        if winner is None and (urlsplit(url).hostname or "").lower() in waiting:
+            continue
         if winner is None:
             problems.append("whether OpenID client %s's return to %s reaches a chain-personal route cannot be read "
                             "from Traefik's routers: %s" % (cname, url, why))
@@ -6055,6 +6121,17 @@ for key in secrets + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
+if homarr_host in waiting:
+    homarr_said = "Homarr's client admits by group alone, its route waiting for the media VM"
+else:
+    homarr_said = ("Homarr's client returns to its own route and admits by group alone; at %s Traefik refuses "
+                   "Homarr's MCP endpoints, their discovery documents and any API key or Authorization header ahead "
+                   "of Homarr's route" % homarr_host)
+if vms:
+    recovery_said = ("at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN "
+                     "address reaches" % ", ".join(recovery_hosts))
+else:
+    recovery_said = "the recovery tools answer every LAN address, with no VM's address set to refuse"
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
       "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
@@ -6062,15 +6139,13 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "prefix; the %d on chain-personal admit the personal group alone, as the %d OpenID clients returning there do, "
       "and nothing else forwards to the personal VM but chain-admin; personal is no invitation's group, sits under "
       "no group and holds none; invitations lead to Jellyfin, outside gateway-admins, through a second factor; "
-      "Homarr's client returns to its own route and admits by group alone; at %s Traefik refuses Homarr's MCP "
-      "endpoints, their discovery documents and any API key or Authorization header ahead of Homarr's route; at "
-      "%s it refuses the VMs every request ahead of the recovery tools, which every other LAN address reaches; "
-      "security.txt's router takes its path on %s alone; and the admin dashboard on admin.%s alone, its %d links "
-      "each reaching a route from %s, and each status asking what that route's monitor asks, or with none its "
-      "backend"
-      % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_host,
-         ", ".join(recovery_hosts),
-         " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr))
+      "%s; %s; security.txt's router takes its path on %s alone; and the admin dashboard on admin.%s alone, its %d "
+      "links each reaching a route from %s, and each status asking what that route's monitor asks, or with none "
+      "its backend%s"
+      % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_said,
+         recovery_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
+         "; %d providers wait for the routes of a VM or Proxmox host whose address is not set yet"
+         % waiting_providers if waiting_providers else ""))
 ACCESSPY
 )" || access_rc=$?
     # A traceback is neither OK nor FAIL, and its exit status says so even when
@@ -8040,6 +8115,13 @@ parity_report() {
 # word, not an assignment, and bash would run it.
 sibling_parity() {
   local label="$1" repo="$2" hostvar="$3" template="$4" profvar="$5" clients="$6" out
+  # A VM with no address is not set up yet (docs/08-proxmox.md §13): nothing
+  # here routes to it or watches it, so there is nothing to hold its directory
+  # to until its address is set, when this compares it again.
+  if [[ -z "${!hostvar:-}" ]]; then
+    note "${label}/ is not compared: ${hostvar} is empty, so this Pi fronts no ${label} VM yet (docs/08-proxmox.md §13)"
+    return 1
+  fi
   if [[ ! -f "${repo}/compose.yaml" || ! -d "${repo}/stacks" ]]; then
     note "${label} parity NOT checked — no ${label}/ directory at ${repo} (set ${label^^}_REPO)"
     return 1

@@ -301,6 +301,9 @@ p.write_text(s)
       LAN_IF, LAN_SUBNET, PI_LAN_IP, ROUTER_IP
       WG_HOST
 
+    Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
+    each runs; set them then, and make reload (docs/08-proxmox.md §13).
+
     Then re-run: ./scripts/setup.sh --from preflight
 NEXT
   return 10   # stop the run: the operator has to edit .env before anything else

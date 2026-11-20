@@ -21,6 +21,11 @@
 # each that VM's COMPOSE_PROFILES: an optional service switched off there would
 # otherwise be down here for good. make validate compares all three with each
 # checkout it can see.
+#
+# The Proxmox host and each VM are optional (docs/08-proxmox.md §13): their
+# group, monitors and refusals sit in blocks render.sh keeps only while the
+# address they ask is set, so a Pi with no VM watches none, and a VM set later
+# is watched from the next make reload.
 defaults:
   interval: 60
   retryInterval: 60
@@ -29,19 +34,33 @@ defaults:
 
 groups:
   gateway: Gateway
+  # block requires: PROXMOX_HOST
   proxmox: Proxmox
+  # end block
+  # block requires: VM_MEDIA_HOST
   media: Media
+  # end block
+  # block requires: VM_APPS_HOST
   apps: Apps VM
+  # end block
+  # block requires: VM_PERSONAL_HOST
   personal: Personal VM
+  # end block
+  # block requires-any: DMZ_WEB_HOST DMZ_API_HOST
   dmz: DMZ
+  # end block
   jobs: Scheduled jobs
 
 unmonitored:
   status: Uptime Kuma itself, which cannot report its own outage
+  # block requires: VM_MEDIA_HOST
   homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
-  recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   dispatcharr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   qui-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  # end block
+  # block requires: VM_HOSTS
+  recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  # end block
 
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
 # every monitor below, by group, in this order. Kuma serves it without a login,
@@ -121,6 +140,7 @@ monitors:
     url: http://homepage:3000/api/healthcheck
     routers: [homepage]
 
+  # block requires: PROXMOX_HOST
   pve:
     name: Proxmox VE
     group: proxmox
@@ -130,6 +150,8 @@ monitors:
     ignore_tls: true
     routers: [pve]
 
+  # end block
+  # block requires: VM_MEDIA_HOST
   jellyfin:
     name: Jellyfin
     group: media
@@ -231,6 +253,8 @@ monitors:
     hostname: ${VM_MEDIA_HOST}
     port: 7007
 
+  # end block
+  # block requires: VM_APPS_HOST
   searxng:
     name: SearXNG
     group: apps
@@ -270,6 +294,8 @@ monitors:
     url: http://${VM_APPS_HOST}:8086/
     routers: [changedetection]
 
+  # end block
+  # block requires: VM_PERSONAL_HOST
   actual:
     name: Actual Budget
     group: personal
@@ -303,16 +329,22 @@ monitors:
     url: http://${VM_PERSONAL_HOST}:8383/api/health
     routers: [opengym]
 
+  # end block
+  # The DMZ's hosts run on the Proxmox host too, each optional likewise.
+  # block requires: DMZ_WEB_HOST
   dmz-web:
     name: DMZ web
     group: dmz
     url: http://${DMZ_WEB_HOST}:8080/
     routers: [dmz-web]
+  # end block
+  # block requires: DMZ_API_HOST
   dmz-api:
     name: DMZ API
     group: dmz
     url: http://${DMZ_API_HOST}:8080/
     routers: [dmz-api]
+  # end block
 
   # Each job reports here when it succeeds, from its unit's ExecStartPost
   # (scripts/schedule.sh). A failure already alerts through ALERT_URL; these

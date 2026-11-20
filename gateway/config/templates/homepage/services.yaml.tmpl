@@ -116,27 +116,40 @@
             format: relativeDate
             limit: 5
 
+# The Proxmox host and each VM are optional (docs/08-proxmox.md §13): each
+# tile below is kept while the address it asks is set, and the group while
+# any is, so a Pi with no VM shows no server.
+# block requires-any: PROXMOX_HOST VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST
 - Servers:
+# end block
+    # block requires: PROXMOX_HOST
     - Proxmox VE:
         href: https://pve.${DOMAIN}/
         description: The host the VMs run on
         siteMonitor: https://${PROXMOX_HOST}:8006/
+    # end block
     # One tile per VM, each its service that runs under no profile, so its
     # status means the VM is up and not that an option is off. The personal
     # VM's link answers the personal group alone, which an administrator is
     # not in unless added by hand; its status is measured all the same.
+    # block requires: VM_APPS_HOST
     - SearXNG:
         href: https://search.${DOMAIN}/
         description: The apps VM's search
         siteMonitor: http://${VM_APPS_HOST}:8080/healthz
+    # end block
+    # block requires: VM_MEDIA_HOST
     - Jellyfin:
         href: https://media.${DOMAIN}/
         description: The media VM's server
         siteMonitor: http://${VM_MEDIA_HOST}:8096/health
+    # end block
+    # block requires: VM_PERSONAL_HOST
     - Actual Budget:
         href: https://budget.${DOMAIN}/
         description: The personal VM's budget, for the personal group alone
         siteMonitor: http://${VM_PERSONAL_HOST}:5006/health
+    # end block
 
 - Updates:
     - Pins:
@@ -168,6 +181,8 @@
             name: name
             label: label
             limit: 6
+    # Each VM's pins while its address is set, as under Servers.
+    # block requires: VM_MEDIA_HOST
     - Media VM:
         description: media/, in the Pi's clone
         widget:
@@ -180,6 +195,8 @@
             name: name
             label: label
             limit: 6
+    # end block
+    # block requires: VM_APPS_HOST
     - Apps VM:
         description: apps/, in the Pi's clone
         widget:
@@ -192,6 +209,8 @@
             name: name
             label: label
             limit: 6
+    # end block
+    # block requires: VM_PERSONAL_HOST
     - Personal VM:
         description: personal/, in the Pi's clone
         widget:
@@ -204,6 +223,7 @@
             name: name
             label: label
             limit: 6
+    # end block
 
 - Containers:
     - traefik:

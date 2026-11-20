@@ -159,7 +159,13 @@ halves meet in names: the router, the monitor and the sibling's Compose service
 share one, the VM's address and `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` are
 spelled alike in both `.env` files, and its `COMPOSE_PROFILES` comes back here
 as `MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`. `make validate`
-compares each with its directory beside this one (invariant 16). Each was a
+compares each with its directory beside this one (invariant 16). **The Proxmox
+host and each of its guests are optional**, the DMZ's two hosts included:
+while an address is empty in `.env`, as `.env.example` ships it, this tree
+leaves out every route, monitor, tile and firewall entry that names it, and
+compares nothing with its directory, so the Pi can be installed first and
+each guest added later by its address and `make reload` (docs/08-proxmox.md
+§13). Each was a
 repository of its own until 2026-11-06 — the standby's from 2026-09-26, the
 media VM's from 2026-10-03, the personal and apps VMs' from 2026-10-09 — when
 the owner chose one repository for the estate (§5).
@@ -226,7 +232,9 @@ repositories.
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
    `failover-setup.sh`, `host-prep.sh` for the CrowdSec whitelist, `setup.sh`'s
    firewall step, `uptime-kuma.sh`, `lan-inventory.sh`, `validate.sh` — goes
-   through it. The standby repository carries a copy of `render.sh` whose
+   through it. It derives two values itself, never set in `.env`: `VM_HOSTS`
+   and `VM_CLIENT_IPS`, from the VMs whose addresses are set. A template part
+   that exists only with a variable sits in a block (§6, optional features). The standby repository carries a copy of `render.sh` whose
    `VARS` and `is_secret` are its own, and `validate.sh` fails if anything else
    in it differs. Adding a `${VAR}` to a template requires adding it to `VARS`
    in `render.sh` *and* to the `config-render` environment if a container-side
@@ -346,14 +354,16 @@ repositories.
     one whose drops and refusals nothing proves while every check passes.
     `validate.sh` fails unless that array is exactly the `VM_*_HOST`
     variables `.env.example` defines and the VMs `dmz-setup.sh` insists are
-    dotted quads before it loads the drops that name them. The other places a
-    VM is named are proved by the checks that read them: `render.sh`'s `VARS`
-    and `config-render`'s environment by the render, which fails a template
-    variable missing from either (invariant 4); and, from the array,
-    `gateway.nft`'s drop from sshd and wg-easy's API by the walk of `input`,
-    its accept of Dozzle's bridge to their 7007 and 2375 by the walk of
-    `forward`, and `recovery-refused`'s `ClientIP` list by the access check's
-    probe. Each VM
+    dotted quads before it loads the drops that name them, and the VMs
+    `render.sh` derives `VM_HOSTS` and `VM_CLIENT_IPS` from. The other places
+    a VM is named are proved by the checks that read them: `render.sh`'s
+    `VARS` and `config-render`'s environment by the render, which fails a
+    template variable missing from either (invariant 4); and, from the array,
+    `gateway.nft`'s drop of `vm_hosts` from sshd and wg-easy's API by the walk
+    of `input`, its accept of Dozzle's bridge to their 7007 and 2375 by the
+    walk of `forward`, and `recovery-refused`'s `ClientIP` list by the access
+    check's probe. A VM's address may be empty, and is then in none of them
+    (docs/08-proxmox.md §13). Each VM whose address is set
     must also be a host on `LAN_SUBNET` at an address of its own, since
     `gateway.nft`, `recovery-refused` and `lan-only` meet it there alone, and
     the parity below finds a VM's monitors by its address.
@@ -688,7 +698,11 @@ updates that row in the same commit.
 - **Optional features** are guarded, not commented out. A template whose first
   line is `# requires: VAR` is rendered only when every named variable is set,
   and its output is deleted when they are cleared, so a disabled feature leaves
-  no stale configuration behind. An optional long-running service sits behind
+  no stale configuration behind. A part of a file that exists only with a
+  variable, a guest's dashboard tile or monitors, sits between
+  `# block requires: VAR…` (or `requires-any:`) and `# end block`, each mark
+  alone on its line, and `render.sh` keeps it only while the variables are
+  set; a block that nests, is left open or names nothing fails the render. An optional long-running service sits behind
   a Compose profile that `.env`'s `COMPOSE_PROFILES` names together with its
   variables, `validate.sh` refusing one without the other, and the stack step
   removes its container when the profile is cleared, which Compose does not.
@@ -728,10 +742,12 @@ the next reload or smoke run reports it as drift.
 
 A route to a VM is more than those two: the sibling must publish its port and
 name its service as the router is named (invariant 16), the monitor and,
-where the VM has none yet, the tile go in with it, and a new VM is a
-`VM_*_HOST` in `.env.example`, `render.sh`, `stacks/core.yaml`, the `vms`
-array, `dmz-setup.sh`'s loop, `gateway.nft`'s drop and `recovery-refused`
-all at once (invariant 15).
+where the VM has none yet, the tile go in with it, each in a block on the
+VM's address, and a new VM is a `VM_*_HOST` in `.env.example`, `render.sh`'s
+`VARS` and its VM loop, `stacks/core.yaml` with `:-`, the `vms` array and
+`dmz-setup.sh`'s loop all at once (invariant 15), its routes file opening with
+`# requires:` on its address; `gateway.nft`'s `vm_hosts` and
+`recovery-refused` then follow from `render.sh`.
 
 Firewall changes go through `scripts/dmz-setup.sh`, which snapshots the
 gateway's two tables and **auto-reverts after 120 seconds** unless confirmed.
@@ -849,8 +865,9 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   `STANDBY_ADGUARD_CERT` names, must be updated with them before that first
   push.
 
-- **The Proxmox host** holds configuration this repository cannot render or
-  validate: its static address and default route, its resolvers, the
+- **The Proxmox host**, optional, and absent while `PROXMOX_HOST` and its
+  guests' addresses are empty (docs/08-proxmox.md §13), holds configuration
+  this repository cannot render or validate: its static address and default route, its resolvers, the
   VLAN-aware `vmbr0` that carries VLAN 20, its guests' VLAN tags, and its
   firewall's `management` set and `local_network` alias. docs/08-proxmox.md
   has each of them, and the checks that re-verify them after a reinstall or a
