@@ -83,6 +83,13 @@ keeps keepalived's probe names out of AdGuard's query log and statistics. On a
 fresh install AdGuard's wizard has not run yet, so that part is left as a note
 rather than failing the step; run `make failover` again after the wizard.
 
+**The Proxmox host is optional too, and absent from `.env.example`.** With
+`PROXMOX_HOST`, each `VM_*_HOST`, `DMZ_WEB_HOST` and `DMZ_API_HOST` empty,
+this Pi routes to, watches, tiles and names none of the host's guests, and
+`make validate` holds no VM's directory to it. Set each as it comes up and
+`make reload`; [08-proxmox.md](08-proxmox.md) §13 has the steps, and what
+waits until then.
+
 Individual steps, when something needs redoing:
 
 ```bash
@@ -1124,7 +1131,7 @@ generation's `.pushed-offbox`: an object expired, replaced or truncated,
 or a key that can no longer read, shows then and not on the day it is
 needed. It streams the copy through `sha256sum` and writes nothing
 (`tools/offbox-verify.sh`, which each VM's timer runs too). Twice a month,
-not once, because Uptime Kuma waits for it: 2.5.11 holds a monitor's wait in
+not once, because Uptime Kuma waits for it: 2.5.12 holds a monitor's wait in
 one `setTimeout`, which Node runs at once past 24.8 days, and `make
 validate` refuses a monitor that would wait longer. It cannot show that the
 copy decrypts, since the private key is never on the Pi.
@@ -1382,10 +1389,11 @@ ahead of the code.
 
    - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
      `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
-     resolves an upstream *name* through its bootstrap servers, Quad9 by
-     default, and never through Docker's DNS, so the service name does not
-     resolve (AGENTS.md §5). The standby's Unbound has the same address, so
-     the value is right there too when the sync copies it;
+     resolves an upstream *name* through its bootstrap servers, Cloudflare's
+     by default from v1.0.0 (Quad9's before), and never through Docker's DNS,
+     so the service name does not resolve (AGENTS.md §5). The standby's
+     Unbound has the same address, so the value is right there too when the
+     sync copies it;
    - **`ratelimit_subnet_len_ipv4` 32**, the IPv4 prefix length AdGuard's rate
      limit counts by. At the default of 24, every device on the LAN shares one
      budget of 20 queries a second;
@@ -1410,7 +1418,7 @@ ahead of the code.
    retrying, since AdGuard refuses this Pi for 15 minutes after five failed
    logins. A forgotten password is set anew in AdGuard's own file, which keeps
    each account as a name and a bcrypt hash (`users` in `AdGuardHome.yaml`;
-   `internal/home/auth.go` at v0.107.80):
+   `internal/home/auth.go` at v1.0.0):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd

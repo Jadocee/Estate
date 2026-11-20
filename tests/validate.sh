@@ -2,8 +2,9 @@
 # Runs each directory's scripts/validate.sh against tests/fixtures/<dir>.env,
 # on a scratch copy of the tree, so a real .env is never read or touched.
 #
-#   tests/validate.sh                    all five, and the gateway again with
-#                                        failover on
+#   tests/validate.sh                    all six, and the gateway again with
+#                                        failover on, and again with no
+#                                        Proxmox host
 #   tests/validate.sh gateway media      these
 #   tests/validate.sh --strict gateway   and fail a check skipped for want of a
 #                                        tool or a sibling, as CI runs it
@@ -12,15 +13,21 @@
 #
 # The copy holds what git tracks and any new file it does not ignore, so a
 # change is validated before it is committed. Every fixture is installed,
-# whichever directories run, since the gateway compares itself with all four.
-# gateway-failover is the gateway with tests/fixtures/gateway-failover.env set
-# over its fixture, and a certificate for the standby made for the run, as
-# the standby's adguard-setup.sh makes one.
+# whichever directories run, since the gateway compares itself with its
+# siblings. The gateway's own run, failover off, goes without standby/ beside
+# it: a Pi without a standby must need none, and whatever still reads it
+# shows. gateway-failover is the gateway with
+# tests/fixtures/gateway-failover.env set over its fixture and a certificate
+# for the standby made for the run, as the standby's adguard-setup.sh makes
+# one, and compares itself with standby/. gateway-pi is the gateway's own run
+# with PROXMOX_HOST, every VM_*_HOST and both DMZ hosts emptied, a Pi
+# installed before its Proxmox host: it must need none of the host's guests,
+# though media/, apps/ and personal/ sit beside it in a full clone.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIRS=(gateway standby media apps personal)
-ALL=(standby media apps personal gateway gateway-failover)
+DIRS=(gateway standby media apps personal renovate)
+ALL=(standby media apps personal renovate gateway gateway-failover gateway-pi)
 
 strict=0
 pull=0
@@ -29,8 +36,8 @@ for arg in "$@"; do
   case "${arg}" in
     --strict) strict=1 ;;
     --pull) pull=1 ;;
-    gateway|gateway-failover|standby|media|apps|personal) runs+=("${arg}") ;;
-    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|standby|media|apps|personal ...]" >&2; exit 2 ;;
+    gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate) runs+=("${arg}") ;;
+    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate ...]" >&2; exit 2 ;;
   esac
 done
 [[ ${#runs[@]} -gt 0 ]] || runs=("${ALL[@]}")
@@ -80,16 +87,26 @@ fi
 status=0
 for run in "${runs[@]}"; do
   d="${run%-failover}"
+  d="${d%-pi}"
   if [[ "${run}" == gateway-failover ]]; then
     failover_env
-  elif [[ "${run}" == gateway ]]; then
+  elif [[ "${run}" == gateway || "${run}" == gateway-pi ]]; then
     install -m 600 "${ROOT}/tests/fixtures/gateway.env" "${work}/gateway/.env"
+    if [[ "${run}" == gateway-pi ]]; then
+      sed -i -E 's/^(PROXMOX_HOST|VM_[A-Z0-9_]+_HOST|DMZ_(WEB|API)_HOST)=.*/\1=/' "${work}/gateway/.env"
+    fi
+    if [[ -d "${work}/standby" ]]; then
+      mv "${work}/standby" "${work}/.standby-aside"
+    fi
   fi
   echo "== ${run}"
   out="${work}/${run}.out"
   rc=0
-  (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO \
+  (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO -u RENOVATE_REPO \
     ./scripts/validate.sh) >"${out}" 2>&1 || rc=$?
+  if [[ -d "${work}/.standby-aside" ]]; then
+    mv "${work}/.standby-aside" "${work}/standby"
+  fi
   cat "${out}"
   if [[ ${rc} -ne 0 ]]; then
     echo "== ${run}: validate.sh exited ${rc}"

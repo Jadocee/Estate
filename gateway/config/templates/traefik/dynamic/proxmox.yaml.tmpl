@@ -1,3 +1,7 @@
+# requires: PROXMOX_HOST
+#
+# Proxmox's own interface, rendered only while PROXMOX_HOST is set: an
+# install with no Proxmox host has no pve route (docs/08-proxmox.md §13).
 http:
   routers:
     pve:

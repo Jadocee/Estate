@@ -32,15 +32,19 @@ services:
       # same way on the host, and validate.sh holds the two equal.
       ADMIN_PEERS: ${WG_ADMIN_SUBNET:-${ADMIN_SUBNET}}
       DMZ_SUBNET: ${DMZ_SUBNET:?DMZ_SUBNET must be set in .env}
-      DMZ_WEB_HOST: ${DMZ_WEB_HOST:?DMZ_WEB_HOST must be set in .env}
-      DMZ_API_HOST: ${DMZ_API_HOST:?DMZ_API_HOST must be set in .env}
+      # The DMZ's hosts, on the Proxmox host, each optional as its guests are.
+      DMZ_WEB_HOST: ${DMZ_WEB_HOST:-}
+      DMZ_API_HOST: ${DMZ_API_HOST:-}
       DOCKER_SUBNET: ${DOCKER_SUBNET:?DOCKER_SUBNET must be set in .env}
       SQUID_CACHE_MB: ${SQUID_CACHE_MB:?SQUID_CACHE_MB must be set in .env}
       SQUID_MAX_OBJECT_MB: ${SQUID_MAX_OBJECT_MB:?SQUID_MAX_OBJECT_MB must be set in .env}
-      PROXMOX_HOST: ${PROXMOX_HOST:?PROXMOX_HOST must be set in .env}
-      VM_APPS_HOST: ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}
-      VM_MEDIA_HOST: ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}
-      VM_PERSONAL_HOST: ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}
+      # Each optional, and empty with no Proxmox host: what names one renders
+      # only while it is set (docs/08-proxmox.md §13).
+      PROXMOX_HOST: ${PROXMOX_HOST:-}
+      VM_APPS_HOST: ${VM_APPS_HOST:-}
+      VM_MEDIA_HOST: ${VM_MEDIA_HOST:-}
+      VM_PERSONAL_HOST: ${VM_PERSONAL_HOST:-}
+      VM_RENOVATE_HOST: ${VM_RENOVATE_HOST:-}
       CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set in .env}
       LOG_REMOTE_URL: ${LOG_REMOTE_URL:-}
       LOG_REMOTE_TOKEN: ${LOG_REMOTE_TOKEN:-}
@@ -120,7 +124,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+    image: traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:

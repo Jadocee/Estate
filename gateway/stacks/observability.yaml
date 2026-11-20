@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.4.3@sha256:244f218c876d6ed766277e71a537f34bfb2c01829e1927737e3673a8327deeb8
+    image: amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -102,7 +102,7 @@ services:
     volumes:
       # Comments only, and read-only. Every write to dozzle.yml is a setup
       # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.4.3).
+      # setup_agents.go at v11.5.0).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -126,7 +126,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: timberio/vector:0.61.0-alpine@sha256:3bb7ed5152910ed51729e256937b1d8a4bf67ff624e9d565e8e5877bffd015c7
+    image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]
@@ -167,7 +167,7 @@ services:
     # images/uptime-kuma/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled; setup.sh's stack step and
     # make update build it, in seconds when nothing changed.
-    image: gw-uptime-kuma:2.5.11-slim-rootless
+    image: gw-uptime-kuma:2.5.12-slim-rootless
     build:
       context: ../images/uptime-kuma
     pull_policy: never

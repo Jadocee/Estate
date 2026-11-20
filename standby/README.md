@@ -7,6 +7,11 @@ and a lean blocklist sized for 512 MB. It does **DNS and ad-blocking only**.
 Traefik, Authentik, CrowdSec, WireGuard, Squid and the DMZ stay on the Pi 4,
 and nothing here replaces them.
 
+**It is optional.** The gateway runs whole without it while its `DNS_VIP` and
+`STANDBY_LAN_IP` are empty, as its `.env.example` ships; the cost is the LAN's
+DNS whenever the Pi's AdGuard is down. Build this only to cover that, after
+the gateway's failover is on (the gateway's docs/07-standby.md §8).
+
 The router's DHCP advertises one resolver, `DNS_VIP`, and that address floats.
 keepalived holds it on the Pi 4 while the Pi is healthy, and moves it here only
 when the Pi stops advertising for it — off, rebooting, crashed, or handed over
@@ -297,11 +302,13 @@ Pins move here first, then on the gateway, while the Pi 4 holds `DNS_VIP`.
 `sudo ./scripts/validate.sh` on the Zero adds what needs root: `nft -c` on the
 rendered ruleset and `keepalived --config-test`. What this host cannot check —
 that its pins, Unbound configuration, probes and VRRP parameters match the
-gateway's — the gateway's `make validate` checks against a checkout of this
-repository beside its own, named in `STANDBY_REPO`:
-`STANDBY_REPO=../standby make validate` there. A run that
+gateway's — the gateway's `make validate` checks, with its failover on,
+against a checkout of this repository beside its own, named in
+`STANDBY_REPO`: `STANDBY_REPO=../standby make validate` there. A run that
 finds no checkout at `STANDBY_REPO` only notes that parity was not checked,
-which fails nothing.
+which fails nothing; with failover off it compares nothing, there being no
+standby to drift. From any clone, `tests/validate.sh gateway-failover`
+compares the two with the gateway's test values.
 
 ## Repository layout
 

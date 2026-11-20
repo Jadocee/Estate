@@ -3,7 +3,7 @@
 The briefing across the estate, for any LLM or engineer picking it up. Read
 it, then the AGENTS.md of each directory a change touches, before changing
 anything. Each directory's briefing records what its host runs and **why**;
-this page records how the five fit together and what is decided for all of
+this page records how the six fit together and what is decided for all of
 them, so that neither is silently reverted by a change optimising for one
 host alone.
 
@@ -14,8 +14,9 @@ host alone.
 | Path | What | Read |
 |---|---|---|
 | `gateway/` | the Raspberry Pi 4: the boundary | gateway/AGENTS.md |
-| `standby/` | the Pi Zero 2 W: DNS when the Pi cannot | standby/AGENTS.md, and the gateway's |
+| `standby/` | the Pi Zero 2 W, optional: DNS when the Pi cannot | standby/AGENTS.md, and the gateway's |
 | `media/`, `apps/`, `personal/` | the three VMs | each one's AGENTS.md, and the gateway's §2 and invariant 16 |
+| `renovate/` | Renovate's VM: the estate's pins, proposed weekly | renovate/AGENTS.md |
 | `docs/` | the estate's own pages: the architecture review, the security audit, the move to one repository, the facts generated from the code, the old repositories' commit maps | as needed |
 | `tests/` | `validate.sh`, which runs every directory's checks against `tests/fixtures/` on a scratch copy | before every push |
 | `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, diagrams, the host packages' list and keys, and CI's Compose at the hosts' pin; and the tags of images built here kept at their upstream release | before every push |
@@ -23,14 +24,16 @@ host alone.
 | `tools/host-packages.sh` | the packages each host runs outside its containers, at the versions `tools/host-packages.txt` gives them, under the vendors' keys in `tools/apt-keys/`: Docker's engine, containerd and plugins and the gateway's bouncer exact and held, Debian's at floors; `--check` reports them, `--pin` prints one | each `setup.sh`'s first step, `packages`, and every `make reload`; each `smoke.sh` reads it |
 | `tools/host-baseline.sh` | the operating system under each host's stack: unattended-upgrades and its reboot window, and SSH by key alone; `--check` reports it | each `host-prep.sh` applies it, each `smoke.sh` reads it |
 | `tools/host-health.sh` | a host's resources against `.env`'s thresholds: each filesystem's space and inodes, the memory available, each container's tasks against its PID limit, a Pi's temperature and throttling; `--check` also asks that its timer runs | every five minutes, by each host's `<host>-health.timer`; each `smoke.sh` reads it |
+| `tools/progress.sh` | the progress bar of each `setup.sh`: each step's number among the run's, a bar of the steps done and the time taken, then the bar full or where the run stopped; whole lines alone, so a step's output, its prompts and the scrollback are untouched, and ASCII off a terminal | sourced by every `setup.sh` |
 | `tools/offbox-verify.sh` | the newest off-box copy of a host's backup read back, every byte, against the size and SHA-256 its push recorded | twice a month, by each host's `<host>-offbox-verify.timer` |
 | `tools/migrate.sh` | a host's move from its old checkout to its directory here: copies what git does not hold, then runs the host's own steps, stopping at the first that fails | once per host, by the old checkout's `make migrate`, or on the Pi by hand (docs/monorepo-migration.md) |
-| `.github/workflows/` | CI on each pull request into `main`; the images built on it, and published on a push to `main`; Renovate weekly | when it fails |
+| `.github/workflows/` | CI on each pull request into `main`; the images built on it, and published on a push to `main`; Renovate by hand, the fallback for its VM | when it fails |
 
 Each directory stands alone on its host. Its scripts find their tree from
 their own path (`ROOT="$(cd "$(dirname "$0")/.." && pwd)"`), its Compose
 project is named in its `compose.yaml` (`name: gateway`, `standby`, `media`,
-`apps`, `personal`), and its `.env` is its own, mode 600, never committed.
+`apps`, `personal`, `renovate`), and its `.env` is its own, mode 600, never
+committed.
 No directory's scripts reach into another's, except the gateway's checks,
 which read their siblings by path.
 
@@ -61,8 +64,21 @@ likely cause per row. Section numbers stay the briefing's, so "§5" or
 - **The standby runs the gateway's DNS pins**, AdGuard Home and Unbound, and
   copies of `gateway.conf`, `dns-health.sh`, `lib.sh` and `render.sh` with
   keepalived's shared parameters; the gateway's `validate.sh` compares them
-  with `../standby` (`STANDBY_REPO`). A pin moves on the standby first, then
-  on the Pi (gateway/docs/07-standby.md).
+  with `../standby` (`STANDBY_REPO`) while failover is on, and CI always.
+  A pin moves on the standby first, then on the Pi
+  (gateway/docs/07-standby.md).
+- **The standby is optional.** With the gateway's `DNS_VIP` and
+  `STANDBY_LAN_IP` empty, nothing on the Pi reads, runs, monitors or waits
+  for it: no keepalived, firewall rule, sync, monitor or parity check.
+  `tests/validate.sh` runs the gateway that way without `standby/` beside it,
+  so a change that makes the Pi need the Zero fails CI.
+- **So is the Proxmox host, and each of its guests.** With the gateway's
+  `PROXMOX_HOST`, a VM's `VM_*_HOST` or a DMZ host's address empty, as
+  `.env.example` ships them, nothing on the Pi routes to, watches, tiles or
+  compares that guest, and setting the address, then `make reload`, brings
+  it in (gateway/docs/08-proxmox.md §13). `tests/validate.sh gateway-pi` runs
+  the gateway with all of them empty, so a change that makes the Pi need the
+  host fails CI.
 - **Shared values are spelled alike in both `.env` files**: `DOMAIN`,
   `PI_LAN_IP`, each VM's address and `ADMIN_SUBNET`. Each VM's
   `COMPOSE_PROFILES` is copied into the gateway's `.env` as
@@ -70,7 +86,16 @@ likely cause per row. Section numbers stay the briefing's, so "§5" or
   directory's `.env` holds only the lines the comparison reads
   (gateway/docs/04-services.md).
 - **The dashboard's Updates group** runs each directory's own
-  `check-tags.sh --json --min-age 3` from the Pi's full clone.
+  `check-tags.sh --json --min-age 3` from the Pi's full clone, for the VMs
+  whose addresses the gateway's `.env` sets, and with the Renovate VM's set
+  reads that VM's `scripts/status.sh` over SSH, as `renovate-status`, whose
+  one key runs that script alone (gateway/docs/04-services.md, "Renovate on
+  the dashboard").
+- **Renovate's VM runs `renovate/compose.yaml`**, and so does the workflow
+  when started by hand; each run reads the root's `renovate.json5` from
+  GitHub and runs `tools/estate.py` after a move. `renovate/`'s
+  `validate.sh` holds the run's time to `renovate.json5`'s schedule and the
+  workflow to runs by hand.
 
 A change to any of these is one commit that touches both sides.
 
@@ -99,9 +124,11 @@ so a host that moves its checkout reinstalls its units from the new one
    (`.github/workflows/ci.yml`), so for a pull request into `dev`,
    Renovate's included, they are the proof. The first runs each directory's
    `validate.sh` against `tests/fixtures/`, test values that never touch a
-   real `.env`, the gateway's twice, with failover off and on; a fixture
-   gains a variable when `.env.example` gains one. On a host,
-   `make validate` checks the host's own `.env`.
+   real `.env`, the gateway's three times: with failover off and no
+   `standby/` beside it, with failover on, and with no Proxmox host. A
+   fixture gains a variable when
+   `.env.example` gains one. On a host, `make validate` checks the host's
+   own `.env`.
 4. A pin moves only once its release notes and source are read, its
    citations moved, and the image run; the run is recorded.
 5. A record of what was run, found and decided goes at the end of that
@@ -112,10 +139,23 @@ so a host that moves its checkout reinstalls its units from the new one
 
 ## 5. Conventions
 
+- **Commits** follow Conventional Commits, `type(scope): summary`
+  ([the specification](https://www.conventionalcommits.org/en/v1.0.0/)).
+  The type is `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
+  `chore` or `revert`. The scope is what the change is about: a directory
+  (`gateway`, `standby`, `media`, `apps`, `personal`, `renovate`), `tools`,
+  `tests` or `docs`, or `estate` for one across several; a pin's move is
+  `build(deps)` and an Action's `ci(deps)`, as Renovate writes them
+  (`renovate.json5`). The summary is imperative and lower case with no full
+  stop, the subject line at most 72 characters, and the body says why. A change
+  a host cannot take by `make reload` alone, a new `.env` value, a router
+  setting or a step by hand, adds `!` before the colon and a `BREAKING CHANGE:`
+  footer that says what to do. Commits before 2026-11-19 keep their own form;
+  history is never rewritten for it.
 - **Typography.** In `gateway/`, `standby/`, this page and `docs/`: em
-  dashes and `§` allowed, lines wrapped at 80. In `media/`, `apps/` and
-  `personal/`: no em dash and no `§` ("section N"), lines wrapped at about
-  76 to 78. Australian English throughout.
+  dashes and `§` allowed, lines wrapped at 80. In `media/`, `apps/`,
+  `personal/` and `renovate/`: no em dash and no `§` ("section N"), lines
+  wrapped at about 76 to 78. Australian English throughout.
 - **History reads through the move.** Every file carries its repository's
   whole history, rewritten under its directory on 2026-11-06, so
   `git log --follow <dir>/<file>` and `git blame` reach its first commit.
@@ -149,5 +189,8 @@ so a host that moves its checkout reinstalls its units from the new one
 | **Each host's own packages at versions the repository names**, `tools/host-packages.txt`, installed by every `setup.sh`'s first step, `packages`, again at each `make reload` and the standby's `make setup`, and read by each `smoke.sh` (`tools/host-packages.sh`, 2026-11-07, the owner's request): Docker's engine, containerd and plugins, and the gateway's CrowdSec bouncer, at exact versions from their vendors' repositories, held with apt-mark; Debian's at floors, trixie's release when written | The images were pinned to bytes and read release by release, while the engine under them was whatever the operator installed the day they followed Docker's guide, and the bouncer whatever packagecloud served, and neither moved again unless someone remembered: a host rebuilt today would run another engine than one built last month. An exact pin, held, is what a person chose, and nothing else moves it: Renovate proposes each release from the vendor's arm64 index, Docker's six packages in one request, a person reads and merges it, and each host's next reload installs it, the standby before the Pi. The keys are committed, their fingerprints held by `tools/estate.py`, so no install trusts that day's download, and CI runs the Compose the hosts pin. Debian's packages take floors, not pins: the archive keeps only its newest build of each, so an exact pin stops installing at the next security release, and a hold would keep that release off the host, undoing the baseline above. Within a minor release the engine moves under live-restore, the containers running on; across one, which Docker does not support it through, the step stops them first and starts them again. A package newer than its pin is refused, not downgraded, and Debian's `docker.io` is replaced only when the operator says so | Pin Debian's packages exactly: a fresh install fails at the next security release, and a hold keeps the security updates off. Drop the holds: an upgrade by hand moves the engine, and every container with it, onto a release nobody read. Fetch the keys at install time: what is trusted is then whatever that day's download serves. Install Docker by `get.docker.com`: a remote script run as root, installing the newest rather than the pin |
 | **Resources checked every five minutes on every host**, `tools/host-health.sh` from a `<host>-health.timer`, alerting through each host's own `alert.sh` (2026-11-06, the review's F10): each filesystem's space or inodes past 85 %, memory available under 10 %, a container past 75 % of its PID limit (2026-11-16), a Pi's SoC at 80 °C or throttled by its firmware, each in `.env` | Status was up or down, so a disk filling or memory running out showed first as an outage. Every host already alerts on a failed unit, so the check is a unit that fails; each `alert.sh` holds the first failure, a scan's moment, reports the second naming the breach in sizes and per cents, and reminds hourly. On the Pi a success also reaches Uptime Kuma, as every gateway job's does, so a timer that stopped pages there; on the others `make smoke` fails while it is not running. A push to Kuma from each VM was weighed and left: it needs an unauthenticated route through Traefik and a token on each VM, for what the VM's own alert already says. The Proxmox host's temperatures stay unwatched: no guest can read them | One check per resource, each its own timer: five times the units for one decision. Alert at the first breach: a library scan pages the household |
 | **Each off-box copy read back twice a month**, every byte, against the size and SHA-256 its push recorded (`tools/offbox-verify.sh`, a `<host>-offbox-verify.timer` beside each push; 2026-11-06, the review's F1) | The push checks the size the remote reports as it uploads, and nothing looked again: an object expired by a lifecycle rule, replaced or truncated, or a key that can no longer read, would show only on the day the archive is needed. One script for the four hosts that push, since their markers share a format; streamed, so it needs no room. Twice a month, not monthly: the Pi's Uptime Kuma waits for its run, and 2.5.11 holds a monitor's wait in one `setTimeout`, which Node runs at once past 24.8 days, so the gateway's `validate.sh` refuses a monitor that would wait longer. It cannot show that a copy decrypts: the private key is never on a host, so that drill stays the owner's | Read back monthly: the Pi's push monitor would check without pause. Decrypt on the host: the private key would sit beside what it protects |
-| **Renovate, self-hosted, from a scheduled workflow** (`.github/workflows/renovate.yml`), not the hosted app (2026-11-06, the owner's question in the review's §6), **weekly**, on Mondays at 03:47 in Brisbane (since 2026-11-17, the next row) | It runs from its own image, pinned by digest, so no third party holds a token to this repository; it runs `tools/estate.py` after each move, which keeps the tags of images built here at their upstream release, CI's Compose at the hosts' pin and `docs/facts.md` current, which the hosted app's sandbox would not; and its rules are the estate's: three days' age, the holds each `check-tags.sh` keeps, the pins two directories share moved in one request, digests refreshed weekly. It needs one secret, `RENOVATE_TOKEN`, which the owner sets; until then the workflow fails, saying so. It merges nothing | Run it from `GITHUB_TOKEN`: that token may not change a workflow, and Renovate moves the Actions' pins in them. Move its run out of Monday's first six hours in Brisbane: the week's digest refresh, scheduled there, would never be proposed. Merge without reading: what CI cannot judge, a security release's notes and a patched image's assumptions, still needs a person |
-| **CI on a pull request into `main` alone**, and the images built there; **published on a push to `main` alone**; **Renovate weekly**; each workflow also started by hand (2026-11-17, the owner's, once the account's Actions minutes for the month ran out) | Every push to every branch ran CI's seven jobs, and the Images workflow's four where an image's inputs changed, agent sessions' and Renovate's branches among them, and the month's minutes were spent by 15 November, after which no job starts at all, Renovate's own included. `main` is the branch `dev` is released to, so every check is kept there. A pull request into `dev`, Renovate's included, is proved by `tests/validate.sh --strict` and `python3 tools/estate.py check` run locally (§4). The hosts deploy `dev` (docs/monorepo-migration.md), so a merge into it reaches them before CI has run: a release that breaks an image's patch shows at the latest when a host builds it, where `make update` and setup's stack step stop before anything is replaced. Publishing from `main` alone ties the registry to what CI checked: between releases a host on `dev` builds itself any image whose inputs `main` has not published, as before 2026-11-06, and pulls again once `dev` is released. Renovate runs once a week, on the Monday morning its digest refresh is scheduled for, so each week's moves arrive together | Start CI on a push again: the minutes go on every agent's and Renovate's branch. Keep a pull request from `dev` into `main` open: each push to `dev` runs CI on it again, so open it when `dev` is to be released |
+| **Renovate, self-hosted, on a VM of its own** (`renovate/`, since 2026-11-19, the owner's choice; from a scheduled workflow from 2026-11-06), not the hosted app (the owner's question in the review's §6), **weekly**, on Monday mornings at 04:47 in Sydney in either season, its timer written in Sydney's zone; the workflow kept, **by hand alone**, as its fallback | It runs from its own image, pinned by digest in `renovate/compose.yaml` and moved by itself like any other pin, so no third party holds a token to this repository; it runs `tools/estate.py` after each move, which keeps the tags of images built here at their upstream release, CI's Compose at the hosts' pin and `docs/facts.md` current, which the hosted app's sandbox would not; and its rules are the estate's: three days' age, the holds each `check-tags.sh` keeps, the pins two directories share moved in one request, digests refreshed weekly. Its one secret, `RENOVATE_TOKEN`, pushes to the branch every host deploys, so it is kept on a VM that runs nothing else, in that VM's `.env`, and handed to the container for one run; the workflow, with the same token in the repository's secrets, runs the same file and script when the VM cannot. Until the owner makes the token, nothing runs: no run of the workflow from 2026-11-06 got past its check for it (docs/architecture-review.md, §6). It merges nothing | Run it from `GITHUB_TOKEN`: that token may not change a workflow, and Renovate moves the Actions' pins in them. Give the workflow a schedule again: two Renovates push over each other's branches. Move the VM's run out of Monday's first six hours in Sydney: the week's digest refresh, scheduled there, would never be proposed. Move it onto another host: the token then sits beside services that fetch untrusted content, or beside the boundary. Merge without reading: what CI cannot judge, a security release's notes and a patched image's assumptions, still needs a person |
+| **The standby is optional** (2026-11-19, the owner's request): with the gateway's `DNS_VIP` and `STANDBY_LAN_IP` empty, as `.env.example` ships, failover is off and the Pi reads, runs, monitors and waits for nothing of `standby/`, the parity check included | The Zero buys one thing, the LAN's DNS while the Pi's AdGuard is down, and costs a second host to patch, power and watch. Every gateway script already gated keepalived, the firewall's rules, the sync, the monitors and the hand-offs on the two addresses; what still leaned on the Zero was the parity check, which held a Pi with no standby to files no host ran, a smoke note about a sync with nothing to sync to, and pages that counted the Zero among the machines. The parity check runs again the moment failover is turned on, before anything takes the address, and CI runs the gateway both ways on every pull request into `main`, the off run without `standby/` beside it | Read `standby/` from the gateway with failover off: a Pi without a Zero comes to need one. Drop the failover-on run from CI: the two drift unseen until the day the Zero takes over |
+| **The Proxmox host is optional, and each of its guests** (2026-11-20, the owner's request): with the gateway's `PROXMOX_HOST`, a VM's `VM_*_HOST`, `DMZ_WEB_HOST` or `DMZ_API_HOST` empty, as `.env.example` ships them, the Pi routes to, watches, tiles and compares nothing of that guest; Authentik keeps every provider and client ready | A Pi installed before its Proxmox host was given addresses for guests that did not exist, so Traefik answered their routes 502 and Uptime Kuma paged for some thirty monitors until the host came. Each address now guards what names it: a route file by its first line, a tile, a group or a monitor by a block `render.sh` keeps while it is set, the firewall's `vm_hosts` and `recovery-refused` from the VMs set, and a VM's parity check by its address. Per address, so the guests can come one at a time. Authentik's side stays declared, with the secrets the env step made, so a guest added later needs its address and `make reload` alone (gateway/docs/08-proxmox.md §13). CI runs the gateway with all of them empty, beside the full run | Require an address again: a Pi with no Proxmox host cannot be installed, and CI's `gateway-pi` run fails. Gate Authentik's providers on the guests too: adding one later changes Authentik as well, and its routes answer 404 until the authentik step has run |
+| **The installers' progress bar prints whole lines** (`tools/progress.sh`, 2026-11-19, the owner's request): each step's heading carries its number among the run's, a bar of the steps done and the time taken, and the run ends with the bar full or where it stopped | A footer pinned to the screen's last line, as apt draws one, was weighed: it needs a scrolling region, which a run killed part-way leaves set, which a pager or a program's own bar inside a step resets, and which not every terminal keeps in its scrollback, the record an operator scrolls back through when a step fails. Headings cost none of that: a step's output, its prompts and sudo's question are as they were, and a log or `tee` reads the same, in ASCII. Steps differ too widely for a count of them to estimate the time left, so the bar shows the time taken | Pin the bar with a scrolling region: the scrollback the failure messages rely on may go with it. Estimate the time left from the step count: the gateway's stack step alone can take most of a run |
+| **CI on a pull request into `main` alone**, and the images built there; **published on a push to `main` alone**; **Renovate weekly**, on its own VM since 2026-11-19 (the row above); each workflow also started by hand (2026-11-17, the owner's, once the account's Actions minutes for the month ran out) | Every push to every branch ran CI's seven jobs, and the Images workflow's four where an image's inputs changed, agent sessions' and Renovate's branches among them, and the month's minutes were spent by 15 November, after which no job starts at all, Renovate's own included. `main` is the branch `dev` is released to, so every check is kept there. A pull request into `dev`, Renovate's included, is proved by `tests/validate.sh --strict` and `python3 tools/estate.py check` run locally (§4). The hosts deploy `dev` (docs/monorepo-migration.md), so a merge into it reaches them before CI has run: a release that breaks an image's patch shows at the latest when a host builds it, where `make update` and setup's stack step stop before anything is replaced. Publishing from `main` alone ties the registry to what CI checked: between releases a host on `dev` builds itself any image whose inputs `main` has not published, as before 2026-11-06, and pulls again once `dev` is released. Renovate runs once a week, on the Monday morning its digest refresh is scheduled for, so each week's moves arrive together | Start CI on a push again: the minutes go on every agent's and Renovate's branch. Keep a pull request from `dev` into `main` open: each push to `dev` runs CI on it again, so open it when `dev` is to be released |

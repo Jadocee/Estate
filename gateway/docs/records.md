@@ -2732,3 +2732,415 @@ alone, `build` on the rest. actionlint again, as above, and
 
 Not run: any of the three workflows on GitHub, whose jobs start again when
 the minutes reset or the limit is raised.
+
+## 7ae. Every pin a third time, Sydney's time, and Renovate on a host weighed — what was run, 2026-11-19
+
+The owner asked on 2026-11-19, once §7ad's changes had merged, for another
+update of everything, for Sydney's time in place of Brisbane's as the
+default, and for whether Renovate could be moved onto the estate's own
+hosts. This repository's moved: Uptime Kuma to 2.5.12 of 2026-11-17, Vector
+to 0.62.0 of 2026-11-16, and Renovate to 44.252.8 of 2026-11-19; on every
+host, Docker Engine, its CLI and rootless extras to 29.10.0 of 2026-11-16
+and Compose to 5.8.0 of 2026-11-17, which CI now runs at its own checksum;
+and two tags named newer indexes, `traefik:v3.7.19`'s, naming the amd64 and
+arm64 images it named before, and Authentik's `postgres:18-alpine`, rebuilt
+on 2026-11-18. The standby's AdGuard Home and Unbound, the CrowdSec agent,
+its bouncer, containerd and buildx are current. Kuma, Compose and Renovate
+are younger than the three days Renovate waits, and moved now as asked. The
+VMs' moves are in their own records.
+
+Read:
+
+- **Uptime Kuma 2.5.12**, §5's rows: its 3 commits. jsonata, which the
+  JSON-query monitors evaluate, now runs in a `node:vm` context of its own,
+  a second, 500 frames and 10,000 items to an expression
+  (`server/jsonata-sandbox.js`), as jsonata 2.2.2 and older reach the
+  host's `Function` from one (jsonata#859); jsonata stays 2.2.0, as
+  protobufjs 7.2.6 and node-tar 6.2.1 do, and liquidjs moves to 10.30.1.
+  Nothing else under `server/` changed but where `evaluateJsonQuery` comes
+  from; no migration, setting or socket.io event the script uses; Node
+  stays 22.23.5. Its page's script is now `index-Jx5YQFgc.js`, still asking
+  jsDelivr for the flag font alone. Every citation of 2.5.11 moved.
+- **Vector 0.62.0**: of six breaking changes, one touches a configuration
+  file, which is now parsed before any variable is substituted; this stack
+  substitutes none in Vector, `render.sh` writing the values, and the rest
+  are metrics nothing here reads and a MongoDB source. A sink that keeps
+  failing now logs at error every tenth retry, so a remote log host that is
+  down shows in Vector's log. The default fingerprint
+  (`src/sources/file.rs:317-332`), the four Docker calls
+  (`src/sources/docker_logs/mod.rs:444-803`, bollard 0.20.2), how it
+  resumes a followed container a second before its last line (`log_since`
+  and `new_event`, L1028-L1033 and L1069) and the file sink's offset
+  (`src/sinks/util/mod.rs`, `timezone_to_offset`) are 0.61.0's; §5's two
+  rows and the template's citations moved.
+- **The two new indexes**: Traefik's names `44b61e76…` and `c9913a1d…`, the
+  amd64 and arm64 images of 2026-11-13 it named before, so nothing the Pi
+  runs changed. Postgres's names images built on 2026-11-18, Alpine 3.24.4
+  and PostgreSQL 18.7 as before, with the same packages but the build's own
+  marker.
+- **Docker Engine 29.10.0**, its notes and the source of what changed for
+  this estate. Loopback registries stop being insecure once
+  `insecure-registries` is set, which no host sets. The default seccomp
+  profile now refuses twelve old socket families, AX.25 to CAIF, and
+  AppArmor's the eleven it can name; every container here keeps UNIX,
+  INET, INET6, NETLINK and PACKET. The embedded DNS falls back to the
+  host's loopback when the host's `resolv.conf` names no server
+  (`daemon/libnetwork/internal/resolvconf/resolvconf.go`), which never
+  applies here, every host's `daemon.json` naming `dns`. The nftables
+  backend's fixes touch no host, each keeping iptables, and the API's move
+  to 1.57 no client here, each negotiating down. It crosses a minor
+  release, so each host's `make reload` stops and starts its containers
+  (§7y).
+- **Compose 5.8.0**: its 54 commits. `--wait` no longer implies `--detach`,
+  and every `--wait` here passes `-d` with it, so nothing streams logs;
+  `up` recreates a stopped container whose network was removed; `down -v`
+  with services named keeps volumes others use; and jobs, for an engine
+  extension nothing here enables. Its own
+  `docker-compose-linux-x86_64.sha256`, which CI checks, is `b8840f50…baf6`.
+- **Renovate 44.252.8**: its deb datasource still asks for `Packages.gz`
+  alone (`lib/modules/datasource/deb/packages.ts`), so Chromium's floor
+  stays with the media VM's `check-tags.sh`, as `renovate.json5` says.
+
+**Sydney's time.** The gateway's and the standby's `.env.example` and their
+fixtures named `Australia/Brisbane`, and the VMs' `Australia/Sydney`; all
+five now name Sydney, and `renovate.json5` reads its schedule there.
+Sydney keeps daylight saving, UTC+11 from the first Sunday in October to
+the first Sunday in April and UTC+10 otherwise, where Brisbane keeps
+UTC+10. What follows from it:
+
+- Renovate's cron is UTC, Sunday 17:47: Monday 04:47 in Sydney under
+  daylight saving and 03:47 without, each inside the digest group's
+  `* 0-5 * * 1`. `renovate.yml`'s comment and the root AGENTS.md row say
+  so, and keep the run inside Monday's first six hours in either season.
+- Vector cuts the archive's days at the offset it read when it built the
+  sink, so after each change of season, until it next starts, a day
+  directory turns at 23:00 or 01:00; `vector.yaml.tmpl` says so.
+- A host's `.env` keeps its own `TZ` until edited, and each host's clock its
+  own zone: the example is what a new host starts from, and docs/08-proxmox.md
+  names Sydney for the Proxmox installer.
+
+**Renovate on a host**, weighed for the owner in the architecture review's
+§6. Renovate has not yet run here: the workflow's nine runs from 2026-11-06
+to 2026-11-14 each stopped at its check that `RENOVATE_TOKEN` is set, and
+the tenth, on 2026-11-15, found no runner, the month's minutes spent. Run
+from its own image as a host would run it, `--platform=local` and
+`--dry-run=lookup`, with no token: 44.240.0 over dev's tree in 44 s, at
+most 686 MiB and 13 processes, proposing twenty of this round's
+twenty-one moves, Prowlarr's major among them for the dashboard; 44.252.8
+over this tree in 46 s, at most 688 MiB, reading 91 pins and proposing
+none, its image 2.01 GB, for amd64 and arm64 alike. Without a token it
+skips only what lives on GitHub: the Actions' digests and the CrowdSec
+plugin's module. A host would need the token all the same, pushing branches
+and opening pull requests, workflows among them, held there between runs
+rather than lent to one job; it would save a run of a few minutes a week.
+
+The move it missed, SearXNG's, it could never have proposed: Docker
+versioning reads the commit after SearXNG's date as a flavour, so no later
+build is ever in the pin's shape. Nor can it read Jellyfin's
+`version-12.4ubu2604` or Bookshelf's `softcover-v0.4.21.182` as versions, so
+it would only ever refresh their digests. `renovate.json5` now orders the
+three by regular expressions, as their `check-tags.sh` does: 44.252.8's
+validator passed the file, its lookup of dev's tree proposed SearXNG's
+2026.11.19-368baa340 beside the other twenty and read the other two tags,
+and its lookup of this tree proposed nothing.
+
+Run, on a test host with Docker 29.9.2, removed afterwards:
+
+- **Uptime Kuma 2.5.12**, built here as `images/uptime-kuma` builds it, its
+  bundle naming jsDelivr nowhere: 2.5.11 converged from empty, then 2.5.12
+  over its volume, where the converge changed nothing and `--check` and a
+  push passed once Kuma answered, and 2.5.12 from empty, where the converge
+  made the status page and `--check` passed; §7 item 26's walk passed, and
+  Kuma logged no error.
+- **Vector 0.62.0**, as 0.61.0 was (§7t), on this tree's rendering of
+  `vector.yaml` and, with a test `LOG_REMOTE_URL`, `remote.yaml`, behind the
+  socket proxy as `core.yaml` runs it, its policy and environment:
+  `vector validate` passed at both releases, and 0.61.0, 0.62.0, 0.61.0 and
+  0.62.0 took over the access log's checkpoint in turn, each healthy, while
+  the log grew five lines a second throughout. Run twice: of the 518 and
+  515 lines written, none was missing, and one, written about when 0.62.0
+  stopped, was archived twice in the second run, which the file source's
+  delivery at least once allows. Of three containers, 300 lines written at
+  once were archived once each, a line written twice a second apart twice,
+  and a container that wrote three lines a second apart and exited ten
+  seconds later had each archived once. Over ten sample lines in Traefik's
+  JSON, `&` as `\u0026`, the log host's copy carried none of nine
+  credentials, each `REDACTED` (`api_key`, `itoken`, `code`, `state`,
+  `token`, Ghostfolio's `/auth/eyJ…`, `id_token_hint`, `token_type_hint`,
+  and a later `token`), and `q=tokenomics`, `/api/v1/auth/anonymous` and
+  `/en/authors/eyJunk` whole; the local archive kept all nine. The host saw
+  `LOG_REMOTE_TOKEN` as `Authorization`. In the second run neither release
+  logged anything at warn; in the first, containers made and removed beside
+  it by another test left Docker errors in its log while they lasted.
+- **Traefik v3.7.19's new index** through §7aa's harness on this tree's
+  rendering: the same 45 routers, 39 services and 20 middlewares, every one
+  enabled; the plugin loaded; compression, the ban, AppSec's refusal, the
+  forged headers, the dot-segment paths and the access log's lines as at
+  §7aa. The banned address inside `LAN_SUBNET` was not tried: 192.168.0.50
+  was not on the test host's loopback, and its two requests did not connect.
+- **Authentik 2026.8.5 on the rebuilt Postgres**, with the stack's
+  variables: ready in 87 s after 777 migrations, and among 827 indexes none
+  of the kinds 18.7's notes ask to be rebuilt; it logged nothing at error.
+- **The host packages**, in Debian 13 under systemd as the media VM: dev's
+  pins installed and held, then this tree's: docker-ce, its CLI and
+  rootless extras from 29.9.3 to 29.10.0 and Compose from 5.7.1 to 5.8.0,
+  each held; a second run moved nothing, and `--check` passed, seven OK.
+- **Renovate**, as above.
+- **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
+  workflow installs and Compose 5.8.0 at its checksum: ShellCheck 0.11.0
+  over every script, clean; `tools/estate.py check`, every check OK; and
+  `tests/validate.sh --strict --pull` for all six runs, each exit 0 with no
+  FAIL, this one 111 OK and with failover 114.
+
+Changed with it: §5's rows for Kuma and Vector, gap 8's list, gap 26's walk
+and gap 44's Kuma clause, the security audit's findings 4 and 5, the
+architecture review's §6, `renovate.json5`'s versioning of the three tag
+shapes, and the citations of every file that moved.
+
+Not run: any release on the Pi's or the Zero's own Docker, or on arm64;
+Docker 29.10.0's engine itself, the test host running 29.9.2; Kuma's
+JSON-query monitors, none of which is declared here; and Renovate with a
+token, on GitHub or on a host.
+
+## 7af. Renovate on a VM of its own — what was run, 2026-11-19
+
+The owner answered §7ae's assessment the same day: Renovate on a VM of its
+own, and the workflow kept for runs by hand. The VM is a sixth directory,
+`renovate/`, built as the other VMs are, and its own records hold what was
+run on it (renovate/docs/records.md, item 1). What changed across the
+estate:
+
+- **Renovate's pin moved into `renovate/compose.yaml`**, as a service under
+  a profile of its own that only `docker compose run` starts, so
+  `tools/estate.py` holds its tag and digest, `docs/facts.md` lists it, and
+  `renovate.json5`'s Compose manager moves it; the regular expression that
+  found it in `renovate.yml` is gone. `renovate/scripts/run.sh` runs it,
+  the token from the VM's `.env`, or from the workflow's environment there.
+- **The workflow runs by hand alone**, through that script on that file,
+  its schedule gone, since a second Renovate beside the VM's would push
+  over its branches. `renovate/`'s `validate.sh` fails it with a schedule,
+  an image of its own, or another script, and holds the VM's run, Monday
+  04:47 in Sydney in either season, to `renovate.json5`'s timezone and
+  digest schedule.
+- **The token's permissions are Renovate's own list at its pin**
+  (`lib/modules/platform/github/readme.md` at 44.252.8): Commit statuses
+  and Dependabot alerts beside the four the workflow's comment named.
+- **The host's budget**: §10's table and media/docs/01-proxmox.md carry the
+  VM, 1 core, 1.5 GiB ballooning down to 512 MiB, and 8 GiB of the thin
+  pool, which takes the guests' maxima further past the host's memory and
+  the pool (renovate/docs/gaps.md, item 2).
+- **The root's pages**: the layout, the Renovate row and the CI row of
+  AGENTS.md, the README, the architecture review's §6, `docs/secrets.md`,
+  `tests/validate.sh`, CI's ShellCheck loop and matrix, `tools/estate.py`
+  and `tools/host-packages.sh` and its list, each naming the sixth
+  directory.
+
+Run: CI on Ubuntu 26.04, as §7ae ran it, with `renovate/` in its ShellCheck
+loop and matrix: ShellCheck clean; `tools/estate.py check`, every check OK,
+66 image references pinned and `docs/facts.md` listing Renovate's; and
+`tests/validate.sh --strict --pull` for all seven runs, each exit 0 with no
+FAIL, `renovate/`'s 13 OK. The VM itself, in Debian 13 under systemd beside
+stand-ins: renovate/docs/records.md, item 1.
+
+Not run: Renovate against GitHub, for want of the owner's token, here or
+on GitHub's runner.
+
+## 7ag. The standby made optional, the installers' progress bar and Conventional Commits — what was run, 2026-11-19
+
+The owner asked the same evening for the DNS fallback, the Zero, to be
+optional, for a progress bar in the installer, for commits in Conventional
+Commits' form, and for the items left open to be followed up. What changed:
+
+- **The standby is optional across the estate** (the root AGENTS.md, §2 and
+  §6). Failover was already off while `DNS_VIP` and `STANDBY_LAN_IP` are
+  empty, and keepalived, the standby's firewall rules, the sync, its
+  monitors and the hand-offs were already gated on them. Three things still
+  leaned on the Zero: `make validate` compared this directory with
+  `standby/` whenever it sat beside it, so a Pi without a standby was held
+  to files no host ran; `make smoke` noted daily that nothing mirrored this
+  Pi to a standby that did not exist; and the root's pages counted the Zero
+  among the machines. With failover off the parity check now compares
+  nothing and says it is not needed, the smoke note goes, and the pages say
+  the Zero is optional; with failover on nothing changed. The dashboard's
+  tile and `renovate.json5`'s notes ask for nothing of a standby that is
+  not there. `tests/validate.sh` runs the gateway with failover off and no
+  `standby/` beside it, so a change that makes the Pi need the Zero fails;
+  the failover run compares the two as before (decision row "The standby
+  is a directory of its own", amended).
+- **Each installer draws a progress bar**, `tools/progress.sh`, sourced by
+  all six `setup.sh`: each step's heading carries its number among the
+  run's, a bar of the steps done and the time taken, with what the step
+  does on the line below, and the run ends with the bar full or where it
+  stopped. It prints whole lines alone, so scrollback, prompts and logs are
+  as they were, and ASCII off a terminal. The standby's driver now selects
+  its steps before it runs them, as this one does, and its check of a
+  step's name is this directory's loop: it piped into `grep -q`, whose
+  early exit under `pipefail` could reject a real step now and then.
+- **Commits in Conventional Commits' form** (the root AGENTS.md, §5), and
+  Renovate's with them: `build(deps): move …`, `ci(deps)` for an Action,
+  its first word in lower case and the names' capitals kept.
+- **Renovate's clone in memory**, so a run killed partway leaves no token
+  on its VM's disk (renovate/docs/records.md, item 2).
+
+Run, on a test host:
+
+- **`tests/validate.sh gateway gateway-failover`** on this tree: the first,
+  failover off and `standby/` moved aside, passed with the note that
+  parity is not needed, 102 OK; the second compared every line of the
+  parity check, 112 OK.
+- **Each installer's `--dry-run`**, as an account that is not root, through
+  a pseudo-terminal in `C.UTF-8` and through a pipe: the bar in block
+  characters and bold, then in ASCII with no escape sequence; the
+  gateway's from its bouncer step, five steps, the standby's from failover,
+  three. A failing step, the Renovate VM's validate with no `.env` and the
+  standby's, ended with the bar where it stood and the command to resume
+  from; a checkout without `tools/` stopped before any step, naming the
+  command that adds it. The standby refused a step that does not exist.
+- **Traefik v3.7.19's new index, the trusted and banned LAN address** §7ae
+  could not try, through its harness with 192.168.0.50 held on the test
+  host's loopback, banned by the stand-in LAPI and inside
+  `clientTrustedIPs`: 200, and AppSec's refused path from it reached the
+  backend, 404, without AppSec being asked; the same as §7aa found before
+  the image was rebuilt under its tag. The rest as at §7ae: 45 routers, 39
+  services and 20 middlewares, every one enabled, the plugin loaded, and
+  the same error and warning lines.
+- **Renovate's validator and a lookup** of the tree: renovate/docs/records.md,
+  item 2. The lookup found AdGuard Home v1.0.0, a major release of that
+  day, which the Pi and the standby pin together: Monday's run proposes it
+  once it is three days old, and its notes want reading before it moves.
+- **CI on Ubuntu 26.04**, as §7af ran it: ShellCheck clean, `tools/progress.sh`
+  among the scripts; `tools/estate.py check`, every check OK; and
+  `tests/validate.sh --strict --pull` for all seven runs, each exit 0 with
+  no FAIL under Compose 5.8.0: this directory's 103 OK with failover off
+  and no `standby/` beside it, noting that parity was not needed, and 114
+  with it on, eight of them the standby's parity; `renovate/`'s 13, the
+  clone's tmpfs and its mode among them.
+
+Not run: either change on a host; Renovate against GitHub, for want of the
+owner's token.
+
+## 7ah. AdGuard Home v1.0.0, every pin again, the Proxmox host made optional and Renovate on the dashboard — what was run, 2026-11-19 and 2026-11-20
+
+The owner asked for AdGuard Home's update and every other pin's, for the
+Proxmox PC to be optional at setup and added later, for Renovate on the
+admin dashboard, and for whatever was still open to be followed up. Each
+release below is younger than the three days `make check-tags` waits, and
+moved now as asked; a survey on 2026-11-20 found every pin current or held.
+
+**AdGuard Home v1.0.0**, a major release of 2026-11-19, on this Pi and the
+standby together. Read at its tag against v0.107.80, for every call the
+scripts make: the APIs it removes are none they call; `/control/dns_config`
+now refuses an empty `upstream_mode` (`internal/dnsforward/http.go`
+L261–L276) and `dns_info` reads `"load_balance"`; Cloudflare's resolvers
+are the default upstream and bootstrap (`dnsforward.go` L49–L51 and L56–L61,
+`config.go` L474–L475), a configuration written earlier keeping Quad9's;
+`ratelimit_whitelist`, read and ignored before, is applied
+(`dnsforward/config.go` L400–L416); the schema is 35, with default DoH
+routes (`home/config.go` L249–L254); dnsproxy is v0.86.0, its fall-back to
+the system resolver unchanged (`upstream/upstream.go` L393–L419); the login
+page and `ADGUARD_HOME_DEFAULT_WEB_PORT` are as they were (`home.go` L753).
+adguardhome-sync v0.9.6 reads it: it never calls `QueryLog()`, and asks for
+v0.107.68 at least. Every citation moved, and the pages saying Quad9 is the
+default now say Cloudflare's. Run, on a test host, both AdGuards beside each
+other with this tree's scripts, the standby's `sb_dns` on a subnet of its
+own joined to `gw_dns` without the service's alias, as two hosts are:
+
+- **v0.107.80 on both, from nothing**: the gateway's wizard as the owner
+  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice
+  and the first push, which found the standby matching this Pi in every
+  mirrored section; both healthy, schema 34.
+- **The standby moved first**, as docs/07-standby.md orders: the sync held,
+  `dns_info.upstream_mode` read as `"load_balance"` there against the `""`
+  the last push recorded, the guard's own message. **Then this Pi**: ready in
+  5.06 s, where v0.107.80 took 3.5 to 3.8, `filtering/status` answering 404
+  and DNS nothing until then, as at v0.107.80; `http_proxy` kept on both;
+  the push passed without `FORCE`, the standby matching in every section, on
+  v1.0.0, schema 35, both healthy. Its login answered 302 before the wizard,
+  403 to a wrong password and 200 to the right one.
+- **A standby rebuilt from nothing at v1.0.0**: the sync held on
+  `dns_info.bootstrap_dns`, Cloudflare's four on the new standby against
+  Quad9's in the last push, and `FORCE=1`, as a rebuilt standby's first
+  push is, passed and matched.
+- **The allowlist, by a burst of 40 queries**: v0.107.80 answered 5 whether
+  the client was in `ratelimit_whitelist` or not; v1.0.0 answered 40 to the
+  listed client and 5 to the other.
+- **The standby's certificate**, as `adguard-setup.sh` sets it: the same at
+  both releases — the two-step configure 200 each time, a self-signed
+  certificate kept with a warning, port 3000 refused with 400 and
+  `duplicated values: [3000]`, an Ed25519 key refused as `valid_key` false,
+  and DoH served on 3443 with DDR advertising it.
+
+**The Samsung blocklist moved.** NextDNS's `native-tracking-domains` list
+for Samsung answers 404, so `adguard-filters.sh` failed it on both
+releases in the runs above. HaGeZi's native Samsung tracker list replaces it
+in `config/static/adguard/filters.tsv`, 201 rules when fetched; it was not
+added through AdGuard in a run.
+
+**Unbound 1.26.2 rebuilt under its tag** (its decision row): both digests,
+with this Pi's file and with the standby's, passed `unbound-checkconf`,
+answered `alive.gw-health` from inside and from a client on the network,
+and gave no version, ran as 101:102 with `CapEff` 0 and logged no error.
+**Dozzle v11.5.0**, the hub here and the media VM's agent (its decision
+row): both healthy, both hosts listed, a container's logs read through
+each, and the same Docker calls from each proxy with the same answers as at
+v11.4.3, `/networks/bridge` and `/system/df` refused 403 as before.
+
+**The Proxmox host optional** (docs/08-proxmox.md §13; the decision rows
+"The Proxmox host and each of its guests are optional" and "Optional parts
+of one file are `render.sh` blocks"). `PROXMOX_HOST`, each `VM_*_HOST` and
+the DMZ's two hosts may each be empty, as `.env.example` now ships them.
+Each routes file opens with `# requires:` on its address, the DMZ's split
+in two for it; the dashboard's tiles and Uptime Kuma's groups, monitors and
+refusals sit in `render.sh` blocks; `render.sh` derives `VM_HOSTS` and
+`VM_CLIENT_IPS` from the VMs set, for `gateway.nft`'s new `vm_hosts` set,
+empty with none, and `recovery-refused`, absent with none; `validate.sh`
+requires none of them and judges each that is set; the updates summary
+checks and counts only the VMs set; and `make smoke` asks Squid about the
+router where it asked about Proxmox. Authentik's providers and clients stay
+declared for a guest added later. Run:
+
+- **`validate.sh`** on this tree in three shapes, failover off and no
+  `standby/` beside it: with every guest set, 105 OK; with none, 79 OK,
+  each VM's directory noted as not compared; with the media VM alone,
+  89 OK. Before the change, the second failed 78 checks.
+- **`nft -c`** on `gateway.nft` rendered with every VM, none and the media
+  VM alone: each passed. **The blocks** rendered alike under the hosts'
+  mawk 1.3.4 and busybox's awk in `config-render`'s Alpine 3.24: no Servers
+  group with no guest, and the media VM's tile and pins with it alone.
+  Uptime Kuma's declared monitors fall from 49 to 16 with no guest.
+
+**Renovate on the dashboard** (docs/04-services.md, "Renovate on the
+dashboard"; its decision row): two tiles in the Updates group, read every
+six hours by `updates-summary.sh` over SSH from the Renovate VM's
+`scripts/status.sh`, as `renovate-status`, with `RENOVATE_STATUS_KEY` made
+by `make renovate-key` and no host key but `RENOVATE_HOST_KEY` trusted; and
+a port monitor on that VM's SSH, which closes its gap 3. The VM is in every
+list of VMs now, so dropped from sshd and wg-easy's API and refused the
+recovery tools. Run, the VM as renovate/docs/records.md, item 3, records:
+SSH from the Pi's address brought its document, the same document whatever
+command was asked; a terminal and a forward were refused, the forward's
+channel "administratively prohibited"; a host key that differs was
+refused, and so was the key on another account. The summary's code read
+each answer: a run that never happened, one that failed, with its end in
+Sydney's time and the next run on Monday at 04:47, a refresh that GitHub
+refused, and a host key that differs, each as its tile says it. Homepage
+v2.8.0, in Chromium, drew both tiles from a summary of the fixture's.
+
+**Monica's password check, found while its rebuild ran**: its default
+rules look each new password up at `api.pwnedpasswords.com`, which the
+personal VM's firewall drops, so every password set waited 10 seconds and
+passed unchecked (personal/docs/records.md, its item of 2026-11-20).
+
+**CI on Ubuntu 26.04**, as §7af ran it, now with an eighth run,
+`gateway-pi`: ShellCheck clean, `renovate-key.sh` and the VM's `status.sh`
+among the scripts; `tools/estate.py check`, every check OK; and
+`tests/validate.sh --strict --pull` for all eight runs, each exit 0 with no
+FAIL under Compose 5.8.0: this directory's 105 OK with failover off and no
+`standby/` beside it, 116 with it on, the standby's copy of `render.sh`
+compared, and 79 with no Proxmox host, its notes naming each guest not set;
+the standby's 19, the media VM's 17, the apps and personal VMs' 16 each and
+`renovate/`'s 13.
+
+Not run: on the Pi or the Zero, on arm64; AdGuard v1.0.0's lists through a
+night of real queries; the Renovate VM against GitHub, for want of the
+owner's token; the tiles against a real Renovate VM.

@@ -85,7 +85,8 @@ since 2.8.9, and before that nowhere. Fetched directly instead, neither an
 issuer's host nor an authority is one the page's own Content-Security-Policy
 allows, so here a signature whose certificate chain must be fetched fails,
 as does every timestamp, and neither request leaves the browser. Read in
-the image's code at 2.8.8, 2.8.10 and 2.8.11, not tried in a browser.
+the image's code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not tried in a
+browser.
 
 ## Notes, service by service
 

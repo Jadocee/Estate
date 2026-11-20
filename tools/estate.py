@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks across the estate's five directories, from the files themselves.
+"""Checks across the estate's six directories, from the files themselves.
 
     tools/estate.py facts [--write]   docs/facts.md, the images each directory
                                       pins and builds and the packages each
@@ -9,7 +9,7 @@
                                       beside an image's name, on a page of
                                       current state that is not its pin
     tools/estate.py links             fail a relative link to nothing
-    tools/estate.py diagrams          fail a mermaid block outside the five
+    tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
                                       stage, not pinned by tag and digest
@@ -42,7 +42,7 @@ import sys
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DIRS = ("gateway", "standby", "media", "apps", "personal")
+DIRS = ("gateway", "standby", "media", "apps", "personal", "renovate")
 FACTS = ROOT / "docs" / "facts.md"
 PACKAGES = ROOT / "tools" / "host-packages.txt"
 APT_KEYS = ROOT / "tools" / "apt-keys"
@@ -509,7 +509,7 @@ def cmd_diagrams():
                 buf.append(line)
         if inside:
             report("error", page, start, "mermaid fence is never closed")
-    print("OK    %d mermaid diagrams outside the five directories well formed" % blocks)
+    print("OK    %d mermaid diagrams outside the six directories well formed" % blocks)
 
 
 def host_packages():

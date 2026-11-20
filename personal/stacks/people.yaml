@@ -9,7 +9,7 @@ x-hardening: &hardening
 x-monica: &monica
   # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
   # beta upstream abandoned, with its sign-up bypass.
-  image: docker.io/library/monica:4.1.2-apache@sha256:9319157715ef21ce4206b7efcc66a74ce4ae0eed8859905e69e1be6105e4ecef
+  image: docker.io/library/monica:4.1.2-apache@sha256:4e39d3401ebae1bb95393d7d79bbfebade3e2573cda6f86a86fce2c8c5f68053
   profiles: [people]
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
   # fails as any other account, so the image's own account it is, and its
@@ -69,6 +69,12 @@ x-monica: &monica
     ENABLE_GEOLOCATION: "false"
     ENABLE_WEATHER: "false"
     ALLOW_STATISTICS_THROUGH_PUBLIC_API_ACCESS: "false"
+    # Its default adds uncompromised: each new password's hash prefix sent
+    # to api.pwnedpasswords.com, which the firewall drops, so every password
+    # set would wait 10 seconds on the connection, then pass unchecked with
+    # an error logged. The other four are its defaults, as is its minimum of
+    # 8 characters (config/app.php at 4.1.2).
+    APP_PASSWORD_RULES: mixedCase,letters,numbers,symbols
     MFA_ENABLED: "true"
     DAV_ENABLED: "true"
     # log writes each mail to the container's log, an invitation's link
@@ -152,7 +158,7 @@ services:
     <<: *hardening
     # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line; 13 is a
     # rolling release.
-    image: docker.io/library/mariadb:12.3.3@sha256:d46e102fa8b9b72bfcdeb56f9dd538742092119dc8b11f31fe662605cd234cd9
+    image: docker.io/library/mariadb:12.3.3@sha256:4ebbcf100a3ba320766dfa0e1af008df12261301db6ef72798c7650f70794aed
     container_name: personal-monica-db
     profiles: [people]
     # As the stack's account, like the other trees, so the backup and a

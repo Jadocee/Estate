@@ -5,7 +5,7 @@
 #
 # The gateway's AGENTS.md (§5, the row on configuring AdGuard through the API)
 # once called the wizard "a browser step nothing here can automate". At
-# v0.107.80 it is one unauthenticated POST, /control/install/configure, which
+# v1.0.0 it is one unauthenticated POST, /control/install/configure, which
 # exists only until the first account is made. Here it is automated because it
 # has to be: this host publishes AdGuard's port 3000 on the LAN, and whoever
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
@@ -70,10 +70,10 @@ pi = os.environ["PI_LAN_IP"]
 rewrite = "*." + domain
 probes = ["vrrp-probe." + domain, "alive.gw-health"]
 # The gateway's values for what its sync mirrors: Unbound by address, because
-# AdGuard resolves an upstream hostname through Quad9, never Docker's DNS; rate
-# limiting per client, where AdGuard's default /24 puts the whole LAN in one
-# bucket; no minimum TTL and no optimistic cache, so nothing answers for an
-# Unbound that has died - alive.gw-health's TTL of 0 stays 0.
+# AdGuard resolves an upstream hostname through its bootstrap servers, never
+# Docker's DNS; rate limiting per client, where AdGuard's default /24 puts the
+# whole LAN in one bucket; no minimum TTL and no optimistic cache, so nothing
+# answers for an Unbound that has died - alive.gw-health's TTL of 0 stays 0.
 MIRRORED = {"upstream_dns": ["172.28.1.53:53"], "ratelimit_subnet_len_ipv4": 32,
             "cache_ttl_min": 0, "cache_optimistic": False}
 # The default list the wizard enables: about 183,000 rules the budget has no
@@ -83,7 +83,7 @@ FILTER_1 = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
 # 90-day file on the SD card; statistics keep AdGuard's own 24 hours.
 OWNED = {"querylog": {"enabled": True, "anonymize_client_ip": False, "interval": 6 * 3600 * 1000},
          "stats": {"enabled": True, "interval": 24 * 3600 * 1000}}
-# HTTPS for the gateway's sync, on a port of its own: AdGuard v0.107.80 refuses
+# HTTPS for the gateway's sync, on a port of its own: AdGuard v1.0.0 refuses
 # port_https equal to its web port (internal/home/web.go validatePorts). No
 # DNS-over-TLS, -QUIC or DNSCrypt, no server_name, and no forced redirect, which
 # would answer only after the credentials had crossed in plain HTTP; port 3000
@@ -453,9 +453,9 @@ elif drift:
 else:
     body = None
 if body:
-    # AdGuard v0.107.80 starts HTTPS on config.TLS.PortHTTPS (web.go L459-L467),
+    # AdGuard v1.0.0 starts HTTPS on config.TLS.PortHTTPS (web.go L481-L494),
     # which the configure handler writes only in a deferred call, after it has
-    # set the restart going (web.go L778-L782, L846-L848; config.go L895-L898).
+    # set the restart going (web.go L831-L835, L894-L902; config.go L707-L709).
     # Turning HTTPS on, or moving it, can so bind the port it had before, 443 on
     # a fresh install, while reporting the new one: observed on 2 of 26 fresh
     # installs. The same settings sent disabled first put the port in place

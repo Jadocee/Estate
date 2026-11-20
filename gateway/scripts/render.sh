@@ -21,10 +21,27 @@ DMZ_IF DMZ_VLAN_ID DMZ_SUBNET DMZ_PI_IP DMZ_WEB_HOST DMZ_API_HOST
 IOT_SUBNET
 DOCKER_SUBNET
 SQUID_CACHE_MB SQUID_MAX_OBJECT_MB
-PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST VM_PERSONAL_HOST
+PROXMOX_HOST VM_APPS_HOST VM_MEDIA_HOST VM_PERSONAL_HOST VM_RENOVATE_HOST VM_HOSTS VM_CLIENT_IPS
 CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
 LOG_REMOTE_URL LOG_REMOTE_TOKEN
 SECURITY_CONTACT SECURITY_EXPIRES'
+
+# Derived here, never set in .env: the VMs whose addresses are set, for what
+# names every VM at once - the gateway's nft set of them and Traefik's
+# refusal of them. Each VM is optional (the gateway's docs/08-proxmox.md
+# §13), so either list can be empty, as it always is on the standby, and what
+# uses it then renders nothing that names one. A new VM joins this loop as
+# well as the gateway's validate.sh vms (its invariant 15).
+VM_HOSTS=""
+VM_CLIENT_IPS=""
+for v in VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST VM_RENOVATE_HOST; do
+  eval "a=\${${v}-}"
+  # shellcheck disable=SC2154  # a is assigned by the eval above
+  [ -n "${a}" ] || continue
+  VM_HOSTS="${VM_HOSTS:+${VM_HOSTS}, }${a}"
+  VM_CLIENT_IPS="${VM_CLIENT_IPS:+${VM_CLIENT_IPS} || }ClientIP(\`${a}\`)"
+done
+export VM_HOSTS VM_CLIENT_IPS
 
 # Rendered output that carries a credential. Everything else stays readable
 # because Squid drops privileges and could not read a root-owned 0600 file.
@@ -33,6 +50,54 @@ is_secret() {
     bouncer/*|traefik/crowdsec-lapi-key|vector/remote.yaml) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# A template may also hold blocks, each from a line '# block requires: VAR
+# [VAR...]' to a line '# end block', or with 'requires-any:' in place of
+# 'requires:', each mark alone on its line. A block is left out unless every
+# variable it names is set, or with requires-any one of them, so one file can
+# keep what a feature adds beside what it always holds. The marks are never
+# rendered. A block that nests, is left open, or names nothing fails the
+# render, as a guard that read otherwise would leave in what it meant to keep
+# out.
+blocks() {
+  awk '
+    function want(kind, names,    n, i, list, any) {
+      n = split(names, list, /[ \t]+/)
+      any = 0
+      for (i = 1; i <= n; i++) {
+        if (list[i] == "") continue
+        named++
+        if ((list[i] in ENVIRON) && ENVIRON[list[i]] != "") any = 1
+        else if (kind == "requires") return 0
+      }
+      return kind == "requires" ? 1 : any
+    }
+    /^[ \t]*# block requires(-any)?:/ {
+      if (open) { print "a block opens inside another, at line " NR > "/dev/stderr"; bad = 1; exit }
+      line = $0
+      sub(/^[ \t]*# block /, "", line)
+      kind = line
+      sub(/:.*/, "", kind)
+      names = line
+      sub(/^[^:]*:[ \t]*/, "", names)
+      named = 0
+      keep = want(kind, names)
+      if (!named) { print "a block names no variable, at line " NR > "/dev/stderr"; bad = 1; exit }
+      open = NR
+      next
+    }
+    /^[ \t]*# end block[ \t]*$/ {
+      if (!open) { print "a block closes that never opened, at line " NR > "/dev/stderr"; bad = 1; exit }
+      open = 0
+      next
+    }
+    !open || keep { print }
+    END {
+      if (!bad && open) { print "the block opened at line " open " never closes" > "/dev/stderr"; bad = 1 }
+      exit bad
+    }
+  ' "$1"
 }
 
 work="$(mktemp -d)"
@@ -84,7 +149,12 @@ for tree in ${TREES}; do
     # watches its dynamic directory.
     mkdir -p "$(dirname "${dest}")"
     staged="${dest}.rendering"
-    sed -f "${script}" "${tmpl}" > "${staged}"
+    if ! blocks "${tmpl}" > "${work}/kept" 2> "${work}/blocks.err"; then
+      printf 'ERROR    %s: %s\n' "${out_rel}" "$(cat "${work}/blocks.err")" >&2
+      status=1
+      continue
+    fi
+    sed -f "${script}" "${work}/kept" > "${staged}"
 
     leftover="$(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "${staged}" | sort -u || true)"
     if [ -n "${leftover}" ]; then

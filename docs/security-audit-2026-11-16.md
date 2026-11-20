@@ -39,7 +39,7 @@ The short answers:
 | 1 | Medium | gateway, standby | Services kept Docker's default capabilities, `NET_RAW` among them | **Fixed** |
 | 2 | High | media | FlareSolverr's Chromium is 152, Debian's is 156, with code-execution CVEs; its browser takes any certificate | **Fixed** |
 | 3 | Medium | `.github/workflows/images.yml` | Any branch publishes images under references the hosts trust | **Narrowed**: a branch that edits the workflow remains |
-| 4 | Medium | media | Prowlarr's and Lidarr's bundled ASP.NET Core runtime; Sonarr on .NET 6 | Open: upstream's |
+| 4 | Medium | media | Prowlarr's and Lidarr's bundled ASP.NET Core runtime; Sonarr on .NET 6 | Open: upstream's; Prowlarr's closed by 3.0.2 |
 | 5 | Low | gateway | Uptime Kuma's jsonata and protobufjs, both code execution on crafted input | Open: upstream's |
 | 6 | Low | every VM | Distribution packages and libraries behind in other images | Open: upstream's |
 | 7 | Low | every host | No service but the standby's AdGuard has a memory or PID limit | **PIDs fixed**; memory decided against for now |
@@ -194,6 +194,11 @@ short of rebuilding upstream's binaries: each moves with its next release,
 which `check-tags.sh` reports, and Sonarr's v5, on a current runtime, is
 worth taking once it is stable.
 
+2026-11-19: Prowlarr 3.0.2 runs on .NET 10.0.15, and Trivy 0.76.2, its
+database of that morning, found no HIGH or CRITICAL finding with a fix in
+it. Lidarr 3.1.6's rebuild of 2026-11-18 still carries both CVEs, 10
+CRITICAL and 165 HIGH in all (media/'s records, the item of that day).
+
 ### 5. Uptime Kuma's dependencies — open, upstream's
 
 2.5.11 bundles jsonata 2.2.0 (CVE-2026-77414 and -77415, code execution
@@ -202,6 +207,11 @@ through a crafted expression), protobufjs 7.2.6 (CVE-2026-41242) and node-tar
 is declared by this repository (`uptime-kuma.sh`), behind `chain-admin`, so
 no one outside the administrators writes one. Its next release should carry
 the fixes.
+
+2026-11-19: 2.5.12 evaluates each expression in a `node:vm` context of its
+own, bounded in time, depth and size (`server/jsonata-sandbox.js`), but
+bundles the same jsonata, protobufjs and node-tar, and Trivy still names all
+three CVEs (the gateway's records, §7ae).
 
 ### 6. Other images' packages — open, upstream's
 

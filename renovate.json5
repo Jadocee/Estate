@@ -1,29 +1,42 @@
-// Renovate, run weekly by .github/workflows/renovate.yml, on Monday mornings,
-// from its own image, pinned by digest: a pull request to dev for each pin
-// with a release at least three days old, the rule the dashboard's Updates
-// group keeps. CI runs on a pull
-// request into main alone, so each is proved by the checks run locally until
-// it reaches one (AGENTS.md §4 and §6). It merges nothing. The holds here are
-// those each check-tags.sh keeps, and docs/architecture-review.md says why it
-// runs here rather than as an app.
+// Renovate, run weekly on a VM of its own (renovate/), on Monday mornings in
+// Sydney, and by hand from .github/workflows/renovate.yml when that VM
+// cannot, each from renovate/compose.yaml's image, pinned by digest: a pull
+// request to dev for each pin with a release at least three days old, the
+// rule the dashboard's Updates group keeps. CI runs on a pull request into
+// main alone, so each is proved by the checks run locally until it reaches
+// one (AGENTS.md §4 and §6). It merges nothing. The holds here are those each
+// check-tags.sh keeps, and docs/architecture-review.md, §6, says why it runs
+// there rather than as GitHub's app or on GitHub's runners.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
   baseBranchPatterns: ["dev"],
-  timezone: "Australia/Brisbane",
+  timezone: "Australia/Sydney",
   minimumReleaseAge: "3 days",
   internalChecksFilter: "strict",
   prHourlyLimit: 0,
   prConcurrentLimit: 15,
-  semanticCommits: "disabled",
-  commitMessageAction: "Move",
+  // Commits and pull requests in Conventional Commits' form, as the estate
+  // writes its own (AGENTS.md §5): build(deps) for a pin's move and ci(deps)
+  // for an Action's, typed by the first two package rules. The action is
+  // written in lower case and the line left as it is, since Renovate would
+  // otherwise lower all of it, a name's capitals too
+  // (lib/workers/repository/updates/generate.ts L117-L120 at 44.255.2). The
+  // scope is not a directory: a branch takes its scope from whichever move
+  // sorts first by its place in its own file (L411-L440), so a pin two
+  // directories share, AdGuard's or Postgres's, would carry either name.
+  semanticCommits: "enabled",
+  semanticCommitScope: "deps",
+  commitMessageAction: "move",
+  commitMessageLowerCase: "never",
   labels: ["pins"],
   dependencyDashboard: {
     title: "Pins: what Renovate proposes, and what waits",
   },
 
   // The stacks are included by each directory's compose.yaml, and named for
-  // their concern, not compose*.yaml.
+  // their concern, not compose*.yaml. Renovate's own image is
+  // renovate/compose.yaml's, so it moves itself like any other pin.
   "docker-compose": {
     managerFilePatterns: ["/(^|/)stacks/[^/]+\\.yaml$/", "/(^|/)compose\\.yaml$/"],
   },
@@ -50,13 +63,6 @@
       managerFilePatterns: ["/^gateway/config/templates/traefik/traefik\\.yaml\\.tmpl$/"],
       matchStrings: ["moduleName: (?<depName>github\\.com/maxlerebourg/crowdsec-bouncer-traefik-plugin)\\s+version: (?<currentValue>v\\S+)"],
       datasourceTemplate: "go",
-    },
-    {
-      // Renovate itself, in the workflow that runs it.
-      customType: "regex",
-      managerFilePatterns: ["/^\\.github/workflows/renovate\\.yml$/"],
-      matchStrings: ["(?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
-      datasourceTemplate: "docker",
     },
     {
       // The packages each host runs outside its containers, from their
@@ -88,10 +94,20 @@
     // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile.
     // Debian's security archive publishes Packages.xz alone, and the deb
     // datasource asks for Packages.gz (lib/modules/datasource/deb/packages.ts
-    // at 44.240.0), so the media VM's check-tags.sh reports it instead.
+    // at 44.255.2), so the media VM's check-tags.sh reports it instead.
   ],
 
   packageRules: [
+    {
+      description: "Every move is build(deps), not config:recommended's chore or fix (its :semanticPrefixFixDepsChoreOthers): a pin is what the hosts run.",
+      matchPackageNames: ["*"],
+      semanticCommitType: "build",
+    },
+    {
+      description: "An Action's move changes CI alone, so ci(deps).",
+      matchManagers: ["github-actions"],
+      semanticCommitType: "ci",
+    },
     {
       description: "Images built here are on no registry; their upstream stages are pinned in their Dockerfiles.",
       matchDatasources: ["docker"],
@@ -99,7 +115,7 @@
       enabled: false,
     },
     {
-      description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning renovate.yml runs.",
+      description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning Renovate's VM runs it.",
       matchUpdateTypes: ["digest"],
       groupName: "digests of images rebuilt under their tags",
       schedule: ["* 0-5 * * 1"],
@@ -115,7 +131,7 @@
       matchPackageNames: ["docker-ce", "docker-ce-cli", "docker-ce-rootless-extras", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"],
       groupName: "Docker Engine and its plugins, on every host",
       labels: ["pins", "read-the-notes"],
-      prBodyNotes: ["Every host moves at its next make reload, the standby at its make setup, which tools/host-packages.sh makes: within a minor release the containers run on through live-restore, and across one they are stopped and started again. Read the release notes first, and move the standby before the Pi, which holds DNS while it does."],
+      prBodyNotes: ["Every host moves at its next make reload, the standby at its make setup, which tools/host-packages.sh makes: within a minor release the containers run on through live-restore, and across one they are stopped and started again. Read the release notes first, and with failover on, move the standby before the Pi, which holds DNS while it does."],
     },
     {
       matchDatasources: ["deb"],
@@ -154,7 +170,7 @@
     },
     {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],
-      prBodyNotes: ["The Pi and the standby run this pin, and the gateway's validate.sh holds the two equal: on the hosts, move the standby first, then the Pi (gateway/docs/07-standby.md)."],
+      prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on; CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
     },
     {
       matchPackageNames: ["ghcr.io/tecnativa/docker-socket-proxy"],
@@ -199,6 +215,23 @@
       description: "Not releases: Lidarr's 8.1.2135 is a relic of 2021 in the shape of today's tags.",
       matchPackageNames: ["ghcr.io/linuxserver/lidarr"],
       allowedVersions: "/^[1-7]\\.\\d+\\.\\d+$/",
+    },
+    // Three tag shapes Docker versioning cannot order, so it proposed none of
+    // their releases; each check-tags.sh orders them as these do.
+    {
+      description: "SearXNG tags each build with its date and commit; the commit is not a flavour, and the date orders them.",
+      matchPackageNames: ["docker.io/searxng/searxng"],
+      versioning: "regex:^(?<major>\\d{4})\\.(?<minor>\\d{1,2})\\.(?<patch>\\d{1,2})-[0-9a-f]{7,40}$",
+    },
+    {
+      description: "Jellyfin's release behind linuxserver's version- prefix, on the Ubuntu its tag names.",
+      matchPackageNames: ["ghcr.io/linuxserver/jellyfin"],
+      versioning: "regex:^version-(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?<compatibility>ubu\\d{4})$",
+    },
+    {
+      description: "Bookshelf's softcover build, its four-part release behind the flavour's name.",
+      matchPackageNames: ["ghcr.io/pennydreadful/bookshelf"],
+      versioning: "regex:^softcover-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
     },
     {
       description: "Held at 12.3, the long-term line; 13 is a rolling release.",

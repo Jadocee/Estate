@@ -46,11 +46,12 @@ Linux sees it, the guests share:
 | this VM | 6 GiB, pinned |
 | the personal VM | 3 GiB, ballooning down to 2 GiB (its own docs/01-proxmox.md) |
 | the apps VM | 2 GiB, ballooning down to 1 GiB; 3 GiB, down to 2 GiB, with its `convert` profile |
+| the Renovate VM | 1.5 GiB, ballooning down to 512 MiB (its own docs/01-proxmox.md) |
 | the DMZ's VMs | what remains, about 1 GiB each |
 
-That is 13 GiB before the DMZ's VMs, 14 with `convert`, and 15 or 16 with
-the DMZ's two: ballooning and KSM, which Proxmox runs by itself (`ksmtuned`),
-take back what the other guests are not using. The core and the default
+That is 14.5 GiB before the DMZ's VMs, 15.5 with `convert`, and 16.5 or
+17.5 with the DMZ's two: ballooning and KSM, which Proxmox runs by itself
+(`ksmtuned`), take back what the other guests are not using. The core and the default
 profiles should idle well under 6 GiB, since Jellyfin transcodes on the card
 rather than in memory; that is reckoned, not yet measured on the VM
 (AGENTS.md section 7, item 38). The 8 GiB this VM was given before was an allowance for

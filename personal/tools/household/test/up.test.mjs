@@ -26,10 +26,11 @@ import api from '@actual-app/api';
 import { quietConsole } from '../src/log.js';
 import { startServer, stopServers } from './server.mjs';
 
-// Where the household lives, for the harness's days as for the job's: an
-// offset of its own and no daylight saving, so a purchase just after
-// midnight is on another day in UTC.
-const TZ = 'Australia/Brisbane';
+// Where the household lives, for the harness's days as for the job's:
+// Sydney, whose offset moves with daylight saving, so each time Up gives
+// carries the offset in force on its day, and a purchase just after midnight
+// is on another day in UTC.
+const TZ = 'Australia/Sydney';
 process.env.TZ = TZ;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -86,7 +87,13 @@ add('b-sushi', 'b-spend', { day: 9, amount: -8500, description: 'Sushi Train', r
 add('b-settle', 'b-spend', { day: 5, amount: -6600, description: 'Alice Smith', message: 'household settle 3' });
 add('b-servo', 'b-spend', { day: 1, amount: -999, description: 'Ampol', status: 'HELD' });
 
-const createdAt = (t) => `${day(t.day)}T${t.time}+10:00`;
+/** A wall-clock time in TZ on a YYYY-MM-DD date, with the offset Up gives it then. */
+function upTime(date, time) {
+  const offset = -new Date(`${date}T${time}`).getTimezoneOffset();
+  const abs = Math.abs(offset);
+  return `${date}T${time}${offset < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+const createdAt = (t) => upTime(day(t.day), t.time);
 const money = (cents, code = 'AUD') => ({ currencyCode: code, value: (cents / 100).toFixed(2), valueInBaseUnits: cents });
 const owned = (accountId) => [...up.transactions.values()].filter((t) => t.account === accountId);
 /** Up's balance: everything, held included, and the cashback paid in. */
@@ -98,7 +105,7 @@ function accountResource(a, base) {
   return {
     type: 'accounts',
     id: a.id,
-    attributes: { displayName: a.name, accountType: 'TRANSACTIONAL', ownershipType: 'INDIVIDUAL', balance: money(upBalance(a.id)), createdAt: '2024-01-01T09:00:00+10:00' },
+    attributes: { displayName: a.name, accountType: 'TRANSACTIONAL', ownershipType: 'INDIVIDUAL', balance: money(upBalance(a.id)), createdAt: upTime('2024-01-01', '09:00:00') },
     relationships: { transactions: { links: { related: `${base}/api/v1/accounts/${a.id}/transactions` } } },
     links: { self: `${base}/api/v1/accounts/${a.id}` },
   };

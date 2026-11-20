@@ -231,8 +231,8 @@ fi
 # docs/02-networking.md's coverage matrix depend on that rewrite, and without it
 # a fresh install resolves every internal name publicly and looks healthy.
 #
-# Until its setup wizard is done AdGuard runs no DNS server at all (v0.107.80
-# internal/home/home.go L870-L872), so every lookup here would fail for that one
+# Until its setup wizard is done AdGuard runs no DNS server at all (v1.0.0
+# internal/home/home.go L903-L912), so every lookup here would fail for that one
 # reason, each with a different wrong diagnosis. Its install API answers 200 in
 # exactly that state, so it is asked first. dig prints its own errors on stdout,
 # so only address lines count as answers (ask, above).
@@ -533,9 +533,14 @@ fi
 # The standby sync. The tool it runs exits 0 whatever happened, so the unit's
 # result means something only because standby-sync.sh judges the run itself.
 # ---------------------------------------------------------------------------
-if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+if [[ ${FAILOVER} -eq 0 ]]; then
+  # No standby, so nothing to mirror: the failover note above says it once.
+  # validate.sh refuses the standby's account without STANDBY_LAN_IP.
+  :
+elif [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   # Unconfigured is a state the operator chose, not a check that could not run,
-  # so it must not fail the daily --strict run of every Pi without a standby yet.
+  # so it must not fail the daily --strict run of a Pi whose standby is not yet
+  # built.
   note "standby sync — STANDBY_ADGUARD_USER/PASSWORD unset, so nothing mirrors this Pi's rewrites and rules to the standby"
 elif ! need systemctl; then
   skip "standby sync — systemctl is not available"
@@ -566,7 +571,7 @@ fi
 # so its last 30 days fail here, daily, while there is time to renew it. The
 # file is held to validate.sh's shape first: openssl reads DER, which the sync
 # cannot, and only the first of several certificates, where the sync trusts each.
-if [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
+if [[ ${FAILOVER} -eq 0 || -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   :
 elif [[ -z "${STANDBY_ADGUARD_CERT:-}" || ! -r "${STANDBY_ADGUARD_CERT}" ]]; then
   bad "STANDBY_ADGUARD_CERT is unset or unreadable — the sync cannot verify the standby (docs/07-standby.md §8)"
@@ -848,7 +853,10 @@ if need curl; then
   elif [[ "${ext}" == "403" ]]; then
     bad "Squid refused an external request (403) — this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
-    int="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${PROXMOX_HOST}:8006/")"
+    # Proxmox's interface, or with no Proxmox host yet the router: the deny
+    # answers before Squid connects, so any LAN address shows it.
+    internal="${PROXMOX_HOST:-${ROUTER_IP}}"
+    int="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${internal}:8006/")"
     # And a container by address: Squid shares gw_edge with every admin UI, and
     # the deny names DOCKER_SUBNET apart from the LAN. AdGuard's admin port
     # answers anything but 403 when it is reached.
@@ -864,7 +872,7 @@ if need curl; then
       pass "Squid proxies outward and denies private destinations, the containers' included"
     elif [[ "${ctr}" == "000" ]]; then
       # The deny answers before any connect, so silence is Squid itself.
-      bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${PROXMOX_HOST}"
+      bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${internal}"
     else
       bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
       printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
@@ -1399,6 +1407,27 @@ else
       fi
     done
   fi
+fi
+
+# Renovate's tiles, while .env names its VM: what the summary last read there
+# over SSH, from the file Homepage serves (docs/04-services.md, "Renovate on
+# the dashboard").
+if [[ -n "${VM_RENOVATE_HOST:-}" ]]; then
+  renovate_state="$(docker compose exec -T homepage cat /app/public/updates/updates.json 2>/dev/null |
+                    python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("renovate_state", ""))' 2>/dev/null)" ||
+    renovate_state=ERR
+  case "${renovate_state}" in
+    Succeeded|Running|Never)
+      pass "the dashboard reads the Renovate VM, whose last run ${renovate_state,,}" ;;
+    Failed)
+      bad "the dashboard reads the Renovate VM, whose last run failed: journalctl -u renovate-run.service there says why" ;;
+    ""|"–")
+      note "the dashboard has not read the Renovate VM yet: sudo systemctl start gateway-updates-summary.service" ;;
+    ERR)
+      bad "the summary of the pins could not be read from Homepage, so whether the dashboard reads the Renovate VM is unverified" ;;
+    *)
+      bad "the dashboard cannot read the Renovate VM: ${renovate_state,,}, at the summary's last run (docs/04-services.md, \"Renovate on the dashboard\")" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------------------

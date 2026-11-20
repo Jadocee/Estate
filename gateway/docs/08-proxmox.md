@@ -10,7 +10,9 @@ render or validate:
 - the bridge that carries VLAN `${DMZ_VLAN_ID}`;
 - who may reach its web UI.
 
-This page sets each one, with the example values from `.env.example`.
+This page sets each one, with the example values `.env.example`'s comments
+give. The host is optional: the Pi is whole without it, and section 13 says
+what the Pi leaves out until it is there, and how to add it later.
 
 Only the installer runs on the machine's own screen and keyboard. Everything
 after it is done in the web UI at `https://${PROXMOX_HOST}:8006`. The few steps
@@ -136,7 +138,7 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Screen | Set | Why |
 |---|---|---|
 | Target Harddisk | the OS SSD. **Options**: `ext4` | the VMs' OS disks live here, thin on `local-lvm`. ZFS's mirror of two identical disks would survive a dead one, but the installer gives its cache up to a tenth of the host's memory, some 1.6 GiB of 16, which section 10 has already given to the guests. With 32 GB, `zfs (RAID1)` on two disks is the better choice |
-| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Brisbane`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
+| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Sydney`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
 | Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
 | Management Network Configuration | the table below | |
 | Summary | tick *Automatically reboot after successful installation*, then *Install* | |
@@ -414,13 +416,16 @@ they run, which nothing here decides: add theirs.
 | media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its section 3), so no minimum | 64 GiB; its library is a disk of its own (its section 2) |
 | apps VM | 2 | 2 GiB, minimum 1 GiB; 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
 | personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
-| **The three LAN VMs** | **8** | **11 GiB, minimum 9 GiB; 12 GiB, minimum 10 GiB, with `convert`** | **128 GiB** |
+| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB (renovate/docs/01-proxmox.md) | 8 GiB |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB; 13.5 GiB, minimum 10.5 GiB, with `convert`** | **136 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and
-`ext4` (section 3) adds no ZFS cache to that. So Proxmox and the three LAN
-VMs take 13 GiB at most (14 with `convert`) and 11 GiB at least (12), which
-leaves the DMZ's VMs about 1 GiB each, with ballooning on. The maxima then
-add up to a little more than the host has, and that is the design:
+`ext4` (section 3) adds no ZFS cache to that. So Proxmox and the four LAN
+VMs take 14.5 GiB at most (15.5 with `convert`) and 11.5 GiB at least
+(12.5), which leaves the DMZ's VMs about 1 GiB each only while the balloons
+have been drawn down, and less while every LAN VM is at its most. The maxima
+add up to more than the host has, by more since the Renovate VM came on
+2026-11-19 (renovate/docs/gaps.md, item 2), and that is the design:
 
 - **Ballooning.** A VM with *Ballooning Device* ticked and a *Minimum
   memory* below its *Memory* starts with its most. When the host's memory
@@ -440,7 +445,7 @@ Cores may add up past the host's twelve threads, since an idle guest leaves
 its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
 may add up past the pool with no warning but LVM's, in the log of the task
 that made the disk: a full pool fails every guest's writes at once. Before
-creating the apps VM or the personal VM, in the Shell:
+creating the apps VM, the personal VM or the Renovate VM, in the Shell:
 
 ```bash
 free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep; every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
@@ -450,8 +455,10 @@ lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is h
 Judge memory by the table, not by `free`'s *available*: a guest's memory is
 taken as it is touched, so a VM that has run only briefly looks small. On the
 250 GB SSD the installer's defaults leave the pool about 137 GiB (worked out
-from those defaults, not seen on this host), so the three LAN VMs' 128 GiB
-leaves about 9 GiB for the DMZ's.
+from those defaults, not seen on this host), so the four LAN VMs' 136 GiB
+leave about 1 GiB for the DMZ's: their disks then rest on thin provisioning
+alone, which holds while what every guest writes fits the pool, the Renovate
+VM's some 5 GB of its 8 GiB among it.
 
 **The cheaper fix is memory.** 32 GB of DDR4, two 16 GB modules or two more
 8 GB ones where the board has free slots, is the least costly change to the
@@ -630,3 +637,59 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
 A Proxmox Backup Server would add deduplication, verification and a
 restore of single files, at the cost of one more machine to keep; weekly
 dumps of three system disks need neither.
+
+## 13. Without the host, and adding it later
+
+The Pi needs nothing of this host. The host's address, each VM's and each of
+the DMZ's two hosts' are optional in the gateway's `.env`, and `.env.example`
+ships them all empty, so a Pi installed first is whole by itself: routes,
+sign-in, DNS, WireGuard, the logs, the monitors and the dashboard all work,
+and nothing names a guest that does not exist yet.
+
+While an address is empty, the gateway leaves out everything that names it:
+
+- **its routes**, the file under `config/templates/traefik/dynamic/` whose
+  first line requires that address: `proxmox.yaml.tmpl`, `media.yaml.tmpl`,
+  `apps.yaml.tmpl`, `personal.yaml.tmpl`, `dmz-web.yaml.tmpl` and
+  `dmz-api.yaml.tmpl`, the Renovate VM having none;
+- **its monitors and tiles**: its Uptime Kuma group and monitors, and its
+  dashboard tiles under Servers and Updates, each in a block `render.sh`
+  keeps only while the address is set, and its pins in no figure of the
+  Updates group;
+- **its place in the firewall and the recovery refusal**: the VMs set make
+  `gateway.nft`'s `vm_hosts`, which drops them from sshd and wg-easy's API
+  and lets Dozzle dial their agents, and `recovery-refused`, which refuses
+  them the recovery tools; with no VM the set is empty and the router absent;
+- **the comparison with its directory**: `make validate` holds a VM's
+  directory to the gateway (its invariant 16) only once its address is set.
+
+Authentik is the exception. Every route's provider and every OpenID client
+stays declared, with the secrets the setup generated, so a guest added
+later needs nothing changed there: its routes find their providers waiting.
+
+**Adding the host later**, once sections 1 to 12 have it running:
+
+1. Set `PROXMOX_HOST` in the gateway's `.env`.
+2. For each VM, once its own `docs/02-install.md` has it running, set its
+   address, `VM_MEDIA_HOST`, `VM_APPS_HOST` or `VM_PERSONAL_HOST`, the same
+   as its own `.env` and reserved on the router outside the DHCP pool
+   (docs/05-router.md), and copy its `COMPOSE_PROFILES` as `MEDIA_PROFILES`,
+   `APPS_PROFILES` or `PERSONAL_PROFILES`. The media VM's Dozzle agent, under
+   its `logs` profile, is named in `DOZZLE_REMOTE_AGENTS` too
+   (docs/03-security.md, "Dozzle's agents").
+3. For each of the DMZ's hosts, once it runs on VLAN `${DMZ_VLAN_ID}`, set
+   `DMZ_WEB_HOST` or `DMZ_API_HOST`. For the Renovate VM, `VM_RENOVATE_HOST`,
+   and for its tiles on the dashboard its host key and this Pi's key
+   (renovate/docs/02-install.md, section 5).
+4. `make validate`, which now compares each VM's directory, then
+   `make reload`. Its firewall step loads the new `vm_hosts` and asks for
+   `keep` within 120 seconds; its stack step renders the new routes, which
+   Traefik reads at once, and recreates Homepage for its new tiles; its
+   monitors step adds the new groups and monitors.
+5. `make smoke`.
+
+Each address can be set alone and in any order, a VM at a time. Emptied
+again, what names it goes at the next `make reload`, its monitors removed
+from Uptime Kuma with it. `tests/validate.sh gateway-pi` checks the gateway
+with them all empty, as CI does on each pull request into `main`, so a change
+that makes the Pi need the host fails there.

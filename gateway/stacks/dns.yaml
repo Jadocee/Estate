@@ -3,17 +3,18 @@ services:
     # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
     # ever published amd64, so it could not run on the Pi at all. FROM scratch:
     # no shell, and no zoneinfo, so TZ would do nothing here.
-    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+    image: klutchell/unbound:1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4
     container_name: gw-unbound
     restart: unless-stopped
     volumes:
       - ../config/static/unbound/unbound.conf:/etc/unbound/unbound.conf:ro
     networks:
       # A fixed address, because AdGuard's upstream is an address and not the
-      # service name: AdGuard resolves an upstream hostname through its bootstrap
-      # servers (Quad9 by default), never through Docker's DNS, so `unbound:53`
-      # does not resolve. The standby pins the same address on the same subnet,
-      # so the upstream the sync mirrors is valid on both.
+      # service name: AdGuard resolves an upstream hostname through its
+      # bootstrap servers (Cloudflare's by default from v1.0.0), never through
+      # Docker's DNS, so `unbound:53` does not resolve. The standby pins the
+      # same address on the same subnet, so the upstream the sync mirrors is
+      # valid on both.
       dns:
         ipv4_address: 172.28.1.53
     healthcheck:
@@ -33,7 +34,7 @@ services:
       - NET_RAW
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    image: adguard/adguardhome:v1.0.0@sha256:f00a586f0d1caa74f149340bfb225014960310488ffa838406b89256900a96c2
     container_name: gw-adguardhome
     restart: unless-stopped
     depends_on:

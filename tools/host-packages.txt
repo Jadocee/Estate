@@ -20,12 +20,12 @@
 # by       installed by that step of setup.sh, not the packages step, which
 #          adds its source; --check holds it to its version all the same
 
-docker   docker-ce                           =5:29.9.3-1~debian.13~trixie   all
-docker   docker-ce-cli                       =5:29.9.3-1~debian.13~trixie   all
-docker   docker-ce-rootless-extras           =5:29.9.3-1~debian.13~trixie   all
+docker   docker-ce                           =5:29.10.0-1~debian.13~trixie   all
+docker   docker-ce-cli                       =5:29.10.0-1~debian.13~trixie   all
+docker   docker-ce-rootless-extras           =5:29.10.0-1~debian.13~trixie   all
 docker   containerd.io                       =2.4.2-4~debian.13~trixie      all
 docker   docker-buildx-plugin                =0.39.0-1~debian.13~trixie     all
-docker   docker-compose-plugin               =5.7.1-1~debian.13~trixie      all
+docker   docker-compose-plugin               =5.8.0-1~debian.13~trixie      all
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
 
@@ -48,6 +48,6 @@ debian   iputils-arping                      >=3:20240905-3                 stan
 debian   iputils-arping                      >=3:20240905-3                 gateway  when=DNS_VIP
 debian   age                                 >=1.2.1-1                      gateway,media,apps,personal
 debian   rclone                              >=1.60.1+dfsg-4                gateway,media,apps,personal
-debian   qemu-guest-agent                    >=1:10.0.13+ds-0+deb13u1       media,apps,personal
+debian   qemu-guest-agent                    >=1:10.0.13+ds-0+deb13u1       media,apps,personal,renovate
 debian   kmod                                >=34.2-2                       apps
 debian   procps                              >=2:4.0.4-9                    apps

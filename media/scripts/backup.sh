@@ -47,8 +47,8 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 # Homarr's Redis dump is: widget caches, log history and sessions with the
 # integrations (packages/redis at v2.13.1). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
-# it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed in
-# v0.33.0 (apps/channels/tasks.py): media, like the library, and growing while
+# it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed at
+# v0.34.1 (apps/channels/tasks.py): media, like the library, and growing while
 # a recording runs.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
           dispatcharr/recordings homarr/redis)

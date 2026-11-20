@@ -17,7 +17,9 @@
 # gateway-updates-summary.timer writes every six hours from each checkout's own
 # check-tags.sh, a release left off until it is three days old by its
 # registry's date (scripts/updates-summary.sh). The standby's two pins are the
-# gateway's, which make validate holds them to, so its tile covers both.
+# gateway's, which CI holds them to, and make validate with failover on, so
+# its tile covers any standby too. With the Renovate VM set, two tiles more:
+# its last run and what it proposes, from that VM, through the same file.
 #
 # Then every container the gateway runs, by its Compose service, with its
 # state from Docker through dashboard-socket-proxy; select a state for its
@@ -115,27 +117,40 @@
             format: relativeDate
             limit: 5
 
+# The Proxmox host and each VM are optional (docs/08-proxmox.md §13): each
+# tile below is kept while the address it asks is set, and the group while
+# any is, so a Pi with no VM shows no server.
+# block requires-any: PROXMOX_HOST VM_MEDIA_HOST VM_APPS_HOST VM_PERSONAL_HOST
 - Servers:
+# end block
+    # block requires: PROXMOX_HOST
     - Proxmox VE:
         href: https://pve.${DOMAIN}/
         description: The host the VMs run on
         siteMonitor: https://${PROXMOX_HOST}:8006/
+    # end block
     # One tile per VM, each its service that runs under no profile, so its
     # status means the VM is up and not that an option is off. The personal
     # VM's link answers the personal group alone, which an administrator is
     # not in unless added by hand; its status is measured all the same.
+    # block requires: VM_APPS_HOST
     - SearXNG:
         href: https://search.${DOMAIN}/
         description: The apps VM's search
         siteMonitor: http://${VM_APPS_HOST}:8080/healthz
+    # end block
+    # block requires: VM_MEDIA_HOST
     - Jellyfin:
         href: https://media.${DOMAIN}/
         description: The media VM's server
         siteMonitor: http://${VM_MEDIA_HOST}:8096/health
+    # end block
+    # block requires: VM_PERSONAL_HOST
     - Actual Budget:
         href: https://budget.${DOMAIN}/
         description: The personal VM's budget, for the personal group alone
         siteMonitor: http://${VM_PERSONAL_HOST}:5006/health
+    # end block
 
 - Updates:
     - Pins:
@@ -156,7 +171,7 @@
               label: Checked
               format: relativeDate
     - Gateway:
-        description: This Pi, and the standby with it
+        description: This Pi, and any standby, which shares its pins
         widget:
           type: customapi
           url: http://homepage:3000/updates/updates.json
@@ -167,6 +182,8 @@
             name: name
             label: label
             limit: 6
+    # Each VM's pins while its address is set, as under Servers.
+    # block requires: VM_MEDIA_HOST
     - Media VM:
         description: media/, in the Pi's clone
         widget:
@@ -179,6 +196,8 @@
             name: name
             label: label
             limit: 6
+    # end block
+    # block requires: VM_APPS_HOST
     - Apps VM:
         description: apps/, in the Pi's clone
         widget:
@@ -191,6 +210,8 @@
             name: name
             label: label
             limit: 6
+    # end block
+    # block requires: VM_PERSONAL_HOST
     - Personal VM:
         description: personal/, in the Pi's clone
         widget:
@@ -203,6 +224,42 @@
             name: name
             label: label
             limit: 6
+    # end block
+    # Renovate's two, while its VM's address is set: its weekly run, and the
+    # pull requests it has open, from that VM's scripts/status.sh, which the
+    # same summary reads over SSH (scripts/updates-summary.sh).
+    # block requires: VM_RENOVATE_HOST
+    - Renovate:
+        description: Its weekly run, on the Renovate VM
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: list
+          mappings:
+            - field: renovate_state
+              label: Last run
+            - field: renovate_ended
+              label: Ended
+            - field: renovate_next
+              label: Next run
+            - field: renovate_open
+              label: Pull requests open
+            - field: renovate_awaiting
+              label: Awaiting approval
+    - Proposed:
+        description: Renovate's open pull requests into dev
+        widget:
+          type: customapi
+          url: http://homepage:3000/updates/updates.json
+          refreshInterval: 300000
+          display: dynamic-list
+          mappings:
+            items: renovate
+            name: name
+            label: label
+            limit: 6
+    # end block
 
 - Containers:
     - traefik:

@@ -2010,3 +2010,86 @@ every run.
   `wealth.yaml`'s `x-hardening`, naming Ghostfolio, its Postgres and its
   Valkey.
   Not run: on this VM, or under load.
+- **Every pin at its newest release a third time, on 2026-11-19**, as the
+  owner asked once the round of 2026-11-16 had merged. Moved: Wallos to
+  5.11.2 of 2026-11-18, rebuilt here; Valkey to 9.1.4 of 2026-11-18, a
+  security release; and to the newest builds under their tags,
+  Ghostfolio's Postgres 18.7, rebuilt on 2026-11-18 with the same
+  packages, and Monica's MariaDB 12.3.3, rebuilt on 2026-11-11. Docker
+  Engine 29.10.0 and Compose 5.8.0 come with the VM's next `make reload`
+  (the gateway's docs/records.md, section 7ae). Wallos 5.11.2 and Valkey
+  9.1.4 are younger than the three days `make check-tags` waits, and moved
+  now as asked. Read: Wallos 5.11.2's one fix and Valkey 9.1.4's notes
+  (docs/decisions.md, their rows). Every citation here moved. The estate's
+  default zone is now Sydney's, as this VM's already was, and the
+  household job's Up harness, written for Brisbane's fixed offset, now
+  gives each time the offset Sydney had on its day. Run, on a test host
+  with Docker 29.9.2, removed afterwards, each with the stack's flags:
+  - Wallos 5.11.1 built here from empty, waited out to its migration
+    000068, then 5.11.2 over its database: migration 000069 ran, 68
+    recorded, `health.php` 200 and `login.php` 302; from empty, its sign-in
+    page 200. Its logo search asks GitHub's raw host alone. It logged its
+    update check, refused by the test network, and at 5.11.1's first start
+    one `database table is locked` in migration 000016.
+  - Ghostfolio's stack under Compose, the VM's networks made as
+    `host-prep.sh` makes them: dev's pins from empty, all three healthy 10
+    seconds after Compose started Ghostfolio, 133 migrations; then this
+    tree's over that data, Compose recreating the database and the cache.
+    Valkey 9.1.4 ran as 2000 with `save` empty, `appendonly no` and
+    `maxmemory-clients` 0, and refused a PING without the password, NOAUTH,
+    and with a wrong one, WRONGPASS; Postgres 18.7 kept the 133; and
+    Ghostfolio's health answered OK. While the two were replaced it logged
+    errors reaching its cache, for two seconds, and none in the seconds
+    after.
+  - Monica's MariaDB under Compose, the people network made as
+    `host-prep.sh` makes it: dev's build from empty, healthy in 6 seconds as
+    2000, and a row written; then this tree's over its data, healthy in 6
+    seconds, the row kept, its root read-only, and `MARIADB_AUTO_UPGRADE`
+    finding no upgrade required. The rebuild carries Ubuntu 24.04's updates
+    to 10 of its 151 packages: apt, ca-certificates, PCRE2, Perl and SQLite.
+    It logged three warnings, each the test host's: its open-file limit,
+    io_uring refused by its sysctl, and no IPv6.
+  - The household suite, `npm test` in a copy of the tree in the job's own
+    Node 26 image, Docker's socket and a client lent to it for its server:
+    52 of 52 in 99 s, the Up harness's times in Sydney's offsets, and no
+    server left after it.
+  - Trivy 0.76.2, HIGH and CRITICAL with a fix: Wallos's build and Valkey
+    none; Postgres's and MariaDB's 1 and 25 each, all in Go's standard
+    library inside `gosu`, which a container started as the stack's account
+    never runs.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; Wallos's renewals over a year of real payments;
+  Monica itself over the rebuilt MariaDB.
+- **Every pin at its newest release a fourth time, on 2026-11-19 and
+  2026-11-20**, as the owner asked: Ghostfolio's Valkey to 9.2.0, and
+  Monica 4.1.2 to its rebuild of 2026-11-19 under the same tag, PHP 8.2.36
+  and Apache 2.4.71 in it; a survey on 2026-11-20 found the rest current or
+  held. Valkey 9.2.0 is younger than the three days `make check-tags`
+  waits, and moved now as asked (docs/decisions.md, their rows). And the
+  gateway now ships `VM_PERSONAL_HOST` empty, so on a gateway installed
+  fresh this VM is set there by hand (docs/02-install.md, section 2).
+  Run, on a test host with Docker 29.9.2, removed afterwards, each with the
+  stack's flags:
+  - Ghostfolio with Valkey 9.2.0 as its cache: healthy in 7 seconds;
+    Valkey answered `NOAUTH` without the password and with a wrong one,
+    kept nothing on disk, `save ''` and `appendonly no`, and held the
+    queue's keys Ghostfolio wrote; Ghostfolio logged no error.
+  - Monica over MariaDB 12.3.3 as `people.yaml` runs them: the digest it
+    replaces from empty, healthy in 6 seconds, 276 migrations, its first
+    account registered, and `/register` then refused, 403; the new digest
+    over that data, healthy in 3 seconds, no migration pending, the account
+    signed in to its dashboard, `register_argc_argv`, `expose_php` and
+    `display_errors` off as Apache's PHP reads them, a PHP file in the
+    uploads refused, 403, and the scheduler healthy in 27 seconds.
+  - **Monica's password check, found by that run**: its default rules add
+    `uncompromised`, a lookup of each new password's hash prefix at
+    `api.pwnedpasswords.com`, which Laravel passes when no answer comes,
+    reporting an error. With HTTPS out dropped, as `personal_ingress` drops
+    it, the first registration took 10.9 seconds, an error and its trace
+    logged; with `APP_PASSWORD_RULES` its other four, 0.9 seconds and
+    nothing logged. The stack now sets those four, and `validate.sh` holds
+    them (docs/decisions.md, its row).
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; Monica's mail, or a reset through it.

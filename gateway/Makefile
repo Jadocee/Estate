@@ -5,7 +5,7 @@ COMPOSE := docker compose
         backup-push backup-verify check-tags cache-report schedule adguard-filters smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
-        failover handover reclaim failover-status standby-sync geo secret-files
+        failover handover reclaim failover-status standby-sync geo secret-files renovate-key
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -105,6 +105,9 @@ inventory-baseline: ## Record the current LAN membership as the baseline (FORCE=
 
 dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .env holds none (RENEW=1 replaces it)
 	@./scripts/dozzle-pair.sh $(if $(filter 1,$(RENEW)),--renew)
+
+renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .env holds none (SHOW=1 prints its public half, RENEW=1 replaces it)
+	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

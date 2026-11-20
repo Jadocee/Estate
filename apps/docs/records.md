@@ -1535,3 +1535,64 @@ Read, not run:
   bound to IPv4. `validate.sh` failed with the limit taken out of
   `tools.yaml`'s `x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
   Not run: on this VM, or ConvertX converting.
+- **Every pin at its newest release a third time, on 2026-11-19**, as the
+  owner asked: SearXNG to 2026.11.19-368baa340 of that day, rebuilt here,
+  and PrivateBin 2.1.1 to its rebuild of 2026-11-19, new images for amd64
+  and arm64 under the same tag. Docker Engine 29.10.0 and Compose 5.8.0
+  come with the VM's next `make reload` (the gateway's docs/records.md,
+  section 7ae). SearXNG's build is younger than the three days
+  `make check-tags` waits, and moved now as asked; Renovate, which could
+  never have proposed one, now orders its builds by their date (the same
+  record). Read: SearXNG's 7 commits (docs/decisions.md, its rows), none
+  touching the contact, the User-Agent, the limiter or the tracker list,
+  and every citation here moved. Run, on a test host with Docker 29.9.2,
+  removed afterwards, with the stack's flags:
+  - SearXNG as built here, with `mailto:household@example.org`: healthy in
+    3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
+    Wikidata's User-Agent `SearXNG/2026.11.19+368baa340
+    household@example.org`, every other engine that names itself
+    `SearXNG/2026.11.19+368baa340` alone; a search page answered 200 with
+    no network. Its first fetch of the tracker rules asked GitHub, then
+    ClearURLs' two hosts, each refused by the test host's proxy. Without
+    the contact, the Wikipedia, Wikidata and OpenStreetMap engines refused
+    to load, as before.
+  - PrivateBin's rebuild under Compose from this tree, `VM_APPS_HOST`
+    127.0.0.1, `apps_ingress` and `apps_direct` made bare, and an override
+    mounting, read-only over `/etc/nginx/http.d/site.conf`, the image's own
+    file with its one `listen [::]:8080` line taken out, which this test
+    kernel lacks (section 7, item 8): healthy in 6 seconds as 2000:2000,
+    `conf.php` readable, its page `privatebin.js?2.1.1`. A paste was made,
+    its files written as 2000:2000, the next at once refused, "Please wait
+    10 seconds between each post.", and one eleven seconds later taken.
+    Without the override nginx stopped at start, as section 7, item 8 has
+    it.
+  - Trivy 0.76.2, HIGH and CRITICAL with a fix: none in either.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search through Wikipedia or DuckDuckGo.
+- **Every pin at its newest release a fourth time, on 2026-11-19 and
+  2026-11-20**, as the owner asked: changedetection.io to 0.70.4 and
+  BentoPDF to 2.8.12, each of 2026-11-19, each rebuilt here, and younger
+  than the three days `make check-tags` waits, moved now as asked; a survey
+  on 2026-11-20 found the rest current. Read: changedetection.io in the
+  files its rows cite and what changed beside them, a recording of one
+  check's traffic that only its MCP server or `HAR_UUID_RECORD` asks for,
+  neither here; BentoPDF's engines' addresses, its editor's fonts and its
+  image, its nginx moved to 1.31.9 and its site given a funding manifest
+  (docs/decisions.md, their rows). Every citation here moved. And the
+  gateway now ships `VM_APPS_HOST` empty, so on a gateway installed fresh
+  this VM is set there by hand (docs/02-install.md, section 2). Run, on a
+  test host with Docker 29.9.2, removed afterwards, each with the stack's
+  flags:
+  - changedetection.io 0.70.4 as built here, from empty as 2000: healthy in
+    2 seconds, no watch of its own, `/mcp/v1` and the OAuth discovery 404,
+    `verify=True` twice in its fetcher, and a watch on an HTTPS stand-in
+    under a self-signed certificate refused, `CERTIFICATE_VERIFY_FAILED`,
+    with nothing recorded and no HAR file written; its diff page's two
+    scripts served by itself, 200, and the page naming no jsDelivr.
+  - BentoPDF 2.8.12 as built here: the build's own checks passed, and the
+    page, a package and a font came from the site, which named neither
+    jsDelivr nor githack and whose policy names no other host.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; BentoPDF's tools in a browser.

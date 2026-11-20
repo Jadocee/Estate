@@ -1,3 +1,8 @@
+# requires: VM_APPS_HOST
+#
+# Rendered only while the apps VM's address is set: without it, none of
+# these routes exists (docs/08-proxmox.md §13).
+#
 # The apps VM runs apps/: the household's browser utilities. Its
 # optional services are Compose profiles there (paste, convert and watch), and
 # this file cannot see which are on, so every route is here: one whose service

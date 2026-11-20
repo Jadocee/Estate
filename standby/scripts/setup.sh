@@ -27,6 +27,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=../tools/progress.sh
+source "${ROOT}/../tools/progress.sh" ||
+  { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
 
 # name|needs root|description
 STEPS=(
@@ -70,15 +73,16 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-step_names() { local e; for e in "${STEPS[@]}"; do echo "${e%%|*}"; done; }
-if [[ -n "${ONLY}" ]] && ! step_names | grep -qx "${ONLY}"; then
+# A loop, not a pipe into 'grep -q': under pipefail grep's early exit could
+# fail the writer with SIGPIPE, rejecting a real step now and then.
+is_step() { local e; for e in "${STEPS[@]}"; do [[ "${e%%|*}" == "$1" ]] && return 0; done; return 1; }
+if [[ -n "${ONLY}" ]] && ! is_step "${ONLY}"; then
   echo "No such step: ${ONLY}" >&2; list_steps >&2; exit 1
 fi
-if [[ -n "${FROM}" ]] && ! step_names | grep -qx "${FROM}"; then
+if [[ -n "${FROM}" ]] && ! is_step "${FROM}"; then
   echo "No such step: ${FROM}" >&2; list_steps >&2; exit 1
 fi
 
-say()  { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 skip() { printf '    skipped: %s\n' "$1"; }
 
 # Root steps escalate individually rather than the whole script running as
@@ -233,38 +237,42 @@ step_smoke() {
 
 # --- driver -----------------------------------------------------------------
 
+SELECTED=()
 started=0
 [[ -z "${FROM}" ]] && started=1
-status=0
-
 for entry in "${STEPS[@]}"; do
-  IFS='|' read -r name needs_root desc <<<"${entry}"
-
+  name="${entry%%|*}"
   [[ -n "${FROM}" && "${name}" == "${FROM}" ]] && started=1
   [[ ${started} -eq 1 ]] || continue
   [[ -z "${ONLY}" || "${ONLY}" == "${name}" ]] || continue
+  SELECTED+=("${entry}")
+done
+status=0
 
-  if [[ "${needs_root}" == "yes" ]]; then
-    say "${name} (needs root): ${desc}"
-  else
-    say "${name}: ${desc}"
-  fi
+progress_start "${#SELECTED[@]}"
+for entry in "${SELECTED[@]}"; do
+  IFS='|' read -r name needs_root desc <<<"${entry}"
+
+  label="${name}"
+  [[ "${needs_root}" == "yes" ]] && label+=" (needs root)"
+  progress_step "${label}" "${desc}"
   "step_${name}"
   rc=$?
 
   if [[ ${rc} -eq 10 ]]; then
-    echo
+    progress_end "paused after ${name}"
     echo "Stopping here — the next step needs your input."
     exit 0
   fi
   if [[ ${rc} -ne 0 ]]; then
-    echo
+    progress_fail "stopped at ${name}"
     echo "Step '${name}' failed (exit ${rc}). Fix it, then resume with:" >&2
     echo "  ./scripts/setup.sh --from ${name}" >&2
     status=1
     break
   fi
 done
+[[ ${status} -eq 0 ]] && progress_end "done"
 
 if [[ ${status} -eq 0 ]]; then
   cat <<'DONE'

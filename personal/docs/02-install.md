@@ -69,8 +69,11 @@ until all four are in `.env` here. On the Pi, as the gateway's PLAN.md,
 section 0, step 12, gives in full:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
-  here; `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people,gym`
-  as both ship); and the four clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
+  here, which the gateway ships empty: while it is, the gateway routes
+  nothing here and watches none of it, so set it, then `make reload` there
+  (the gateway's docs/08-proxmox.md, section 13); `PERSONAL_PROFILES`, a
+  copy of `COMPOSE_PROFILES` here (`people,gym` as both ship); and the four
+  clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
   `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
   `LINKDING_OIDC_CLIENT_SECRET`. A fresh gateway's setup generates the four
   when it first makes its `.env`, and never after. On a gateway already

@@ -143,7 +143,8 @@ hardlinked copies.
   but nothing in an action says whether it takes packs, so the check holds
   every action to it, a film's too. With the `autobrr` profile on,
   `make seeding` reads autobrr's enabled filters through
-  `AUTOBRR_API_KEY` (autobrr, Settings, API keys) and fails an action that
+  `AUTOBRR_API_KEY` (autobrr, Settings, API keys: `filters:read`,
+  `indexers:read` and `feeds:read`) and fails an action that
   would stop a private tracker's torrent short of that Seed Ratio or Seed
   Time, by its own limits or its category's, or, for a tracker Prowlarr does
   not have, as it completes. A Category holding a template, such as

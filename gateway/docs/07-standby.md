@@ -11,9 +11,10 @@ no second copy to drift.
 
 **It is optional.** With `DNS_VIP` and `STANDBY_LAN_IP` both empty in `.env`,
 which is how `.env.example` ships, failover is off. The router then advertises
-`${PI_LAN_IP}`, and there is no keepalived, no floating address and none of the
-Pi's firewall rules for the standby. §8 turns it on, and says how to turn it
-off again.
+`${PI_LAN_IP}`, and there is no keepalived, no floating address, none of the
+Pi's firewall rules for the standby, no sync, no monitor and no parity check:
+this Pi needs nothing of `standby/`, and CI runs it without one. §8 turns it
+on, and says how to turn it off again.
 
 Everything below was written against the code in both trees. The pair has not
 yet run on hardware, and §11 is the list of what has to be seen before any of
@@ -385,7 +386,7 @@ a single defect, and fails unless each defect is caught. That is the check
 that proves this verdict can fail. `make smoke` fails if the last run was not
 a success or is more than an hour old.
 
-Two costs are worth knowing. AdGuard v0.107.80 rebuilds its whole filter
+Two costs are worth knowing. AdGuard v1.0.0 rebuilds its whole filter
 engine on every filtering write, so a push that changes the custom rules, the
 filtering switch or the interval makes the standby rebuild within 15 minutes.
 Its memory limit is sized for that. A changed DNS-settings object also
@@ -621,7 +622,9 @@ through it. What surrounds it:
    parameters and the priority order §3 sets out, and the port the sync pushes
    to, which the standby must publish, admit from `${PI_LAN_IP}` and serve
    HTTPS on. Without the sibling directory, as in a sparse clone, it
-   reports "standby parity NOT checked", not a pass.
+   reports "standby parity NOT checked", not a pass. With failover off it
+   compares nothing and says the comparison is not needed, which is why
+   step 1's `make validate` comes after both addresses are set.
 6. **Switch the LAN over.** Lower the DHCP lease time at least one lease
    period ahead, then advertise `${DNS_VIP}` alone (docs/05-router.md §2).
    Run `client-check.sh` from a wired and a wireless client.
@@ -793,7 +796,13 @@ the same sitting**:
 
 Every sync between steps 2 and 3 fails on the version difference, and the
 second consecutive failure alerts about 30 minutes in, then hourly. That is
-the reason for one sitting. The same applies to anything the parity check
+the reason for one sitting. From v0.107.x to v1.0.0 the divergence guard holds
+those syncs first, with `dns_info.upstream_mode` read as `"load_balance"` on
+the standby against the `""` the last push recorded: v1.0.0 reports the mode
+it always meant, and refuses the empty value v0.107.x still sends. Leave it,
+and move the Pi: the next sync passes (observed, docs/records.md §7ah).
+`FORCE=1` in between would push that empty value, which v1.0.0 refuses
+(`internal/dnsforward/http.go` L261-L276). The same applies to anything the parity check
 compares:
 
 - `config/static/unbound/unbound.conf` here and `gateway.conf` there;

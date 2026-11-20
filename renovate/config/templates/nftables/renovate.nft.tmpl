@@ -1,0 +1,85 @@
+#!/usr/sbin/nft -f
+
+# Replaces its own table and nothing else. Docker keeps its rules in tables of
+# its own, which `nft flush ruleset` would empty too, so this file is applied
+# only by scripts/firewall.sh.
+
+table inet renovate
+delete table inet renovate
+
+table inet renovate {
+  # The Pi may lie inside the admin range, which nft refuses in an interval
+  # set as conflicting unless it merges the two.
+  set ssh_from {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    elements = { ${PI_LAN_IP}, ${ADMIN_SUBNET} }
+  }
+
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
+                  echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
+
+    # SSH is the VM's one service. Nothing here listens for anything else,
+    # and no container publishes a port.
+    iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
+
+    limit rate 5/minute log prefix "renovate-input-drop " level info
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    # Ahead of Docker's own rules, so a drop here is final and an accept only
+    # hands the packet on to them: this table narrows what Docker allows and
+    # never widens it.
+    type filter hook forward priority filter - 10; policy accept;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # Nothing publishes a port here, so nothing from the LAN is forwarded to
+    # a container, whatever Docker's own rules would allow.
+    iifname "${LAN_IF}" counter drop comment "nothing from the LAN reaches a container"
+
+    # Renovate runs on Docker's default bridge (compose.yaml), and so does an
+    # ad hoc `docker run`. It resolves through the resolvers, and every place
+    # it asks - GitHub's API and git, the registries, Debian's, Docker's and
+    # CrowdSec's package indexes, PyPI and Go's proxy - it asks over HTTPS.
+    # Nothing at home is any business of its: the router, the NAS, Proxmox and
+    # the other VMs are refused before the web is accepted, so a release of
+    # Renovate, or a package script it runs, that turned on the house would
+    # reach none of it. The web is TCP 443 alone: the one secret here, the
+    # token, is what a run carries out over it, and no other port to the
+    # internet carries anything Renovate needs.
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the resolvers"
+    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 egress is internet only"
+    iifname "docker0" oifname "${LAN_IF}" tcp dport 443 accept comment "HTTPS to the internet"
+    iifname "docker0" counter drop comment "docker0 reaches HTTPS on the internet and nothing else"
+
+    # Named, not br-*. A bridge Docker made for a network of Compose's or one
+    # made by hand sends nothing and receives nothing.
+    iifname != { "${LAN_IF}", "docker0" } counter drop comment "an undeclared bridge"
+    oifname != { "${LAN_IF}", "docker0" } counter drop comment "an undeclared bridge"
+  }
+}
