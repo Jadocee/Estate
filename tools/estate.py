@@ -742,6 +742,18 @@ def unrebuilt(ver):
     return re.sub(r"\+b\d+$", "", ver)
 
 
+def unxz(raw, limit=256 * 1024 * 1024):
+    """An xz stream decompressed, refused past limit bytes: Debian's largest
+    index, trixie's main suite, is some 50 MB, and a stream that would expand
+    past the limit is a broken or hostile one, which would otherwise take the
+    Pi's memory with it."""
+    out = lzma.LZMADecompressor()
+    data = out.decompress(raw, max_length=limit)
+    if not out.eof or out.unused_data:
+        raise ValueError("an index that is not one whole xz stream under %d MiB" % (limit // 1048576))
+    return data
+
+
 def fetch_index(url, cache):
     """One Packages.xz, decompressed. With a cache directory, kept there with
     its ETag and asked again only whether it changed."""
@@ -760,7 +772,7 @@ def fetch_index(url, cache):
         if e.code != 304 or not body:
             raise
         raw, etag = body.read_bytes(), None
-    data = lzma.decompress(raw)
+    data = unxz(raw)
     if cache and etag:
         tmp = cache / (key + ".tmp")
         tmp.write_bytes(raw)

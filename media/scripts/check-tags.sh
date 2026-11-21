@@ -628,7 +628,13 @@ try:
     archive = "https://deb.debian.org/debian-security/"
     with urllib.request.urlopen(archive + "dists/%s-security/main/binary-amd64/Packages.xz" % codename,
                                 timeout=TIMEOUT) as resp:
-        index = lzma.decompress(resp.read()).decode("utf-8", "replace")
+        # Bounded, as the Debian security index is some 2 MB once expanded: a
+        # stream that would expand past 64 MiB is a broken or hostile one.
+        unxz = lzma.LZMADecompressor()
+        index = unxz.decompress(resp.read(16 * 1048576), max_length=64 * 1048576)
+        if not unxz.eof:
+            raise LookupError("the Debian security index did not end within 64 MiB")
+        index = index.decode("utf-8", "replace")
     stanza = next((s for s in index.split("\n\n") if re.search(r"(?m)^Package: chromium$", s)), None)
     if stanza is None:
         raise LookupError("Debian %s-security lists no chromium" % codename)
