@@ -126,3 +126,14 @@ references to section 8 read here. New records go at the end.
      the key's form. Under Compose 5.8.0 in Ubuntu 26.04, as CI runs it:
      exit 0, 13 OK, no FAIL.
    Not run: on Proxmox; against GitHub with a real token.
+
+4. **Run on 2026-11-21**, with the round of the gateway's docs/records.md,
+   section 7aj: Renovate moved to 44.257.6, younger than the three days
+   `make check-tags` waits, moved now as asked. Read from 44.255.2's tag:
+   base-image refreshes and fixes to managers this repository does not use;
+   the files cited here unchanged, every citation moved. Its lookup of this
+   tree ran under `compose.yaml`'s hardening on a test host's Docker: exit 0
+   after 54 seconds, 731.8 MiB and 14 processes at most, 92 pins read and 3
+   updates proposed, the Postgres 19 majors the estate holds.
+   `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
+   13 OK, no FAIL. Not run: on this VM, or against GitHub.

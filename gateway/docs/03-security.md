@@ -533,7 +533,7 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.5). Once `akadmin` is deactivated, name your own administrator
+  2026.8.6). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
   administrator of its own for the same reason (the media VM's
   docs/04-security.md).
@@ -596,7 +596,7 @@ to the whole LAN; it carries no forward auth and needs no binding. There a
 forward-auth provider answers its sign-in, callback and sign-out endpoints,
 the forward-auth ones being left to the host's own router, and 404 for
 anything else: it passes nothing on to the application
-(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.5). A session it
+(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.6). A session it
 issues is used only through the host's own route, behind `admin-only`.
 `make validate` also fails a household group placed under `gateway-admins`:
 a group binding admits the members of every group below the
@@ -614,7 +614,7 @@ Jellyfin.
 
 Every provider also has `intercept_header_auth` off, as upstream advises where
 the application reads `Authorization` itself, which the \*arrs' and Proxmox's
-own logins do. That setting does not decide who signs in: the 2026.8.5 outpost
+own logins do. That setting does not decide who signs in: the 2026.8.6 outpost
 takes an `Authorization` header as credentials either way, and a Basic app
 password there signs in with no second factor
 (`src/outpost/proxy/auth.rs:226-269`; run on 2026.8.3, with the setting off).
@@ -646,7 +646,8 @@ the redirect through Traefik from inside `${ADMIN_SUBNET}`. Tested against
 three ways, the altered cookie given a new session and the issued one keeping
 its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
 out of the outpost, failed the check. Against 2026.8.4, and again against
-2026.8.5, the same check sent all thirty hosts to sign in all three ways.
+2026.8.5, the same check sent all thirty hosts to sign in all three ways, and
+against 2026.8.6 all thirty-two the blueprints now declare.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without

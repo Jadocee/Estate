@@ -2093,3 +2093,20 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; Monica's mail, or a reset through it.
+
+- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7aj:
+  Wallos to 5.11.3, a security release younger than the three days
+  `make check-tags` waits, moved now as asked, and MariaDB 12.3.3 rebuilt
+  under its tag. Read: Wallos's changes against the files cited here, which
+  hold (docs/decisions.md, its row), every citation here moved. Run, on a
+  test host's Docker, removed afterwards:
+  - Wallos 5.11.3 as built here: its logo search asking GitHub alone; the
+    sign-in page 200; the logo and payment searches answered 401, "Session
+    expired.", to a caller signed out, the release's fix and the day's
+    audit's finding 3 (../docs/security-audit-2026-11-21.md).
+  - MariaDB's new digest from empty: healthy in 5 seconds,
+    12.3.3-MariaDB-ubu2404.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; Wallos's sign-in through Authentik.

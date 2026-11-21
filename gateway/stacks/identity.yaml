@@ -44,7 +44,7 @@ services:
     # Pinned here, as every other image is, and the worker at the same pin:
     # backup.sh records it in each archive's MANIFEST, and restore.sh reads it
     # from this line to refuse a dump from a newer Authentik.
-    image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
     container_name: gw-authentik-server
     restart: unless-stopped
     command: server
@@ -72,7 +72,7 @@ services:
       AUTHENTIK_LOG_LEVEL: info
       # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
       # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
-      # 2026.8.5), which bind nothing on a kernel booted without IPv6: the
+      # 2026.8.6), which bind nothing on a kernel booted without IPv6: the
       # server then answers nothing, and the worker stops as it starts.
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
@@ -116,7 +116,7 @@ services:
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
     container_name: gw-authentik-worker
     restart: unless-stopped
     command: worker

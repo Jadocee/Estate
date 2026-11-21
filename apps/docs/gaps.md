@@ -67,13 +67,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    with the original URL in `rd=`; and whether Authentik's outpost logs the
    forwarded URI at its log level was not verified (the gateway's AGENTS.md
    section 7). The `searxng` router itself writes no line.
-7. **CyberChef 11.5.0's own image was not run here.** GHCR's blob host
+7. ~~**CyberChef 11.5.0's own image was not run here.** GHCR's blob host
    refused the pull, so every run used its base,
    `nginxinc/nginx-unprivileged@sha256:9b87ad3dd9f431c733f19dfb278c7eb3dba9dca381942c79818bb42f1a566a83`,
    whose nine layers are the image's first nine, with the stack's flags:
    healthy, as 101, read-only; in the stand-in house a local tag of that
    base served one stand-in page in its place. The site itself is first
-   served by `make smoke` on the VM.
+   served by `make smoke` on the VM.~~
+   **Closed** - on 2026-11-21 11.6.0's own image pulled from GHCR and served
+   its page, 200, under the stack's read-only root and dropped
+   capabilities, nginx 1.30.7 (docs/records.md, its record of that day).
 8. **The three nginx images ran only without their IPv6 listens.** This
    test kernel has no IPv6, so BentoPDF, IT-Tools and PrivateBin ran on
    test-only copies of their nginx configurations without `listen
@@ -240,3 +243,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2),
     storage off the SSD for the whole-VM backup (F5), and the requests
     that would retire the four images' patches (F8).
+29. **PrivateBin's PHP and IT-Tools' nginx are behind**
+    (../docs/security-audit-2026-11-21.md, findings 4 and 5). PrivateBin
+    2.1.1's image runs PHP 8.5.12, whose 8.5.13 fixes four CRITICAL
+    advisories, and IT-Tools 2026.10.25's runs nginx 1.30.5, whose 1.30.6
+    and 1.30.7 fix nine, six of them CRITICAL. None is reached as each runs
+    here: PrivateBin starts no PHP session, keeps no FastCGI connection and
+    names no time zone, and IT-Tools' nginx has none of the TLS, HTTP/2,
+    HTTP/3, mail proxy, resolver, SSI, `alias` or `map` those advisories
+    need; both sit behind `chain-household`. Upstream's nightly PrivateBin,
+    `latest`, already runs PHP 8.5.13, and its `2.1.1` tag moves once its
+    maintainers tag that rebuild, which Renovate's Monday digest group then
+    proposes; IT-Tools' next release brings its nginx. The page gives the
+    options for either sooner.

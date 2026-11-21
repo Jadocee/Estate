@@ -126,7 +126,7 @@ can reach it. Its nginx listens on `[::]:80` for both families, or, from
 5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
 logo searches come from the internet, as does, at each start and every six
 hours, its check for a newer release at api.github.com, which its admin and
-about pages show (`checkforupdates.php` at 5.11.2). Its iCal feed and its
+about pages show (`checkforupdates.php` at 5.11.3). Its iCal feed and its
 API, which take a key in the URL, are refused by forward auth.
 Never switch on **Disable Login** in its admin page: it signs every visitor
 in as the shared account.

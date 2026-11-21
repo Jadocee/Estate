@@ -589,3 +589,10 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Sonarr 4.0.20 runs on .NET 6.0.13, out of support; each moves with its
     next release, behind `chain-admin` and its own Forms sign-in until
     then.
+47. **Dispatcharr's nginx is behind**
+    (../docs/security-audit-2026-11-21.md, finding 4). Dispatcharr
+    0.34.1's image carries Ubuntu's nginx 1.28.3-2ubuntu1.12, to which
+    Ubuntu's next build adds the fixes for five of November's nginx
+    advisories, in the mail proxy, HTTP/2, HTTP/3 and the resolver, none of
+    which its configuration uses (`docker/nginx.conf` at v0.34.1); it sits
+    behind `chain-admin`. Its next release rebuilds it.

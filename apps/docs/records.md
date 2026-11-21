@@ -1596,3 +1596,26 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; BentoPDF's tools in a browser.
+
+- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7aj:
+  SearXNG to 2026.11.20-cd6d28091, the newest of that day's eight builds,
+  and CyberChef to 11.6.0, a security release whose nginx moved to 1.30.7,
+  each younger than the three days `make check-tags` waits and moved now as
+  asked. Read: each against the files cited here, which hold
+  (docs/decisions.md, their rows), every citation here moved. Run, on a
+  test host's Docker, removed afterwards:
+  - SearXNG as built here, under the stack's flags: healthy in 3 seconds,
+    the healthcheck as the stack runs it passing; its tracker rules asked of
+    GitHub first, then of ClearURLs' two hosts, all refused by this test
+    host's proxy, as before; the new nuget and purili engines disabled.
+  - CyberChef 11.6.0, its own image pulled from GHCR this time: its page
+    served, 200, nginx 1.30.7, under the read-only root and dropped
+    capabilities, no error logged. Gaps item 7 is closed.
+  - The day's audit (../docs/security-audit-2026-11-21.md, findings 4 and
+    5) read PrivateBin's PHP 8.5.12 and IT-Tools' nginx 1.30.5 against each
+    image's configuration: none of their advisories is reached, and each
+    waits on upstream (docs/gaps.md, item 29).
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM; a search answered by an engine.
