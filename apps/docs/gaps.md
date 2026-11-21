@@ -243,3 +243,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2),
     storage off the SSD for the whole-VM backup (F5), and the requests
     that would retire the four images' patches (F8).
+29. **PrivateBin's PHP and IT-Tools' nginx are behind**
+    (../docs/security-audit-2026-11-21.md, findings 4 and 5). PrivateBin
+    2.1.1's image runs PHP 8.5.12, whose 8.5.13 fixes four CRITICAL
+    advisories, and IT-Tools 2026.10.25's runs nginx 1.30.5, whose 1.30.6
+    and 1.30.7 fix nine, six of them CRITICAL. None is reached as each runs
+    here: PrivateBin starts no PHP session, keeps no FastCGI connection and
+    names no time zone, and IT-Tools' nginx has none of the TLS, HTTP/2,
+    HTTP/3, mail proxy, resolver, SSI, `alias` or `map` those advisories
+    need; both sit behind `chain-household`. Upstream's nightly PrivateBin,
+    `latest`, already runs PHP 8.5.13, and its `2.1.1` tag moves once its
+    maintainers tag that rebuild, which Renovate's Monday digest group then
+    proposes; IT-Tools' next release brings its nginx. The page gives the
+    options for either sooner.
