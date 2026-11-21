@@ -3238,3 +3238,69 @@ Not run: on the Pi or the Zero, or on arm64; against a Roborock, so the
 names it asks beyond Roborock's and the time servers' are its report's to
 find; the Host packages tile in Homepage itself, a dynamic list like the
 gateway's beside it; the three new floors installed on a host.
+
+## 7aj. Every pin a fifth time, Authentik's forward auth run again, and the estate audited — what was run, 2026-11-21
+
+The owner asked for everything to be updated and shown to work, for the
+estate's security to be audited, and for confirmation that it is safe to
+run. A survey that day — every directory's `check-tags.sh`, Renovate's own
+lookup at its pin, and `tools/estate.py floors` — found eight releases newer
+than their pins, two images rebuilt under their tags and one host package;
+each was read, moved and run as each directory's records say, every citation
+moved where its file holds at the new release. Each release is younger than
+the three days `make check-tags` waits, and moved now as asked. The Postgres
+19 majors stay held, a pg_upgrade once there is data, and so does MariaDB
+13, a rolling line. The one Action, `actions/checkout`, ShellCheck, CI's
+Compose, the host bouncer and Debian's twenty-three floors were current.
+
+**Authentik 2026.8.6** (its decision row): a maintenance release that no
+advisory names, every file this directory cites byte for byte as at
+2026.8.5 — `src/outpost/`, `authentik/lib/default.yml`, the blueprint
+importer, `User.all_groups`, the userinfo view, the MFA stage,
+`apply_blueprint` and the recovery command — its image on Node 26.12.1 and
+FIPS Python 3.14.10-p1. Run on a test host from this directory's own
+Compose files and the gateway fixture, `secret-files.sh` writing the
+secrets: from empty, the server and the worker were healthy in 2 minutes
+44 seconds; `authentik-blueprints.sh` converged in 220 seconds, disabling
+the bootstrap blueprint as on any first install, and found Authentik
+matching the blueprints; `--check` named only `akadmin`'s missing second
+factor, as on any first install; and `make smoke`'s outpost check, cut
+from `smoke.sh` as it stands, sent all thirty-two forward-auth hosts to
+sign in, with no session, with the cookie's signature altered and with the
+cookie as issued.
+
+**docker-buildx-plugin 0.39.1** on every host: BuildKit 0.35.1 vendored and
+nothing else, read and not run.
+
+**The floors tool, and media's Chromium check, bounded.** Each expanded the
+Debian index's xz stream whole, so a broken or hostile one could take the
+Pi's memory with it, every six hours. `tools/estate.py` now refuses a
+stream that would expand past 256 MiB, and media's check past 64 MiB: a
+44 KiB stream that expands to 300 MiB was refused, and the real indexes
+read as before.
+
+**The estate audited** (`../docs/security-audit-2026-11-21.md`). Trivy 0.76.2,
+its database of that morning, scanned the 58 references for HIGH and CRITICAL
+findings with a fix, the Pi's and the Zero's for arm64 and the VMs' for amd64,
+60 scans, 20 of them clean, every image on the boundary among them; each tag,
+asked again after the moves, still named the digest pinned. Each critical
+finding was read against its image's own configuration: PrivateBin's PHP
+8.5.12, fixed in upstream's nightly and not yet under the `2.1.1` tag pinned,
+and November's nginx advisories in IT-Tools and Dispatcharr, which the moves
+of CyberChef and Homarr took, are reached by nothing here. Two findings were
+this tree's own and are closed: the bound above, and qui's problem reports,
+off and held off by media's `validate.sh`; Wallos 5.11.3 closed a third. The
+2026-11-16 audit's open findings stand, as gap 44 here and media's gap 46 give
+them.
+
+**CI on Ubuntu 26.04**, as §7ai ran it: ShellCheck clean, which it was not
+until the second run, the bound's first comment in media's `check-tags.sh`
+having closed its quoted Python early; `tools/estate.py check`, every check
+OK; and `tests/validate.sh --strict --pull` for all eight runs, each exit 0
+with no FAIL under Compose 5.8.0: this directory's 106 OK with failover off,
+119 with it on and 80 with no Proxmox host; the standby's 19, the media VM's
+17, the apps and personal VMs' 16 and 16, and `renovate/`'s 13.
+
+Not run: on the Pi, the Zero or the VMs, or on arm64; Homarr's
+integrations and its sign-in, which wait on Authentik's discovery; the
+buildx package on a host.

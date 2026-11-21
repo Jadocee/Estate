@@ -4404,3 +4404,46 @@ model `COMPOSE_FILE` starts.
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM; autobrr against its trackers.
+
+- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7aj:
+  autobrr to v1.91.1, qui to v1.36.0 and Homarr to v2.14.0, each younger
+  than the three days `make check-tags` waits and moved now as asked, and
+  Sonarr 4.0.20 rebuilt under its tag; Postgres stays at 18, a pg_upgrade
+  once there is data. Read: each release's changes against the files cited
+  here, which hold (docs/decisions.md, their rows), every citation here
+  moved. qui now runs with `QUI__PROBLEM_REPORTS=false`, which `validate.sh`
+  holds: v1.36.0 sends a Problem report, logs among it, to bin.getqui.com at
+  a click once an experimental switch is on (the day's audit,
+  ../docs/security-audit-2026-11-21.md, finding 2). Run, on a test host's
+  Docker, removed afterwards:
+  - autobrr v1.91.1 over v1.91.0's `/config`: a key made on v1.91.0 with
+    the three scopes read the filters, the indexers and the feeds, 200 each;
+    its migrations applied, no error logged.
+  - Sonarr's new digest from an empty `/config` as the fixture's account:
+    healthy in 5 seconds, no error logged.
+  - qui v1.36.0 with this stack's file and environment: healthy in 2
+    seconds; `create-user` as `qui-account.sh` runs it made the account, the
+    setup page then requiring none; sign-in 200; another Host 400; with
+    `QUI__PROBLEM_REPORTS=false` and the switch on, a report's facts 403,
+    "Problem reports are off in the qui config", and with it true,
+    answered. `validate.sh`, run on a copy with the line left out, failed
+    and named it.
+  - Homarr v2.14.0 as built here: the build's own checks passed, no
+    jsDelivr address left, nginx 1.30.7, healthy from empty under its
+    Compose service; `homarr.sh` converged and `--check` confirmed the
+    server settings, the search engine, the media board, the header, the
+    groups, the apps and the assistant off, then waited for Authentik's
+    discovery document, which no stand-in served this time, so the
+    integrations, the admin board and the boards' viewers were neither
+    converged nor checked.
+  - `check-tags.sh`'s Chromium check now reads the Debian security index
+    with a bound, refusing a stream that would expand past 64 MiB (the
+    audit's finding 1); run, it found Chromium current.
+  - The audit read Dispatcharr's nginx against its configuration:
+    November's nginx advisories are not reached, and its next release
+    brings Ubuntu's fixes (docs/gaps.md, item 47).
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM; Homarr against Authentik or the \*arrs; autobrr
+  against its trackers.
