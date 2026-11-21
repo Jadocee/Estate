@@ -342,7 +342,7 @@ done
 chmod 0700 "$(volume_path gw_adguard_work)"
 
 # Authentik keeps uploads below /data/media, and its image links that to /media
-# (2026.8.5's Dockerfile), outside the volume. stacks/identity.yaml mounts
+# (2026.8.6's Dockerfile), outside the volume. stacks/identity.yaml mounts
 # gw_authentik_media nocopy so the link is never copied in, which also leaves
 # the volume's root to root: it is given to the image's user, 1000, which
 # creates /data/media itself. A link an earlier copy left is removed, or

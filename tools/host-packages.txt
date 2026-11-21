@@ -29,7 +29,7 @@ docker   docker-ce                           =5:29.10.0-1~debian.13~trixie   all
 docker   docker-ce-cli                       =5:29.10.0-1~debian.13~trixie   all
 docker   docker-ce-rootless-extras           =5:29.10.0-1~debian.13~trixie   all
 docker   containerd.io                       =2.4.2-4~debian.13~trixie      all
-docker   docker-buildx-plugin                =0.39.0-1~debian.13~trixie     all
+docker   docker-buildx-plugin                =0.39.1-1~debian.13~trixie     all
 docker   docker-compose-plugin               =5.8.0-1~debian.13~trixie      all
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer

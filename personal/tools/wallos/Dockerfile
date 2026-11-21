@@ -1,13 +1,13 @@
 # Wallos as the couple run it: upstream's image with its logo search asking
 # GitHub, not cdn.jsdelivr.net, for the two icon collections it searches,
 # selfh.st's icons and dashboard-icons, and their pictures
-# (endpoints/logos/icon_search.php at 5.11.2: the indexes are fetched by
+# (endpoints/logos/icon_search.php at 5.11.3: the indexes are fetched by
 # Wallos, each result's picture by the browser that searched, and the one
 # chosen by Wallos again). The same files, from each collection's main
 # branch, on GitHub's raw host. Nothing is fetched to build it.
 # stacks/subscriptions.yaml builds this as personal-wallos, tagged with the
 # release upstream names: move the two together.
-FROM docker.io/bellamy/wallos:5.11.2@sha256:de82c41215a761d33a38a3672526b3ce47d0fe7acb84f5c2a4cb2342c710cf4c AS upstream
+FROM docker.io/bellamy/wallos:5.11.3@sha256:84c3b218e144a1292b2be6ad2f0b9d620277e860d307c3cfa5aff3ee629aae17 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the file that
 # stage changed copied over it.

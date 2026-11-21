@@ -5531,7 +5531,7 @@ for name in sorted(to_personal):
 
 # The outpost signs in an Authorization header, Bearer or Basic with an app
 # password, with no second factor and whatever intercept_header_auth says
-# (2026.8.5: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
+# (2026.8.6: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
 # none, and no router may hand a client the endpoints that read one.
 for name, m in sorted(middlewares.items()):
     fa = m.get("forwardauth")
@@ -5578,7 +5578,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
                     % (outpost.get("authentik_host"), domain))
 
 # sign_out and the outpost's other paths are served by its own handlers
-# (src/outpost/proxy/application/mod.rs at 2026.8.5), which only router
+# (src/outpost/proxy/application/mod.rs at 2026.8.6), which only router
 # authentik-outpost reaches. Forward auth handles the sign-in callback and a
 # signed logout itself (handlers/forward.rs:98-108) and lets the rest through
 # to the protected route, so that router must answer every path under
@@ -6045,7 +6045,7 @@ for name, tile in tiles if admin_addr else []:
                             "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
 
 # A group binding admits the members of every group below the bound one
-# (User.all_groups at 2026.8.5), so where the household lands must not be
+# (User.all_groups at 2026.8.6), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
 def ancestors(group, seen=()):
     found = set()
