@@ -152,10 +152,17 @@ so a host that moves its checkout reinstalls its units from the new one
   setting or a step by hand, adds `!` before the colon and a `BREAKING CHANGE:`
   footer that says what to do. Commits before 2026-11-19 keep their own form;
   history is never rewritten for it.
-- **Typography.** In `gateway/`, `standby/`, this page and `docs/`: em
-  dashes and `§` allowed, lines wrapped at 80. In `media/`, `apps/`,
-  `personal/` and `renovate/`: no em dash and no `§` ("section N"), lines
-  wrapped at about 76 to 78. Australian English throughout.
+- **Typography.** No em dash and no semicolon in any sentence a person
+  reads: pages, comments, the messages a script prints, commit messages and
+  pull requests (2026-11-23, the owner's rule). Use a full stop, a comma or
+  a new sentence instead, in plain and grammatical English. Text written
+  before that date keeps its punctuation until it is next rewritten. In
+  `gateway/`, `standby/`, this page and `docs/`, `§` is allowed and lines
+  wrap at 80. In `media/`, `apps/`, `personal/` and `renovate/`, write
+  "section N" for `§`, and wrap lines at about 76 to 78. Australian English
+  throughout.
+- **No links to Claude sessions**, in a commit, a pull request, a page or
+  anywhere else in the estate (2026-11-23, the owner's rule).
 - **History reads through the move.** Every file carries its repository's
   whole history, rewritten under its directory on 2026-11-06, so
   `git log --follow <dir>/<file>` and `git blame` reach its first commit.
